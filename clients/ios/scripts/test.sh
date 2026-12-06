@@ -6,8 +6,14 @@ root=$(cd "$client/../.." && pwd)
 main=$(python3 "$root/scripts/dev/worktree.py" root)
 simulator="${KODOSI_IOS_SIMULATOR:-Kodosi iPhone 17 Pro Check}"
 
+output=(-quiet)
+if [[ -n ${CI:-} ]]; then
+    output=(-showBuildTimingSummary)
+    export NSUnbufferedIO=YES
+    set -x
+fi
 sim_id=$("$client/scripts/prepare-simulator.sh" "$simulator")
-xcrun simctl boot "$sim_id" >/dev/null 2>&1 &
+(xcrun simctl bootstatus "$sim_id" -b >/dev/null && echo "Simulator ready") &
 "$client/scripts/xcode-gen.sh"
 
 derived=()
@@ -20,7 +26,7 @@ xcodebuild -project KodosiMobile.xcodeproj \
     -scheme KodosiMobileTests \
     -configuration Debug \
     -destination "id=$sim_id" \
-    -quiet \
+    "${output[@]}" \
     COMPILER_INDEX_STORE_ENABLE=NO \
     ${derived[@]+"${derived[@]}"} \
     test
