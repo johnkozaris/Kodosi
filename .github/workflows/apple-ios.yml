@@ -36,7 +36,8 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - &select-xcode
@@ -94,16 +95,13 @@ jobs:
     timeout-minutes: 30
     permissions:
       actions: read
+      contents: read
     steps:
+      - *checkout
       - *select-xcode
-      - name: Boot the runner's iPhone
-        id: simulator
-        run: |
-          device=$(xcrun simctl create "Kodosi CI" com.apple.CoreSimulator.SimDeviceType.iPhone-17)
-          echo "id=$device" >> "$GITHUB_OUTPUT"
-          xcrun simctl bootstatus "$device" -b
-      - name: Wait for this run's build
+      - name: Fetch this run's signed test products
         id: products
+        background: true
         timeout-minutes: 20
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,20 +110,25 @@ jobs:
             result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest" \
               --jq '.jobs[] | select(.name == "build") | "\(.conclusion // "pending"):\(.run_attempt)"')
             case "$result" in
-              success:*) echo "name=ios-tests-${result#*:}" >> "$GITHUB_OUTPUT"; break ;;
+              success:*) break ;;
               pending:*|"") sleep 8 ;;
               *) echo "::error::iOS build did not succeed: $result"; exit 1 ;;
             esac
           done
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ steps.products.outputs.name }}
-          path: ${{ runner.temp }}/ios-tests
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name "ios-tests-${result#*:}" --dir "$RUNNER_TEMP/ios-tests"
+          tar -C "$RUNNER_TEMP/ios-tests" -xf "$RUNNER_TEMP/ios-tests/ios-tests.tar"
+      - name: Boot the runner's iPhone
+        id: simulator
+        run: |
+          device=$(xcrun simctl create "Kodosi CI" com.apple.CoreSimulator.SimDeviceType.iPhone-17)
+          echo "id=$device" >> "$GITHUB_OUTPUT"
+          xcrun simctl bootstatus "$device" -b
+      - wait: products
       - name: Run iOS unit tests (including LockAnchor)
         env:
           DEVICE: ${{ steps.simulator.outputs.id }}
         run: |
-          tar -C "$RUNNER_TEMP/ios-tests" -xf "$RUNNER_TEMP/ios-tests/ios-tests.tar"
           xcodebuild -xctestrun "$RUNNER_TEMP"/ios-tests/Products/KodosiMobileTests_*.xctestrun \
             -destination "id=$DEVICE" -parallel-testing-enabled NO test-without-building
       - name: Shut down the iPhone
