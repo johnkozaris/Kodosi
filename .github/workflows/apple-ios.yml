@@ -36,8 +36,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - &select-xcode
@@ -50,6 +49,10 @@ jobs:
           version=$(xcodebuild -version)
           echo "$version"
           echo "build=${version##* }-${ImageVersion:-$(sw_vers -buildVersion)}" >> "$GITHUB_OUTPUT"
+      - name: Lint iOS Swift and icons
+        id: lint
+        background: true
+        run: clients/ios/scripts/lint.sh
       - name: Restore iOS build intermediates
         id: build-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -59,8 +62,7 @@ jobs:
             ${{ runner.temp }}/ios-test-build/Build/Intermediates.noindex
           key: ios-build-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ github.sha }}
           restore-keys: ios-build-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
-      - name: Lint iOS Swift and icons
-        run: clients/ios/scripts/lint.sh
+      - wait: lint
       - name: Build iOS test bundle and widget
         working-directory: clients/ios
         run: |
@@ -75,7 +77,11 @@ jobs:
             COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/ios-compiler-cache" \
             SWIFT_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PREFIX_MAPPING=YES -showBuildTimingSummary build-for-testing
       - name: Pack signed test products
-        run: tar -C "$RUNNER_TEMP/ios-test-build/Build" -cf "$RUNNER_TEMP/ios-tests.tar" Products
+        run: |
+          cd "$RUNNER_TEMP/ios-test-build/Build/Products"
+          tar -cf "$RUNNER_TEMP/ios-tests.tar" KodosiMobileTests_*.xctestrun \
+            Debug-iphonesimulator/*.app Debug-iphonesimulator/*.appex \
+            -C "$GITHUB_WORKSPACE" protocol/desktop-runtime.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-tests-${{ github.run_attempt }}
@@ -95,9 +101,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       actions: read
-      contents: read
     steps:
-      - *checkout
       - *select-xcode
       - name: Fetch this run's signed test products
         id: products
@@ -111,13 +115,13 @@ jobs:
               --jq '.jobs[] | select(.name == "build") | "\(.conclusion // "pending"):\(.run_attempt)"')
             case "$result" in
               success:*) break ;;
-              pending:*|"") sleep 8 ;;
+              pending:*|"") sleep 5 ;;
               *) echo "::error::iOS build did not succeed: $result"; exit 1 ;;
             esac
           done
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
             --name "ios-tests-${result#*:}" --dir "$RUNNER_TEMP/ios-tests"
-          tar -C "$RUNNER_TEMP/ios-tests" -xf "$RUNNER_TEMP/ios-tests/ios-tests.tar"
+          tar -C "$GITHUB_WORKSPACE" -xf "$RUNNER_TEMP/ios-tests/ios-tests.tar"
       - name: Boot the runner's iPhone
         id: simulator
         run: |
@@ -129,7 +133,7 @@ jobs:
         env:
           DEVICE: ${{ steps.simulator.outputs.id }}
         run: |
-          xcodebuild -xctestrun "$RUNNER_TEMP"/ios-tests/Products/KodosiMobileTests_*.xctestrun \
+          xcodebuild -xctestrun "$GITHUB_WORKSPACE"/KodosiMobileTests_*.xctestrun \
             -destination "id=$DEVICE" -parallel-testing-enabled NO test-without-building
       - name: Shut down the iPhone
         if: always() && steps.simulator.outputs.id != ''
