@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  build:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: xcode-27
     timeout-minutes: 30
@@ -39,7 +39,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Select Xcode 27.2
+      - &select-xcode
+        name: Select Xcode 27.2
         id: xcode
         run: |
           if [ -d /Applications/Xcode_27.2.app ]; then
@@ -72,32 +73,65 @@ jobs:
             ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO SWIFT_COMPILATION_MODE=wholemodule \
             COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/ios-compiler-cache" \
             SWIFT_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PREFIX_MAPPING=YES -showBuildTimingSummary build-for-testing
-      - name: Boot the runner's iPhone
-        id: simulator
-        run: |
-          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-          device=$(xcrun simctl list devices available -j | jq -r \
-            --arg runtime "com.apple.CoreSimulator.SimRuntime.iOS-${sdk//./-}" \
-            'first(.devices[$runtime][]? | select(.name == "iPhone 17") | .udid) // empty')
-          if [[ -z "$device" ]]; then
-            device=$(clients/ios/scripts/prepare-simulator.sh "Kodosi CI")
-          fi
-          echo "id=$device" >> "$GITHUB_OUTPUT"
-          xcrun simctl bootstatus "$device" -b
-      - name: Run iOS unit tests (including LockAnchor)
-        env:
-          DEVICE: ${{ steps.simulator.outputs.id }}
-        run: |
-          xcodebuild -xctestrun "$RUNNER_TEMP"/ios-test-build/Build/Products/KodosiMobileTests_*.xctestrun \
-            -destination "id=$DEVICE" -parallel-testing-enabled NO test-without-building
-      - name: Shut down the iPhone
-        if: always() && steps.simulator.outputs.id != ''
-        env:
-          DEVICE: ${{ steps.simulator.outputs.id }}
-        run: xcrun simctl shutdown "$DEVICE"
+      - name: Pack signed test products
+        run: tar -C "$RUNNER_TEMP/ios-test-build/Build" -cf "$RUNNER_TEMP/ios-tests.tar" Products
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-tests-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-tests.tar
+          compression-level: 1
+          retention-days: 1
       - name: Seed iOS build intermediates
         if: github.event_name != 'pull_request' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *ios-cache
           key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
+  check:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      actions: read
+    steps:
+      - *select-xcode
+      - name: Boot the runner's iPhone
+        id: simulator
+        run: |
+          device=$(xcrun simctl create "Kodosi CI" com.apple.CoreSimulator.SimDeviceType.iPhone-17)
+          echo "id=$device" >> "$GITHUB_OUTPUT"
+          xcrun simctl bootstatus "$device" -b
+      - name: Wait for this run's build
+        id: products
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while true; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest" \
+              --jq '.jobs[] | select(.name == "build") | "\(.conclusion // "pending"):\(.run_attempt)"')
+            case "$result" in
+              success:*) echo "name=ios-tests-${result#*:}" >> "$GITHUB_OUTPUT"; break ;;
+              pending:*|"") sleep 8 ;;
+              *) echo "::error::iOS build did not succeed: $result"; exit 1 ;;
+            esac
+          done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.products.outputs.name }}
+          path: ${{ runner.temp }}/ios-tests
+      - name: Run iOS unit tests (including LockAnchor)
+        env:
+          DEVICE: ${{ steps.simulator.outputs.id }}
+        run: |
+          tar -C "$RUNNER_TEMP/ios-tests" -xf "$RUNNER_TEMP/ios-tests/ios-tests.tar"
+          xcodebuild -xctestrun "$RUNNER_TEMP"/ios-tests/Products/KodosiMobileTests_*.xctestrun \
+            -destination "id=$DEVICE" -parallel-testing-enabled NO test-without-building
+      - name: Shut down the iPhone
+        if: always() && steps.simulator.outputs.id != ''
+        # CoreSimulator can abort on a device-pair assertion during teardown of the disposable runner.
+        continue-on-error: true
+        env:
+          DEVICE: ${{ steps.simulator.outputs.id }}
+        run: xcrun simctl shutdown "$DEVICE"
