@@ -6,8 +6,8 @@ on:
     paths: &ios-paths
       - clients/apple/**
       - clients/ios/**
-      - "!clients/apple/**/*.md"
-      - "!clients/ios/**/*.md"
+      - "!clients/apple/*.md"
+      - "!clients/ios/*.md"
       - clients/assets/icons/**
       - clients/assets/fonts/KodosiNF-*.otf
       - clients/.swiftlint.yml
@@ -47,22 +47,25 @@ jobs:
           fi
           version=$(xcodebuild -version)
           echo "$version"
-          echo "build=${version##* }" >> "$GITHUB_OUTPUT"
+          echo "build=${version##* }-${ImageVersion:-$(sw_vers -buildVersion)}" >> "$GITHUB_OUTPUT"
           swift --version
-      - name: Restore iOS compiler cache
-        id: compiler-cache
+      - name: Restore iOS build intermediates
+        id: build-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/ios-compiler-cache
-          key: ios-cas-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ github.sha }}
-          restore-keys: ios-cas-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
+          path: &ios-cache |
+            ${{ runner.temp }}/ios-compiler-cache
+            ${{ runner.temp }}/ios-package-cache/manifests
+            ${{ runner.temp }}/ios-test-build/Build/Intermediates.noindex
+          key: ios-build-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ github.sha }}
+          restore-keys: ios-build-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
       - name: Lint iOS Swift and icons
         run: clients/ios/scripts/lint.sh
       - name: Test iOS unit tests (Rust-less test host, including LockAnchor)
         run: clients/ios/scripts/test.sh
-      - name: Seed iOS compiler cache
-        if: github.event_name != 'pull_request' && steps.compiler-cache.outputs.cache-hit != 'true'
+      - name: Seed iOS build intermediates
+        if: github.event_name != 'pull_request' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/ios-compiler-cache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+          path: *ios-cache
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
