@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import com.kodosi.mobile.sessions.changesAgent
 import com.kodosi.mobile.sessions.rememberAgentModels
 import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
+import com.kodosi.mobile.ui.compactIme
 import kotlinx.coroutines.launch
 
 @Composable
@@ -73,6 +75,7 @@ fun SessionChatView(
     var unsentMessage by rememberSaveable(session.id) { mutableStateOf(chat.attempt.value?.saved()) }
     LaunchedEffect(chat) {
         chat.restore(unsentMessage?.let { SessionChat.Attempt.of(it) })
+        launch { snapshotFlow { draft.text.toString() }.collect(chat::draftChanged) }
         chat.attempt.collect { unsentMessage = it?.saved() }
     }
     val haptics = LocalHapticFeedback.current
@@ -178,6 +181,10 @@ fun SessionChatView(
                         },
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     )
+                }
+                if (finding && compactIme() && !talk.on) {
+                    if (chat.focusDraft) LaunchedEffect(Unit) { closeFind() }
+                    return@Column
                 }
                 ChatDock(
                     chat,

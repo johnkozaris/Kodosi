@@ -150,12 +150,40 @@ class SessionChat internal constructor(
     }
 
     private var restored = false
+    private var expectedFiles by mutableStateOf(emptyList<String>())
+
+    internal val missingFiles: List<String>
+        get() {
+            if (expectedFiles.isEmpty()) return emptyList()
+            val missing = expectedFiles.toMutableList()
+            for (item in attachments.items) missing.remove(item.name)
+            return missing
+        }
+
+    internal fun removeMissingFiles() {
+        expectedFiles = emptyList()
+        attempt.value = null
+    }
+
+    internal fun draftChanged(text: String) {
+        val previous = attempt.value ?: return
+        if (!sending.value && text.trim() != previous.words) {
+            attempt.value = null
+            unsent.value = null
+        }
+    }
 
     internal fun restore(attempt: Attempt?) {
         if (restored || !scope.isActive) return
         restored = true
-        if (attempt == null || draft.text.isNotEmpty() || this.attempt.value != null) return
+        if (attempt == null || draft.text.isNotEmpty() || attachments.items.isNotEmpty() ||
+            this.attempt.value != null
+        ) {
+            return
+        }
         draft.setTextAndPlaceCursorAtEnd(attempt.words)
+        // SentFiles clears its private staging area at process start. Never reopen saved paths.
+        expectedFiles = attempt.files
         this.attempt.value = attempt
     }
 
@@ -176,6 +204,7 @@ class SessionChat internal constructor(
     internal val attachments = DraftAttachments({ sending.value }) {
         attempt.value = null
         unsent.value = null
+        if (missingFiles.isEmpty()) expectedFiles = emptyList()
     }
 
     val sending: StateFlow<Boolean>
@@ -211,7 +240,7 @@ class SessionChat internal constructor(
         disconnect()
         draft.clearText()
         forms.clear()
-        attempt.value = null
+        removeMissingFiles()
         parent.launch(start = CoroutineStart.UNDISPATCHED) { attachments.discard(attachments.items) }
     }
 
@@ -318,7 +347,7 @@ class SessionChat internal constructor(
 
     internal fun submit(target: ChatTarget?, spoken: String = ""): Boolean {
         val current = view.value
-        if (!scope.isActive || sending.value || !current.canCompose ||
+        if (!scope.isActive || sending.value || !current.canCompose || missingFiles.isNotEmpty() ||
             target == null || target != current.target
         ) {
             return false
@@ -335,7 +364,7 @@ class SessionChat internal constructor(
         val sent = attachments.items
         val pipe = link?.pipe ?: return false
         if ((words.isEmpty() && sent.isEmpty()) || attachments.preparing > 0) return false
-        val files = sent.map { it.file.absolutePath }
+        val files = sent.map { it.name }
         val message = attempt.value?.takeIf { it.words == words && it.files == files }
             ?: Attempt(UuidV7.generate(), words, files)
         attempt.value = message
@@ -368,6 +397,7 @@ class SessionChat internal constructor(
                 } else {
                     keep(spoken)
                 }
+                if (draft.text.toString().trim() != message.words) attempt.value = null
                 unsent.value = failure.message
             } finally {
                 sending.value = false
