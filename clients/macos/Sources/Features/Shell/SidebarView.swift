@@ -11,6 +11,7 @@ enum SidebarSelection: Hashable {
 }
 
 struct SidebarView: View {
+    let width: CGFloat
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @Environment(\.onScreen) private var onScreen
@@ -59,12 +60,12 @@ struct SidebarView: View {
                     .frame(height: Metrics.titleBarHeight).padding(.trailing, 8)
                     header
                     if workbench.dosiOpen {
-                        DosiPanel().frame(width: workbench.dosiWidth).leaving(theme)
+                        DosiPanel().frame(width: width).leaving(theme)
                     } else {
-                        expanded.frame(width: workbench.sidebarWidth).leaving(theme)
+                        expanded.frame(width: width).leaving(theme)
                     }
                 }
-                .frame(width: workbench.dosiOpen ? workbench.dosiWidth : workbench.sidebarWidth, alignment: .leading)
+                .frame(width: width, alignment: .leading)
                 .leaving(theme)
             }
         }
