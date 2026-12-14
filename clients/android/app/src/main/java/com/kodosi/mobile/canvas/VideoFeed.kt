@@ -311,15 +311,23 @@ abstract class VideoFeed(
         if (watching) watch()
     }
 
-    protected open val takesInput: Boolean get() = true
+    protected val liveOrUnstarted: Boolean get() = if (decoder != null) live.value else staleAt == Long.MIN_VALUE
+
+    protected open val takesInput: Boolean get() = liveOrUnstarted
 
     fun input(value: JsonObject) = pipes.execute {
-        if (!takesInput) return@execute
+        val kind = value.string("kind")
+        val action = value.string("action")
+        val releasing =
+            kind == "cancelInput" || (kind == "mouse" && action == "release") || (kind == "key" && action == "up")
+        if (!takesInput && !releasing) return@execute
         inputAt = System.nanoTime()
         pipes.wake(this)
-        val kind = value.string("kind")
-        val action = if (kind == "mouse") value.string("action") else null
-        post(fields("type" to "input", "input" to value), motion = action == "move" || action == "wheel")
+        post(
+            fields("type" to "input", "input" to value),
+            motion =
+                kind == "mouse" && (action == "move" || action == "wheel")
+        )
         if (kind == "cancelInput") holding = false
         if (kind == "mouse") {
             when (action) {

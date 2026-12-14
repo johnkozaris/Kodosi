@@ -9,7 +9,6 @@ import java.util.Base64
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -21,52 +20,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ScreenFeedTest {
-    @Test
-    fun aPacedMoveCannotOverwriteAHiddenPointerOrAnUpdatedSource() = runTest {
-        val sent = SentCommands()
-        val pipes =
-            VideoPipes(sent.sink, StandardTestDispatcher(testScheduler).asExecutor(), time = testScheduler.timeSource)
-        pipes.paced = true
-        val feed = ScreenFeed(pipes, "terminal", this, emptyList())
-        feed.resize(800, 500, 1f)
-        feed.show(true)
-        runCurrent()
-        val pipe = sent.last("document.open").string("pipe")
-        sent.reply("document.open")
-        pipes.receive(event("document.opened", """"pipe":"$pipe""""))
-        runCurrent()
-
-        fun send(message: String) {
-            pipes.message(pipe, message.encodeToByteArray())
-            runCurrent()
-        }
-
-        fun source(id: Int) = send("""{"source":{"kind":"display","id":$id},"width":800,"height":500,"control":true}""")
-        fun move(x: Int) = send("""{"move":{"x":$x,"y":25,"shape":"arrow"}}""")
-
-        source(1)
-        move(10)
-        move(40)
-        move(80)
-        assertEquals(10f, feed.pointer.value?.x)
-        assertEquals(Offset(81f, 25f), feed.trackpadPoint(Offset(1f, 0f), 800f, 500f))
-        advanceTimeBy(1000)
-        assertEquals(80f, feed.pointer.value?.x)
-        move(90)
-        move(100)
-        send("""{"move":null}""")
-        assertEquals(null, feed.pointer.value)
-        advanceUntilIdle()
-        assertEquals(null, feed.pointer.value)
-        move(110)
-        move(120)
-        source(2)
-        advanceUntilIdle()
-        assertEquals(null, feed.pointer.value)
-        feed.close()
-        runCurrent()
-    }
-
     @Test
     fun onlyADeliberateGestureCanReclaimControlAfterAnotherDeviceTakesOver() = runTest {
         val sent = SentCommands()

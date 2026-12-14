@@ -130,7 +130,7 @@ Item {
                 id: area
 
                 anchors.fill: parent
-                enabled: root.live && root.controls
+                enabled: root.live
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 hoverEnabled: true
 

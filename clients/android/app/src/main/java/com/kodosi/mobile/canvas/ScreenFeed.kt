@@ -252,7 +252,8 @@ class ScreenFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, deco
         remote.replace(null)
     }
 
-    override val takesInput: Boolean get() = access.value?.input != false
+    override val takesInput: Boolean
+        get() = liveOrUnstarted && away.value == null && access.value?.screen != false && access.value?.input != false
 
     override fun watched() = sendLook()
 

@@ -281,7 +281,8 @@ fun BrowserScreen(
         emptyList()
     }
     val currentAddress = activeFeedTab?.string("address") ?: tab?.url.orEmpty()
-    val site = remember(currentAddress) { pageHost(currentAddress, includePort = true) }
+    val shownText = address.state.text.toString()
+    val site = remember(shownText) { pageHost(shownText, includePort = true) }
     val open: (String) -> Unit = {
         address.place(it)
         feed.input(fields("kind" to "open", "address" to it))

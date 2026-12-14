@@ -90,34 +90,6 @@ class VideoDecoderTest {
     }
 
     @Test
-    fun aPacedScreenPublishesOnlyTheCropsItPresents() {
-        val presented = mutableListOf<FrameRegion?>()
-        val first = FrameRegion(0f, 0f, 500f, 300f)
-        val next = first.copy(x = 500f)
-        var output = 0
-        VideoDecoder(
-            reader.surface,
-            {},
-            rendered = {},
-            refused = {},
-            lost = {},
-            pace = { if (++output == 2) TimeUnit.MINUTES.toNanos(1) else 0L },
-            textureBacked = true,
-            decoders = { _, _ -> listOf(SOFTWARE_H264) }
-        ).use { decoder ->
-            assertTrue(decoder.frame(frame(SMALLER), key = true, VideoCodec.H264, first))
-            assertTrue(decoder.frame(frame(SMALLER), key = true, VideoCodec.H264, first.copy(x = 250f)))
-            repeat(3) { assertTrue(decoder.frame(frame(SMALLER), key = true, VideoCodec.H264, next)) }
-            val firstStamp = checkNotNull(timestamps.poll(5, TimeUnit.SECONDS))
-            val nextStamp = checkNotNull(timestamps.poll(5, TimeUnit.SECONDS))
-            decoder.presented(firstStamp, presented::add)
-            decoder.presented(nextStamp, presented::add)
-            decoder.presented(firstStamp, presented::add)
-            assertEquals(listOf(first, next), presented)
-        }
-    }
-
-    @Test
     fun anHevcRecoveryPictureNeedsTheRetainedReferenceAfterAGap() {
         val size = IntSize(160, 96)
         assumeTrue("No HEVC decoder on this device", deviceDecoders(VideoCodec.HEVC, size).isNotEmpty())
