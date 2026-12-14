@@ -232,17 +232,34 @@ struct ChatFindLine: PreferenceKey {
     }
 }
 
+private struct ChatLineScroller<Token: Equatable>: View {
+    let position: Binding<ScrollPosition>
+    let token: Token
+    let offset: CGFloat
+    @State private var revealed: Token?
+
+    var body: some View {
+        Color.clear
+            .onAppear { scrollIfNeeded() }
+            .onChange(of: token) { _, _ in scrollIfNeeded() }
+    }
+
+    private func scrollIfNeeded() {
+        guard revealed != token else { return }
+        revealed = token
+        position.wrappedValue.scrollTo(y: offset)
+    }
+}
+
 extension View {
-    func scrollToChatLine(_ position: Binding<ScrollPosition>) -> some View {
+    func scrollToChatLine(_ position: Binding<ScrollPosition>, token: some Equatable) -> some View {
         overlayPreferenceValue(ChatFindLine.self) { point in
             if let point {
                 GeometryReader { proxy in
                     if let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) {
                         let end = max(0, proxy.size.height - viewport.height)
                         let offset = min(end, max(0, proxy[point].y - viewport.height / 2))
-                        Color.clear.onChange(of: offset, initial: true) { _, y in
-                            position.wrappedValue.scrollTo(y: y)
-                        }
+                        ChatLineScroller(position: position, token: token, offset: offset)
                     }
                 }
                 .allowsHitTesting(false)

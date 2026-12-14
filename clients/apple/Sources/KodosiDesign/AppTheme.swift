@@ -181,7 +181,7 @@ public extension AppTheme {
 public extension AppTheme {
     struct Motion: Sendable {
         public let reduced: Bool
-        let loops: Bool
+        public let loops: Bool
 
         public init(reduced: Bool, lowPower: Bool = false) {
             self.reduced = reduced

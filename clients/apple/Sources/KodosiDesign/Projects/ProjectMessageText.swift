@@ -161,6 +161,7 @@ private struct MessageChunks<Content: View>: View {
 
     var body: some View {
         let match = query.flatMap { query in chunks.firstIndex { $0.localizedCaseInsensitiveContains(query) } }
+        let findToken = match.map { "\($0):\(query ?? "")" }
         SteadyScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(chunks.indices, id: \.self) { index in
@@ -169,9 +170,10 @@ private struct MessageChunks<Content: View>: View {
             }
             .scrollTargetLayout()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .scrollToChatLine($position)
+            .scrollToChatLine($position, token: findToken)
         }
         .scrollPosition($position)
+        .preference(key: ChatFindLine.self, value: nil)
         .onChange(of: match, initial: true) { _, index in
             if let index { position.scrollTo(id: index, anchor: .center) }
         }

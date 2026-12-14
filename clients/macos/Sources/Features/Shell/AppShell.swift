@@ -17,7 +17,7 @@ struct AppShell: View {
                 let limit = WorkbenchState.dosiWidths.lowerBound + extra
                 let width = min(workbench.shownSidebarWidth, limit)
                 HStack(spacing: 0) {
-                    SidebarView(width: width)
+                    SidebarView(limit: limit)
                         .frame(width: width)
                         .overlay(alignment: .trailing) {
                             if !workbench.sidebarCollapsed {

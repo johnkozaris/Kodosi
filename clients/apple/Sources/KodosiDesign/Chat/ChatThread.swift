@@ -140,7 +140,7 @@ private struct ChatTranscript: View {
                     .environment(\.measuresProseBlocks, true)
                     .padding(.horizontal, 14).padding(.top, 6)
                     .chatColumn()
-                    .scrollToChatLine($position)
+                    .scrollToChatLine($position, token: hit.map { "\($0.row):\($0.target):\(query)" })
                 }
                 .followsEnd($following, position: $position, atEnd: $endShown, holding: finding)
                 .environment(\.chatFindTarget, hit?.target)
