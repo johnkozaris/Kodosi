@@ -73,9 +73,11 @@ fun SessionChatView(
     }
     val draft = chat.draft
     var unsentMessage by rememberSaveable(session.id) { mutableStateOf(chat.attempt.value?.saved()) }
+    var savedMissingFiles by rememberSaveable(session.id) { mutableStateOf(chat.missingFiles) }
     LaunchedEffect(chat) {
-        chat.restore(unsentMessage?.let { SessionChat.Attempt.of(it) })
+        chat.restore(unsentMessage?.let { SessionChat.Attempt.of(it) }, savedMissingFiles)
         launch { snapshotFlow { draft.text.toString() }.collect(chat::draftChanged) }
+        launch { snapshotFlow { chat.missingFiles }.collect { savedMissingFiles = it } }
         chat.attempt.collect { unsentMessage = it?.saved() }
     }
     val haptics = LocalHapticFeedback.current

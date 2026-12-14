@@ -85,8 +85,8 @@ internal fun PassageText(
         bounds?.let { match ->
             LaunchedEffect(passage, match) {
                 if (!passage.revealed) {
-                    request.bringIntoView(match.inflate(margin))
                     passage.revealed = true
+                    request.bringIntoView(match.inflate(margin))
                 }
             }
         }

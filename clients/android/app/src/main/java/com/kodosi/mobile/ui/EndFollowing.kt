@@ -52,8 +52,8 @@ internal fun rememberEndFollowing(list: LazyListState, end: Int): EndFollowing {
     val following = remember(list) { EndFollowing(list, on) }
     val last by rememberUpdatedState(end)
     LaunchedEffect(list) {
-        snapshotFlow { list.layoutInfo.takeIf { it.totalItemsCount > 0 && !list.canScrollForward } }
-            .collect { if (it != null) following.on = true }
+        snapshotFlow { list.layoutInfo.totalItemsCount > 0 && !list.canScrollForward }
+            .collect { atEnd -> if (atEnd) following.on = true }
     }
     LaunchedEffect(list) {
         snapshotFlow { following.on && list.canScrollForward && !list.isScrollInProgress }.collect {

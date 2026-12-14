@@ -173,18 +173,20 @@ class SessionChat internal constructor(
         }
     }
 
-    internal fun restore(attempt: Attempt?) {
+    internal fun restore(attempt: Attempt?, missingFiles: List<String> = emptyList()) {
         if (restored || !scope.isActive) return
         restored = true
-        if (attempt == null || draft.text.isNotEmpty() || attachments.items.isNotEmpty() ||
-            this.attempt.value != null
-        ) {
+        if (draft.text.isNotEmpty() || attachments.items.isNotEmpty() || this.attempt.value != null) {
             return
         }
-        draft.setTextAndPlaceCursorAtEnd(attempt.words)
-        // SentFiles clears its private staging area at process start. Never reopen saved paths.
-        expectedFiles = attempt.files
-        this.attempt.value = attempt
+        if (attempt != null) {
+            draft.setTextAndPlaceCursorAtEnd(attempt.words)
+            // SentFiles clears its private staging area at process start. Never reopen saved paths.
+            expectedFiles = attempt.files
+            this.attempt.value = attempt
+        } else if (missingFiles.isNotEmpty()) {
+            expectedFiles = missingFiles
+        }
     }
 
     internal fun keep(words: String) {
