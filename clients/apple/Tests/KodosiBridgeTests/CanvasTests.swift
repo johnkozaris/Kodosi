@@ -413,6 +413,16 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
     #expect(rows.flatMap { $0.matches("CLOCK_MONOTONIC") } == [ChatFindHit(row: rows[0].id, target: "r1")])
     #expect(rows.flatMap { $0.matches("clock_gettime") } == [ChatFindHit(row: rows[3].id, target: rows[3].id)])
 
+    let timedJSON = [
+        itemsJSON[0],
+        chatItem("a", 4000, ["kind": .string("text"), "text": .string("Answer")]),
+        chatItem("end", 42100, ["kind": .string("turn"), "end": .string("done"), "ms": .uint(42000)]),
+    ]
+    let timed = try JSONDecoder().decode([ChatItem].self, from: JSONEncoder().encode(timedJSON))
+    let thoughtRows = ChatRow.rows(timed, live: false)
+    #expect(thoughtRows.first?.kind == .work([timed[0]], ms: 3900))
+    #expect(thoughtRows.last?.kind == .answer(text: "Answer", live: false, end: .init(ms: 42000)))
+
     let editsJSON: [JSONValue] = (0 ..< 400).map { i in
         chatItem("e\(i)", UInt64(i), ["kind": .string("tool"), "tool": .object([
             "name": .string("edit"), "kind": .string("edit"), "state": .string("done"),
