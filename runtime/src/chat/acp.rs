@@ -792,17 +792,16 @@ fn hear(open: &mut Open, message: &Value) -> Heard {
                 .position(|prompt| *prompt == number)
                 .is_some_and(|at| {
                     open.prompts.remove(at);
-                    if let Some(reply) = open.reply.take_if(|reply| reply.prompt == number) {
+                    if let Some(reply) = open.reply.take_if(|reply| reply.prompt == number)
                         // Antigravity can end normally with only its quota notice. Normalize
                         // it here so the terminal and the chat receive the same outcome.
-                        if let Some(result) = &mut result
-                            && result["stopReason"] == "end_turn"
-                            && reply.quota_reached()
-                        {
-                            result["stopReason"] = json!("quota_reached");
-                        }
-                        open.ended = turn_end(result.as_ref());
+                        && let Some(result) = &mut result
+                        && result["stopReason"] == "end_turn"
+                        && reply.quota_reached()
+                    {
+                        result["stopReason"] = json!("quota_reached");
                     }
+                    open.ended = turn_end(result.as_ref());
                     open.prompts.is_empty()
                 });
             let began = tag.starts_with("session") && result.is_some();
