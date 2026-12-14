@@ -1478,6 +1478,7 @@ impl Engine {
     }
 
     fn finish(&mut self, failed: bool, message: Option<String>, out: &mut Output) {
+        let provider = self.process.as_ref().map(|running| running.key.agent);
         // A failed server can still send an idle event without a turn identifier.
         if failed {
             self.end_process();
@@ -1505,11 +1506,24 @@ impl Engine {
                 text: None,
             })
         } else if failed {
+            let tone = message
+                .as_deref()
+                .map_or(DosiTone::Failed, conversation::tone);
             Some(DosiBody::Notice {
-                tone: message
-                    .as_deref()
-                    .map_or(DosiTone::Failed, conversation::tone),
-                text: message.map(|text| conversation::clip(text.trim(), 2000)),
+                tone,
+                text: message.map(|message| {
+                    let text = conversation::clip(message.trim(), 2000);
+                    if tone == DosiTone::SignIn
+                        && let Some(agent) = provider
+                    {
+                        let name = agent.label();
+                        if computer.is_empty() {
+                            return format!("{name}\n{text}");
+                        }
+                        return format!("{name} · {computer}\n{text}");
+                    }
+                    text
+                }),
             })
         } else {
             None

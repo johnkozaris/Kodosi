@@ -429,6 +429,28 @@ fn progress_follows_playback_and_yields_to_the_answer_even_with_late_callbacks()
 }
 
 #[test]
+fn a_lost_progress_receipt_still_wakes_the_connection_check_without_replaying_audio() {
+    let mut floor = Floor::default();
+    let now = Instant::now();
+    asked(&mut floor, now);
+    floor.sent(TURN);
+    floor.answer_text(TURN, "m", "```rust\nlet result = ", after(now, 250));
+    let sound = pulse(&tick(&mut floor, true, after(now, 1800)));
+    floor.sound_started(sound);
+    let check = floor.due().unwrap();
+    assert!(check > after(now, 1800));
+    assert!(tick(&mut floor, true, check).is_empty());
+    let next = floor.due().unwrap();
+    assert!(next > check);
+    let lost = tick(&mut floor, false, next);
+    assert!(lost.contains(&Action::Hush));
+    assert!(
+        lost.iter()
+            .any(|action| matches!(action, Action::Fill { text } if text.contains("reach")))
+    );
+}
+
+#[test]
 fn progress_stops_for_the_caller_or_an_unreachable_computer() {
     for speaking in [true, false] {
         let mut floor = Floor::default();
