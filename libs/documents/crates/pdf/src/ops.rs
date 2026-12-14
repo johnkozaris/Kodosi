@@ -264,15 +264,22 @@ fn apply_one(model: &mut Model, change: Change, assets: &mut Assets) -> Result<C
         }
         Change::Work { work } => work_on(model, work, assets, false)?,
         Change::Worked { work, .. } => work_on(model, work, assets, true)?,
-        Change::Base { asset } => {
+        Change::Base { asset, .. } => {
             let hash = hash_from_hex(&asset)
                 .ok_or_else(|| Refused::Invalid("The asset has no valid hash.".to_owned()))?;
             let bytes = assets
                 .get(&hash)
                 .ok_or_else(|| Refused::Invalid(format!("There is no asset {asset}.")))?
                 .to_vec();
-            take_file(model, bytes, assets)?;
-            Change::Base { asset }
+            let mut fresh =
+                crate::read::read(bytes, assets).map_err(|error| Refused::Invalid(error.0))?;
+            fresh.notes = std::mem::take(&mut model.notes);
+            fresh.fields = std::mem::take(&mut model.fields);
+            *model = fresh;
+            Change::Base {
+                asset,
+                pages: model.pages.clone(),
+            }
         }
         Change::Group { changes } => Change::Group {
             changes: changes
@@ -438,15 +445,47 @@ pub(crate) fn apply(
     Ok(done)
 }
 
+pub(crate) fn can_merge(base: &Model, live: &Model, outside: &Model) -> bool {
+    if base.asset != live.asset
+        && outside.asset != live.asset
+        && !base.file.starts_with(live.file.as_slice())
+    {
+        return false;
+    }
+    let mut local = Vec::new();
+    overlay_changes(base, live, &mut local);
+    local.iter().all(|change| match change {
+        Change::Field { name, value } => {
+            outside.fields.get(name) == value.as_ref()
+                || (outside.fields.get(name) == base.fields.get(name)
+                    && outside.field_ids.contains_key(name))
+        }
+        Change::Note { id, note } => {
+            outside.notes.get(id) == note.as_ref()
+                || (outside.notes.get(id) == base.notes.get(id)
+                    && note.as_ref().is_none_or(|note| {
+                        outside.pages.iter().find(|page| page.id == note.page)
+                            == base.pages.iter().find(|page| page.id == note.page)
+                    }))
+        }
+        _ => false,
+    })
+}
+
 pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
     let mut changes = Vec::new();
-    if from.pages != to.pages {
+    if from.asset != to.asset {
         changes.push(Change::Base {
             asset: to.asset.clone(),
+            pages: to.pages.clone(),
         });
     }
     overlay_changes(from, to, &mut changes);
-    changes
+    if changes.len() > 1 {
+        vec![Change::Group { changes }]
+    } else {
+        changes
+    }
 }
 
 fn overlay_changes(from: &Model, to: &Model, changes: &mut Vec<Change>) {
