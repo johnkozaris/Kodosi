@@ -445,31 +445,40 @@ pub(crate) fn apply(
     Ok(done)
 }
 
-pub(crate) fn can_merge(base: &Model, live: &Model, outside: &Model) -> bool {
-    if base.asset != live.asset
-        && outside.asset != live.asset
-        && !base.file.starts_with(live.file.as_slice())
-    {
-        return false;
+pub(crate) fn can_merge(
+    base: &Model,
+    live: &Model,
+    outside: &Model,
+    since: &[Ordered<Change>],
+) -> bool {
+    fn safe_change(change: &Change, base: &Model, live: &Model, outside: &Model) -> bool {
+        match change {
+            Change::Group { changes } => {
+                changes.iter().all(|c| safe_change(c, base, live, outside))
+            }
+            Change::Worked { .. } | Change::Base { .. } => outside.asset == live.asset,
+            Change::Field { name, .. } => {
+                let current = live.fields.get(name);
+                outside.fields.get(name) == current
+                    || (outside.fields.get(name) == base.fields.get(name)
+                        && outside.field_ids.contains_key(name))
+            }
+            Change::Note { id, .. } => {
+                let current = live.notes.get(id);
+                outside.notes.get(id) == current
+                    || (outside.notes.get(id) == base.notes.get(id)
+                        && current.is_none_or(|note| {
+                            outside.pages.iter().find(|page| page.id == note.page)
+                                == base.pages.iter().find(|page| page.id == note.page)
+                        }))
+            }
+            Change::Ops { .. } | Change::Work { .. } => false,
+        }
     }
-    let mut local = Vec::new();
-    overlay_changes(base, live, &mut local);
-    local.iter().all(|change| match change {
-        Change::Field { name, value } => {
-            outside.fields.get(name) == value.as_ref()
-                || (outside.fields.get(name) == base.fields.get(name)
-                    && outside.field_ids.contains_key(name))
-        }
-        Change::Note { id, note } => {
-            outside.notes.get(id) == note.as_ref()
-                || (outside.notes.get(id) == base.notes.get(id)
-                    && note.as_ref().is_none_or(|note| {
-                        outside.pages.iter().find(|page| page.id == note.page)
-                            == base.pages.iter().find(|page| page.id == note.page)
-                    }))
-        }
-        _ => false,
-    })
+    since
+        .iter()
+        .filter(|ordered| !ordered.client.starts_with("file:"))
+        .all(|ordered| safe_change(&ordered.change, base, live, outside))
 }
 
 pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {

@@ -130,7 +130,12 @@ pub trait Format: 'static {
 
     fn compare(from: &Self::Model, to: &Self::Model) -> Vec<Self::Change>;
 
-    fn can_merge(_base: &Self::Model, _live: &Self::Model, _outside: &Self::Model) -> bool {
+    fn can_merge(
+        _base: &Self::Model,
+        _live: &Self::Model,
+        _outside: &Self::Model,
+        _since: &[Ordered<Self::Change>],
+    ) -> bool {
         true
     }
 

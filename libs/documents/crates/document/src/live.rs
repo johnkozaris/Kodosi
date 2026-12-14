@@ -648,12 +648,38 @@ impl<F: Format> Document<F> {
                 F::apply(&mut state, ordered.change.clone(), &[], &mut assets).ok()?;
                 applied = ordered.rev;
             }
-            let changes = F::compare(&state, new);
+            let since = log.as_slice();
+            let has_local = since
+                .iter()
+                .any(|ordered| !ordered.client.starts_with("file:"));
+            let has_file = since
+                .iter()
+                .any(|ordered| ordered.client.starts_with("file:"));
+            let (changes, safe) = if !has_local {
+                (F::compare(&self.model, new), true)
+            } else if has_file {
+                let mut merged_assets = self.assets.clone();
+                let mut merged = F::read(&self.original, &mut merged_assets).ok()?;
+                for ordered in &self.log {
+                    if ordered.rev <= saved || ordered.client.starts_with("file:") {
+                        F::apply(&mut merged, ordered.change.clone(), &[], &mut merged_assets)
+                            .ok()?;
+                    }
+                }
+                (
+                    F::compare(&merged, new),
+                    F::can_merge(&merged, &self.model, new, since),
+                )
+            } else {
+                (
+                    F::compare(&state, new),
+                    F::can_merge(&state, &self.model, new, since),
+                )
+            };
             let distance = F::distance(&changes);
             if nearest.as_ref().is_none_or(|(best, chosen)| {
                 distance < *best || (distance == *best && chosen.is_none())
             }) {
-                let safe = F::can_merge(&state, &self.model, new);
                 nearest = Some((distance, safe.then_some(changes)));
             }
         }

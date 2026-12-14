@@ -46,8 +46,8 @@ impl Format for Pdf {
         ops::compare(from, to)
     }
 
-    fn can_merge(base: &Model, live: &Model, outside: &Model) -> bool {
-        ops::can_merge(base, live, outside)
+    fn can_merge(base: &Model, live: &Model, outside: &Model, since: &[Ordered<Change>]) -> bool {
+        ops::can_merge(base, live, outside, since)
     }
 
     fn base_asset(model: &Model) -> Option<document::Hash> {

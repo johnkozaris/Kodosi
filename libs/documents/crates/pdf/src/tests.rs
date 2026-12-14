@@ -206,6 +206,18 @@ fn a_field_save_keeps_external_page_edits_with_unchanged_geometry() {
     assert!(accepted.contains(&Effect::FileTaken));
     assert_eq!(reopened.model().fields["name"], "Pat");
     assert_eq!(saved(reopened.model(), &theirs), theirs);
+
+    // Consecutive external writes before auto-save must both be accepted.
+    let second = pdf_with("third version");
+    let accepted_second = reopened.step(Input::FileChanged {
+        file: second.clone(),
+        writer: "editor".into(),
+    });
+    assert!(accepted_second.contains(&Effect::FileTaken));
+    assert_eq!(
+        text_of(&saved(reopened.model(), &second), 1),
+        text_of(&second, 1)
+    );
 }
 
 #[test]
