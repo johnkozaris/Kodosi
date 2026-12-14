@@ -154,12 +154,7 @@ impl Form {
         match answer {
             ChatAnswer::Deny { text: None } => return Some(json!({"action":"decline"})),
             ChatAnswer::Deny { text: Some(words) } => {
-                let mut targets = self
-                    .0
-                    .iter()
-                    .filter(|field| !field.optional || self.0.len() == 1);
-                if let Some(field) = targets.next()
-                    && targets.next().is_none()
+                if let [field] = self.0.as_slice()
                     && field.takes_text(words)
                 {
                     field.answer(std::slice::from_ref(words), &mut content)?;
@@ -270,7 +265,8 @@ impl Field {
     fn takes_text(&self, words: &str) -> bool {
         match &self.kind {
             Kind::Choice { options, .. } => {
-                self.other.is_some() || options.iter().any(|(label, _)| label == words.trim())
+                (self.optional && self.other.is_some())
+                    || options.iter().any(|(label, _)| label == words.trim())
             }
             Kind::Text(_) | Kind::Number { .. } => true,
         }

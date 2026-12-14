@@ -3719,14 +3719,14 @@ fn provider_forms_can_omit_an_optional_comment_but_not_the_required_city() {
                 .is_none()
         );
         let typed = ChatAnswer::Deny {
-            text: Some("Paris".into()),
+            text: Some("Actually skip this".into()),
         };
         assert_eq!(
             play.agent
                 .decision(&mut play.chat, "squestion", &typed, None),
-            Some(json!({"action":"accept","content":{"city":"Paris"}}))
+            Some(json!({"action":"decline"}))
         );
-        assert!(play.chat.queued().is_empty());
+        assert_eq!(play.chat.queued().len(), 1);
     }
     for mut play in with_form(&json!({"properties":{"rail":{"type":"boolean"}}})) {
         let empty = ChatAnswer::Answers {

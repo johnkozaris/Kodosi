@@ -448,7 +448,7 @@ Column {
         }
 
         Loader {
-            active: root.thoughtOnly || (root.thoughtOpen && root.reasoning.length > 0)
+            active: root.open && (root.thoughtOnly || (root.thoughtOpen && root.reasoning.length > 0))
             visible: active
             width: parent.width
             sourceComponent: Well {
