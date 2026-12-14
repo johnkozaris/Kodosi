@@ -246,7 +246,7 @@ impl Outbox {
 
     pub(super) fn rejected(&mut self, retry: bool) -> Option<DosiRecord> {
         if self.head == Head::Writing {
-            if retry || matches!(self.pending.front(), Some(DosiRecord::Stop { .. })) {
+            if retry {
                 self.head = Head::Retry;
                 return None;
             }

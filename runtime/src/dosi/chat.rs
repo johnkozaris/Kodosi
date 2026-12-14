@@ -987,6 +987,16 @@ impl Chat {
                         out.item(&notice);
                         self.write(notice, out);
                     }
+                    Some(DosiRecord::Stop { turn }) => {
+                        if let Some(ask) = self
+                            .asks
+                            .iter_mut()
+                            .find(|ask| ask.turn == turn && ask.state == Asked::Withdrawing)
+                        {
+                            ask.state = Asked::Waiting;
+                            out.snapshot = true;
+                        }
+                    }
                     _ => {}
                 }
                 if let Log::Shared(shared) = &mut self.log {
