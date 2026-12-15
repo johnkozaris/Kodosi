@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
+use stream::detail::{Coverage, Update};
 pub use stream::{Codec, FrameKind, viewer::Frame};
 use tokio::{sync::mpsc, time::Instant};
 
@@ -49,7 +50,7 @@ pub(crate) enum Arrival {
 pub(crate) struct Viewing {
     holds: Holds,
     last: Option<u32>,
-    detail: stream::detail::Coverage,
+    detail: Coverage,
     waiting_since: Option<Instant>,
     asked_at: Option<Instant>,
     heard_at: Option<Instant>,
@@ -61,7 +62,7 @@ impl Viewing {
         Self {
             holds: Holds::Nothing,
             last: None,
-            detail: stream::detail::Coverage::empty(),
+            detail: Coverage::empty(),
             waiting_since: None,
             asked_at: None,
             heard_at: None,
@@ -101,10 +102,11 @@ impl Viewing {
         self.detail.show(frame.detail.as_ref());
     }
 
-    pub(crate) fn detail(&self, tile: &stream::detail::Update) -> Option<Bytes> {
-        if self.holds != Holds::Stream || self.stale {
-            return None;
-        }
+    pub(crate) fn reached(&self, tile: &Update) -> bool {
+        self.holds == Holds::Stream && !self.stale && self.detail.reached(tile)
+    }
+
+    pub(crate) fn detail(&self, tile: &Update) -> Option<Bytes> {
         self.detail.display(tile)
     }
 

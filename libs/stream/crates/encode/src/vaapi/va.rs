@@ -44,6 +44,7 @@ pub(super) const PACKED_SLICE: u32 = 0x4;
 
 pub(super) const FOURCC_NV12: u32 = u32::from_le_bytes(*b"NV12");
 pub(super) const FOURCC_BGRX: u32 = u32::from_le_bytes(*b"BGRX");
+const FOURCC_XRGB: u32 = u32::from_le_bytes(*b"XRGB");
 const FOURCC_RGBX: u32 = u32::from_le_bytes(*b"RGBX");
 const DRM_XRGB8888: u32 = u32::from_le_bytes(*b"XR24");
 const DRM_XBGR8888: u32 = u32::from_le_bytes(*b"XB24");
@@ -1086,6 +1087,41 @@ impl Surface {
             id: display.import(buffer)?,
             size: (buffer.width as usize, buffer.height as usize),
         })
+    }
+
+    pub(super) fn read_bgra<T>(
+        &self,
+        rect: Rectangle,
+        read: impl FnOnce(&[u8], usize) -> Option<T>,
+    ) -> Option<T> {
+        let image = self.display.derive_image(self.id).ok()?;
+        let result = self.display.mapped(image.buffer, |data| {
+            let x = usize::try_from(rect.x).ok()?;
+            let y = usize::try_from(rect.y).ok()?;
+            let w = usize::from(rect.width);
+            let h = usize::from(rect.height);
+            let pitch = image.pitches[0] as usize;
+            let offset = image.offsets[0] as usize + y * pitch + x * 4;
+            let length = h.checked_sub(1)? * pitch + w * 4;
+            // vaDeriveImage maps the imported bytes directly. Intel reports
+            // the DRM word order (XRGB) for a little-endian BGRX plane.
+            if image.planes != 1
+                || image.format.bits_per_pixel != 32
+                || !matches!(image.format.fourcc, FOURCC_BGRX | FOURCC_XRGB)
+                || x + w > usize::from(image.width)
+                || y + h > usize::from(image.height)
+                || (x + w) * 4 > pitch
+                || offset + length > image.data_size as usize
+            {
+                return None;
+            }
+            // SAFETY: the crop fits this mapped plane and read cannot keep the slice.
+            let bytes =
+                unsafe { std::slice::from_raw_parts(data.cast::<u8>().add(offset), length) };
+            read(bytes, pitch)
+        });
+        self.display.destroy_image(&image);
+        result.ok().flatten()
     }
 
     pub(super) const fn id(&self) -> Id {

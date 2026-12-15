@@ -398,7 +398,9 @@ impl Worker<'_> {
         }
         self.region = picture.region;
         self.ticket = picture.ticket;
-        pixels::lock(self.shared).spare = picture.bgra;
+        if let Some(spare) = std::sync::Arc::into_inner(picture.bgra) {
+            pixels::lock(self.shared).spare = spare;
+        }
         self.sharpening = Convergence::default();
         self.pass_at = self.cleanup.drawn(changed).then(|| Instant::now() + STILL);
         self.missing = true;

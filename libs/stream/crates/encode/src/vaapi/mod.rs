@@ -243,6 +243,13 @@ enum Taken {
 }
 
 impl Taken {
+    fn ticket(&self) -> Option<&crate::detail::Ticket> {
+        match self {
+            Self::Pixels(pixels) => pixels.ticket.as_ref(),
+            Self::Converted(converted) => converted.ticket.as_ref(),
+        }
+    }
+
     fn size(&self) -> (usize, usize) {
         match self {
             Self::Pixels(pixels) => (pixels.width, pixels.height),
@@ -273,7 +280,11 @@ impl Taken {
 
     fn spare(self, slot: &mut Slot) {
         match self {
-            Self::Pixels(pixels) => slot.spare = pixels.bgra,
+            Self::Pixels(pixels) => {
+                if let Some(spare) = Arc::into_inner(pixels.bgra) {
+                    slot.spare = spare;
+                }
+            }
             Self::Converted(converted) => slot.spare_surface = Some(converted.surface),
         }
     }
@@ -419,12 +430,8 @@ impl Worker<'_> {
             }
         };
         let size = data.len();
-        let ticket = match last {
-            Taken::Pixels(pixels) => pixels.ticket.as_ref(),
-            Taken::Converted(_) => None,
-        };
         let taken = crate::detail::emit(
-            ticket,
+            last.ticket(),
             self.output,
             Encoded {
                 codec,

@@ -126,6 +126,11 @@ final class VideoDetailTexture {
     private var texture: Texture?
     private var transparent: Buffer?
 
+    func stop() {
+        texture = nil
+        transparent = nil
+    }
+
     func apply(_ batch: VideoDetail.Batch, size: CGSize, commands: any MTLCommandBuffer) -> Texture? {
         if batch.reset || texture?.width != Int(size.width) || texture?.height != Int(size.height) {
             texture = nil

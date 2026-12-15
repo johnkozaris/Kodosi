@@ -9,7 +9,7 @@ use stream::{Format, Region};
 use crate::{Output, Pace, Picture, Settings, detail};
 
 pub(crate) struct Pixels {
-    pub(crate) bgra: Vec<u8>,
+    pub(crate) bgra: Arc<Vec<u8>>,
     pub(crate) width: usize,
     pub(crate) height: usize,
     pub(crate) region: Option<Region>,
@@ -130,16 +130,23 @@ impl Encoder {
         if even_width < 2 || even_height < 2 || bgra.len() < bytes {
             return;
         }
+        if changed == 0.0
+            && self
+                .detail
+                .unchanged((width, height), region, Some(&bgra[..bytes]))
+        {
+            return;
+        }
         let mut kept = {
             let mut slot = lock(&self.shared);
             #[cfg(target_os = "linux")]
             if let Some(waiting) = slot.converted.take() {
                 slot.spare_surface = Some(waiting.surface);
             }
-            match slot.picture.take() {
-                Some(waiting) => waiting.bgra,
-                None => std::mem::take(&mut slot.spare),
-            }
+            slot.picture
+                .take()
+                .and_then(|waiting| Arc::into_inner(waiting.bgra))
+                .unwrap_or_else(|| std::mem::take(&mut slot.spare))
         };
         kept.clear();
         if width == even_width {
@@ -150,11 +157,17 @@ impl Encoder {
                 kept.extend_from_slice(&row[..even_width * 4]);
             }
         }
-        let ticket = self.detail.capture(picture, region, changed);
+        let bgra = Arc::new(kept);
+        let (ticket, spare) = self
+            .detail
+            .share(&bgra, (even_width, even_height), region, changed);
         self.change(|slot| {
+            if let Some(spare) = spare {
+                slot.spare = spare;
+            }
             slot.picture = Some(Pixels {
                 ticket,
-                bgra: kept,
+                bgra,
                 width: even_width,
                 height: even_height,
                 region,

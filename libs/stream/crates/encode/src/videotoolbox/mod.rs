@@ -36,10 +36,7 @@ struct Buffer {
 // SAFETY: Core Video retains buffers atomically, and nothing writes a picture the encoder has.
 unsafe impl Send for Buffer {}
 
-struct Lease(CFRetained<IOSurfaceRef>);
-
-// SAFETY: the pool only reuses a surface after every reader gives up its use count.
-unsafe impl Send for Lease {}
+pub(crate) struct Lease(CFRetained<IOSurfaceRef>);
 
 impl Lease {
     fn new(surface: &IOSurfaceRef) -> Self {
@@ -49,16 +46,40 @@ impl Lease {
     }
 }
 
+impl Clone for Lease {
+    fn clone(&self) -> Self {
+        Self::new(&self.0)
+    }
+}
+
 impl Drop for Lease {
     fn drop(&mut self) {
         self.0.decrement_use_count();
     }
 }
 
+#[derive(Clone)]
+pub(crate) enum Original {
+    Screen(CFRetained<CVPixelBuffer>),
+    Browser(Lease),
+}
+
+// SAFETY: ScreenCaptureKit retains immutable pictures. The browser pool
+// cannot reuse a surface until every lease releases its use count.
+unsafe impl Send for Original {}
+
+impl Original {
+    pub(crate) fn surface(&self) -> Option<CFRetained<IOSurfaceRef>> {
+        match self {
+            Self::Screen(buffer) => CVPixelBufferGetIOSurface(Some(buffer)),
+            Self::Browser(surface) => Some(surface.0.clone()),
+        }
+    }
+}
+
 enum Input {
     Ready(Buffer),
-    Pooled(Lease, Option<Region>, Option<detail::Ticket>),
-    Captured(Buffer, f64),
+    Original(Original, Option<Region>, f64),
 }
 
 impl Buffer {
@@ -77,45 +98,54 @@ fn even_size(surface: &IOSurfaceRef) -> (usize, usize) {
 impl Input {
     fn size(&self) -> (usize, usize) {
         match self {
-            Self::Ready(buffer) | Self::Captured(buffer, _) => buffer.size(),
-            Self::Pooled(surface, ..) => even_size(&surface.0),
+            Self::Ready(buffer) => buffer.size(),
+            Self::Original(Original::Screen(buffer), ..) => (
+                CVPixelBufferGetWidth(buffer),
+                CVPixelBufferGetHeight(buffer),
+            ),
+            Self::Original(Original::Browser(surface), ..) => even_size(&surface.0),
         }
     }
 
-    fn prepare(self, converter: &mut Option<Converter>, gate: &Gate) -> Result<Buffer, String> {
+    fn prepare(
+        self,
+        converter: &mut Option<Converter>,
+        gate: &Gate,
+        can_skip: bool,
+    ) -> Result<Option<Buffer>, String> {
+        let (width, height) = self.size();
         match self {
-            Self::Ready(buffer) => Ok(buffer),
-            Self::Pooled(surface, region, ticket) => objc2::rc::autoreleasepool(|_| {
-                let (width, height) = even_size(&surface.0);
-                let picture = converter_for(converter)?.surface(&surface.0, width, height)?;
-                Ok(Buffer {
-                    picture,
-                    region,
-                    ticket,
-                })
-            }),
-            Self::Captured(buffer, changed) => objc2::rc::autoreleasepool(|_| {
-                let surface =
-                    CVPixelBufferGetIOSurface(Some(&buffer.picture)).ok_or("no capture surface")?;
-                let (width, height) = buffer.size();
-                let region = buffer.region;
+            Self::Ready(buffer) => Ok(Some(buffer)),
+            Self::Original(original, region, changed) => objc2::rc::autoreleasepool(|_| {
+                let surface = original.surface().ok_or("no capture surface")?;
                 let previous = gate.detail().reference();
+                let reference = previous.as_ref().and_then(Original::surface);
                 let converter = converter_for(converter)?;
                 let tracking = converter.tracking();
                 let (picture, mask) =
-                    converter.capture(&surface, width, height, previous.as_deref())?;
+                    converter.capture(&surface, width, height, reference.as_deref())?;
+                let layer = gate.detail();
+                // A borrowed CEF picture has to be copied before its paint
+                // callback returns. Do not replace that newer copy here.
+                if matches!(gate.lock().picture, Some(Input::Ready(_))) {
+                    return Ok(None);
+                }
+                if can_skip
+                    && mask.is_some_and(|blocks| blocks.iter().all(|&v| v == 0))
+                    && layer.unchanged((width, height), region, None)
+                {
+                    return Ok(None);
+                }
                 let ticket = if tracking && (previous.is_none() || mask.is_some()) {
-                    gate.detail()
-                        .captured(&buffer.picture, (width, height), region, changed, mask)
+                    layer.captured(original, (width, height), region, changed, mask)
                 } else {
-                    gate.detail()
-                        .capture(Picture::Surface(&surface), region, changed)
+                    layer.capture(Picture::Surface(&surface), region, changed)
                 };
-                Ok(Buffer {
+                Ok(Some(Buffer {
                     picture,
                     region,
                     ticket,
-                })
+                }))
             }),
         }
     }
@@ -358,7 +388,11 @@ impl Encoder {
 
     pub(crate) fn encode(&mut self, picture: Picture<'_>, region: Option<Region>, changed: f64) {
         match self.input(picture, region, changed) {
-            Ok(Some(input)) => {
+            Ok(Some(mut input)) => {
+                let layer = matches!(input, Input::Ready(_)).then(|| self.gate.detail());
+                if let (Some(layer), Input::Ready(buffer)) = (&layer, &mut input) {
+                    buffer.ticket = layer.capture(picture, region, changed);
+                }
                 // Release superseded pictures outside the encoder lock.
                 drop(self.gate.change(|slot| {
                     slot.changed = (slot.changed + changed).min(1.0);
@@ -383,12 +417,9 @@ impl Encoder {
             // Do not block ScreenCaptureKit on a GPU fence or copy a capture
             // that a newer one can supersede before it reaches the encoder.
             Picture::Captured(buffer) => {
-                return Ok(Some(Input::Captured(
-                    Buffer {
-                        picture: buffer.retain(),
-                        region,
-                        ticket: None,
-                    },
+                return Ok(Some(Input::Original(
+                    Original::Screen(buffer.retain()),
+                    region,
                     changed,
                 )));
             }
@@ -398,8 +429,11 @@ impl Encoder {
                     return Ok(None);
                 }
                 if matches!(source, Picture::Pooled(_)) {
-                    let ticket = self.gate.detail().capture(source, region, changed);
-                    return Ok(Some(Input::Pooled(Lease::new(surface), region, ticket)));
+                    return Ok(Some(Input::Original(
+                        Original::Browser(Lease::new(surface)),
+                        region,
+                        changed,
+                    )));
                 }
                 converter_for(&mut self.converter)?.surface(surface, width, height)?
             }
@@ -420,11 +454,10 @@ impl Encoder {
                 )?
             }
         };
-        let ticket = self.gate.detail().capture(source, region, changed);
         Ok(Some(Input::Ready(Buffer {
             picture,
             region,
-            ticket,
+            ticket: None,
         })))
     }
 
@@ -590,8 +623,19 @@ fn work(gate: &Arc<Gate>) {
     let mut submitted: usize = 0;
     while let Some(submission) = next(gate, last.as_ref(), session.as_ref().map(Session::shape)) {
         if let Some(input) = submission.picture {
-            match input.prepare(&mut converter, gate) {
-                Ok(buffer) => last = Some(buffer),
+            let can_skip = submission.repair == Repair::None && submission.held.is_empty();
+            match input.prepare(&mut converter, gate, can_skip) {
+                Ok(Some(buffer)) => last = Some(buffer),
+                Ok(None) => {
+                    gate.change(|slot| {
+                        if let Some(choice) = submission.choice {
+                            slot.rate.coded(choice, 0, Instant::now());
+                        }
+                        slot.repair = slot.repair.max(submission.repair);
+                        slot.held.extend(submission.held);
+                    });
+                    continue;
+                }
                 Err(problem) => {
                     gate.failed_submission(submission.choice, problem);
                     continue;
@@ -794,6 +838,23 @@ mod tests {
         assert!(b.is_in_use());
         drop(video);
         assert!(!b.is_in_use());
+    }
+
+    #[test]
+    fn browser_detail_holds_a_read_lease_only_until_the_encoder_stops() {
+        let image = surface();
+        let (frames, mut video) = start(
+            Format {
+                detail: true,
+                ..Format::default()
+            },
+            8_000_000,
+        );
+        video.encode(Picture::Pooled(&image), None, 1.0);
+        assert!(next(&frames).detail.is_some());
+        assert!(image.is_in_use());
+        drop(video);
+        assert!(!image.is_in_use());
     }
 
     #[test]

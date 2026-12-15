@@ -241,20 +241,15 @@ impl Converter {
         surface: &IOSurfaceRef,
         width: usize,
         height: usize,
-        previous: Option<&CVPixelBuffer>,
+        previous: Option<&IOSurfaceRef>,
     ) -> Result<(CFRetained<CVPixelBuffer>, Option<&[u32]>), String> {
         let count = width.div_ceil(BLOCK) * height.div_ceil(BLOCK);
         let length = count * size_of::<u32>();
-        let previous = previous
-            .and_then(|p| CVPixelBufferGetIOSurface(Some(p)))
-            .filter(|p| p.width() == width && p.height() == height);
-        let reference = previous
-            .as_deref()
-            .filter(|_| self.tracked.is_some())
-            .and_then(|p| {
-                self.texture(p, MTLPixelFormat::BGRA8Unorm, width, height, 0)
-                    .ok()
-            });
+        let previous = previous.filter(|p| p.width() & !1 == width && p.height() & !1 == height);
+        let reference = previous.filter(|_| self.tracked.is_some()).and_then(|p| {
+            self.texture(p, MTLPixelFormat::BGRA8Unorm, width, height, 0)
+                .ok()
+        });
         if reference.is_some() && self.mask.as_ref().is_none_or(|mask| mask.length() < length) {
             self.mask = self
                 .device
@@ -471,12 +466,13 @@ mod tests {
             pixels[(width * height - 1) * 4 + 2] = 1;
             copy_rows(&b, &pixels, width, height, width * 4).unwrap();
             let surface = CVPixelBufferGetIOSurface(Some(&b)).unwrap();
+            let previous = CVPixelBufferGetIOSurface(Some(&a)).unwrap();
             let (_, mask) = converter
-                .capture(&surface, width, height, Some(&a))
+                .capture(&surface, width, height, Some(&previous))
                 .unwrap();
             assert_eq!(mask.unwrap(), [2, 0, 0, 0, 0, 1]);
             let (_, mask) = converter
-                .capture(&surface, width, height, Some(&b))
+                .capture(&surface, width, height, Some(&surface))
                 .unwrap();
             assert_eq!(mask.unwrap(), [0; 6]);
         });

@@ -248,11 +248,7 @@ impl Encoder {
         else {
             return false;
         };
-        let imported = importer.encode(encoder.shared(), &frame.0, crop, size, region, changed);
-        if imported {
-            encoder.detail.invalidate();
-        }
-        imported
+        importer.encode(encoder, &frame.0, crop, size, region, changed)
     }
 
     pub fn want_key(&mut self) {

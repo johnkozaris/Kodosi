@@ -8,16 +8,14 @@ use std::{
 };
 
 use bytes::Bytes;
-#[cfg(target_os = "macos")]
-use objc2_core_foundation::{CFRetained, Type};
-#[cfg(target_os = "macos")]
-use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetIOSurface};
 use stream::{
     Codec, Encoded, FrameKind, Region,
     detail::{BLOCK, MAX_PIXELS, MAX_REFRESH, MAX_TILE_PIXELS, Update},
 };
 
-use crate::{Output, Picture, Settings};
+use crate::{Output, Settings, retry_after};
+#[cfg(target_os = "macos")]
+use crate::{Picture, videotoolbox::Original};
 
 const SETTLE: Duration = Duration::from_millis(160);
 const EDIT: Duration = Duration::from_millis(65);
@@ -41,15 +39,8 @@ struct Shared {
 }
 
 #[cfg(target_os = "macos")]
-struct Desktop(CFRetained<CVPixelBuffer>);
-
-// SAFETY: the retained ScreenCaptureKit images are immutable while compared or read.
-#[cfg(target_os = "macos")]
-unsafe impl Send for Desktop {}
-
-#[cfg(target_os = "macos")]
 struct Rounding {
-    before: Desktop,
+    before: Original,
     until: Instant,
     pending: Vec<u8>,
 }
@@ -81,6 +72,11 @@ impl Ticket {
 }
 
 impl Layer {
+    #[cfg(target_os = "linux")]
+    pub(crate) fn enabled(&self) -> bool {
+        self.worker.is_some()
+    }
+
     pub(crate) fn new(settings: Settings, output: Arc<dyn Output>) -> Self {
         let mut layer = Self {
             output,
@@ -137,15 +133,14 @@ impl Layer {
     }
 
     #[cfg(target_os = "macos")]
-    pub(crate) fn reference(&self) -> Option<CFRetained<CVPixelBuffer>> {
-        let state = self.worker.as_ref()?.shared.lock();
-        Some(state.desktop.as_ref()?.0.clone())
+    pub(crate) fn reference(&self) -> Option<Original> {
+        self.worker.as_ref()?.shared.lock().desktop.clone()
     }
 
     #[cfg(target_os = "macos")]
     pub(crate) fn captured(
         &self,
-        picture: &CVPixelBuffer,
+        picture: Original,
         size: (usize, usize),
         region: Option<Region>,
         changed: f64,
@@ -158,6 +153,9 @@ impl Layer {
         };
         let mut state = shared.lock();
         state.reset |= state.desktop.is_none() || mask.is_none();
+        if !state.pixels.is_empty() {
+            state.pixels = Arc::default();
+        }
         state.begin(size, region);
         if !state.reset
             && let Some(mask) = mask
@@ -168,31 +166,90 @@ impl Layer {
                 state.track(mask, changed, Instant::now());
             }
         }
-        state.desktop = Some(Desktop(picture.retain()));
+        state.desktop = Some(picture);
         Some(Ticket {
             shared: Arc::downgrade(shared),
             stamp: state.stamp,
         })
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    pub(crate) fn pixels(
+        &self,
+        bytes: &[u8],
+        (width, height): (usize, usize),
+        stride: usize,
+        region: Option<Region>,
+        changed: f64,
+    ) -> Option<Ticket> {
+        let shared = &self.worker.as_ref()?.shared;
+        let size = bounds(width, height)?;
+        if stride < width * 4
+            || bytes.len() < stride.checked_mul(height - 1)?.checked_add(width * 4)?
+        {
+            return None;
+        }
+        let mut state = shared.lock();
+        state.capture(bytes, size, stride, region, changed);
+        Some(Ticket {
+            shared: Arc::downgrade(shared),
+            stamp: state.stamp,
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub(crate) fn share(
+        &self,
+        pixels: &Arc<Vec<u8>>,
+        (width, height): (usize, usize),
+        region: Option<Region>,
+        changed: f64,
+    ) -> (Option<Ticket>, Option<Vec<u8>>) {
+        let Some(worker) = &self.worker else {
+            return (None, None);
+        };
+        let Some(size) = bounds(width, height) else {
+            self.invalidate();
+            return (None, None);
+        };
+        let mut state = worker.shared.lock();
+        state.compare(pixels, size, width * 4, region, changed);
+        // The encoder and the PNG worker read one immutable capture. Whichever
+        // releases the previous picture last can recycle its allocation.
+        let previous = std::mem::replace(&mut state.pixels, Arc::clone(pixels));
+        let ticket = Ticket {
+            shared: Arc::downgrade(&worker.shared),
+            stamp: state.stamp,
+        };
+        (Some(ticket), Arc::into_inner(previous))
+    }
+
+    pub(crate) fn unchanged(
+        &self,
+        size: (usize, usize),
+        region: Option<Region>,
+        bytes: Option<&[u8]>,
+    ) -> bool {
+        self.worker.as_ref().is_some_and(|worker| {
+            let state = worker.shared.lock();
+            state.published
+                && !state.reset
+                && state.size.map(usize::from) == [size.0, size.1]
+                && state.region == region
+                && bytes.is_none_or(|pixels| state.pixels.as_slice() == pixels)
+        })
+    }
+
+    #[cfg(target_os = "macos")]
     pub(crate) fn capture(
         &self,
         picture: Picture<'_>,
         region: Option<Region>,
         changed: f64,
     ) -> Option<Ticket> {
-        let shared = &self.worker.as_ref()?.shared;
-        let read = |bytes: &[u8], width: usize, height: usize, stride: usize| {
-            let size = bounds(width, height)?;
-            if stride < width * 4 || bytes.len() < stride.checked_mul(height)? {
-                return None;
-            }
-            let mut state = shared.lock();
-            state.capture(bytes, size, stride, region, changed);
-            Some(Ticket {
-                shared: Arc::downgrade(shared),
-                stamp: state.stamp,
-            })
+        self.worker.as_ref()?;
+        let read = |bytes: &[u8], width, height, stride| {
+            self.pixels(bytes, (width, height), stride, region, changed)
         };
         let ticket = match picture {
             Picture::Pixels {
@@ -200,9 +257,7 @@ impl Layer {
                 width,
                 height,
             } => read(bgra, width, height, width.saturating_mul(4)),
-            #[cfg(target_os = "macos")]
             Picture::Surface(surface) | Picture::Pooled(surface) => read_surface(surface, read),
-            #[cfg(target_os = "macos")]
             Picture::Nv12(_) | Picture::Captured(_) => None,
         };
         if ticket.is_none() {
@@ -337,9 +392,9 @@ struct State {
     stamp: u32,
     size: [u16; 2],
     region: Option<Region>,
-    pixels: Vec<u8>,
+    pixels: Arc<Vec<u8>>,
     #[cfg(target_os = "macos")]
-    desktop: Option<Desktop>,
+    desktop: Option<Original>,
     #[cfg(target_os = "macos")]
     rounding: Option<Rounding>,
     blocks: Vec<Block>,
@@ -361,7 +416,7 @@ impl State {
             stamp: 0,
             size: [0, 0],
             region: None,
-            pixels: Vec::new(),
+            pixels: Arc::default(),
             #[cfg(target_os = "macos")]
             desktop: None,
             #[cfg(target_os = "macos")]
@@ -411,6 +466,7 @@ impl State {
         let visible = mask.iter().filter(|&&level| level > 1).count();
         let starting = self.rounding.is_none();
         if starting
+            && matches!(self.desktop, Some(Original::Screen(_)))
             && faint >= 32
             && faint * 2 < mask.len()
             && visible * 50 < mask.len()
@@ -457,8 +513,8 @@ impl State {
         let check = self.rounding.take()?;
         let [width, height] = self.size.map(usize::from);
         let columns = self.columns();
-        let before = CVPixelBufferGetIOSurface(Some(&check.before.0))?;
-        let after = CVPixelBufferGetIOSurface(Some(&self.desktop.as_ref()?.0))?;
+        let before = check.before.surface()?;
+        let after = self.desktop.as_ref()?.surface()?;
         read_surface(&before, |old, _, _, a| {
             read_surface(&after, |new, _, _, b| {
                 for (i, &shifts) in check.pending.iter().enumerate() {
@@ -481,6 +537,7 @@ impl State {
         None
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     fn capture(
         &mut self,
         source: &[u8],
@@ -489,35 +546,53 @@ impl State {
         region: Option<Region>,
         changed: f64,
     ) {
+        if !self.compare(source, size, stride, region, changed) {
+            return;
+        }
+        let [w, h] = size.map(usize::from);
+        let row = w * 4;
+        if Arc::get_mut(&mut self.pixels).is_none() {
+            self.pixels = Arc::default();
+        }
+        let pixels = Arc::make_mut(&mut self.pixels);
+        pixels.clear();
+        pixels.reserve(row * h);
+        if stride == row {
+            pixels.extend_from_slice(&source[..row * h]);
+        } else {
+            for bytes in source.chunks(stride).take(h) {
+                pixels.extend_from_slice(&bytes[..row]);
+            }
+        }
+    }
+
+    fn compare(
+        &mut self,
+        source: &[u8],
+        size: [u16; 2],
+        stride: usize,
+        region: Option<Region>,
+        changed: f64,
+    ) -> bool {
         #[cfg(target_os = "macos")]
         {
             self.reset |= self.desktop.take().is_some();
         }
         self.begin(size, region);
-        let [w, h] = size.map(usize::from);
+        if self.reset {
+            return true;
+        }
         let columns = self.columns();
-        let row = w * 4;
+        let row = usize::from(size[0]) * 4;
         let now = Instant::now();
         let due = now + if changed < 0.02 { EDIT } else { SETTLE };
-        if self.reset {
-            self.pixels.clear();
-            self.pixels.reserve(row * h);
-            if stride == row {
-                self.pixels.extend_from_slice(&source[..row * h]);
-            } else {
-                for bytes in source.chunks_exact(stride).take(h) {
-                    self.pixels.extend_from_slice(&bytes[..row]);
-                }
-            }
-            return;
-        }
         // Compare the actual source, not a screen-space damage estimate.
         // A caret and a movie can change together without dirtying the text between them.
         let mut changes = 0;
         for (y, (old, new)) in self
             .pixels
-            .chunks_exact_mut(row)
-            .zip(source.chunks_exact(stride))
+            .chunks_exact(row)
+            .zip(source.chunks(stride))
             .enumerate()
         {
             let new = &new[..row];
@@ -532,9 +607,9 @@ impl State {
                     changes += 1;
                 }
             }
-            old.copy_from_slice(new);
         }
         self.moved(changes, now);
+        changes != 0
     }
 
     fn moved(&mut self, changes: usize, now: Instant) {
@@ -741,7 +816,7 @@ impl State {
         };
         #[cfg(target_os = "macos")]
         if let Some(desktop) = &self.desktop {
-            let surface = CVPixelBufferGetIOSurface(Some(&desktop.0))?;
+            let surface = desktop.surface()?;
             return read_surface(&surface, |data, _, _, stride| extract(data, stride));
         }
         extract(&self.pixels, usize::from(self.size[0]) * 4)
@@ -940,6 +1015,7 @@ mod tests {
 
 fn work(shared: &Shared, output: &dyn Output) {
     let mut state = shared.lock();
+    let mut refusals = 0;
     while !state.stop {
         let now = Instant::now();
         let mut area = match state.next(now) {
@@ -1015,13 +1091,13 @@ fn work(shared: &Shared, output: &dyn Output) {
         let tile = data
             .filter(|bytes| bytes.len() + state.spent <= MAX_REFRESH)
             .and_then(|png| Update::tile(state.stamp, size, rect, &png));
+        // While output is unlocked, a capture must invalidate this tile even
+        // if the callback has not yet reported whether it accepted it.
         for row in rows() {
             state.blocks[row].fill(Block::default());
         }
         if let Some(tile) = tile {
             let bytes = tile.bytes().len();
-            state.charge(bytes, Instant::now());
-            state.spent += bytes;
             let frame = Encoded {
                 codec: state.codec,
                 kind: FrameKind::Delta,
@@ -1031,8 +1107,22 @@ fn work(shared: &Shared, output: &dyn Output) {
                 data: Bytes::new(),
             };
             drop(state);
-            output.frame(frame);
+            let accepted = output.frame(frame);
             state = shared.lock();
+            if accepted {
+                refusals = 0;
+                state.charge(bytes, Instant::now());
+                state.spent += bytes;
+            } else if state.size == size && !state.reset {
+                refusals += 1;
+                let retry = Instant::now() + retry_after(refusals);
+                state.busy_until = state.busy_until.max(retry);
+                for row in rows() {
+                    for block in &mut state.blocks[row] {
+                        block.due.get_or_insert(retry);
+                    }
+                }
+            }
         }
     }
 }

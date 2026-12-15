@@ -49,6 +49,7 @@ final class VideoPlayer: VideoDisplay, @unchecked Sendable {
     func stop() {
         decoder.withLock { $0.stop() }
         pictures.withLock { $0.stop() }
+        drawing.async { [weak self] in self?.detailTexture.stop() }
     }
 
     func seed(_ still: VideoStill?) {

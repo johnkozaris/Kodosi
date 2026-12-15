@@ -1499,6 +1499,97 @@ async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_h
 
 #[cfg(feature = "host")]
 #[tokio::test(start_paused = true)]
+async fn corrections_wait_for_their_video_and_survive_a_busy_display() {
+    use crate::video::{Shown, Took};
+    use image::ImageEncoder as _;
+    use stream::{FrameKind, detail::Update, viewer::Frame};
+
+    let (mut runtime, _root) = registry_fixture();
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
+    let video = open_pipe(&mut runtime, remote.id, "browser");
+    let mut watch = watched(&mut runtime, &video).await;
+    attempt_finished(&mut runtime).await;
+    let frames = pipe_opened(&mut requests).await;
+    let size = [256, 16];
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(
+            &[255, 24, 160].repeat(256),
+            16,
+            16,
+            image::ExtendedColorType::Rgb8,
+        )
+        .unwrap();
+    let tile = |stamp, x| Update::tile(stamp, size, [x, 0, 16, 16], &png).unwrap();
+    let early = tile(81, 0);
+    frames.send(early.bytes().to_vec()).await.unwrap();
+    assert_eq!(
+        said(&mut requests).await,
+        json!({"type":"detail","tile":[81,0]})
+    );
+    for (id, kind, changes) in [
+        (1, FrameKind::Key, Update::reset(80, size)),
+        (
+            2,
+            FrameKind::Delta,
+            Update::clear(81, size, &[[0, 0, 16, 16]]),
+        ),
+    ] {
+        let mut frame = Frame::decode(&picture(id, kind).into()).unwrap();
+        frame.detail = Some(changes);
+        let data = frame.encode();
+        frames.send(data.to_vec()).await.unwrap();
+        assert_eq!(watch.shown.recv().await, Some(Shown::Frame(data)));
+        watch.took.send(Took::Taken).await.unwrap();
+        assert_eq!(said(&mut requests).await, acknowledged(id));
+    }
+
+    let burst: Vec<_> = (1..=8).map(|i| tile(81, i * 16)).collect();
+    for patch in &burst {
+        frames.send(patch.bytes().to_vec()).await.unwrap();
+        assert_eq!(
+            said(&mut requests).await,
+            json!({"type":"detail","tile":patch.receipt().unwrap()})
+        );
+    }
+    for patch in std::iter::once(&early).chain(&burst) {
+        assert_eq!(
+            watch.shown.recv().await,
+            Some(Shown::Detail(patch.bytes().clone()))
+        );
+    }
+
+    // A stalled correction window must still let a video repair pass.
+    // All the early patches are obsolete by the time the new key arrives.
+    for i in 0..=8 {
+        let patch = tile(82, i * 16);
+        frames.send(patch.bytes().to_vec()).await.unwrap();
+        if i < 8 {
+            assert_eq!(
+                said(&mut requests).await["tile"],
+                json!(patch.receipt().unwrap())
+            );
+        }
+    }
+    let mut repair = Frame::decode(&picture(3, FrameKind::Key).into()).unwrap();
+    repair.detail = Some(Update::reset(83, size));
+    frames.send(repair.encode().to_vec()).await.unwrap();
+    assert_eq!(
+        watch.shown.recv().await,
+        Some(Shown::Frame(repair.encode()))
+    );
+    watch.took.send(Took::Taken).await.unwrap();
+    assert_eq!(said(&mut requests).await, acknowledged(3));
+    assert_eq!(
+        said(&mut requests).await["tile"],
+        json!(tile(82, 128).receipt().unwrap())
+    );
+    assert!(watch.shown.try_recv().is_err());
+}
+
+#[cfg(feature = "host")]
+#[tokio::test(start_paused = true)]
 async fn video_receipts_release_obsolete_tiles_without_repainting_a_newer_edit() {
     use crate::video::{Shown, Took};
     use image::ImageEncoder as _;

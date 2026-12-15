@@ -15,6 +15,7 @@ pub const MAX_TILE_PIXELS: usize = 65_536;
 pub const MAX_PIXELS: usize = 4096 * 2304;
 const MAX_PACKET: usize = 256 * 1024;
 pub const MAX_REFRESH: usize = 4 * 1024 * 1024;
+pub const MAX_TILES: usize = 256;
 pub const BLOCK: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,11 +191,12 @@ impl Coverage {
         }
     }
 
+    pub fn reached(&self, tile: &Update) -> bool {
+        self.size != [0; 2] && crate::flow::precedes(tile.stamp(), self.latest)
+    }
+
     pub fn display(&self, tile: &Update) -> Option<Bytes> {
-        if !tile.is_tile()
-            || self.size != tile.size()
-            || !crate::flow::precedes(tile.stamp(), self.latest)
-        {
+        if !tile.is_tile() || self.size != tile.size() || !self.reached(tile) {
             return None;
         }
         let rect @ [x, y, w, h] = tile.rectangles().next()?;

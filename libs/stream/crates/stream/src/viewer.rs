@@ -112,7 +112,7 @@ impl Pictures {
     pub fn push(&self, message: Bytes) -> bool {
         let mut queue = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if message.first() == Some(&detail::MESSAGE) {
-            if queue.tiles.len() >= 256
+            if queue.tiles.len() >= detail::MAX_TILES
                 || queue.tiles.iter().map(|p| p.bytes().len()).sum::<usize>() + message.len()
                     > detail::MAX_REFRESH
             {

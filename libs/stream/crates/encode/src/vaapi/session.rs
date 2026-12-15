@@ -281,8 +281,7 @@ impl Session {
             && fresh
             && !key
             && self.regions > 0
-            && let Taken::Pixels(pixels) = source
-            && let Some(ticket) = &pixels.ticket
+            && let Some(ticket) = source.ticket()
         {
             ticket
                 .refine(self.regions)
