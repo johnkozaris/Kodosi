@@ -147,8 +147,8 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .tools/maven
-            !.tools/maven/kodosi/**
+            .tools/maven/*
+            !.tools/maven/kodosi
           key: sign-in-maven-${{ hashFiles('server/sign-in/tools/maven/*', 'server/sign-in/extension/pom.xml', 'server/sign-in/bun.lock') }}
           restore-keys: sign-in-maven-
       - run: |
