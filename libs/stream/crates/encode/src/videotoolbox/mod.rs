@@ -9,7 +9,9 @@ use std::{
 };
 
 use objc2_core_foundation::{CFRetained, Type};
-use objc2_core_video::{CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetWidth};
+use objc2_core_video::{
+    CVPixelBuffer, CVPixelBufferGetHeight, CVPixelBufferGetIOSurface, CVPixelBufferGetWidth,
+};
 use objc2_io_surface::IOSurfaceRef;
 use stream::{Codec, Encoded, Format, FrameKind, Pace, Region};
 
@@ -18,7 +20,7 @@ use self::{
     session::{Coded, Session, Shape},
 };
 use crate::{
-    Output, Picture, RETRY, Settings,
+    Output, Picture, RETRY, Settings, detail,
     rate::{self, Choice, Rate, SETTLED, SHARP},
     retry_after,
 };
@@ -28,6 +30,7 @@ const MOST_WAITING: usize = 2;
 struct Buffer {
     picture: CFRetained<CVPixelBuffer>,
     region: Option<Region>,
+    ticket: Option<detail::Ticket>,
 }
 
 // SAFETY: Core Video retains buffers atomically, and nothing writes a picture the encoder has.
@@ -54,7 +57,8 @@ impl Drop for Lease {
 
 enum Input {
     Ready(Buffer),
-    Pooled(Lease, Option<Region>),
+    Pooled(Lease, Option<Region>, Option<detail::Ticket>),
+    Captured(Buffer, f64),
 }
 
 impl Buffer {
@@ -73,18 +77,45 @@ fn even_size(surface: &IOSurfaceRef) -> (usize, usize) {
 impl Input {
     fn size(&self) -> (usize, usize) {
         match self {
-            Self::Ready(buffer) => buffer.size(),
-            Self::Pooled(surface, _) => even_size(&surface.0),
+            Self::Ready(buffer) | Self::Captured(buffer, _) => buffer.size(),
+            Self::Pooled(surface, ..) => even_size(&surface.0),
         }
     }
 
-    fn prepare(self, converter: &mut Option<Converter>) -> Result<Buffer, String> {
+    fn prepare(self, converter: &mut Option<Converter>, gate: &Gate) -> Result<Buffer, String> {
         match self {
             Self::Ready(buffer) => Ok(buffer),
-            Self::Pooled(surface, region) => objc2::rc::autoreleasepool(|_| {
+            Self::Pooled(surface, region, ticket) => objc2::rc::autoreleasepool(|_| {
                 let (width, height) = even_size(&surface.0);
                 let picture = converter_for(converter)?.surface(&surface.0, width, height)?;
-                Ok(Buffer { picture, region })
+                Ok(Buffer {
+                    picture,
+                    region,
+                    ticket,
+                })
+            }),
+            Self::Captured(buffer, changed) => objc2::rc::autoreleasepool(|_| {
+                let surface =
+                    CVPixelBufferGetIOSurface(Some(&buffer.picture)).ok_or("no capture surface")?;
+                let (width, height) = buffer.size();
+                let region = buffer.region;
+                let previous = gate.detail().reference();
+                let converter = converter_for(converter)?;
+                let tracking = converter.tracking();
+                let (picture, mask) =
+                    converter.capture(&surface, width, height, previous.as_deref())?;
+                let ticket = if tracking && (previous.is_none() || mask.is_some()) {
+                    gate.detail()
+                        .captured(&buffer.picture, (width, height), region, changed, mask)
+                } else {
+                    gate.detail()
+                        .capture(Picture::Surface(&surface), region, changed)
+                };
+                Ok(Buffer {
+                    picture,
+                    region,
+                    ticket,
+                })
             }),
         }
     }
@@ -129,6 +160,7 @@ enum Repair {
 
 struct Asked {
     number: usize,
+    ticket: Option<detail::Ticket>,
     repair: Repair,
     region: Option<Region>,
     choice: Option<Choice>,
@@ -151,12 +183,17 @@ struct Slot {
 
 struct Gate {
     slot: Mutex<Slot>,
+    detail: Mutex<detail::Layer>,
     ready: Condvar,
     output: Arc<dyn Output>,
     stills: bool,
 }
 
 impl Gate {
+    fn detail(&self) -> MutexGuard<'_, detail::Layer> {
+        self.detail.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn lock(&self) -> MutexGuard<'_, Slot> {
         self.slot.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -201,13 +238,18 @@ impl Gate {
             } else {
                 FrameKind::Delta
             };
-            let taken = self.output.frame(Encoded {
-                codec,
-                kind,
-                mark: coded.mark,
-                region: asked.region,
-                data: coded.data,
-            });
+            let taken = detail::emit(
+                asked.ticket.as_ref(),
+                self.output.as_ref(),
+                Encoded {
+                    codec,
+                    detail: None,
+                    kind,
+                    mark: coded.mark,
+                    region: asked.region,
+                    data: coded.data,
+                },
+            );
             (taken, size)
         });
         let mut slot = self.lock();
@@ -283,6 +325,7 @@ impl Encoder {
     fn start(settings: Settings, output: Arc<dyn Output>, stills: bool) -> Self {
         let now = Instant::now();
         let gate = Arc::new(Gate {
+            detail: Mutex::new(detail::Layer::new(settings, output.clone())),
             slot: Mutex::new(Slot {
                 picture: None,
                 changed: 0.0,
@@ -314,7 +357,7 @@ impl Encoder {
     }
 
     pub(crate) fn encode(&mut self, picture: Picture<'_>, region: Option<Region>, changed: f64) {
-        match self.input(picture, region) {
+        match self.input(picture, region, changed) {
             Ok(Some(input)) => {
                 // Release superseded pictures outside the encoder lock.
                 drop(self.gate.change(|slot| {
@@ -331,18 +374,32 @@ impl Encoder {
 
     fn input(
         &mut self,
-        picture: Picture<'_>,
+        source: Picture<'_>,
         region: Option<Region>,
+        changed: f64,
     ) -> Result<Option<Input>, String> {
-        let picture = match picture {
+        let picture = match source {
             Picture::Nv12(buffer) => buffer.retain(),
+            // Do not block ScreenCaptureKit on a GPU fence or copy a capture
+            // that a newer one can supersede before it reaches the encoder.
+            Picture::Captured(buffer) => {
+                return Ok(Some(Input::Captured(
+                    Buffer {
+                        picture: buffer.retain(),
+                        region,
+                        ticket: None,
+                    },
+                    changed,
+                )));
+            }
             Picture::Surface(surface) | Picture::Pooled(surface) => {
                 let (width, height) = even_size(surface);
                 if width < 2 || height < 2 {
                     return Ok(None);
                 }
-                if matches!(picture, Picture::Pooled(_)) {
-                    return Ok(Some(Input::Pooled(Lease::new(surface), region)));
+                if matches!(source, Picture::Pooled(_)) {
+                    let ticket = self.gate.detail().capture(source, region, changed);
+                    return Ok(Some(Input::Pooled(Lease::new(surface), region, ticket)));
                 }
                 converter_for(&mut self.converter)?.surface(surface, width, height)?
             }
@@ -363,7 +420,12 @@ impl Encoder {
                 )?
             }
         };
-        Ok(Some(Input::Ready(Buffer { picture, region })))
+        let ticket = self.gate.detail().capture(source, region, changed);
+        Ok(Some(Input::Ready(Buffer {
+            picture,
+            region,
+            ticket,
+        })))
     }
 
     pub(crate) fn want_key(&self) {
@@ -383,7 +445,8 @@ impl Encoder {
         self.gate.change(|slot| slot.held.extend_from_slice(marks));
     }
 
-    pub(crate) fn set_bitrate(&self, bitrate: u32) {
+    pub(crate) fn set_bitrate(&mut self, bitrate: u32) {
+        self.gate.detail().set_bitrate(bitrate);
         self.gate
             .change(|slot| slot.rate.set_bitrate(bitrate, Instant::now()));
     }
@@ -392,7 +455,10 @@ impl Encoder {
         self.gate.change(|slot| slot.rate.set_pace(pace));
     }
 
-    pub(crate) fn set_format(&self, format: Format) {
+    pub(crate) fn set_format(&mut self, format: Format) {
+        self.gate
+            .detail()
+            .enable(format.detail && !self.gate.stills);
         self.gate.change(|slot| {
             slot.format = format;
             slot.repair = Repair::Key;
@@ -524,7 +590,7 @@ fn work(gate: &Arc<Gate>) {
     let mut submitted: usize = 0;
     while let Some(submission) = next(gate, last.as_ref(), session.as_ref().map(Session::shape)) {
         if let Some(input) = submission.picture {
-            match input.prepare(&mut converter) {
+            match input.prepare(&mut converter, gate) {
                 Ok(buffer) => last = Some(buffer),
                 Err(problem) => {
                     gate.failed_submission(submission.choice, problem);
@@ -558,6 +624,7 @@ fn work(gate: &Arc<Gate>) {
         gate.change(|slot| {
             slot.asked.push_back(Asked {
                 number: submitted,
+                ticket: buffer.ticket.clone(),
                 repair: submission.repair,
                 region: buffer.region,
                 choice: submission.choice,
@@ -677,6 +744,7 @@ mod tests {
                 let choice = slot.rate.repair(true, 256.0 * 240.0, now).unwrap();
                 slot.asked.push_back(Asked {
                     number,
+                    ticket: None,
                     repair: Repair::Key,
                     choice: Some(choice),
                     region: None,
@@ -810,6 +878,7 @@ mod tests {
             let format = Format {
                 codec,
                 anchors: false,
+                detail: false,
             };
             let frames = encode(format, 3);
             let first = units(&frames[0].data, codec);

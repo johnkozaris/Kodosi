@@ -15,6 +15,7 @@ pub enum Shown {
     Message(Bytes),
     Sound(Bytes),
     Frame(Bytes),
+    Detail(Bytes),
     Stale(bool),
 }
 
@@ -48,6 +49,7 @@ pub(crate) enum Arrival {
 pub(crate) struct Viewing {
     holds: Holds,
     last: Option<u32>,
+    detail: stream::detail::Coverage,
     waiting_since: Option<Instant>,
     asked_at: Option<Instant>,
     heard_at: Option<Instant>,
@@ -59,6 +61,7 @@ impl Viewing {
         Self {
             holds: Holds::Nothing,
             last: None,
+            detail: stream::detail::Coverage::empty(),
             waiting_since: None,
             asked_at: None,
             heard_at: None,
@@ -92,6 +95,17 @@ impl Viewing {
             self.asked_at = Some(now);
         }
         Arrival::Drop { ask }
+    }
+
+    pub(crate) fn stamped(&mut self, frame: &Frame) {
+        self.detail.show(frame.detail.as_ref());
+    }
+
+    pub(crate) fn detail(&self, tile: &stream::detail::Update) -> Option<Bytes> {
+        if self.holds != Holds::Stream || self.stale {
+            return None;
+        }
+        self.detail.display(tile)
     }
 
     pub(crate) const fn taken(&mut self, now: Instant) {
@@ -139,6 +153,7 @@ impl Viewing {
 
     fn wait(&mut self, holds: Holds, now: Instant) {
         self.holds = holds;
+        self.detail.show(None);
         if self.waiting_since.is_none() {
             self.waiting_since = Some(now);
         }

@@ -719,6 +719,19 @@ impl Video {
                 self.show(Shown::Message(message)).await;
             }
             Some(&viewer::FRAME) => self.frame(message, attempt).await,
+            Some(&stream::detail::MESSAGE) => {
+                if let Some(tile) = stream::detail::Update::decode(message)
+                    && let Some(receipt) = tile.receipt()
+                {
+                    if let Some(outlet) = &self.outlet
+                        && outlet.shown.capacity() > 1
+                        && let Some(update) = self.viewing.detail(&tile)
+                    {
+                        drop(outlet.shown.try_send(Shown::Detail(update)));
+                    }
+                    self.say(&json!({ "type": "detail", "tile": receipt }));
+                }
+            }
             Some(&viewer::UNCHANGED) => self.unchanged().await,
             _ => {}
         }
@@ -750,6 +763,7 @@ impl Video {
         match self.viewing.arrived(frame.id, frame.kind, Instant::now()) {
             Arrival::Hand => {
                 if self.show(Shown::Frame(message)).await {
+                    self.viewing.stamped(&frame);
                     self.at_app = Some(Handed {
                         id: frame.id,
                         attempt,

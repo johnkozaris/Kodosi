@@ -1407,6 +1407,7 @@ fn picture(id: u32, kind: stream::FrameKind) -> Vec<u8> {
     stream::viewer::Frame {
         id,
         codec: stream::Codec::H264,
+        detail: None,
         kind,
         region: None,
         data: Bytes::from_static(&[0, 0, 0, 1, 0x65]),
@@ -1494,6 +1495,56 @@ async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_h
         "a decoder that cannot go on asks for a keyframe at once"
     );
     drop(frames);
+}
+
+#[cfg(feature = "host")]
+#[tokio::test(start_paused = true)]
+async fn video_receipts_release_obsolete_tiles_without_repainting_a_newer_edit() {
+    use crate::video::{Shown, Took};
+    use image::ImageEncoder as _;
+    use stream::{FrameKind, detail::Update, viewer::Frame};
+
+    let (mut runtime, _root) = registry_fixture();
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
+    let video = open_pipe(&mut runtime, remote.id, "browser");
+    let mut watch = watched(&mut runtime, &video).await;
+    attempt_finished(&mut runtime).await;
+    let frames = pipe_opened(&mut requests).await;
+    let size = [48, 32];
+    let mut png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(&[255, 24, 160], 1, 1, image::ExtendedColorType::Rgb8)
+        .unwrap();
+    let tile = Update::tile(80, size, [0, 0, 1, 1], &png).unwrap();
+    let receipt = serde_json::json!({"type": "detail", "tile": [80, 0]});
+    for (id, kind, changes) in [
+        (1, FrameKind::Key, Update::reset(80, size)),
+        (
+            2,
+            FrameKind::Delta,
+            Update::clear(81, size, &[[0, 0, 16, 16]]),
+        ),
+    ] {
+        let mut frame = Frame::decode(&picture(id, kind).into()).unwrap();
+        frame.detail = Some(changes);
+        let data = frame.encode();
+        frames.send(data.to_vec()).await.unwrap();
+        frames.send(tile.bytes().to_vec()).await.unwrap();
+        assert_eq!(watch.shown.recv().await, Some(Shown::Frame(data)));
+        watch.took.send(Took::Taken).await.unwrap();
+        assert_eq!(said(&mut requests).await, acknowledged(id));
+        assert_eq!(said(&mut requests).await, receipt);
+        if id == 1 {
+            assert_eq!(
+                watch.shown.recv().await,
+                Some(Shown::Detail(tile.bytes().clone()))
+            );
+        }
+    }
+    let barrier = stream::viewer::json(&serde_json::json!({"tabs":[]}));
+    frames.send(barrier.to_vec()).await.unwrap();
+    assert_eq!(watch.shown.recv().await, Some(Shown::Message(barrier)));
 }
 
 #[tokio::test(start_paused = true)]

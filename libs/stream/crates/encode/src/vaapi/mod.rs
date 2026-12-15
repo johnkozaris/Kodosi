@@ -208,6 +208,7 @@ pub(crate) fn work(
         repair: false,
         retry_at: None,
         refusals: 0,
+        refine: true,
     };
     while let Some(job) = worker.next() {
         if worker.code(job).is_err() {
@@ -298,6 +299,7 @@ struct Worker<'a> {
     repair: bool,
     retry_at: Option<Instant>,
     refusals: u32,
+    refine: bool,
 }
 
 impl Worker<'_> {
@@ -402,26 +404,41 @@ impl Worker<'_> {
             }
             let session = self.session.as_mut().ok_or(va::ENCODING_ERROR)?;
             let key = job.key || start;
-            match session.encode(last, fresh || start, key, job.choice.quantizer) {
+            match session.encode(last, fresh || start, key, job.choice.quantizer, self.refine) {
                 Ok(data) => break (session.codec(), key, data),
                 Err(_) => {
                     first = session.next_mode;
+                    if session.refined {
+                        // A rejected optional hint must not demote a working
+                        // hardware encoder. Reopen it once without hints.
+                        self.refine = false;
+                        first -= 1;
+                    }
                     self.session = None;
                 }
             }
         };
         let size = data.len();
-        let taken = self.output.frame(Encoded {
-            codec,
-            kind: if key {
-                FrameKind::Key
-            } else {
-                FrameKind::Delta
+        let ticket = match last {
+            Taken::Pixels(pixels) => pixels.ticket.as_ref(),
+            Taken::Converted(_) => None,
+        };
+        let taken = crate::detail::emit(
+            ticket,
+            self.output,
+            Encoded {
+                codec,
+                detail: None,
+                kind: if key {
+                    FrameKind::Key
+                } else {
+                    FrameKind::Delta
+                },
+                mark: None,
+                region,
+                data: Bytes::from(data),
             },
-            mark: None,
-            region,
-            data: Bytes::from(data),
-        });
+        );
         self.rate
             .coded(job.choice, if taken { size } else { 0 }, Instant::now());
         if taken {

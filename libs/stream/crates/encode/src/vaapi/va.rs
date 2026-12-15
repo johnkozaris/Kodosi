@@ -30,6 +30,7 @@ pub(super) const VIDEO_PROCESSING: c_int = 10;
 pub(super) const ATTRIBUTE_FORMAT: c_int = 0;
 pub(super) const ATTRIBUTE_RATE_CONTROL: c_int = 5;
 pub(super) const ATTRIBUTE_PACKED_HEADERS: c_int = 10;
+pub(super) const ATTRIBUTE_ROI: c_int = 25;
 pub(super) const ATTRIBUTE_PREDICTION: c_int = 39;
 pub(super) const ATTRIBUTE_HEVC_FEATURES: c_int = 50;
 pub(super) const ATTRIBUTE_HEVC_BLOCKS: c_int = 51;
@@ -53,6 +54,8 @@ pub(super) const PICTURE: c_int = 23;
 pub(super) const SLICE: c_int = 24;
 pub(super) const PACKED_HEADER: c_int = 25;
 pub(super) const PACKED_DATA: c_int = 26;
+const MISC: c_int = 27;
+const REGION_QUALITY: c_int = 10;
 pub(super) const PIPELINE: c_int = 41;
 
 pub(super) const SHORT_TERM_REFERENCE: u32 = 0x8;
@@ -209,6 +212,32 @@ pub(super) struct Rectangle {
     pub(super) y: i16,
     pub(super) width: u16,
     pub(super) height: u16,
+}
+
+#[repr(C)]
+pub(super) struct RegionQuality {
+    pub(super) rectangle: Rectangle,
+    pub(super) delta: i8,
+    pub(super) padding: u8,
+}
+
+#[repr(C)]
+struct Regions {
+    count: u32,
+    maximum: i8,
+    minimum: i8,
+    padding: [u8; 2],
+    regions: *const RegionQuality,
+    flags: u32,
+    reserved: [u32; 4],
+}
+
+// VAEncMiscParameterBuffer.data starts directly after its 32-bit tag,
+// even when the contained parameter has a native-width pointer.
+#[repr(C, packed(4))]
+struct RegionBuffer {
+    kind: c_int,
+    parameters: Regions,
 }
 
 #[repr(C)]
@@ -463,6 +492,11 @@ const _: () = {
     assert!(size_of::<Image>() == 120);
     assert!(size_of::<CodedSegment>() == 48);
     assert!(size_of::<PackedHeader>() == 28);
+    assert!(size_of::<RegionQuality>() == 10);
+    assert!(size_of::<Regions>() == 40);
+    assert!(size_of::<RegionBuffer>() == 44);
+    assert!(std::mem::offset_of!(RegionBuffer, parameters) == 4);
+    assert!(std::mem::offset_of!(Regions, regions) == 8);
     assert!(size_of::<Pipeline>() == 224);
     assert!(size_of::<PictureH264>() == 36);
     assert!(size_of::<SequenceH264>() == 1132);
@@ -891,6 +925,22 @@ impl Display {
                 size_of::<T>(),
             )
         }
+    }
+
+    pub(super) fn regions(&self, context: Id, regions: &[RegionQuality]) -> Result<Id, Status> {
+        let buffer = RegionBuffer {
+            kind: REGION_QUALITY,
+            parameters: Regions {
+                count: unsigned(regions.len())?,
+                maximum: 51,
+                minimum: -51,
+                padding: [0; 2],
+                regions: regions.as_ptr(),
+                flags: 1,
+                reserved: [0; 4],
+            },
+        };
+        self.create_parameters(context, MISC, &buffer)
     }
 
     /// # Safety
