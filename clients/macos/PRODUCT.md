@@ -127,6 +127,8 @@ Programs running inside Kodosi inherit the macOS permissions granted to Kodosi, 
 other terminal app. Settings shows the grants macOS reports to Kodosi. Check Full Disk Access,
 App Management and Local Network in System Settings. The guide there leaves keyboard focus with
 macOS, including when it asks for a password.
+While an agent works or waits, the sidebar offers notifications. Only a click there or in
+Settings asks macOS for permission, never a background alert.
 Listening to a call asks for the microphone and for the sound of other apps (System Audio
 Recording), a meeting in the room only for the microphone, and neither asks for the screen, so
 programs in terminals inherit those two as well.

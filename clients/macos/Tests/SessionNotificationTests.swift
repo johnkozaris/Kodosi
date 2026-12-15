@@ -96,16 +96,32 @@ private func awaitNotification(_ condition: () -> Bool) async {
     #expect(condition())
 }
 
-@Test func `a session notification and Settings share one permission answer`() async throws {
+@Test func `a background notification never starts a permission request`() async throws {
     let driver = NotificationDriver(delaysAuthorization: true)
     let notifications = SessionNotifications(driver: driver)
     let session = try runtimeSession(kind: "local", connection: "local")
     notifications.reconcile(sessions: [session], accountEpoch: 1)
     notifications.post(heading: nil, body: "ready", session: session, cue: .banner)
     driver.finishAuthorization(.notDetermined)
+    for _ in 0 ..< 100 {
+        await Task.yield()
+    }
+    #expect(driver.prompts == 0)
+    #expect(driver.posted.isEmpty)
+    driver.allow()
+}
+
+@Test func `a notification may use a permission answer the person already requested`() async throws {
+    let driver = NotificationDriver(delaysAuthorization: true)
+    let notifications = SessionNotifications(driver: driver)
+    let session = try runtimeSession(kind: "local", connection: "local")
+    notifications.reconcile(sessions: [session], accountEpoch: 1)
+    let request = Task { try await notifications.requestAuthorization() }
     await awaitNotification { driver.prompts == 1 }
-    Task { @MainActor in driver.allow() }
-    let allowed = try await notifications.requestAuthorization()
+    notifications.post(heading: nil, body: "ready", session: session, cue: .banner)
+    driver.finishAuthorization(.notDetermined)
+    driver.allow()
+    let allowed = try await request.value
     #expect(allowed)
     await awaitNotification { driver.posted.count == 1 }
     #expect(driver.prompts == 1)

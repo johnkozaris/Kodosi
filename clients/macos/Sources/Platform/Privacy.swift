@@ -150,29 +150,24 @@ private struct PrivacyCard: View {
     let pane: Privacy.Pane
     let close: () -> Void
 
-    private var quitAdvice: String? {
+    private var hint: String {
         switch pane {
         case .fullDiskAccess: String(localized: "If Kodosi quits, your sessions stop, and start again when it opens.")
         case .screenRecording: String(localized: "If macOS offers to quit Kodosi, choose Later.")
-        default: nil
+        default: String(localized: "Turn on Kodosi in the list")
         }
     }
 
     var body: some View {
-        HStack(spacing: 14) {
-            AppIconDrag().frame(width: 48, height: 48)
-                .help(String(localized: "Drag Kodosi into the list"))
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Turn on Kodosi in the list").appTextStyle(.headline).foregroundStyle(theme.colors.ink)
-                Text("If it is not there, drag this icon into the list.")
-                if let quitAdvice {
-                    Text(quitAdvice)
-                }
-            }
-            .appTextStyle(.footnote)
-            .foregroundStyle(theme.colors.inkMuted)
-            .frame(width: 250, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 10) {
+            AppIconDrag().frame(width: 42, height: 42)
+                .accessibilityLabel(Text("Drag Kodosi into the list"))
+                .help(String(localized: "Turn on Kodosi in the list"))
+            Text("Drag Kodosi into the list")
+                .appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
+                .fixedSize()
+                .help(hint)
+                .accessibilityHint(hint)
             Button(action: close) {
                 Image(icon: .close).font(.system(size: 10, weight: .bold)).foregroundStyle(theme.colors.inkMuted)
                     .frame(width: 22, height: 22).contentShape(Circle())
@@ -182,7 +177,7 @@ private struct PrivacyCard: View {
             .accessibilityLabel(Text("Close"))
             .accessibilityIdentifier("privacy.guide.close")
         }
-        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 12)
+        .padding(8)
         .raised(Radius.lg)
         .padding(14)
         .accessibilityElement(children: .contain)

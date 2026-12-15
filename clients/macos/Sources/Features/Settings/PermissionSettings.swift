@@ -139,7 +139,7 @@ struct PermissionsGroup: View {
         accessibility = Privacy.accessibility
         microphone = AVAudioApplication.shared.recordPermission
         async let recording = Privacy.freshScreenRecording()
-        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let status = await deps.sessionNotifications.authorizationStatus()
         guard !Task.isCancelled else { return }
         notifications = status
         let granted = await recording
