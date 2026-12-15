@@ -117,10 +117,15 @@ impl Saved {
 impl Launcher {
     pub fn load(data_root: &Path, home: &Path, shell: &Path) -> Self {
         let file = data_root.join(FILE);
-        let saved = std::fs::read(&file)
+        let mut saved: Saved = std::fs::read(&file)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
+        if !saved.choice.view_chosen {
+            for pick in &mut saved.choice.picks {
+                pick.chat = pick.agent.has_chat();
+            }
+        }
         Self {
             file,
             home: home.to_owned(),
@@ -515,7 +520,7 @@ impl AgentChoice {
                 permissions: None,
                 output: None,
                 fast: false,
-                chat: false,
+                chat: agent.has_chat(),
             })
     }
 
