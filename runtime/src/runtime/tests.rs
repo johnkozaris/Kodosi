@@ -1805,7 +1805,7 @@ pub(super) fn sign_in(runtime: &mut Runtime, enrolled: bool) {
 
 #[tokio::test]
 async fn a_known_empty_project_does_not_swallow_the_first_unread_post_after_restart() {
-    let (mut runtime, _root) = registry_fixture();
+    let (mut runtime, root) = registry_fixture();
     sign_in(&mut runtime, true);
     let project = Uuid::now_v7().to_string();
     let unread = |runtime: &mut Runtime| {
@@ -1813,7 +1813,7 @@ async fn a_known_empty_project_does_not_swallow_the_first_unread_post_after_rest
     };
     runtime.content_changed(&json!({"projectId":project,"messages":[]}));
     runtime.project_seen.saved().await;
-    runtime.project_seen = project_seen::ProjectSeen::load(&runtime.config.data_root);
+    runtime.project_seen = project_seen::ProjectSeen::load(&root.path().join("core"));
     let post = json!({"projectId":project,"messages":[{"position":1,"authorId":"ana"}]});
     runtime.content_changed(&post);
     assert!(unread(&mut runtime));
