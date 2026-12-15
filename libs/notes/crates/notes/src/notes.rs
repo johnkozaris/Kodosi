@@ -3210,29 +3210,33 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut notes = Notes::open(folder.path()).unwrap();
         open(&mut notes, "v", "2026-11-27");
-        edit(&mut notes, "v", "day:2026-11-27", 1, "[ ] Rotate keys");
+        let yesterday = "day:2026-11-27";
+        let today = "day:2026-11-28";
+        let example = "```md\n```text\n[ ] Example\n  ```";
+        let draft = "```md\n[ ] Rotate keys\n```\n```unfinished\n[ ] Publish";
         edit(
             &mut notes,
             "v",
-            "day:2026-11-28",
+            yesterday,
             1,
-            "Notes\n```md\n[ ] Rotate keys\n```",
+            &format!("{example}\n[ ] Rotate keys"),
         );
+        edit(&mut notes, "v", today, 1, &format!("Notes\n{draft}"));
         let opened = open(&mut notes, "v", "2026-11-28");
         let ToView::Book { days, .. } = &opened[0] else {
             panic!()
         };
+        assert_eq!(text(&notes, yesterday), example);
+        assert_eq!(
+            text(&notes, today),
+            format!("Notes\n[ ] Rotate keys\n{draft}")
+        );
         assert_eq!(
             days.iter()
                 .find(|d| d.day == "2026-11-28")
                 .unwrap()
                 .open_tasks,
-            1
-        );
-        assert_eq!(text(&notes, "day:2026-11-27"), "");
-        assert_eq!(
-            text(&notes, "day:2026-11-28"),
-            "Notes\n[ ] Rotate keys\n```md\n[ ] Rotate keys\n```"
+            2
         );
     }
 

@@ -53,12 +53,19 @@ impl Body {
     }
 
     pub(crate) fn task_lines(&self) -> impl Iterator<Item = (&str, Option<Task<'_>>)> {
-        let mut fenced = false;
-        self.text.split('\n').map(move |line| {
-            if line.trim_start().starts_with("```") {
-                fenced = !fenced;
+        let lines = self.text.split('\n').enumerate();
+        let mut ahead = lines.clone();
+        let mut after_block = 0;
+        lines.map(move |(index, line)| {
+            if index < after_block {
+                return (line, None);
             }
-            (line, if fenced { None } else { task(line) })
+            if line.starts_with("```")
+                && let Some((end, _)) = ahead.find(|(i, text)| *i > index && text.trim() == "```")
+            {
+                after_block = end + 1;
+            }
+            (line, task(line))
         })
     }
 
