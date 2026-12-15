@@ -117,15 +117,10 @@ impl Saved {
 impl Launcher {
     pub fn load(data_root: &Path, home: &Path, shell: &Path) -> Self {
         let file = data_root.join(FILE);
-        let mut saved: Saved = std::fs::read(&file)
+        let saved: Saved = std::fs::read(&file)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        if !saved.choice.view_chosen {
-            for pick in &mut saved.choice.picks {
-                pick.chat = pick.agent.has_chat();
-            }
-        }
         Self {
             file,
             home: home.to_owned(),
@@ -527,19 +522,13 @@ impl AgentChoice {
     pub(crate) fn apply(&mut self, change: &AgentChoiceChange) {
         match change {
             AgentChoiceChange::Tab { agent } => self.agent = *agent,
-            AgentChoiceChange::Pick(pick) => {
-                if pick.chat != self.pick(pick.agent).chat {
-                    self.view_chosen = true;
-                }
-                self.set(pick.clone());
-            }
+            AgentChoiceChange::Pick(pick) => self.set(pick.clone()),
             AgentChoiceChange::View { chat } => {
                 for agent in Agent::ALL.into_iter().filter(|agent| agent.has_chat()) {
                     let mut pick = self.pick(agent);
                     pick.chat = *chat;
                     self.set(pick);
                 }
-                self.view_chosen = true;
             }
         }
     }
@@ -564,7 +553,6 @@ impl State {
                 .into_iter()
                 .map(|agent| self.resolved_pick(agent))
                 .collect(),
-            view_chosen: self.saved.choice.view_chosen,
         }
     }
 
