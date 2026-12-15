@@ -209,8 +209,8 @@ final class CallListener {
 
     func drop() {
         call = nil
+        target = nil
         stop()
-        recordingOnHost = false
         audioIssue = nil
         problem = nil
     }

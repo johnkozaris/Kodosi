@@ -3818,7 +3818,13 @@ impl Runtime {
             return Ok(());
         }
         #[cfg(feature = "host")]
-        self.finish_meeting(false);
+        {
+            self.finish_meeting(false);
+            self.fail_meeting_requests(
+                false,
+                &Error::Stale.text().in_language(crate::text::language()),
+            );
+        }
         #[cfg(feature = "host")]
         if user.is_some() {
             self.terminals_owner.clone_from(&user);

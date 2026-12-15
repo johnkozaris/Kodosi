@@ -309,6 +309,7 @@ final class AppDependencies {
         approvals.reset()
         notes.release()
         dosiDictation.end()
+        listener.follow(nil)
         listener.drop()
         restoreAsked = false
         commandSink.cancelPending()

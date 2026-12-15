@@ -96,12 +96,25 @@ extension AppDependencies {
     }
 
     private func controlMeeting(_ action: MeetingAction, target: MeetingTarget?) -> [String: JSONValue] {
+        func clean(_ raw: String, limit: Int) -> String {
+            var out = ""
+            var bytes = 0
+            for scalar in raw.unicodeScalars {
+                let next: UnicodeScalar = CharacterSet.controlCharacters.contains(scalar) ? " " : scalar
+                let width = next.utf8.count
+                if bytes + width > limit { break }
+                out.unicodeScalars.append(next)
+                bytes += width
+            }
+            return out.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         func failure(_ message: String) -> [String: JSONValue] {
-            ["state": .string("failed"), "message": .string(message)]
+            let safe = clean(message, limit: 4096)
+            return ["state": .string("failed"), "message": .string(safe.isEmpty ? String(localized: "That did not work.") : safe)]
         }
         switch action.kind {
         case .sources:
-            let names = listener.driver.apps().map(\.name).filter { !$0.isEmpty && $0.utf8.count <= 200 }
+            let names = listener.driver.apps().map { clean($0.name, limit: 200) }.filter { !$0.isEmpty }
             return ["state": .string("sources"), "apps": .array(names.prefix(256).map(JSONValue.string))]
         case .start:
             guard !listener.busy, !listener.recordingOnHost else {

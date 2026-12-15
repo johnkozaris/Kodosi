@@ -17,6 +17,7 @@ pub(super) struct Active {
     app: Uuid,
     target: Option<MeetingTarget>,
     canvas: CanvasHandle,
+    shown: tokio::task::JoinHandle<()>,
     listening: Listening,
 }
 
@@ -130,19 +131,21 @@ impl Runtime {
                 if target.is_none() {
                     self.dosi.transcript = Some(listening.name().to_owned());
                 }
+                let show_canvas = canvas.clone();
+                let shown = tokio::spawn(async move {
+                    if let Err(error) = show_canvas.show(show).await {
+                        tracing::warn!(%error, "the canvas did not show the meeting transcript");
+                    }
+                });
                 self.meeting = Some(Active {
                     app: consumer,
                     target: target.clone(),
-                    canvas: canvas.clone(),
+                    canvas,
+                    shown,
                     listening,
                 });
                 self.meeting_changed(target.is_none());
                 self.emit(answer);
-                tokio::spawn(async move {
-                    if let Err(error) = canvas.show(show).await {
-                        tracing::warn!(%error, "the canvas did not show the meeting transcript");
-                    }
-                });
                 return Ok(());
             }
             Command::MeetingHeard {
@@ -205,6 +208,27 @@ impl Runtime {
         });
     }
 
+    pub(super) fn fail_meeting_requests(&self, only_missing_apps: bool, message: &str) {
+        let lost: Vec<_> = self
+            .answers()
+            .iter()
+            .filter(|(_, answer)| {
+                answer
+                    .recorder
+                    .is_some_and(|app| !only_missing_apps || !self.consumers.contains_key(&app))
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for ticket in lost {
+            self.meeting_reply(
+                &ticket,
+                &MeetingReport::Failed {
+                    message: message.to_owned(),
+                },
+            );
+        }
+    }
+
     pub(super) fn meeting_app_left(&mut self) {
         if self
             .meeting
@@ -213,24 +237,7 @@ impl Runtime {
         {
             self.finish_meeting(true);
         }
-        let lost: Vec<_> = self
-            .answers()
-            .iter()
-            .filter(|(_, answer)| {
-                answer
-                    .recorder
-                    .is_some_and(|app| !self.consumers.contains_key(&app))
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for ticket in lost {
-            self.meeting_reply(
-                &ticket,
-                &MeetingReport::Failed {
-                    message: "The recording app closed.".into(),
-                },
-            );
-        }
+        self.fail_meeting_requests(true, "The recording app closed.");
     }
 
     pub(super) fn check_meeting_target(&mut self) {
@@ -250,6 +257,7 @@ impl Runtime {
             app,
             target,
             canvas,
+            shown,
             listening,
         }) = self.meeting.take()
         else {
@@ -264,6 +272,7 @@ impl Runtime {
                     self.dosi_shown.forget(&path);
                 }
                 tokio::spawn(async move {
+                    drop(shown.await);
                     drop(canvas.take_off(&path).await);
                 });
             }
