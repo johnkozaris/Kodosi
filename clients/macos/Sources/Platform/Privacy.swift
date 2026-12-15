@@ -81,21 +81,35 @@ enum Privacy {
 
 final class PrivacyGuide {
     static let shared = PrivacyGuide()
+    private static let systemSettingsBundleID = "com.apple.systempreferences"
 
     private var panel: GuidePanel?
+    private var pane: Privacy.Pane?
+    private var dropped = false
     private var activation: any NSObjectProtocol?
+    private var workspaceActivation: any NSObjectProtocol?
 
     var isActive: Bool {
-        panel != nil
+        guard panel != nil else { return false }
+        guard !dropped else {
+            return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.systemSettingsBundleID
+        }
+        return true
     }
 
     func show(_ pane: Privacy.Pane, theme: AppTheme) {
-        guard panel == nil else { return }
-        let panel = GuidePanel()
+        if panel != nil, self.pane == pane, !dropped {
+            return
+        }
+        let panel = panel ?? GuidePanel()
         self.panel = panel
-        let card = PrivacyCard(pane: pane) { [weak self] in self?.close() }
-            .environment(\.theme, theme)
-            .environment(\.colorScheme, theme.isDark ? .dark : .light)
+        self.pane = pane
+        dropped = false
+        let card = PrivacyCard(pane: pane, close: { [weak self] in self?.close() }, onDrop: { [weak self] in
+            self?.acceptedDrop()
+        })
+        .environment(\.theme, theme)
+        .environment(\.colorScheme, theme.isDark ? .dark : .light)
         panel.contentView = NSHostingView(rootView: card)
         let size = panel.contentView?.fittingSize ?? NSSize(width: 380, height: 86)
         if let screen = NSApp.keyWindow?.screen ?? NSScreen.main {
@@ -103,22 +117,54 @@ final class PrivacyGuide {
             panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + 28, width: size.width, height: size.height),
                            display: true)
         }
-        activation = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main,
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+        if activation == nil {
+            activation = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main,
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.close() }
+            }
+        }
+        if workspaceActivation == nil {
+            workspaceActivation = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main,
+            ) { [weak self] notification in
+                let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let bundleID = app?.bundleIdentifier
+                MainActor.assumeIsolated {
+                    guard let self, self.dropped, bundleID != Self.systemSettingsBundleID else { return }
+                    self.close()
+                }
+            }
         }
         Privacy.open(pane)
         panel.orderFrontRegardless()
     }
 
+    private func acceptedDrop() {
+        switch pane {
+        case .fullDiskAccess, .screenRecording:
+            // Keep the handoff active while System Settings stays frontmost for macOS's relaunch prompt,
+            // without covering its authentication sheet.
+            dropped = true
+            panel?.orderOut(nil)
+        default:
+            close()
+        }
+    }
+
     func close() {
         panel?.orderOut(nil)
         panel = nil
+        pane = nil
+        dropped = false
         if let activation {
             NotificationCenter.default.removeObserver(activation)
         }
         activation = nil
+        if let workspaceActivation {
+            NSWorkspace.shared.notificationCenter.removeObserver(workspaceActivation)
+        }
+        workspaceActivation = nil
     }
 }
 
@@ -127,6 +173,7 @@ private final class GuidePanel: NSPanel {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
         becomesKeyOnlyIfNeeded = true
+        allowsToolTipsWhenApplicationIsInactive = true
         level = .floating
         hidesOnDeactivate = false
         isMovableByWindowBackground = true
@@ -149,6 +196,7 @@ private struct PrivacyCard: View {
     @Environment(\.theme) private var theme
     let pane: Privacy.Pane
     let close: () -> Void
+    let onDrop: () -> Void
 
     private var hint: String {
         switch pane {
@@ -160,7 +208,7 @@ private struct PrivacyCard: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            AppIconDrag().frame(width: 42, height: 42)
+            AppIconDrag(onDrop: onDrop).frame(width: 42, height: 42)
                 .accessibilityLabel(Text("Drag Kodosi into the list"))
                 .help(String(localized: "Turn on Kodosi in the list"))
             Text("Drag Kodosi into the list")
@@ -186,13 +234,21 @@ private struct PrivacyCard: View {
 }
 
 private struct AppIconDrag: NSViewRepresentable {
+    let onDrop: () -> Void
+
     func makeNSView(context _: Context) -> AppIconSource {
-        AppIconSource()
+        let view = AppIconSource()
+        view.onDrop = onDrop
+        return view
     }
 
-    func updateNSView(_: AppIconSource, context _: Context) {}
+    func updateNSView(_ view: AppIconSource, context _: Context) {
+        view.onDrop = onDrop
+    }
 
     final class AppIconSource: NSView, NSDraggingSource {
+        var onDrop: (() -> Void)?
+
         override var mouseDownCanMoveWindow: Bool {
             false
         }
@@ -218,9 +274,8 @@ private struct AppIconDrag: NSViewRepresentable {
         }
 
         func draggingSession(_: NSDraggingSession, endedAt _: NSPoint, operation: NSDragOperation) {
-            // Keep the handoff active for macOS's quit request, without covering its authentication sheet.
             if !operation.isEmpty {
-                window?.orderOut(nil)
+                onDrop?()
             }
         }
     }

@@ -12,6 +12,7 @@ struct ScreenSharingGroup: View {
     @State private var sharing: ScreenSharing?
     @State private var turning: Bool?
     @State private var problem: String?
+    @State private var writes = 0
 
     private var allowed: Bool {
         turning ?? sharing?.allowed ?? false
@@ -50,20 +51,21 @@ struct ScreenSharingGroup: View {
 
     private func refresh() async {
         guard turning == nil else { return }
-        let previous = sharing
+        let started = writes
         do {
             let updated = try await deps.commandSink.screenSharing()
-            guard !Task.isCancelled, turning == nil, sharing == previous else { return }
+            guard !Task.isCancelled, turning == nil, writes == started else { return }
             sharing = updated
             problem = nil
         } catch {
-            guard !Task.isCancelled, turning == nil, sharing == previous else { return }
+            guard !Task.isCancelled, turning == nil, writes == started else { return }
             problem = error.localizedDescription
         }
     }
 
     private func allow(_ allowed: Bool) {
         guard turning == nil else { return }
+        writes += 1
         turning = allowed
         Task {
             defer { turning = nil }
