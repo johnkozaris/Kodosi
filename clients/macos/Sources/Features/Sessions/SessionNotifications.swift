@@ -18,6 +18,7 @@ final class SessionNotifications {
     private var alerts: Set<String> = []
     private var accountEpoch: UInt64 = 0
     private var activated = false
+    private var authorization: Task<Bool, any Error>?
 
     init(driver: any DesktopNotificationDriving = SystemNotificationDriver()) {
         self.driver = driver
@@ -121,6 +122,14 @@ final class SessionNotifications {
         )
     }
 
+    func requestAuthorization() async throws -> Bool {
+        if let authorization { return try await authorization.value }
+        let request = Task { [driver] in try await driver.requestAuthorization() }
+        authorization = request
+        defer { authorization = nil }
+        return try await request.value
+    }
+
     private func deliver(
         _ request: UNNotificationRequest,
         remainsRelevant: @escaping @MainActor @Sendable () -> Bool,
@@ -135,7 +144,7 @@ final class SessionNotifications {
                     break
                 case .notDetermined:
                     do {
-                        guard try await driver.requestAuthorization(), remainsRelevant() else { return completion() }
+                        guard try await self.requestAuthorization(), remainsRelevant() else { return completion() }
                     } catch {
                         Logger.app.warning("notification authorization failed: \(error.localizedDescription)")
                         return completion()

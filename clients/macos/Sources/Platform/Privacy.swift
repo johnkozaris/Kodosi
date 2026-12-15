@@ -1,7 +1,6 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
-import Darwin
 import KodosiDesign
 import KodosiLinks
 import SwiftUI
@@ -27,14 +26,6 @@ enum Privacy {
         }
     }
 
-    static var fullDiskAccess: Bool {
-        let home = URL(filePath: NSHomeDirectory())
-        let protected = ["Library/Safari", "Library/Containers/com.apple.Safari", "Library/Mail", "Library/Messages"]
-            .map { home.appending(path: $0).path(percentEncoded: false) }
-            .first { FileManager.default.fileExists(atPath: $0) }
-        return protected.map { access($0, R_OK) == 0 } ?? false
-    }
-
     private struct HelperAccess: Decodable {
         let screen: Bool
     }
@@ -43,16 +34,11 @@ enum Privacy {
         AXIsProcessTrusted()
     }
 
-    static var screenRecording: Bool {
-        CGPreflightScreenCaptureAccess()
-    }
-
     /// Reads Screen Recording from a fresh helper child so "Later" updates match without relaunch.
     static func freshScreenRecording() async -> Bool {
         let helper = Bundle.main.bundleURL.appending(path: "Contents/Helpers/kodosi-screen")
-        let fallback = screenRecording
         guard FileManager.default.isExecutableFile(atPath: helper.path(percentEncoded: false)) else {
-            return fallback
+            return CGPreflightScreenCaptureAccess()
         }
         let data: Data? = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -73,22 +59,9 @@ enum Privacy {
             }
         }
         guard let data, let decoded = try? JSONDecoder().decode(HelperAccess.self, from: data) else {
-            return fallback
+            return CGPreflightScreenCaptureAccess()
         }
         return decoded.screen
-    }
-
-    static func ask(for pane: Pane) -> Bool {
-        switch pane {
-        case .accessibility:
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-            return true
-        case .screenRecording:
-            _ = CGRequestScreenCaptureAccess()
-            return true
-        case .fullDiskAccess, .appManagement, .microphone, .localNetwork:
-            return false
-        }
     }
 
     static func open(_ pane: Pane) {
@@ -111,37 +84,15 @@ final class PrivacyGuide {
 
     private var panel: GuidePanel?
     private var activation: any NSObjectProtocol?
-    private var pendingGuide: Task<Void, Never>?
 
-    var isShowing: Bool {
+    var isActive: Bool {
         panel != nil
     }
 
     func show(_ pane: Privacy.Pane, theme: AppTheme) {
-        pendingGuide?.cancel()
-        pendingGuide = nil
-        guard Privacy.ask(for: pane) else {
-            return guide(pane, theme: theme)
-        }
-        // A question of macOS takes the focus from Kodosi, so the guide shows only when macOS asks nothing.
-        var asked = !NSApp.isActive
-        let resigning = NotificationCenter.default.addObserver(
-            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main,
-        ) { _ in
-            MainActor.assumeIsolated { asked = true }
-        }
-        pendingGuide = Task { [weak self] in
-            defer { NotificationCenter.default.removeObserver(resigning) }
-            try? await Task.sleep(for: .milliseconds(400))
-            guard !Task.isCancelled, let self, !asked else { return }
-            pendingGuide = nil
-            guide(pane, theme: theme)
-        }
-    }
-
-    private func guide(_ pane: Privacy.Pane, theme: AppTheme) {
-        Privacy.open(pane)
-        let panel = panel ?? GuidePanel()
+        guard panel == nil else { return }
+        let panel = GuidePanel()
+        self.panel = panel
         let card = PrivacyCard(pane: pane) { [weak self] in self?.close() }
             .environment(\.theme, theme)
             .environment(\.colorScheme, theme.isDark ? .dark : .light)
@@ -152,13 +103,13 @@ final class PrivacyGuide {
             panel.setFrame(NSRect(x: frame.midX - size.width / 2, y: frame.minY + 28, width: size.width, height: size.height),
                            display: true)
         }
-        panel.orderFrontRegardless()
-        self.panel = panel
-        activation = activation ?? NotificationCenter.default.addObserver(
+        activation = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main,
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.close() }
         }
+        Privacy.open(pane)
+        panel.orderFrontRegardless()
     }
 
     func close() {
@@ -175,6 +126,7 @@ private final class GuidePanel: NSPanel {
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
+        becomesKeyOnlyIfNeeded = true
         level = .floating
         hidesOnDeactivate = false
         isMovableByWindowBackground = true
@@ -185,7 +137,11 @@ private final class GuidePanel: NSPanel {
     }
 
     override var canBecomeKey: Bool {
-        true
+        false
+    }
+
+    override var canBecomeMain: Bool {
+        false
     }
 }
 
@@ -194,14 +150,11 @@ private struct PrivacyCard: View {
     let pane: Privacy.Pane
     let close: () -> Void
 
-    private var lines: (title: String, then: String) {
+    private var quitAdvice: String? {
         switch pane {
-        case .fullDiskAccess:
-            (String(localized: "Drag Kodosi into the list"), String(localized: "If Kodosi quits, your sessions stop, and start again when it opens."))
-        case .screenRecording:
-            (String(localized: "Turn on Kodosi in the list"), String(localized: "If macOS offers to quit Kodosi, choose Later."))
-        default:
-            (String(localized: "Turn on Kodosi in the list"), String(localized: "If it is not there, drag this icon into the list."))
+        case .fullDiskAccess: String(localized: "If Kodosi quits, your sessions stop, and start again when it opens.")
+        case .screenRecording: String(localized: "If macOS offers to quit Kodosi, choose Later.")
+        default: nil
         }
     }
 
@@ -210,12 +163,16 @@ private struct PrivacyCard: View {
             AppIconDrag().frame(width: 48, height: 48)
                 .help(String(localized: "Drag Kodosi into the list"))
             VStack(alignment: .leading, spacing: 3) {
-                Text(lines.title).appTextStyle(.headline).foregroundStyle(theme.colors.ink)
-                Text(lines.then).appTextStyle(.footnote)
-                    .foregroundStyle(theme.colors.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Turn on Kodosi in the list").appTextStyle(.headline).foregroundStyle(theme.colors.ink)
+                Text("If it is not there, drag this icon into the list.")
+                if let quitAdvice {
+                    Text(quitAdvice)
+                }
             }
+            .appTextStyle(.footnote)
+            .foregroundStyle(theme.colors.inkMuted)
             .frame(width: 250, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             Button(action: close) {
                 Image(icon: .close).font(.system(size: 10, weight: .bold)).foregroundStyle(theme.colors.inkMuted)
                     .frame(width: 22, height: 22).contentShape(Circle())
@@ -263,6 +220,13 @@ private struct AppIconDrag: NSViewRepresentable {
 
         func draggingSession(_: NSDraggingSession, sourceOperationMaskFor _: NSDraggingContext) -> NSDragOperation {
             .copy
+        }
+
+        func draggingSession(_: NSDraggingSession, endedAt _: NSPoint, operation: NSDragOperation) {
+            // Keep the handoff active for macOS's quit request, without covering its authentication sheet.
+            if !operation.isEmpty {
+                window?.orderOut(nil)
+            }
         }
     }
 }

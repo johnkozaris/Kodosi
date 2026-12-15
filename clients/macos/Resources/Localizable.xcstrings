@@ -34123,6 +34123,58 @@
         }
       }
     },
+    "To control this Mac, allow %@ below." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um diesen Mac zu steuern, erlaube unten „%@“."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Για να ελέγχετε αυτό το Mac, επιτρέψτε παρακάτω την επιλογή «%@»."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para controlar este Mac, permite «%@» abajo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour contrôler ce Mac, autorisez « %@ » ci-dessous."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per controllare questo Mac, consenti «%@» qui sotto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このMacを操作するには、下で「%@」を許可してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac을 제어하려면 아래에서 '%@' 권한을 허용하세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要控制这台 Mac，请在下方允许“%@”。"
+          }
+        }
+      }
+    },
     "To use kodosi in other terminals, add %@ to your PATH." : {
       "localizations" : {
         "de" : {
