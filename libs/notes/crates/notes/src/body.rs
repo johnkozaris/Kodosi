@@ -52,6 +52,16 @@ impl Body {
         lines(&self.text)
     }
 
+    pub(crate) fn task_lines(&self) -> impl Iterator<Item = (&str, Option<Task<'_>>)> {
+        let mut fenced = false;
+        self.text.split('\n').map(move |line| {
+            if line.trim_start().starts_with("```") {
+                fenced = !fenced;
+            }
+            (line, if fenced { None } else { task(line) })
+        })
+    }
+
     pub(crate) fn tidy(&mut self) {
         if !self.ink.is_empty() {
             let shown: std::collections::BTreeSet<_> =
@@ -92,23 +102,22 @@ pub(crate) fn attachment(line: &str) -> Option<&str> {
     line.strip_circumfix("![](file:", ')')
 }
 
-pub(crate) fn task(line: &str) -> Option<(bool, &str)> {
-    let trimmed = line.trim_start_matches([' ', '\t']);
-    trimmed
-        .strip_prefix(OPEN)
-        .map(|words| (false, words))
-        .or_else(|| trimmed.strip_prefix(DONE).map(|words| (true, words)))
+pub(crate) struct Task<'a> {
+    pub indent: &'a str,
+    pub done: bool,
+    pub words: &'a str,
 }
 
-pub(crate) fn task_with_indent(line: &str) -> Option<(&str, bool, &str)> {
+pub(crate) fn task(line: &str) -> Option<Task<'_>> {
     let trimmed = line.trim_start_matches([' ', '\t']);
     let indent = &line[..line.len() - trimmed.len()];
-    trimmed
-        .strip_prefix(OPEN)
-        .map(|words| (indent, false, words))
-        .or_else(|| {
-            trimmed
-                .strip_prefix(DONE)
-                .map(|words| (indent, true, words))
-        })
+    let (done, words) = match trimmed.strip_prefix(OPEN) {
+        Some(words) => (false, words),
+        None => (true, trimmed.strip_prefix(DONE)?),
+    };
+    Some(Task {
+        indent,
+        done,
+        words,
+    })
 }
