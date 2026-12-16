@@ -150,7 +150,7 @@ public:
         bool waking = false;
         {
             std::lock_guard lock(m_showing);
-            if (!m_pictured || m_size != size || m_shown.patches.size() >= 64)
+            if (!m_pictured || m_size != size || m_shown.patches.size() >= 256)
                 return;
             waking = m_shown.empty();
             m_shown.patches.append({ area, std::move(pixels), std::move(clip) });
@@ -265,7 +265,7 @@ private:
             // Frames can coalesce before the GUI wakes. Keep every intervening
             // clear in order, but only the last decoded video picture.
             if (size != m_size || m_damage.size() < 10 || m_damage[1] != 1 || detailSize(m_damage) != size
-                || m_shown.patches.size() + (m_damage.size() - 10) / 8 > 256) {
+                || m_shown.patches.size() + (m_damage.size() - 10) / 8 > 512) {
                 m_shown.reset = true;
                 m_shown.patches.clear();
             } else {
