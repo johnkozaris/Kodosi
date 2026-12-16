@@ -365,6 +365,33 @@ fn a_new_look_keeps_the_workbook_font_and_existing_styles() {
 }
 
 #[test]
+fn an_invalid_style_in_an_outside_edit_cannot_commit_just_the_calendar_or_lose_the_value() {
+    use document::{Document, Effect, Input};
+
+    let original = xlsx_file();
+    let mut live = Document::<Xlsx>::open(original.clone(), 1, Default::default()).unwrap();
+    let outside = |style| Input::FileChanged {
+        file: xlsx_file_with(
+            &part(&original, "xl/worksheets/sheet1.xml").replace(
+                r#"<c r="A2"><v>3"#,
+                &format!(r#"<c r="A2" s="{style}"><v>42"#),
+            ),
+            &WORKBOOK.replace("<sheets>", r#"<workbookPr date1904="true"/><sheets>"#),
+            STYLES,
+        ),
+        writer: "Alice".to_owned(),
+    };
+
+    assert!(live.step(outside(99)).is_empty());
+    assert_eq!(live.rev(), 0);
+    assert_eq!(live.model(), &read(&original));
+    assert!(live.step(outside(1)).contains(&Effect::FileTaken));
+    assert!(live.model().dates_from_1904);
+    assert_eq!(cell_value(live.model(), "A2"), 42.0);
+    assert_eq!(live.model().sheets[0].cells[&(1, 0)].style, Some(1));
+}
+
+#[test]
 fn an_outside_format_keeps_pending_values_and_local_styles_at_the_same_index() {
     let file = xlsx_file();
     let original = read(&file);

@@ -608,19 +608,28 @@ impl<F: Format> Document<F> {
         if imported.is_some() && changes.len() > 1 {
             return Vec::new();
         }
+        drop(new);
+        let mut staged = (changes.len() > 1).then(|| self.model.clone());
+        let model = staged.as_mut().unwrap_or(&mut self.model);
+        let Ok(accepted) = changes
+            .into_iter()
+            .map(|change| F::apply(model, change, &[], &mut assets))
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            return Vec::new();
+        };
+        if let Some(model) = staged {
+            self.model = model;
+        }
         let mut effects = vec![Effect::FileTaken];
-        for change in changes {
-            match F::apply(&mut self.model, change, &[], &mut assets) {
-                Ok(change) => effects.extend(self.ordered(
-                    change,
-                    writer.to_owned(),
-                    format!("file:{writer}"),
-                    0,
-                    imported,
-                )),
-                Err(_) if imported.is_some() => return Vec::new(),
-                Err(_) => {}
-            }
+        for change in accepted {
+            effects.extend(self.ordered(
+                change,
+                writer.to_owned(),
+                format!("file:{writer}"),
+                0,
+                imported,
+            ));
         }
         self.assets = assets;
         effects

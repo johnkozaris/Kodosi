@@ -103,7 +103,7 @@ pub struct Guide {
 }
 
 pub trait Format: 'static {
-    type Model: Send;
+    type Model: Clone + Send;
     type Change: Serialize + DeserializeOwned + Clone + Send + 'static;
     type Query: DeserializeOwned;
 
