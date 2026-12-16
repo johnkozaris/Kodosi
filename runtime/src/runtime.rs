@@ -4224,6 +4224,7 @@ impl Runtime {
                     .entry
                     .shared_with
                     .retain(|user| remote.shared_with.contains(user));
+                local.tell_canvas_who_shares();
                 self.rename_here(remote.id, &remote.name);
             }
         }
