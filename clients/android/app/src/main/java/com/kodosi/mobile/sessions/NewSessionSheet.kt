@@ -3,6 +3,7 @@ package com.kodosi.mobile.sessions
 import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
@@ -183,11 +184,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
         }
     }
     KodosiSheet(
-        onDismissRequest = {
-            if (!busy) {
-                if (browsing) back() else dismiss()
-            }
-        },
+        onDismissRequest = { if (!busy) dismiss() },
         sheetState = rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
@@ -195,6 +192,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
         sheetGesturesEnabled = !busy,
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !busy, shouldDismissOnClickOutside = !busy)
     ) {
+        BackHandler(enabled = browsing, onBack = ::back)
         val short = compactIme()
         Column(Modifier.fillMaxWidth().imePadding().fillMaxHeight(0.94f)) {
             if (!short || browsing) {
