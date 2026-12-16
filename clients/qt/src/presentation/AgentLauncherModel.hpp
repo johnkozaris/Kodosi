@@ -54,7 +54,7 @@ public:
     bool loadingUsage() const;
     QVariantMap places() const { return m_places; }
     QVariantMap listing() const { return m_listing; }
-    bool openingFolder() const { return !m_browsing.isEmpty(); }
+    bool openingFolder() const;
     QString folderError() const { return m_folderError; }
     QVariantMap updates() const { return m_updates; }
     bool updatesChecked() const { return m_updatesChecked; }
@@ -140,7 +140,6 @@ private:
     QVariantMap m_places;
     QVariantMap m_listing;
     QString m_folderError;
-    QString m_browsing;
     qint64 m_refreshedAt = 0;
     int m_changes = 0;
     bool m_refreshesAgain = false;

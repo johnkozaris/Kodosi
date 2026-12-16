@@ -17,7 +17,8 @@ Item {
     readonly property var places: launcher.places
     readonly property var listing: remote && !hasRecent && !launcher.listing.path ? places : launcher.listing
     readonly property bool remote: computer.length > 0
-    readonly property bool browsing: remote && !!listing.path
+    readonly property string currentPath: remote ? listing.path || "" : ""
+    readonly property bool browsing: currentPath.length > 0
     readonly property bool hasRecent: (places.recent || []).length > 0
     property string previousChild: ""
 
@@ -104,12 +105,9 @@ Item {
     implicitWidth: 364
     implicitHeight: layout.implicitHeight
 
-    Connections {
-        target: root.launcher
-        function onFoldersChanged() {
-            if (root.visible && !root.launcher.openingFolder && !root.launcher.folderError)
-                Qt.callLater(root.reset)
-        }
+    onCurrentPathChanged: {
+        if (visible)
+            Qt.callLater(reset)
     }
 
     Shortcut {
@@ -239,6 +237,10 @@ Item {
             id: choices
 
             visible: root.browsing || rows.length > 0
+            onVisibleChanged: {
+                if (visible)
+                    Qt.callLater(root.reset)
+            }
             listWidth: root.width
             Layout.fillWidth: true
             subfolders: root.browsing

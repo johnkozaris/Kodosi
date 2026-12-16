@@ -147,14 +147,23 @@ AgentLauncherModel* AgentLauncherModel::of(const QString& computer)
     return made;
 }
 
+bool AgentLauncherModel::openingFolder() const
+{
+    return std::ranges::any_of(m_pending, [](const Pending& pending) {
+        return pending.request == Request::Folders && pending.browse;
+    });
+}
+
 void AgentLauncherModel::listFolders(const QString& path, bool browse)
 {
+    if (!browse && (openingFolder() || !m_listing.isEmpty()))
+        return;
+    m_pending.removeIf([](auto entry) { return entry->request == Request::Folders; });
     QJsonObject values { { QStringLiteral("type"), QStringLiteral("folders.list") } };
     if (!path.isEmpty())
         values.insert(QStringLiteral("path"), path);
     const auto requestId = send(Request::Folders, path, values, browse);
-    if (browse) {
-        m_browsing = requestId;
+    if (browse || requestId.isEmpty()) {
         m_folderError = requestId.isEmpty() ? tr("Could not open the folder.") : QString {};
         emit foldersChanged();
     }
@@ -162,7 +171,7 @@ void AgentLauncherModel::listFolders(const QString& path, bool browse)
 
 void AgentLauncherModel::closeFolders()
 {
-    m_browsing.clear();
+    m_pending.removeIf([](auto entry) { return entry->request == Request::Folders && entry->browse; });
     m_listing.clear();
     m_folderError.clear();
     emit foldersChanged();
@@ -668,17 +677,12 @@ void AgentLauncherModel::apply(const QJsonObject& event)
     const auto result = event.value(QStringLiteral("result")).toObject();
     switch (pending.request) {
     case Request::Folders:
-        if (pending.browse) {
-            if (requestId != m_browsing)
-                break;
-            m_browsing.clear();
-        } else if (openingFolder() || !m_listing.isEmpty()) {
-            break;
-        }
         if (failed) {
             m_folderError = event.value(QStringLiteral("message")).toString();
         } else {
             const auto folders = event.value(QStringLiteral("folders")).toObject().toVariantMap();
+            if (!pending.browse && m_folderError.isEmpty() && m_places == folders)
+                break;
             m_folderError.clear();
             if (pending.agent.isEmpty())
                 m_places = folders;

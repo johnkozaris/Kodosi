@@ -42,6 +42,11 @@ FocusScope {
         else
             forceActiveFocus()
     }
+    function highlightFirst(): void {
+        const first = matches.find(row => row.kind !== "note")
+        hovering = false
+        highlighted = first ? first.id : ""
+    }
     function move(step: int): void {
         const choices = matches.filter(row => row.kind !== "note")
         if (choices.length === 0)
@@ -65,13 +70,11 @@ FocusScope {
     Accessible.role: Accessible.List
 
     onHighlightedChanged: sync()
+    onFilterChanged: highlightFirst()
     onMatchesChanged: {
-        if (filter.length > 0 || !matches.some(row => row.id === highlighted && row.kind !== "note")) {
-            const first = matches.find(row => row.kind !== "note")
-            hovering = false
-            highlighted = first ? first.id : ""
-        }
-        sync()
+        if (!matches.some(row => row.id === highlighted && row.kind !== "note"))
+            highlightFirst()
+        Qt.callLater(sync)
     }
 
     Keys.onUpPressed: move(-1)
