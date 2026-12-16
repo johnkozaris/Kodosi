@@ -153,8 +153,11 @@ void AgentLauncherModel::listFolders(const QString& path, bool browse)
     if (!path.isEmpty())
         values.insert(QStringLiteral("path"), path);
     const auto requestId = send(Request::Folders, path, values, browse);
-    if (browse)
+    if (browse) {
         m_browsing = requestId;
+        m_folderError = requestId.isEmpty() ? tr("Could not open the folder.") : QString {};
+        emit foldersChanged();
+    }
 }
 
 void AgentLauncherModel::closeFolders()
@@ -665,8 +668,13 @@ void AgentLauncherModel::apply(const QJsonObject& event)
     const auto result = event.value(QStringLiteral("result")).toObject();
     switch (pending.request) {
     case Request::Folders:
-        if (pending.browse && requestId != m_browsing)
+        if (pending.browse) {
+            if (requestId != m_browsing)
+                break;
+            m_browsing.clear();
+        } else if (openingFolder() || !m_listing.isEmpty()) {
             break;
+        }
         if (failed) {
             m_folderError = event.value(QStringLiteral("message")).toString();
         } else {
@@ -843,6 +851,8 @@ void AgentLauncherModel::reset()
         other->deleteLater();
     }
     m_computers.clear();
+    m_places.clear();
+    closeFolders();
     const bool adding = addingAccount();
     const bool loading = loadingUsage();
     const bool hadUpdates = checkingUpdates() || m_updatesChecked || !m_updates.isEmpty();
