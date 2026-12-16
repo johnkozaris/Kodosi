@@ -51,8 +51,9 @@ internal fun FolderChoices(
     browse: () -> Unit,
     open: suspend (String) -> FolderList,
     choose: (String) -> Unit
-) = key(places, recent) {
-    var listing by remember { mutableStateOf(places) }
+) = key(recent) {
+    var opened by remember { mutableStateOf<FolderList?>(null) }
+    val listing = opened ?: places
     var previousChild by remember { mutableStateOf<String?>(null) }
     var request by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -60,6 +61,7 @@ internal fun FolderChoices(
     val focus = LocalFocusManager.current
     val colors = KodosiTheme.colors
     fun navigate(path: String) {
+        if (request != null) return
         focus.clearFocus()
         request = path
     }
@@ -70,13 +72,13 @@ internal fun FolderChoices(
         try {
             val next = open(path)
             previousChild = if (listing.parent == next.path) lastName(listing.path) else null
-            listing = next
+            opened = next
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             failure = error.localizedMessage ?: fallback
         } finally {
-            request = null
+            if (request == path) request = null
         }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -85,7 +87,7 @@ internal fun FolderChoices(
         key(listing.path) {
             val search = rememberTextFieldState()
             val items = if (recent) places.recent else listing.folders
-            if (items.size > 7) {
+            if (items.size > 7 || search.text.isNotEmpty()) {
                 KodosiField(
                     search,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -98,9 +100,11 @@ internal fun FolderChoices(
             val matches = if (query.isEmpty()) {
                 items
             } else {
+                val home = stringResource(R.string.home_folder)
                 items.filter {
                     it.contains(query, ignoreCase = true) ||
-                        (recent && places.shown(it).contains(query, ignoreCase = true))
+                        (recent && places.shown(it).contains(query, ignoreCase = true)) ||
+                        (recent && it == places.home && home.contains(query, ignoreCase = true))
                 }
             }
             val first = previousChild?.let(items::indexOf)?.coerceAtLeast(0) ?: 0

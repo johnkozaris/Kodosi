@@ -157,12 +157,10 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
     }
     var folderPage by remember(chosen?.deviceId) { mutableStateOf<FolderPage?>(null) }
     val browsing = folderPage != null
+    val hasRecents = !state?.folders?.recent.isNullOrEmpty()
+    val showRecents = folderPage == FolderPage.RECENTS && hasRecents
     fun back() {
-        folderPage = if (folderPage == FolderPage.BROWSE && !state?.folders?.recent.isNullOrEmpty()) {
-            FolderPage.RECENTS
-        } else {
-            null
-        }
+        folderPage = if (!showRecents && hasRecents) FolderPage.RECENTS else null
     }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -216,7 +214,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                             Text(
                                 when {
                                     !folders -> stringResource(R.string.new_session)
-                                    folderPage == FolderPage.RECENTS -> stringResource(R.string.recent_folders)
+                                    showRecents -> stringResource(R.string.recent_folders)
                                     else -> chosen?.label ?: stringResource(R.string.folder)
                                 },
                                 style = KodosiType.title,
@@ -275,7 +273,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                         if (places != null) {
                             FolderChoices(
                                 places = places,
-                                recent = folderPage == FolderPage.RECENTS,
+                                recent = showRecents,
                                 selected = folder,
                                 browse = { folderPage = FolderPage.BROWSE },
                                 open = launcher::folders
@@ -359,7 +357,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                         }
                                     }
                                     ListButton(onClick = {
-                                        folderPage = if (state.folders?.recent.isNullOrEmpty()) {
+                                        folderPage = if (state.folders?.recent?.isEmpty() == true) {
                                             FolderPage.BROWSE
                                         } else {
                                             FolderPage.RECENTS
