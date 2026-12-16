@@ -126,6 +126,8 @@ struct VideoChannelTests {
                 return true
             }
 
+            func detail(_: Data) {}
+
             func stop() {}
         }
         let display = Display()
