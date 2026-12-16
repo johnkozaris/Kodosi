@@ -435,6 +435,7 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/KReadOnlyText.qml
         qml/Controls/KScrollBar.qml
         qml/Controls/KScrollView.qml
+        qml/Controls/KSearchField.qml
         qml/Controls/KSpinBox.qml
         qml/Controls/KSwitch.qml
         qml/Controls/KTextField.qml
