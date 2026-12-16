@@ -268,7 +268,7 @@ struct PickerList: View {
     }
 
     private var filters: Bool {
-        typed || rows.count > Self.visibleRows
+        typed || !filter.isEmpty || rows.count > Self.visibleRows
     }
 
     private var matches: [PickerRow] {
@@ -330,7 +330,7 @@ struct PickerList: View {
             filter = ""
             return .handled
         }
-        .takesPopoverEscape(!filter.isEmpty)
+        .takesPopoverEscape(focus != nil && !filter.isEmpty)
         .onKeyPress(phases: .down, action: startFilter)
         .onChange(of: filter) { _, _ in
             highlighted = self.matches.first { $0.kind != .note }?.id

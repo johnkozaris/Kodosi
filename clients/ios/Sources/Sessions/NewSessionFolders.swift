@@ -103,7 +103,12 @@ struct FolderPage: View {
     }
 
     private func recents(_ places: FolderList) -> some View {
-        let matches = places.recent.filter { matchesSearch(places.shown($0)) || matchesSearch($0) }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = query.isEmpty ? places.recent : places.recent.filter {
+            places.name(of: $0).localizedCaseInsensitiveContains(query)
+                || places.shown($0).localizedCaseInsensitiveContains(query)
+                || $0.localizedCaseInsensitiveContains(query)
+        }
         return choices(matches, count: places.recent.count) { folder in
             Button { pick(folder, browser.launcher) } label: {
                 SheetRow(title: places.name(of: folder), subtitle: places.shown(folder), monoSubtitle: true) {
@@ -130,7 +135,8 @@ struct FolderPage: View {
     }
 
     private func contents(_ listing: FolderList) -> some View {
-        let matches = listing.folders.filter(matchesSearch)
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matches = query.isEmpty ? listing.folders : listing.folders.filter { $0.localizedCaseInsensitiveContains(query) }
         return ScrollViewReader { proxy in
             choices(matches, count: listing.folders.count) { name in
                 Button { navigate(listing.child(name)) } label: {
@@ -174,10 +180,6 @@ struct FolderPage: View {
         Task { await browser.open(path) }
     }
 
-    private func matchesSearch(_ name: String) -> Bool {
-        search.isEmpty || name.localizedCaseInsensitiveContains(search)
-    }
-
     @ContentBuilder private func choices(_ paths: [String], count: Int, @ContentBuilder row: @escaping (String) -> some View) -> some View {
         let list = ScrollView {
             if paths.isEmpty {
@@ -190,7 +192,7 @@ struct FolderPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        if count > 7 {
+        if count > 7 || !search.isEmpty {
             list.pageSearch($search, prompt: Text("Find a folder"))
         } else {
             list
