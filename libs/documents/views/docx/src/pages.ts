@@ -283,7 +283,7 @@ function decorationOf(pageBreak: PageBreak, width: number): Decoration {
   });
 }
 
-export function pageDecorations(
+function pageDecorations(
   doc: ProseNode,
   current: DecorationSet,
   planned: readonly PageBreak[],

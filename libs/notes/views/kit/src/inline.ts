@@ -1,6 +1,6 @@
 import { button } from "./dom";
 
-export interface InlineHooks {
+interface InlineHooks {
   onLink(url: string): void;
 }
 

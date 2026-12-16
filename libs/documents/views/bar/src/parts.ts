@@ -89,7 +89,7 @@ export function gap(): HTMLElement {
   return space;
 }
 
-export interface Look {
+interface Look {
   active?: boolean;
   enabled?: boolean;
 }

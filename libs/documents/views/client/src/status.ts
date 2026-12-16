@@ -13,7 +13,7 @@ export function colorOf(person: string): string {
   return PEOPLE_COLORS[Number(hash % BigInt(PEOPLE_COLORS.length))] ?? "#3c8db5";
 }
 
-export function initialsOf(name: string): string {
+function initialsOf(name: string): string {
   const letters = name
     .trim()
     .split(/\s+/)

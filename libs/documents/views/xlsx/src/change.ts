@@ -1,6 +1,6 @@
 import type { Look } from "./look";
 
-export type Value = number | boolean | string | { error: string };
+type Value = number | boolean | string | { error: string };
 
 export interface Cell {
   value?: Value;
@@ -153,7 +153,7 @@ export type Change =
   | ({ kind: "freeze"; sheet: string } & Frozen)
   | { kind: "group"; changes: Change[] };
 
-export type Bounds = [number, number, number, number];
+type Bounds = [number, number, number, number];
 export type Merge = Bounds;
 
 export interface Place {

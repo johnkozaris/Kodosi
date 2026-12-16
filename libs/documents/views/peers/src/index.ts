@@ -26,7 +26,7 @@ function placeOf(body: unknown): Place | null {
   return { from: place.from, to: place.to };
 }
 
-export function shownPlace(state: EditorState, place: Place): Place {
+function shownPlace(state: EditorState, place: Place): Place {
   let { from, to } = place;
   for (const step of sendableSteps(state)?.steps ?? []) {
     const map = step.getMap();

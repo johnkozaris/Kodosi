@@ -11,7 +11,7 @@ export function followLink(address: string): void {
   link.click();
 }
 
-export function passesOn(address: string): boolean {
+function passesOn(address: string): boolean {
   if (!URL.canParse(address)) return false;
   const url = new URL(address);
   return !IN_PAGE.has(url.protocol) && url.origin !== globalThis.location?.origin;
