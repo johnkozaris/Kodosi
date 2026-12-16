@@ -366,6 +366,8 @@ qt_add_qml_module(kodosi-ui
         qml/Chat/ChatWork.qml
         qml/Chat/ChatWorkSign.qml
         qml/Chat/SessionChatView.qml
+        qml/Controls/LocalWebView.qml
+        qml/Controls/EditorWebView.qml
         qml/Controls/AccountMark.qml
         qml/Controls/AgentProse.qml
         qml/Controls/Arrive.qml
