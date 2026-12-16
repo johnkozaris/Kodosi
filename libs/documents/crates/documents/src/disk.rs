@@ -41,11 +41,7 @@ impl Stamp {
     pub(crate) fn current(self, path: &Path) -> bool {
         // Only the Unix stamp includes device, inode and change time. A
         // replacement can preserve size and mtime on every platform.
-        cfg!(unix) && self.matches(path)
-    }
-
-    pub(crate) fn matches(self, path: &Path) -> bool {
-        fs::symlink_metadata(path).is_ok_and(|meta| self.check(&meta).is_ok())
+        cfg!(unix) && fs::symlink_metadata(path).is_ok_and(|meta| self.check(&meta).is_ok())
     }
 
     fn check(self, metadata: &Metadata) -> io::Result<()> {

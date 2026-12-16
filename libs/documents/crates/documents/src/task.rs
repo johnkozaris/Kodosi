@@ -172,8 +172,7 @@ struct Task {
     folder: PathBuf,
     disk: Vec<u8>,
     stamp: Option<Stamp>,
-    /// The outside file that does not fit the edits here, and the revision that refused it.
-    refused: Option<(Stamp, Rev)>,
+    refused: Option<(Stamp, Rev, Hash)>,
     pipes: HashMap<PipeId, Outgoing>,
     first_unsaved: Option<Instant>,
     last_unsaved: Option<Instant>,
@@ -512,11 +511,10 @@ impl Task {
     // Transient outside writes can be retried. A journal failure must stop
     // this writer before it reports the imported changes to anyone.
     fn refresh(&mut self) -> io::Result<Option<Stamp>> {
-        // Reading the same conflict again costs a whole parse each second and changes nothing.
-        if self
+        let refused = self
             .refused
-            .is_some_and(|(stamp, rev)| rev == self.document.rev() && stamp.matches(&self.path))
-        {
+            .filter(|(_, rev, _)| *rev == self.document.rev());
+        if refused.is_some_and(|(stamp, ..)| stamp.current(&self.path)) {
             return Ok(None);
         }
         let (file, stamp) = match disk::read_file(&self.path) {
@@ -527,12 +525,17 @@ impl Task {
             }
         };
         if file != self.disk {
+            let digest = hash_of(&file);
+            if refused.is_some_and(|(_, _, prior)| prior == digest) {
+                self.refused = Some((stamp, self.document.rev(), digest));
+                return Ok(None);
+            }
             let effects = self.document.step(Input::FileChanged {
                 file: file.clone(),
                 writer: OUTSIDE.to_owned(),
             });
             if !effects.contains(&Effect::FileTaken) {
-                self.refused = Some((stamp, self.document.rev()));
+                self.refused = Some((stamp, self.document.rev(), digest));
                 return Ok(None);
             }
             // A first edit from another program must journal the old base.
