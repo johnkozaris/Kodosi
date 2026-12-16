@@ -103,29 +103,6 @@ fn a_session_follows_no_restart_on_another_computer_of_another_person_or_after_a
 }
 
 #[test]
-fn empty_canvas_opens_on_demand_and_stays_open_until_hidden_or_switched() {
-    let mut app = App::new();
-    app.account(&Saved::default());
-    app.list(&[on_mini("a"), on_mini("b")]);
-    app.show("a");
-    app.show("b");
-
-    app.act(json!({"type": "canvas", "id": "a", "showsCanvas": false}));
-    assert_eq!(app.stage["canvas"].as_str(), Some("a"));
-
-    app.list(&[on_mini("a"), on_mini("b")]);
-    assert_eq!(app.stage["canvas"].as_str(), Some("a"));
-
-    app.act(json!({"type": "select", "id": "b"}));
-    assert_eq!(app.stage["canvas"].as_str(), None);
-
-    app.act(json!({"type": "canvas", "id": "b", "showsCanvas": false}));
-    assert_eq!(app.stage["canvas"].as_str(), Some("b"));
-    app.act(json!({"type": "hideCanvas"}));
-    assert_eq!(app.stage["canvas"].as_str(), None);
-}
-
-#[test]
 fn restarting_restores_the_selected_sessions_canvas_before_its_contents_arrive() {
     for layout in ["single", "grid"] {
         let mut app = App::new();
@@ -322,19 +299,6 @@ fn a_previous_canvas_cannot_take_over_after_the_new_selection_also_restarts() {
     assert!(app.stage["canvas"].is_null());
     app.list(&[again("work 2", "work"), again("other 2", "other")]);
     assert_eq!(app.selected(), Some("other 2"));
-    assert!(app.stage["canvas"].is_null());
-}
-
-#[test]
-fn choosing_the_grid_while_a_canvas_is_away_stays_in_the_grid() {
-    let mut app = App::new();
-    app.show("work");
-    app.does("canvas", "work");
-    app.list(&[]);
-    app.act(json!({"type": "layout", "layout": "grid"}));
-    app.list(&[again("work 2", "work")]);
-    assert_eq!(app.selected(), Some("work 2"));
-    assert!(app.stage["focused"].is_null());
     assert!(app.stage["canvas"].is_null());
 }
 

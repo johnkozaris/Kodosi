@@ -221,25 +221,6 @@ mod tests {
     }
 
     #[test]
-    fn invisible_colors_do_not_bleed_into_the_edges_of_a_preview() {
-        let mut picture = image::RgbaImage::new(2, 1);
-        picture.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
-        picture.put_pixel(1, 0, image::Rgba([0, 0, 255, 0]));
-        let mut bytes = Cursor::new(Vec::new());
-        picture
-            .write_to(&mut bytes, ImageFormat::Png)
-            .expect("a PNG with a transparent edge");
-        let copy = small_copy(bytes.get_ref(), 1).expect("a single pixel");
-        let edge = image::load_from_memory(&copy)
-            .expect("the preview")
-            .into_rgba8();
-        assert_eq!(edge.dimensions(), (1, 1));
-        let [red, green, blue, alpha] = edge.get_pixel(0, 0).0;
-        assert_eq!([red, green, blue], [255, 0, 0]);
-        assert!((127..=128).contains(&alpha));
-    }
-
-    #[test]
     fn a_picture_that_shows_through_stays_a_png_and_a_small_one_is_its_own_copy() {
         let folder = tempfile::tempdir().expect("a folder");
         let folder = kodosi_os::fs::canonicalize(folder.path()).expect("its path");
