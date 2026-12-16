@@ -75,52 +75,11 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
             .join("Helpers");
     }
     let helper = folder.join(format!("kodosi-desktop{}", std::env::consts::EXE_SUFFIX));
-    let digest = if cfg!(target_os = "macos") {
-        folder
-            .parent()
-            .ok_or(io::ErrorKind::NotFound)?
-            .join("Resources/kodosi-desktop.sha256")
-    } else {
-        helper.with_extension("sha256")
-    };
     let metadata = tokio::fs::symlink_metadata(&helper).await?;
     if !metadata.is_file()
         || metadata.len() > 256 * 1024 * 1024
-        || tokio::fs::metadata(&digest).await?.len() > 66
+        || !shipped_with(&binary, &helper).await?
     {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
-    let checksum = async {
-        let expected = tokio::fs::read_to_string(digest).await?;
-        let mut file = tokio::fs::File::open(&helper).await?;
-        let mut hash = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
-        let mut buffer = vec![0; 128 * 1024];
-        loop {
-            let n = file.read(&mut buffer).await?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buffer[..n]);
-        }
-        Ok::<_, io::Error>(crate::hex::hex(hash.finish().as_ref()) == expected.trim())
-    };
-    let signature = async {
-        #[cfg(target_os = "macos")]
-        return Ok::<_, io::Error>(
-            Command::new("/usr/bin/codesign")
-                .args(["--verify", "--strict"])
-                .arg(&helper)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .await?
-                .success(),
-        );
-        #[cfg(not(target_os = "macos"))]
-        Ok::<_, io::Error>(true)
-    };
-    let (matched, signed) = tokio::try_join!(checksum, signature)?;
-    if !matched || !signed {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let mut first = [0; 4];
@@ -192,4 +151,59 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
         child.kill().await?;
     }
     Ok(())
+}
+
+// The export of a Mac release signs every program again, so a checksum from the build
+// cannot match there. A release worker must carry the signature of the app's own team.
+#[cfg(target_os = "macos")]
+async fn shipped_with(app: &Path, helper: &Path) -> io::Result<bool> {
+    let codesign = || {
+        let mut command = Command::new("/usr/bin/codesign");
+        command.stdin(Stdio::null()).stdout(Stdio::null());
+        command
+    };
+    let shown = codesign()
+        .args(["--display", "--verbose=2"])
+        .arg(app)
+        .output()
+        .await?;
+    let mut verify = codesign();
+    verify.args(["--verify", "--strict"]);
+    if let Some(requirement) = release_requirement(&String::from_utf8_lossy(&shown.stderr)) {
+        verify.arg(format!("-R={requirement}"));
+    }
+    let signed = verify.arg(helper).stderr(Stdio::null()).status().await?;
+    Ok(shown.status.success() && signed.success())
+}
+
+// A build for this computer only has no team ("not set").
+#[cfg(target_os = "macos")]
+fn release_requirement(signature: &str) -> Option<String> {
+    let team = signature
+        .lines()
+        .find_map(|line| line.strip_prefix("TeamIdentifier="))
+        .filter(|team| team.bytes().all(|byte| byte.is_ascii_alphanumeric()))?;
+    Some(format!(
+        "anchor apple generic and certificate leaf[subject.OU] = \"{team}\""
+    ))
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn shipped_with(_app: &Path, helper: &Path) -> io::Result<bool> {
+    let digest = helper.with_extension("sha256");
+    if tokio::fs::metadata(&digest).await?.len() > 66 {
+        return Ok(false);
+    }
+    let expected = tokio::fs::read_to_string(digest).await?;
+    let mut file = tokio::fs::File::open(helper).await?;
+    let mut hash = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
+    let mut buffer = vec![0; 128 * 1024];
+    loop {
+        let n = file.read(&mut buffer).await?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    Ok(crate::hex::hex(hash.finish().as_ref()) == expected.trim())
 }

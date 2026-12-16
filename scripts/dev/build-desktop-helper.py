@@ -52,6 +52,7 @@ def prepare() -> None:
             tree.mkdir()
             git(tree, "init", "--quiet")
             git(tree, "config", "core.autocrlf", "false")
+            git(tree, "config", "core.eol", "lf")
             git(tree, "remote", "add", "origin", REPOSITORY)
             git(tree, "sparse-checkout", "set", "--cone", "libs/cua-driver")
             git(tree, "fetch", "--quiet", "--depth=1", "--no-tags", "--filter=blob:none", "origin", commit)
@@ -70,7 +71,8 @@ def prepare() -> None:
         with tempfile.TemporaryDirectory(prefix="stage-", dir=SOURCE.parent) as temp:
             staged = Path(temp) / "sdk"
             shutil.copytree(DRIVER, staged)
-            git(ROOT, "apply", "--unidiff-zero", f"--directory={staged.relative_to(ROOT).as_posix()}", str(PATCH))
+            git(ROOT, "-c", "core.autocrlf=false", "-c", "core.eol=lf", "apply",
+                "--unidiff-zero", f"--directory={staged.relative_to(ROOT).as_posix()}", str(PATCH))
             actual = digest(staged)
             if actual != pin["staged_sha256"]:
                 raise SystemExit(f"Unexpected patched SDK digest: {actual}")
