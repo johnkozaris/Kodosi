@@ -16,7 +16,7 @@ use shared_browser::{
     Dialog, MenuItem,
     link::{EngineTab, FromEngine, MOST_ICON, ToEngine},
 };
-use stream::Size;
+use stream::{EncoderCommand, Size};
 use stream_encode::{Encoder, Settings};
 
 use crate::layer::Layer;
@@ -1070,14 +1070,21 @@ fn run(command: ToEngine) {
                 }
             });
         }
-        ToEngine::Capture { .. }
-        | ToEngine::Format { .. }
-        | ToEngine::Stop { .. }
-        | ToEngine::Keyframe { .. }
-        | ToEngine::Recover { .. }
-        | ToEngine::Held { .. }
-        | ToEngine::Bitrate { .. }
-        | ToEngine::Pace { .. } => capture(&command),
+        ToEngine::Capture {
+            window,
+            tab,
+            settings,
+        } => capture(window, tab, settings),
+        ToEngine::Encoder { window, command } => update_encoder(window, &command),
+        ToEngine::Stop { window } => {
+            with(|engine| {
+                engine.link().stop(window, false);
+                if let Some(shared) = engine.shared_of(window) {
+                    shared.capture.borrow_mut().take();
+                }
+            });
+            draw_rate(window);
+        }
         ToEngine::Layer { window, tab } => layer(window, tab),
         ToEngine::Still { window } => still(window),
         ToEngine::Activate { tab } => activate(tab),
@@ -1168,86 +1175,41 @@ fn resize(window: i64, size: Size) {
     }
 }
 
-fn capture(command: &ToEngine) {
-    let repaint_tab = with(|engine| match *command {
-        ToEngine::Capture {
-            window,
-            tab,
-            bitrate,
-            format,
-            pace,
-        } => {
-            let shared = engine.shared_of(window)?;
-            let pictures = engine.link().pictures(window, tab, false)?;
-            let settings = Settings {
-                format,
-                bitrate,
-                pace,
-            };
-            let encoder = Encoder::new(settings, pictures);
-            *shared.capture.borrow_mut() = Some(Capture { tab, encoder });
-            engine.browser_of(tab)
-        }
-        ToEngine::Format { window, format } => {
-            let shared = engine.shared_of(window)?;
-            let mut capture = shared.capture.borrow_mut();
-            let capture = capture.as_mut()?;
-            capture.encoder.set_format(format);
-            engine
-                .browser_of(capture.tab)
-                .filter(|_| !shared.waits_for_page())
-        }
-        ToEngine::Stop { window } => {
-            engine.link().stop(window, false);
-            engine.shared_of(window)?.capture.borrow_mut().take();
-            None
-        }
-        ToEngine::Keyframe { window } => {
-            let shared = engine.shared_of(window)?;
-            let mut capture = shared.capture.borrow_mut();
-            let capture = capture.as_mut()?;
-            capture.encoder.want_key();
-            engine
-                .browser_of(capture.tab)
-                .filter(|_| !shared.waits_for_page())
-        }
-        ToEngine::Recover { window, ref marks } => {
-            let shared = engine.shared_of(window)?;
-            let mut capture = shared.capture.borrow_mut();
-            let capture = capture.as_mut()?;
-            capture.encoder.recover(marks);
-            engine
-                .browser_of(capture.tab)
-                .filter(|_| !shared.waits_for_page())
-        }
-        ToEngine::Held { window, ref marks } => {
-            let shared = engine.shared_of(window)?;
-            if let Some(capture) = shared.capture.borrow_mut().as_mut() {
-                capture.encoder.held(marks);
-            }
-            None
-        }
-        ToEngine::Bitrate { window, bitrate } => {
-            let shared = engine.shared_of(window)?;
-            if let Some(capture) = shared.capture.borrow_mut().as_mut() {
-                capture.encoder.set_bitrate(bitrate);
-            }
-            None
-        }
-        ToEngine::Pace { window, pace } => {
-            let shared = engine.shared_of(window)?;
-            if let Some(capture) = shared.capture.borrow_mut().as_mut() {
-                capture.encoder.set_pace(pace);
-            }
-            None
-        }
-        _ => None,
+fn capture(window: i64, tab: i64, settings: Settings) {
+    let repaint = with(|engine| {
+        let shared = engine.shared_of(window)?;
+        let pictures = engine.link().pictures(window, tab, false)?;
+        let encoder = Encoder::new(settings, pictures);
+        *shared.capture.borrow_mut() = Some(Capture { tab, encoder });
+        engine.browser_of(tab)
     })
     .flatten();
-    if let ToEngine::Capture { window, .. } | ToEngine::Stop { window } = *command {
-        draw_rate(window);
-    }
-    if let Some(host) = repaint_tab.and_then(|browser| browser.host()) {
+    draw_rate(window);
+    invalidate(repaint);
+}
+
+fn update_encoder(window: i64, command: &EncoderCommand) {
+    let repaint = with(|engine| {
+        let shared = engine.shared_of(window)?;
+        let tab = {
+            let mut active = shared.capture.borrow_mut();
+            let capture = active.as_mut()?;
+            capture.encoder.command(command);
+            capture.tab
+        };
+        match command {
+            EncoderCommand::Format(_) | EncoderCommand::Keyframe | EncoderCommand::Recover(_) => {
+                engine.browser_of(tab).filter(|_| !shared.waits_for_page())
+            }
+            EncoderCommand::Pace(_) | EncoderCommand::Held(_) | EncoderCommand::Bitrate(_) => None,
+        }
+    })
+    .flatten();
+    invalidate(repaint);
+}
+
+fn invalidate(browser: Option<Browser>) {
+    if let Some(host) = browser.and_then(|browser| browser.host()) {
         host.invalidate(PaintElementType::VIEW);
     }
 }

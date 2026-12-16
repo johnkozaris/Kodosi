@@ -215,9 +215,7 @@ impl Session {
                 region,
                 width,
                 height,
-                format,
-                bitrate,
-                pace,
+                settings,
                 ..
             } => {
                 let wanted = Wanted {
@@ -225,25 +223,18 @@ impl Session {
                     region,
                     width,
                     height,
-                    detail: format.detail,
-                };
-                let settings = Settings {
-                    format,
-                    bitrate,
-                    pace,
+                    detail: settings.format.detail,
                 };
                 if let Err(problem) = self.capture(generation, wanted, settings).await {
                     self.fail(generation, problem).await;
                 }
             }
             ToHelper::Stop => self.stop().await,
-            ToHelper::Keyframe => self.with_frames(|f| f.lock().encoder.want_key()),
-            ToHelper::Recover { marks } => self.with_frames(|f| f.lock().encoder.recover(&marks)),
-            ToHelper::Held { marks } => self.with_frames(|f| f.lock().encoder.held(&marks)),
-            ToHelper::Bitrate { bitrate } => {
-                self.with_frames(|f| f.configure(|s| s.bitrate = bitrate))
+            ToHelper::Encoder { command } => {
+                if let Some(frames) = self.active().map(|capture| &capture.frames) {
+                    frames.lock().encoder.command(&command);
+                }
             }
-            ToHelper::Pace { pace } => self.with_frames(|f| f.configure(|s| s.pace = pace)),
             ToHelper::Input { input } => {
                 if self.bound.is_none() {
                     self.play(&input).await;
@@ -339,7 +330,7 @@ impl Session {
             .as_ref()
             .ok_or("Kodosi Screen has not listed the screens yet")?;
         if let Some(capture) = &self.capture {
-            capture.frames.configure(|current| *current = settings);
+            capture.frames.lock().encoder.configure(settings);
             return capture.update(content, wanted).await;
         }
         self.clipboard.settle();
@@ -454,12 +445,6 @@ impl Session {
         self.capture
             .as_ref()
             .filter(|_| self.away.is_none() && self.access.screen)
-    }
-
-    fn with_frames(&self, work: impl FnOnce(&Frames)) {
-        if let Some(capture) = self.active() {
-            work(&capture.frames);
-        }
     }
 
     fn copies(&mut self) {

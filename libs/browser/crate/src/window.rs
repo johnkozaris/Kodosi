@@ -11,7 +11,7 @@ use std::{
 use bytes::Bytes;
 use serde_json::json;
 use stream::{
-    Ask, Decoder, Encoded, Flow, Format, FrameKind, HOPELESS, Pacer, Size, Viewing,
+    Ask, Decoder, Encoded, EncoderCommand, Flow, Format, FrameKind, HOPELESS, Pacer, Size, Viewing,
     viewer::{self, Frame, MouseAction, MouseButton},
 };
 use tokio::sync::{Notify, mpsc, oneshot, watch};
@@ -848,9 +848,9 @@ impl Live {
             self.send_bitrate();
         }
         if let Some(pace) = self.pacer.settle(now) {
-            self.engine.command(ToEngine::Pace {
+            self.engine.command(ToEngine::Encoder {
                 window: self.id,
-                pace,
+                command: EncoderCommand::Pace(pace),
             });
         }
         let mut hopeless = self.flow.hopeless(now);
@@ -882,9 +882,9 @@ impl Live {
         if self.flow.has_held()
             && let Some(slot) = self.engine.command_slot()
         {
-            slot.send(ToEngine::Held {
+            slot.send(ToEngine::Encoder {
                 window: self.id,
-                marks: self.flow.held(),
+                command: EncoderCommand::Held(self.flow.held()),
             });
         }
         if self.dirty {
@@ -1279,9 +1279,9 @@ impl Live {
 
     fn raise_pace(&mut self, now: Instant) {
         if let Some(pace) = self.pacer.acted(now) {
-            self.engine.command(ToEngine::Pace {
+            self.engine.command(ToEngine::Encoder {
                 window: self.id,
-                pace,
+                command: EncoderCommand::Pace(pace),
             });
         }
     }
@@ -1321,13 +1321,9 @@ impl Live {
             self.flow.unsent(ask);
             return;
         };
-        let window = self.id;
-        slot.send(match ask {
-            Ask::Keyframe => ToEngine::Keyframe { window },
-            Ask::Recover => ToEngine::Recover {
-                window,
-                marks: self.flow.held(),
-            },
+        slot.send(ToEngine::Encoder {
+            window: self.id,
+            command: self.flow.repair(ask),
         });
     }
 
@@ -1495,9 +1491,9 @@ impl Live {
 
     fn send_bitrate(&mut self) {
         self.retry_bitrate = self.capturing == Feed::Current
-            && !self.engine.try_command(ToEngine::Bitrate {
+            && !self.engine.try_command(ToEngine::Encoder {
                 window: self.id,
-                bitrate: self.flow.bitrate(),
+                command: EncoderCommand::Bitrate(self.flow.bitrate()),
             });
     }
 
@@ -1549,9 +1545,11 @@ impl Live {
                 Some(tab) => ToEngine::Capture {
                     window,
                     tab,
-                    format,
-                    bitrate: self.flow.bitrate(),
-                    pace: self.pacer.pace(),
+                    settings: stream::Settings {
+                        format,
+                        bitrate: self.flow.bitrate(),
+                        pace: self.pacer.pace(),
+                    },
                 },
                 None => ToEngine::Stop { window },
             };
@@ -1567,7 +1565,10 @@ impl Live {
                 self.stop_video();
             }
         } else if video.is_some() && format != self.format {
-            if !self.configure(ToEngine::Format { window, format }) {
+            if !self.configure(ToEngine::Encoder {
+                window,
+                command: EncoderCommand::Format(format),
+            }) {
                 return;
             }
             self.format = format;
@@ -3516,7 +3517,11 @@ mod tests {
             .filter(|command| {
                 matches!(
                     command,
-                    ToEngine::Capture { .. } | ToEngine::Keyframe { .. }
+                    ToEngine::Capture { .. }
+                        | ToEngine::Encoder {
+                            command: EncoderCommand::Keyframe,
+                            ..
+                        }
                 )
             })
             .count();
@@ -3587,7 +3592,11 @@ mod tests {
         }
         let mut rates = Vec::new();
         while let Ok(command) = commands.try_recv() {
-            if let ToEngine::Bitrate { bitrate, .. } = command {
+            if let ToEngine::Encoder {
+                command: EncoderCommand::Bitrate(bitrate),
+                ..
+            } = command
+            {
                 rates.push(bitrate);
             }
         }
@@ -3600,8 +3609,8 @@ mod tests {
         live.tick();
         assert!(matches!(
             commands.try_recv(),
-            Ok(ToEngine::Bitrate {
-                bitrate: 1_000_000,
+            Ok(ToEngine::Encoder {
+                command: EncoderCommand::Bitrate(1_000_000),
                 ..
             })
         ));
@@ -3673,8 +3682,14 @@ mod tests {
             for _ in 0..3 {
                 while let Ok(command) = commands.try_recv() {
                     match command {
-                        ToEngine::Recover { marks, .. } => repairs.push(marks),
-                        ToEngine::Held { .. } => panic!("confirmations must travel with recovery"),
+                        ToEngine::Encoder {
+                            command: EncoderCommand::Recover(marks),
+                            ..
+                        } => repairs.push(marks),
+                        ToEngine::Encoder {
+                            command: EncoderCommand::Held(_),
+                            ..
+                        } => panic!("confirmations must travel with recovery"),
                         _ => {}
                     }
                 }

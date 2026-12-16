@@ -2,10 +2,10 @@ use std::{collections::VecDeque, io};
 
 use bytes::{Buf, BufMut, Bytes, BytesMut};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use stream::{Codec, Encoded, Format, FrameKind, Pace, Region, viewer::Input};
+use stream::{Codec, Encoded, EncoderCommand, FrameKind, Region, Settings, viewer::Input};
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 const MOST_MESSAGE: usize = 16 * 1024 * 1024;
 pub const MOST_CLIPBOARD: usize = 1024 * 1024;
 const JSON: u8 = 0;
@@ -32,23 +32,11 @@ pub enum ToHelper {
         region: Option<Region>,
         width: u32,
         height: u32,
-        format: Format,
-        bitrate: u32,
-        pace: Pace,
+        settings: Settings,
     },
     Stop,
-    Keyframe,
-    Recover {
-        marks: Vec<u64>,
-    },
-    Held {
-        marks: Vec<u64>,
-    },
-    Bitrate {
-        bitrate: u32,
-    },
-    Pace {
-        pace: Pace,
+    Encoder {
+        command: EncoderCommand,
     },
     Input {
         input: Input,

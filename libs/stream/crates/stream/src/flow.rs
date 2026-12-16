@@ -5,7 +5,7 @@ use std::{
 
 use bytes::Bytes;
 
-use crate::{Codec, Encoded, FrameKind, viewer::Frame};
+use crate::{Codec, Encoded, EncoderCommand, FrameKind, viewer::Frame};
 
 const WAITING_MOST: usize = 2 * 1024 * 1024;
 const MOST_READY_MARKS: usize = 64;
@@ -780,6 +780,13 @@ impl Flow {
 
     pub fn has_held(&self) -> bool {
         !self.held.is_empty()
+    }
+
+    pub fn repair(&mut self, ask: Ask) -> EncoderCommand {
+        match ask {
+            Ask::Keyframe => EncoderCommand::Keyframe,
+            Ask::Recover => EncoderCommand::Recover(self.held()),
+        }
     }
 
     pub fn held(&mut self) -> Vec<u64> {

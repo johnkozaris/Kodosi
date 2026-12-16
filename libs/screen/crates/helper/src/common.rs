@@ -121,7 +121,6 @@ pub(crate) struct Frames {
 
 pub(crate) struct Encoding {
     pub(crate) encoder: Encoder,
-    settings: Settings,
     #[cfg(target_os = "macos")]
     pub(crate) display: Option<objc2_core_foundation::CGRect>,
     #[cfg(target_os = "macos")]
@@ -155,7 +154,6 @@ impl Frames {
             generation,
             encoding: Mutex::new(Encoding {
                 encoder,
-                settings,
                 #[cfg(target_os = "macos")]
                 display: None,
                 #[cfg(target_os = "macos")]
@@ -178,22 +176,6 @@ impl Frames {
         changed: f64,
     ) {
         self.lock().encoder.encode(picture, region, changed);
-    }
-
-    pub(crate) fn configure(&self, update: impl FnOnce(&mut Settings)) {
-        let mut current = self.lock();
-        let mut next = current.settings;
-        update(&mut next);
-        if next.format != current.settings.format {
-            current.encoder.set_format(next.format);
-        }
-        if next.bitrate != current.settings.bitrate {
-            current.encoder.set_bitrate(next.bitrate);
-        }
-        if next.pace != current.settings.pace {
-            current.encoder.set_pace(next.pace);
-        }
-        current.settings = next;
     }
 }
 

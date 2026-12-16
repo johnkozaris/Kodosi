@@ -340,16 +340,7 @@ impl Encoder {
         Self::start(settings, output, false)
     }
 
-    pub(crate) fn stills(format: Format, output: Arc<dyn Output>) -> Self {
-        let settings = Settings {
-            format,
-            bitrate: 0,
-            pace: Pace::Acting,
-        };
-        Self::start(settings, output, true)
-    }
-
-    fn start(settings: Settings, output: Arc<dyn Output>, stills: bool) -> Self {
+    pub(super) fn start(settings: Settings, output: Arc<dyn Output>, stills: bool) -> Self {
         let now = Instant::now();
         let gate = Arc::new(Gate {
             detail: Mutex::new(detail::Layer::new(settings, output.clone())),
@@ -857,11 +848,11 @@ mod tests {
     fn repair_uses_converted_pixels_without_holding_the_local_surface() {
         let a = surface();
         let (output, frames) = mpsc::channel();
-        let mut video = Encoder::stills(Format::default(), Arc::new(output));
+        let mut video = crate::Encoder::stills(Format::default(), Arc::new(output));
         video.encode(Picture::Pooled(&a), None, 1.0);
         assert_eq!(next(&frames).kind, FrameKind::Key);
         assert!(!a.is_in_use());
-        video.want_key();
+        video.command(&crate::EncoderCommand::Keyframe);
         assert_eq!(next(&frames).kind, FrameKind::Key);
         assert!(!a.is_in_use());
     }

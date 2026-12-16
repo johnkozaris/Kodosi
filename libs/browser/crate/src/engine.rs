@@ -11,7 +11,7 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use stream::{Codec, FrameKind, Size};
+use stream::{Codec, EncoderCommand, FrameKind, Size};
 use tokio::{
     io::{AsyncBufReadExt as _, BufReader},
     net::TcpListener,
@@ -300,7 +300,10 @@ impl Engine {
             (tabs, behind)
         };
         if behind {
-            self.command(ToEngine::Keyframe { window });
+            self.command(ToEngine::Encoder {
+                window,
+                command: EncoderCommand::Keyframe,
+            });
         }
         tabs
     }
@@ -675,7 +678,10 @@ impl Engine {
             && self.routes().behind.insert(window)
         {
             tracing::debug!(window, "a window is behind, so it waits for a key frame");
-            self.command(ToEngine::Keyframe { window });
+            self.command(ToEngine::Encoder {
+                window,
+                command: EncoderCommand::Keyframe,
+            });
         }
     }
 
@@ -1089,7 +1095,10 @@ mod tests {
         drop(engine.latest_tabs(1));
         assert!(matches!(
             commands.try_recv(),
-            Ok(ToEngine::Keyframe { window: 1 })
+            Ok(ToEngine::Encoder {
+                window: 1,
+                command: EncoderCommand::Keyframe
+            })
         ));
         drop(engine.report(picture(FrameKind::Delta)));
         assert!(events.try_recv().is_err());

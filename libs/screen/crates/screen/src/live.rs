@@ -9,7 +9,8 @@ use std::{
 
 use bytes::Bytes;
 use stream::{
-    Ask, Codec, Decoder, Encoded, Flow, Format, FrameKind, Pacer, Region, Size, Viewing,
+    Ask, Codec, Decoder, Encoded, EncoderCommand, Flow, Format, FrameKind, Pacer, Region, Size,
+    Viewing,
     viewer::{self, Input, MouseAction, Pressed, Viewer},
 };
 use tokio::{
@@ -722,7 +723,9 @@ impl Live {
                     .flow
                     .rate(viewer, bitrate, self.control.as_deref(), now)
                 {
-                    self.say(ToHelper::Bitrate { bitrate });
+                    self.say(ToHelper::Encoder {
+                        command: EncoderCommand::Bitrate(bitrate),
+                    });
                 }
             }
             ToScreen::Lost { frame } => {
@@ -902,7 +905,9 @@ impl Live {
 
     fn raise_pace(&mut self, now: Instant) {
         if let Some(pace) = self.pacer.acted(now) {
-            self.say(ToHelper::Pace { pace });
+            self.say(ToHelper::Encoder {
+                command: EncoderCommand::Pace(pace),
+            });
         }
     }
 
@@ -1049,7 +1054,9 @@ impl Live {
                     if self.writer.is_some() {
                         self.authorized.store(serial, Ordering::Release);
                         self.flow.keyframe_asked(tokio_now());
-                        self.say(ToHelper::Keyframe);
+                        self.say(ToHelper::Encoder {
+                            command: EncoderCommand::Keyframe,
+                        });
                     }
                     let _ = fence.reply.send(true);
                 }
@@ -1095,10 +1102,14 @@ impl Live {
             self.update_capture();
         }
         if let Some(bitrate) = self.flow.steer(self.control.as_deref(), now) {
-            self.say(ToHelper::Bitrate { bitrate });
+            self.say(ToHelper::Encoder {
+                command: EncoderCommand::Bitrate(bitrate),
+            });
         }
         if let Some(pace) = self.pacer.settle(now) {
-            self.say(ToHelper::Pace { pace });
+            self.say(ToHelper::Encoder {
+                command: EncoderCommand::Pace(pace),
+            });
         }
         let hopeless = self.flow.hopeless(now);
         if !hopeless.is_empty() {
@@ -1116,7 +1127,9 @@ impl Live {
         self.ask_if_needed(now);
         let marks = self.flow.held();
         if !marks.is_empty() {
-            self.say(ToHelper::Held { marks });
+            self.say(ToHelper::Encoder {
+                command: EncoderCommand::Held(marks),
+            });
         }
         if self.dirty {
             self.publish();
@@ -1174,13 +1187,8 @@ impl Live {
     }
 
     fn ask(&mut self, ask: Ask) {
-        let command = match ask {
-            Ask::Keyframe => ToHelper::Keyframe,
-            Ask::Recover => ToHelper::Recover {
-                marks: self.flow.held(),
-            },
-        };
-        self.say(command);
+        let command = self.flow.repair(ask);
+        self.say(ToHelper::Encoder { command });
     }
 
     fn say(&mut self, message: ToHelper) {
@@ -1386,9 +1394,11 @@ impl Live {
                     region: capture.region,
                     width: capture.width,
                     height: capture.height,
-                    format: capture.format,
-                    bitrate: self.flow.bitrate(),
-                    pace: self.pacer.pace(),
+                    settings: stream::Settings {
+                        format: capture.format,
+                        bitrate: self.flow.bitrate(),
+                        pace: self.pacer.pace(),
+                    },
                 });
             }
             None => {
@@ -1843,9 +1853,9 @@ mod tests {
                 ToHelper::Capture {
                     width,
                     height,
-                    format,
+                    settings,
                     ..
-                } => Some((width, height, format.codec)),
+                } => Some((width, height, settings.format.codec)),
                 _ => None,
             })
             .await
@@ -1911,7 +1921,9 @@ mod tests {
         let mut rates = Vec::new();
         computer
             .next(|said| match said {
-                ToHelper::Bitrate { bitrate } => {
+                ToHelper::Encoder {
+                    command: EncoderCommand::Bitrate(bitrate),
+                } => {
                     rates.push(bitrate);
                     None
                 }
@@ -1964,8 +1976,12 @@ mod tests {
         }
         let repair = computer
             .next(|message| match message {
-                ToHelper::Recover { marks } => Some(marks),
-                ToHelper::Held { .. } => panic!("confirmations must travel with recovery"),
+                ToHelper::Encoder {
+                    command: EncoderCommand::Recover(marks),
+                } => Some(marks),
+                ToHelper::Encoder {
+                    command: EncoderCommand::Held(_),
+                } => panic!("confirmations must travel with recovery"),
                 _ => None,
             })
             .await;
@@ -1994,7 +2010,9 @@ mod tests {
             .await;
         let key_requested = computer
             .next(|said| match said {
-                ToHelper::Keyframe => Some(true),
+                ToHelper::Encoder {
+                    command: EncoderCommand::Keyframe,
+                } => Some(true),
                 ToHelper::Clipboard { .. } => Some(false),
                 _ => None,
             })
