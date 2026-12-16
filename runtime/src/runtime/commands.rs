@@ -2407,7 +2407,9 @@ impl Runtime {
                     )
                 };
                 let created = json!({"type":"session.result", "requestId":request_id, "sessionId":id, "operation":"session.create"});
-                if let Some(folder) = &entry.working_dir {
+                if restored.is_none()
+                    && let Some(folder) = &entry.working_dir
+                {
                     self.recent.remember(folder);
                 }
                 if let Some(saved) = &restored {
