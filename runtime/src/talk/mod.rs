@@ -301,29 +301,34 @@ impl Talk {
                 from,
                 to,
             } => {
-                let Some(cloud) = self.cloud.as_mut() else {
+                if self.cloud.is_none() {
                     return Vec::new();
-                };
+                }
                 if settled
                     && !self
                         .floor
                         .takes(f64::from(from) / 1000., f64::from(to) / 1000.)
                 {
-                    return Vec::new();
+                    let clear = self.floor.words("", "", now);
+                    return self.act(clear, now);
                 }
                 if text.chars().any(char::is_alphanumeric) {
                     self.active = now;
-                    if settled
-                        && language.len() == 2
-                        && language.bytes().all(|c| c.is_ascii_lowercase())
-                    {
-                        cloud.language = language;
-                    }
                 }
                 let actions = self.floor.words("", &text, now);
                 let mut does = self.act(actions, now);
                 if settled {
                     does.extend(self.step(Some(Step::End), now));
+                    if let Some(cloud) = &mut self.cloud
+                        && language.len() == 2
+                        && language.bytes().all(|c| c.is_ascii_lowercase())
+                        && does.iter().any(|action| {
+                            matches!(action, Do::Send { text, .. }
+                            if judge::judge(text, "") != judge::Verdict::Acknowledgement)
+                        })
+                    {
+                        cloud.language = language;
+                    }
                 }
                 does
             }

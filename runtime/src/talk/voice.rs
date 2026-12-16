@@ -238,7 +238,9 @@ impl Orders {
         if interrupt {
             queue.hush();
         }
-        queue.speech = Some(order.sentence);
+        if !matches!(order.say, Say::Sound(_)) {
+            queue.speech = Some(order.sentence);
+        }
         Some((queue.playback, interrupt))
     }
 }
@@ -268,7 +270,7 @@ impl Voice {
             let orders = orders.clone();
             let speaker = speaker.clone();
             async move {
-                if let Err(error) = generate(&client, &orders, &speaker, changes).await {
+                if let Err(error) = generate(&client, &orders, &speaker, changes, &messages).await {
                     drop(messages.send(super::Message::SpeechError(error.text())));
                 }
             }
@@ -411,13 +413,14 @@ async fn generate(
     orders: &Orders,
     speaker: &Speaker,
     mut stopped: tokio::sync::watch::Receiver<u64>,
+    messages: &tokio::sync::mpsc::UnboundedSender<super::Message>,
 ) -> crate::Result<()> {
     use crate::speech::{self, Synthesis};
     let cloud = orders.cloud.as_ref().ok_or(crate::Error::Stopped)?;
     let mut socket = tokio::select! {
         biased;
         _ = stopped.changed() => None,
-        connected = Synthesis::connect(client) => Some(connected?),
+        connected = Synthesis::connect(client) => connected.ok(),
     };
     loop {
         let next = {
@@ -438,7 +441,7 @@ async fn generate(
                         None => std::future::pending().await,
                     }
                 } => {
-                    if !available? {
+                    if !available {
                         socket = None;
                     }
                 }
@@ -465,13 +468,15 @@ async fn generate(
             }) else {
                 return Ok(());
             };
-            if !text.is_empty() && !cloud.echo.is_closed() {
+            if !text.is_empty() {
                 let mut queue = orders.lock();
-                cloud
+                if cloud
                     .echo
                     .try_send(speech::Input::Agent { text, end: false })
-                    .map_err(|_| speech::unavailable())?;
-                queue.echoing = true;
+                    .is_ok()
+                {
+                    queue.echoing = true;
+                }
             }
             speaker(
                 id,
@@ -516,7 +521,16 @@ async fn generate(
                         }
                         continue;
                     }
-                    result = generate => result?,
+                    result = generate => if let Err(error) = result {
+                        if wave.is_none() || !socket.as_ref().is_some_and(Synthesis::disconnected) {
+                            return Err(error);
+                        }
+                        socket = None;
+                        drop(messages.send(super::Message::Unsaid {
+                            sentence: Some(order.sentence),
+                            why: error.to_string(),
+                        }));
+                    },
                 }
             }
         }

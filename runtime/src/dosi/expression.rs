@@ -27,10 +27,15 @@ pub(super) fn suggestions() -> String {
 #[derive(Default)]
 pub(super) struct Cues {
     pending: String,
-    code: bool,
+    ticks: usize,
+    code: usize,
 }
 
 impl Cues {
+    pub(super) fn pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub(super) fn append(
         &mut self,
         text: &mut String,
@@ -42,38 +47,62 @@ impl Cues {
             more.insert_str(0, &self.pending);
             self.pending.clear();
         }
-        for mut part in more.split_inclusive(char::is_whitespace) {
-            if !self.code
-                && part.starts_with('[')
-                && (text.is_empty() || text.ends_with(char::is_whitespace))
-            {
-                // A complete tag can still turn out to be a Markdown link in the next delta.
-                if live
-                    && SUGGESTIONS
-                        .iter()
-                        .any(|(cue, _)| cue.tag().starts_with(part))
-                {
-                    self.pending.push_str(part);
-                    break;
+        let mut rest = more.as_str();
+        'next: while let Some(sign) = rest.chars().next() {
+            if sign == '`' {
+                self.ticks += 1;
+            } else if self.ticks > 0 {
+                let ticks = std::mem::take(&mut self.ticks);
+                if self.code == 0 {
+                    self.code = ticks;
+                } else if self.code == ticks {
+                    self.code = 0;
                 }
-                if let Some((cue, rest)) = SUGGESTIONS.iter().find_map(|(cue, _)| {
-                    let rest = part.strip_prefix(cue.tag())?;
-                    (rest.is_empty()
-                        || rest.starts_with(char::is_whitespace)
-                        || rest.starts_with(char::is_alphanumeric))
-                    .then_some((*cue, rest))
-                }) {
+            }
+            if sign == '['
+                && self.code == 0
+                && (text.is_empty()
+                    || text.ends_with(char::is_whitespace)
+                    || text.ends_with(['.', '!', '?', ':', ';', '。', '！', '？', '，', '؟', '।']))
+            {
+                for (cue, _) in SUGGESTIONS {
+                    let tag = cue.tag();
+                    // Even a complete tag may become a Markdown link in the next delta.
+                    if live
+                        && tag
+                            .get(..rest.len())
+                            .is_some_and(|s| s.eq_ignore_ascii_case(rest))
+                    {
+                        self.pending.push_str(rest);
+                        break 'next;
+                    }
+                    if !rest
+                        .get(..tag.len())
+                        .is_some_and(|s| s.eq_ignore_ascii_case(tag))
+                    {
+                        continue;
+                    }
+                    let tail = &rest[tag.len()..];
+                    if tail.starts_with(['(', '[']) {
+                        break;
+                    }
                     if text.trim().is_empty() {
                         emotion.get_or_insert(cue);
                         text.clear();
                     }
-                    part = rest.trim_start();
+                    rest = if text.is_empty() || text.ends_with(char::is_whitespace) {
+                        tail.trim_start()
+                    } else {
+                        tail
+                    };
+                    continue 'next;
                 }
             }
+            let (part, tail) = rest.split_at(sign.len_utf8());
             if append_clipped(text, part, MAX_TEXT_BYTES) {
                 return true;
             }
-            self.code ^= part.matches('`').count() % 2 == 1;
+            rest = tail;
         }
         false
     }

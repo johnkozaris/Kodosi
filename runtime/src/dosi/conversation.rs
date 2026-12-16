@@ -36,6 +36,10 @@ struct Entry {
     unsent: bool,
 }
 
+fn blank_reply(item: &DosiItem) -> bool {
+    matches!(&item.body, DosiBody::Text { text, live: true, .. } if text.trim().is_empty())
+}
+
 #[cfg(feature = "host")]
 struct Block {
     item: String,
@@ -163,7 +167,7 @@ impl Conversation {
     fn shown(&self) -> impl DoubleEndedIterator<Item = &Entry> {
         self.entries
             .iter()
-            .filter(|entry| !self.withdrawn.contains(&entry.item.turn))
+            .filter(|entry| !self.withdrawn.contains(&entry.item.turn) && !blank_reply(&entry.item))
     }
 
     #[cfg(feature = "host")]
@@ -526,7 +530,7 @@ impl Conversation {
             } = &mut item.body
         {
             writing.clipped = writing.cues.append(text, emotion, more, true);
-            return (!text.is_empty()).then(|| item.id.clone());
+            return (!text.trim().is_empty()).then(|| item.id.clone());
         }
         let current = super::live::growing_mut(&mut item.body)?;
         if reasoning {
@@ -545,6 +549,12 @@ impl Conversation {
         let text = if self.voice == Some(DosiVoice::Soniox) {
             let mut text = String::new();
             Cues::default().append(&mut text, &mut emotion, more, false);
+            if text.trim().is_empty() {
+                if let Some(writing) = self.blocks.remove(block) {
+                    self.entries.retain(|entry| entry.item.id != writing.item);
+                }
+                return None;
+            }
             text
         } else {
             clip(&more, MAX_TEXT_BYTES)
@@ -640,7 +650,7 @@ impl Conversation {
             .rev()
             .filter(|entry| entry.mine && entry.item.turn == turn)
             .map(|entry| &entry.item)
-            .filter(|item| super::live::unfinished(&item.body))
+            .filter(|item| super::live::unfinished(&item.body) && !blank_reply(item))
             .take(super::live::MAX_LIVE_ITEMS)
             .collect::<Vec<_>>();
         items.reverse();
@@ -652,6 +662,30 @@ impl Conversation {
         let Some(turn) = self.turn.clone() else {
             return Vec::new();
         };
+        if self.voice == Some(DosiVoice::Soniox) {
+            // An interrupted provider need not send TextDone. Release any literal partial prefix.
+            for block in self
+                .blocks
+                .values_mut()
+                .filter(|block| block.cues.pending())
+            {
+                if let Some(entry) = self
+                    .entries
+                    .iter_mut()
+                    .rfind(|entry| entry.item.id == block.item)
+                    && let DosiBody::Text {
+                        text,
+                        emotion,
+                        live: true,
+                    } = &mut entry.item.body
+                {
+                    block.cues.append(text, emotion, String::new(), false);
+                }
+            }
+            self.entries.retain(|entry| {
+                !entry.mine || entry.item.turn != turn || !blank_reply(&entry.item)
+            });
+        }
         let mut changed = Vec::new();
         for entry in self
             .entries

@@ -121,7 +121,7 @@ impl Recognition {
                 config["enable_endpoint_detection"] = true.into();
                 config["endpoint_latency_adjustment_level"] = 2.into();
                 config["endpoint_sensitivity"] = 0.3.into();
-                config["max_endpoint_delay_ms"] = 1500.into();
+                config["max_endpoint_delay_ms"] = json!(super::ENDPOINT_DELAY.as_millis());
                 config["enable_agent_text_input"] = true.into();
             }
         }
@@ -237,15 +237,14 @@ impl Words {
                 if name.len() > 64 {
                     return Err(unavailable());
                 }
-                let index = match self.speakers.iter().position(|s| s == &name) {
-                    Some(n) => n,
-                    None if self.speakers.len() < 15 => {
+                match self.speakers.iter().position(|s| s == &name) {
+                    Some(n) => Some(n as u8),
+                    None if self.speakers.len() < usize::from(u8::MAX) => {
                         self.speakers.push(name);
-                        self.speakers.len() - 1
+                        Some((self.speakers.len() - 1) as u8)
                     }
-                    _ => return Err(unavailable()),
-                };
-                Some(index as u8)
+                    None => None,
+                }
             } else {
                 None
             };
@@ -731,6 +730,36 @@ mod tests {
             heard,
             [("Καληfoo".into(), false), ("Καλημέρα 你好".into(), true)]
         );
+    }
+
+    #[test]
+    fn a_sixteenth_speaker_does_not_end_the_meeting_or_lose_later_words() {
+        let mut words = Words::default();
+        let mut labels = Vec::new();
+        let tokens = (0..20)
+            .chain([0])
+            .map(|index| Token {
+                text: " Hi.".into(),
+                speaker: Some(index.to_string()),
+                is_final: true,
+                ..Token::default()
+            })
+            .collect();
+        words
+            .meeting(
+                Response {
+                    tokens,
+                    ..Response::default()
+                },
+                &mut |frame| {
+                    if let Transcript::Meeting { words, .. } = frame {
+                        labels.extend(words.into_iter().map(|word| word.speaker));
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(labels, (0..20).chain([0]).map(Some).collect::<Vec<_>>());
     }
 
     #[test]

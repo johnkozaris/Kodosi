@@ -373,15 +373,17 @@ fn soniox_cues_stay_out_of_live_text_history_and_search() {
     use super::{DosiBody, DosiVoice, conversation::Conversation};
 
     let mut chat = Conversation::begun("chat".into());
-    let original = " [excited] [warm] Ναι! [curious] 好。";
-    let visible = "Ναι! 好。";
+    let original = " [Excited] [warm] Ναι! [curious] 好。[SERIOUS]「好！」";
+    let visible = "Ναι! 好。「好！」";
     chat.begin("spoken".into(), None, Some(DosiVoice::Soniox));
     for ch in original.chars() {
         chat.apply(Event::TextDelta {
             block: "one".into(),
             text: ch.to_string(),
         });
-        let item = chat.items().next_back().unwrap();
+        let Some(item) = chat.items().next_back() else {
+            continue;
+        };
         let DosiBody::Text { text, .. } = &item.body else {
             panic!()
         };
@@ -416,7 +418,7 @@ fn soniox_cues_stay_out_of_live_text_history_and_search() {
         (None, "[warm] literal"),
         (
             Some(DosiVoice::Soniox),
-            "[warm](https://example.org) `[serious]` [1]",
+            "[warm](https://example.org) `[serious]` `` [warm] `` [1] [cur",
         ),
     ] {
         chat.begin(Uuid::now_v7().to_string(), None, voice);
@@ -431,6 +433,28 @@ fn soniox_cues_stay_out_of_live_text_history_and_search() {
             matches!(&settled[0].body, DosiBody::Text { text: shown, emotion: None, .. } if shown == text)
         );
     }
+}
+
+#[test]
+fn a_cue_without_words_creates_no_live_or_saved_bubble() {
+    use super::{DosiVoice, conversation::Conversation};
+    let mut chat = Conversation::begun("chat".into());
+    chat.begin("spoken".into(), None, Some(DosiVoice::Soniox));
+    chat.apply(Event::TextDelta {
+        block: "one".into(),
+        text: "[warm]".into(),
+    });
+    assert!(chat.window().0.is_empty());
+    assert!(chat.unfinished().unwrap().1.is_empty());
+    assert!(
+        chat.apply(Event::TextDone {
+            block: "one".into(),
+            text: "[warm]".into()
+        })
+        .is_none()
+    );
+    assert!(chat.settle(false).is_empty());
+    assert!(chat.window().0.is_empty());
 }
 
 #[test]

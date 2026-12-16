@@ -140,14 +140,17 @@ impl Runtime {
                 let speaker = self.talk.line.speaker().ok_or_else(|| {
                     Error::Invalid("this app plays no sound of a talk".to_owned())
                 })?;
+                let client = speech
+                    .map(|revision| self.speech_client(revision))
+                    .transpose()?;
                 self.talk_drop();
                 let (sender, messages) = mpsc::unbounded_channel();
-                let talk = match speech {
-                    Some(revision) => Talk::soniox(
+                let talk = match client {
+                    Some(client) => Talk::soniox(
                         Path::new(models),
                         speaker,
                         &sender,
-                        self.speech_client(*revision)?,
+                        client,
                         languages.clone(),
                     ),
                     None => Talk::start(Path::new(models), speaker, &sender),

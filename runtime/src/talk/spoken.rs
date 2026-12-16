@@ -315,7 +315,8 @@ impl Sentences {
                 start = at;
                 continue;
             }
-            let closes_here = self.multilingual && matches!(sign, '。' | '！' | '？' | '\u{037e}');
+            let closes_here = self.multilingual
+                && matches!(sign, '。' | '！' | '？' | '\u{037e}' | '؟' | '।' | '॥');
             if !closes_here && !matches!(sign, '.' | '!' | '?' | ';') {
                 at += 1;
                 continue;
@@ -327,7 +328,7 @@ impl Sentences {
             match if closes_here {
                 Boundary::Here
             } else {
-                boundary_after(signs.get(end + 1..).unwrap_or_default())
+                boundary_after(signs.get(end + 1..).unwrap_or_default(), self.multilingual)
             } {
                 Boundary::Undecided if !paused => break,
                 Boundary::None => {
@@ -362,7 +363,7 @@ impl Sentences {
     }
 }
 
-fn boundary_after(rest: &[char]) -> Boundary {
+fn boundary_after(rest: &[char], multilingual: bool) -> Boundary {
     let Some(first) = rest.first() else {
         return Boundary::Undecided;
     };
@@ -388,7 +389,10 @@ fn boundary_after(rest: &[char]) -> Boundary {
     let Some(next) = rest.get(at) else {
         return Boundary::Undecided;
     };
-    if next.is_uppercase() || matches!(next, '"' | '\'' | '\u{201c}' | '\u{2018}') {
+    if next.is_uppercase()
+        || (multilingual && next.is_alphabetic() && !next.is_lowercase())
+        || matches!(next, '"' | '\'' | '\u{201c}' | '\u{2018}')
+    {
         return Boundary::Here;
     }
     if !next.is_ascii_digit() {

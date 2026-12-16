@@ -112,7 +112,9 @@ impl Runtime {
             self.speech.saving = false;
         } else {
             self.speech.reading = false;
-            if std::mem::take(&mut self.speech.refresh) {
+            let opt_out = matches!(&result, Ok((version, settings))
+                if *version >= self.speech.revision && !settings.enabled);
+            if !opt_out && std::mem::take(&mut self.speech.refresh) {
                 self.speech_refresh();
                 return;
             }

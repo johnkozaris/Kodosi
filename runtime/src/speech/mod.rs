@@ -26,6 +26,8 @@ pub(crate) use listen::{Input, Recognition, Transcript, hints, listen};
 pub(crate) use speak::{Synthesis, speak};
 
 const CONNECT: Duration = Duration::from_secs(8);
+#[cfg(feature = "talk")]
+pub(crate) const ENDPOINT_DELAY: Duration = Duration::from_millis(1500);
 const STT: &str = "stt-rt-v6";
 const TTS: &str = "tts-rt-v2";
 const MAX_RESPONSE: usize = 1024 * 1024;
@@ -369,11 +371,25 @@ pub enum Frame {
     },
 }
 
+pub(crate) const fn cjk(letter: char) -> Option<&'static str> {
+    match letter {
+        '\u{3041}'..='\u{3096}' | '\u{30a1}'..='\u{30fa}' | '\u{ff66}'..='\u{ff9d}' => Some("ja"),
+        '\u{1100}'..='\u{11ff}' | '\u{ac00}'..='\u{d7a3}' => Some("ko"),
+        '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{2fa1f}' => Some("zh"),
+        _ => None,
+    }
+}
+
 fn language<'a>(text: &str, hint: &'a str) -> &'a str {
     const GREEK: usize = 0;
-    const HAN: usize = 1;
+    const CJK: usize = 1;
     const OTHER: usize = 2;
     let hint = if hint.is_empty() { "en" } else { hint };
+    let mut east_asian = if matches!(hint, "ja" | "ko") {
+        hint
+    } else {
+        "zh"
+    };
 
     // Soniox uses the primary language for accent. Count words, not the letters
     // in a product name. Han characters need no spaces between them.
@@ -388,11 +404,17 @@ fn language<'a>(text: &str, hint: &'a str) -> &'a str {
                 continue;
             }
             '\u{0370}'..='\u{03ff}' | '\u{1f00}'..='\u{1fff}' => GREEK,
-            '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{2fa1f}' => HAN,
-            _ => OTHER,
+            _ => match cjk(letter) {
+                Some("zh") => CJK,
+                Some(language) => {
+                    east_asian = language;
+                    CJK
+                }
+                None => OTHER,
+            },
         };
         first.get_or_insert(script);
-        if script == HAN || previous != Some(script) {
+        if script == CJK || previous != Some(script) {
             votes[script] += 1;
         }
         previous = Some(script);
@@ -403,7 +425,7 @@ fn language<'a>(text: &str, hint: &'a str) -> &'a str {
     // A matching hint helps on short phrases. Break ties with the opening script.
     match hint {
         "el" if votes[GREEK] > 0 => votes[GREEK] += 1,
-        "zh" if votes[HAN] > 0 => votes[HAN] += 1,
+        "zh" | "ja" | "ko" if votes[CJK] > 0 => votes[CJK] += 1,
         _ => {}
     }
     for (script, count) in votes.iter().enumerate() {
@@ -413,8 +435,8 @@ fn language<'a>(text: &str, hint: &'a str) -> &'a str {
     }
     match primary {
         GREEK => "el",
-        HAN if !matches!(hint, "ja" | "ko") => "zh",
-        _ if matches!(hint, "el" | "zh") => "en",
+        CJK => east_asian,
+        _ if matches!(hint, "el" | "zh" | "ja" | "ko") => "en",
         _ => hint,
     }
 }

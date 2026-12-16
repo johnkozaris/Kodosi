@@ -17,6 +17,8 @@ use super::{Client, Emotion, Result, Socket, TTS, failure, language, unavailable
 const BYTES_PER_SECOND: usize = 24_000 * 2;
 const PACKET: usize = BYTES_PER_SECOND * 80 / 1000;
 const MAX_AUDIO: usize = 120 * BYTES_PER_SECOND;
+const MAX_PACKETS: usize = MAX_AUDIO / PACKET * 4;
+const MAX_ALIGNMENT: usize = 16 * 1024;
 const PLAYBACK_LEAD: Duration = Duration::from_millis(650);
 
 #[derive(Default, Deserialize)]
@@ -43,8 +45,9 @@ struct Packet {
 }
 
 pub(crate) struct Synthesis {
+    client: Client,
     socket: Socket,
-    voice: String,
+    disconnected: bool,
     active: Option<String>,
     cancelled: Option<String>,
     play_until: Instant,
@@ -53,22 +56,39 @@ pub(crate) struct Synthesis {
 impl Synthesis {
     pub(crate) async fn connect(client: &Client) -> Result<Self> {
         Ok(Self {
+            client: client.clone(),
             socket: client.connect(&client.tts_url()).await?,
-            voice: client.voice.clone(),
+            disconnected: false,
             active: None,
             cancelled: None,
             play_until: Instant::now(),
         })
     }
 
-    #[cfg(feature = "talk")]
-    pub(crate) async fn idle(&mut self) -> Result<bool> {
+    pub(crate) const fn disconnected(&self) -> bool {
+        self.disconnected
+    }
+
+    fn lost_connection(&mut self) -> crate::Error {
+        self.disconnected = true;
+        unavailable()
+    }
+
+    async fn reconnect(&mut self) -> Result<()> {
+        self.socket = self.client.connect(&self.client.tts_url()).await?;
+        self.active = None;
+        self.cancelled = None;
+        self.disconnected = false;
+        Ok(())
+    }
+
+    pub(crate) async fn idle(&mut self) -> bool {
+        if self.disconnected() {
+            return false;
+        }
         match timeout(Duration::from_secs(24), self.reply()).await {
-            Err(_) => Ok(self.send(json!({"keep_alive":true})).await.is_ok()),
-            Ok(Ok(reply)) if let Some(code) = reply.error_code => {
-                Err(failure(code, &reply.error_type))
-            }
-            _ => Ok(false),
+            Err(_) => self.send(json!({"keep_alive":true})).await.is_ok(),
+            _ => false,
         }
     }
 
@@ -78,8 +98,8 @@ impl Synthesis {
             self.socket.send(Message::text(value.to_string())),
         )
         .await
-        .map_err(|_| unavailable())?
-        .map_err(|_| unavailable())
+        .map_err(|_| self.lost_connection())?
+        .map_err(|_| self.lost_connection())
     }
 
     async fn reply(&mut self) -> Result<Reply> {
@@ -87,7 +107,7 @@ impl Synthesis {
             let text = match self.socket.next().await {
                 Some(Ok(Message::Text(text))) => text,
                 Some(Ok(Message::Ping(_) | Message::Pong(_))) => continue,
-                _ => return Err(unavailable()),
+                _ => return Err(self.lost_connection()),
             };
             let reply: Reply = serde_json::from_str(&text).map_err(|_| unavailable())?;
             // A cancel and the server's terminal frame can cross on the wire.
@@ -103,6 +123,9 @@ impl Synthesis {
 
     pub(crate) async fn cancel(&mut self) -> Result<()> {
         self.play_until = Instant::now();
+        if self.disconnected {
+            return Err(unavailable());
+        }
         let Some(id) = self.active.take() else {
             return Ok(());
         };
@@ -136,18 +159,20 @@ impl Synthesis {
         play: &mut impl FnMut(&[u8], String) -> Result<()>,
     ) -> Result<()> {
         let id = Uuid::now_v7().to_string();
-        let start = json!({"stream_id":id,"model":TTS,"voice":self.voice,"language":language,
+        let start = json!({"stream_id":id,"model":TTS,"voice":self.client.voice,"language":language,
             "audio_format":"pcm_s16le","sample_rate":24000,"return_timestamps":timed});
         self.active = Some(id.clone());
         self.socket
             .feed(Message::text(start.to_string()))
             .await
-            .map_err(|_| unavailable())?;
+            .map_err(|_| self.lost_connection())?;
         self.send(json!({"stream_id":id,"text":text,"text_end":true}))
             .await?;
 
-        // Read ahead without letting a fast server queue a whole answer on the device.
-        let (send, mut packets) = mpsc::channel::<Packet>(48);
+        // Drain the socket through termination even when playback is much slower than generation.
+        // Bound one passage by PCM bytes, alignment bytes and packet count, not playback speed.
+        let (send, mut packets) = mpsc::channel::<Packet>(MAX_PACKETS);
+        let drained = tokio::sync::Notify::new();
         let mut until = self.play_until;
         let playback = async {
             while let Some(packet) = packets.recv().await {
@@ -160,9 +185,23 @@ impl Synthesis {
                 until +=
                     Duration::from_secs_f64(packet.audio.len() as f64 / BYTES_PER_SECOND as f64);
             }
+            drained.notify_one();
+            Ok::<_, crate::Error>(())
+        };
+        let incoming = async {
+            self.receive(&id, send).await?;
+            loop {
+                tokio::select! {
+                    () = drained.notified() => break,
+                    open = self.idle() => if !open {
+                        self.disconnected = true;
+                        break;
+                    },
+                }
+            }
             Ok(())
         };
-        tokio::try_join!(self.receive(&id, send), playback)?;
+        tokio::try_join!(incoming, playback)?;
         self.play_until = until;
         Ok(())
     }
@@ -170,14 +209,25 @@ impl Synthesis {
     async fn receive(&mut self, id: &str, send: mpsc::Sender<Packet>) -> Result<()> {
         let mut ended = false;
         let mut total = 0usize;
+        let mut aligned = 0usize;
         let mut problem = None;
         loop {
             let wait = if problem.is_some() { 1 } else { 10 };
-            let reply = timeout(Duration::from_secs(wait), self.reply())
-                .await
-                .map_err(|_| unavailable())
-                .and_then(|r| r)
-                .map_err(|e| problem.take().unwrap_or(e))?;
+            let reply = match timeout(Duration::from_secs(wait), self.reply()).await {
+                Ok(Ok(reply)) => reply,
+                failed => {
+                    if let Some(error) = problem {
+                        // A missing terminal frame after a refusal must not turn it into a retry.
+                        self.disconnected = false;
+                        self.active = None;
+                        return Err(error);
+                    }
+                    return Err(match failed {
+                        Ok(Err(error)) => error,
+                        _ => self.lost_connection(),
+                    });
+                }
+            };
             if let Some(code) = reply.error_code {
                 let error = failure(code, &reply.error_type);
                 if reply.stream_id.is_empty() {
@@ -190,14 +240,18 @@ impl Synthesis {
             }
             if let Some(encoded) = reply.audio.filter(|a| !a.is_empty()) {
                 let audio = Bytes::from(BASE64.decode(encoded).map_err(|_| unavailable())?);
+                if let Some(times) = &reply.timestamps {
+                    aligned += times.characters.iter().map(String::len).sum::<usize>();
+                }
                 if ended
                     || problem.is_some()
                     || audio.len() % 2 != 0
                     || total + audio.len() > MAX_AUDIO
+                    || aligned > MAX_ALIGNMENT
                 {
                     return Err(unavailable());
                 }
-                total = enqueue(audio, total, reply.timestamps, &send).await?;
+                total = enqueue(audio, total, reply.timestamps, &send)?;
             }
             ended |= reply.audio_end;
             if reply.terminated {
@@ -215,7 +269,7 @@ impl Synthesis {
     }
 }
 
-async fn enqueue(
+fn enqueue(
     audio: Bytes,
     mut total: usize,
     timestamps: Option<Alignment>,
@@ -242,11 +296,10 @@ async fn enqueue(
                 character += 1;
             }
         }
-        send.send(Packet {
+        send.try_send(Packet {
             audio: audio.slice(offset..end),
             spoken,
         })
-        .await
         .map_err(|_| unavailable())?;
     }
     Ok(total)
@@ -320,12 +373,27 @@ pub(crate) async fn speak(
 ) -> Result<()> {
     let mut cue = emotion.map_or("", Emotion::tag);
     for (language, words) in passages(text, fallback, emotion) {
-        voice
-            .passage(&words, language, timed, &mut |audio, mut spoken| {
-                remove_cue(&mut spoken, &mut cue);
-                play(audio, spoken)
-            })
-            .await?;
+        let mut retried = false;
+        loop {
+            if voice.disconnected() {
+                voice.reconnect().await?;
+            }
+            let mut started = false;
+            let result = voice
+                .passage(&words, language, timed, &mut |audio, mut spoken| {
+                    started = true;
+                    remove_cue(&mut spoken, &mut cue);
+                    play(audio, spoken)
+                })
+                .await;
+            // TTS has no resume offset. Never replay sound the person may have heard.
+            if result.is_err() && voice.disconnected() && !started && !retried {
+                retried = true;
+                continue;
+            }
+            result?;
+            break;
+        }
     }
     Ok(())
 }
@@ -379,6 +447,9 @@ mod tests {
             ("Open the Ελληνικά folder.", "en", "en"),
             ("Open GitHub Copilot.", "zh", "en"),
             ("日本語の設定を開く。", "ja", "ja"),
+            ("日本語の設定を GitHub Copilot で開く。", "en", "ja"),
+            ("設定を開く。", "zh", "ja"),
+            ("GitHub 설정을 확인해요.", "en", "ko"),
         ] {
             assert_eq!(language(text, hint), expected, "{text}");
         }
@@ -388,15 +459,13 @@ mod tests {
     async fn agent_context_follows_character_starts_across_audio_only_frames() {
         let (tx, mut rx) = mpsc::channel(4);
         let first = Bytes::from(vec![0; PACKET]);
-        let sent = enqueue(first, 0, None, &tx).await.unwrap();
+        let sent = enqueue(first, 0, None, &tx).unwrap();
         let timing = Alignment {
             characters: vec!["Ν".into(), "αι".into(), " ".into(), "好".into()],
             character_start_times_seconds: vec![0.08, 0.11, 0.12, 0.21],
         };
         let second = Bytes::from(vec![1; 2 * PACKET]);
-        enqueue(second.clone(), sent, Some(timing), &tx)
-            .await
-            .unwrap();
+        enqueue(second.clone(), sent, Some(timing), &tx).unwrap();
         drop(tx);
         assert!(rx.recv().await.unwrap().spoken.is_empty());
         let mut pcm = Vec::new();

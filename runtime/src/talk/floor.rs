@@ -327,6 +327,14 @@ impl Floor {
         true
     }
 
+    fn words_after_voice(&self) -> Duration {
+        if self.multilingual {
+            crate::speech::ENDPOINT_DELAY + WORDS_AFTER_VOICE
+        } else {
+            WORDS_AFTER_A_VOICE
+        }
+    }
+
     pub(crate) fn words(&mut self, done: &str, pending: &str, now: Instant) -> Vec<Action> {
         if !done.trim().is_empty() {
             if !self.utterance.done.is_empty() {
@@ -349,7 +357,7 @@ impl Floor {
         self.utterance.voiced |= self.voice
             || self
                 .voice_ended
-                .is_some_and(|at| now.duration_since(at) < WORDS_AFTER_A_VOICE);
+                .is_some_and(|at| now.duration_since(at) < self.words_after_voice());
         self.hears_dosi(now);
         let text = self.utterance.own();
         let resumed = !text.is_empty();
@@ -379,10 +387,18 @@ impl Floor {
         let text = self.utterance.text();
         match judge(&text, &self.utterance.dosis()) {
             Verdict::Interrupt => true,
-            Verdict::Unclear if self.multilingual && !self.asks() => matches!(
-                super::judge::multilingual_command(&text),
-                Some(Command::Stop | Command::Wait)
-            ),
+            Verdict::Unclear if self.multilingual => {
+                match super::judge::multilingual_command(&text) {
+                    Some(Command::Stop | Command::Wait) => !self.asks(),
+                    Some(_) => false,
+                    // Don't split question choices into individual characters to detect a phrase.
+                    None => text
+                        .chars()
+                        .filter(|c| crate::speech::cjk(*c).is_some())
+                        .nth(1)
+                        .is_some(),
+                }
+            }
             _ => false,
         }
     }
@@ -455,11 +471,15 @@ impl Floor {
         self.voice = speaks;
         if !speaks {
             self.voice_ended = Some(now);
-            if self.multilingual && self.quiet_until.is_some() && self.words_by.is_none() {
-                return self.sound_after_words(now);
+            let endpoint = self.multilingual && self.quiet_until.is_some();
+            if self.unheard
+                && (!endpoint || self.words_by.is_some())
+                && self.utterance.own().is_empty()
+            {
+                self.words_by = Some(now + self.words_after_voice());
             }
-            if self.unheard && self.utterance.own().is_empty() {
-                self.words_by = Some(now + WORDS_AFTER_A_VOICE);
+            if endpoint {
+                return self.sound_after_words(now);
             }
         } else if self.utterance.is_dosis_voice() {
             self.utterance.dosis_words = words(&self.utterance.text());
@@ -1033,8 +1053,12 @@ impl Floor {
             }
         }
         if self.words_by.is_some_and(|at| now >= at) {
-            self.words_by = None;
-            actions.extend(self.give());
+            if self.multilingual && self.voice {
+                self.words_by = Some(now + WORDS_AFTER_VOICE);
+            } else {
+                self.words_by = None;
+                actions.extend(self.give());
+            }
         }
         if self.news_at.is_some_and(|at| now >= at) {
             actions.extend(self.tell_news(now));

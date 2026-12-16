@@ -103,6 +103,27 @@ fn a_soniox_direction_applies_once_across_streamed_blocks_and_never_to_captions(
 }
 
 #[test]
+fn a_late_unspaced_phrase_still_interrupts_the_current_answer() {
+    for words in ["我想问别的", "違う話をしよう"] {
+        let mut floor = Floor::new(true);
+        let now = Instant::now();
+        speaking(&mut floor, now);
+        floor.voice(true, now);
+        floor.voice(false, after(now, 200));
+        let later = after(now, 1900);
+        assert!(floor.words("", words, later).contains(&Action::Hush));
+        assert_eq!(sent(&floor.utterance_end(later)).unwrap().0, words);
+    }
+}
+
+#[test]
+fn a_caseless_second_sentence_releases_the_first_before_the_turn_finishes() {
+    let mut floor = Floor::new(true);
+    let first = floor.answer_text(TURN, "one", "끝났어요. 다음으로", None, Instant::now());
+    assert_eq!(says(&first), [(1, "끝났어요.".into())]);
+}
+
+#[test]
 fn words_over_dosis_voice_stop_it_cut_the_turn_and_tell_what_the_person_heard() {
     let mut floor = Floor::default();
     let now = Instant::now();
