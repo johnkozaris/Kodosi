@@ -1890,7 +1890,7 @@ impl Engine {
         text: Option<&str>,
         out: &mut Output,
     ) -> Result<DosiInstructions> {
-        if let Some(text) = text.filter(|text| !text.trim().is_empty()) {
+        if let Some(text) = text {
             check_memory(text)?;
         }
         let text = normalized_memory(text);

@@ -3648,9 +3648,6 @@ impl Command {
             } => writing(instructions, "instructions", MAX_INSTRUCTIONS_BYTES)?,
             Self::DosiWriteMemory {
                 text: Some(memory), ..
-            } if memory.trim().is_empty() => {}
-            Self::DosiWriteMemory {
-                text: Some(memory), ..
             } => crate::dosi::check_memory(memory)?,
             _ => {}
         }

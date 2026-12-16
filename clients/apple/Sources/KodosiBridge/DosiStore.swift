@@ -278,20 +278,12 @@ public final class DosiStore {
         _ = try await commands.request("dosi.setup", ["change": change.json])
     }
 
-    public func instructions() async throws -> DosiInstructions {
-        try await commands.request("dosi.instructions.read").value("instructions")
+    public func read(_ file: DosiFile.Kind) async throws -> DosiFile {
+        try await commands.request("dosi.\(file.rawValue).read").value(file.rawValue)
     }
 
-    public func writeInstructions(_ text: String?) async throws -> DosiInstructions {
-        try await commands.request("dosi.instructions.write", ["text": text.map(JSONValue.string) ?? .null]).value("instructions")
-    }
-
-    public func memory() async throws -> DosiInstructions {
-        try await commands.request("dosi.memory.read").value("memory")
-    }
-
-    public func writeMemory(_ text: String?) async throws -> DosiInstructions {
-        try await commands.request("dosi.memory.write", ["text": text.map(JSONValue.string) ?? .null]).value("memory")
+    public func write(_ text: String?, to file: DosiFile.Kind) async throws -> DosiFile {
+        try await commands.request("dosi.\(file.rawValue).write", ["text": text.map(JSONValue.string) ?? .null]).value(file.rawValue)
     }
 
     public func loadEarlier() async throws {
