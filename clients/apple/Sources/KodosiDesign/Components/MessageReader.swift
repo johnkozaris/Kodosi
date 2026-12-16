@@ -98,6 +98,7 @@ public final class MessageReader: NSObject {
         private let format: AVAudioFormat
         private var stream: SpeechStream?
         private var opening: Task<Void, Never>?
+        private var observers: [any NSObjectProtocol] = []
         private var waiting = 0
         private var received = false
         private var completion: ((any Error?) -> Void)?
@@ -105,6 +106,8 @@ public final class MessageReader: NSObject {
         init() throws {
             guard let format = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1) else { throw RuntimeError.unavailable }
             self.format = format
+            let output = engine.outputNode.outputFormat(forBus: 0)
+            guard output.channelCount > 0, output.sampleRate > 0 else { throw RuntimeError.unavailable }
             engine.attach(player)
             engine.connect(player, to: engine.mainMixerNode, format: format)
             try engine.start()
@@ -116,6 +119,17 @@ public final class MessageReader: NSObject {
             ])
             self.stream = stream
             self.completion = completion
+            observers = TalkAudio().watch { [weak self] _ in self?.interrupted() }
+            let center = NotificationCenter.default
+            observers.append(center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+                Task { @MainActor in self?.interrupted() }
+            })
+            #if os(iOS)
+                observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] note in
+                    guard note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+                    Task { @MainActor in self?.interrupted() }
+                })
+            #endif
             stream.onAudio = { [weak self] data in self?.play(data) }
             stream.onClose = { [weak self] error in
                 guard let self else { return }
@@ -130,6 +144,10 @@ public final class MessageReader: NSObject {
 
         func stop() {
             completion = nil
+            for observer in observers {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observers.removeAll()
             opening?.cancel()
             stream?.cancel()
             player.stop()
@@ -137,8 +155,9 @@ public final class MessageReader: NSObject {
         }
 
         private func play(_ data: Data) {
+            guard engine.isRunning else { return interrupted() }
             let frames = data.count / 2
-            guard frames > 0, waiting + frames <= 24000 * 5,
+            guard frames > 0, data.count.isMultiple(of: 2), waiting + frames <= 24000 * 5,
                   let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames)),
                   let samples = buffer.floatChannelData?[0]
             else {
@@ -159,7 +178,18 @@ public final class MessageReader: NSObject {
                     if self.received, self.waiting == 0 { self.completion?(nil) }
                 }
             }
-            if !player.isPlaying { player.play() }
+            guard !player.isPlaying else { return }
+            guard engine.isRunning else { return interrupted() }
+            if #available(macOS 27.0, iOS 27.0, *) {
+                do { try player.playAudio() }
+                catch { interrupted() }
+            } else {
+                player.play()
+            }
+        }
+
+        private func interrupted() {
+            completion?(nil)
         }
     }
 

@@ -164,7 +164,7 @@ public final class ChatTalk {
             fail(.unsupported, attempt: attempt)
         } catch {
             Logger.app.error("Talking could not start: \(error.localizedDescription, privacy: .public)")
-            fail(.failed, attempt: attempt)
+            fail(failure(error), attempt: attempt)
         }
     }
 
@@ -260,9 +260,16 @@ public final class ChatTalk {
         guard self.attempt == attempt, phase != .off else { return }
         if let error, !(error is CancellationError) {
             Logger.app.error("Talking stopped: \(error.localizedDescription, privacy: .public)")
-            trouble = .failed
+            trouble = failure(error)
         }
         end()
+    }
+
+    private func failure(_ error: any Error) -> TalkTrouble {
+        if usingSoniox, case let RuntimeError.operation(message) = error {
+            return .speech(message)
+        }
+        return .failed
     }
 
     private func fail(_ trouble: TalkTrouble, attempt: Int) {

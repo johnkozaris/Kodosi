@@ -20,7 +20,12 @@ public struct SpeechSettings: View {
                 ListRow(title, symbol: .mic, tint: TileTint.teal)
             } else {
                 SwitchRow(title, symbol: .mic, tint: TileTint.teal, isOn: Binding(get: { speech.enabled }, set: { on in
-                    if on { edit() } else { save(false) }
+                    if on {
+                        edit()
+                    } else {
+                        dismiss()
+                        save(false)
+                    }
                 }))
                 .accessibilityIdentifier("speech.enabled")
             }

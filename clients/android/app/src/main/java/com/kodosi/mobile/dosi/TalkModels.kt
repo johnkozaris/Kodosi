@@ -44,7 +44,7 @@ internal object TalkModels {
             if (fresh) folder.deleteRecursively()
             throw error
         }
-        if (!detectorOnly) root.listFiles()?.filter { it != folder }?.forEach { it.deleteRecursively() }
+        root.listFiles()?.filter { it != folder }?.forEach { it.deleteRecursively() }
         return folder
     }
 }

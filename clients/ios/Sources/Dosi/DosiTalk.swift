@@ -116,6 +116,9 @@ final class DosiTalk {
             deadline?.cancel()
             deadline = nil
             self.shown = shown
+            if usingSoniox, !heardWords {
+                heardWords = shown.words.contains { $0.isLetter || $0.isNumber }
+            }
             sound?.lower(shown.low)
         case "talk.finish" where phase == .on && !ending:
             settle()
@@ -145,6 +148,7 @@ final class DosiTalk {
             else { try await TalkRecognizer.prepare(languages: Self.languages, names: names) }
             guard current(attempt) else { await words?.stop(); return }
             recognizer = words
+            guard SpeechAccount.shared.active == speech else { return close() }
             let audio = TalkAudio()
             let voice = try DosiTalkSound(
                 audio: audio, runtime: runtime, words: words?.format, hearWords: { words?.hear($0) },
@@ -168,6 +172,7 @@ final class DosiTalk {
             })
             try await running
             guard current(attempt) else { return }
+            guard SpeechAccount.shared.active == speech else { return close() }
             guard runtime.talkPlay(through: voice) else { throw Failure.noRuntime }
             ScreenAwake.talk(on: true)
             var fields: [String: JSONValue] = ["device": .string(computer.device), "models": .string(Self.models.path)]

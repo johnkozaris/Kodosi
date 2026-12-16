@@ -1,6 +1,7 @@
 package com.kodosi.mobile.chat
 
 import android.content.Context
+import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -25,8 +26,7 @@ internal object MessageReader {
     private var soniox: SonioxReader? = null
 
     suspend fun read(context: Context, text: String) {
-        stopCloud()
-        said += 1
+        stop()
         val id = said
         val speech = context.speechAccount
         val revision = speech.active
@@ -37,13 +37,12 @@ internal object MessageReader {
         if (id != said || words.isEmpty()) return
         if (revision != null) {
             if (speech.active != revision) return
-            voice?.stop()
             reading = text
-            val player = SonioxReader(speech, revision) {
+            val player = SonioxReader(speech, revision, context.getSystemService(AudioManager::class.java)) {
                 if (id == said) stop()
             }
             soniox = player
-            player.read(words, (language ?: Locale.getDefault()).language)
+            player.read(words, (language ?: Locale.getDefault()).toLanguageTag())
             return
         }
         val voice = voice(context)

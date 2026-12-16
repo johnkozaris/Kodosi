@@ -144,7 +144,7 @@ internal class SpeechAccount(
     companion object {
         fun languages(): List<String> {
             val locales = LocaleList.getDefault()
-            return (0 until minOf(10, locales.size())).map { locales[it].language }.distinct()
+            return (0 until minOf(10, locales.size())).map { locales[it].toLanguageTag() }.distinct()
         }
     }
 }

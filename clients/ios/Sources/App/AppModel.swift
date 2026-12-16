@@ -280,6 +280,8 @@ final class AppModel {
 
     private func shutdown(completion: @escaping @MainActor () -> Void = {}) {
         endDosiTalk()
+        MessageReader.shared.stop()
+        SpeechAccount.shared.reset(commands)
         resetActivity()
         sessions.releaseAll()
         approvals.reset()

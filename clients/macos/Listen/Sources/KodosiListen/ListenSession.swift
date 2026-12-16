@@ -9,6 +9,7 @@ package final class ListenSession {
     private let sides: [Task<Void, Never>]
     private let events: @Sendable (ListenEvent) -> Void
     private var stopping: Task<Void, Never>?
+    private var clock: Task<Void, Never>?
 
     private init(
         microphone: Microphone, tap: CallTap?, feeds: [SoundBatcher], sides: [Task<Void, Never>],
@@ -73,7 +74,18 @@ package final class ListenSession {
         events: @escaping @Sendable (ListenEvent) -> Void,
     ) throws -> ListenSession {
         guard (source.kind == .room) == (you == nil) else { throw ListenFailure.noMicrophone }
-        return try capture(source, others: others, you: you, speakers: nil, events: events)
+        let session = try capture(source, others: others, you: you, speakers: nil, events: events)
+        session.clock = Task.detached { [feeds = session.feeds] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(500)) }
+                catch { return }
+                let now = mach_absolute_time()
+                for feed in feeds {
+                    feed.advanceSilence(at: now)
+                }
+            }
+        }
+        return session
     }
 
     private static func capture(
@@ -114,6 +126,7 @@ package final class ListenSession {
     }
 
     private func stopCapture() {
+        clock?.cancel()
         microphone.stop()
         tap?.stop()
         for feed in feeds {

@@ -113,11 +113,12 @@ public final class SpeechStream {
                 "revision": .uint(revision), "stream": .string(id), "source": .object(source),
             ])
             try Task.checkCancellation()
-            if let closed { try closed.get(); throw RuntimeError.unavailable }
+            if let closed { return try closed.get() }
         } catch {
             cancel()
             throw error
         }
+        guard source["kind"]?.stringValue != "read" else { return }
         writing = Task.detached(priority: .userInitiated) { [weak self, frames, commands, account, id] in
             for await frame in frames {
                 guard !Task.isCancelled else { return }

@@ -294,6 +294,7 @@ public struct TalkSendKey: View {
 
 public enum TalkTrouble: Equatable, Sendable {
     case microphone, unsupported, failed
+    case speech(String)
 }
 
 public struct TalkTroubleNote: View {
@@ -334,6 +335,7 @@ public struct TalkTroubleNote: View {
         case .microphone: microphoneMessage
         case .unsupported: String(localized: "This device can't turn your speech into text.", bundle: .module)
         case .failed: String(localized: "Kodosi couldn't start listening.", bundle: .module)
+        case let .speech(message): message
         }
     }
 

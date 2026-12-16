@@ -462,10 +462,21 @@ final class CallListener {
     }
 }
 
-private nonisolated struct SonioxSide: Recognizer {
-    let stream: SpeechStream
+private actor SonioxSide: Recognizer {
+    private let stream: SpeechStream
+    private var next = ContinuousClock.now
+
+    init(stream: SpeechStream) {
+        self.stream = stream
+    }
 
     func hear(_ samples: [Float]) async throws -> Recognized {
+        // Catch up after a delayed tap at most twice as fast as real time.
+        let now = ContinuousClock.now
+        if next > now + .milliseconds(500) {
+            try await Task.sleep(until: next - .milliseconds(500))
+        }
+        next = max(now, next) + .seconds(Double(samples.count) / (2 * 16000))
         let pcm = samples.map { Int16(clamping: Int(max(-1, min(1, $0)) * 32767)) }
         try pcm.withUnsafeBytes { try stream.audio(Data($0)) }
         // The recording runtime applies final words directly on the same call clock.

@@ -48,7 +48,7 @@ internal fun SpeechSettings(speech: SpeechAccount) {
     val colors = KodosiTheme.colors
     var editing by remember(state.revision) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by remember(state.revision) { mutableStateOf<String?>(null) }
     var region by remember(state, editing) { mutableStateOf(state.region) }
     val voice = remember(state, editing) { TextFieldState(state.voice) }
     val key = remember(state, editing) { TextFieldState() }
@@ -86,7 +86,8 @@ internal fun SpeechSettings(speech: SpeechAccount) {
             if (!editing || state.enabled) {
                 KodosiSwitch(state.enabled, { on ->
                     problem = null
-                    if (on) editing = true else save(false)
+                    editing = on
+                    if (!on) save(false)
                 }, title, enabled = !saving)
             }
         }

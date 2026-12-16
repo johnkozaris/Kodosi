@@ -59,6 +59,9 @@ struct DosiComposer: View {
                     TalkLevel(level: talk.level, live: talk.phase == .listening)
                     Text(talk.phase == .listening ? DosiFace.Mood.listening.label : String(localized: "Starting"))
                         .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                    if talk.usingSoniox {
+                        Text(verbatim: "Soniox").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                    }
                     Spacer()
                     Button("Cancel") {
                         talk.end(keepingWords: false)

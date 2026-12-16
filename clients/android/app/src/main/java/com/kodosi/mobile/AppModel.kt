@@ -617,6 +617,7 @@ class AppModel(
         cancelTalkWish()
         dosiTalk.end()
         dosiTalk.runtime = null
+        speech.reset()
         MessageReader.stop()
         documents.reset()
         canvas.reset()
