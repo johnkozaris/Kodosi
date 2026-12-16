@@ -554,35 +554,47 @@ mod tests {
         flow.frame(1, FrameKind::Key, None, 500, start, |_| 0);
         flow.ack("phone", 1, start);
         let pictures = Pictures::default();
-        for x in 0..=detail::MAX_TILES {
-            let tile = pixel(1, u16::try_from(x).unwrap());
-            assert_eq!(pictures.push(tile.bytes().clone()), x < detail::MAX_TILES);
+        let size = [2048, 1];
+        let repair = Some(crate::Ask::Keyframe);
+        for (id, kind, update, expected) in [
+            (1, FrameKind::Key, detail::Update::reset(1, size), repair),
+            (2, FrameKind::Key, detail::Update::reset(2, size), None),
+            (3, FrameKind::Anchor, detail::Update::reset(3, size), None),
+            (
+                4,
+                FrameKind::Delta,
+                detail::Update::clear(4, size, &[]),
+                None,
+            ),
+            (5, FrameKind::Delta, detail::Update::reset(5, size), repair),
+        ] {
+            let frame = Frame {
+                id,
+                codec: Codec::H264,
+                kind,
+                region: None,
+                detail: Some(update),
+                data: Bytes::from_static(b"frame"),
+            };
+            assert!(pictures.push(frame.encode()));
+            pictures.take().unwrap();
+            for x in 0..=detail::MAX_TILES {
+                let tile = pixel(id, u16::try_from(x).unwrap());
+                assert_eq!(pictures.push(tile.bytes().clone()), x < detail::MAX_TILES);
+            }
+            let now = start + Duration::from_secs(3 * u64::from(id));
+            assert_eq!(flow.ask_viewers(now, |_| Some(&pictures)), None);
+            while let Some(message) = pictures.take() {
+                let packet = detail::Update::decode(message).unwrap();
+                pictures.received(packet.receipt().unwrap(), 8_000_000, now);
+            }
+            assert_eq!(
+                flow.ask_viewers(now, |_| Some(&pictures)),
+                expected,
+                "frame {id}"
+            );
+            assert_eq!(flow.ask_viewers(now, |_| Some(&pictures)), None);
         }
-        let now = start + Duration::from_secs(3);
-        assert_eq!(flow.ask_viewers(now, |_| Some(&pictures)), None);
-        while let Some(message) = pictures.take() {
-            let packet = detail::Update::decode(message).unwrap();
-            pictures.received(packet.receipt().unwrap(), 8_000_000, now);
-        }
-        assert_eq!(
-            flow.ask_viewers(now, |_| Some(&pictures)),
-            Some(crate::Ask::Keyframe)
-        );
-        assert_eq!(flow.ask_viewers(now, |_| Some(&pictures)), None);
-        let key = Frame {
-            id: 2,
-            codec: Codec::H264,
-            kind: FrameKind::Key,
-            region: None,
-            detail: Some(detail::Update::reset(2, [2048, 1])),
-            data: Bytes::from_static(b"key"),
-        };
-        assert!(pictures.push(key.encode()));
-        pictures.take().unwrap();
-        assert_eq!(
-            flow.ask_viewers(now + Duration::from_secs(3), |_| Some(&pictures)),
-            None
-        );
     }
 
     #[test]

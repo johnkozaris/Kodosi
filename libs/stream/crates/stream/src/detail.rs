@@ -94,7 +94,7 @@ impl Update {
     }
 
     pub(crate) fn changes_pixels(&self) -> bool {
-        self.0[1] == CLEAR && self.0.len() > HEADER
+        self.0[1] == RESET || (self.0[1] == CLEAR && self.0.len() > HEADER)
     }
 
     fn stamp(&self) -> u32 {
