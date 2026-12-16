@@ -73,7 +73,8 @@ async fn reach(target: WindowId, input: &Input) -> Option<Screen> {
             }
         }
     };
-    tokio::time::timeout(RAISING, raised).await.ok()
+    let screen = tokio::time::timeout(RAISING, raised).await.ok()?;
+    (power::session_away().is_none() && !hand::busy()).then_some(screen)
 }
 
 struct Session {

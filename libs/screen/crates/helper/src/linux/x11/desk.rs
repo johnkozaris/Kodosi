@@ -454,19 +454,17 @@ impl Desked {
         })
     }
 
+    fn read_events(&mut self) -> Option<bool> {
+        let mut read = false;
+        while let Some(event) = self.x.poll_for_event().ok()? {
+            self.happened(&event);
+            read = true;
+        }
+        Some(read)
+    }
+
     fn run(&mut self, taken: &orders::Receiver<Order>, wake: &OwnedFd) {
-        loop {
-            let mut busy = false;
-            loop {
-                match self.x.poll_for_event() {
-                    Ok(Some(happened)) => {
-                        busy = true;
-                        self.happened(&happened);
-                    }
-                    Ok(None) => break,
-                    Err(_) => return,
-                }
-            }
+        while let Some(mut busy) = self.read_events() {
             loop {
                 match taken.try_recv() {
                     Ok(order) => {
@@ -599,6 +597,11 @@ impl Desked {
             while reached.is_none() && asked.elapsed() < ACTIVATING {
                 std::thread::sleep(Duration::from_millis(10));
                 reached = self.reach(target, input);
+                // Waiting for focus can queue a local press or revoke this window.
+                self.read_events()?;
+                if self.hand.busy() || self.directed.as_ref()?.writer.is_none() {
+                    return None;
+                }
             }
         }
         let bounds = reached?;
