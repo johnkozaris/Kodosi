@@ -78,7 +78,7 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
     let metadata = tokio::fs::symlink_metadata(&helper).await?;
     if !metadata.is_file()
         || metadata.len() > 256 * 1024 * 1024
-        || !shipped_with(&binary, &helper).await?
+        || !verified_worker(&helper).await?
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -153,43 +153,30 @@ pub(super) async fn serve(root: &Path, mut pipe: ipc::Stream) -> io::Result<()> 
     Ok(())
 }
 
-// The export of a Mac release signs every program again, so a checksum from the build
-// cannot match there. A release worker must carry the signature of the app's own team.
 #[cfg(target_os = "macos")]
-async fn shipped_with(app: &Path, helper: &Path) -> io::Result<bool> {
-    let codesign = || {
-        let mut command = Command::new("/usr/bin/codesign");
-        command.stdin(Stdio::null()).stdout(Stdio::null());
-        command
+async fn verified_worker(helper: &Path) -> io::Result<bool> {
+    let Some(bundle) = helper
+        .ancestors()
+        .find(|path| path.extension().is_some_and(|ext| ext == "app"))
+    else {
+        return Ok(false);
     };
-    let shown = codesign()
-        .args(["--display", "--verbose=2"])
-        .arg(app)
-        .output()
+    // Export signs the helper again. The bundle seal binds its signature to the
+    // worker path and rejects even a different program signed by the same team.
+    let status = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict", "--deep"])
+        .arg(bundle)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .status()
         .await?;
-    let mut verify = codesign();
-    verify.args(["--verify", "--strict"]);
-    if let Some(requirement) = release_requirement(&String::from_utf8_lossy(&shown.stderr)) {
-        verify.arg(format!("-R={requirement}"));
-    }
-    let signed = verify.arg(helper).stderr(Stdio::null()).status().await?;
-    Ok(shown.status.success() && signed.success())
-}
-
-// A build for this computer only has no team ("not set").
-#[cfg(target_os = "macos")]
-fn release_requirement(signature: &str) -> Option<String> {
-    let team = signature
-        .lines()
-        .find_map(|line| line.strip_prefix("TeamIdentifier="))
-        .filter(|team| team.bytes().all(|byte| byte.is_ascii_alphanumeric()))?;
-    Some(format!(
-        "anchor apple generic and certificate leaf[subject.OU] = \"{team}\""
-    ))
+    Ok(status.success())
 }
 
 #[cfg(not(target_os = "macos"))]
-async fn shipped_with(_app: &Path, helper: &Path) -> io::Result<bool> {
+async fn verified_worker(helper: &Path) -> io::Result<bool> {
     let digest = helper.with_extension("sha256");
     if tokio::fs::metadata(&digest).await?.len() > 66 {
         return Ok(false);
