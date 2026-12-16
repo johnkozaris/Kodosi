@@ -186,7 +186,7 @@ class PdfEditor implements Editor, Pictures {
   constructor(root: HTMLElement, client: Client) {
     this.client = client;
     this.status = new Status(root);
-    this.bar = new Bar(root, say("Pages"));
+    this.bar = new Bar(say("Pages"));
     root.append(this.bar.element);
     this.pagesRoot = root.appendChild(document.createElement("div"));
     this.pagesRoot.className = "document-page pdf-pages";

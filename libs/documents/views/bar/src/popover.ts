@@ -5,7 +5,11 @@ const TIP_DELAY = 450;
 const TIP_WARM = 600;
 const GAP = 6;
 
-export function viewOf(element: HTMLElement): HTMLElement {
+export function decorativeIcon(node: IconNode): SVGElement {
+  return createElement(node, { "aria-hidden": "true" });
+}
+
+function viewOf(element: HTMLElement): HTMLElement {
   return element.closest<HTMLElement>(".document-view") ?? document.body;
 }
 
@@ -242,7 +246,7 @@ function menuOf(entries: readonly MenuEntry[], done: () => void) {
     if (icons) {
       const icon = item.appendChild(document.createElement("span"));
       icon.className = "bar-menu-icon";
-      if (entry.icon) icon.append(createElement(entry.icon));
+      if (entry.icon) icon.append(decorativeIcon(entry.icon));
     }
     const label = item.appendChild(document.createElement("span"));
     label.className = "bar-menu-label";
@@ -256,7 +260,7 @@ function menuOf(entries: readonly MenuEntry[], done: () => void) {
     if (entry.checked !== undefined) {
       const check = item.appendChild(document.createElement("span"));
       check.className = "bar-menu-check";
-      if (entry.checked) check.append(createElement(Check));
+      if (entry.checked) check.append(decorativeIcon(Check));
     }
     item.addEventListener("click", () => {
       done();

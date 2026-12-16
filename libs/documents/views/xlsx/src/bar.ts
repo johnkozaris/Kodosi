@@ -4,7 +4,6 @@ import {
   closePopover,
   colourRow,
   fieldPanel,
-  fits,
   fontRow,
   footOf,
   gap,
@@ -106,14 +105,13 @@ function formatName(pattern: string): string {
 }
 
 export class XlsxBar {
-  private readonly bar: Bar;
+  private readonly bar = new Bar(say("Format"));
   private refresh: (() => void) | undefined;
   private pending = 0;
   private readonly status: HTMLElement;
 
-  constructor(root: HTMLElement, status: HTMLElement) {
+  constructor(status: HTMLElement) {
     this.status = status;
-    this.bar = new Bar(root, say("Format"));
   }
 
   get element(): HTMLElement {
@@ -355,7 +353,6 @@ export class XlsxBar {
 
   private textPanel(control: SheetControl): HTMLElement {
     const look = control.look();
-    const anchor = this.bar.element;
     const rows: PanelRow[] = [];
     rows.push(
       fontRow(
@@ -363,13 +360,14 @@ export class XlsxBar {
         (font) => control.setFont(font),
       ),
     );
-    if (!fits(anchor, "wide")) rows.push([say("Size"), this.sizeStepper(control).element]);
+    const wide = this.bar.shows("wide");
+    if (!wide) rows.push([say("Size"), this.sizeStepper(control).element]);
     rows.push(colourRow(look?.color ?? null, (color) => control.setColor(color)));
     rows.push([
       say("Fill"),
       swatchesOf(say("Fill"), FILLS, look?.fill ?? null, (fill) => control.setFill(fill)),
     ]);
-    if (!fits(anchor, "wide")) {
+    if (!wide) {
       const align = segmentsOf(say("Alignment"), ALIGNS, (value) => {
         control.setAlign(value);
         align.show(value);
@@ -396,7 +394,7 @@ export class XlsxBar {
     ]);
     wrap.show([{ active: look?.wrap ?? false }]);
     rows.push([say("Wrap"), wrap.element]);
-    if (!fits(anchor, "mid")) rows.push([say("Format"), this.formatPicker(control).element]);
+    if (!this.bar.shows("mid")) rows.push([say("Format"), this.formatPicker(control).element]);
     return panelOf(
       rows,
       footOf([

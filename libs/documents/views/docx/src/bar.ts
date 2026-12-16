@@ -4,7 +4,6 @@ import {
   closePopover,
   colourRow,
   fieldPanel,
-  fits,
   fontRow,
   footOf,
   gap,
@@ -161,7 +160,7 @@ function nameOf(name: string): string {
 }
 
 export class DocxBar {
-  private readonly bar: Bar;
+  private readonly bar = new Bar(say("Format"));
   private editor: Editor | undefined;
   private view: DocxView = { styles: null, numbering: null, page: null };
   private refresh: (() => void) | undefined;
@@ -170,9 +169,8 @@ export class DocxBar {
   private tracked = false;
   private readonly end: readonly HTMLElement[];
 
-  constructor(root: HTMLElement, end: readonly HTMLElement[]) {
+  constructor(end: readonly HTMLElement[]) {
     this.end = end;
-    this.bar = new Bar(root, say("Format"));
   }
 
   get element(): HTMLElement {
@@ -406,10 +404,9 @@ export class DocxBar {
   private textPanel(): HTMLElement {
     const editor = this.editor;
     if (!editor) return panelOf([]);
-    const anchor = this.bar.element;
     const look = commands.textLook(editor.state);
     const rows: PanelRow[] = [];
-    if (!fits(anchor, "mid")) rows.push([say("Style"), this.stylePicker().element]);
+    if (!this.bar.shows("mid")) rows.push([say("Style"), this.stylePicker().element]);
     rows.push(
       fontRow(
         () => commands.fontOf(this.view, editor.state),
@@ -434,7 +431,7 @@ export class DocxBar {
       ),
     ]);
     rows.push([say("Effects"), marksWell(editor, say("Effects"), EFFECTS).element]);
-    if (!fits(anchor, "wide")) {
+    if (!this.bar.shows("wide")) {
       const align = segmentsOf(say("Alignment"), ALIGNS, (value) => {
         commands.setAlign(editor, value);
         align.show(value);

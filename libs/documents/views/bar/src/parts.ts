@@ -1,14 +1,6 @@
 import { cssString } from "@documents/client";
 import { say } from "@documents/words";
-import {
-  Baseline,
-  ChevronDown,
-  Eye,
-  type IconNode,
-  createElement as icon,
-  Minus,
-  Plus,
-} from "lucide";
+import { Baseline, ChevronDown, Eye, type IconNode, Minus, Plus } from "lucide";
 import { composingKey, keys } from "./keyboard";
 import {
   attachMenu,
@@ -16,31 +8,13 @@ import {
   closePopover,
   focusFirst,
   giveTip,
+  decorativeIcon as icon,
   type MenuEntry,
   openPopover,
   reposition,
-  viewOf,
 } from "./popover";
 
-type Room = "wide" | "mid" | "narrow" | "tiny";
-
-type Fit = Exclude<Room, "tiny">;
-
-const ROOMS: readonly (readonly [Room, number])[] = [
-  ["wide", 900],
-  ["mid", 620],
-  ["narrow", 440],
-  ["tiny", 0],
-];
-
-function rank(room: string | undefined): number {
-  const at = ROOMS.findIndex(([name]) => name === room);
-  return at < 0 ? 0 : at;
-}
-
-export function fits(element: HTMLElement, part: Fit): boolean {
-  return rank(viewOf(element).dataset.room) <= rank(part);
-}
+type Fit = "wide" | "mid" | "narrow";
 
 function fit<E extends HTMLElement>(element: E, fits?: Fit): E {
   if (fits) element.dataset.fits = fits;
@@ -50,17 +24,17 @@ function fit<E extends HTMLElement>(element: E, fits?: Fit): E {
 export class Bar {
   readonly element = document.createElement("div");
 
-  constructor(view: HTMLElement, label: string) {
+  constructor(label: string) {
     this.element.className = "document-bar";
     this.element.role = "toolbar";
     this.element.ariaLabel = label;
     this.element.addEventListener("mousedown", (event) => {
       if (!(event.target as HTMLElement).closest("input")) event.preventDefault();
     });
-    new ResizeObserver(() => {
-      const width = this.element.clientWidth;
-      view.dataset.room = ROOMS.find(([, least]) => width >= least)?.[0] ?? "tiny";
-    }).observe(this.element);
+  }
+
+  shows(part: Fit): boolean {
+    return this.element.querySelector(`[data-fits="${part}"]`)?.checkVisibility() ?? false;
   }
 
   show(...parts: HTMLElement[]): void {
@@ -284,7 +258,7 @@ export function pickerOf(options: {
   const button = fit(document.createElement("button"), options.fits);
   button.type = "button";
   button.className = "bar-picker";
-  button.style.width = `${options.width}px`;
+  button.style.maxWidth = `${options.width}px`;
   const text = button.appendChild(document.createElement("span"));
   text.className = "bar-picker-text";
   button.append(icon(ChevronDown));
@@ -294,6 +268,7 @@ export function pickerOf(options: {
     element: button,
     show(value, enabled = true, look = {}) {
       text.textContent = value;
+      button.ariaDescription = value;
       text.removeAttribute("style");
       Object.assign(text.style, look);
       button.disabled = !enabled;

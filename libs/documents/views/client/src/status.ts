@@ -27,7 +27,7 @@ function initialsOf(name: string): string {
 
 export class Status {
   readonly element = document.createElement("div");
-  private readonly state = document.createElement("span");
+  private readonly state = document.createElement("output");
   private readonly people = document.createElement("div");
   private readonly root: HTMLElement;
   private readonly marks = new Map<string, { name: string; person: string; mark: HTMLElement }>();
@@ -56,6 +56,7 @@ export class Status {
       const mark = existing?.mark ?? this.people.appendChild(document.createElement("span"));
       const agent = id.startsWith("agent-");
       mark.className = agent ? "document-peer document-agent" : "document-peer";
+      mark.role = "img";
       mark.title = agent ? say("Agent · {name}", { name }) : name;
       mark.setAttribute("aria-label", mark.title);
       mark.textContent = initialsOf(name);
@@ -75,7 +76,8 @@ export class Status {
   }
 
   saved(waits: boolean): void {
-    this.state.textContent = waits ? say("Waiting to save") : say("Saved");
+    const text = waits ? say("Waiting to save") : say("Saved");
+    if (this.state.value !== text) this.state.value = text;
   }
 
   joined(recovery: boolean): void {
@@ -87,7 +89,7 @@ export class Status {
       return;
     }
     this.notice.remove();
-    this.state.textContent = "";
+    this.state.value = "";
   }
 
   away(): void {
@@ -103,7 +105,7 @@ export class Status {
   }
 
   private showNotice(kind: string, text: string): void {
-    this.state.textContent = "";
+    this.state.value = "";
     this.notice.className = kind;
     this.notice.textContent = text;
     this.root.append(this.notice);

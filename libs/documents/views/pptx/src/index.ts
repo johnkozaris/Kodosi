@@ -113,7 +113,7 @@ class PptxEditor implements Editor, Pictures {
   constructor(root: HTMLElement, client: Client) {
     this.client = client;
     this.status = new Status(root);
-    this.bar = new Bar(root, say("Slides"));
+    this.bar = new Bar(say("Slides"));
     root.append(this.bar.element);
     const body = root.appendChild(document.createElement("div"));
     body.className = "slides-body";
