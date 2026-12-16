@@ -10,15 +10,15 @@ env:
 
 jobs:
   apple:
-    name: Apple packages
+    name: Apple packages and iOS simulator
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - &xcode
+      - id: xcode
         name: Select Xcode 27.2
         run: |
           if [ -d /Applications/Xcode_27.2.app ]; then
@@ -30,17 +30,12 @@ jobs:
       - run: swift test --package-path clients/macos
       - run: swift test --package-path third_party/ghostty
 
-  ios:
-    name: iOS simulator
-    needs: apple
-    if: ${{ !cancelled() }}
-    runs-on: xcode-27
-    timeout-minutes: 30
-    steps:
-      - *checkout
-      - *xcode
-      - run: clients/ios/scripts/lint.sh
-      - run: clients/ios/scripts/test.sh
+      - name: iOS simulator
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          clients/ios/scripts/lint.sh
+          clients/ios/scripts/test.sh
 
   libraries:
     name: ${{ matrix.library }}
