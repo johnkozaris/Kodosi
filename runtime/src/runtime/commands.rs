@@ -475,7 +475,11 @@ impl Runtime {
             Command::ListFolders { path, .. } => {
                 self.job_capacity()?;
                 let home = self.config.home.clone();
-                let recent = self.recent.with(self.running_folders());
+                let recent = if path.is_none() {
+                    self.recent.with(self.running_folders())
+                } else {
+                    Vec::new()
+                };
                 let (command, path) = (command.clone(), path.clone());
                 self.spawn(async move {
                     let result = crate::folders::list(home, path, recent).await;
