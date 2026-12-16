@@ -28,7 +28,7 @@ public final class ChatTalk {
     public var trouble: TalkTrouble?
     public var available: Bool { SpeechAccount.shared.enabled || localAvailable }
     private var localAvailable: Bool
-    private(set) var usingSoniox = false
+    public private(set) var usingSoniox = false
 
     @ObservationIgnored private var engineTurn = TalkTurn(at: Date())
     @ObservationIgnored private weak var chat: SessionChat?

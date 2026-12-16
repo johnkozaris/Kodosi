@@ -154,6 +154,15 @@ impl Runtime {
         self.emit(self.speech.state());
     }
 
+    pub(super) fn speech_unapproved(&mut self) {
+        if self.speech.revision != 0 {
+            self.speech_cancel_all();
+            self.speech.settings = Settings::default();
+            self.speech.revision = 0;
+            self.emit(self.speech.state());
+        }
+    }
+
     fn speech_cancel_all(&mut self) {
         #[cfg(feature = "talk")]
         if self.talk.uses_soniox() {
@@ -384,11 +393,16 @@ impl Runtime {
 
     #[cfg(feature = "host")]
     pub(super) fn stop_meeting_speech(&mut self, call: &str) -> bool {
-        let before = self.speech.streams.len();
-        self.speech
+        let stopped: Vec<_> = self
+            .speech
             .streams
-            .retain(|_, s| !s.meeting.as_ref().is_some_and(|(id, _)| id == call));
-        self.speech.streams.len() != before
+            .extract_if(|_, s| s.meeting.as_ref().is_some_and(|(id, _)| id == call))
+            .collect();
+        let interrupted = !stopped.is_empty();
+        for (stream, owner) in stopped {
+            self.speech_closed(&owner, stream, None);
+        }
+        interrupted
     }
 }
 
@@ -454,6 +468,46 @@ mod tests {
         protocol::CommandEnvelope,
         speech::{ProjectKey, Region},
     };
+
+    #[tokio::test]
+    async fn losing_device_approval_stops_speech_without_a_change_of_account() {
+        let (mut runtime, _root) = crate::runtime::tests::registry_fixture();
+        let user = Uuid::now_v7().to_string();
+        let identity = |enrolled| crate::network::Identity {
+            user_id: user.clone(),
+            device_id: "phone".into(),
+            display_name: "You".into(),
+            enrolled,
+        };
+        runtime.network.assume_identity(identity(true));
+        runtime.synchronize_account().unwrap();
+        let epoch = runtime.scope.epoch;
+        let settings = Settings {
+            enabled: true,
+            key: Some(ProjectKey("not-a-real-speech-credential".into())),
+            ..Settings::default()
+        };
+        runtime.speech_updated(None, Ok((1, settings)));
+        let active = CancellationToken::new();
+        let (send, _input) = mpsc::channel(1);
+        runtime.speech.streams.insert(
+            Uuid::now_v7().to_string(),
+            Stream {
+                consumer: Uuid::now_v7(),
+                instance: Uuid::now_v7(),
+                send,
+                _cancel: active.clone().drop_guard(),
+                meeting: None,
+            },
+        );
+
+        runtime.network.assume_identity(identity(false));
+        runtime.synchronize_account().unwrap();
+        assert_eq!(runtime.scope.epoch, epoch);
+        assert!(active.is_cancelled());
+        assert!(runtime.speech.settings.key.is_none());
+        assert!(!runtime.speech.settings.enabled);
+    }
 
     #[test]
     fn speech_credentials_never_appear_in_debug_text_or_settings_events() {

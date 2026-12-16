@@ -506,6 +506,7 @@ class AppModel(
         }
         when (event.type.substringBefore('.')) {
             "system" -> if (event.type == "system.ready") {
+                speech.interruptStreams()
                 phase.value = Phase.Ready
                 reportPresence()
                 reportLifecycle()

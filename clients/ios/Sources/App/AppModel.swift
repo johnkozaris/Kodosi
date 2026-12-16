@@ -445,6 +445,7 @@ final class AppModel {
             return
         }
         guard event.type == "system.ready" else { return }
+        SpeechAccount.shared.interruptStreams()
         let version: UInt32 = try event.value("protocolVersion")
         guard version == RuntimeHandle.expectedProtocolVersion else {
             fail(String(localized: "This copy of Kodosi is damaged. Install it again."))

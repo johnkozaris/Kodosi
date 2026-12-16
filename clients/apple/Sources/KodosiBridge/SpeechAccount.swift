@@ -59,6 +59,13 @@ public final class SpeechAccount {
         commands?.onFailure?(message)
     }
 
+    /// A snapshot can restore preferences, but not a missed audio packet or closing frame.
+    public func interruptStreams() {
+        for stream in Array(streams.values) {
+            stream.failed()
+        }
+    }
+
     private func closeStreams() {
         for stream in Array(streams.values) {
             stream.close(RuntimeError.accountChanged)
@@ -139,7 +146,11 @@ public final class SpeechStream {
 
     public func finish() async throws {
         if let closed { return try closed.get() }
-        try write(["kind": .string("finish")])
+        do { try write(["kind": .string("finish")]) }
+        catch {
+            failed()
+            throw error
+        }
         feed.finish()
         let timeout = Task { [weak self] in
             // A disconnect during shutdown can still deliver the last words after reconnect.

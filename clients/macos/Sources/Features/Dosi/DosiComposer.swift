@@ -113,7 +113,12 @@ struct DosiComposer: View {
 
     private func send() {
         guard canSend else { return }
-        deps.dosiDictation.end()
+        let talk = deps.dosiDictation
+        if talk.phase == .listening, talk.usingSoniox, !talk.words.isEmpty {
+            talk.send()
+            return
+        }
+        talk.end()
         deps.sendToDosi()
     }
 

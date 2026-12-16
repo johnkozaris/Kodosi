@@ -74,6 +74,11 @@ internal class SpeechAccount(
         }
     }
 
+    fun interruptStreams() {
+        streams.values.toList().forEach { it.send(fields("kind" to "cancel")) }
+        closeAll()
+    }
+
     private fun closeAll() {
         streams.values.toList().forEach { it.close(null) }
         MessageReader.stopCloud()

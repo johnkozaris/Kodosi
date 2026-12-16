@@ -3856,9 +3856,14 @@ impl Runtime {
     }
 
     fn synchronize_account(&mut self) -> Result<()> {
-        let user = self.network.identity().map(|identity| identity.user_id);
+        let identity = self.network.identity();
+        let enrolled = identity.as_ref().is_some_and(|identity| identity.enrolled);
+        let user = identity.map(|identity| identity.user_id);
         let generation = self.network.generation();
         if user == self.scope.user && generation == self.scope.network_generation {
+            if !enrolled {
+                self.speech_unapproved();
+            }
             return Ok(());
         }
         #[cfg(feature = "host")]
