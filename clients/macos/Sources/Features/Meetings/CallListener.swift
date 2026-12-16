@@ -286,7 +286,6 @@ final class CallListener {
             case .room: String(localized: "this room")
             case .app: source.name
             }
-            // A cancelled request would leave its call on the runtime with nobody to end it.
             awaitingCall = true
             let result = await Task { [commands] in
                 try await commands.startMeeting(name, target: target, notes: notes, room: source.kind == .room)

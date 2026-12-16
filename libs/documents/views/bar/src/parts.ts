@@ -140,7 +140,6 @@ export function openPanel(anchor: HTMLElement, content: HTMLElement): void {
     field.focus();
     field.select();
   } else if (document.activeElement === anchor) {
-    // Tab reaches the action, but repeating Enter cannot confirm a deletion.
     content.tabIndex = -1;
     content.focus({ preventScroll: true });
   }

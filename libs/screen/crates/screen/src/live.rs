@@ -51,7 +51,6 @@ pub(crate) enum Event {
         window: Option<WindowViewer>,
         viewer: Viewer,
         seat: u64,
-        /// Gets what closes with the seat. A viewer without a seat gets nothing.
         seated: oneshot::Sender<oneshot::Receiver<()>>,
         mailbox: Arc<Mailbox>,
     },
@@ -77,7 +76,6 @@ pub(crate) enum Event {
     },
     Access(oneshot::Sender<Access>),
     Ask,
-    /// Answers whether the helper ends, so that a new one reads a newer answer of macOS.
     Renew(oneshot::Sender<bool>),
     Stop,
 }
@@ -128,7 +126,6 @@ impl Mailbox {
 
     fn motion(&self, pointer: Option<Pointer>) {
         let mut waiting = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        // A move can hide the pointer but never introduces an unseen shape.
         if let Some(Update::State(state)) = waiting.update.as_mut() {
             state.pointer = pointer;
             if pointer.is_none() {
@@ -144,7 +141,6 @@ impl Mailbox {
     pub(crate) fn take(&self) -> Option<Update> {
         let mut waiting = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let update = waiting.update.take()?;
-        // Coalesced images never reached this viewer. Only remember ones taken for delivery.
         if let Update::State(state) = &update {
             for shape in &state.shapes {
                 waiting.delivered.remember(shape.id, ());
@@ -283,8 +279,6 @@ async fn write_commands(
     let retired = |command: &ToHelper| matches!(command, ToHelper::WindowInput { serial, .. } if *serial != authorized.load(Ordering::Acquire));
     let mut pressed = false;
     while let Some(mut command) = commands.recv().await {
-        // Only skip adjacent unsent hover positions. Preserve drag paths,
-        // modifier transitions, wheel deltas and the last position before a click.
         while !pressed && hovering(&command) {
             let Ok(next) = commands.try_recv() else { break };
             if !hovering(&next)
@@ -628,7 +622,6 @@ impl Live {
         self.publish();
     }
 
-    // Ending the helper must not end a question of macOS that it just asked.
     fn renews(&self, now: Instant) -> bool {
         !self.access.screen
             && self.pinned.is_none()
@@ -676,8 +669,6 @@ impl Live {
                 if opened {
                     self.raise_pace(now);
                 }
-                // Opening a second view should not interrupt a gesture. Its first
-                // deliberate action can still take over immediately.
                 if self.control.is_none()
                     || (opened && self.pressed.idle() && self.writer.is_none())
                 {
@@ -784,8 +775,6 @@ impl Live {
                     return;
                 };
                 seat.look = look;
-                // Remember a spectator's latest size for their next turn. A
-                // delayed layout update must never interrupt the active drag.
                 if self.control.as_deref() != Some(viewer) {
                     if self.pinned.is_some() || !claim || !self.available() {
                         return;
@@ -806,8 +795,6 @@ impl Live {
         {
             return;
         }
-        // A drag can leave the picture. A position at its far edge rounds to a point
-        // outside the window, and the helper takes that for another window on top.
         if let Input::Mouse { x, y, .. } = &mut input
             && let Some((width, height, _)) = self.source.and_then(|at| self.sources.size(at))
         {
@@ -869,7 +856,6 @@ impl Live {
             }
         } else if self.control.as_deref() != Some(viewer) && !(self.pressed.idle() && input.hover())
         {
-            // A second device may hover, but must not steer the controller's drag.
             return;
         }
         if !self.pressed.accept(&input) {
@@ -1037,8 +1023,6 @@ impl Live {
                         return false;
                     }
                     if fence.ending {
-                        // A switch resolves the next window against this same live catalog.
-                        // The previous viewers were removed before the helper released input.
                         self.pinned = None;
                         self.chosen = false;
                         self.capture_failed_at = None;
@@ -1203,8 +1187,6 @@ impl Live {
         self.pending.push(message);
     }
 
-    // Drain one event before handling the next. A full pipe must not silently
-    // drop a key-up, a button release or a change of capture source.
     async fn flush(&mut self) -> bool {
         for message in self.pending.drain(..) {
             match self.helper.try_send(message) {
@@ -1332,8 +1314,6 @@ impl Live {
         if self.pinned.is_some() {
             return self.pick();
         }
-        // A permission loss clears the list. Keep the selection private until the
-        // helper lists sources again instead of replacing a window with the desktop.
         if !self.access.screen
             && self.sources.displays.is_empty()
             && self.sources.windows.is_empty()
@@ -1444,7 +1424,6 @@ impl Live {
             height,
         };
         let look = seat.look.and_then(|look| self.within(look));
-        // ScreenCaptureKit captures a window whole, so a zoomed window is captured larger.
         let region = match source {
             Source::Display { .. } => look,
             Source::Window { .. } => None,
@@ -2060,7 +2039,6 @@ mod tests {
                 },
             )
             .await;
-        // A request on the same event queue is a barrier for the second watch.
         let _ = computer.renews().await;
         for kind in [FrameKind::Delta, FrameKind::Key] {
             computer.helper.write_all(&encoded(kind)).await.unwrap();
@@ -2149,7 +2127,6 @@ mod tests {
             computer.tell(image(id)).await;
             computer.tell(point(id)).await;
         }
-        // Leave the phone's mailbox unread for the whole burst.
         cursor(&fast, 300).await;
         let state = cursor(&phone, 300).await;
         assert_eq!(state.shapes.len(), 1);
@@ -2160,7 +2137,6 @@ mod tests {
         assert_eq!(state.shapes.len(), 1);
         assert_eq!(state.shapes[0].id, 300);
 
-        // 299 reached the host but was never delivered to either viewer.
         computer.tell(point(299)).await;
         for viewer in [&phone, &late] {
             let state = cursor(viewer, 299).await;

@@ -35,7 +35,6 @@ final class TerminalCallbackBridge {
         self.delegate = delegate
     }
 
-    /// Returns false when Ghostty's paste protection found the dropped text unsafe and it was declined.
     func pasteDropped(_ paste: () -> Void) -> Bool {
         droppedPaste = .pasting
         defer { droppedPaste = nil }

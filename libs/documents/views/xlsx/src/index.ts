@@ -416,8 +416,6 @@ class XlsxEditor implements Editor, Pictures {
   private placeWaits = false;
   private editing: EditedCell | null = null;
   private datesChanged = false;
-  // Changes that wait for the open cell, in the order of the document. The
-  // answer to this person's own change waits with them.
   private held: (Ordered | "answer")[] = [];
   private links: SheetLink[] = [];
   private canEdit = false;
@@ -441,7 +439,6 @@ class XlsxEditor implements Editor, Pictures {
       },
       { capture: true },
     );
-    // Keep Univer's hidden editor from taking focus back while a toolbar field is open.
     root.addEventListener("focusin", (event) => {
       if (event.target instanceof Node && !this.canvas.contains(event.target)) {
         this.context?.setContextValue(DISABLE_AUTO_FOCUS_KEY, true);
@@ -985,8 +982,6 @@ class XlsxEditor implements Editor, Pictures {
         const target = { ...unit, subUnitId: change.sheet };
         const rename = change.kind === "renameSheet";
         const params = rename ? { ...target, name: change.name, oldName } : target;
-        // Run the same reference updates as a local command without putting
-        // another editor's action on this person's undo stack.
         const intercepted = this.interceptor?.onCommandExecute({
           id: rename ? "sheet.command.set-worksheet-name" : "sheet.command.remove-sheet",
           params,
@@ -1106,8 +1101,6 @@ class XlsxEditor implements Editor, Pictures {
     }
   }
 
-  // Univer sets the date system when it creates the workbook and formula
-  // worker. Finish the open cell first so its edit joins the outbox.
   get needsSnapshot(): boolean {
     return this.datesChanged && !this.editing;
   }

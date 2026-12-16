@@ -17,8 +17,6 @@ const MOST_SESSION_BYTES: u64 = 128 * 1024 * 1024;
 const MOST_DECODED_BYTES: u64 = 192 * 1024 * 1024;
 const SMALL: &str = "small";
 
-// A decoded picture can be large. Allow two previews at once, keeping
-// requests for the same content on the same worker slot.
 static MAKING: [Mutex<()>; 2] = [const { Mutex::new(()) }; 2];
 
 pub(crate) fn size_of(bytes: &[u8]) -> Option<(u32, u32)> {
@@ -56,7 +54,6 @@ pub(crate) fn small_copy(bytes: &[u8], side: u32) -> Result<Vec<u8>> {
     }
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let picture = DynamicImage::from_decoder(decoder).map_err(|error| unreadable(&error))?;
-    // The preview fits a square, so a quarter turn never changes its scale.
     let mut picture = fit(picture, side)
         .map_err(|error| Error::Other(format!("The picture could not be resized: {error}")))?;
     picture.apply_orientation(orientation);
@@ -89,8 +86,6 @@ fn fit(mut picture: DynamicImage, side: u32) -> std::result::Result<DynamicImage
         picture.color(),
     );
 
-    // Weight colors by opacity to avoid halos. The decoded original is disposable,
-    // so premultiply it in place instead of allocating another full-size buffer.
     let alpha = picture.color().has_alpha().then(MulDiv::new);
     if let Some(alpha) = &alpha {
         alpha.multiply_alpha_inplace(&mut picture)?;
@@ -114,8 +109,6 @@ fn small_file(folder: &Path, original: PathBuf, name: &str, side: u32) -> Result
     if small.is_file() {
         return Ok(small);
     }
-    // Read only the header on a multi-part original. Rotation does not
-    // change the longest side. Some clients need even small WebP converted.
     let file = std::fs::File::open(&original).map_err(missing)?;
     let header = ImageReader::new(BufReader::new(file)).with_guessed_format()?;
     if header.format() != Some(ImageFormat::WebP)

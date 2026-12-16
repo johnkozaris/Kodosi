@@ -1560,8 +1560,6 @@ async fn corrections_wait_for_their_video_and_survive_a_busy_display() {
         );
     }
 
-    // A stalled correction window must still let a video repair pass.
-    // All the early patches are obsolete by the time the new key arrives.
     for i in 0..=8 {
         let patch = tile(82, i * 16);
         frames.send(patch.bytes().to_vec()).await.unwrap();
@@ -2461,7 +2459,6 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
             expected_runtime_incarnation_id: incarnation.to_string(),
             project_id: project_id.clone(),
         };
-        // The notice of the change arrives while its command still runs.
         runtime.administering.insert(id);
         runtime.sharing_changed(&json!({
             "sessionId": id, "incarnationId": incarnation, "sharedWith": [],

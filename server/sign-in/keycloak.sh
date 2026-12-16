@@ -124,7 +124,6 @@ build_stand_in() (
   source_id=$(docker create "$image")
   trap 'docker rm -f "$source_id" >/dev/null' EXIT
   mkdir -p "$(dirname "$check_jar")"
-  # The Docker VM may not share the host's temporary directory.
   docker cp "$source_id:/opt/keycloak/lib/lib/main" - |
     docker run --rm -i -v "$PWD/dev/turnstile:/src" "$jdk" sh -ec '
       mkdir -p /tmp/classes

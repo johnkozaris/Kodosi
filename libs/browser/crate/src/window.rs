@@ -182,8 +182,6 @@ impl Window {
         })
     }
 
-    /// Register a file the host has just saved for a page. Only its single-use
-    /// key goes back to the viewer. The path stays on the host.
     pub async fn page_file(&self, path: PathBuf) -> Option<String> {
         let (reply, answer) = oneshot::channel();
         self.events
@@ -197,7 +195,6 @@ impl Window {
         &self.driver
     }
 
-    /// Page and window snapshots. Pointer-only changes go to the other viewers' pipes.
     pub fn state(&self) -> watch::Receiver<State> {
         self.state.clone()
     }
@@ -236,7 +233,6 @@ impl Window {
     }
 
     pub async fn driven(&self, acting: bool) {
-        // Queue outstanding human releases before the agent starts driving.
         let (ready, heard) = oneshot::channel();
         if self
             .events
@@ -336,8 +332,6 @@ impl Mailbox {
         self.ready.notify_one();
     }
 
-    // A pending snapshot must keep its chooser, clipboard, icons and layer.
-    // Subsequent motion supersedes only the same viewer's earlier coordinates.
     fn motion(&self, pointer: &Pointer) {
         let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
         let pointers = match waiting
@@ -358,8 +352,6 @@ impl Mailbox {
 
     fn next(&self) -> Option<Bytes> {
         let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
-        // A tab switch always precedes its media. Otherwise interleave sound
-        // with visual updates, alternating motion and pictures under load.
         if !matches!(waiting.state, Some(ToViewer::State(_))) {
             if !waiting.after_sound
                 && let Some(sound) = waiting.take_sound()
@@ -538,9 +530,6 @@ enum Watching {
     Layer,
 }
 
-// The engine retires a tab's pictures when it reports a new selection.
-// Until the replacement command gets through, the old producer still
-// needs to be stopped even if its last viewer has left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Feed {
     Off,
@@ -841,7 +830,6 @@ impl Live {
     }
 
     fn tick(&mut self) -> bool {
-        // Give a pending user action the first slot after backpressure.
         self.send_navigation();
         let now = Instant::now();
         if std::mem::take(&mut self.retry_view) {
@@ -1203,8 +1191,6 @@ impl Live {
                 } else {
                     Watching::Video
                 };
-                // Choosing an existing tab sends Watch again on the same pipe.
-                // Only a new video consumer needs a fresh reference picture.
                 let start_video = watching == Watching::Video
                     && seat.viewing()
                         != Some(Viewing {
@@ -1395,7 +1381,6 @@ impl Live {
     }
 
     fn retire_tab(&mut self) {
-        // The engine retires the producer before reporting the new selection.
         self.sound = None;
         self.sent_sound = None;
         for seat in self.seats.values_mut() {
@@ -1406,8 +1391,6 @@ impl Live {
         self.dirty |= !self.state.pointers.is_empty();
         self.state.pointers.clear();
         self.moved.clear();
-        // A URL entered during initial creation belongs to the first tab.
-        // Once a tab is known its pending action must never follow a switch.
         if self.active.is_some()
             && let Some(control) = &mut self.control
             && control.selection.is_none()
@@ -1422,7 +1405,6 @@ impl Live {
 
     fn tabs(&mut self, tabs: Vec<EngineTab>, active: Option<i64>) -> bool {
         if self.active == active && self.reported == tabs {
-            // DevTools can finish attaching without changing a tab field.
             self.send_navigation();
             if self.capturing == Feed::Retired || self.layering == Feed::Retired {
                 self.update_capture();
@@ -1466,8 +1448,6 @@ impl Live {
         self.new_icons.retain(|tab, _| open.contains(tab.as_str()));
         self.send_navigation();
         self.update_capture();
-        // CEF already batches these reports. Do not hold visible navigation
-        // behind the periodic tick for background activity and counters.
         if foreground {
             self.publish();
         } else {
@@ -1606,8 +1586,6 @@ impl Live {
         }
     }
 
-    // Retry from the current view on the next tick. Queuing old resize
-    // or tab commands independently could undo a later selection.
     fn configure(&mut self, command: ToEngine) -> bool {
         let sent = self.engine.try_command(command);
         self.retry_view |= !sent;
@@ -1615,16 +1593,12 @@ impl Live {
     }
 
     fn show_layer(&mut self, context: u32, revision: u32) {
-        // A Mac context lives with the window. A shared pixel mapping is
-        // replaced on resize and released with its last local viewer.
         if self.layer == Layer::Missing
             || (!cfg!(target_os = "macos") && self.layering != Feed::Current)
         {
             return;
         }
         if !cfg!(target_os = "macos") && revision <= self.layer_revision {
-            // A repeat for the current mapping wakes only the local surface.
-            // One queued wake covers every paint up to the viewer's next read.
             if revision == self.layer_revision && self.layer == Layer::Shows(context) {
                 for seat in self.seats.values().filter(|seat| seat.hosts_layer()) {
                     if seat.mailbox.pictures.queued() == 0 {
@@ -1805,7 +1779,6 @@ impl Live {
         let Some(control) = &mut self.control else {
             return;
         };
-        // Reloading before attachment should still open the requested URL.
         if control.navigation.is_none() || matches!(navigation, Navigation::Open(_)) {
             control.navigation = Some(navigation);
             if control.selection.is_none() {
@@ -1822,8 +1795,6 @@ impl Live {
         }
     }
 
-    // A selection and a following address can arrive in one read. Wait
-    // for the requested tab and never fall back to the previous page.
     fn send_navigation(&mut self) {
         let Some(control) = &mut self.control else {
             return;
@@ -1890,8 +1861,6 @@ impl Live {
             .is_some_and(|control| control.selection.is_some());
         let (acts, activity) = match &event {
             Input::Device(input) => {
-                // A spectator's cursor is part of presence even when their
-                // movement must not reach Chromium during a held gesture.
                 if let viewer::Input::Mouse { x, y, .. } = input {
                     self.point(viewer, *x, *y);
                 }
@@ -1912,7 +1881,6 @@ impl Live {
                 (acts, !hover)
             }
             Input::Browser(Act::Back | Act::Forward) if switching => return,
-            // A delayed response from an old controller must not take control.
             Input::Browser(Act::Files { .. } | Act::CancelInput) => (false, false),
             Input::Browser(_) => (true, true),
         };
@@ -2858,8 +2826,6 @@ mod tests {
         let stream = live.sound.unwrap();
         let before = now - Duration::from_millis(10);
         live.listen("computer", 1, Some(5), before);
-        // Same clock reading as the new listener. Only the phone was
-        // already listening when this packet entered the host.
         let packet = stream::sound::Packet {
             stream,
             number: 0,

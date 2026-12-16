@@ -1,7 +1,6 @@
 import type { ClosedReason, Peer } from "@documents/contract";
 import { say } from "@documents/words";
 
-// The native clients use the same palette and FNV-1a hash, so a person has one color in every app.
 const PEOPLE_COLORS = ["#3c8db5", "#8573d1", "#2f92a3", "#c2659a", "#b58428", "#b362b6", "#607fcc"];
 const HASH_START = 0xcbf29ce484222325n;
 const HASH_PRIME = 0x100000001b3n;
@@ -45,8 +44,6 @@ export class Status {
   }
 
   peers(peers: readonly Peer[]): void {
-    // Most peer messages move a caret. Keep the existing badges and their
-    // activity feedback unless the roster or an identity actually changed.
     const present = new Set(peers.map((peer) => peer.id));
     for (const [id, { mark }] of this.marks) {
       if (present.has(id)) continue;
@@ -94,7 +91,6 @@ export class Status {
   }
 
   away(): void {
-    // A host closure is followed by a transport disconnect.
     if (this.notice.classList.contains("document-closed") && this.notice.parentNode) return;
     this.showNotice(
       "document-away",

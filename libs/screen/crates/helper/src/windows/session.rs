@@ -54,11 +54,9 @@ pub(super) fn serve(
         session.hello(token).await;
         session.run(hearing).await;
     });
-    // A thread blocked reading the host's link would otherwise keep the helper from exiting.
     runtime.shutdown_timeout(Duration::ZERO);
 }
 
-// Where the window is, if this input reaches it. A press brings it in front of the others first.
 async fn reach(target: WindowId, input: &Input) -> Option<Screen> {
     let reached = sources::window_input(target, input);
     if reached.is_some() || !input.takes_control() {

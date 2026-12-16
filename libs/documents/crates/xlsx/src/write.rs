@@ -799,7 +799,6 @@ fn workbook_edits(
             if name.value() == sheet.name {
                 entries.push_str(&xml[range.clone()]);
             } else {
-                // The original may use single quotes, whitespace or entity references.
                 let value = name.range_value();
                 entries.push_str(&xml[range.start..value.start]);
                 entries.push_str(&escape(&sheet.name).replace('\'', "&apos;"));

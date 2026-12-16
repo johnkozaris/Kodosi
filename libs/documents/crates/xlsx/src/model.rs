@@ -205,7 +205,6 @@ fn line_keys<'de, D: Deserializer<'de>, V: Deserialize<'de>>(
         .collect()
 }
 
-/// Only the host knows where an externally added tab lives in the workbook.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SheetSource {
     pub(crate) number: u32,
@@ -323,8 +322,6 @@ impl Model {
         self.sheets.iter().find(|sheet| sheet.id == id)
     }
 
-    // The agent addresses a sheet by its visible name. A sheet named "1"
-    // can be different from the one with workbook id "1".
     pub(crate) fn named(&self, name: &str) -> Option<&Sheet> {
         self.sheets
             .iter()

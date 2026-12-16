@@ -24,8 +24,6 @@ public final class DosiStore {
         self.commands = commands
     }
 
-    /// The items as they are now. Its readers are told of every change but a text that grows:
-    /// `writing(_:)` gives that text to the one view that shows it.
     public var items: [DosiItem] {
         access(keyPath: \.items)
         return kept
@@ -308,8 +306,6 @@ public final class DosiStore {
 }
 
 private extension DosiItem {
-    /// Says whether the other item is this one with more words at the end of a text that Dosi still
-    /// writes. Such a change goes to the item's `ChatWriting` and to no reader of the items.
     func grows(into next: DosiItem) -> Bool {
         guard turn == next.turn, at == next.at, computer == next.computer else { return false }
         switch (body, next.body) {

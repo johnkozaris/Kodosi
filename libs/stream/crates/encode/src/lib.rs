@@ -38,9 +38,6 @@ fn due(pace: Pace, last: Option<Instant>, now: Instant) -> Result<(), Instant> {
     if now + slack >= frame {
         return Ok(());
     }
-    // During interaction an isolated update should go out at the next
-    // frame boundary. At 30 Hz, allow the newer of two 60 Hz captures
-    // to replace the pending picture even if the second arrives late.
     Err(match pace {
         Pace::Acting => frame,
         Pace::Watching => frame + slack,
@@ -159,8 +156,6 @@ impl Encoder {
         )
     }
 
-    /// PipeWire needs to know whether it can negotiate DMA-BUF before
-    /// capture starts. Pixel-only producers can leave setup to the worker.
     #[cfg(target_os = "linux")]
     pub fn with_imports(settings: Settings, output: Arc<dyn Output>) -> Self {
         Self::pixels(settings, output, true)

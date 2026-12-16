@@ -72,8 +72,6 @@ fn is_behind(change: &Change, since: &[Ordered<Change>]) -> bool {
     }
 }
 
-// Check the final names, so an atomic swap is valid and existing names
-// from another program never prevent edits to unrelated sheets.
 pub(crate) fn submission(model: &Model, change: &Change) -> Result<(), String> {
     let mut edited = BTreeMap::new();
     tab_edits(change, &mut edited)?;
@@ -193,16 +191,11 @@ pub(crate) fn apply(
         ));
     }
 
-    // Bound the number of blank cells a request can turn into stored cells.
-    // Whole columns use Excel's default style for unallocated rows.
     let mut remaining = MOST_ROWS;
     check_ranges(&change, &mut remaining)?;
 
     let mut names = SheetEdits::new();
     sheet_edits(model, &change, &mut names);
-    // Individual edits check their inputs before writing. Validate a whole
-    // batch of cells first, so a bad last target cannot leave half a paste.
-    // A structural batch can change what a later step targets.
     if let Change::Group { changes } = &change
         && !validate_cell_batch(model, changes)?
     {
@@ -665,8 +658,6 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
             });
         }
     }
-    // Apply changes to the set of tabs together before edits to their cells.
-    // A new sheet can reuse the name of a removed one in the same save.
     if tabs.len() > 1 {
         changes.insert(0, Change::Group { changes: tabs });
     } else if let Some(tab) = tabs.pop() {

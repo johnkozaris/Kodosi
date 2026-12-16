@@ -10,7 +10,6 @@ export function viewOf(element: HTMLElement): HTMLElement {
 }
 
 function place(box: HTMLElement, anchor: HTMLElement, align: "start" | "end" | "middle"): void {
-  // The keyboard can pan or shrink just the visible part of a WebView.
   const view = window.visualViewport;
   const x = (view?.offsetLeft ?? 0) + GAP;
   const y = (view?.offsetTop ?? 0) + GAP;
@@ -19,7 +18,6 @@ function place(box: HTMLElement, anchor: HTMLElement, align: "start" | "end" | "
   box.style.setProperty("--bar-width", `${width}px`);
   box.style.setProperty("--bar-height", `${height}px`);
   const room = anchor.getBoundingClientRect();
-  // Measure the final layout, independent of the opening animation.
   const w = box.offsetWidth;
   const h = box.offsetHeight;
   const below = room.bottom + GAP;

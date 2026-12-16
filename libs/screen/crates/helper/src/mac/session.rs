@@ -78,12 +78,9 @@ pub(super) fn serve(
         session.hello(token).await;
         session.run(hearing).await;
     });
-    // A thread blocked reading the host's link would otherwise keep the helper from exiting.
     runtime.shutdown_timeout(Duration::ZERO);
 }
 
-// A listing can take longer than a refresh interval. Keep at most one native
-// request outstanding and retire its result across a lock or permission change.
 #[derive(Default, PartialEq, Eq)]
 enum Listing {
     #[default]
@@ -300,7 +297,6 @@ impl Session {
                 }
             }
             ToHelper::Clipboard { text } => {
-                // A paste may follow the watch request before the first frame.
                 if self.bound.is_none() && self.watched && self.away.is_none() && self.access.screen
                 {
                     self.clipboard.put(&text);
@@ -578,7 +574,6 @@ impl Session {
         let Some(content) = content else {
             return;
         };
-        // A lock notification can still be queued behind the reply.
         if let Some(away) = power::session_away() {
             self.slept = false;
             self.set_away(Some(away)).await;
@@ -588,9 +583,6 @@ impl Session {
             self.check_access().await;
             return;
         }
-        // Preserve the order on wake. The host resumes capture as soon as it
-        // hears that the desktop is available, so install its fresh sources first.
-        // A display can move without changing its dimensions or the published list.
         if let Some(capture) = self.active() {
             capture.refresh_origin(&content);
         }

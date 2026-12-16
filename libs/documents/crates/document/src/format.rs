@@ -139,7 +139,6 @@ pub trait Format: 'static {
         true
     }
 
-    /// A format whose entire base is one asset needs those bytes to replay external edits.
     fn base_asset(_model: &Self::Model) -> Option<Hash> {
         None
     }
@@ -150,7 +149,6 @@ pub trait Format: 'static {
 
     fn write(model: &Self::Model, file: &[u8], assets: &Assets) -> Result<Vec<u8>, Unwritable>;
 
-    /// Existing viewer coordinates for a targeted read. Broad reads have no location.
     fn query_place(_model: &Self::Model, _query: &Self::Query) -> Option<Value> {
         None
     }
@@ -166,8 +164,6 @@ pub trait Format: 'static {
 
     fn map_places<'a>(_places: impl Iterator<Item = &'a mut Value>, _change: &Self::Change) {}
 
-    /// A deleted object can leave a peer on its parent or with no target.
-    /// Unlike mapped offsets, this correction must also reach existing views.
     fn retarget(_place: &Value, _change: &Self::Change) -> Option<Value> {
         None
     }

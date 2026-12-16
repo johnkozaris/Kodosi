@@ -45,7 +45,6 @@ export function CodeCells({
   useEffect(() => {
     const form = field.current?.form;
     if (!form || !send || value.length !== length) return;
-    // Stage owns the in-flight state, including retries after navigating back.
     const timer = window.setTimeout(() => form.requestSubmit(), given ? 760 : 180);
     const cancel = () => window.clearTimeout(timer);
     form.addEventListener("submit", cancel);

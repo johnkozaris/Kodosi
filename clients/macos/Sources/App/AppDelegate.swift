@@ -262,7 +262,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return nil
     }
 
-    /// macOS quits and relaunches the app when a permission changes during the privacy guide.
     static func systemQuits(_ event: NSAppleEventDescriptor?, guiding: Bool) -> Bool {
         if guiding {
             return true

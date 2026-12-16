@@ -31,8 +31,6 @@ mod picture;
 mod prose;
 mod stage;
 mod subscriptions;
-// Desktop links run the host in a separate process. Only the embedded viewer
-// owns a TalkLine, even when Cargo unifies both features in a workspace build.
 #[cfg(all(feature = "talk", not(feature = "host")))]
 mod talk;
 mod terminal_bridge;

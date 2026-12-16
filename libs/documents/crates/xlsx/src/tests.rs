@@ -100,7 +100,6 @@ fn no_edit_means_the_same_bytes() {
 
 #[test]
 fn the_editor_and_queries_use_the_workbooks_dates_after_saving() {
-    // Both serials represent July 5, 2011 in their respective workbooks.
     for (property, serial, date1904) in [
         ("", 40729.0, false),
         (r#"<workbookPr date1904="1"/>"#, 39267.0, true),
@@ -498,8 +497,6 @@ fn a_file_can_keep_sheet_names_that_new_edits_cannot_choose() {
         change(&mut outside, added);
     }
     let theirs = saved(&outside, &file);
-    // A different writer chooses its own part names. An edit after import
-    // has to land in that same part on the next save.
     let rels = "xl/_rels/workbook.xml.rels";
     let original = "xl/worksheets/sheetN2.xml";
     let theirs = package::rewrite(

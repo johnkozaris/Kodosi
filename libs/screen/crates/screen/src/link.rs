@@ -242,8 +242,6 @@ pub struct Shape {
     pub height: f64,
 }
 
-/// Keep the same recent announcements on both ends of the helper link. Lookups
-/// never reorder entries, since a pointer move can be skipped or coalesced.
 pub struct CursorCache<T>(VecDeque<(u64, T)>);
 
 impl<T> Default for CursorCache<T> {

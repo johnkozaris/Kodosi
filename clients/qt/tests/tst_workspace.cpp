@@ -182,7 +182,6 @@ private slots:
             return QJsonObject { { QStringLiteral("accounts"), QJsonArray { account, work } } };
         };
 
-        // A visible menu can open while the first catalog is still in flight.
         auto visible = connect(&launcher, &kodosi::AgentLauncherModel::usageSourcesChanged,
             &launcher, &kodosi::AgentLauncherModel::refreshUsage);
         launcher.refreshUsage();

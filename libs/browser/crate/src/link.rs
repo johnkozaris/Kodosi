@@ -162,7 +162,6 @@ pub struct EngineTab {
     pub target: Option<String>,
     pub title: String,
     pub address: String,
-    /// Changes even when a rapid switch away and back is coalesced.
     pub selection: Option<u32>,
     pub loading: bool,
     pub blocked: u32,

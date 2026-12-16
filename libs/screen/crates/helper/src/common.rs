@@ -8,7 +8,6 @@ use screen::link::{self, Message, ToHelper};
 use stream_encode::{Encoder, Output, Settings};
 use tokio::{io::AsyncWriteExt as _, sync::mpsc};
 
-// JSON clients that read numbers as doubles must agree on the exact identifier.
 pub(crate) fn shape_id(value: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
     value.hash(&mut hasher);
@@ -53,8 +52,6 @@ impl Cursor {
         self.shapes.get(id).is_some()
     }
 
-    // Reserve before encoding an image or taking a pending bitmap. If the link is
-    // full, the helper still has the picture to retry before it sends its position.
     pub(crate) fn send_shape(
         &mut self,
         picture: impl FnOnce() -> Option<link::Shape>,
@@ -98,7 +95,6 @@ impl<E: Send + 'static> Output for Pictures<E> {
         if frame.is_tile() && self.say.capacity() < 2 {
             return false;
         }
-        // Do not allocate and copy a full frame when the pipe is full.
         let Ok(room) = self.say.try_reserve() else {
             return false;
         };
@@ -184,8 +180,6 @@ impl Frames {
         self.lock().encoder.encode(picture, region, changed);
     }
 
-    // A resize reuses the encoder. Compare against the latest live controls,
-    // including any rate or pace changes since the last capture request.
     pub(crate) fn configure(&self, update: impl FnOnce(&mut Settings)) {
         let mut current = self.lock();
         let mut next = current.settings;

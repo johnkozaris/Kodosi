@@ -222,8 +222,6 @@ fn a_remote_canvas_and_pin_survive_both_restarts_only_on_the_same_host() {
         assert!(restarted.stage["canvas"].is_null());
         assert_eq!(restarted.saved.pins, ["work"]);
 
-        // A second client launch while the host is still offline must
-        // not discard the information needed to verify the replacement.
         let mut returned = App::new();
         returned.account(&restarted.saved);
         listed.push(again("work 2", "work"));
@@ -294,7 +292,6 @@ fn pin_and_canvas_follow_the_same_replacement_until_the_last_reference_is_gone()
     app.show("work");
     app.does("pin", "work");
     app.does("canvas", "work");
-    // The old listing may still be present as its replacement arrives.
     app.list(&[on_mini("work"), again("next", "work")]);
     assert_eq!(app.stage["canvas"], "next");
     assert_eq!(app.saved.pins, ["next"]);

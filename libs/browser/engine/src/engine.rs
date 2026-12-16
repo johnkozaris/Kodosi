@@ -32,9 +32,6 @@ const RELOAD_WAIT: Duration = Duration::from_mins(1);
 pub(crate) const OPAQUE_WHITE: u32 = 0xFFFF_FFFF;
 const SEEN_FRAME_RATE: c_int = 60;
 const UNSEEN_FRAME_RATE: c_int = 4;
-// An audible background tab can stay visible to the compositor until
-// Chromium releases its loopback stream. A long interval also delays
-// the first animation after switching back. Keep that interval at 50 ms.
 const BACKGROUND_FRAME_RATE: c_int = 20;
 
 static BLOCKED_REPORT: AtomicBool = AtomicBool::new(false);
@@ -273,8 +270,6 @@ impl Shared {
                 .is_some_and(|layer| layer.tab == Some(tab))
     }
 
-    // Resize can arrive before either display path starts. Keep the pending
-    // viewport with the window, including while the encoder is being replaced.
     fn resize(&self, size: Size, started: Instant) -> bool {
         if self.size.replace(size) == size {
             return false;
@@ -302,7 +297,6 @@ impl Shared {
         settling.phase = settling.next(tab, painting);
         self.settling.set(Some(settling));
         if settling.phase == Phase::Preview(tab) {
-            // A static page may not paint again after the scaled preview.
             let mut task = RepaintTaskBuilder::new(tab, settling.started);
             post_delayed_task(ThreadId::UI, Some(&mut task), REPAINT_MS);
             return false;
@@ -407,8 +401,6 @@ pub(crate) enum Origin {
     },
 }
 
-// Tab creation is asynchronous. Honor the latest request for focus even
-// when popups and user-created tabs finish in a different order.
 #[derive(Default)]
 struct Focus {
     active: Option<i64>,
@@ -448,8 +440,6 @@ impl Focus {
     }
 }
 
-// Run CEF calls after releasing the engine borrow. Blur the outgoing tab
-// before focusing its replacement, leaving unrelated tabs and windows alone.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct TabChange {
     hide: Option<i64>,
@@ -476,8 +466,6 @@ fn show_tab(tab: i64) {
         host.set_windowless_frame_rate(SEEN_FRAME_RATE);
         host.was_hidden(0);
         host.set_focus(1);
-        // Creation precedes the first watch. Starting at the background rate
-        // can leave the viewer waiting a full interval for its own layout.
         if let Some(window) = with(|engine| {
             let window = engine.tabs.get(&tab)?.window;
             (!engine.shared_of(window)?.seen()).then_some(window)
@@ -525,8 +513,6 @@ struct Page {
     closing: bool,
 }
 
-// Coalesce changes from the current UI turn and rate-limit continuous
-// updates. An idle window should not pay the interval on its first change.
 #[derive(Default)]
 struct Reports {
     pending: bool,
@@ -555,7 +541,6 @@ impl Reports {
     }
 
     fn sent(&mut self, now: Instant) {
-        // A selection or icon can flush ahead of an outstanding task.
         self.pending = false;
         self.next = Some(now + REPORT_INTERVAL);
     }
@@ -617,9 +602,6 @@ impl Engine {
     }
 
     pub(crate) fn prepare_sound(&self, tab: i64) -> bool {
-        // CEF asks once when playback starts. A tab can become audible
-        // before its first paint or stay audible across a switch. Only the
-        // current opt-in route can read samples in the audio callback.
         self.tabs
             .get(&tab)
             .and_then(|tab| self.windows.get(&tab.window))
@@ -644,8 +626,6 @@ impl Engine {
 
     fn report(&mut self) {
         self.reports.sent(Instant::now());
-        // The host needs the request identity before the matching tab list.
-        // Keep it on the tab until the bounded report queue accepts it.
         for tab in self.tabs.values_mut() {
             if let (Some(ask), Some(target)) = (tab.ask, &tab.target) {
                 if !self.link.send(&FromEngine::TabOpened {
@@ -1362,7 +1342,6 @@ fn activate(tab: i64) {
         let change = known.focus.select(tab);
         if change.show.is_some() {
             known.shared.sound.retire();
-            // Selection controls both input routing and the next capture.
             engine.report();
         }
         Some(change)
@@ -1706,8 +1685,6 @@ mod tests {
             reports.request(now + elapsed),
             Some(REPORT_INTERVAL - elapsed)
         );
-        // Switching tabs flushes early. The existing task must not replay
-        // the snapshot and a further change must respect the new deadline.
         reports.sent(now + elapsed);
         assert!(!reports.pending);
         assert_eq!(reports.request(now + 2 * elapsed), None);

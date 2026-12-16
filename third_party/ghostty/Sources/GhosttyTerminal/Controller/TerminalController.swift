@@ -141,7 +141,6 @@ public final class TerminalController {
         return (.generated(contents), contents)
     }
 
-    /// Surfaces draw on Ghostty's renderer threads, so a wakeup only drains the app's mailbox.
     public func tick() {
         guard let app else { return }
         ghostty_app_tick(app)

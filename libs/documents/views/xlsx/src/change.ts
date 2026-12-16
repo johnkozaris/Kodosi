@@ -239,7 +239,6 @@ export function moveChange(
   return change;
 }
 
-// The document drops a merge when its first or last line goes away.
 function moveMerge(merge: Merge, kind: Line, at: number, count: number): Merge | null {
   const [top, left, bottom, right] = merge;
   const first = moveLine(kind === "rows" ? top : left, at, count);

@@ -41,8 +41,6 @@ export function wholeColumns(change: CellUpdate): boolean {
   return change.kind === "format" && change.range[0] === 0 && change.range[2] === EXCEL_ROWS - 1;
 }
 
-// A local value and a remote style can arrive in either order. Only mask
-// the fields that are still awaiting acknowledgment for this cell.
 function pending(sheet: string, changes: readonly Change[]) {
   const edits: Rows<{ content?: boolean; style?: boolean }> = {};
   function visit(change: Change) {
@@ -102,7 +100,6 @@ export function cellPatch(
     return patch;
   }
 
-  // A clear or whole-column format only needs the cells already allocated.
   for (const key in matrix) {
     const row = Number(key);
     if (row < top || row > bottom) continue;
