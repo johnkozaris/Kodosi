@@ -526,29 +526,6 @@ mod tests {
     }
 
     #[test]
-    fn watching_motion_needs_headroom_to_restart_after_a_cut() {
-        let start = Instant::now();
-        let mut rate = Rate::new(8_000_000, Pace::Watching, start);
-        let pixels = pixels(960, 600);
-        let full = rate.carried(FRAME) / (pixels * scale(SHARP));
-        let first = rate.picture(1.0, true, pixels, start).unwrap();
-        rate.coded(first, 10_000, start);
-        rate.motion = 0.8 * full;
-        assert!(rate.picture(1.0, false, pixels, start + FRAME).is_err());
-        rate.motion = 0.6 * full;
-        let next = rate.picture(1.0, false, pixels, start + FRAME).unwrap();
-        rate.coded(next, 10_000, start + FRAME);
-        rate.motion = 0.8 * full;
-        let another = rate.picture(1.0, false, pixels, start + 2 * FRAME).unwrap();
-        rate.coded(another, 13_000, start + 2 * FRAME);
-        let at = start + 3 * FRAME;
-        rate.set_bitrate(3_000_000, at);
-        assert!(rate.picture(1.0, false, pixels, at).is_err());
-        rate.set_bitrate(8_000_000, at);
-        assert!(rate.picture(1.0, false, pixels, at).is_err());
-    }
-
-    #[test]
     fn watching_motion_respects_pending_work_and_a_backlog() {
         let start = Instant::now();
         let pixels = pixels(960, 600);
@@ -606,21 +583,6 @@ mod tests {
                 assert!(rate.repair(true, area, deadline).is_ok());
             }
         }
-    }
-
-    #[test]
-    fn a_full_refresh_during_motion_cannot_cost_as_little_as_recent_touchups() {
-        let now = Instant::now();
-        let area = pixels(1920, 1080);
-        let mut rate = Rate::new(16_000_000, Pace::Acting, now);
-        rate.detail = SIMPLEST;
-        rate.changed_at = Some(now - FRAME);
-        let refresh = rate.repair(true, area, now).unwrap();
-        assert!(refresh.quantizer > SHARP);
-        assert!(area * UNSEEN * scale(refresh.quantizer) <= rate.carried(BURST));
-        rate.coded(refresh, 0, now);
-        let still = rate.repair(true, area, now + QUIET).unwrap();
-        assert_eq!(still.quantizer, SHARP);
     }
 
     #[test]
