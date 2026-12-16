@@ -68,7 +68,7 @@ jobs:
       - if: matrix.library == 'desktop'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxi-dev libxtst-dev libwayland-dev
+          sudo apt-get install -y --no-install-recommends libxi-dev libxtst-dev libwayland-dev libxkbcommon-dev
           python3 scripts/dev/build-desktop-helper.py --prepare
           cargo fmt --manifest-path libs/desktop/worker/Cargo.toml -p kodosi-desktop -- --check
           cargo test --manifest-path libs/desktop/worker/Cargo.toml --locked -p kodosi-desktop
@@ -157,6 +157,10 @@ jobs:
             !.tools/maven/kodosi
           key: sign-in-maven-${{ hashFiles('server/sign-in/tools/maven/*', 'server/sign-in/extension/pom.xml', 'server/sign-in/bun.lock') }}
           restore-keys: sign-in-maven-
+      # Keycloakify discards stderr from its Maven version check.
+      - name: Start the pinned Maven environment
+        working-directory: server/sign-in
+        run: tools/maven/mvn --version
       - run: |
           bun=$(python3 scripts/dev/bun.py)
           cd server/sign-in
