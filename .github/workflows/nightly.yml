@@ -28,7 +28,6 @@ jobs:
       - run: clients/macos/scripts/lint.sh
       - run: swift test --package-path clients/apple
       - run: swift test --package-path clients/macos
-      - run: swift test --package-path clients/macos/Listen
       - run: swift test --package-path third_party/ghostty
 
   ios:

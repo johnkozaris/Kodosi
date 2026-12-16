@@ -38,7 +38,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 defaults: bootstrap.defaults,
                 storageBootstrap: bootstrap,
                 updateDriver: DesktopApp.makeUpdateDriver(),
-                listenDriver: DesktopApp.makeListenDriver(),
             )
             super.init()
         } catch {

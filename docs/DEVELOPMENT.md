@@ -46,7 +46,7 @@ dotnet package update <package>@<version> --project server/backend/Kodosi.slnx
 | Standalone libs | `cargo fmt --manifest-path libs/<lib>/Cargo.toml --all` | `cargo test --manifest-path libs/<lib>/Cargo.toml --locked --workspace --tests` (`documents`, `notes`, `browser/crate`, `stream`, `screen`); in either `libs/documents/views` or `libs/notes/views`: `"$(python3 ../../../scripts/dev/bun.py)" run test` |
 | Backend (.NET) | `python3 server/backend/scripts/verify-sdk-pin.py` | `cd server/backend && dotnet restore Kodosi.slnx --locked-mode && dotnet test --solution Kodosi.slnx --no-restore` |
 | Sign-in | `cd server/sign-in && "$(python3 ../../scripts/dev/bun.py)" run lint` | `cd server/sign-in && "$(python3 ../../scripts/dev/bun.py)" run build && extension/maven.sh -q verify` |
-| Apple packages | `clients/macos/scripts/lint.sh` (`--desktop`, `--listen`) | `swift test --package-path clients/apple` · `swift test --package-path clients/macos` · `swift test --package-path clients/macos/Listen` |
+| Apple packages | `clients/macos/scripts/lint.sh` (`--desktop`, `--listen`) | `swift test --package-path clients/apple` · `swift test --package-path clients/macos` |
 | macOS app | `clients/macos/scripts/lint.sh --desktop` | `clients/macos/scripts/build.sh` (`--check-strings`, `release`, `working-tree`) |
 | iOS app | `clients/ios/scripts/lint.sh` | `clients/ios/scripts/test.sh` · `clients/ios/scripts/build.sh` (`--check-strings`, `device`) |
 | Android | `clients/android/scripts/lint.sh` (`--sdk` for `lintDebug`) · `clients/android/scripts/build-runtime.sh --lint` | `clients/android/scripts/test.sh` · `clients/android/scripts/build.sh` |
