@@ -257,9 +257,7 @@ impl Talk {
     }
 
     pub(crate) fn sounded(&mut self, sentence: u64, ended: bool, now: Instant) -> Vec<Do> {
-        if ended {
-            self.voice.played(sentence);
-        }
+        let incomplete = ended && !self.voice.played(sentence);
         if self.closing.is_some() {
             return if sentence == voice::END_CUE && ended {
                 vec![Do::Close]
@@ -270,7 +268,9 @@ impl Talk {
         if matches!(sentence, voice::CUE | voice::END_CUE) {
             return Vec::new();
         }
-        let actions = if ended {
+        let actions = if incomplete {
+            self.floor.failed(sentence, now)
+        } else if ended {
             self.floor.played(sentence, now)
         } else {
             self.floor.sound_started(sentence)

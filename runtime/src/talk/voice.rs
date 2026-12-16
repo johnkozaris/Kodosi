@@ -1,6 +1,6 @@
 use std::{
     cell::Cell,
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     path::Path,
     sync::{
         Arc, Condvar, Mutex, MutexGuard, Once, PoisonError,
@@ -149,6 +149,7 @@ struct Queue {
     active: Option<u64>,
     playback: u64,
     speech: Option<u64>,
+    incomplete: HashSet<u64>,
     echoing: bool,
     pulse: Option<u64>,
     closed: bool,
@@ -158,6 +159,7 @@ impl Queue {
     fn hush(&mut self) -> u64 {
         self.pulse = None;
         self.speech = None;
+        self.incomplete.clear();
         self.playback += 1;
         self.playback
     }
@@ -270,7 +272,7 @@ impl Voice {
             let orders = orders.clone();
             let speaker = speaker.clone();
             async move {
-                if let Err(error) = generate(&client, &orders, &speaker, changes, &messages).await {
+                if let Err(error) = generate(&client, &orders, &speaker, changes).await {
                     drop(messages.send(super::Message::SpeechError(error.text())));
                 }
             }
@@ -356,12 +358,13 @@ impl Voice {
         }
     }
 
-    pub(super) fn played(&self, sentence: u64) {
+    pub(super) fn played(&self, sentence: u64) -> bool {
         let mut queue = self.orders.lock();
         if queue.speech.take_if(|id| *id == sentence).is_some() && sentence == LINE {
             self.orders.end_segment(&mut queue);
         }
         queue.pulse.take_if(|id| *id == sentence);
+        !queue.incomplete.remove(&sentence)
     }
 
     pub(super) fn end_segment(&self) {
@@ -413,7 +416,6 @@ async fn generate(
     orders: &Orders,
     speaker: &Speaker,
     mut stopped: tokio::sync::watch::Receiver<u64>,
-    messages: &tokio::sync::mpsc::UnboundedSender<super::Message>,
 ) -> crate::Result<()> {
     use crate::speech::{self, Synthesis};
     let cloud = orders.cloud.as_ref().ok_or(crate::Error::Stopped)?;
@@ -453,6 +455,7 @@ async fn generate(
             continue;
         }
         let mut wave = None;
+        let mut incomplete = false;
         let mut play = |samples: &[f32], text: String| -> crate::Result<()> {
             let _emit = orders.emit();
             if orders.wave.load(Ordering::Acquire) != current {
@@ -526,10 +529,7 @@ async fn generate(
                             return Err(error);
                         }
                         socket = None;
-                        drop(messages.send(super::Message::Unsaid {
-                            sentence: Some(order.sentence),
-                            why: error.to_string(),
-                        }));
+                        incomplete = true;
                     },
                 }
             }
@@ -537,6 +537,10 @@ async fn generate(
         let _emit = orders.emit();
         if orders.wave.load(Ordering::Acquire) == current {
             let id = wave.unwrap_or_else(|| orders.lock().playback);
+            // The device still has audio queued. Retire this sentence only on its playback callback.
+            if incomplete {
+                orders.lock().incomplete.insert(order.sentence);
+            }
             speaker(
                 id,
                 Sound::End {

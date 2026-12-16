@@ -388,11 +388,12 @@ impl Floor {
         match judge(&text, &self.utterance.dosis()) {
             Verdict::Interrupt => true,
             Verdict::Unclear if self.multilingual => {
-                match super::judge::multilingual_command(&text) {
+                let own = self.utterance.own();
+                match super::judge::multilingual_command(&own) {
                     Some(Command::Stop | Command::Wait) => !self.asks(),
                     Some(_) => false,
                     // Don't split question choices into individual characters to detect a phrase.
-                    None => text
+                    None => own
                         .chars()
                         .filter(|c| crate::speech::cjk(*c).is_some())
                         .nth(1)
