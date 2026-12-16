@@ -1,5 +1,14 @@
+import { cssString } from "@documents/client";
 import { say } from "@documents/words";
-import { ChevronDown, Eye, type IconNode, createElement as icon, Minus, Plus } from "lucide";
+import {
+  Baseline,
+  ChevronDown,
+  Eye,
+  type IconNode,
+  createElement as icon,
+  Minus,
+  Plus,
+} from "lucide";
 import { composingKey, keys } from "./keyboard";
 import {
   attachMenu,
@@ -292,37 +301,97 @@ export function pickerOf(options: {
   };
 }
 
-interface Stepper {
-  element: HTMLElement;
-  show(value: string, canShrink: boolean, canGrow: boolean): void;
+const FONTS = [
+  "Aptos",
+  "Arial",
+  "Calibri",
+  "Cambria",
+  "Courier New",
+  "Georgia",
+  "Helvetica",
+  "Times New Roman",
+  "Verdana",
+];
+
+export function fontRow(read: () => string, choose: (name: string) => void): PanelRow {
+  const label = say("Font");
+  const font = pickerOf({
+    label,
+    width: 200,
+    entries: () => {
+      const current = read();
+      const names = FONTS.includes(current) ? FONTS : [current, ...FONTS];
+      return names.map((name) => ({
+        label: name,
+        checked: name === current,
+        look: { fontFamily: `${cssString(name)}, sans-serif` },
+        run: () => {
+          choose(name);
+          font.show(name);
+        },
+      }));
+    },
+  });
+  font.show(read());
+  return [label, font.element];
 }
 
-export function stepperOf(label: string, step: (larger: boolean) => void, fits?: Fit): Stepper {
+export function colourRow(
+  current: string | null,
+  choose: (value: string | null) => void,
+): PanelRow {
+  const colors: readonly Swatch[] = [
+    { value: null, label: say("Automatic"), icon: Baseline },
+    { value: "#7F7F7F", label: say("Gray") },
+    { value: "#C00000", label: say("Dark red") },
+    { value: "#E97132", label: say("Orange") },
+    { value: "#00B050", label: say("Green") },
+    { value: "#0070C0", label: say("Blue") },
+    { value: "#002060", label: say("Dark blue") },
+    { value: "#7030A0", label: say("Purple") },
+  ];
+  const label = say("Colour");
+  return [label, swatchesOf(label, colors, current, choose)];
+}
+
+export function sizeStepper(
+  sizes: readonly number[],
+  read: () => number,
+  choose: (points: number) => void,
+  fits?: Fit,
+) {
   const well = fit(document.createElement("div"), fits);
   well.className = "bar-well bar-stepper";
   well.role = "group";
-  well.ariaLabel = label;
+  well.ariaLabel = say("Size");
   const key = (larger: boolean) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "bar-toggle";
     button.append(icon(larger ? Plus : Minus));
     giveTip(button, larger ? say("Larger") : say("Smaller"));
-    button.addEventListener("click", () => step(larger));
+    button.addEventListener("click", () => {
+      const now = read();
+      const next = larger
+        ? sizes.find((point) => point > now)
+        : sizes.findLast((point) => point < now);
+      if (next === undefined) return;
+      choose(next);
+      show(read());
+    });
     return button;
   };
   const smaller = well.appendChild(key(false));
   const value = well.appendChild(document.createElement("span"));
   value.className = "bar-stepper-value";
   const larger = well.appendChild(key(true));
-  return {
-    element: well,
-    show(text, canShrink, canGrow) {
-      value.textContent = text;
-      smaller.disabled = !canShrink;
-      larger.disabled = !canGrow;
-    },
+  const show = (points: number) => {
+    value.textContent = String(Math.round(points * 2) / 2);
+    smaller.disabled = points <= (sizes[0] ?? 0);
+    larger.disabled = points >= (sizes.at(-1) ?? 0);
   };
+  show(read());
+  return { element: well, show };
 }
 
 export interface ZoomPart {
@@ -368,7 +437,7 @@ export function zoomOf(options: {
 export interface Swatch {
   value: string | null;
   label: string;
-  fill: string;
+  fill?: string;
   icon?: IconNode;
 }
 
@@ -388,7 +457,7 @@ export function swatchesOf(
     button.type = "button";
     button.role = "radio";
     button.className = "bar-swatch";
-    button.style.backgroundColor = swatch.fill;
+    button.style.backgroundColor = swatch.fill ?? swatch.value ?? "var(--well)";
     button.ariaChecked = String(same(swatch.value));
     if (swatch.icon) button.append(icon(swatch.icon));
     giveTip(button, swatch.label);
