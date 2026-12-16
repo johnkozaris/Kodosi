@@ -25,10 +25,13 @@ jobs:
             sudo xcode-select -s /Applications/Xcode_27.2.app
           fi
           xcodebuild -version
-      - run: clients/macos/scripts/lint.sh
-      - run: swift test --package-path clients/apple
-      - run: swift test --package-path clients/macos
-      - run: swift test --package-path third_party/ghostty
+      - name: Apple packages
+        timeout-minutes: 30
+        run: |
+          clients/macos/scripts/lint.sh
+          swift test --package-path clients/apple
+          swift test --package-path clients/macos
+          swift test --package-path third_party/ghostty
 
       - name: iOS simulator
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
