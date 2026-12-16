@@ -252,12 +252,35 @@ export class SheetFitting {
   private readonly held: Set<string>;
   lost = false;
 
-  constructor(sheets: Iterable<string>) {
+  private readonly old: readonly Look[];
+  private readonly current: readonly Look[];
+  private readonly moved = new Map<number, Look | undefined>();
+
+  constructor(sheets: Iterable<string>, previous: readonly Look[], current: readonly Look[]) {
     this.held = new Set(sheets);
+    this.old = previous;
+    this.current = current;
+  }
+
+  private restoreStyle(cell: CellChange): CellChange {
+    const index = cell.style;
+    if (index == null || cell.look) return cell;
+    if (!this.moved.has(index)) {
+      const previous = this.old[index];
+      const same = JSON.stringify(previous) === JSON.stringify(this.current[index]);
+      this.moved.set(index, same ? undefined : previous);
+    }
+    const look = this.moved.get(index);
+    if (!look) return cell;
+    const { style: _, ...data } = cell;
+    return { ...data, look };
   }
 
   fit(change: Change): Change | null {
     switch (change.kind) {
+      case "cells":
+        if (!this.held.has(change.sheet)) return this.gone();
+        return { ...change, cells: change.cells.map((cell) => this.restoreStyle(cell)) };
       case "group": {
         const changes = change.changes.flatMap((inner) => this.fit(inner) ?? []);
         return changes.length > 0 ? { kind: "group", changes } : null;

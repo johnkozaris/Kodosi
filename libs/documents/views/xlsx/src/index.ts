@@ -400,12 +400,12 @@ class XlsxEditor implements Editor, Pictures {
   private render: IRender | undefined;
   private pendingMarks = 0;
   private remote = false;
-  private fileLooks = 0;
+  private fileLooks: Snapshot["looks"] = [];
   private rev = 0;
   private here: Place | null = null;
   private placeWaits = false;
   private editing: EditedCell | null = null;
-  private datesChanged = false;
+  private workbookChanged = false;
   private held: (Ordered | "answer")[] = [];
   private links: SheetLink[] = [];
   private canEdit = false;
@@ -453,7 +453,11 @@ class XlsxEditor implements Editor, Pictures {
     if (this.held.includes("answer")) this.outbox.answered();
     const dropped = this.outbox.loaded(sent);
     if (dropped) this.outbox.clear();
-    const fitting = new SheetFitting(snapshot.sheets.map(({ id }) => id));
+    const fitting = new SheetFitting(
+      snapshot.sheets.map(({ id }) => id),
+      this.fileLooks,
+      snapshot.looks,
+    );
     this.outbox.move((change) => fitting.fit(change));
     if (dropped || fitting.lost) this.status.kept("");
     this.univer?.univer.dispose();
@@ -477,7 +481,7 @@ class XlsxEditor implements Editor, Pictures {
     });
     this.univer = made;
     this.editing = null;
-    this.datesChanged = false;
+    this.workbookChanged = false;
     this.held = [];
     this.marks.replaceChildren();
     this.marked.clear();
@@ -485,7 +489,7 @@ class XlsxEditor implements Editor, Pictures {
     this.placeWaits = false;
     this.rev = 0;
     this.render = undefined;
-    this.fileLooks = snapshot.looks.length;
+    this.fileLooks = snapshot.looks;
     this.links = snapshot.sheets.flatMap(linksOf);
     this.canEdit = person.canEdit;
     made.univerAPI.createWorkbook(workbookData(snapshot));
@@ -558,7 +562,7 @@ class XlsxEditor implements Editor, Pictures {
       ?.getSheetBySheetId(sheet)
       ?.getRange(row, column);
     const style = range?.getCellData()?.s;
-    if (typeof style === "string" && /^\d+$/.test(style) && Number(style) < this.fileLooks) {
+    if (typeof style === "string" && /^\d+$/.test(style) && Number(style) < this.fileLooks.length) {
       return { row, column, style: Number(style) };
     }
     const look = fromUniver(range?.getCellStyleData("cell") ?? {});
@@ -779,7 +783,7 @@ class XlsxEditor implements Editor, Pictures {
   }
 
   batch(): unknown | null {
-    return this.datesChanged || this.held.length > 0 ? null : batchOf(this.outbox.next());
+    return this.workbookChanged || this.held.length > 0 ? null : batchOf(this.outbox.next());
   }
 
   private run(mutations: Mutation[]): void {
@@ -1107,16 +1111,16 @@ class XlsxEditor implements Editor, Pictures {
   }
 
   get needsSnapshot(): boolean {
-    return this.datesChanged && !this.editing;
+    return this.workbookChanged && !this.editing;
   }
 
   apply(changed: Changed, own: boolean): void {
-    const change = changed.body as Change | { kind: "dateSystem" };
+    const change = changed.body as Change | { kind: "dateSystem" } | { kind: "styles" };
     if (own) {
       if (this.held.length > 0) this.held.push("answer");
       else this.answered();
-    } else if (change.kind === "dateSystem") {
-      this.datesChanged = true;
+    } else if (change.kind === "dateSystem" || change.kind === "styles") {
+      this.workbookChanged = true;
     } else this.receive({ rev: changed.rev, change });
     this.rev = changed.rev;
   }

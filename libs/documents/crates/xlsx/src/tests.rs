@@ -364,6 +364,94 @@ fn a_new_look_keeps_the_workbook_font_and_existing_styles() {
     assert_eq!(snapshot["looks"][1]["color"], "FF0000");
 }
 
+#[test]
+fn an_outside_format_keeps_pending_values_and_local_styles_at_the_same_index() {
+    let file = xlsx_file();
+    let original = read(&file);
+    let mut local = original.clone();
+    ops(&mut local, vec![set("A2", Value::Number(42.0))]).unwrap();
+    format(
+        &mut local,
+        "B1:B1048576",
+        crate::model::Look {
+            italic: true,
+            ..Default::default()
+        },
+    );
+    let mut other = original.clone();
+    format(
+        &mut other,
+        "A2",
+        crate::model::Look {
+            underline: true,
+            ..Default::default()
+        },
+    );
+    let outside = saved(&other, &file);
+    for update in Xlsx::compare(&original, &read(&outside)) {
+        change(&mut local, update);
+    }
+
+    let reopened = read(&saved(&local, &outside));
+    assert_eq!(cell_value(&reopened, "A2"), 42.0);
+    let sheet = &reopened.sheets[0];
+    let own = sheet.cells[&(0, 1)].style.unwrap();
+    let imported = sheet.cells[&(1, 0)].style.unwrap();
+    assert_eq!(sheet.column_styles[&1], own);
+    assert!(reopened.looks[own as usize].italic);
+    assert!(reopened.looks[imported as usize].underline);
+}
+
+#[test]
+fn replacing_a_style_slot_cannot_retarget_pending_or_stale_editor_changes() {
+    let file = xlsx_file();
+    let base = read(&file);
+    let mut outside = base.clone();
+    outside.looks[1].color = Some("0000FF".to_owned());
+    let updates = Xlsx::compare(&base, &outside);
+    assert!(!updates.is_empty());
+    assert!(
+        Xlsx::sendable(
+            &base,
+            &Change::Group {
+                changes: updates.clone()
+            }
+        )
+        .is_err()
+    );
+
+    let paint = || {
+        serde_json::from_value::<Change>(json!({
+            "kind":"cells", "sheet":"1", "cells":[{"row":1,"column":0,"style":1}]
+        }))
+        .unwrap()
+    };
+    let mut edited = base.clone();
+    change(&mut edited, paint());
+    assert!(!Xlsx::can_merge(&base, &edited, &outside, &[]));
+    assert!(Xlsx::can_merge(&base, &base, &outside, &[]));
+
+    let mut current = base;
+    let since: Vec<_> = updates
+        .into_iter()
+        .map(|update| {
+            change(&mut current, update.clone());
+            document::Ordered {
+                rev: 1,
+                seq: 0,
+                author: "File".into(),
+                client: "file:test".into(),
+                change: update,
+            }
+        })
+        .collect();
+    assert!(matches!(
+        Xlsx::apply(&mut current, paint(), &since, &mut Assets::default()),
+        Err(Refused::Behind(_))
+    ));
+    assert_eq!(current, outside);
+}
+
 fn format(model: &mut Model, range: &str, look: crate::model::Look) {
     ops(
         model,

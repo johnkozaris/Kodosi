@@ -222,6 +222,11 @@ pub enum Change {
     DateSystem {
         date1904: bool,
     },
+    Styles {
+        first: usize,
+        end: usize,
+        looks: Vec<Look>,
+    },
     Cells {
         sheet: String,
         cells: Vec<CellChange>,
