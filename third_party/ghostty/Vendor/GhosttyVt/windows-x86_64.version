@@ -11,4 +11,4 @@ ghostty_build_options=emit-lib-vt=true,target=x86_64-windows-msvc,cpu=baseline,o
 vt_target=x86_64-windows-msvc
 vt_cpu=baseline
 vt_optimize=ReleaseFast
-vt_archive_sha256=ce29f8b8da76893f0bcc210d897e19893a85fc4b7b3803d6ed3fefc47666bead
+vt_archive_sha256=6de25f900f6e1dfcc5805c9ab92139a81ff6aaab598cec588c71a399f40a2e42
