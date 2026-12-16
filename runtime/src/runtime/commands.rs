@@ -242,12 +242,14 @@ impl Runtime {
             } => self.notes_send(*notebook, frame),
             #[cfg(feature = "host")]
             Command::CanvasShow { .. }
+            | Command::CanvasDesktop { .. }
             | Command::CanvasBrowse { .. }
             | Command::CanvasDocument { .. } => {
                 self.use_canvas(command)?;
             }
             #[cfg(not(feature = "host"))]
             Command::CanvasShow { .. }
+            | Command::CanvasDesktop { .. }
             | Command::CanvasBrowse { .. }
             | Command::CanvasDocument { .. } => {
                 return Err(Error::Invalid(
@@ -752,7 +754,18 @@ impl Runtime {
             _ => return Err(Error::Invalid("expected a canvas request".to_owned())),
         };
         self.reachable(id)?;
-        self.job_capacity()?;
+        let interrupting = matches!(
+            command,
+            Command::CanvasAsk {
+                request: crate::canvas::CanvasRequest::Desktop {
+                    intent: crate::desktop::DesktopIntent::Stop { .. }
+                        | crate::desktop::DesktopIntent::LiveStart { .. }
+                        | crate::desktop::DesktopIntent::Resume { .. },
+                },
+                ..
+            }
+        );
+        self.canvas_capacity(interrupting)?;
         let target = self.canvas_target(id)?;
         let answer = match command {
             Command::CanvasAttach { path, page, .. } => {
@@ -774,6 +787,15 @@ impl Runtime {
             }
         });
         Ok(())
+    }
+
+    fn canvas_capacity(&self, interrupting: bool) -> Result<()> {
+        // A waiting tool or a full document queue must not take the owner's stop slot.
+        if interrupting && self.jobs.len() < super::MAX_JOBS + 4 {
+            Ok(())
+        } else {
+            self.job_capacity()
+        }
     }
 
     #[cfg(feature = "host")]
@@ -843,6 +865,7 @@ impl Runtime {
         let screen = self.services.screen.clone();
         let turn_on = matches!(command, Command::ScreenAllow { allowed: true, .. });
         if matches!(command, Command::ScreenAllow { allowed: false, .. }) {
+            self.services.desktop.revoke();
             screen.turn_off();
         }
         self.job_capacity()?;
@@ -867,6 +890,9 @@ impl Runtime {
 
     #[cfg(feature = "host")]
     fn use_canvas(&mut self, command: &Command) -> Result<()> {
+        if matches!(command, Command::CanvasDesktop { .. }) {
+            self.postpone_restart();
+        }
         let id = parse_id(command.session_id().unwrap_or_default())?;
         let dosi = self
             .dosi_canvas
@@ -896,10 +922,50 @@ impl Runtime {
                 Error::Invalid("Use the canvas of a session on this computer.".to_owned())
             })?;
         let chat = self.local.get(&id).map(|local| local.terminal.chat.clone());
-        self.job_capacity()?;
+        let desktop_caller = if let Command::CanvasDesktop {
+            expected_runtime_incarnation_id,
+            caller,
+            ..
+        } = command
+        {
+            let incarnation = parse_id(expected_runtime_incarnation_id)?;
+            let root = self
+                .local
+                .get(&id)
+                .filter(|local| local.comes_back() && local.terminal.incarnation_id == incarnation)
+                .and_then(|local| local.terminal.process)
+                .or_else(|| {
+                    self.dosi_canvas
+                        .as_ref()
+                        .filter(|c| c.id == id && c.place.incarnation_id == incarnation)
+                        .and_then(|_| self.dosi.desktop_process())
+                });
+            root.zip(*caller)
+        } else {
+            None
+        };
+        self.canvas_capacity(matches!(
+            command,
+            Command::CanvasDesktop {
+                tool: crate::desktop::DesktopTool::Release {},
+                ..
+            }
+        ))?;
         let command = command.clone();
         self.spawn(async move {
             let result = match &command {
+                Command::CanvasDesktop { request_id, tool, .. } => {
+                    if let Some((root, caller)) = desktop_caller && caller.descends_from(root) {
+                        Ok(canvas.desktop.tool(root, request_id, tool.clone()).await)
+                    } else {
+                        Ok(crate::canvas::CanvasAnswer::DesktopTool {
+                            result: crate::desktop::DesktopReply::Failed {
+                                code: "refused".into(),
+                                message: Some("Run this command in the current Kodosi session, not from another terminal.".into()),
+                            },
+                        })
+                    }
+                }
                 Command::CanvasShow {
                     paths,
                     address,
@@ -1935,6 +2001,21 @@ impl Runtime {
                     drop(local.terminal.set_account(group, account));
                     let same_program = local.entry.program.as_deref() == Some(agent.name());
                     if same_program {
+                        let source = if agent == crate::agents::Agent::Copilot
+                            && !outside
+                            && account.is_some()
+                        {
+                            folder
+                                .clone()
+                                .map(crate::agents::decisions::Account::Folder)
+                        } else {
+                            None
+                        };
+                        local
+                            .terminal
+                            .canvas
+                            .desktop
+                            .copilot(&self.launcher, source);
                         local.account_folder = folder;
                     }
                     let settings = local.ran(agent, settings.changed(&local.changed));
