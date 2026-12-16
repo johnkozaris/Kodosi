@@ -290,7 +290,7 @@ private struct DesktopRequests {
 }
 
 @MainActor
-@Test func `a lost window state reply is retried without replaying an old grant`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a lost window state reply is retried without replaying an old grant`() async throws {
     let host = DesktopRequests()
     let store = CanvasStore(commands: host.commands)
     let control = try store.desktop(canvasTerminal(canvas: ["desktopRevision": .uint(1)], remote: true))
@@ -449,7 +449,8 @@ private struct DesktopRequests {
 }
 
 @MainActor
-@Test func `a failed Takeover keeps its reason when the window ends before the reply`() async throws {
+@Test(.timeLimit(.minutes(1)), arguments: [true, false])
+func `a failed Takeover keeps its reason across window teardown and a late state reply`(endsFirst: Bool) async throws {
     let host = DesktopRequests()
     let store = CanvasStore(commands: host.commands)
     let control = try store.desktop(canvasTerminal(canvas: nil))
@@ -460,10 +461,18 @@ private struct DesktopRequests {
     let pending = try await host.next("liveWindow", ["pid": .int(22), "window": .int(33)])
     try store.observe([canvasTerminal(canvas: ["desktopRevision": .uint(1)])])
     let reading = try await host.next("state")
-    try store.observe([canvasTerminal(canvas: nil)])
+    if endsFirst { try store.observe([canvasTerminal(canvas: nil)]) }
     try host.answer(pending, phase: "idle", ["result": .string("target_gone")])
+    await host.wait { !control.changing }
+    let reason = try #require(control.failure)
     try host.answer(reading, phase: "starting")
-    #expect(control.failure != nil)
+    if !endsFirst {
+        let fresh = try await host.next("state")
+        #expect(control.state?.run == nil && control.failure == reason)
+        try store.observe([canvasTerminal(canvas: nil)])
+        try host.answer(fresh, phase: "idle")
+    }
+    #expect(control.failure == reason)
     #expect(control.state == nil && control.takeover == nil)
 }
 

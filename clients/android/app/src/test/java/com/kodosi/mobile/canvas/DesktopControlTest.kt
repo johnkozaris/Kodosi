@@ -4,7 +4,9 @@ import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.TestWords
+import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -55,8 +57,9 @@ class DesktopControlTest {
         return sent.last("canvas.request").getValue("request").jsonObject.getValue("intent").jsonObject
     }
 
-    private fun TestScope.reply(state: DesktopState) {
-        sent.reply("canvas.request", """"answer":{"answer":"desktop","state":${RuntimeJson.encodeToString(state)}}""")
+    private fun TestScope.reply(state: DesktopState, request: JsonObject = sent.last("canvas.request")) {
+        val body = """"answer":{"answer":"desktop","state":${RuntimeJson.encodeToString(state)}}"""
+        sent.sink.receive(answer("canvas.result", request.string("requestId"), "canvas.request", body))
         testScheduler.runCurrent()
     }
 
@@ -156,6 +159,33 @@ class DesktopControlTest {
         val press = runCatching { control.liveRequest(grant, "liveAct", "reference" to "ref") }
         assertTrue(press.exceptionOrNull() is CancellationException)
         assertEquals(fields("do" to "liveRead", "run" to "run", "generation" to 2), lastIntent())
+    }
+
+    @Test
+    fun aConcurrentWindowReadDoesNotEraseATakeoverRefusal() = runTest {
+        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
+        testScheduler.runCurrent()
+        reply(human)
+        control.watch()
+        decisions(control)
+        control.startTakeover(human)
+        assertEquals(fields("do" to "liveStart", "run" to "run", "generation" to 1), lastIntent())
+        val launch = sent.last("canvas.request")
+        store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = 2))))
+        assertEquals(fields("do" to "state"), lastIntent())
+        val refused = human.copy(revision = 2, result = "refused")
+        reply(refused, launch)
+        reply(human.copy(revision = 2))
+        assertEquals(TestWords.takeoverFailed, control.failure.value)
+        assertEquals(refused, control.state.value)
+        assertNull(control.takeover.value)
+
+        store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = 3))))
+        assertEquals(fields("do" to "state"), lastIntent())
+        reply(human.copy(revision = 3))
+        assertNull(control.failure.value)
+        assertEquals(3L, control.state.value?.revision)
     }
 
     @Test

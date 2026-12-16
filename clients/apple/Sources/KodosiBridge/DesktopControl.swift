@@ -370,6 +370,7 @@ public final class DesktopControl {
     private func issue(_ intent: [String: JSONValue], launch: Launch? = nil, after: (@MainActor (DesktopState) -> Void)? = nil) {
         change += 1
         let change = change
+        let account = commands.account
         changing = true
         failure = nil
         refused = false
@@ -377,8 +378,11 @@ public final class DesktopControl {
         Task {
             defer {
                 if change == self.change {
+                    // A read started during the command may predate its result.
+                    self.change += 1
                     changing = false
                     launching = nil
+                    if commands.account == account, needsState { refresh() }
                 }
             }
             do {
@@ -387,7 +391,6 @@ public final class DesktopControl {
                 guard change == self.change else { return }
                 accept(next)
                 after?(next)
-                if needsState { refresh() }
             } catch {
                 if change == self.change {
                     failure = error.localizedDescription

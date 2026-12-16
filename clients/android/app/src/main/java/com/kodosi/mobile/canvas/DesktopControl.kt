@@ -278,6 +278,8 @@ internal class DesktopControl(
                 if (refresh) {
                     reading = false
                 } else if (action == operation) {
+                    // A read started during the command may predate its result.
+                    operation++
                     changing.value = false
                     starting = null
                 }
