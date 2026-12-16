@@ -267,7 +267,7 @@ export class XlsxBar {
   }
 
   private sizeStepper(control: SheetControl, fits?: "wide") {
-    const size = (look: CellLook | null) => look?.size ?? 11;
+    const size = (look: CellLook | null) => look?.size ?? control.defaultFont.size;
     const stepper = sizeStepper(
       SIZES,
       () => size(control.look()),
@@ -359,7 +359,7 @@ export class XlsxBar {
     const rows: PanelRow[] = [];
     rows.push(
       fontRow(
-        () => control.look()?.font ?? "Arial",
+        () => control.look()?.font ?? control.defaultFont.name,
         (font) => control.setFont(font),
       ),
     );

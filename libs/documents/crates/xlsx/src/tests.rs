@@ -317,8 +317,16 @@ fn a_workbook_saves_with_its_chart_sheet_as_it_is() {
 }
 
 #[test]
-fn a_new_look_adds_to_the_style_table_and_keeps_the_old_ones() {
-    let file = xlsx_file();
+fn a_new_look_keeps_the_workbook_font_and_existing_styles() {
+    let styles = STYLES.replace(
+        r#"<sz val="11"/><name val="Calibri"/>"#,
+        r#"<sz val="13.5"/><name val="Cambria"/>"#,
+    );
+    let file = xlsx_file_with(
+        &SHEET.replace(" x14ac:custom=\"kept\"", " ht=\"20\""),
+        WORKBOOK,
+        &styles,
+    );
     let mut model = read(&file);
     ops(
         &mut model,
@@ -343,6 +351,12 @@ fn a_new_look_adds_to_the_style_table_and_keeps_the_old_ones() {
         .as_u64()
         .unwrap();
     assert_eq!(style, 2);
+    assert_eq!(
+        snapshot["defaultFont"],
+        json!({ "name": "Cambria", "size": 13.5 })
+    );
+    assert_eq!(snapshot["looks"][2]["font"], "Cambria");
+    assert_eq!(snapshot["looks"][2]["size"], 13.5);
     assert_eq!(snapshot["looks"][2]["fill"], "00FF00");
     assert_eq!(snapshot["looks"][2]["numberFormat"], "0.00%");
     assert_eq!(snapshot["looks"][2]["strike"], true);

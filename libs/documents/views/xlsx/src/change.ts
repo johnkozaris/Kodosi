@@ -113,6 +113,7 @@ export function moveLink(link: SheetLink, change: Change): SheetLink | null {
 export interface Snapshot {
   sheets: Sheet[];
   looks: Look[];
+  defaultFont: { name: string; size: number };
   date1904: boolean;
 }
 
