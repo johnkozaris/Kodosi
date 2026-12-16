@@ -117,6 +117,9 @@ private struct ChatTalkBar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.updatesFrequently)
+            if talk.usingSoniox {
+                Text(verbatim: "Soniox").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+            }
             StopKey(tint: theme.colors.accent, label: Text("Stop talking", bundle: .module), action: stop)
                 .tip(Text("Stop talking", bundle: .module))
                 .accessibilityIdentifier("chat.talk.stop")

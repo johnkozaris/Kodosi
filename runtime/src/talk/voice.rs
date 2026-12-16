@@ -10,6 +10,7 @@ use std::{
 };
 
 use super::cue::Cue;
+use crate::speech::Emotion;
 use ptts::{
     checkpoint::{Checkpoint, ResolveOptions},
     loader::DEFAULT_VOICE_FILE,
@@ -49,6 +50,11 @@ struct Order {
 
 enum Say {
     Text(String),
+    Multilingual {
+        text: String,
+        language: String,
+        emotion: Option<Emotion>,
+    },
     Sound(&'static [f32]),
 }
 
@@ -143,6 +149,7 @@ struct Queue {
     active: Option<u64>,
     playback: u64,
     speech: Option<u64>,
+    echoing: bool,
     pulse: Option<u64>,
     closed: bool,
 }
@@ -163,6 +170,13 @@ struct Orders {
     queue: Mutex<Queue>,
     ready: Condvar,
     wave: AtomicU64,
+    cloud: Option<Cloud>,
+}
+
+struct Cloud {
+    ready: tokio::sync::Notify,
+    stopped: tokio::sync::watch::Sender<u64>,
+    echo: tokio::sync::mpsc::Sender<crate::speech::Input>,
 }
 
 impl Orders {
@@ -195,8 +209,24 @@ impl Orders {
         if close {
             self.ready.notify_one();
         }
-        self.wave.fetch_add(1, Ordering::AcqRel);
+        let wave = self.wave.fetch_add(1, Ordering::AcqRel) + 1;
+        if let Some(cloud) = &self.cloud {
+            cloud.stopped.send_replace(wave);
+            cloud.ready.notify_one();
+            self.end_segment(&mut queue);
+        }
         queue.hush()
+    }
+
+    fn end_segment(&self, queue: &mut Queue) {
+        if std::mem::take(&mut queue.echoing)
+            && let Some(cloud) = &self.cloud
+        {
+            drop(cloud.echo.try_send(crate::speech::Input::Agent {
+                text: String::new(),
+                end: true,
+            }));
+        }
     }
 
     fn begin(&self, order: &Order) -> Option<(u64, bool)> {
@@ -219,6 +249,50 @@ pub(super) struct Voice {
 }
 
 impl Voice {
+    pub(super) fn soniox(
+        speaker: Speaker,
+        client: crate::speech::Client,
+        echo: tokio::sync::mpsc::Sender<crate::speech::Input>,
+        messages: tokio::sync::mpsc::UnboundedSender<super::Message>,
+    ) -> Self {
+        let (stopped, changes) = tokio::sync::watch::channel(0);
+        let orders = Arc::new(Orders {
+            cloud: Some(Cloud {
+                ready: tokio::sync::Notify::new(),
+                stopped,
+                echo,
+            }),
+            ..Orders::default()
+        });
+        tokio::spawn({
+            let orders = orders.clone();
+            let speaker = speaker.clone();
+            async move {
+                if let Err(error) = generate(&client, &orders, &speaker, changes).await {
+                    drop(messages.send(super::Message::SpeechError(error.text())));
+                }
+            }
+        });
+        Self { orders, speaker }
+    }
+
+    pub(super) fn say_in(
+        &self,
+        sentence: u64,
+        text: String,
+        language: String,
+        emotion: Option<Emotion>,
+    ) {
+        self.order(
+            sentence,
+            Say::Multilingual {
+                text,
+                language,
+                emotion,
+            },
+        );
+    }
+
     pub(super) fn start(
         models: &Path,
         speaker: Speaker,
@@ -282,8 +356,16 @@ impl Voice {
 
     pub(super) fn played(&self, sentence: u64) {
         let mut queue = self.orders.lock();
-        queue.speech.take_if(|id| *id == sentence);
+        if queue.speech.take_if(|id| *id == sentence).is_some() && sentence == LINE {
+            self.orders.end_segment(&mut queue);
+        }
         queue.pulse.take_if(|id| *id == sentence);
+    }
+
+    pub(super) fn end_segment(&self) {
+        if self.orders.cloud.is_some() {
+            self.orders.end_segment(&mut self.orders.lock());
+        }
     }
 
     fn order(&self, sentence: u64, say: Say) {
@@ -305,7 +387,11 @@ impl Voice {
             sentence,
             say,
         });
-        self.orders.ready.notify_one();
+        if let Some(cloud) = &self.orders.cloud {
+            cloud.ready.notify_one();
+        } else {
+            self.orders.ready.notify_one();
+        }
     }
 
     pub(super) fn hush(&self) {
@@ -318,6 +404,137 @@ impl Drop for Voice {
     fn drop(&mut self) {
         self.orders.clear(true);
     }
+}
+
+async fn generate(
+    client: &crate::speech::Client,
+    orders: &Orders,
+    speaker: &Speaker,
+    mut stopped: tokio::sync::watch::Receiver<u64>,
+) -> crate::Result<()> {
+    use crate::speech::{self, Synthesis};
+    let cloud = orders.cloud.as_ref().ok_or(crate::Error::Stopped)?;
+    let mut socket = tokio::select! {
+        biased;
+        _ = stopped.changed() => None,
+        connected = Synthesis::connect(client) => Some(connected?),
+    };
+    loop {
+        let next = {
+            let mut queue = orders.lock();
+            if queue.closed {
+                break;
+            }
+            let next = queue.pending.pop_front();
+            queue.active = next.as_ref().map(|o| o.wave);
+            next
+        };
+        let Some(order) = next else {
+            tokio::select! {
+                () = cloud.ready.notified() => {}
+                available = async {
+                    match &mut socket {
+                        Some(voice) => voice.idle().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if !available? {
+                        socket = None;
+                    }
+                }
+            }
+            continue;
+        };
+        let current = *stopped.borrow_and_update();
+        if order.wave != current {
+            continue;
+        }
+        let mut wave = None;
+        let mut play = |samples: &[f32], text: String| -> crate::Result<()> {
+            let _emit = orders.emit();
+            if orders.wave.load(Ordering::Acquire) != current {
+                return Ok(());
+            }
+            let Some(id) = wave.or_else(|| {
+                let (new, interrupt) = orders.begin(&order)?;
+                if interrupt {
+                    speaker(new, Sound::Hush);
+                }
+                wave = Some(new);
+                Some(new)
+            }) else {
+                return Ok(());
+            };
+            if !text.is_empty() && !cloud.echo.is_closed() {
+                let mut queue = orders.lock();
+                cloud
+                    .echo
+                    .try_send(speech::Input::Agent { text, end: false })
+                    .map_err(|_| speech::unavailable())?;
+                queue.echoing = true;
+            }
+            speaker(
+                id,
+                Sound::Part {
+                    sentence: order.sentence,
+                    samples,
+                },
+            );
+            Ok(())
+        };
+        match &order.say {
+            Say::Sound(samples) => play(samples, String::new())?,
+            say => {
+                let (text, language, emotion) = match say {
+                    Say::Text(text) => (text, "en", None),
+                    Say::Multilingual {
+                        text,
+                        language,
+                        emotion,
+                    } => (text, language.as_str(), *emotion),
+                    Say::Sound(_) => unreachable!(),
+                };
+                let generate = async {
+                    if socket.is_none() {
+                        socket = Some(Synthesis::connect(client).await?);
+                    }
+                    let voice = socket.as_mut().ok_or(crate::Error::Stopped)?;
+                    speech::speak(voice, text, language, true, emotion, |audio, said| {
+                        let samples = audio
+                            .chunks_exact(2)
+                            .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.)
+                            .collect::<Vec<_>>();
+                        play(&samples, said)
+                    })
+                    .await
+                };
+                tokio::select! {
+                    biased;
+                    _ = stopped.changed() => {
+                        if let Some(voice) = &mut socket && voice.cancel().await.is_err() {
+                            socket = None;
+                        }
+                        continue;
+                    }
+                    result = generate => result?,
+                }
+            }
+        }
+        let _emit = orders.emit();
+        if orders.wave.load(Ordering::Acquire) == current {
+            let id = wave.unwrap_or_else(|| orders.lock().playback);
+            speaker(
+                id,
+                Sound::End {
+                    sentence: order.sentence,
+                },
+            );
+        }
+    }
+    if let Some(voice) = &mut socket {
+        voice.close().await;
+    }
+    Ok(())
 }
 
 fn speak(
@@ -414,42 +631,44 @@ fn speak(
                 play(samples);
                 Ok(true)
             }
-            Say::Text(text) => session.stream(text).and_then(|stream| {
-                let began = Instant::now();
-                let mut trim = Trim::default();
-                let mut held = Some(Vec::new());
-                let mut made = 0;
-                let mut first = None;
-                for part in stream {
-                    let samples = part?;
-                    if !current() {
-                        return Ok(false);
+            Say::Text(text) | Say::Multilingual { text, .. } => {
+                session.stream(text).and_then(|stream| {
+                    let began = Instant::now();
+                    let mut trim = Trim::default();
+                    let mut held = Some(Vec::new());
+                    let mut made = 0;
+                    let mut first = None;
+                    for part in stream {
+                        let samples = part?;
+                        if !current() {
+                            return Ok(false);
+                        }
+                        made += samples.len();
+                        first.get_or_insert_with(|| (Instant::now(), made));
+                        let ready = trim.take(&samples);
+                        let Some(sound) = held.as_mut() else {
+                            play(&ready);
+                            continue;
+                        };
+                        sound.extend(ready);
+                        if !pace.slow && sound.len() >= AHEAD {
+                            play(sound);
+                            held = None;
+                        }
                     }
-                    made += samples.len();
-                    first.get_or_insert_with(|| (Instant::now(), made));
-                    let ready = trim.take(&samples);
-                    let Some(sound) = held.as_mut() else {
-                        play(&ready);
-                        continue;
-                    };
-                    sound.extend(ready);
-                    if !pace.slow && sound.len() >= AHEAD {
-                        play(sound);
-                        held = None;
+                    let rest = trim.end();
+                    match held {
+                        Some(mut sound) => {
+                            sound.extend(rest);
+                            play(&sound);
+                        }
+                        None => play(&rest),
                     }
-                }
-                let rest = trim.end();
-                match held {
-                    Some(mut sound) => {
-                        sound.extend(rest);
-                        play(&sound);
-                    }
-                    None => play(&rest),
-                }
-                let rest = first.map(|(at, had)| (made - had, at.elapsed()));
-                pace.made(made, began.elapsed(), rest);
-                Ok(true)
-            }),
+                    let rest = first.map(|(at, had)| (made - had, at.elapsed()));
+                    pace.made(made, began.elapsed(), rest);
+                    Ok(true)
+                })
+            }
         };
         if !current() {
             continue;

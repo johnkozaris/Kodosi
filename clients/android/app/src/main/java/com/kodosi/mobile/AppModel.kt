@@ -16,6 +16,7 @@ import com.kodosi.mobile.canvas.DocumentPages
 import com.kodosi.mobile.canvas.StreamingWifi
 import com.kodosi.mobile.canvas.VideoPipes
 import com.kodosi.mobile.chat.MessageReader
+import com.kodosi.mobile.chat.SpeechAccount
 import com.kodosi.mobile.dosi.DosiStore
 import com.kodosi.mobile.dosi.DosiTalk
 import com.kodosi.mobile.dosi.DosiTalkService
@@ -87,6 +88,7 @@ class AppModel(
     private val scope = MainScope()
     val words = AndroidWords(application)
     val commands = CommandSink(words)
+    internal val speech = SpeechAccount(commands, scope, ::notify)
     val account = AccountStore(commands, words) { AppLanguage.tag(application) }
     val sessions = SessionStore(commands)
     val push = PushRegistration(
@@ -461,6 +463,7 @@ class AppModel(
     }
 
     private fun resetStores(userId: String?, restoring: Boolean = false) {
+        speech.reset()
         if (!restoring) incomingShare?.takeIf { it.account != userId }?.let(::dismissShare)
         releaseKeptTerminals()
         terminals.clear()
@@ -573,6 +576,11 @@ class AppModel(
             }
 
             "talk" -> dosiTalk.receive(event)
+
+            "speech" -> {
+                speech.receive(event)
+                if (event.type == "speech.state") DosiTalkStartActivity.offer(application, dosiTalk.available)
+            }
 
             "document" -> {
                 canvas.receive(event)

@@ -322,6 +322,7 @@ final class AppModel {
             accountEpoch = event.accountEpoch
             resetStores(userId: event.accountUserId)
             commands.setAccount(userId: event.accountUserId, epoch: event.accountEpoch)
+            SpeechAccount.shared.reset(commands)
             if event.type != "system.ready" {
                 resetActivity()
                 reportPresence()
@@ -421,6 +422,7 @@ final class AppModel {
                 dispatchPendingShares()
             }
         case "talk": try dosiTalk.receive(event)
+        case "speech": SpeechAccount.shared.receive(event)
         case "sharing": try approvals.receive(event)
         default: break
         }

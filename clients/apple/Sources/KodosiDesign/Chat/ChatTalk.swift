@@ -26,7 +26,9 @@ public final class ChatTalk {
     public private(set) var level = 0.0
     private(set) var sent = 0
     public var trouble: TalkTrouble?
-    public private(set) var available: Bool
+    public var available: Bool { SpeechAccount.shared.enabled || localAvailable }
+    private var localAvailable: Bool
+    private(set) var usingSoniox = false
 
     @ObservationIgnored private var engineTurn = TalkTurn(at: Date())
     @ObservationIgnored private weak var chat: SessionChat?
@@ -43,7 +45,7 @@ public final class ChatTalk {
 
     init(input: any TalkInput.Type) {
         self.input = input
-        available = input.knownAvailable ?? false
+        localAvailable = input.knownAvailable ?? false
     }
 
     public convenience init() {
@@ -67,7 +69,7 @@ public final class ChatTalk {
     }
 
     public func findAvailable() async {
-        available = await input.available()
+        localAvailable = await input.available()
     }
 
     func begin(in chat: SessionChat, names: [String]) {
@@ -85,6 +87,8 @@ public final class ChatTalk {
     }
 
     private func begin(names: [String]) {
+        let speech = SpeechAccount.shared.active
+        usingSoniox = speech != nil
         let earlier = microphone.claim { [weak self] in self?.end() }
         trouble = nil
         resetTurn()
@@ -94,12 +98,13 @@ public final class ChatTalk {
         opening = Task {
             await earlier?.value
             guard opens(attempt), !Task.isCancelled else { return }
+            guard SpeechAccount.shared.active == speech else { return end() }
             await open(names: names, attempt: attempt)
         }
     }
 
     public func send() {
-        guard phase == .listening else { return }
+        guard phase == .listening, engineTurn.sendAsked == nil else { return }
         let step = engineTurn.askToSend(at: Date(), holding: holds)
         syncTurn()
         apply(step)
@@ -168,7 +173,7 @@ public final class ChatTalk {
     }
 
     private func resetTurn() {
-        engineTurn = TalkTurn(at: Date())
+        engineTurn = TalkTurn(at: Date(), requireFinal: usingSoniox)
         turn = engineTurn
     }
 
@@ -285,14 +290,14 @@ enum TalkInputFailure: Error {
 
 @MainActor
 final class TalkListener: TalkInput {
-    private let recognizer: TalkRecognizer
+    private let recognizer: any ChatRecognizer
     private let microphone: Microphone
     private let audio: TalkAudio
     private var observers: [any NSObjectProtocol] = []
     private var stopped = false
     static var knownAvailable: Bool?
 
-    private init(recognizer: TalkRecognizer, microphone: Microphone) {
+    private init(recognizer: any ChatRecognizer, microphone: Microphone) {
         self.recognizer = recognizer
         self.microphone = microphone
         audio = TalkAudio()
@@ -304,7 +309,7 @@ final class TalkListener: TalkInput {
         loudness: @escaping @MainActor (Double) -> Void,
         ended: @escaping @MainActor (any Error?) -> Void,
     ) async throws -> TalkListener {
-        try await open(names: names, heard: heard, loudness: loudness, ended: ended, meter: nil)
+        try await open(names: names, heard: heard, loudness: loudness, ended: ended, meter: nil, soniox: SpeechAccount.shared.active)
     }
 
     static func open(
@@ -313,10 +318,15 @@ final class TalkListener: TalkInput {
         loudness: @escaping @MainActor (Double) -> Void,
         ended: @escaping @MainActor (any Error?) -> Void,
         meter: (@Sendable (Double, TimeInterval) -> Void)?,
+        soniox: UInt64? = nil,
     ) async throws -> TalkListener {
         guard await AVAudioApplication.requestRecordPermission() else { throw TalkInputFailure.microphoneDenied }
         try Task.checkCancellation()
-        let recognizer = try await TalkRecognizer.prepare(languages: Locale.preferredLanguages, names: names, shortForm: meter != nil)
+        let recognizer: any ChatRecognizer = if let soniox {
+            try SonioxRecognizer(revision: soniox)
+        } else {
+            try await TalkRecognizer.prepare(languages: Locale.preferredLanguages, names: names, shortForm: meter != nil)
+        }
         let microphone = Microphone(
             format: recognizer.format,
             feed: { @Sendable buffer in recognizer.hear(buffer) },
