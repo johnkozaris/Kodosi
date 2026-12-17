@@ -71,7 +71,7 @@ public struct DosiInput: View {
             }
             return ProjectMentions.suggestions(for: query, in: targets)
         } ?? []
-        VStack(alignment: .leading, spacing: 3) {
+        ComposerStack(spacing: 3) {
             if !suggestions.isEmpty {
                 ProjectMentionSuggestions(suggestions: suggestions, highlighted: mentions.current(in: suggestions), identifier: "dosi.mention", pick: pick)
             }

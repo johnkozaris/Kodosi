@@ -138,17 +138,19 @@ struct ChatDock<ModelKey: View>: View {
                     .accessibilityIdentifier("chat.away")
                     .transition(.opacity)
             } else {
-                if !suggestions.isEmpty {
-                    ChatCommandList(commands: suggestions, picked: $picked, choose: choose)
+                ComposerStack {
+                    if !suggestions.isEmpty {
+                        ChatCommandList(commands: suggestions, picked: $picked, choose: choose)
+                            .transition(AnyTransition.rise.animation(theme.motion.snappy))
+                    } else if !mentions.isEmpty {
+                        ProjectMentionSuggestions(
+                            suggestions: mentions, highlighted: mentioning.current(in: mentions), identifier: "chat.mention",
+                            pick: mention, handOff: handOff,
+                        )
                         .transition(AnyTransition.rise.animation(theme.motion.snappy))
-                } else if !mentions.isEmpty {
-                    ProjectMentionSuggestions(
-                        suggestions: mentions, highlighted: mentioning.current(in: mentions), identifier: "chat.mention",
-                        pick: mention, handOff: handOff,
-                    )
-                    .transition(AnyTransition.rise.animation(theme.motion.snappy))
+                    }
+                    ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit, send: send) { composer }
                 }
-                ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit, send: send) { composer }
             }
         }
         .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)

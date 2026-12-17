@@ -14,7 +14,7 @@ struct ProjectComposer: View {
     var body: some View {
         @Bindable var state = model.projects.view(projectId)
         let suggestions = completion.suggestions(in: state.message, focused: focused, targets: targets)
-        VStack(spacing: 8) {
+        ComposerStack {
             if state.returnedPost != nil {
                 ProjectPostRecovery(state: state)
             } else if let failure = state.failure {

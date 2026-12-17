@@ -13,6 +13,9 @@ navigation:
   the app's appearance.
 - Accessory keys divide the available width evenly without scrolling. When one row would shrink
   a key below 44 pt, the arrows move to a second row so the keys stay easy to hit.
+- In landscape on iPhone, actions and suggestions sit beside the draft so the keyboard leaves
+  room for two lines. Longer drafts scroll inside the field. A first prompt keeps its line
+  breaks; only Start launches the agent.
 - Haptics fire when one of your sessions starts waiting or finishes, and when you send a message.
 - Talking in a chat replaces the composer with a talk bar: bars that rise with your voice beside
   what talking does, a stop key with a copper square in the place of the mic, and Send in its own

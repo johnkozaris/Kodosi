@@ -35,13 +35,11 @@ struct ChatCommandList: View {
     @State private var fromHover = false
 
     private static let rowHeight: CGFloat = 30
-    private static let visibleRows = 6.5
 
     var body: some View {
         let selected = commands.first { $0.id == picked }?.id ?? commands.first?.id
-        let scrolls = Double(commands.count) > Self.visibleRows
         ScrollViewReader { proxy in
-            SteadyScrollView {
+            ComposerChoices {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(commands) { command in
                         row(command, picked: command.id == selected)
@@ -50,10 +48,6 @@ struct ChatCommandList: View {
                 .animation(fromHover ? theme.motion.snappy : nil, value: selected)
                 .padding(4)
             }
-            .scrollIndicators(scrolls ? .automatic : .never)
-            .scrollDisabled(!scrolls)
-            .frame(maxHeight: Self.rowHeight * Self.visibleRows)
-            .fixedSize(horizontal: false, vertical: true)
             .onChange(of: selected) { _, selected in
                 if fromHover {
                     fromHover = false
