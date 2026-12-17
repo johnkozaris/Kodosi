@@ -20,8 +20,9 @@ struct FirstPrompt: View {
                 .accessibilityIdentifier("terminals.new.prompt")
         }
         .appTextStyle(.mono)
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, inline ? 6 : 14)
+        .frame(maxWidth: .infinity, minHeight: inline ? theme.scaled(KodosiButtonStyle.Size.large.height) : nil, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { typing.wrappedValue = true }
         .sessionTile(radius: Radius.lg)

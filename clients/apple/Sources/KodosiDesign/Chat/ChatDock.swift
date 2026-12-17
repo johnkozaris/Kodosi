@@ -10,6 +10,7 @@ struct ChatDock<ModelKey: View>: View {
     @Environment(\.chatTakesKeys) private var takesKeys
     @Environment(\.meetingUsesMicrophone) private var meetingUsesMicrophone
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
     @Bindable var chat: SessionChat
     let agent: AgentKind
     let names: [String]
@@ -18,13 +19,8 @@ struct ChatDock<ModelKey: View>: View {
         @Binding var focused: Bool
         @Binding var focusRequest: ComposerTextField.FocusRequest
     #else
-        @Environment(\.verticalSizeClass) private var height
         var focused: FocusState<Bool>.Binding
         @State private var editingReply: ChatTarget?
-
-        private var inline: Bool {
-            height == .compact && focused.wrappedValue
-        }
     #endif
     let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
     let goOn: (() -> Void)?
@@ -69,6 +65,10 @@ struct ChatDock<ModelKey: View>: View {
         #else
             focused.wrappedValue
         #endif
+    }
+
+    private var inline: Bool {
+        height == .compact && isFieldFocused
     }
 
     private var mentionQuery: String? {
@@ -321,6 +321,7 @@ struct ChatDock<ModelKey: View>: View {
             ChatFactKeys(facts: chat.facts, modelKey: modelKey, modelOpen: $modelOpen, usageOpen: $usageOpen,
                          settings: chat.commands.contains { $0.opens == .settings } ? chat : nil,
                          settingsOpen: $settingsOpen)
+                .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
             if stops {
                 if talk.available {
                     TalkKey(enabled: chat.canCompose && !meetingUsesMicrophone, action: startTalking)
@@ -717,7 +718,6 @@ private struct ChatFactKeys<ModelKey: View>: View {
             keys(.tight).fixedSize()
             keys(.least)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(1)
         .monospacedDigit()
         #if os(iOS)

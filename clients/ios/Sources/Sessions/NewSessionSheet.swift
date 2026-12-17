@@ -423,7 +423,7 @@ struct NewSessionSheet: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
-        .padding(.bottom, 12)
+        .padding(.bottom, inline ? 8 : 12)
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
         .background(theme.colors.surface)

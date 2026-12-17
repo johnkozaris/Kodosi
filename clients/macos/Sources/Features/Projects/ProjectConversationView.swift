@@ -137,10 +137,17 @@ struct ProjectConversationView: View {
             touching = phase == .tracking || phase == .interacting || phase == .decelerating
             if touching { restoringEarlier = false }
         }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.visibleRect.maxY >= geometry.contentSize.height - 36
-        } action: { _, latest in
-            if touching, state.followsLatest != latest { state.followsLatest = latest }
+        .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { old, new in
+            // Scrollbar drags and wheel notches can move the viewport without a scroll phase.
+            let delta = new.contentOffset.y - old.contentOffset.y
+            guard abs(delta) > 0.5 else { return }
+            let sameViewport = new.containerSize == old.containerSize && new.contentInsets == old.contentInsets
+            guard touching || (sameViewport && (position.isPositionedByUser || new.contentSize == old.contentSize)) else { return }
+            if restoringEarlier { restoringEarlier = false }
+            let latest = new.visibleRect.maxY >= new.contentSize.height - 36
+            if latest != state.followsLatest, latest == (delta > 0) {
+                state.followsLatest = latest
+            }
         }
         .overlay {
             if messages.isEmpty {

@@ -375,6 +375,7 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/CodeWell.qml
         qml/Controls/ComposerBox.qml
         qml/Controls/ComposerInput.qml
+        qml/Controls/EditorScrollView.qml
         qml/Controls/CopyKey.qml
         qml/Controls/DayDivider.qml
         qml/Controls/LatestKey.qml
