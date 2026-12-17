@@ -730,3 +730,63 @@ test("undo restores files before their links and rolls back on missing bytes", (
   expect(book.body(leaf).text).toBe("");
   book.close();
 });
+
+test("a refused sketch insertion or replacement rolls back cleanly and reports the page as full", async () => {
+  const sent: ToNotes[] = [];
+  const fullCalls: string[] = [];
+  const unsavedCalls: string[] = [];
+  const changedCalls: string[] = [];
+  const book = notebook((m) => sent.push(m), {
+    full: (leaf) => fullCalls.push(leaf),
+    unsaved: (leaf) => unsavedCalls.push(leaf),
+    changed: (leaf) => changedCalls.push(leaf),
+  });
+  const leaf = "page:sketch";
+  const stroke = { id: 1, width: 2, points: [10, 10, 120] };
+  const initial = {
+    text: "Notes\n![](ink:s1)",
+    ink: { s1: { height: 240, strokes: [stroke] } },
+    files: {},
+  };
+  book.take({
+    type: "book",
+    to: book.view,
+    epoch: "e1",
+    rev: 1,
+    pages: [],
+    categories: [],
+    days: [],
+    full: false,
+    reach: "here",
+    unsent: false,
+    leaves: [{ leaf, rev: 1, body: initial }],
+  });
+
+  // Replace sketch on existing drawing (keeping pen strokes identical) -> refused as full.
+  const sketch = [{ d: "M0 0L100 100", rgb: 0x282523, tenths: 15 }];
+  const replacing = book.saveAndWait(
+    leaf,
+    initial.text,
+    { s1: { height: 640, strokes: [stroke], sketch } },
+    {},
+  );
+  const edit = sent.at(-1) as Extract<ToNotes, { type: "edit" }>;
+  book.take({
+    type: "full",
+    to: book.view,
+    leaf,
+    epoch: "e1",
+    rev: 1,
+    seq: edit.seq,
+    seen: 0,
+    body: initial,
+  });
+
+  expect(await replacing).toBe("rejected");
+  expect(book.hasFailed(leaf)).toBe(false);
+  expect(fullCalls).toEqual([leaf]);
+  expect(unsavedCalls).toEqual([]);
+  expect(changedCalls).toEqual([leaf]);
+  expect(book.body(leaf)).toEqual(initial);
+  book.close();
+});

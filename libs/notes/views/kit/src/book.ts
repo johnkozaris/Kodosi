@@ -19,7 +19,7 @@ import {
 } from "@notes/contract";
 import { changes, compose, sameFiles, splice, type TextStep } from "./changes";
 import { mondayOf } from "./dates";
-import { sameInks } from "./ink";
+import { sameInks, sameStrokes } from "./ink";
 
 const QUIET = 250;
 const SAVE_WITHIN = 2000;
@@ -971,7 +971,7 @@ export class Book {
         const from = draft.flights.find((f) => f.edit.seq === seen)?.body ?? draft.origin.body;
         this.leaves.set(leaf, { epoch, rev, body });
         const refused = message.type === "full" && (!draft.pending || draft.fullRebased);
-        if (refused && sameInks(from.ink, draft.body.ink)) {
+        if (refused && sameStrokes(from.ink, draft.body.ink)) {
           this.forget(leaf);
           this.failed.delete(leaf);
           this.settleSaveWaiters(leaf, draft.version, false);

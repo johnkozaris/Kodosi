@@ -130,9 +130,9 @@ type Line = "rows" | "columns";
 
 export type Change =
   | { kind: "cells"; sheet: string; cells: CellChange[] }
-  | { kind: "columnStyle"; sheet: string; column: number; look: Look | null }
+  | { kind: "columnStyle"; sheet: string; column: number; look: Look | null; style?: number | null }
   | { kind: "clear"; sheet: string; range: Bounds }
-  | { kind: "format"; sheet: string; range: Bounds; look: Look }
+  | { kind: "format"; sheet: string; range: Bounds; look: Look; style?: number }
   | { kind: Line; sheet: string; at: number; count: number }
   | { kind: "addSheet"; id: string; name: string; index?: number }
   | { kind: "renameSheet"; sheet: string; name: string }
@@ -252,11 +252,15 @@ export class SheetFitting {
   private readonly held: Set<string>;
   lost = false;
 
-  private readonly old: readonly Look[];
+  private readonly old: readonly (Look | undefined)[];
   private readonly current: readonly Look[];
   private readonly moved = new Map<number, Look | undefined>();
 
-  constructor(sheets: Iterable<string>, previous: readonly Look[], current: readonly Look[]) {
+  constructor(
+    sheets: Iterable<string>,
+    previous: readonly (Look | undefined)[],
+    current: readonly Look[],
+  ) {
     this.held = new Set(sheets);
     this.old = previous;
     this.current = current;
@@ -369,6 +373,42 @@ export function hides(change: Change, sheet: string, kind: Line, line: number): 
     return change.changes.some((inner) => hides(inner, sheet, kind, line));
   }
   return change.kind === "hidden" && change.sheet === sheet && String(line) in (change[kind] ?? {});
+}
+
+export function syncLooks(
+  change: Change,
+  looks: (Look | undefined)[],
+  onStyle: (index: number, look: Look) => void,
+): boolean {
+  switch (change.kind) {
+    case "group":
+      return change.changes.every((inner) => syncLooks(inner, looks, onStyle));
+    case "cells":
+      for (const cell of change.cells) {
+        if (typeof cell.style !== "number") continue;
+        if (cell.look) {
+          looks[cell.style] = cell.look;
+          onStyle(cell.style, cell.look);
+        } else if (looks[cell.style] === undefined) {
+          return false;
+        }
+      }
+      return true;
+    case "format":
+      if (typeof change.style === "number") {
+        looks[change.style] = change.look;
+        onStyle(change.style, change.look);
+      }
+      return true;
+    case "columnStyle":
+      if (change.look && typeof change.style === "number") {
+        looks[change.style] = change.look;
+        onStyle(change.style, change.look);
+      }
+      return true;
+    default:
+      return true;
+  }
 }
 
 export function freezes(change: Change, sheet: string): boolean {

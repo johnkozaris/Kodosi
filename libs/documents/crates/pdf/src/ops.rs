@@ -381,12 +381,16 @@ fn to_changes(model: &Model, ops: Vec<Op>) -> Result<Vec<Change>, Refused> {
 
 fn check_conflicts(ops: &[Op], since: &[Ordered<Change>]) -> Result<(), Refused> {
     for ordered in since {
-        let (notes, fields) = keys_of(&ordered.change);
+        let (notes, fields, pages_changed) = keys_of(&ordered.change);
         for op in ops {
             let met = match op {
                 Op::RemoveNote { note } => notes.contains(note),
                 Op::SetField { name, .. } => fields.contains(name),
-                _ => false,
+                Op::AddNote { .. }
+                | Op::MovePage { .. }
+                | Op::RotatePage { .. }
+                | Op::RemovePage { .. }
+                | Op::Redact { .. } => pages_changed,
             };
             if met {
                 return Err(Refused::Behind(format!(
@@ -399,21 +403,69 @@ fn check_conflicts(ops: &[Op], since: &[Ordered<Change>]) -> Result<(), Refused>
     Ok(())
 }
 
-fn keys_of(change: &Change) -> (Vec<String>, Vec<String>) {
+fn keys_of(change: &Change) -> (Vec<String>, Vec<String>, bool) {
     match change {
-        Change::Note { id, .. } => (vec![id.clone()], Vec::new()),
-        Change::Field { name, .. } => (Vec::new(), vec![name.clone()]),
+        Change::Note { id, .. } => (vec![id.clone()], Vec::new(), false),
+        Change::Field { name, .. } => (Vec::new(), vec![name.clone()], false),
+        Change::Worked { .. } | Change::Base { .. } => (Vec::new(), Vec::new(), true),
         Change::Group { changes } => {
             let mut notes = Vec::new();
             let mut fields = Vec::new();
+            let mut pages_changed = false;
             for change in changes {
-                let (more_notes, more_fields) = keys_of(change);
+                let (more_notes, more_fields, moved) = keys_of(change);
                 notes.extend(more_notes);
                 fields.extend(more_fields);
+                pages_changed |= moved;
             }
-            (notes, fields)
+            (notes, fields, pages_changed)
         }
-        _ => (Vec::new(), Vec::new()),
+        _ => (Vec::new(), Vec::new(), false),
+    }
+}
+
+fn work_conflicts_with(work: &PageWork, prior: &Change) -> bool {
+    match prior {
+        Change::Base { .. } => true,
+        Change::Worked { work: earlier, .. } => match work {
+            PageWork::Order { .. } => matches!(
+                earlier,
+                PageWork::Order { .. } | PageWork::Remove { .. } | PageWork::Redact { .. }
+            ),
+            PageWork::Rotate { page, .. }
+            | PageWork::Remove { page }
+            | PageWork::Redact { page, .. } => match earlier {
+                PageWork::Rotate { page: p, .. }
+                | PageWork::Remove { page: p }
+                | PageWork::Redact { page: p, .. } => p == page,
+                PageWork::Order { .. } => false,
+            },
+        },
+        Change::Group { changes } => changes.iter().any(|inner| work_conflicts_with(work, inner)),
+        _ => false,
+    }
+}
+
+fn check_work_conflicts(change: &Change, since: &[Ordered<Change>]) -> Result<(), Refused> {
+    if since.is_empty() {
+        return Ok(());
+    }
+    match change {
+        Change::Work { work } => {
+            for ordered in since {
+                if work_conflicts_with(work, &ordered.change) {
+                    return Err(Refused::Invalid(format!(
+                        "{} changed this page first. Read it again before editing.",
+                        ordered.author
+                    )));
+                }
+            }
+            Ok(())
+        }
+        Change::Group { changes } => changes
+            .iter()
+            .try_for_each(|inner| check_work_conflicts(inner, since)),
+        _ => Ok(()),
     }
 }
 
@@ -429,6 +481,7 @@ pub(crate) fn apply(
             changes: to_changes(model, ops)?,
         }
     } else {
+        check_work_conflicts(&change, since)?;
         change
     };
     let mut copy = model.clone();

@@ -45,8 +45,8 @@ impl Format for Xlsx {
         apply::compare(from, to)
     }
 
-    fn can_merge(base: &Model, live: &Model, outside: &Model, _since: &[Ordered<Change>]) -> bool {
-        apply::can_merge(base, live, outside)
+    fn can_merge(base: &Model, live: &Model, outside: &Model, since: &[Ordered<Change>]) -> bool {
+        apply::can_merge(base, live, outside, since)
     }
 
     fn write(model: &Model, file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {

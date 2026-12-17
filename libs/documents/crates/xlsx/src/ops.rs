@@ -348,6 +348,7 @@ pub(crate) fn to_changes(
                 sheet: target(sheet)?,
                 range: grid_range(range).ok_or_else(|| bad_name(range))?,
                 look: look.clone(),
+                style: None,
             },
             Op::InsertRows { sheet, at, count } => Change::Rows {
                 sheet: target(sheet)?,

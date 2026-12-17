@@ -283,6 +283,36 @@ pub(crate) fn reuse(next: &mut Body, was: &Body, stored: &Body) {
 }
 
 impl Unit {
+    pub(crate) fn has_sketch(&self) -> bool {
+        self.bodies()
+            .any(|body| body.ink.values().any(|ink| ink.sketch.is_some()))
+    }
+
+    pub(crate) fn text_content(&self) -> Self {
+        fn content(body: &Body) -> Body {
+            Body {
+                text: body.text.clone(),
+                files: body.files.clone(),
+                ink: BTreeMap::new(),
+            }
+        }
+        match self {
+            Self::Page { body } => Self::Page {
+                body: content(body),
+            },
+            Self::Week { days } => Self::Week {
+                days: days
+                    .iter()
+                    .filter_map(|(day, body)| {
+                        let kept = content(body);
+                        (!kept.is_blank()).then(|| (day.clone(), kept))
+                    })
+                    .collect(),
+            },
+            _ => self.clone(),
+        }
+    }
+
     pub(crate) fn edit_content(&self) -> Self {
         fn content(body: &Body) -> Body {
             Body {

@@ -177,6 +177,23 @@ export function sameSketch(a: Ink["sketch"], b: Ink["sketch"]): boolean {
   });
 }
 
+export function sameStrokes(
+  one: Readonly<Record<string, Ink>>,
+  other: Readonly<Record<string, Ink>>,
+): boolean {
+  if (one === other) return true;
+  const ids = new Set([...Object.keys(one), ...Object.keys(other)]);
+  for (const id of ids) {
+    const mine = one[id]?.strokes ?? [];
+    const theirs = other[id]?.strokes ?? [];
+    if (mine.length !== theirs.length) return false;
+    for (let at = 0; at < mine.length; at++) {
+      if (mine[at]?.id !== theirs[at]?.id || mine[at]?.row !== theirs[at]?.row) return false;
+    }
+  }
+  return true;
+}
+
 export function sameInks(
   one: Readonly<Record<string, Ink>>,
   other: Readonly<Record<string, Ink>>,

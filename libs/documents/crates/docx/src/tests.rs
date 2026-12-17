@@ -554,6 +554,94 @@ fn a_person_or_an_agent_cannot_send_the_pieces_that_only_a_merge_brings() {
 }
 
 #[test]
+fn consecutive_outside_writes_after_an_unsaved_local_edit_preserve_both_edits() {
+    use std::collections::HashMap;
+
+    use document::{CONTRACT, Document, Effect, Input, ToDocument, Viewer, contract};
+
+    let p = |text: &str| format!(r#"<w:p><w:r><w:t>{text}</w:t></w:r></w:p>"#);
+    let original = docx_file(&format!("{}{}{}", p("Alpha"), p("Beta"), p("Gamma")));
+    let mut doc = Document::<Docx>::open(original, 1, HashMap::new()).unwrap();
+    doc.step(Input::Connected {
+        recovery: false,
+        pipe: 1,
+        viewer: Viewer {
+            id: "ana".into(),
+            name: "Ana".into(),
+            can_edit: true,
+        },
+    });
+    doc.step(Input::Message {
+        pipe: 1,
+        frame: contract::encode_message(&ToDocument::Join {
+            contract: CONTRACT,
+            client: "ana".into(),
+            epoch: 0,
+            rev: 0,
+            fresh: true,
+        }),
+    });
+    // Local unsaved insertion after Alpha shifts ProseMirror offsets for Beta and Gamma.
+    let alpha = first_id(doc.model());
+    doc.step(Input::Message {
+        pipe: 1,
+        frame: contract::encode_message(&ToDocument::Change {
+            seq: 1,
+            base: 0,
+            body: json!({
+                "kind": "ops",
+                "ops": [{
+                    "op": "insertParagraph",
+                    "after": alpha,
+                    "text": "Local intro paragraph with extra length",
+                }],
+                "track": false,
+                "author": "Ana",
+            }),
+        }),
+    });
+    assert_eq!(doc.rev(), 1);
+
+    let ext1 = docx_file(&format!(
+        "{}{}{}",
+        p("Alpha"),
+        p("Beta updated 1"),
+        p("Gamma")
+    ));
+    let taken1 = doc.step(Input::FileChanged {
+        file: ext1,
+        writer: "Word".into(),
+    });
+    assert!(taken1.contains(&Effect::FileTaken));
+
+    let ext2 = docx_file(&format!(
+        "{}{}{}",
+        p("Alpha"),
+        p("Beta updated 1"),
+        p("Gamma updated 2")
+    ));
+    let taken2 = doc.step(Input::FileChanged {
+        file: ext2,
+        writer: "Word".into(),
+    });
+    assert!(taken2.contains(&Effect::FileTaken));
+
+    let texts: Vec<String> = blocks(doc.model())
+        .into_iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "Alpha",
+            "Local intro paragraph with extra length",
+            "Beta updated 1",
+            "Gamma updated 2",
+        ]
+    );
+}
+
+#[test]
 fn the_view_has_what_the_file_takes_from_here() {
     let starts: Vec<&[u8]> = crate::write::PICTURES
         .iter()

@@ -45,6 +45,7 @@ export class Client {
   private connection: Connection | undefined;
   private epoch = 0;
   private rev = 0;
+  private confirmedSeq = 0;
   private lastSeq = 0;
   private waitingSeq: number | null = null;
   private joining = false;
@@ -173,6 +174,7 @@ export class Client {
         }
         this.waitingSeq = null;
         this.lastSeq = message.seq ?? 0;
+        this.confirmedSeq = this.lastSeq;
         this.refused = false;
         this.joining = false;
         editor?.status.joined(message.recovery);
@@ -194,11 +196,15 @@ export class Client {
         this.pull();
         break;
       case "refused":
+        if (this.joining || (this.waitingSeq !== null && message.seq !== this.waitingSeq)) break;
         this.waitingSeq = null;
         if (message.reason === "invalid") {
           this.refused = true;
           this.reload();
-        } else this.pull();
+        } else {
+          this.lastSeq = this.confirmedSeq;
+          this.pull();
+        }
         break;
       case "saved":
         editor?.status.saved(message.waits);
@@ -231,7 +237,10 @@ export class Client {
     this.rev = changed.rev;
     this.editor?.apply(changed, own);
     if (own && changed.seq === this.waitingSeq) this.waitingSeq = null;
-    if (own) this.lastSeq = Math.max(this.lastSeq, changed.seq);
+    if (own) {
+      this.confirmedSeq = Math.max(this.confirmedSeq, changed.seq);
+      this.lastSeq = Math.max(this.lastSeq, changed.seq);
+    }
   }
 
   private sentOf(seq: number | null): Sent {
@@ -240,7 +249,7 @@ export class Client {
     if (waiting === null) return "none";
     if (seq === null) return "unknown";
     if (seq >= waiting) return "taken";
-    return seq === waiting - 1 ? "lost" : "unknown";
+    return seq === this.confirmedSeq ? "lost" : "unknown";
   }
 
   private outOfStep(): void {

@@ -21,6 +21,7 @@ use crate::{
 };
 
 const MOST_UNIT_BYTES: usize = 30 * 1024;
+const MOST_SKETCH_UNIT_BYTES: usize = 256 * 1024;
 const MOST_FILE_UNIT_BYTES: usize = 34 * 1024;
 const MOST_BOOK_LEAF_BYTES: usize = 1024 * 1024;
 const MOST_CATEGORIES: usize = 64;
@@ -166,7 +167,7 @@ impl Notes {
         let mut target = Self::open(folder)?;
         let source = Self::open(from)?;
         for (name, their) in &source.units {
-            if matches!(their.local, Unit::Ink { .. }) || their.waiting.is_some() {
+            if matches!(their.local, Unit::Ink { .. }) {
                 continue;
             }
             let Some(blank) = Unit::blank(name) else {
@@ -190,7 +191,7 @@ impl Notes {
             }
             source.store.forget(name)?;
         }
-        if source.unreadable() == 0 && source.units.values().all(|r| r.waiting.is_none()) {
+        if source.unreadable() == 0 {
             for (name, replica) in &source.units {
                 if matches!(replica.local, Unit::Ink { .. }) {
                     source.store.forget(name)?;
@@ -827,14 +828,12 @@ impl Notes {
             next.record(receipt);
         }
         let changed = was != body;
-        if changed
-            && !local.edit_content().fits_edit(
-                Some(&next.local.edit_content()),
-                MOST_UNIT_BYTES,
-                || body.only_removes_from(&was),
-            )
-        {
-            return None;
+        if changed {
+            let mut removes = None;
+            let only_removes = || *removes.get_or_insert_with(|| body.only_removes_from(&was));
+            if !fits_unit_edit(&local, &next.local, only_removes) {
+                return None;
+            }
         }
         Some(PreparedPut {
             name,
@@ -887,7 +886,28 @@ impl Notes {
             only_removes,
         )
     }
+}
 
+fn fits_unit_edit(local: &Unit, previous: &Unit, mut only_removes: impl FnMut() -> bool) -> bool {
+    if !local.has_sketch() && !previous.has_sketch() {
+        return local.edit_content().fits_edit(
+            Some(&previous.edit_content()),
+            MOST_UNIT_BYTES,
+            only_removes,
+        );
+    }
+    local.text_content().fits_edit(
+        Some(&previous.text_content()),
+        MOST_UNIT_BYTES,
+        &mut only_removes,
+    ) && local.edit_content().fits_edit(
+        Some(&previous.edit_content()),
+        MOST_SKETCH_UNIT_BYTES,
+        only_removes,
+    )
+}
+
+impl Notes {
     fn write_local(
         &mut self,
         name: String,
@@ -3970,5 +3990,207 @@ mod tests {
             )
             .unwrap();
         assert!(phone.push().unwrap().is_none());
+    }
+
+    #[test]
+    fn take_in_preserves_intact_local_pages_and_weeks_that_have_waiting_sync_updates() {
+        let root = tempfile::tempdir().unwrap();
+        let (target_dir, source_dir) = (root.path().join("local"), root.path().join("deleted"));
+        let page_leaf = "page:plan";
+        let day_leaf = "day:2026-11-28";
+        let week_unit = "week:2026-11-23";
+        let local_strokes = handwriting(1, 320);
+
+        {
+            let mut source = Notes::open(&source_dir).unwrap();
+            open(&mut source, "s", "2026-11-28");
+            list(&mut source, "s", 1, &["plan"]);
+            let mut page_body = Body {
+                text: "Keep this local page".to_owned(),
+                ..Body::default()
+            };
+            page_body.ink.insert(
+                crate::ink::PAGE.to_owned(),
+                crate::Ink {
+                    height: 1000,
+                    strokes: local_strokes.clone(),
+                    ..crate::Ink::default()
+                },
+            );
+            assert!(source.put(page_leaf, page_body).unwrap());
+            edit(&mut source, "s", day_leaf, 1, "[ ] Keep this local week");
+
+            // Deliver remote page and week updates that reference missing sealed ink blocks,
+            // leaving both units with `waiting: Some(...)` while `local` stays intact.
+            let missing_ref = crate::Ink {
+                height: 1000,
+                strokes: Vec::new(),
+                parts: vec![chunks::Part::Run {
+                    block: "ink:0123456789abcdef0123456789abcdef".to_owned(),
+                    first: 0,
+                    count: 1,
+                    row: None,
+                }],
+                sketch: None,
+                paper: None,
+            };
+            let remote_page = Unit::Page {
+                body: Body {
+                    text: "Remote page waiting on ink".to_owned(),
+                    ink: BTreeMap::from([(crate::ink::PAGE.to_owned(), missing_ref.clone())]),
+                    files: BTreeMap::new(),
+                },
+            };
+            let remote_week = Unit::Week {
+                days: BTreeMap::from([(
+                    "2026-11-28".to_owned(),
+                    Body {
+                        text: "[ ] Remote week waiting on ink".to_owned(),
+                        ink: BTreeMap::from([(crate::ink::PAGE.to_owned(), missing_ref)]),
+                        files: BTreeMap::new(),
+                    },
+                )]),
+            };
+            source.fetched(page_leaf, 5, &remote_page.encode()).unwrap();
+            source.fetched(week_unit, 5, &remote_week.encode()).unwrap();
+            assert!(source.units[page_leaf].waiting.is_some());
+            assert!(source.units[week_unit].waiting.is_some());
+        }
+
+        Notes::take_in(&target_dir, &source_dir).unwrap();
+        assert!(!source_dir.exists());
+
+        let target = Notes::open(&target_dir).unwrap();
+        assert_eq!(text(&target, page_leaf), "Keep this local page");
+        assert_eq!(
+            target.body(page_leaf).ink[crate::ink::PAGE].strokes,
+            local_strokes
+        );
+        assert_eq!(text(&target, day_leaf), "[ ] Keep this local week");
+    }
+
+    #[test]
+    fn valid_160kib_sketch_saves_and_syncs_while_text_and_excessive_sketches_stay_bounded() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut notes = Notes::open(folder.path()).unwrap();
+        open(&mut notes, "v", "2026-11-28");
+
+        // Construct a realistic ~155 KiB sketch whose deflated payload exceeds MOST_UNIT_BYTES (30 KiB).
+        let make_sketch = |seed_base: u64, count: usize| -> Vec<crate::SketchPath> {
+            let mut state = seed_base;
+            let mut next = || -> u32 {
+                state = state
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                (state >> 33) as u32
+            };
+            (0..count)
+                .map(|_| {
+                    let mut d = format!(
+                        "M{}.{} {}.{}",
+                        next() % 1000,
+                        next() % 10,
+                        next() % 640,
+                        next() % 10
+                    );
+                    for _ in 0..8 {
+                        use std::fmt::Write as _;
+                        let _ = write!(
+                            d,
+                            "C{}.{} {}.{} {}.{} {}.{} {}.{} {}.{}",
+                            next() % 1000,
+                            next() % 10,
+                            next() % 640,
+                            next() % 10,
+                            next() % 1000,
+                            next() % 10,
+                            next() % 640,
+                            next() % 10,
+                            next() % 1000,
+                            next() % 10,
+                            next() % 640,
+                            next() % 10,
+                        );
+                    }
+                    crate::SketchPath {
+                        d,
+                        rgb: 0x282523,
+                        tenths: 15,
+                    }
+                })
+                .collect()
+        };
+
+        let sketch = make_sketch(0x1234_5678, 480);
+        let raw_json_len = serde_json::to_vec(&sketch).unwrap().len();
+        assert!(
+            raw_json_len > 140 * 1024 && raw_json_len < 175 * 1024,
+            "raw={raw_json_len}"
+        );
+
+        // Page with existing text + 160 KiB sketch saves cleanly via Edit and stays well under 1 MiB for sync.
+        let leaf = "page:diagram";
+        let existing_text = lines(0x517C_C1B7, 400);
+        assert!(matches!(
+            edit(&mut notes, "v", leaf, 1, &existing_text)[0],
+            ToView::Saved { .. }
+        ));
+        let rev = notes.rev(leaf);
+        let put_sketch = serde_json::json!({
+            "type": "edit",
+            "view": "v",
+            "leaf": leaf,
+            "seq": rev + 1,
+            "epoch": notes.epoch,
+            "base": rev,
+            "change": {
+                "text": { "at": existing_text.encode_utf16().count(), "remove": 0, "insert": "\n![](ink:s1)" },
+                "ink": { "s1": { "height": 640, "sketch": sketch } }
+            }
+        });
+        let reply = said(&notes.frame(&put_sketch.to_string()).unwrap().frames);
+        assert!(
+            matches!(reply.first(), Some(ToView::Saved { .. })),
+            "{reply:?}"
+        );
+        let packed_size = notes.units[leaf].local.encode().len();
+        assert!(packed_size > MOST_UNIT_BYTES, "packed={packed_size}");
+        assert!(packed_size < 1024 * 1024, "packed={packed_size}");
+        let synced = notes.units[leaf].local.for_sync().unwrap().unwrap();
+        assert!(synced.len() < 1024 * 1024);
+
+        // Text on that same page still cannot bypass MOST_UNIT_BYTES (30 KiB).
+        let huge_text = lines(0xA5A5_5A5A, 1500);
+        let rev = notes.rev(leaf);
+        let grow_text = serde_json::json!({
+            "type": "edit",
+            "view": "v",
+            "leaf": leaf,
+            "seq": rev + 10,
+            "epoch": notes.epoch,
+            "base": rev,
+            "change": { "text": { "at": 0, "remove": 0, "insert": format!("{huge_text}\n") } }
+        });
+        let text_reply = said(&notes.frame(&grow_text.to_string()).unwrap().frames);
+        assert!(
+            matches!(text_reply.first(), Some(ToView::Full { .. })),
+            "{text_reply:?}"
+        );
+
+        // Excessive sketches beyond MOST_SKETCH_UNIT_BYTES are refused with ToView::Full.
+        let mut oversized_body = notes.body(leaf);
+        for idx in 2..=8 {
+            let id = format!("s{idx}");
+            oversized_body.text.push_str(&format!("\n![](ink:{id})"));
+            oversized_body.ink.insert(
+                id,
+                crate::Ink {
+                    height: 640,
+                    sketch: Some(make_sketch(idx as u64 * 99991, 340)),
+                    ..crate::Ink::default()
+                },
+            );
+        }
+        assert!(!notes.put(leaf, oversized_body).unwrap());
     }
 }

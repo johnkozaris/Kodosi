@@ -54,6 +54,22 @@ impl Format for Docx {
         apply::compare(from, to)
     }
 
+    fn replays_file_changes() -> bool {
+        false
+    }
+
+    fn is_empty_change(change: &Change) -> bool {
+        matches!(
+            change,
+            Change::Steps {
+                steps,
+                keep,
+                sources,
+                ..
+            } if steps.is_empty() && keep.is_empty() && sources.is_empty()
+        )
+    }
+
     fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u8>, Unwritable> {
         write::write(model, file, assets)
     }

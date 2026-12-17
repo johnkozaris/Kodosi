@@ -58,6 +58,35 @@ function calendar(day: string): HTMLElement {
   return grid;
 }
 
+export function rowTargets<T>(
+  lines: readonly Line[],
+  elements: readonly T[],
+): { rows: number[]; byRow: Map<number, T> } {
+  const byRow = new Map<number, T>();
+  if (!lines.some((line) => line.kind === "code")) return { rows: [], byRow };
+  let row = 0;
+  const rows = lines.map((line, index) => {
+    const start = row;
+    const span = line.kind === "code" ? line.text.split("\n").length + 2 : 1;
+    const element = elements[index];
+    if (element !== undefined) {
+      for (let r = start; r < start + span; r++) byRow.set(r, element);
+    }
+    row += span;
+    return start;
+  });
+  return { rows, byRow };
+}
+
+export function rowElement<T>(
+  rows: readonly number[],
+  byRow: ReadonlyMap<number, T>,
+  elements: readonly T[],
+  row: number,
+): T | undefined {
+  return (rows.length ? byRow.get(row) : elements[row]) ?? elements.at(-1);
+}
+
 export class Writing {
   readonly background = make("div", "stationery");
   readonly layer = make("div", "page-ink");
@@ -66,7 +95,7 @@ export class Writing {
   private readonly rest: HTMLElement;
   private elements: readonly HTMLElement[] = [];
   private rows: number[] = [];
-  private readonly byRow = new Map<number, HTMLElement>();
+  private byRow = new Map<number, HTMLElement>();
   private stored = EMPTY;
   private visible = EMPTY;
   private scroll: HTMLElement | undefined;
@@ -112,17 +141,9 @@ export class Writing {
   show(ink: Ink | undefined, lines: readonly Line[], elements: readonly HTMLElement[]): void {
     this.stored = ink ?? EMPTY;
     this.elements = elements;
-    this.byRow.clear();
-    let row = 0;
-    this.rows = lines.some((line) => line.kind === "code")
-      ? lines.map((line, index) => {
-          const start = row;
-          const element = elements[index];
-          if (element) this.byRow.set(start, element);
-          row += line.kind === "code" ? line.text.split("\n").length + 2 : 1;
-          return start;
-        })
-      : [];
+    const mapped = rowTargets(lines, elements);
+    this.rows = mapped.rows;
+    this.byRow = mapped.byRow;
     this.layout();
   }
 
@@ -140,7 +161,7 @@ export class Writing {
       if (row === undefined) return stroke;
       let top = offsets.get(row);
       if (top === undefined) {
-        const line = this.rows.length ? this.byRow.get(row) : this.elements[row];
+        const line = rowElement(this.rows, this.byRow, this.elements, row);
         top = line ? Math.round((line.getBoundingClientRect().top - box.top) * unit) : 0;
         offsets.set(row, top);
       }

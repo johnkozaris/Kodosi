@@ -139,6 +139,16 @@ pub trait Format: 'static {
         true
     }
 
+    /// Whether `file:` log entries can be replayed without preceding local edits.
+    fn replays_file_changes() -> bool {
+        true
+    }
+
+    /// Whether an applied external change carries no document edits.
+    fn is_empty_change(_change: &Self::Change) -> bool {
+        false
+    }
+
     fn base_asset(_model: &Self::Model) -> Option<Hash> {
         None
     }

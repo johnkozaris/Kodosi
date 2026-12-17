@@ -70,7 +70,7 @@ pub(crate) fn start(
         io::ErrorKind::FileTooLarge => OpenError::TooLarge,
         _ => OpenError::Io(error),
     })?;
-    let (document, journal, journaled, remembered) =
+    let (document, journal, mismatched, remembered) =
         match open_or_restore(&path, &folder, &file, format.as_ref(), &memory) {
             Ok(opened) => opened,
             Err(error @ OpenError::Recovery(_)) => {
@@ -82,7 +82,10 @@ pub(crate) fn start(
             }
             Err(error) => return Err(error),
         };
-    let (disk, stamp) = journaled.map_or((file, Some(stamp)), |original| (original, None));
+    let (disk, stamp, expected_hash) = match mismatched {
+        Some(expected) => (Vec::new(), None, Some(expected)),
+        None => (file, Some(stamp), None),
+    };
     let unsaved = (document.rev() != document.saved_rev()).then(Instant::now);
     let (commands, incoming) = mpsc::channel(COMMANDS);
     let task = Task {
@@ -92,6 +95,7 @@ pub(crate) fn start(
         folder,
         disk,
         stamp,
+        expected_hash,
         refused: None,
         pipes: HashMap::new(),
         first_unsaved: unsaved,
@@ -122,7 +126,7 @@ fn open_or_restore(
             whole,
         } = found;
         let known = saved_hash.unwrap_or_else(|| hash_of(&original));
-        let journaled = (hash_of(disk) != known).then(|| original.clone());
+        let mismatched = (hash_of(disk) != known).then_some(known);
         let document = format
             .restore(original, restored, &records)
             .map_err(|problem| {
@@ -130,7 +134,7 @@ fn open_or_restore(
             })?;
         let journal = Journal::resume(folder, whole).map_err(OpenError::Recovery)?;
         memory.forget(path)?;
-        return Ok((document, Log::Active(journal), journaled, HashMap::new()));
+        return Ok((document, Log::Active(journal), mismatched, HashMap::new()));
     }
     let remembered = memory.recall(path);
     let seqs = memory::seqs_of(&remembered);
@@ -145,7 +149,7 @@ fn open_or_restore(
 type Opened = (
     Box<dyn Live>,
     Log,
-    Option<Vec<u8>>,
+    Option<Hash>,
     HashMap<String, Remembered>,
 );
 
@@ -170,6 +174,7 @@ struct Task {
     folder: PathBuf,
     disk: Vec<u8>,
     stamp: Option<Stamp>,
+    expected_hash: Option<Hash>,
     refused: Option<(Stamp, Rev, Hash)>,
     pipes: HashMap<PipeId, Outgoing>,
     first_unsaved: Option<Instant>,
@@ -251,8 +256,9 @@ impl Task {
                 self.save()?;
             }
             Work::Outside => {
-                self.refresh()?;
-                self.rotate_if_needed()?;
+                if self.refresh()?.is_some() {
+                    self.rotate_if_needed()?;
+                }
             }
             Work::Removed => {
                 self.close_pipes(ClosedReason::Removed);
@@ -391,8 +397,9 @@ impl Task {
     }
 
     fn should_rotate(&self) -> bool {
-        matches!(&self.journal, Log::Active(journal)
-            if self.document.needs_seal() || journal.bytes() > MOST_JOURNAL)
+        self.stamp.is_some()
+            && matches!(&self.journal, Log::Active(journal)
+                if self.document.needs_seal() || journal.bytes() > MOST_JOURNAL)
     }
 
     fn send_all(&mut self, effects: Vec<Effect>) {
@@ -516,7 +523,12 @@ impl Task {
                 return Ok(None);
             }
         };
-        if file != self.disk {
+        let same_as_disk = if let Some(expected) = self.expected_hash {
+            hash_of(&file) == expected
+        } else {
+            file == self.disk
+        };
+        if !same_as_disk {
             let digest = hash_of(&file);
             if refused.is_some_and(|(_, _, prior)| prior == digest) {
                 self.refused = Some((stamp, self.document.rev(), digest));
@@ -532,7 +544,10 @@ impl Task {
             }
             self.run_effects(effects)?;
             self.disk = file;
+        } else if self.stamp.is_none() {
+            self.disk = file;
         }
+        self.expected_hash = None;
         self.refused = None;
         self.stamp = Some(stamp);
         Ok(Some(stamp))
