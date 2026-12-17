@@ -291,7 +291,7 @@ impl Engine {
         self.migrating_memory = local_memory;
         self.memory_edited = self.store.memory(self.chat.book()).is_some();
         if self.folder.exists() {
-            if let Err(error) = self.prepare_folder() {
+            if let Err(error) = self.prepare_folder(false, true) {
                 tracing::warn!(%error, "Dosi's folder did not update for the account");
             }
         } else if self.saved.mirrored_memory.is_some() {
@@ -487,15 +487,39 @@ impl Engine {
     }
 
     pub(crate) fn folder(&mut self) -> std::io::Result<PathBuf> {
-        self.prepare_folder()?;
+        self.prepare_folder(false, false)?;
         Ok(self.folder.clone())
     }
 
-    fn prepare_folder(&mut self) -> std::io::Result<()> {
+    fn prepare_folder(&mut self, force_soul: bool, force_memory: bool) -> std::io::Result<()> {
         let soul = mirrored_text(&self.instructions());
         let memory = mirrored_text(&self.memory_text());
-        let write_soul = (!self.oversized_soul).then_some(soul.as_str());
-        let write_memory = (!self.oversized_memory).then_some(memory.as_str());
+        let keep_soul = force_soul
+            || (!self.oversized_soul
+                && matches!(
+                    read_edited_file(
+                        &self.folder.join(folder::SOUL_FILE),
+                        self.saved.mirrored_soul.as_deref(),
+                        self.store.instructions().is_none(),
+                        MAX_INSTRUCTIONS_BYTES,
+                        None,
+                    ),
+                    LocalFileEdit::Unchanged
+                ));
+        let keep_memory = force_memory
+            || (!self.oversized_memory
+                && matches!(
+                    read_edited_file(
+                        &self.folder.join(folder::MEMORY_FILE),
+                        self.saved.mirrored_memory.as_deref(),
+                        self.store.memory(self.chat.book()).is_none(),
+                        MAX_MEMORY_BYTES,
+                        Some(MAX_MEMORY_LINES),
+                    ),
+                    LocalFileEdit::Unchanged
+                ));
+        let write_soul = keep_soul.then_some(soul.as_str());
+        let write_memory = keep_memory.then_some(memory.as_str());
         folder::prepare(&self.folder, write_soul, write_memory)?;
         self.skills_text = Some(folder::skills(&self.folder));
         let mut changed = false;
@@ -1061,7 +1085,7 @@ impl Engine {
         if message.is_none() {
             self.sync_local_files(out);
         }
-        if let Err(error) = self.prepare_folder() {
+        if let Err(error) = self.prepare_folder(false, false) {
             self.finish(
                 true,
                 Some(format!("Dosi's folder is not ready: {error}")),
@@ -1260,7 +1284,7 @@ impl Engine {
                     {
                         self.memory_edited = true;
                         if self.folder.exists() {
-                            drop(self.prepare_folder());
+                            drop(self.prepare_folder(false, false));
                         }
                     }
                     if let Some(text) = self.store.memory(self.chat.book()) {
@@ -1872,7 +1896,7 @@ impl Engine {
         self.store.set_instructions(text)?;
         self.edited = text.is_some();
         self.oversized_soul = false;
-        self.prepare_folder()?;
+        self.prepare_folder(true, false)?;
         self.restart_process();
         out.snapshot = true;
         Ok(())
@@ -1910,7 +1934,7 @@ impl Engine {
         self.store.set_memory(self.chat.book(), text)?;
         self.memory_edited = text.is_some();
         self.oversized_memory = false;
-        self.prepare_folder()?;
+        self.prepare_folder(false, true)?;
         self.restart_process();
         out.snapshot = true;
         Ok(())

@@ -367,7 +367,7 @@ impl ViewerPipe {
                 }
             }
             (Video::Playing { media, .. }, Some(current)) if media.same(current) => {}
-            (Video::Playing { .. }, _) => self.video = Video::Idle,
+            (Video::Playing { .. }, _) | (Video::Offered(_), None) => self.video = Video::Idle,
             _ => {}
         }
     }
@@ -856,10 +856,11 @@ impl<T: Transport> Viewer<T> {
                 self.pipes.remove(&pipe);
             }
             Frame::MediaOffer { pipe, flow } => {
-                if let Some(open) = self.pipes.get_mut(&pipe) {
+                if let Some(open) = self.pipes.get_mut(&pipe)
+                    && let Some(media) = self.link.as_ref().and_then(|link| link.borrow().clone())
+                {
                     open.video = Video::Offered(flow);
-                    let media = self.link.as_ref().and_then(|link| link.borrow().clone());
-                    open.relink(media.as_ref());
+                    open.relink(Some(&media));
                 }
             }
             frame @ Frame::PathAnswer { .. } => self.finder.heard(frame),

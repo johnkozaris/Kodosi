@@ -1944,6 +1944,52 @@ async fn oversized_local_memory_file_is_preserved_notifies_dosi_and_clears_on_ac
     );
 }
 
+#[tokio::test]
+async fn startup_folder_and_meeting_folder_preserve_offline_and_oversized_soul_and_memory() {
+    let rig = Rig::new();
+    let mut rig = rig;
+    rig.send("Hello.");
+    rig.idle().await;
+
+    let soul_path = rig.base.join("home/.kodosi/dosi/SOUL.md");
+    let memory_path = rig.base.join("home/.kodosi/dosi/MEMORY.md");
+    let edited_soul = "Keep replies under three bullets.\n";
+    let oversized_memory = format!(
+        "# Memory\n\nkeep-me-{}\n",
+        "x".repeat(crate::dosi::MAX_MEMORY_BYTES + 128)
+    );
+    std::fs::write(&soul_path, edited_soul).unwrap();
+    std::fs::write(&memory_path, &oversized_memory).unwrap();
+
+    // Simulate a fresh restart before any turn syncs local files.
+    let (mut restarted, _rx) = Engine::load(
+        &rig.base.join("data"),
+        &rig.base.join("home"),
+        Arc::new(Stub {
+            program: rig.base.join("stub"),
+        }),
+    );
+    restarted.folder().unwrap();
+    assert_eq!(std::fs::read_to_string(&soul_path).unwrap(), edited_soul);
+    assert_eq!(
+        std::fs::read_to_string(&memory_path).unwrap(),
+        oversized_memory
+    );
+
+    restarted.meeting_folder().unwrap();
+    assert_eq!(std::fs::read_to_string(&soul_path).unwrap(), edited_soul);
+    assert_eq!(
+        std::fs::read_to_string(&memory_path).unwrap(),
+        oversized_memory
+    );
+
+    let mut out = Output::default();
+    assert_eq!(
+        restarted.read_instructions(&mut out).text,
+        edited_soul.trim()
+    );
+}
+
 const COPILOT_STUB: &str = r#"#!/usr/bin/env python3
 import json, os, sys
 

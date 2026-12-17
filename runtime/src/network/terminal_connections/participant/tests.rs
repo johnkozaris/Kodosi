@@ -476,7 +476,7 @@ async fn the_host_closing_a_pipe_stops_its_forwarder_even_if_the_app_keeps_the_w
 
 #[cfg(feature = "host")]
 #[tokio::test]
-async fn an_offer_can_precede_the_route_and_a_late_notification_keeps_the_same_receiver() {
+async fn a_dropped_route_clears_a_stale_offer_and_a_late_notification_keeps_the_same_receiver() {
     let lanes = super::super::peers::tests::local_lanes().await;
     let media = lanes.viewer.media().unwrap();
     let (frames, _reader) = mpsc::channel(2);
@@ -487,7 +487,8 @@ async fn an_offer_can_precede_the_route_and_a_late_notification_keeps_the_same_r
         video: Video::Offered(9),
     };
     pipe.relink(None);
-    assert!(matches!(pipe.video, Video::Offered(9)));
+    assert!(matches!(pipe.video, Video::Idle));
+    pipe.video = Video::Offered(9);
     pipe.relink(Some(&media));
     let Video::Playing {
         _receiver: task, ..
@@ -495,6 +496,7 @@ async fn an_offer_can_precede_the_route_and_a_late_notification_keeps_the_same_r
     else {
         panic!("no receiver on the direct route")
     };
+    assert!(media.view(9).is_none(), "active flow cannot be overwritten");
     let active = task.abort_handle();
     pipe.relink(Some(&media));
     let Video::Playing {
