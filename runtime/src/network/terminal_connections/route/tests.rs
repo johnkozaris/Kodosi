@@ -26,6 +26,23 @@ impl Transport for Relay {
 
 type Service = mpsc::UnboundedSender<Result<Vec<u8>>>;
 
+async fn attach_host_lane(
+    paths: &mut Paths,
+    slots: usize,
+) -> (
+    mpsc::Sender<Vec<u8>>,
+    mpsc::Receiver<Vec<u8>>,
+    CancellationToken,
+) {
+    let (outgoing, sent) = mpsc::channel(slots);
+    let (peer, incoming) = mpsc::channel(8);
+    let stopped = CancellationToken::new();
+    assert!(paths.attach(Lane::memory(outgoing, incoming, stopped.clone())));
+    peer.send(numbered(RESUME, 0)).await.unwrap();
+    assert!(paths.went_direct().await);
+    (peer, sent, stopped)
+}
+
 fn routes() -> ((Route, Paths), (Route, Paths), Service) {
     let (to_host, from_viewer) = mpsc::unbounded_channel();
     let (to_viewer, from_host) = mpsc::unbounded_channel();
@@ -194,11 +211,7 @@ async fn a_direct_path_lost_mid_replay_keeps_input_and_resumes_in_order_on_the_r
     host.send(&mut Some(vec![1])).await.unwrap();
     assert_eq!(relay.receive().await.unwrap().unwrap(), data(1, 0, &[1]));
 
-    let (outgoing, stalled) = mpsc::channel(1);
-    let (peer, incoming) = mpsc::channel(4);
-    assert!(paths.attach(Lane::memory(outgoing, incoming, CancellationToken::new())));
-    peer.send(numbered(RESUME, 0)).await.unwrap();
-    assert!(paths.went_direct().await);
+    let (peer, stalled, _) = attach_host_lane(&mut paths, 1).await;
     peer.send(data(1, 0, b"key")).await.unwrap();
     let input = tokio::time::timeout(LATE, host.receive())
         .await
@@ -256,11 +269,7 @@ async fn a_full_relay_keeps_delivering_input_and_resumes_the_same_record() {
 #[tokio::test]
 async fn a_blocked_direct_write_does_not_hold_up_incoming_keystrokes() {
     let (_viewer, (mut host, mut paths), _service) = routes();
-    let (outgoing, mut stalled) = mpsc::channel(1);
-    let (peer, incoming) = mpsc::channel(4);
-    assert!(paths.attach(Lane::memory(outgoing, incoming, CancellationToken::new())));
-    peer.send(numbered(RESUME, 0)).await.unwrap();
-    assert!(paths.went_direct().await);
+    let (peer, mut stalled, _) = attach_host_lane(&mut paths, 1).await;
     host.send(&mut Some(b"screen".to_vec())).await.unwrap();
     tokio::time::timeout(Duration::from_secs(1), async {
         while host.outgoing.capacity() < SENDING {
@@ -325,8 +334,8 @@ async fn each_message_arrives_once_and_in_order_while_the_route_moves_to_a_lane_
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_silent_lane_ends_its_connection_and_what_it_swallowed_arrives_over_the_relay() {
-    let ((mut viewer, mut viewer_paths), (mut host, host_paths), _service) = routes();
+async fn a_silent_lane_recovers_on_a_live_relay_before_typing_is_late() {
+    let ((mut viewer, mut viewer_paths), (mut host, mut host_paths), _service) = routes();
     let (near, far, wire) = lanes();
     host_paths.attach(far);
     viewer_paths.attach(near);
@@ -335,13 +344,139 @@ async fn a_silent_lane_ends_its_connection_and_what_it_swallowed_arrives_over_th
 
     wire.silent.store(true, Ordering::Release);
     viewer.send(&mut Some(b"typed".to_vec())).await.unwrap();
-    host.send(&mut Some(b"echoed".to_vec())).await.unwrap();
-    let heard = tokio::time::timeout(Duration::from_secs(30), host.receive()).await;
-    assert_eq!(heard.unwrap().unwrap().unwrap(), "typed");
-    let heard = tokio::time::timeout(Duration::from_secs(30), viewer.receive()).await;
-    assert_eq!(heard.unwrap().unwrap().unwrap(), "echoed");
-    assert_eq!(*viewer_paths.path.borrow(), Path::Relay);
+    viewer.send(&mut Some(b"next".to_vec())).await.unwrap();
+    tokio::time::timeout(LATE, async {
+        assert_eq!(host.receive().await.unwrap().unwrap(), "typed");
+        host.send(&mut Some(b"echoed".to_vec())).await.unwrap();
+        assert_eq!(host.receive().await.unwrap().unwrap(), "next");
+        assert_eq!(viewer.receive().await.unwrap().unwrap(), "echoed");
+        assert!(viewer_paths.back_on_relay().await);
+        assert!(host_paths.back_on_relay().await);
+    })
+    .await
+    .unwrap();
+    assert!(!viewer_paths.late.has_changed().unwrap());
     assert!(wire.near_abandoned.is_cancelled() && wire.far_abandoned.is_cancelled());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stuck_lane_write_does_not_prevent_recovery_or_replay_a_confirmed_record() {
+    let (mut relay, pipe) = super::super::channel::tests::pipes();
+    let (host, mut paths) = Route::new(pipe, Role::Host);
+    let (_peer, _full, stopped) = attach_host_lane(&mut paths, 1).await;
+
+    // The resume reply occupies the lane's only slot.
+    host.send(&mut Some(b"one".to_vec())).await.unwrap();
+    host.send(&mut Some(b"two".to_vec())).await.unwrap();
+    let first = tokio::time::timeout(LATE, relay.receive()).await.unwrap();
+    assert_eq!(first.unwrap().unwrap(), data(1, 0, b"one"));
+    relay.send(&mut Some(numbered(ACK, 1))).await.unwrap();
+    assert_eq!(relay.receive().await.unwrap().unwrap(), numbered(RESUME, 0));
+    relay.send(&mut Some(numbered(RESUME, 1))).await.unwrap();
+    assert_eq!(relay.receive().await.unwrap().unwrap(), data(2, 0, b"two"));
+    assert!(stopped.is_cancelled());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_blocked_lane_acknowledgement_does_not_block_relay_input() {
+    let (mut relay, pipe) = super::super::channel::tests::pipes();
+    let (mut host, mut paths) = Route::new(pipe, Role::Host);
+    let (peer, _full, _) = attach_host_lane(&mut paths, 1).await;
+    peer.send(data(1, 0, b"key")).await.unwrap();
+    assert_eq!(host.receive().await.unwrap().unwrap(), "key");
+
+    // The lane's only slot still holds the resume reply when the ACK is due.
+    tokio::time::sleep(ACK_AFTER * 2).await;
+    relay.send(&mut Some(data(1, 0, b"key"))).await.unwrap();
+    assert_eq!(relay.receive().await.unwrap().unwrap(), numbered(ACK, 1));
+    relay.send(&mut Some(data(2, 0, b"next"))).await.unwrap();
+    let next = tokio::time::timeout(LATE, host.receive()).await.unwrap();
+    assert_eq!(next.unwrap().unwrap(), "next");
+    assert_eq!(relay.receive().await.unwrap().unwrap(), numbered(ACK, 2));
+    relay.send(&mut Some(numbered(RESUME, 0))).await.unwrap();
+    let resumed = tokio::time::timeout(LATE, relay.receive()).await.unwrap();
+    assert_eq!(resumed.unwrap().unwrap(), numbered(RESUME, 2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_backed_up_relay_does_not_delay_the_lane_or_mask_an_outage() {
+    let (_relay, pipe) = super::super::channel::tests::pipes();
+    let writer = pipe.outgoing.clone();
+    let _held = writer.reserve_many(writer.capacity()).await.unwrap();
+    let (mut host, mut paths) = Route::new(pipe, Role::Host);
+    let (peer, mut sent, _) = attach_host_lane(&mut paths, 1).await;
+    host.send(&mut Some(b"one".to_vec())).await.unwrap();
+    tokio::time::sleep(LATE + ACK_AFTER).await;
+    assert!(*paths.late.borrow());
+    assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
+    assert_eq!(sent.recv().await.unwrap(), data(1, 0, b"one"));
+    peer.send(data(1, 1, b"key")).await.unwrap();
+    assert_eq!(host.receive().await.unwrap().unwrap(), "key");
+    assert!(!*paths.late.borrow());
+    assert_eq!(*paths.path.borrow(), Path::Direct);
+}
+
+#[tokio::test(start_paused = true)]
+async fn output_crossing_a_lane_offer_can_be_confirmed_even_if_the_new_lane_goes_silent() {
+    let (mut relay, pipe) = super::super::channel::tests::pipes();
+    let (mut viewer, mut paths) = Route::new(pipe, Role::Viewer);
+    let (outgoing, mut sent) = mpsc::channel(8);
+    let (peer, incoming) = mpsc::channel(8);
+    assert!(paths.attach(Lane::memory(outgoing, incoming, CancellationToken::new())));
+    assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
+
+    relay.send(&mut Some(data(1, 0, b"output"))).await.unwrap();
+    assert_eq!(viewer.receive().await.unwrap().unwrap(), "output");
+    peer.send(numbered(RESUME, 0)).await.unwrap();
+    assert!(paths.went_direct().await);
+    let receipt = tokio::time::timeout(LATE, relay.receive()).await.unwrap();
+    assert_eq!(receipt.unwrap().unwrap(), numbered(ACK, 1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_receipt_for_pre_upgrade_output_cannot_demote_the_new_lane() {
+    let (mut relay, pipe) = super::super::channel::tests::pipes();
+    let (host, mut paths) = Route::new(pipe, Role::Host);
+    host.send(&mut Some(b"earlier".to_vec())).await.unwrap();
+    assert_eq!(
+        relay.receive().await.unwrap().unwrap(),
+        data(1, 0, b"earlier")
+    );
+
+    let (_peer, mut sent, _) = attach_host_lane(&mut paths, 8).await;
+    assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
+    assert_eq!(sent.recv().await.unwrap(), data(1, 0, b"earlier"));
+    tokio::time::sleep(Duration::from_millis(720)).await;
+    relay.send(&mut Some(numbered(ACK, 1))).await.unwrap();
+    host.send(&mut Some(b"later".to_vec())).await.unwrap();
+    assert_eq!(sent.recv().await.unwrap(), data(2, 0, b"later"));
+    assert_eq!(*paths.path.borrow(), Path::Direct);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_slow_lane_survives_a_slower_relay_and_a_late_receipt() {
+    let (mut relay, pipe) = super::super::channel::tests::pipes();
+    let (host, mut paths) = Route::new(pipe, Role::Host);
+    let (peer, mut sent, _) = attach_host_lane(&mut paths, 8).await;
+    assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
+
+    for n in 1..=2 {
+        let start = tokio::time::Instant::now();
+        host.send(&mut Some(b"key".to_vec())).await.unwrap();
+        let record = sent.recv().await.unwrap();
+        assert_eq!(record, data(n, 0, b"key"));
+        assert_eq!(relay.receive().await.unwrap().unwrap(), record);
+        if n == 2 {
+            relay.send(&mut Some(numbered(ACK, 1))).await.unwrap();
+        }
+        tokio::time::sleep_until(start + Duration::from_millis(1170)).await;
+        peer.send(numbered(ACK, n)).await.unwrap();
+    }
+    host.send(&mut Some(b"still direct".to_vec()))
+        .await
+        .unwrap();
+    assert_eq!(sent.recv().await.unwrap(), data(3, 0, b"still direct"));
+    assert_eq!(*paths.path.borrow(), Path::Direct);
 }
 
 #[tokio::test]
