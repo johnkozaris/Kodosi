@@ -23,22 +23,6 @@ private final class TerminalInputAuthority: Sendable {
     }
 }
 
-private final class TerminalSurfaceGenerationCell: Sendable {
-    private let generation = Mutex<UInt64>(0)
-
-    var value: UInt64 {
-        generation.withLock { $0 }
-    }
-
-    @discardableResult
-    func advance() -> UInt64 {
-        generation.withLock {
-            $0 &+= 1
-            return $0
-        }
-    }
-}
-
 final class TerminalAccessibilityUpdateRelay: Sendable {
     typealias Handler = @MainActor @Sendable () -> Bool
 
@@ -141,7 +125,10 @@ final class TerminalAccessibilityUpdateRelay: Sendable {
 
 @MainActor
 public final class TerminalRendererSession: ObservableObject {
-    public private(set) var nativeSurfaceGeneration: UInt64 = 0
+    public nonisolated var nativeSurfaceGeneration: UInt64 {
+        backend.surfaceGeneration
+    }
+
     #if os(iOS)
         @Published public private(set) var rowMetrics: TerminalRowMetrics?
         public let cursor = TerminalCursor()
@@ -161,7 +148,6 @@ public final class TerminalRendererSession: ObservableObject {
     ) {
         Self.configureDebugLoggingIfRequested()
         let inputAuthority = TerminalInputAuthority()
-        let surfaceGeneration = TerminalSurfaceGenerationCell()
         let accessibilityUpdateRelay = TerminalAccessibilityUpdateRelay()
         self.inputAuthority = inputAuthority
         self.accessibilityUpdateRelay = accessibilityUpdateRelay
@@ -170,7 +156,7 @@ public final class TerminalRendererSession: ObservableObject {
                 guard inputAuthority.isAllowed else { return }
                 write(data)
             },
-            resize: { viewport in
+            resize: { viewport, generation in
                 resize(
                     TerminalViewport(
                         columns: viewport.columns,
@@ -178,7 +164,7 @@ public final class TerminalRendererSession: ObservableObject {
                         cellWidthPixels: viewport.cellWidthPixels,
                         cellHeightPixels: viewport.cellHeightPixels,
                     ),
-                    surfaceGeneration.value,
+                    generation,
                 )
             },
         )
@@ -188,11 +174,9 @@ public final class TerminalRendererSession: ObservableObject {
             controller: TerminalController.shared,
             configuration: configuration,
         )
-        viewState.onSurfaceAttached = { [weak self] in
-            guard let self else { return }
-            let generation = surfaceGeneration.advance()
-            nativeSurfaceGeneration = generation
-            onSurfaceAttached(generation)
+        viewState.onSurfaceAttached = { [weak backend] in
+            guard let backend else { return }
+            onSurfaceAttached(backend.surfaceGeneration)
         }
         #if os(iOS)
             viewState.$surfaceSize
@@ -445,12 +429,12 @@ public final class TerminalRendererSession: ObservableObject {
     }
 
     @discardableResult
-    public nonisolated func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool) -> Bool {
-        guard backend.restoreCheckpointSynchronously(
+    public nonisolated func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool) -> UInt64? {
+        guard let generation = backend.restoreCheckpointSynchronously(
             snapshot, console: console, maximumBytes: Int(KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES),
-        ) else { return false }
+        ) else { return nil }
         accessibilityUpdateRelay.signal()
-        return true
+        return generation
     }
 
     private static func configureDebugLoggingIfRequested() {

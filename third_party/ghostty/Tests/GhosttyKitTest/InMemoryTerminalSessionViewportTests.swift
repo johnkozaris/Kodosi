@@ -9,7 +9,7 @@ struct InMemoryTerminalSessionViewportTests {
         let collector = LockedValues<InMemoryTerminalViewport>()
         let session = InMemoryTerminalSession(
             write: { _ in },
-            resize: { collector.append($0) }
+            resize: { size, _ in collector.append(size) }
         )
 
         InMemoryTerminalSession.receiveResizeCallback(

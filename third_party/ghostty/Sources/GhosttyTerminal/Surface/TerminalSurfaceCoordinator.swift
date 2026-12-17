@@ -10,7 +10,7 @@ final class TerminalSurfaceCoordinator {
     var controller: TerminalController? {
         didSet {
             guard controller !== oldValue else { return }
-            rebuildIfReady(removingBridgeFrom: oldValue)
+            rebuildIfReady(controllerChanged: true)
         }
     }
 
@@ -30,9 +30,8 @@ final class TerminalSurfaceCoordinator {
     }
 
     var surface: TerminalSurface?
-    let bridge = TerminalCallbackBridge()
-    private var attachedSession: InMemoryTerminalSession?
-    private var attachedRawSurface: ghostty_surface_t?
+    private(set) var bridge = TerminalCallbackBridge()
+    private var attachment: (session: InMemoryTerminalSession, surface: TerminalSurfaceAttachment)?
 
     var isAttached: () -> Bool = { false }
     var displayIDProvider: () -> UInt32? = { nil }
@@ -49,6 +48,8 @@ final class TerminalSurfaceCoordinator {
     var platformSetup: ((inout ghostty_surface_config_s) -> Void)?
     var onMetricsUpdate: (() -> Void)?
     var onCellSizeDidChange: (() -> Void)?
+    var onMouseShapeChange: ((ghostty_action_mouse_shape_e) -> Void)?
+    var onMouseVisibilityChange: ((Bool) -> Void)?
     var onSurfaceFreed: (() -> Void)?
     var onScreenChange: (@MainActor @Sendable () -> Void)?
 
@@ -61,14 +62,8 @@ final class TerminalSurfaceCoordinator {
     private var isSurfaceFocused = false
     private var pendingRebuild = false
 
-    init() {
-        bridge.onCellSizeChange = { [weak self] width, height in
-            self?.handleCellSizeChange(width: width, height: height)
-        }
-    }
-
-    func rebuildIfReady(removingBridgeFrom previousController: TerminalController? = nil) {
-        if surface != nil, previousController == nil, !hasValidViewSize {
+    func rebuildIfReady(controllerChanged: Bool = false) {
+        if surface != nil, !controllerChanged, !hasValidViewSize {
             pendingRebuild = true
             let size = viewSize()
             TerminalDebugLog.log(
@@ -79,11 +74,7 @@ final class TerminalSurfaceCoordinator {
         }
         pendingRebuild = false
 
-        if surface != nil || attachedSession != nil {
-            tearDownSurface(removingBridgeFrom: previousController ?? controller)
-        } else {
-            (previousController ?? controller)?.remove(bridge)
-        }
+        freeSurface()
         guard let controller else {
             TerminalDebugLog.log(.lifecycle, "surface rebuild skipped: missing controller")
             return
@@ -110,6 +101,14 @@ final class TerminalSurfaceCoordinator {
             .lifecycle,
             "surface rebuild scale=\(String(format: "%.2f", scale)) \(configuration.debugSummary)"
         )
+        let bridge = TerminalCallbackBridge(delegate: delegate)
+        bridge.hasFocus = isSurfaceFocused
+        bridge.onCellSizeChange = { [weak self] width, height in
+            self?.handleCellSizeChange(width: width, height: height)
+        }
+        bridge.onMouseShapeChange = onMouseShapeChange
+        bridge.onMouseVisibilityChange = onMouseVisibilityChange
+        self.bridge = bridge
         let rawSurface = controller.createSurface(
             bridge: bridge,
             configuration: configuration,
@@ -132,7 +131,12 @@ final class TerminalSurfaceCoordinator {
         applyFocus(newSurface, effectiveSurfaceFocused)
         TerminalDebugLog.log(.lifecycle, "surface rebuild succeeded")
         synchronizeMetrics()
-        attachInMemorySession(to: rawSurface)
+        let session = configuration.session
+        let attached = session.attach(rawSurface, onScreenChange: onScreenChange) { raw in
+            ghostty_surface_free(raw)
+            controller.remove(bridge)
+        }
+        attachment = (session, attached)
         reportViewport()
         (delegate as? any TerminalSurfaceLifecycleDelegate)?
             .terminalDidAttachSurface(newSurface)
@@ -302,51 +306,28 @@ final class TerminalSurfaceCoordinator {
     }
 
     func freeSurface() {
-        if surface != nil || attachedSession != nil {
-            TerminalDebugLog.log(.lifecycle, "free surface")
-            tearDownSurface(removingBridgeFrom: controller)
-        } else {
-            controller?.remove(bridge)
+        guard let surface else { return }
+        TerminalDebugLog.log(.lifecycle, "tear down surface")
+        pendingRebuild = false
+        if let attachment {
+            attachment.session.clearSurface(ifMatches: attachment.surface.rawValue)
         }
+        bridge.detach()
+        surface.setFocus(false)
+        surface.detach()
+        self.surface = nil
+        attachment = nil
+        lastAppliedScale = nil
+        lastAppliedPixelSize = nil
+        lastReportedOcclusion = nil
+        lastMetrics = nil
+        onSurfaceFreed?()
+        (delegate as? any TerminalSurfaceLifecycleDelegate)?
+            .terminalDidDetachSurface()
     }
 
     isolated deinit {
         freeSurface()
-    }
-
-    func attachInMemorySession(to rawSurface: ghostty_surface_t) {
-        attachedSession = configuration?.session
-        attachedRawSurface = rawSurface
-        bridge.session = attachedSession
-        attachedSession?.setSurface(rawSurface, onScreenChange: onScreenChange)
-    }
-
-    private func detachInMemorySession() {
-        attachedSession?.clearSurface(ifMatches: attachedRawSurface)
-        bridge.session = nil
-        attachedSession = nil
-        attachedRawSurface = nil
-    }
-
-    private func tearDownSurface(removingBridgeFrom controller: TerminalController?) {
-        TerminalDebugLog.log(.lifecycle, "tear down surface")
-        pendingRebuild = false
-        detachInMemorySession()
-        let hadSurface = surface != nil
-        surface?.setFocus(false)
-        surface?.free()
-        surface = nil
-        lastAppliedScale = nil
-        lastAppliedPixelSize = nil
-        lastReportedOcclusion = nil
-        bridge.rawSurface = nil
-        lastMetrics = nil
-        controller?.remove(bridge)
-        if hadSurface {
-            onSurfaceFreed?()
-            (delegate as? any TerminalSurfaceLifecycleDelegate)?
-                .terminalDidDetachSurface()
-        }
     }
 
     private func handleCellSizeChange(width: UInt32, height: UInt32) {

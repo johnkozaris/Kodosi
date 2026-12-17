@@ -6,30 +6,20 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     private static let slowSurfaceWriteThreshold: Duration = .milliseconds(500)
 
     private let surfaceAccess: InMemoryTerminalSurfaceAccess
-    private let screenChange = ScreenChangeSignal()
-    private let shownLock = NSLock()
-    private var shownSurface: ghostty_surface_t?
     private let lastResize = Mutex<InMemoryTerminalViewport?>(nil)
     private let writeHandler: @Sendable (Data) -> Void
-    private let resizeHandler: @Sendable (InMemoryTerminalViewport) -> Void
+    private let resizeHandler: @Sendable (InMemoryTerminalViewport, UInt64) -> Void
 
-    public init(
+    public convenience init(
         write: @escaping @Sendable (Data) -> Void,
-        resize: @escaping @Sendable (InMemoryTerminalViewport) -> Void
+        resize: @escaping @Sendable (InMemoryTerminalViewport, UInt64) -> Void
     ) {
-        writeHandler = write
-        resizeHandler = resize
-        surfaceAccess = InMemoryTerminalSurfaceAccess(
-            write: Self.writeToSurface,
-            hostResize: Self.resizeSurfaceToHost,
-            restore: Self.restoreSurfaceCheckpoint,
-            screenChanged: { [screenChange] in screenChange.signal() }
-        )
+        self.init(write: write, resize: resize, surfaceWrite: Self.writeToSurface)
     }
 
     init(
         write: @escaping @Sendable (Data) -> Void,
-        resize: @escaping @Sendable (InMemoryTerminalViewport) -> Void,
+        resize: @escaping @Sendable (InMemoryTerminalViewport, UInt64) -> Void,
         surfaceWrite: @escaping InMemoryTerminalSurfaceAccess.Write,
         surfaceHostResize: @escaping InMemoryTerminalSurfaceAccess.HostResize =
             InMemoryTerminalSession.resizeSurfaceToHost,
@@ -41,53 +31,37 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
         surfaceAccess = InMemoryTerminalSurfaceAccess(
             write: surfaceWrite,
             hostResize: surfaceHostResize,
-            restore: surfaceRestore,
-            screenChanged: { [screenChange] in screenChange.signal() }
+            restore: surfaceRestore
         )
     }
 
-    func setSurface(
-        _ surface: ghostty_surface_t?,
-        onScreenChange: (@MainActor @Sendable () -> Void)? = nil
-    ) {
-        observeScreenChanges(surface == nil ? nil : onScreenChange)
-        surfaceAccess.setSurface(surface)
-        shownLock.withLock { shownSurface = surface }
-        TerminalDebugLog.log(
-            .lifecycle,
-            "in-memory session surface=\(surface == nil ? "nil" : "set")"
-        )
+    func attach(
+        _ surface: ghostty_surface_t,
+        onScreenChange: (@MainActor @Sendable () -> Void)?,
+        release: @escaping @MainActor @Sendable (ghostty_surface_t) -> Void
+    ) -> TerminalSurfaceAttachment {
+        surfaceAccess.attach(surface, onScreenChange: onScreenChange, release: release)
     }
 
     func observeScreenChanges(_ handler: (@MainActor @Sendable () -> Void)?) {
-        screenChange.setHandler(handler)
+        surfaceAccess.observeScreenChanges(handler)
     }
 
-    func clearSurface(ifMatches expectedSurface: ghostty_surface_t?) {
-        guard surfaceAccess.clearSurface(ifMatches: expectedSurface) else {
-            TerminalDebugLog.log(
-                .lifecycle,
-                "in-memory session clear skipped expected=\(expectedSurface == nil ? "nil" : "set") current=\(surfaceAccess.currentSurface == nil ? "nil" : "set")"
-            )
-            return
-        }
-
-        shownLock.withLock {
-            if shownSurface == expectedSurface {
-                shownSurface = nil
-            }
-        }
-        screenChange.setHandler(nil)
-        TerminalDebugLog.log(.lifecycle, "in-memory session surface=nil matched")
+    func clearSurface(ifMatches expectedSurface: ghostty_surface_t) {
+        surfaceAccess.clearSurface(ifMatches: expectedSurface)
     }
 
     var currentSurface: ghostty_surface_t? {
         surfaceAccess.currentSurface
     }
 
+    public var surfaceGeneration: UInt64 {
+        surfaceAccess.surfaceGeneration
+    }
+
     func shows(_ surface: ghostty_surface_t?) -> Bool {
         guard let surface else { return false }
-        return shownLock.withLock { shownSurface == surface }
+        return currentSurface == surface
     }
 
     public var viewport: InMemoryTerminalViewport? {
@@ -176,17 +150,18 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
 
     @discardableResult
     public func restoreCheckpointSynchronously(_ data: Data, console: Bool) -> Bool {
-        restoreCheckpointSynchronously(data.span, console: console, maximumBytes: 8 * 1024 * 1024)
+        restoreCheckpointSynchronously(data.span, console: console, maximumBytes: 8 * 1024 * 1024) != nil
     }
 
-    /// The host lends the snapshot until restore returns. Its image budget is independent of queued writes.
+    /// The host lends the snapshot on its output thread until restore returns.
+    /// Return the generation actually restored, even if the view has since changed.
     @discardableResult
-    public func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool, maximumBytes: Int) -> Bool {
-        let restored = !snapshot.isEmpty && snapshot.count <= maximumBytes
-            && surfaceAccess.restoreCheckpointSynchronously(snapshot, console: console)
+    public func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool, maximumBytes: Int) -> UInt64? {
+        guard !snapshot.isEmpty, snapshot.count <= maximumBytes else { return nil }
+        let restored = surfaceAccess.restoreCheckpointSynchronously(snapshot, console: console)
         TerminalDebugLog.log(
             .lifecycle,
-            "terminal checkpoint \(restored ? "restored" : "rejected") bytes=\(snapshot.count)"
+            "terminal checkpoint \(restored == nil ? "rejected" : "restored") bytes=\(snapshot.count)"
         )
         return restored
     }
@@ -215,15 +190,8 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
         let bridge = Unmanaged<TerminalCallbackBridge>
             .fromOpaque(userdata)
             .takeUnretainedValue()
-        guard let session = bridge.session else { return }
+        guard let session = bridge.currentSession else { return }
         let data = Data(bytes: ptr, count: len)
-        guard session.shows(bridge.rawSurface) else {
-            TerminalDebugLog.log(
-                .input,
-                "host <- terminal dropped from a view that does not show it \(TerminalDebugLog.describe(data))"
-            )
-            return
-        }
         TerminalDebugLog.log(
             .input,
             "host <- terminal \(TerminalDebugLog.describe(data))"
@@ -258,7 +226,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
             .metrics,
             "resize dispatched cols=\(mergedResize.columns) rows=\(mergedResize.rows) pixels=\(mergedResize.widthPixels)x\(mergedResize.heightPixels) cell=\(mergedResize.cellWidthPixels)x\(mergedResize.cellHeightPixels)"
         )
-        resizeHandler(mergedResize)
+        resizeHandler(mergedResize, surfaceGeneration)
     }
 
     private static func mergedResize(
@@ -318,35 +286,6 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     ) -> Bool {
         snapshot.withUnsafeBufferPointer { buffer in
             ghostty_surface_checkpoint_restore(surface, buffer.baseAddress, buffer.count, !console) == GHOSTTY_RESULT_SUCCESS
-        }
-    }
-}
-
-private final class ScreenChangeSignal: Sendable {
-    private struct State {
-        var handler: (@MainActor @Sendable () -> Void)?
-        var scheduled = false
-    }
-
-    private let state = Mutex(State())
-
-    func setHandler(_ handler: (@MainActor @Sendable () -> Void)?) {
-        state.withLock { $0.handler = handler }
-    }
-
-    func signal() {
-        let schedules = state.withLock { state in
-            guard state.handler != nil, !state.scheduled else { return false }
-            state.scheduled = true
-            return true
-        }
-        guard schedules else { return }
-        DispatchQueue.main.async { [self] in
-            let handler = state.withLock { state in
-                state.scheduled = false
-                return state.handler
-            }
-            MainActor.assumeIsolated { handler?() }
         }
     }
 }

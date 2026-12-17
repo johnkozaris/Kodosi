@@ -27,7 +27,7 @@ struct TerminalSurfaceCoordinatorTests {
         init(configuration: TerminalConfiguration?) {
             view.wantsLayer = true
             let collector = collector
-            session = InMemoryTerminalSession(write: { _ in }, resize: { collector.append($0) })
+            session = InMemoryTerminalSession(write: { _ in }, resize: { size, _ in collector.append(size) })
             coordinator.isAttached = { true }
             coordinator.scaleFactor = { 2 }
             coordinator.viewSize = { [unowned self] in size }

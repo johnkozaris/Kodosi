@@ -136,14 +136,13 @@ private extension TerminalSessionManager {
     ) -> TerminalSubscriptionRegistry.CheckpointHandler {
         { [weak self, weak renderer] snapshot, console, columns, rows in
             guard link.token.isActive, let renderer,
-                  renderer.restoreCheckpointSynchronously(snapshot, console: console)
+                  let generation = renderer.restoreCheckpointSynchronously(snapshot, console: console)
             else {
                 return Int32(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED)
             }
-            Task { @MainActor [weak self, weak renderer] in
-                guard link.token.isActive, let renderer, self?.sessions[link.sessionId]?.token === link.token else { return }
+            Task { @MainActor [weak self] in
                 self?.noteCheckpointRestored(
-                    sessionId: link.sessionId, token: link.token, surfaceGeneration: renderer.nativeSurfaceGeneration, columns: columns, rows: rows,
+                    sessionId: link.sessionId, token: link.token, surfaceGeneration: generation, columns: columns, rows: rows,
                 )
             }
             return Int32(KODOSI_FFI_OK)

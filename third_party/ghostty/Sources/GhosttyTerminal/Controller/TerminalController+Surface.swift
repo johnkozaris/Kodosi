@@ -15,7 +15,6 @@ extension TerminalController {
         surfaceConfig.receive_userdata = surfaceConfig.userdata
         surfaceConfig.receive_buffer = InMemoryTerminalSession.receiveBufferCallback
         surfaceConfig.receive_resize = InMemoryTerminalSession.receiveResizeCallback
-        bridge.session = configuration.session
 
         if let fontSize = configuration.fontSize {
             surfaceConfig.font_size = fontSize
@@ -32,10 +31,8 @@ extension TerminalController {
         }
         guard let surface = ghostty_surface_new(app, &surfaceConfig) else { return nil }
         bridge.surfaceConfig = overrides
-        bridge.rawSurface = surface
-        if !retainedBridges.contains(where: { $0 === bridge }) {
-            retainedBridges.append(bridge)
-        }
+        bridge.attach(surface, to: configuration.session)
+        retainedBridges.append(bridge)
         return surface
     }
 

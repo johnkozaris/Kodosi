@@ -286,7 +286,8 @@ public final class TerminalSessionManager {
     ) {
         guard token.isActive,
               let managed = sessions[sessionId],
-              managed.token === token
+              managed.token === token,
+              managed.renderer.nativeSurfaceGeneration == surfaceGeneration
         else { return }
         managed.reflow.received(columns: columns, rows: rows)
         managed.restoredSurfaceGeneration = surfaceGeneration
@@ -315,6 +316,7 @@ public final class TerminalSessionManager {
 
     private func resizeViewport(_ viewport: TerminalViewport, sessionId: String, surfaceGeneration: UInt64) {
         guard let managed = sessions[sessionId], managed.token.isActive,
+              surfaceGeneration != 0, managed.renderer.nativeSurfaceGeneration == surfaceGeneration,
               renderStateBySession[sessionId] == .rendered else { return }
         managed.pendingResize?.cancel()
         managed.pendingResize = Task { [weak self] in
