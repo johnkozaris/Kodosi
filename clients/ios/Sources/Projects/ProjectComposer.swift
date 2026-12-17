@@ -5,6 +5,7 @@ import SwiftUI
 struct ProjectComposer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
+    @Environment(\.verticalSizeClass) private var height
     let projectId: String
     let targets: [ProjectMention]
     @State private var completion = ProjectMentionCompletion()
@@ -32,7 +33,7 @@ struct ProjectComposer: View {
                 TextField("Message the project", text: $state.message, axis: .vertical)
                     .textFieldStyle(.plain)
                     .tint(theme.colors.accent)
-                    .lineLimit(1 ... 6)
+                    .lineLimit(1 ... (height == .compact && focused ? 2 : 6))
                     .appTextStyle(.body)
                     .foregroundStyle(theme.colors.ink)
                     .focused($focused)

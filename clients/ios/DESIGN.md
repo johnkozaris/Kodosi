@@ -11,7 +11,8 @@ navigation:
   in JetBrains Mono at a user-selected font size in Settings (independent of Dynamic Type). The
   accessory key row above the keyboard adopts the terminal's theme, while the chat view follows
   the app's appearance.
-- The accessory key row never scrolls; its keys divide the available width evenly.
+- Accessory keys divide the available width evenly without scrolling. When one row would shrink
+  a key below 44 pt, the arrows move to a second row so the keys stay easy to hit.
 - Haptics fire when one of your sessions starts waiting or finishes, and when you send a message.
 - Talking in a chat replaces the composer with a talk bar: bars that rise with your voice beside
   what talking does, a stop key with a copper square in the place of the mic, and Send in its own

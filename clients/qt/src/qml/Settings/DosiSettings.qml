@@ -318,13 +318,15 @@ ColumnLayout {
                 anchors.fill: parent
                 radius: KodosiTheme.radiusLg
             }
-            ScrollView {
+            KScrollView {
                 id: editor
                 anchors.fill: parent
                 anchors.margins: 10
+                contentWidth: availableWidth
 
                 TextArea {
                     text: field.file.text
+                    rightPadding: 10
                     color: KodosiTheme.ink
                     selectionColor: KodosiTheme.accent
                     selectedTextColor: KodosiTheme.accentInk
