@@ -19,8 +19,9 @@ import {
 } from "@notes/contract";
 import { changes, compose, sameFiles, splice, type TextStep } from "./changes";
 import { mondayOf } from "./dates";
-import { sameInks } from "./ink";
-import { printSingleLine } from "./lines";
+import { PAGE, sameInk, sameInks } from "./ink";
+import { parse, printSingleLine } from "./lines";
+import { reanchor } from "./writing";
 
 const QUIET = 250;
 const SAVE_WITHIN = 2000;
@@ -105,20 +106,27 @@ function same(one: Body | undefined, other: Body): boolean {
   );
 }
 
-function canRollBack(before: Body, change: Changes): boolean {
+function canRollBack(before: Body, after: Body, change: Changes): boolean {
   if (!change.ink) return true;
   if (change.files) return false;
-  const edits = Object.entries(change.ink);
+  const { [PAGE]: page, ...drawings } = change.ink;
+  const edits = Object.entries(drawings);
   if (edits.length !== 1) return false;
   const [id, ink] = edits[0]!;
   if (!ink?.sketch || ink.insert || ink.remove || ink.rows || ink.paper !== before.ink[id]?.paper)
     return false;
-  if (!change.text) return true;
+  if (!change.text) return page === undefined;
   // An inserted sketch brings its own marker and a blank line, but never other typing.
   const { at, remove, insert } = change.text;
   if (before.ink[id] || before.text.slice(at, at + remove).trim()) return false;
   const marker = printSingleLine({ kind: "ink", text: id });
-  return insert.trim() === marker;
+  if (insert.trim() !== marker) return false;
+  if (page === undefined) return true;
+  const original = before.ink[PAGE];
+  const moved = after.ink[PAGE];
+  if (!original || !moved) return false;
+  const expected = reanchor(original, parse(before.text), parse(after.text));
+  return sameInk(expected, moved);
 }
 
 export function samePage(page: PageEntry, other: PageEntry | undefined): boolean {
@@ -989,7 +997,7 @@ export class Book {
         this.leaves.set(leaf, { epoch, rev, body });
         const refused = message.type === "full" && (!draft.pending || draft.fullRebased);
         const next = changes(from, draft.body);
-        if (refused && canRollBack(from, next)) {
+        if (refused && canRollBack(from, draft.body, next)) {
           this.forget(leaf);
           this.settleSaveWaiters(leaf, draft.version, false);
           this.hooks.changed(leaf);

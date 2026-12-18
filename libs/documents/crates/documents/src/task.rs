@@ -359,6 +359,7 @@ impl Task {
                 epoch,
                 0,
                 memory::seqs_of(&self.remembered),
+                Default::default(),
             )?;
             self.journal = Log::Active(journal);
             self.memory.forget(&self.path)?;
@@ -514,6 +515,7 @@ impl Task {
             epoch,
             self.document.rev(),
             seqs,
+            self.document.file_ids(),
         )?);
         self.memory.forget(&self.path)?;
         let file = self.disk.file()?.to_vec();

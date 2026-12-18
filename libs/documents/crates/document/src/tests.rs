@@ -271,10 +271,8 @@ fn a_seal_survives_save_delays_replay_and_stale_edits_after_rebase() {
     let restored = Document::<Sheet>::restore(
         file.clone(),
         Restored {
-            first_rev: 0,
             epoch: 1,
-            seqs: HashMap::new(),
-            saved: vec![],
+            ..Restored::default()
         },
         &records,
     )
@@ -431,9 +429,8 @@ fn reopening_keeps_the_same_merge_history_for_a_late_external_write() {
         world.original,
         Restored {
             epoch: 1,
-            first_rev: 0,
-            seqs: HashMap::new(),
             saved: world.saved,
+            ..Restored::default()
         },
         &world.records,
     )
@@ -462,8 +459,8 @@ fn restoring_a_rebased_document_rejects_gaps_and_impossible_save_markers() {
             Restored {
                 epoch: 2,
                 first_rev: 7,
-                seqs: HashMap::new(),
                 saved,
+                ..Restored::default()
             },
             &revisions.iter().copied().map(record).collect::<Vec<_>>(),
         )
@@ -802,9 +799,9 @@ impl World {
             self.original.clone(),
             Restored {
                 epoch: 1,
-                first_rev: 0,
                 seqs,
                 saved: self.saved.clone(),
+                ..Restored::default()
             },
             &self.records,
         )

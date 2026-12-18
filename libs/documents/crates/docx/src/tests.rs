@@ -678,9 +678,8 @@ fn an_outside_writer_can_extend_its_copy_after_autosave_and_restart() {
             original.clone(),
             Restored {
                 epoch: 1,
-                first_rev: 0,
-                seqs: Default::default(),
                 saved,
+                ..Restored::default()
             },
             records,
         )

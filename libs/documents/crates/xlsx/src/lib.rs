@@ -9,7 +9,11 @@ mod place;
 mod read;
 mod write;
 
-use document::{Answer, Assets, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use std::collections::HashSet;
+
+use document::{
+    Answer, Assets, FileIds, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable,
+};
 
 pub use blank::new_file;
 pub use model::{Cell, CellChange, Change, Model, Query, Value, Xlsx};
@@ -24,10 +28,32 @@ impl Format for Xlsx {
         read::read(file)
     }
 
-    fn match_ids(file: &mut Model, live: &Model) {
+    fn file_ids(model: &Model) -> FileIds {
+        FileIds {
+            last_number: model.last_number,
+            aliases: model
+                .sheets
+                .iter()
+                .filter(|tab| tab.id != tab.number.to_string())
+                .map(|tab| (tab.number, tab.id.clone()))
+                .collect(),
+        }
+    }
+
+    fn match_ids(file: &mut Model, ids: &FileIds) {
+        let reserved: HashSet<_> = ids.aliases.values().collect();
+        file.last_number = ids.last_number;
         for tab in &mut file.sheets {
-            if let Some(known) = live.sheets.iter().find(|sheet| sheet.number == tab.number) {
-                tab.id.clone_from(&known.id);
+            file.last_number = file.last_number.max(tab.number);
+            if let Some(alias) = ids.aliases.get(&tab.number) {
+                tab.id.clone_from(alias);
+            } else {
+                // Start fresh for each candidate. A numeric editor ID can
+                // already belong to a different sheet in a sparse workbook.
+                tab.id = tab.number.to_string();
+                while reserved.contains(&tab.id) {
+                    tab.id.push('_');
+                }
             }
         }
     }

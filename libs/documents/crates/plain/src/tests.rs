@@ -283,9 +283,7 @@ fn consecutive_outside_writes_after_an_unsaved_local_edit_do_not_corrupt_or_stal
         original,
         document::Restored {
             epoch: 1,
-            first_rev: 0,
-            seqs: HashMap::new(),
-            saved: vec![],
+            ..document::Restored::default()
         },
         &records,
     )

@@ -7,7 +7,7 @@ use crate::{
         MOST_COLUMNS, MOST_ROWS, SheetEdits, Shift, edit_sheets, parse_range, shift_formula,
         shift_ranges,
     },
-    model::{Cell, CellChange, Change, Frozen, Look, Model, Sheet, SheetSource},
+    model::{Cell, CellChange, Change, Frozen, Look, Model, Sheet, SheetSource, Value},
     ops,
 };
 
@@ -759,12 +759,15 @@ struct LocalEdits<'a> {
     renamed_or_removed: HashSet<&'a str>,
     has_tab_edit: bool,
     has_formula: bool,
+    has_number: bool,
 }
 
 impl<'a> LocalEdits<'a> {
     fn add(&mut self, change: &'a Change) {
         self.has_tab_edit |= is_tab_edit(change);
         self.has_formula |= has_formula(change);
+        self.has_number |= matches!(change, Change::Cells { cells, .. }
+            if cells.iter().any(|cell| matches!(cell.value, Some(Some(Value::Number(_))))));
         self.sheets.extend(sheet_of(change));
         match change {
             Change::Group { changes } => {
@@ -833,6 +836,8 @@ impl<'a> LocalEdits<'a> {
         }
         match change {
             Change::Group { changes } => changes.iter().any(|inner| self.conflicts(inner)),
+            // Excel stores dates as numbers relative to the workbook calendar.
+            Change::DateSystem { .. } => self.has_number || self.has_formula,
             Change::Size {
                 sheet,
                 widths,

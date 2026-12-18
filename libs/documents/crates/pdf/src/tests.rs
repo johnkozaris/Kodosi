@@ -147,9 +147,7 @@ fn a_field_save_keeps_external_page_edits_with_unchanged_geometry() {
     let original = pdf_file();
     let restored = Restored {
         epoch: 1,
-        first_rev: 0,
-        seqs: Default::default(),
-        saved: vec![],
+        ..Restored::default()
     };
     let mut records = vec![
         serde_json::to_vec(&Changed {

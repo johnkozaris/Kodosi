@@ -10,7 +10,7 @@ use crate::{
         self, Catchup, Changed, ClosedReason, Frame, Hash, Peer, RefusedReason, Rev, Seq, ToClient,
         ToDocument, Viewer,
     },
-    format::{Assets, Format, Ordered, Refused, Unreadable},
+    format::{Assets, FileIds, Format, Ordered, Refused, Unreadable},
 };
 
 const MOST_SAVED_STATES: usize = 32;
@@ -74,11 +74,12 @@ pub enum Effect {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Restored {
     pub epoch: u64,
     pub first_rev: Rev,
     pub seqs: HashMap<String, Seq>,
+    pub ids: FileIds,
     pub saved: Vec<Rev>,
 }
 
@@ -98,6 +99,7 @@ pub struct Document<F: Format> {
     model: F::Model,
     assets: Assets,
     original: Vec<u8>,
+    original_ids: FileIds,
     external: Option<External<F::Model>>,
     epoch: u64,
     first_rev: Rev,
@@ -118,18 +120,25 @@ impl<F: Format> Document<F> {
         taken: HashMap<String, Seq>,
     ) -> Result<Self, Unreadable> {
         F::opens(&file)?;
-        let mut document = Self::start(file, epoch, 0)?;
+        let mut document = Self::start(file, epoch, 0, FileIds::default())?;
         document.seqs = taken;
         Ok(document)
     }
 
-    fn start(file: Vec<u8>, epoch: u64, first_rev: Rev) -> Result<Self, Unreadable> {
+    fn start(
+        file: Vec<u8>,
+        epoch: u64,
+        first_rev: Rev,
+        original_ids: FileIds,
+    ) -> Result<Self, Unreadable> {
         let mut assets = Assets::default();
-        let model = F::read(&file, &mut assets)?;
+        let mut model = F::read(&file, &mut assets)?;
+        F::match_ids(&mut model, &original_ids);
         Ok(Self {
             model,
             assets,
             original: file,
+            original_ids,
             external: None,
             epoch,
             first_rev,
@@ -149,7 +158,7 @@ impl<F: Format> Document<F> {
         restored: Restored,
         records: &[Vec<u8>],
     ) -> Result<Self, Unreadable> {
-        let mut document = Self::start(original, restored.epoch, restored.first_rev)?;
+        let mut document = Self::start(original, restored.epoch, restored.first_rev, restored.ids)?;
         document.seqs = restored.seqs;
         for record in records {
             let (record, outside) = journal_parts(record);
@@ -226,6 +235,10 @@ impl<F: Format> Document<F> {
 
     pub fn seqs(&self) -> &HashMap<String, Seq> {
         &self.seqs
+    }
+
+    pub fn file_ids(&self) -> FileIds {
+        F::file_ids(&self.model)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -664,7 +677,7 @@ impl<F: Format> Document<F> {
     fn nearest_changes(&mut self, new: &mut F::Model) -> Option<(Rev, Vec<F::Change>)> {
         let mut assets = self.assets.clone();
         let mut state = F::read(&self.original, &mut assets).ok()?;
-        F::match_ids(&mut state, &self.model);
+        F::match_ids(&mut state, &self.original_ids);
         let mut applied = self.first_rev;
         let mut distance = usize::MAX;
         let mut nearest = None;
@@ -680,12 +693,12 @@ impl<F: Format> Document<F> {
             let base = if !has_local {
                 &self.model
             } else if let Some(ext) = self.external.as_mut().filter(|ext| ext.saved == saved) {
-                F::match_ids(&mut ext.model, &state);
+                F::match_ids(&mut ext.model, &F::file_ids(&state));
                 &ext.model
             } else {
                 &state
             };
-            F::match_ids(new, base);
+            F::match_ids(new, &F::file_ids(base));
             let changes = F::compare(base, new);
             let cost = F::distance(&changes);
             if cost > distance {
@@ -753,6 +766,7 @@ impl<F: Format> Document<F> {
             self.assets.retain_only(&hash);
         }
         self.original = file;
+        self.original_ids = self.file_ids();
         self.external = None;
         self.first_rev = self.rev;
         self.log.clear();

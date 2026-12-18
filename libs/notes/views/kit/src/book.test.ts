@@ -786,6 +786,34 @@ test("a full page rolls back just the sketch and its editor-inserted blank line"
   }
 });
 
+test("a refused sketch above handwriting rolls back only its own anchor shift", () => {
+  const stroke = { id: 1, row: 1, width: 2, points: [10, 10, 120] };
+  const page = { height: 1000, strokes: [stroke] };
+  const original = { text: "Notes\nMore", ink: { "page:": page }, files: {} };
+  for (const row of [3, 4]) {
+    const { book, leaf, sent } = opened(original);
+    const ink = {
+      "page:": { ...page, strokes: [{ ...stroke, row }] },
+      s: { height: 640, strokes: [], sketch: [{ d: "M0 0L1 1", rgb: 0, tenths: 15 }] },
+    };
+    const text = "Notes\n![](ink:s)\n\nMore";
+    book.edited(leaf, text, ink, {});
+    book.take({
+      type: "full",
+      to: book.view,
+      leaf,
+      seq: sent[0]!.seq,
+      epoch: "original",
+      rev: 5,
+      seen: 0,
+      body: original,
+    });
+    expect(book.hasFailed(leaf)).toBe(row !== 3);
+    expect(book.body(leaf)).toEqual(row === 3 ? original : { text, ink, files: {} });
+    book.close();
+  }
+});
+
 test("a refused sketch insertion or replacement rolls back cleanly and reports the page as full", async () => {
   const sent: ToNotes[] = [];
   const fullCalls: string[] = [];
