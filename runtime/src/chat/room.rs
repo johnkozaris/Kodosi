@@ -1,6 +1,7 @@
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -17,6 +18,7 @@ use super::{
     ChatFrame, ChatPerson, ChatRequest, MOST_MESSAGE, MOST_QUEUED,
     agent::{self, Agent, Route, Stop},
     mention::{Message, Peer, Peers},
+    pictures::Cache,
     state::Chat,
 };
 use crate::{
@@ -132,7 +134,7 @@ impl ChatHandle {
         id: String,
         peers: Option<watch::Receiver<Peers>>,
         files: Option<PathBuf>,
-        pictures: Option<PathBuf>,
+        pictures: Option<Arc<Cache>>,
     ) -> Self {
         let (jobs, receiver) = mpsc::channel(JOBS);
         let (linked, linking) = watch::channel(None);
@@ -286,11 +288,17 @@ impl Drop for Viewer {
     }
 }
 
+struct Receipt {
+    id: String,
+    destination: String,
+    conversation: u64,
+}
+
 struct Room {
     id: String,
     peers: Option<watch::Receiver<Peers>>,
     files: Option<PathBuf>,
-    pictures: Option<PathBuf>,
+    pictures: Option<Arc<Cache>>,
     jobs: mpsc::Receiver<Job>,
     own: mpsc::WeakSender<Job>,
     linked: watch::Sender<Option<ChatAgent>>,
@@ -315,7 +323,7 @@ struct Room {
     decisions: HashMap<String, Value>,
     viewers: HashMap<u64, Viewer>,
     made: u64,
-    taken: VecDeque<String>,
+    taken: VecDeque<Receipt>,
     resume: Option<tokio_util::sync::DropGuard>,
 }
 
@@ -644,9 +652,18 @@ impl Room {
                 self.viewers.remove(&viewer);
                 return;
             };
+            let current = destination == self.chat.destination();
+            let previous = self
+                .taken
+                .iter()
+                .find(|receipt| receipt.id == id)
+                .map(|receipt| {
+                    receipt.destination == destination
+                        || current && receipt.conversation == self.chat.conversation
+                });
             let taken = match attached {
-                _ if self.taken.contains(&id) => Ok(()),
-                _ if destination != self.chat.destination() => {
+                _ if previous == Some(true) => Ok(()),
+                _ if previous.is_some() || !current => {
                     Err(text!("This message was not sent to the new conversation."))
                 }
                 Ok(attached) => {
@@ -661,14 +678,19 @@ impl Room {
                 }
                 Err(refusal) => Err(refusal),
             };
-            if taken.is_ok() && !self.taken.contains(&id) {
+            if taken.is_ok() && previous.is_none() {
                 if self.taken.len() == MOST_TAKEN {
                     self.taken.pop_front();
                 }
-                self.taken.push_back(id.clone());
+                self.taken.push_back(Receipt {
+                    id: id.clone(),
+                    destination: destination.clone(),
+                    conversation: self.chat.conversation,
+                });
             }
             drop(reply.send(encoded(&ChatFrame::Sent {
                 id,
+                destination,
                 refusal: taken.err(),
             })));
             return;
@@ -1037,7 +1059,7 @@ fn encoded(frame: &ChatFrame) -> Vec<u8> {
 }
 
 async fn picture_frame(
-    folder: Option<PathBuf>,
+    folder: Option<Arc<Cache>>,
     sent: Option<PathBuf>,
     name: String,
     small: bool,
@@ -1047,7 +1069,7 @@ async fn picture_frame(
     let asked = name.clone();
     let part = match folder {
         Some(folder) => tokio::task::spawn_blocking(move || {
-            picture_part(&folder, sent.as_deref(), &asked, side, offset, PART_BYTES)
+            picture_part(&folder.0, sent.as_deref(), &asked, side, offset, PART_BYTES)
         })
         .await
         .ok()
@@ -1085,7 +1107,7 @@ fn read_request(frame: &[u8]) -> Option<(ChatRequest, Result<Attached, Text>)> {
     else {
         return Some((request, Ok(Attached::default())));
     };
-    if !super::is_message_id(&id) {
+    if !super::is_message_id(&id) || destination.len() > super::MOST_MESSAGE_ID {
         tracing::warn!("a chat message came with an id that it does not take");
         return None;
     }

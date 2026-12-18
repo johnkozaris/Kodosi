@@ -997,7 +997,7 @@ async fn send_message(
     chat: &OpenDocument,
     (id, picture): (&str, &str),
     requests: &mut mpsc::Receiver<crate::network::TestRemoteRequest>,
-) -> (String, String, Vec<u8>) {
+) -> (String, String, String, Vec<u8>) {
     use base64::Engine as _;
     let request = Uuid::now_v7().to_string();
     let send = Command::ChatSend {
@@ -1021,20 +1021,25 @@ async fn send_message(
     let mut frame = Vec::new();
     loop {
         frame.extend_from_slice(&pipe_part(requests).await);
-        if let Ok(crate::chat::ChatRequest::Send { id, pictures, .. }) =
-            serde_json::from_slice(&frame)
+        if let Ok(crate::chat::ChatRequest::Send {
+            id,
+            destination,
+            pictures,
+            ..
+        }) = serde_json::from_slice(&frame)
         {
             let picture = base64::engine::general_purpose::STANDARD
                 .decode(&pictures[0])
                 .unwrap();
-            return (request, id, picture);
+            return (request, id, destination, picture);
         }
     }
 }
 
-fn sent(id: &str, refusal: Option<crate::text::Text>) -> Vec<u8> {
+fn sent(id: &str, destination: &str, refusal: Option<crate::text::Text>) -> Vec<u8> {
     serde_json::to_vec(&crate::chat::ChatFrame::Sent {
         id: id.to_owned(),
+        destination: destination.to_owned(),
         refusal,
     })
     .unwrap()
@@ -1108,37 +1113,38 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
     let photo = photo.to_string_lossy().into_owned();
     let mut events = runtime.events.subscribe();
 
-    let (request, taken, sent_photo) =
+    let (request, taken, destination, sent_photo) =
         send_message(&mut runtime, &chat, ("a", &photo), &mut requests).await;
     assert_eq!(taken, "a");
     assert_bare(
         PHOTO,
         &crate::terminal::Picture::new(sent_photo.into()).unwrap(),
     );
-    frames.send(sent(&taken, None)).await.unwrap();
+    frames.send(sent(&taken, &destination, None)).await.unwrap();
     runtime.change(changes.recv().await.unwrap());
     assert_eq!(
         chat_answer(&mut events, &request).await["type"],
         "chat.result"
     );
 
-    let (request, refused, _) =
+    let (request, refused, destination, _) =
         send_message(&mut runtime, &chat, ("b", &photo), &mut requests).await;
     let away = text!("The agent takes no messages now. Send it again once it is back.");
     frames
-        .send(sent(&refused, Some(away.clone())))
+        .send(sent(&refused, &destination, Some(away.clone())))
         .await
         .unwrap();
     runtime.change(changes.recv().await.unwrap());
     let refusal = chat_answer(&mut events, &request).await;
     assert_eq!(refusal["type"], "chat.error");
+    assert_eq!(refusal["refused"], true);
     assert_eq!(refusal["message"], away.to_string());
     assert!(
         chat.events.try_recv().is_err(),
         "the app hears no frame of the answers"
     );
 
-    let (request, _, _) = send_message(&mut runtime, &chat, ("c", &photo), &mut requests).await;
+    let (request, _, _, _) = send_message(&mut runtime, &chat, ("c", &photo), &mut requests).await;
     drop(frames);
     pipe_ended(&mut runtime, &mut changes).await;
     runtime.expire_messages();
@@ -1151,7 +1157,7 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
     attempt_finished(&mut runtime).await;
     pipe_opened(&mut requests).await;
     for id in ["c", "d"] {
-        let (_, sent, _) = send_message(&mut runtime, &chat, (id, &photo), &mut requests).await;
+        let (_, sent, _, _) = send_message(&mut runtime, &chat, (id, &photo), &mut requests).await;
         assert_eq!(
             sent, id,
             "the app says which message it sends again, and which is new"
@@ -1375,11 +1381,12 @@ async fn a_message_sent_again_while_it_waits_goes_once_and_its_last_request_hear
     std::fs::write(&photo, crate::terminal::picture_fixtures::PHOTO).unwrap();
     let photo = photo.to_string_lossy().into_owned();
     let mut events = runtime.events.subscribe();
-    let (_, id, _) = send_message(&mut runtime, &chat, ("a", &photo), &mut requests).await;
+    let (_, id, destination, _) =
+        send_message(&mut runtime, &chat, ("a", &photo), &mut requests).await;
 
     let again = Uuid::now_v7().to_string();
     let send = Command::ChatSend {
-        destination: Uuid::now_v7().to_string(),
+        destination: destination.clone(),
         request_id: again.clone(),
         pipe: chat.pipe.to_string(),
         message_id: id.clone(),
@@ -1396,7 +1403,13 @@ async fn a_message_sent_again_while_it_waits_goes_once_and_its_last_request_hear
         Origin::App,
     );
     assert!(runtime.jobs.is_empty() && requests.try_recv().is_err());
-    frames.send(sent(&id, None)).await.unwrap();
+    frames
+        .send(sent(&id, &Uuid::now_v7().to_string(), None))
+        .await
+        .unwrap();
+    runtime.change(changes.recv().await.unwrap());
+    assert!(events.try_recv().is_err());
+    frames.send(sent(&id, &destination, None)).await.unwrap();
     runtime.change(changes.recv().await.unwrap());
     assert_eq!(
         chat_answer(&mut events, &again).await["type"],
@@ -2270,6 +2283,55 @@ fn heard_by(events: &mut broadcast::Receiver<Event>) -> Vec<(Option<Uuid>, Value
             (event.recipient, value)
         })
         .collect()
+}
+
+#[cfg(feature = "host")]
+#[tokio::test]
+async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session() {
+    let (mut runtime, _storage) = registry_fixture();
+    let root = &runtime.config.data_root;
+    let id = Uuid::now_v7();
+    let screen = runtime.restore.screen_file(id);
+    std::fs::create_dir_all(screen.parent().unwrap()).unwrap();
+    std::fs::write(&screen, b"Build output").unwrap();
+    let list = root.join("terminals.json");
+    std::fs::write(&list, json!([{"name":"Build","id":id}]).to_string()).unwrap();
+    runtime.restore = restore::Restore::load(root);
+    for _ in 0..MAX_JOBS {
+        runtime.spawn(std::future::pending());
+    }
+
+    runtime.restore_saved();
+    runtime.save_terminals(HashMap::new());
+    runtime.restore.finish(false).await;
+    runtime.restore.keep_screens(Vec::new());
+    let saved: Vec<restore::Saved> = serde_json::from_slice(&std::fs::read(list).unwrap()).unwrap();
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].id, id);
+    assert_eq!(std::fs::read(&screen).unwrap(), b"Build output");
+
+    runtime.jobs.shutdown().await;
+    runtime.config.initial_shell = Some(
+        runtime
+            .config
+            .home
+            .join("missing-shell")
+            .to_string_lossy()
+            .into_owned(),
+    );
+    runtime.catch_up();
+    assert_eq!(runtime.creating.len(), 1);
+    complete_next_job(&mut runtime).await;
+    runtime.catch_up();
+    assert!(runtime.creating.is_empty() && runtime.local.is_empty());
+    runtime.save_terminals(HashMap::new());
+    runtime.restore.finish(false).await;
+    runtime.restore.keep_screens(Vec::new());
+    assert_eq!(
+        restore::Restore::load(&runtime.config.data_root).take(),
+        saved
+    );
+    assert_eq!(std::fs::read(screen).unwrap(), b"Build output");
 }
 
 #[cfg(feature = "host")]

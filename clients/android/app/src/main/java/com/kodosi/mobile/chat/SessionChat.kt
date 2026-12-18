@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.canvas.DocumentLink
+import com.kodosi.mobile.runtime.Refused
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.UuidV7
@@ -438,7 +439,11 @@ class SessionChat internal constructor(
                 } else {
                     keep(spoken)
                 }
-                if (draft.text.toString().trim() != message.words) attempt.value = null
+                if (draft.text.toString().trim() != message.words) {
+                    attempt.value = null
+                } else if (failure is Refused) {
+                    attempt.value = message.copy(id = UuidV7.generate())
+                }
                 unsent.value = failure.message
             } finally {
                 sending.value = false

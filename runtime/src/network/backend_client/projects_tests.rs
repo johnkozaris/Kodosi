@@ -1204,13 +1204,22 @@ async fn only_a_quota_refusal_can_shorten_a_dosi_reply_and_it_does_not_revoke_ac
 }
 
 #[cfg(feature = "host")]
+fn workspace_write(edit: crate::dosi::WorkspaceEdit, before: &str) -> crate::dosi::WorkspaceWrite {
+    crate::dosi::WorkspaceWrite {
+        edit,
+        base: crate::hex::sha256_hex(before.as_bytes()),
+        previous: None,
+    }
+}
+
+#[cfg(feature = "host")]
 #[tokio::test]
 async fn a_dosi_sync_queued_by_another_account_cannot_use_the_current_project() {
     let (_root, network, _, fake) = dosi_project().await;
     let other = Uuid::now_v7();
     let edit = crate::dosi::WorkspaceEdit::Memory(Some("Private".to_owned()));
     assert!(matches!(
-        network.dosi_save(other, edit).await,
+        network.dosi_save(other, &workspace_write(edit, "")).await,
         Err(Error::Stale)
     ));
     assert!(matches!(
@@ -1239,10 +1248,17 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     let brief = SharedText {
         text: Some("Be brief.".into()),
     };
-    network
-        .dosi_save(user, WorkspaceEdit::Instructions(brief.text.clone()))
-        .await
-        .unwrap();
+    let first = workspace_write(WorkspaceEdit::Instructions(brief.text.clone()), "");
+    network.dosi_save(user, &first).await.unwrap();
+    assert!(matches!(
+        network.dosi_save(user, &first).await.unwrap(),
+        crate::dosi::WorkspaceResult::Confirmed(3)
+    ));
+    let stale = workspace_write(WorkspaceEdit::Instructions(None), "An older version");
+    assert!(matches!(
+        network.dosi_save(user, &stale).await.unwrap(),
+        crate::dosi::WorkspaceResult::Changed(_)
+    ));
     let log = network.dosi_read(user, 0).await.unwrap();
     assert_eq!(
         log.entries
@@ -1260,7 +1276,10 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
 
     let standard = SharedText { text: None };
     network
-        .dosi_save(user, WorkspaceEdit::Instructions(None))
+        .dosi_save(
+            user,
+            &workspace_write(WorkspaceEdit::Instructions(None), "Be brief."),
+        )
         .await
         .unwrap();
     let later = network.dosi_read(user, 3).await.unwrap();
@@ -1271,7 +1290,10 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
         text: Some("# Memory\n\nPrefers terse answers.".into()),
     };
     network
-        .dosi_save(user, WorkspaceEdit::Memory(memory.text.clone()))
+        .dosi_save(
+            user,
+            &workspace_write(WorkspaceEdit::Memory(memory.text.clone()), ""),
+        )
         .await
         .unwrap();
     let with_memory = network.dosi_read(user, 4).await.unwrap();

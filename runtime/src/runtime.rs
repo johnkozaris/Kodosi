@@ -757,7 +757,12 @@ fn answer(command: &Command, outcome: std::result::Result<(), &Error>) -> Value 
         }
         Err(error) => {
             let mut value = json!({"type":format!("{area}.error"), "requestId":command.request_id(), "operation":operation, "message":error.text()});
-            if matches!(error, Error::NotAllowed(_)) {
+            if matches!(error, Error::NotAllowed(_))
+                || matches!(
+                    (command, error),
+                    (Command::ChatSend { .. }, Error::Refused(_))
+                )
+            {
                 value["refused"] = json!(true);
             }
             value
@@ -2605,6 +2610,8 @@ impl Runtime {
     }
 
     fn catch_up(&mut self) {
+        #[cfg(feature = "host")]
+        self.start_waiting_restores();
         if self.faces.expire(tokio::time::Instant::now()) {
             self.publish_catalog();
         }
@@ -3042,7 +3049,17 @@ impl Runtime {
                 "the terminals of the last host come back"
             );
         }
-        for saved in saved {
+        self.restore.waiting.extend(saved);
+        self.start_waiting_restores();
+    }
+
+    #[cfg(feature = "host")]
+    fn start_waiting_restores(&mut self) {
+        while !self.restore.waiting.is_empty()
+            && self.jobs.len() < MAX_JOBS
+            && self.local.len() + self.creating.len() < MAX_SESSIONS
+            && let Some(saved) = self.restore.waiting.pop_front()
+        {
             let command = Command::CreateSession {
                 request_id: Uuid::now_v7().to_string(),
                 name: saved.name.clone(),
@@ -3069,8 +3086,9 @@ impl Runtime {
                     self.restore.starting.insert(id, saved);
                 }
                 Err(error) => {
-                    self.restore.forget_screen(saved.id);
-                    tracing::warn!(%error, name = %saved.name, "a terminal did not come back");
+                    self.restore.waiting.push_front(saved);
+                    tracing::debug!(%error, "a terminal waits for room to come back");
+                    break;
                 }
             }
         }
@@ -4635,6 +4653,7 @@ impl Runtime {
 
     #[cfg(feature = "host")]
     fn ended(&mut self, id: Uuid) {
+        self.links.retire(id);
         self.mentions.forget(id);
         self.agent_changes.forget(id);
         if let Some(worktree) = self
@@ -4973,8 +4992,13 @@ impl Runtime {
                 attempt,
                 carried,
             } => self.document_ended(pipe, attempt, carried),
-            SessionChange::ChatSent { pipe, id, refusal } => {
-                self.message_answered(pipe, &id, refusal);
+            SessionChange::ChatSent {
+                pipe,
+                id,
+                destination,
+                refusal,
+            } => {
+                self.message_answered(pipe, &id, &destination, refusal);
             }
             SessionChange::ChatPicture {
                 pipe,

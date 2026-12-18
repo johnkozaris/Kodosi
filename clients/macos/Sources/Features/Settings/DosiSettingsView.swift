@@ -266,9 +266,11 @@ private struct DosiFileEditor: View {
     var body: some View {
         let usage = usage
         let edited = draft.stored?.edited == true
+        let problem = memory ? deps.dosi.snapshot?.memoryProblem : deps.dosi.snapshot?.instructionsProblem
+        let needsSave = draft.changed || (problem != nil && draft.stored != nil)
         let original = memory ? String(localized: "Empty") : String(localized: "Standard")
         VStack(alignment: .leading, spacing: 8) {
-            ListGroup(footer: editing ? footer : nil) {
+            ListGroup(footer: editing && problem == nil ? footer : nil) {
                 ListRow(memory ? String(localized: "Memory") : String(localized: "Instructions"),
                         subtitle: edited ? String(localized: "Yours") : original,
                         symbol: memory ? .pin : .agent, tint: memory ? TileTint.purple : TileTint.teal)
@@ -279,7 +281,7 @@ private struct DosiFileEditor: View {
                                 .buttonStyle(.kodosi(.ghost, size: .small)).disabled(draft.saving)
                                 .accessibilityIdentifier("\(identifier).reset")
                         }
-                        if editing, draft.changed {
+                        if editing, needsSave {
                             Button("Save") { save(draft.text) }
                                 .buttonStyle(.kodosi(.primary, size: .small)).disabled(draft.saving || usage?.valid == false)
                                 .accessibilityIdentifier("\(identifier).save")
@@ -315,10 +317,10 @@ private struct DosiFileEditor: View {
                 }
                 .transition(.opacity)
             }
-            if let message { ErrorNote(message: message) }
+            if let message = message ?? problem { ErrorNote(message: message) }
         }
         .clipped()
-        .animation(theme.motion.snappy, value: draft.changed)
+        .animation(theme.motion.snappy, value: needsSave)
         .animation(theme.motion.fade, value: editing)
         .task(id: memory ? deps.dosi.snapshot?.memoryEdited : deps.dosi.snapshot?.instructionsEdited) { await load() }
     }

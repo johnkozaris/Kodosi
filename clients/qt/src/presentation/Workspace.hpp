@@ -90,7 +90,8 @@ private:
     QString m_reportedLook;
     QString m_viewedDosiCanvas;
     bool m_hostReady = false;
-    bool m_restoreAsked = false;
+    QString m_restoreRequest;
+    bool m_restored = false;
     QString m_error;
     AccountModel m_account;
     PeopleModel m_people;

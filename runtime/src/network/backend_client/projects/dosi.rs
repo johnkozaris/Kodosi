@@ -4,9 +4,9 @@ use super::{
     BackendClient, Credentials, Error, Hidden, Item, PAGE_LIMIT, Payload, ProjectCache, Result,
     Uuid,
 };
-#[cfg(feature = "host")]
-use crate::dosi::WorkspaceEdit;
 use crate::dosi::{DosiEntry, DosiLog, DosiRecord, SharedText};
+#[cfg(feature = "host")]
+use crate::dosi::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 
 pub(super) const RECORDS: &str = "network/dosi-records.json";
 
@@ -110,12 +110,21 @@ impl BackendClient {
     }
 
     #[cfg(feature = "host")]
-    pub(crate) async fn dosi_save(&self, account: Uuid, edit: WorkspaceEdit) -> Result<()> {
+    pub(crate) async fn dosi_save(
+        &self,
+        account: Uuid,
+        write: &WorkspaceWrite,
+    ) -> Result<WorkspaceResult> {
         let credentials = self.enrolled_credentials(account)?;
         let project = self.own_hidden(&credentials, Hidden::Dosi).await?;
-        let (item, payload) = match edit {
-            WorkspaceEdit::Instructions(text) => (project, Payload::DosiInstructions { text }),
-            WorkspaceEdit::Memory(text) => (memory_item(project), Payload::DosiMemory { text }),
+        let (item, payload) = match &write.edit {
+            WorkspaceEdit::Instructions(text) => {
+                (project, Payload::DosiInstructions { text: text.clone() })
+            }
+            WorkspaceEdit::Memory(text) => (
+                memory_item(project),
+                Payload::DosiMemory { text: text.clone() },
+            ),
         };
         let saved = async {
             for _ in 0..3 {
@@ -126,17 +135,38 @@ impl BackendClient {
                         &format!("kind=task&limit={PAGE_LIMIT}&after=0"),
                     )
                     .await?;
-                let version = page
-                    .items
-                    .iter()
-                    .find(|known| known.id == item)
-                    .map_or(0, |known| known.version);
+                let version = if let Some(known) = page.items.iter().find(|known| known.id == item)
+                {
+                    let cache = self.inner.projects.lock().await;
+                    let cached = cache.projects.get(&project).ok_or(Error::Stale)?;
+                    let content = Self::read_project_payload(
+                        cached,
+                        project,
+                        known,
+                        crate::protocol::PROJECT_ITEM_BYTES,
+                    )?;
+                    let text = match (&write.edit, content) {
+                        (WorkspaceEdit::Instructions(_), Payload::DosiInstructions { text })
+                        | (WorkspaceEdit::Memory(_), Payload::DosiMemory { text }) => text,
+                        _ => return Err(Error::Stale),
+                    };
+                    if cache
+                        .dosi_devices(&credentials, project)
+                        .contains(&known.device_id)
+                        && let Some(result) = write.check(text.as_deref(), known.sequence)
+                    {
+                        return Ok(result);
+                    }
+                    known.version
+                } else {
+                    0
+                };
                 match self
                     .project_write(&credentials, project, item, "task", version, &payload)
                     .await
                 {
                     Err(Error::Backend { status: 409, .. }) => {}
-                    written => return written.map(|_| ()),
+                    written => return written.map(WorkspaceResult::Confirmed),
                 }
             }
             Err(Error::Busy)

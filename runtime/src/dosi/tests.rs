@@ -486,8 +486,9 @@ fn a_large_live_reply_and_its_completion_fit_the_same_unicode_limit() {
     assert!(matches!(&chat.items().last().unwrap().body,
         DosiBody::Text { text, live: false, .. } if text == &draft));
     let dir = tempfile::tempdir().unwrap();
-    let outbox = super::outbox::Outbox::open(dir.path().join("pending"));
-    let mut shared = super::shared::Shared::new(Uuid::now_v7(), "host".into(), Some(0), outbox);
+    let store = super::store::Store::open(dir.path());
+    let mut shared =
+        super::shared::Shared::new(Uuid::now_v7(), "host".into(), Some(0), &store, "device");
     let reply = super::DosiRecord::Item {
         conversation: chat.id.clone(),
         item: chat.items().last().unwrap().clone(),

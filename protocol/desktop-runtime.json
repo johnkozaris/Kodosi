@@ -6214,6 +6214,9 @@
             "sent": {
               "additionalProperties": false,
               "properties": {
+                "destination": {
+                  "type": "string"
+                },
                 "id": {
                   "type": "string"
                 },
@@ -6229,7 +6232,8 @@
                 }
               },
               "required": [
-                "id"
+                "id",
+                "destination"
               ],
               "type": "object"
             }
@@ -23107,6 +23111,9 @@
           "operation": {
             "type": "string"
           },
+          "refused": {
+            "type": "boolean"
+          },
           "requestId": {
             "type": "string"
           },
@@ -26055,6 +26062,16 @@
               "instructionsEdited": {
                 "type": "boolean"
               },
+              "instructionsProblem": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -26496,6 +26513,16 @@
               },
               "memoryEdited": {
                 "type": "boolean"
+              },
+              "memoryProblem": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "queued": {
                 "items": {

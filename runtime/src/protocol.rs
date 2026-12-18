@@ -2006,6 +2006,8 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         message: Text,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        refused: bool,
     },
     #[serde(rename = "notes.frame")]
     NotesFrame { frame: String },

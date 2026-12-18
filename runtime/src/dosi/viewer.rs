@@ -101,6 +101,8 @@ impl Viewer {
             agents: Vec::new(),
             instructions_edited: false,
             memory_edited: false,
+            instructions_problem: None,
+            memory_problem: None,
             folder: String::new(),
             shared: self.book_user().is_some(),
             sync_problem: self.chat.sync_problem(),

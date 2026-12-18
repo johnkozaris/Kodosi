@@ -301,6 +301,17 @@ impl Store {
         super::outbox::Outbox::open(path)
     }
 
+    #[cfg(feature = "host")]
+    pub(super) fn pending_file(&self, user: Uuid, edit: &super::WorkspaceEdit) -> PathBuf {
+        let name = match edit {
+            super::WorkspaceEdit::Instructions(_) => INSTRUCTIONS,
+            super::WorkspaceEdit::Memory(_) => MEMORY,
+        };
+        self.root
+            .join(SHARED)
+            .join(format!("{user}.{name}.pending"))
+    }
+
     fn marks_path(&self, user: Uuid) -> PathBuf {
         self.root.join(SHARED).join(format!("{user}.marks.json"))
     }

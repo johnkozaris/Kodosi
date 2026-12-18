@@ -166,6 +166,7 @@ impl ChatTool {
 #[derive(Default)]
 pub(super) struct Chat {
     destination: String,
+    pub(super) conversation: u64,
     revision: u64,
     turn_since: u64,
     state: ChatState,
@@ -811,6 +812,8 @@ impl Chat {
     }
 
     pub(super) fn return_pending(&mut self) {
+        // A transcript replay can reset the destination without replacing the conversation.
+        self.conversation += 1;
         if self.queued().is_empty() {
             return;
         }

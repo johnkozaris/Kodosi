@@ -2,38 +2,130 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-#[cfg(feature = "host")]
-use super::WorkspaceEdit;
 use super::{
     DosiBody, DosiRecord, MAX_MESSAGE_BYTES,
     conversation::{MAX_TEXT_BYTES, clip},
     outbox::Outbox,
+    store::Store,
 };
+#[cfg(feature = "host")]
+use super::{Failure, SharedText, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, store::Book};
 use crate::network::Backoff;
 
 const REASONING_BYTES: usize = 8 * 1024;
 const TOOL_BYTES: usize = 4 * 1024;
 
 #[cfg(feature = "host")]
-#[derive(Default)]
 struct PendingSave {
-    saving: bool,
-    unsaved: Option<WorkspaceEdit>,
+    path: std::path::PathBuf,
+    base: String,
+    sending: Option<String>,
+    latest: Option<WorkspaceWrite>,
+    confirmed: u64,
+    problem: Option<crate::text::Text>,
 }
 
 #[cfg(feature = "host")]
 impl PendingSave {
-    fn next(&mut self) -> Option<WorkspaceEdit> {
-        if self.saving {
-            return None;
+    fn open(store: &Store, user: Uuid, local: WorkspaceEdit) -> Self {
+        let path = store.pending_file(user, &local);
+        let latest = crate::runtime::saver::read_json::<WorkspaceWrite>(
+            &path,
+            6 * super::MAX_INSTRUCTIONS_BYTES + 1024,
+        )
+        .ok()
+        .filter(|write| std::mem::discriminant(&write.edit) == std::mem::discriminant(&local));
+        Self {
+            path,
+            base: WorkspaceWrite::fingerprint(local.text()),
+            sending: None,
+            latest,
+            confirmed: 0,
+            problem: None,
         }
-        let value = self.unsaved.take()?;
-        self.saving = true;
-        Some(value)
     }
 
-    const fn saving(&self) -> bool {
-        self.saving || self.unsaved.is_some()
+    fn save(
+        &mut self,
+        edit: WorkspaceEdit,
+        from_settings: bool,
+    ) -> std::io::Result<Option<WorkspaceWrite>> {
+        // A newer edit may supersede an outstanding write whose answer never arrives.
+        let pending = self
+            .latest
+            .as_ref()
+            .filter(|_| !from_settings || self.problem.is_none());
+        let write = WorkspaceWrite {
+            edit,
+            base: pending.map_or_else(|| self.base.clone(), |p| p.base.clone()),
+            previous: self.sending.clone().or_else(|| {
+                pending.map(|p| {
+                    p.previous
+                        .clone()
+                        .unwrap_or_else(|| WorkspaceWrite::fingerprint(p.edit.text()))
+                })
+            }),
+        };
+        kodosi_os::fs::write_private_queue(&self.path, &serde_json::to_vec(&write)?)?;
+        self.latest = Some(write);
+        if from_settings {
+            self.problem = None;
+        }
+        Ok(self.next())
+    }
+
+    fn next(&mut self) -> Option<WorkspaceWrite> {
+        if self.sending.is_some() || self.problem.is_some() {
+            return None;
+        }
+        let write = self.latest.as_ref()?;
+        self.sending = Some(WorkspaceWrite::fingerprint(write.edit.text()));
+        Some(write.clone())
+    }
+
+    fn saved(
+        &mut self,
+        edit: WorkspaceEdit,
+        result: Result<WorkspaceResult, Failure>,
+    ) -> Option<WorkspaceWrite> {
+        self.sending = None;
+        match result {
+            Ok(WorkspaceResult::Confirmed(sequence)) => {
+                self.confirmed = sequence;
+                self.base = WorkspaceWrite::fingerprint(edit.text());
+                if let Some(write) = &mut self.latest
+                    && write.edit != edit
+                {
+                    write.base.clone_from(&self.base);
+                    write.previous = None;
+                    return self.next();
+                }
+                self.latest = None;
+                if let Err(error) = std::fs::remove_file(&self.path)
+                    && error.kind() != std::io::ErrorKind::NotFound
+                {
+                    tracing::warn!(%error, "could not retire Dosi's saved workspace edit");
+                }
+            }
+            Ok(WorkspaceResult::Changed(current)) => {
+                self.base = current;
+                self.problem = Some(text!(
+                    "This file changed on another computer. Your copy is saved here. Save again to use it everywhere."
+                ));
+            }
+            Err(failure) if !failure.retry => self.problem = Some(failure.message),
+            Err(_) => {}
+        }
+        None
+    }
+
+    fn receive(&mut self, text: Option<SharedText>, sequence: u64) -> Option<SharedText> {
+        let text = text?;
+        if self.latest.is_some() || sequence < self.confirmed {
+            return None;
+        }
+        self.base = WorkspaceWrite::fingerprint(text.text.as_deref());
+        Some(text)
     }
 }
 
@@ -56,7 +148,7 @@ pub(super) struct Again {
     pub write: Option<DosiRecord>,
     pub sync: Option<u64>,
     #[cfg(feature = "host")]
-    pub saves: [Option<WorkspaceEdit>; 2],
+    pub saves: [Option<WorkspaceWrite>; 2],
 }
 
 pub(super) struct Shared {
@@ -81,7 +173,13 @@ pub(super) struct Shared {
 }
 
 impl Shared {
-    pub(super) fn new(user: Uuid, computer: String, synced: Option<u64>, outbox: Outbox) -> Self {
+    pub(super) fn new(
+        user: Uuid,
+        computer: String,
+        synced: Option<u64>,
+        store: &Store,
+        device: &str,
+    ) -> Self {
         Self {
             user,
             computer,
@@ -89,11 +187,19 @@ impl Shared {
             sync_problem: None,
             heard: 0,
             reading: Reading::Idle,
-            outbox,
+            outbox: store.outbox(user, device),
             #[cfg(feature = "host")]
-            instructions: PendingSave::default(),
+            instructions: PendingSave::open(
+                store,
+                user,
+                WorkspaceEdit::Instructions(store.instructions()),
+            ),
             #[cfg(feature = "host")]
-            memory: PendingSave::default(),
+            memory: PendingSave::open(
+                store,
+                user,
+                WorkspaceEdit::Memory(store.memory(Book::Shared(user))),
+            ),
             #[cfg(feature = "host")]
             offer: false,
             backoff: Backoff::new(),
@@ -179,6 +285,8 @@ impl Shared {
         #[cfg(feature = "host")]
         {
             self.offer = true;
+            self.instructions.confirmed = 0;
+            self.memory.confirmed = 0;
         }
     }
 
@@ -191,37 +299,50 @@ impl Shared {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn save(&mut self, edit: WorkspaceEdit) -> Option<WorkspaceEdit> {
-        let pending = self.pending(&edit);
-        pending.unsaved = Some(edit);
-        pending.next()
+    pub(super) fn save(
+        &mut self,
+        edit: WorkspaceEdit,
+        from_settings: bool,
+    ) -> std::io::Result<Option<WorkspaceWrite>> {
+        self.pending(&edit).save(edit, from_settings)
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn saved(&mut self, edit: WorkspaceEdit, retry: bool) -> Option<WorkspaceEdit> {
-        let pending = self.pending(&edit);
-        pending.saving = false;
-        if retry {
-            pending.unsaved.get_or_insert(edit);
-            None
+    pub(super) fn saved(
+        &mut self,
+        edit: WorkspaceEdit,
+        result: Result<WorkspaceResult, Failure>,
+    ) -> Option<WorkspaceWrite> {
+        self.pending(&edit).saved(edit, result)
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn workspace_saves(&mut self) -> [Option<WorkspaceWrite>; 2] {
+        [self.instructions.next(), self.memory.next()]
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn problem(&self, memory: bool) -> Option<crate::text::Text> {
+        if memory {
+            &self.memory
         } else {
-            pending.next()
+            &self.instructions
         }
+        .problem
+        .clone()
     }
 
     #[cfg(feature = "host")]
-    pub(super) const fn saving_instructions(&self) -> bool {
-        self.instructions.saving()
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) const fn saving_memory(&self) -> bool {
-        self.memory.saving()
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) const fn offers(&mut self) -> bool {
-        std::mem::replace(&mut self.offer, false)
+    pub(super) fn workspace(&mut self, log: &mut super::DosiLog) -> (bool, bool) {
+        let instructions =
+            self.offer && log.instructions.is_none() && self.instructions.latest.is_none();
+        let memory = self.offer && log.memory.is_none() && self.memory.latest.is_none();
+        self.offer = false;
+        log.instructions = self
+            .instructions
+            .receive(log.instructions.take(), log.sequence);
+        log.memory = self.memory.receive(log.memory.take(), log.sequence);
+        (instructions, memory)
     }
 
     pub(super) fn retry(&mut self) -> Again {
@@ -233,7 +354,7 @@ impl Shared {
             write,
             sync,
             #[cfg(feature = "host")]
-            saves: [self.instructions.next(), self.memory.next()],
+            saves: self.workspace_saves(),
         }
     }
 

@@ -40,9 +40,9 @@ public:
     void setText(const QString& text);
     bool edited() const { return m_edited; }
     bool loaded() const { return m_stored.has_value(); }
-    bool dirty() const { return m_stored && m_text != *m_stored; }
+    bool dirty() const { return m_stored && (!m_problem.isEmpty() || m_text != *m_stored); }
     bool saving() const { return m_saving; }
-    QString message() const { return m_message; }
+    QString message() const { return m_message.isEmpty() ? m_problem : m_message; }
 
     Q_INVOKABLE void load();
     Q_INVOKABLE void save();
@@ -59,6 +59,7 @@ private:
     std::optional<QString> m_stored;
     QString m_request;
     QString m_message;
+    QString m_problem;
     bool m_edited = false;
     bool m_saving = false;
 

@@ -80,6 +80,34 @@ QJsonObject accountEvent(const QString& userId, int epoch)
 class WorkspaceTest final : public QObject {
     Q_OBJECT
 private slots:
+    void anUnconfirmedRestoreIsReissuedForTheNewAccountEpochOnly()
+    {
+        Fixture f;
+        const auto restores = [&] {
+            QStringList requests;
+            for (const auto& command : std::as_const(f.commands.values)) {
+                if (command.value(QStringLiteral("type")) == QStringLiteral("session.restore"))
+                    requests.append(command.value(QStringLiteral("requestId")).toString());
+            }
+            return requests;
+        };
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("auth.restoring") } }, 1);
+        QCOMPARE(restores().size(), 1);
+        const auto first = restores().first();
+        f.workspace.apply(accountEvent(test::id(50), 2), 2);
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("session.error") },
+            { QStringLiteral("operation"), QStringLiteral("session.restore") }, { QStringLiteral("requestId"), first },
+            { QStringLiteral("message"), QStringLiteral("stale") } }, 2);
+        QCOMPARE(restores().size(), 2);
+        QVERIFY(f.workspace.error().isEmpty());
+        const auto second = restores().last();
+        QVERIFY(first != second);
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("session.result") },
+            { QStringLiteral("operation"), QStringLiteral("session.restore") }, { QStringLiteral("requestId"), second } }, 2);
+        f.workspace.apply(accountEvent({}, 3), 3);
+        QCOMPARE(restores().size(), 2);
+    }
+
     void aLatePollCannotEraseAnUpdateButAFreshPollCanDiscoverARestart()
     {
         Commands commands;
@@ -168,6 +196,25 @@ private slots:
         f.workspace.apply(accountEvent({}, 2), 2);
         reply(late, QStringLiteral("third"));
         QVERIFY(!file->loaded() && file->text().isEmpty());
+    }
+    void aDosiConflictKeepsTheLocalCopyAndOffersAnExplicitSave()
+    {
+        Fixture f;
+        f.workspace.apply(accountEvent(test::id(50), 1), 1);
+        auto* file = f.workspace.dosi().memory();
+        file->load();
+        const auto read = f.commands.values.last();
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.result") },
+            { QStringLiteral("operation"), read.value(QStringLiteral("type")) },
+            { QStringLiteral("requestId"), read.value(QStringLiteral("requestId")) },
+            { QStringLiteral("memory"), QJsonObject { { QStringLiteral("text"), QStringLiteral("Mine") }, { QStringLiteral("edited"), true } } } }, 1);
+        QVERIFY(!file->dirty());
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },
+            { QStringLiteral("dosi"), QJsonObject { { QStringLiteral("memoryProblem"), QStringLiteral("Changed elsewhere") } } } }, 1);
+        QCOMPARE(file->message(), QStringLiteral("Changed elsewhere"));
+        QVERIFY(file->dirty() && !file->saving());
+        file->save();
+        QCOMPARE(f.commands.values.last().value(QStringLiteral("text")).toString(), QStringLiteral("Mine"));
     }
     void accountChangeClearsViewsAndPending()
     {

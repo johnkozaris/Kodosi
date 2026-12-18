@@ -2004,6 +2004,8 @@ impl Runtime {
             Completion::Created { id, result } => {
                 self.created(id, result, current);
                 if !self.local.contains_key(&id) {
+                    self.links.retire(id);
+                    self.restore.failed(id);
                     self.launcher.release_quiet(id);
                 }
             }
@@ -2377,25 +2379,18 @@ impl Runtime {
         let Some(command) = self.creating.remove(&id) else {
             return;
         };
-        let restored = self.restore.starting.remove(&id);
-        if let Some(saved) = &restored {
-            self.restore.forget_screen(saved.id);
-        }
-        let unfinished = restored
-            .as_ref()
-            .and_then(|saved| self.restore.unfinished(saved));
+        let restored = self.restore.starting.get(&id);
         let result = if current || restored.is_some() {
             result
         } else {
             Err(Error::Stale)
         };
-        if let (Some(saved), Err(error)) = (&restored, &result) {
+        if let (Some(saved), Err(error)) = (restored, &result) {
             tracing::warn!(%error, name = %saved.name, "a terminal did not come back");
         }
         match result {
             Ok(mut started) => {
                 let Some(terminal) = started.terminal.take() else {
-                    self.launcher.release_quiet(id);
                     return;
                 };
                 let Command::CreateSession {
@@ -2405,18 +2400,20 @@ impl Runtime {
                     ..
                 } = &command
                 else {
-                    self.launcher.release_quiet(id);
                     terminal.cancel();
                     return;
                 };
                 if terminal.is_closed() {
-                    self.launcher.release_quiet(id);
                     self.error(
                         &command,
                         &Error::Text(text!("The process exited before its terminal was ready.")),
                     );
                     return;
                 }
+                let restored = self.restore.starting.remove(&id);
+                let unfinished = restored
+                    .as_ref()
+                    .and_then(|saved| self.restore.unfinished(saved));
                 let entry = SessionEntry {
                     repository: started.repository_dir.is_some(),
                     repository_dir: started
@@ -2505,10 +2502,7 @@ impl Runtime {
                 self.emit(created);
                 self.publish_locals();
             }
-            Err(error) => {
-                self.launcher.release_quiet(id);
-                self.error(&command, &error);
-            }
+            Err(error) => self.error(&command, &error),
         }
     }
 
