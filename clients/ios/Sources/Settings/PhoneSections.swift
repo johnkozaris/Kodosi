@@ -4,7 +4,7 @@ import SwiftUI
 
 struct TerminalSection: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(ThemePreference.storageKey) private var themePreference = ThemePreference.system.rawValue
+    @AppStorage(ThemePreference.storageKey) private var themePreference = ThemePreference.defaultValue
     @AppStorage(AppFont.storageKey) private var appFont = AppFont.system.rawValue
     @AppStorage(TerminalAppearance.TextSize.storageKey) private var textSize = TerminalAppearance.TextSize.standard.rawValue
     @AppStorage(SummaryFirst.storageKey) private var summaryFirst = false
@@ -20,9 +20,9 @@ struct TerminalSection: View {
             ListGroup(footer: "Larger text fits fewer characters on each line.") {
                 ListRow(String(localized: "Appearance"), symbol: .appearance, tint: TileTint.graphite) {
                     SegmentedPill(selection: $themePreference, options: [
-                        SegmentOption(value: ThemePreference.system.rawValue, title: String(localized: "Auto")),
-                        SegmentOption(value: ThemePreference.light.rawValue, title: String(localized: "Light"), symbol: .sun),
-                        SegmentOption(value: ThemePreference.dark.rawValue, title: String(localized: "Dark"), symbol: .moon),
+                        SegmentOption(value: .system, title: String(localized: "Auto")),
+                        SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
+                        SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
                     ], compact: true, identifier: "settings.appearance")
                 }
                 ListRow(String(localized: "App font"), symbol: .textFormat, tint: TileTint.graphite) {

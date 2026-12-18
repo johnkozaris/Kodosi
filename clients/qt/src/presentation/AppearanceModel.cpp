@@ -90,7 +90,7 @@ AppearanceModel::AppearanceModel(
     Q_ASSERT(m_styleHooks.colorScheme);
     Q_ASSERT(m_styleHooks.setColorScheme);
     Q_ASSERT(m_styleHooks.unsetColorScheme);
-    m_preference = preferenceFromName(m_settings->value(preferenceKey).toString()).value_or(Preference::System);
+    m_preference = preferenceFromName(m_settings->value(preferenceKey).toString()).value_or(m_preference);
     m_reducesMotion = m_settings->value(motionKey).toString() == QStringLiteral("true");
     m_keepsTerminalsDark = m_settings->value(terminalsKey).toString() == QStringLiteral("true");
     m_summaryFirst = m_settings->value(summaryKey).toString() == QStringLiteral("true");
