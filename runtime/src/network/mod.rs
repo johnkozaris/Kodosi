@@ -36,6 +36,7 @@ pub enum Error {
         reason: String,
     },
     Text(Text),
+    ProjectKeysPending(Text),
     Trust(Text),
     NotAllowed(Text),
     SignedOut,
@@ -69,6 +70,7 @@ impl Error {
         match self {
             Self::Invalid { reason } => Text::plain(reason.clone()),
             Self::Text(text)
+            | Self::ProjectKeysPending(text)
             | Self::Trust(text)
             | Self::NotAllowed(text)
             | Self::Backend { message: text, .. } => text.clone(),
@@ -188,6 +190,11 @@ impl Error {
     pub(crate) fn dosi_quota(&self) -> bool {
         matches!(self, Self::Backend { status: 403, limit: Some(limit), .. }
             if matches!(limit.as_str(), "dosi-message" | "project-data"))
+    }
+
+    #[cfg(feature = "host")]
+    pub(crate) fn retry_dosi_save(&self) -> bool {
+        self.unanswered() || matches!(self, Self::ProjectKeysPending(_))
     }
 
     pub(crate) fn never_taken(&self) -> bool {

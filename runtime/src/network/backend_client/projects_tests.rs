@@ -1218,6 +1218,60 @@ fn workspace_write(edit: crate::dosi::WorkspaceEdit, before: &str) -> crate::dos
 
 #[cfg(feature = "host")]
 #[tokio::test]
+async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
+    let (_root, network, credentials, fake) = dosi_project().await;
+    let user = credentials.user_id.parse().unwrap();
+    let write = workspace_write(
+        crate::dosi::WorkspaceEdit::Instructions(Some("New".into())),
+        "Before",
+    );
+    let key = network
+        .inner
+        .projects
+        .lock()
+        .await
+        .projects
+        .get_mut(&fake.project)
+        .unwrap()
+        .keys
+        .remove(&1)
+        .unwrap();
+    assert!(matches!(network.dosi_save(user, &write).await, Err(e) if e.retry_dosi_save()));
+
+    fake.add(
+        fake.project,
+        1,
+        &Payload::DosiInstructions {
+            text: Some("Before".into()),
+        },
+    );
+    assert!(matches!(network.dosi_save(user, &write).await, Err(e) if e.retry_dosi_save()));
+    assert!(
+        fake.take_requests()
+            .iter()
+            .all(|request| request.starts_with("GET "))
+    );
+    network
+        .inner
+        .projects
+        .lock()
+        .await
+        .projects
+        .get_mut(&fake.project)
+        .unwrap()
+        .keys
+        .insert(1, key);
+    assert!(matches!(
+        network.dosi_save(user, &write).await,
+        Ok(crate::dosi::WorkspaceResult::Confirmed(2))
+    ));
+
+    fake.items.lock().unwrap()[0]["signature"] = json!("");
+    assert!(matches!(network.dosi_save(user, &write).await, Err(e) if !e.retry_dosi_save()));
+}
+
+#[cfg(feature = "host")]
+#[tokio::test]
 async fn a_dosi_sync_queued_by_another_account_cannot_use_the_current_project() {
     let (_root, network, _, fake) = dosi_project().await;
     let other = Uuid::now_v7();

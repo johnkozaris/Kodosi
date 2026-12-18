@@ -555,7 +555,7 @@ impl Runtime {
                 .dosi_save(user, &write)
                 .await
                 .map_err(|error| Failure {
-                    retry: error.unanswered(),
+                    retry: error.retry_dosi_save(),
                     message: error.text(),
                 });
             let saved = Message::Saved {
