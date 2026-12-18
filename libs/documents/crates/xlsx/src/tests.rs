@@ -1432,6 +1432,19 @@ fn concurrent_local_and_external_sheet_additions_cannot_collide_or_corrupt_workb
     let tab = live.model().sheet("k9a8s7d6").unwrap();
     assert_eq!(tab.cells[&(0, 0)].value, Some(Value::Number(99.0)));
     assert_eq!(tab.cells[&(1, 1)].value, Some(Value::Number(42.0)));
+    live.step(Input::Saved { rev: live.rev() });
+    live.step(Input::Message {
+        pipe: 1,
+        frame: contract::encode_message(&ToDocument::Change {
+            seq: 2,
+            base: live.rev(),
+            body: json!({"kind":"removeSheet","sheet":"k9a8s7d6"}),
+        }),
+    });
+    ops(&mut outside, vec![set("A1", Value::Number(33.0))]).unwrap();
+    assert!(live.step(from_disk(&outside)).contains(&Effect::FileTaken));
+    assert_eq!(cell_value(live.model(), "A1"), 33.0);
+    assert_eq!(live.model().sheets.len(), 1);
 }
 
 #[test]

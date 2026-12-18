@@ -115,9 +115,10 @@ function canRollBack(before: Body, change: Changes): boolean {
     return false;
   if (!change.text) return true;
   // An inserted sketch brings its own marker and a blank line, but never other typing.
-  if (before.ink[id] || change.text.remove) return false;
+  const { at, remove, insert } = change.text;
+  if (before.ink[id] || before.text.slice(at, at + remove).trim()) return false;
   const marker = printSingleLine({ kind: "ink", text: id });
-  return [marker, `${marker}\n`, `\n${marker}\n`].includes(change.text.insert);
+  return insert.trim() === marker;
 }
 
 export function samePage(page: PageEntry, other: PageEntry | undefined): boolean {

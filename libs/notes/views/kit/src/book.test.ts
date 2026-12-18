@@ -764,6 +764,28 @@ test("a full sketch batch keeps unsaved typing until a smaller draft saves", () 
   book.close();
 });
 
+test("a full page rolls back just the sketch and its editor-inserted blank line", () => {
+  const ink = { s: { height: 640, strokes: [], sketch: [{ d: "M0 0L1 1", rgb: 0, tenths: 15 }] } };
+  for (const text of ["Notes\nMore", "Notes\n   \nMore"]) {
+    const original = { text, ink: {}, files: {} };
+    const { book, leaf, sent } = opened(original);
+    book.edited(leaf, "Notes\n![](ink:s)\n\nMore", ink, {});
+    book.take({
+      type: "full",
+      to: book.view,
+      leaf,
+      seq: sent[0]!.seq,
+      epoch: "original",
+      rev: 5,
+      seen: 0,
+      body: original,
+    });
+    expect(book.hasFailed(leaf)).toBe(false);
+    expect(book.body(leaf)).toEqual(original);
+    book.close();
+  }
+});
+
 test("a refused sketch insertion or replacement rolls back cleanly and reports the page as full", async () => {
   const sent: ToNotes[] = [];
   const fullCalls: string[] = [];

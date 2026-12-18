@@ -1045,12 +1045,12 @@ fn cells_change(old: &Sheet, new: &Sheet) -> Option<Change> {
         let empty = Cell::default();
         let before = before.unwrap_or(&empty);
         let after = after.unwrap_or(&empty);
-        let content = before.value != after.value || before.formula != after.formula;
+        let formula_changed = before.formula != after.formula;
         cells.push(CellChange {
             row: key.0,
             column: key.1,
-            value: content.then(|| after.value.clone()),
-            formula: content.then(|| after.formula.clone()),
+            value: (formula_changed || before.value != after.value).then(|| after.value.clone()),
+            formula: formula_changed.then(|| after.formula.clone()),
             style: (before.style != after.style).then_some(after.style),
             look: None,
         });

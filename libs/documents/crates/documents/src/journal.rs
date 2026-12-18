@@ -8,7 +8,10 @@ use std::{
 use document::{Hash, Restored, Rev, Seq};
 use serde::{Deserialize, Serialize};
 
-use crate::memory::{self, Memory};
+use crate::{
+    disk,
+    memory::{self, Memory},
+};
 
 const ORIGINAL: &str = "original";
 const RECORDS: &str = "records";
@@ -267,11 +270,13 @@ struct ChangeHead {
 struct Summary {
     rev: Rev,
     saved_rev: Rev,
+    saved_hash: Option<Hash>,
 }
 
 fn summarize(bytes: &[u8], first: Rev, seqs: &mut HashMap<String, Seq>) -> io::Result<Summary> {
     let mut rev = first;
     let mut saved_rev = first;
+    let mut saved_hash = None;
     scan(bytes, first, |record| {
         match record {
             Record::Change {
@@ -287,13 +292,18 @@ fn summarize(bytes: &[u8], first: Rev, seqs: &mut HashMap<String, Seq>) -> io::R
                     seqs.insert(changed.client, changed.seq);
                 }
             }
-            Record::Saved { rev, .. } => {
+            Record::Saved { rev, hash } => {
                 saved_rev = rev;
+                saved_hash = Some(hash);
             }
         }
         Ok(())
     })?;
-    Ok(Summary { rev, saved_rev })
+    Ok(Summary {
+        rev,
+        saved_rev,
+        saved_hash,
+    })
 }
 
 enum Inspection {
@@ -366,6 +376,13 @@ fn inspect(folder: &Path, now: SystemTime) -> Inspection {
         return Inspection::Keep;
     };
     if summary.rev == summary.saved_rev {
+        if let Some(expected) = summary.saved_hash {
+            match disk::read_file(&meta.path) {
+                Ok((file, _)) if disk::hash_of(&file) == expected => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                _ => return Inspection::Keep,
+            }
+        }
         return Inspection::Clean {
             path: meta.path,
             seqs,
@@ -566,6 +583,13 @@ mod tests {
         journal.saved(1, &[7; 32]).unwrap();
         drop(journal);
 
+        let replaced = state.join("replaced");
+        let mut journal =
+            Journal::start(&replaced, &existing, b"live", 3, 0, HashMap::new()).unwrap();
+        journal.append(change_one).unwrap();
+        journal.saved(1, &[8; 32]).unwrap();
+        drop(journal);
+
         let gap = state.join("gap");
         let mut journal = Journal::start(&gap, &existing, b"old", 5, 1, HashMap::new()).unwrap();
         journal.append(change_one).unwrap();
@@ -602,6 +626,10 @@ mod tests {
         sweep_at(&state, &memory, now);
         assert!(!unedited.exists());
         assert!(!saved.exists());
+        assert!(
+            replaced.exists(),
+            "the file no longer holds the acknowledged save"
+        );
         assert!(!broken.exists());
         assert!(gap.exists());
         assert!(Journal::find(&orphan, &existing).is_err());

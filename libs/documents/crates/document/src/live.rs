@@ -163,8 +163,7 @@ impl<F: Format> Document<F> {
                         "the outside write has an invalid base".to_owned(),
                     ));
                 }
-                let mut model = F::read(file, &mut document.assets)?;
-                F::match_ids(&mut model, &document.model);
+                let model = F::read(file, &mut document.assets)?;
                 document.external = Some(External { saved, model });
             }
             let changed: Changed = serde_json::from_slice(record)
@@ -622,11 +621,16 @@ impl<F: Format> Document<F> {
         let Ok(mut new) = F::read(file, &mut assets) else {
             return Vec::new();
         };
-        F::match_ids(&mut new, &self.model);
-        let Some((saved, changes)) = self.nearest_changes(&new) else {
+        let Some((saved, changes)) = self.nearest_changes(&mut new) else {
             return Vec::new();
         };
         if changes.is_empty() {
+            // Replacing the disk with an older save leaves no edit to broadcast,
+            // but that copy no longer contains the current revision.
+            if self.saved_rev == self.rev && saved < self.rev {
+                self.saved_rev = saved;
+                return vec![Effect::FileTaken, Effect::Unsaved];
+            }
             return vec![Effect::FileTaken];
         }
         let mut staged = (changes.len() > 1).then(|| self.model.clone());
@@ -657,7 +661,7 @@ impl<F: Format> Document<F> {
         effects
     }
 
-    fn nearest_changes(&self, new: &F::Model) -> Option<(Rev, Vec<F::Change>)> {
+    fn nearest_changes(&mut self, new: &mut F::Model) -> Option<(Rev, Vec<F::Change>)> {
         let mut assets = self.assets.clone();
         let mut state = F::read(&self.original, &mut assets).ok()?;
         F::match_ids(&mut state, &self.model);
@@ -673,14 +677,15 @@ impl<F: Format> Document<F> {
             }
             let since = log.as_slice();
             let has_local = since.iter().any(|ordered| !ordered.from_file());
-            let base = if has_local {
-                self.external
-                    .as_ref()
-                    .filter(|ext| ext.saved == saved)
-                    .map_or(&state, |ext| &ext.model)
-            } else {
+            let base = if !has_local {
                 &self.model
+            } else if let Some(ext) = self.external.as_mut().filter(|ext| ext.saved == saved) {
+                F::match_ids(&mut ext.model, &state);
+                &ext.model
+            } else {
+                &state
             };
+            F::match_ids(new, base);
             let changes = F::compare(base, new);
             let cost = F::distance(&changes);
             if cost > distance {

@@ -10,7 +10,6 @@ use std::{
 };
 
 use document::{ClosedReason, Effect, Hash, Input, PipeId, Rev, Viewer};
-use sha2::{Digest as _, Sha256};
 use tokio::{
     sync::{mpsc, oneshot},
     time::Instant,
@@ -18,7 +17,7 @@ use tokio::{
 
 use crate::{
     OpenError, Worker,
-    disk::{self, Stamp},
+    disk::{self, Stamp, hash_of},
     journal::{Found, Journal},
     live::{Live, Opener},
     memory::{self, Memory, Remembered},
@@ -50,10 +49,6 @@ pub(crate) enum Command {
 struct Outgoing {
     frames: mpsc::UnboundedSender<Arc<[u8]>>,
     waiting: Arc<AtomicUsize>,
-}
-
-fn hash_of(bytes: &[u8]) -> Hash {
-    Sha256::digest(bytes).into()
 }
 
 fn new_epoch() -> io::Result<u64> {
@@ -572,6 +567,17 @@ impl Task {
     }
 
     fn finish(&mut self, reason: ClosedReason) -> io::Result<()> {
+        if matches!(self.journal, Log::Active(_))
+            && self.document.rev() == self.document.saved_rev()
+            && !self
+                .disk
+                .stamp()
+                .is_some_and(|stamp| stamp.current(&self.path))
+            && self.refresh()?.is_none()
+        {
+            self.close_pipes(reason);
+            return Ok(());
+        }
         self.save()?;
         self.close_pipes(reason);
         self.remove_clean_journal();

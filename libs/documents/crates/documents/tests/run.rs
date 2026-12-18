@@ -330,6 +330,27 @@ fn an_unreplayable_edit_leaves_the_saved_file_readable_and_the_history_untouched
 }
 
 #[tokio::test(start_paused = true)]
+async fn closing_after_an_old_file_returns_keeps_the_acknowledged_save() -> TestResult {
+    let rig = rig()?;
+    let original = br#"{"a1":"original"}"#;
+    std::fs::write(&rig.file, original)?;
+    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
+    change(&ana, 1, 0, "a1", "kept").await?;
+    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
+    assert!(matches!(
+        message(&mut ana).await?,
+        ToClient::Saved {
+            rev: 1,
+            waits: false
+        }
+    ));
+    std::fs::write(&rig.file, original)?;
+    rig.documents.close().await;
+    assert_eq!(file_value(&rig.file, "a1")?.as_deref(), Some("kept"));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn close_merges_an_external_replacement_before_the_next_file_check() -> TestResult {
     let rig = rig()?;
     std::fs::write(&rig.file, r#"{"b1":"old"}"#)?;
