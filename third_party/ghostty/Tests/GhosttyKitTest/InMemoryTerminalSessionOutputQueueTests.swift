@@ -4,6 +4,11 @@ import GhosttyKit
 import Testing
 
 extension InMemoryTerminalSession {
+    @discardableResult
+    func restoreCheckpointSynchronously(_ data: Data, console: Bool) -> Bool {
+        restoreCheckpointSynchronously(data.span, console: console, maximumBytes: data.count) != nil
+    }
+
     func setSurface(_ surface: ghostty_surface_t, onScreenChange: (@MainActor @Sendable () -> Void)? = nil) {
         _ = attach(surface, onScreenChange: onScreenChange, release: { _ in })
     }

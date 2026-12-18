@@ -75,7 +75,7 @@ private enum TerminalCallbacks {
         let bridge = Unmanaged<TerminalCallbackBridge>
             .fromOpaque(bridgePtr)
             .takeUnretainedValue()
-        guard let snapshot = copyTerminalAction(action) else { return false }
+        guard bridge.currentSession != nil, let snapshot = copyTerminalAction(action) else { return false }
         if Thread.isMainThread, case let .mouseOverLink(url) = snapshot {
             MainActor.assumeIsolated { bridge.hoverLink = url }
         }
@@ -209,7 +209,7 @@ private enum TerminalCallbacks {
             .fromOpaque(userdata)
             .takeUnretainedValue()
         guard let surface = bridge.rawSurface else { return }
-        guard request == GHOSTTY_CLIPBOARD_REQUEST_PASTE else {
+        guard bridge.currentSession != nil, request == GHOSTTY_CLIPBOARD_REQUEST_PASTE else {
             TerminalDebugLog.log(.input, "host-managed clipboard confirmation denied")
             ghostty_surface_deny_clipboard_request(surface, opaquePtr)
             return

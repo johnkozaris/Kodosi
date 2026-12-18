@@ -153,19 +153,13 @@ private extension TerminalSessionManager {
         _ link: RuntimeLink, resizeDelivery: ResizeDeliveryState,
     ) -> TerminalSubscriptionRegistry.ConnectionResult {
         { [weak self] accepted, message in
+            guard !accepted else { return }
             Task { @MainActor [weak self] in
-                guard link.token.isActive else { return }
-                if accepted {
-                    if self?.renderStateBySession[link.sessionId] != .rendered {
-                        self?.renderStateBySession[link.sessionId] = .rendered
-                    }
-                } else {
-                    resizeDelivery.reset()
-                    link.token.deactivate()
-                    self?.renderStateBySession[link.sessionId] = .failed(
-                        message ?? String(localized: "The session could not connect.", bundle: .module),
-                    )
-                }
+                guard self?.sessions[link.sessionId]?.token === link.token, link.token.deactivate() else { return }
+                resizeDelivery.reset()
+                self?.renderStateBySession[link.sessionId] = .failed(
+                    message ?? String(localized: "The session could not connect.", bundle: .module),
+                )
             }
         }
     }

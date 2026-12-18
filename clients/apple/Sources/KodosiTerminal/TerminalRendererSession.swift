@@ -144,7 +144,7 @@ public final class TerminalRendererSession: ObservableObject {
     public init(
         write: @escaping @Sendable (Data) -> Void,
         resize: @escaping @Sendable (TerminalViewport, UInt64) -> Void,
-        onSurfaceAttached: @escaping @MainActor @Sendable (UInt64) -> Void = { _ in },
+        onSurfaceAttached: @escaping @MainActor @Sendable () -> Void = {},
     ) {
         Self.configureDebugLoggingIfRequested()
         let inputAuthority = TerminalInputAuthority()
@@ -174,10 +174,7 @@ public final class TerminalRendererSession: ObservableObject {
             controller: TerminalController.shared,
             configuration: configuration,
         )
-        viewState.onSurfaceAttached = { [weak backend] in
-            guard let backend else { return }
-            onSurfaceAttached(backend.surfaceGeneration)
-        }
+        viewState.onSurfaceAttached = onSurfaceAttached
         #if os(iOS)
             viewState.$surfaceSize
                 .map { size in

@@ -148,11 +148,6 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
         return true
     }
 
-    @discardableResult
-    public func restoreCheckpointSynchronously(_ data: Data, console: Bool) -> Bool {
-        restoreCheckpointSynchronously(data.span, console: console, maximumBytes: 8 * 1024 * 1024) != nil
-    }
-
     /// The host lends the snapshot on its output thread until restore returns.
     /// Return the generation actually restored, even if the view has since changed.
     @discardableResult

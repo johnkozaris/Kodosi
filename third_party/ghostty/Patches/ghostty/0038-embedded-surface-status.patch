@@ -1,132 +1,23 @@
-diff --git a/src/App.zig b/src/App.zig
-index b94f7ed1e..30ab942ff 100644
---- a/src/App.zig
-+++ b/src/App.zig
-@@ -279,10 +279,16 @@ pub fn needsConfirmQuit(self: *const App) bool {
- fn drainMailbox(self: *App) !void {
-     // When the mailbox is full, a surface can only keep the checkpoint payload.
-     defer {
--        for (self.surfaces.items) |surface| surface.core().flushCheckpointRestored();
-+        for (self.surfaces.items) |surface| {
-+            surface.core().flushCheckpointRestored();
-+            surface.core().flushStatus();
-+        }
-     }
- 
--    while (self.mailbox.pop(global.io())) |message| {
-+    // Only drain one queue's worth per tick. Any refill after the start
-+    // of this tick also requests the next one.
-+    for (0..self.mailbox.data.len) |_| {
-+        const message = self.mailbox.pop(global.io()) orelse break;
-         if (comptime std.log.logEnabled(.debug, .app)) {
-             switch (message) {
-                 // these tend to be way too verbose for normal debugging
-@@ -290,7 +296,9 @@ fn drainMailbox(self: *App) !void {
-             }
-         }
-         switch (message) {
--            .surface_message => |msg| try self.surfaceMessage(msg.surface_id, msg.message),
-+            .surface_message => |msg| self.surfaceMessage(msg.surface_id, msg.message) catch |err| {
-+                log.warn("failed to handle surface message err={}", .{err});
-+            },
-         }
-     }
- }
-diff --git a/src/Surface.zig b/src/Surface.zig
-index ac1ae2e0d..463467fc0 100644
---- a/src/Surface.zig
-+++ b/src/Surface.zig
-@@ -103,6 +103,7 @@ renderer_thr: std.Thread,
- 
- /// Latest checkpoint notification waiting for the app thread.
- checkpoint_restored: PendingCheckpointRestored = .{},
-+status: PendingStatus = .{},
- 
- /// Mouse state.
- mouse: Mouse,
-@@ -2732,6 +2733,67 @@ pub fn checkpointSelectionChanged(self: *Surface) void {
-     ) catch {};
- }
- 
-+// Rendering and search must be able to finish while the app thread
-+// joins them. These notifications describe state, not ordered actions.
-+const PendingStatus = struct {
-+    const Values = struct {
-+        progress_report: ?terminal.osc.Command.ProgressReport = null,
-+        renderer_health: ?rendererpkg.Health = null,
-+        // The inner null explicitly clears the previous search status.
-+        search_total: ??usize = null,
-+        search_selected: ??usize = null,
-+    };
-+
-+    mutex: std.Io.Mutex = .init,
-+    pending: ?Values = null,
-+
-+    pub fn publish(self: *PendingStatus, comptime name: []const u8, value: @FieldType(Message, name)) bool {
-+        self.mutex.lockUncancelable(global.io());
-+        defer self.mutex.unlock(global.io());
-+        const wake = self.pending == null;
-+        if (wake) self.pending = .{};
-+        @field(self.pending.?, name) = value;
-+        return wake;
-+    }
-+
-+    fn take(self: *PendingStatus) ?Values {
-+        self.mutex.lockUncancelable(global.io());
-+        defer self.mutex.unlock(global.io());
-+        defer self.pending = null;
-+        return self.pending;
-+    }
-+};
-+
-+pub fn flushStatus(self: *Surface) void {
-+    const values = self.status.take() orelse return;
-+    inline for (@typeInfo(PendingStatus.Values).@"struct".field_names) |name| {
-+        if (@field(values, name)) |value| {
-+            self.handleMessage(@unionInit(Message, name, value)) catch |err| {
-+                log.warn("failed to publish surface status err={}", .{err});
-+            };
-+        }
-+    }
-+}
-+
-+test "surface status coalesces until the next tick and preserves search resets" {
-+    const testing = std.testing;
-+    var status: PendingStatus = .{};
-+    try testing.expect(status.publish("renderer_health", .unhealthy));
-+    try testing.expect(!status.publish("search_selected", 7));
-+    try testing.expect(!status.publish("search_selected", null));
-+    for (0..100) |i| try testing.expect(!status.publish("progress_report", .{
-+        .state = .set,
-+        .progress = @intCast(i),
-+    }));
-+    const batch = status.take().?;
-+    try testing.expectEqual(.unhealthy, batch.renderer_health.?);
-+    try testing.expectEqual(@as(u8, 99), batch.progress_report.?.progress.?);
-+    try testing.expect(batch.search_selected.? == null);
-+    try testing.expect(batch.search_total == null);
-+    try testing.expect(status.take() == null);
-+    try testing.expect(status.publish("renderer_health", .healthy));
-+}
-+
- const PendingCheckpointRestored = struct {
-     mutex: std.Io.Mutex = .init,
-     value: ?apprt.surface.CheckpointRestored = null,
 diff --git a/src/apprt/surface.zig b/src/apprt/surface.zig
-index f00b35222..75bdf2e22 100644
+index f00b35222..1e2f1d907 100644
 --- a/src/apprt/surface.zig
 +++ b/src/apprt/surface.zig
-@@ -241,6 +241,14 @@ pub const Mailbox = struct {
+@@ -241,6 +241,19 @@ pub const Mailbox = struct {
          msg: Message,
          timeout: App.Mailbox.Queue.Timeout,
      ) App.Mailbox.Queue.Size {
-+        if (comptime build_config.app_runtime == .none) switch (msg) {
-+            inline .progress_report, .renderer_health, .search_total, .search_selected => |value, tag| {
-+                if (self.surface.status.publish(@tagName(tag), value)) self.app.rt_app.wakeup();
-+                return 1;
-+            },
-+            else => {},
-+        };
++        // The embedded host tracks progress itself and consumes no search or
++        // health actions. Renderer and search threads must never wait on the UI.
++        if (comptime build_config.app_runtime == .none) {
++            if (std.meta.activeTag(self.surface.io.backend) == .host_managed) switch (msg) {
++                .progress_report, .search_total, .search_selected => return 1,
++                .renderer_health => |health| {
++                    std.log.scoped(.surface).warn("renderer health status change status={}", .{health});
++                    return 1;
++                },
++                else => {},
++            };
++        }
 +
          // Surface message sending is actually implemented on the app
          // thread, so we have to rewrap the message with our surface

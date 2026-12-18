@@ -92,7 +92,6 @@ final class InMemoryTerminalSurfaceAccess: @unchecked Sendable {
         let next = TerminalSurfaceAttachment(surface, generation: lastGeneration, release: release)
         attachment = next
         self.onScreenChange = onScreenChange
-        tail = nil
         for operation in takePendingOperations() {
             enqueue(operation, generation: next.generation)
         }
@@ -130,12 +129,9 @@ final class InMemoryTerminalSurfaceAccess: @unchecked Sendable {
     func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool) -> UInt64? {
         // The writer may be waiting for a main-thread mailbox tick.
         guard !Thread.isMainThread, DispatchQueue.getSpecific(key: outputQueueKey) == nil else { return nil }
-        guard let target = lock.withLock({
-            tail = nil
-            return attachment
-        }) else { return nil }
-
+        lock.withLock { tail = nil }
         return outputQueue.sync { [self] in
+            guard let target = lock.withLock({ attachment }) else { return nil }
             guard restore(target.rawValue, snapshot, console) else { return nil }
             lock.withLock {
                 if attachment === target { needsCheckpoint = false }

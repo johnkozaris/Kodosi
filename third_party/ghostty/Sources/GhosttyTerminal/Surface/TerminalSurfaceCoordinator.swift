@@ -75,6 +75,7 @@ final class TerminalSurfaceCoordinator {
         pendingRebuild = false
 
         freeSurface()
+        guard surface == nil else { return }
         guard let controller else {
             TerminalDebugLog.log(.lifecycle, "surface rebuild skipped: missing controller")
             return
@@ -122,22 +123,24 @@ final class TerminalSurfaceCoordinator {
             return
         }
 
-        let newSurface = TerminalSurface(rawSurface)
-        surface = newSurface
-        synchronizeDisplayID(on: newSurface)
-        let visible = effectiveSurfaceVisible
-        newSurface.setOcclusion(visible)
-        lastReportedOcclusion = visible
-        applyFocus(newSurface, effectiveSurfaceFocused)
-        TerminalDebugLog.log(.lifecycle, "surface rebuild succeeded")
-        synchronizeMetrics()
         let session = configuration.session
         let attached = session.attach(rawSurface, onScreenChange: onScreenChange) { raw in
             ghostty_surface_free(raw)
             controller.remove(bridge)
         }
         attachment = (session, attached)
-        reportViewport()
+        let newSurface = TerminalSurface(rawSurface)
+        surface = newSurface
+        synchronizeDisplayID(on: newSurface)
+        guard surface === newSurface else { return }
+        let visible = effectiveSurfaceVisible
+        newSurface.setOcclusion(visible)
+        lastReportedOcclusion = visible
+        applyFocus(newSurface, effectiveSurfaceFocused)
+        guard surface === newSurface else { return }
+        TerminalDebugLog.log(.lifecycle, "surface rebuild succeeded")
+        synchronizeMetrics()
+        guard surface === newSurface, session.shows(rawSurface) else { return }
         (delegate as? any TerminalSurfaceLifecycleDelegate)?
             .terminalDidAttachSurface(newSurface)
     }
@@ -314,6 +317,7 @@ final class TerminalSurfaceCoordinator {
         }
         bridge.detach()
         surface.setFocus(false)
+        surface.setOcclusion(false)
         surface.detach()
         self.surface = nil
         attachment = nil

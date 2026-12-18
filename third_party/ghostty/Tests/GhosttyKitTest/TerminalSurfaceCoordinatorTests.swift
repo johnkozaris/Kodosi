@@ -74,6 +74,19 @@ struct TerminalSurfaceCoordinatorTests {
     }
 
     @Test
+    func `a view retired while it reports its first metrics cannot reattach itself`() {
+        let rig = Rig(configuration: nil)
+        let coordinator = rig.coordinator
+        coordinator.onMetricsUpdate = { [weak coordinator] in
+            coordinator?.freeSurface()
+        }
+        coordinator.rebuildIfReady()
+        #expect(coordinator.surface == nil)
+        #expect(rig.session.currentSurface == nil)
+        #expect(rig.controller.retainedBridges.isEmpty)
+    }
+
+    @Test
     func `the grid of a view fits the view after the host resized the terminal`() throws {
         let rig = Rig(configuration: Self.padding)
         defer { rig.stop() }

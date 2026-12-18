@@ -48,6 +48,8 @@ struct TerminalLinkHoverTests {
         #expect(link(column: 1, row: 1) == nil)
         surface.sendMousePos(x: 3.5 * cellWidth, y: 0.5 * cellHeight, mods: none)
         #expect(view.core.bridge.hoverLink == nil)
+        session.clearSurface(ifMatches: try #require(surface.rawValue))
+        #expect(link(column: 3, row: 0) == nil)
     }
 
     @Test

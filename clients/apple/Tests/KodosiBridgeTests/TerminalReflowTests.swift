@@ -1,6 +1,24 @@
+import Foundation
 import KodosiBridge
 @testable import KodosiTerminalSessions
 import Testing
+
+@Test func `only a checkpoint for the attached surface admits input`() {
+    let token = TerminalConnectionToken()
+    token.setInputAllowed(true, by: UUID())
+    #expect(!token.canSendInput)
+    #expect(token.attach(1) == .connect)
+    #expect(token.attach(2) == .refresh)
+    #expect(!token.restored(1))
+    #expect(!token.canSendInput)
+    #expect(token.restored(2))
+    #expect(token.canSendInput)
+    #expect(token.attach(3) == .refresh)
+    #expect(!token.canSendInput)
+    token.deactivate()
+    #expect(!token.restored(3))
+    #expect(!token.canSendInput)
+}
 
 @MainActor
 @Test func `a late acknowledgement or rejection cannot replace the newest terminal size`() {
