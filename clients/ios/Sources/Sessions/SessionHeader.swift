@@ -7,9 +7,7 @@ struct SessionTitle: View {
     let session: RuntimeSession
     let system: ComputerPower.System?
     let sign: StatusSign.Form?
-    let unreachable: Bool
     let rename: (() -> Void)?
-    let reconnect: () -> Void
     let showChanges: () -> Void
 
     var body: some View {
@@ -18,12 +16,6 @@ struct SessionTitle: View {
             if let changes = session.changes {
                 BranchChangesKey(changes: changes, show: showChanges)
                     .accessibilityIdentifier("terminal.header.changes")
-            }
-            if unreachable, session.isConnected {
-                Button("Try again", action: reconnect)
-                    .buttonStyle(.kodosi(.tinted, size: .small))
-                    .fixedSize()
-                    .accessibilityIdentifier("terminal.header.retry")
             }
         }
     }
@@ -83,13 +75,11 @@ struct SessionTitle: View {
     }
 
     private enum Caption: Hashable {
-        case offline, away, notice(String), state(String), activity, place(String?)
+        case away, notice(String), state(String), activity, place(String?)
     }
 
     private var captionKind: Caption {
-        if unreachable {
-            .offline
-        } else if session.isConnected, session.status == .offline {
+        if session.isConnected, session.status == .offline {
             .away
         } else if session.isConnected, let notice = session.message {
             .notice(notice)
@@ -105,9 +95,6 @@ struct SessionTitle: View {
     @ContentBuilder
     private func caption(of kind: Caption) -> some View {
         switch kind {
-        case .offline:
-            Text("Offline")
-                .foregroundStyle(theme.colors.caution)
         case .away:
             Text(session.statusLabel)
                 .foregroundStyle(theme.colors.caution)

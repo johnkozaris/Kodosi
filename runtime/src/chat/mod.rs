@@ -71,8 +71,7 @@ pub fn is_message_id(id: &str) -> bool {
 const MOST_ITEMS: usize = 400;
 #[cfg(feature = "host")]
 const MOST_QUEUED: usize = 16;
-#[cfg(feature = "host")]
-const MOST_MESSAGE: usize = 64 * 1024;
+pub(crate) const MOST_MESSAGE: usize = 64 * 1024;
 #[cfg(feature = "host")]
 const MOST_CALLS: usize = 2048;
 #[cfg(feature = "host")]
@@ -758,6 +757,8 @@ pub struct ChatFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
@@ -775,6 +776,12 @@ pub struct ChatFacts {
     pub credits: Option<ChatCredits>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub background: u32,
+}
+
+#[cfg(feature = "host")]
+fn draft_key(agent: &str, conversation: &str) -> Option<String> {
+    (!conversation.is_empty())
+        .then(|| crate::hex::sha256_hex(format!("{agent}\0{conversation}").as_bytes()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, specta::Type)]

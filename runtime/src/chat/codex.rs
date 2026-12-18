@@ -245,7 +245,7 @@ impl Codex {
             Some(Pause::Retry) => Some(ChatNow::Retrying),
             None => self.now.clone(),
         };
-        show_state(chat, self.linked, self.turn.is_some(), now);
+        show_state(chat, self.can_show_chat(), self.turn.is_some(), now);
     }
 
     fn call(&mut self, tag: &str, method: &str, params: &Value) {
@@ -598,6 +598,7 @@ impl Codex {
                 });
                 self.call("left", "thread/unsubscribe", &json!({"threadId": before}));
             }
+            chat.change_facts(|facts| facts.draft_key = super::draft_key(Self::NAME, id));
             self.follows = Follows::No;
         }
         describe(chat, thread);
@@ -1997,6 +1998,11 @@ impl Agent for Codex {
 
     fn is_linked(&self) -> bool {
         self.linked
+    }
+
+    fn can_show_chat(&self) -> bool {
+        // The app-server connects before the CLI asks its startup questions.
+        self.linked && self.thread.is_some()
     }
 
     fn conversation(&self) -> Option<&str> {

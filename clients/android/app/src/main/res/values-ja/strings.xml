@@ -77,6 +77,11 @@
     <string name="session_ended">このセッションは終了しました。</string>
     <string name="session_fell_behind">このセッションの処理が追いつきません。もう一度お試しください。</string>
     <string name="terminal_input_too_large">貼り付けるテキストが長すぎます。何も送信されませんでした。</string>
+    <string name="terminal_typing_interrupted">入力を一時停止中</string>
+    <string name="terminal_unsent_text">未送信のテキスト</string>
+    <string name="terminal_review">確認</string>
+    <string name="terminal_discard_text">未送信のテキストを破棄</string>
+    <string name="terminal_paste_note">現在のプロンプトを確認してください。貼り付けても Return キーは押されません。</string>
     <string name="session_invalid_control">Kodosi はこのセッションのデータを読み取れませんでした。再接続するには、もう一度お試しください。</string>
     <string name="session_not_available">このセッションは利用できません</string>
     <string name="session_opens_when_back">コンピュータがオンラインに戻ると、セッションが開きます。</string>

@@ -77,6 +77,11 @@
     <string name="session_ended">Αυτή η συνεδρία τερματίστηκε.</string>
     <string name="session_fell_behind">Αυτή η συνεδρία δεν πρόλαβε τις ενημερώσεις. Δοκιμάστε ξανά.</string>
     <string name="terminal_input_too_large">Το κείμενο για επικόλληση είναι πολύ μεγάλο. Δεν στάλθηκε τίποτα.</string>
+    <string name="terminal_typing_interrupted">Παύση πληκτρολόγησης</string>
+    <string name="terminal_unsent_text">Κείμενο που δεν στάλθηκε</string>
+    <string name="terminal_review">Έλεγχος</string>
+    <string name="terminal_discard_text">Απόρριψη κειμένου που δεν στάλθηκε</string>
+    <string name="terminal_paste_note">Δες τι ζητάει τώρα το τερματικό. Η επικόλληση δεν πατάει Enter.</string>
     <string name="session_invalid_control">Το Kodosi δεν μπόρεσε να διαβάσει τα δεδομένα αυτής της συνεδρίας. Δοκιμάστε ξανά για επανασύνδεση.</string>
     <string name="session_not_available">Αυτή η συνεδρία δεν είναι διαθέσιμη</string>
     <string name="session_opens_when_back">Η συνεδρία θα ανοίξει όταν επιστρέψει ο υπολογιστής της.</string>

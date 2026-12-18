@@ -117,6 +117,16 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     fun chat(session: String): SessionChat =
         chats.getOrPut(session) { SessionChat(this, session, scope) { unreadableChatFrame(it) } }
 
+    internal suspend fun draft(session: String, key: String): JsonObject? =
+        commands.request("chat.draft", fields("sessionId" to session, "key" to key))["draft"] as? JsonObject
+
+    internal fun saveDraft(session: String, key: String, text: String, literal: Boolean) {
+        commands.send(
+            "chat.saveDraft",
+            fields("sessionId" to session, "key" to key, "draft" to fields("text" to text, "literal" to literal))
+        )
+    }
+
     internal fun releaseIdleHistory() {
         chats.values.forEach(SessionChat::releaseIdleHistory)
     }

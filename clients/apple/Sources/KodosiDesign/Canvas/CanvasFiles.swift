@@ -5,7 +5,7 @@ import PDFKit
 import SwiftUI
 
 #if os(iOS)
-    private let row: CGFloat = 40
+    private let row: CGFloat = 44
     private let closeKey: CGFloat = 22
 #else
     private let row: CGFloat = 26
@@ -15,6 +15,9 @@ import SwiftUI
 public struct CanvasFilesBar<Actions: View>: View {
     @Environment(\.theme) private var theme
     @Namespace private var thumb
+    #if os(iOS)
+        @State private var visibleSelection: String?
+    #endif
     let session: RuntimeSession
     let store: CanvasStore
     let chosen: String?
@@ -67,9 +70,14 @@ public struct CanvasFilesBar<Actions: View>: View {
                 SteadyScrollView(.horizontal) {
                     HStack(spacing: 2) {
                         ForEach(files) { file in
-                            tab(file, selected: !shelf && file.key == chosen)
-                                .id(file.key)
-                                .transition(.scale(scale: 0.9).combined(with: .opacity))
+                            tab(file, selected: !shelf && file.key == chosen) {
+                                pick(file.key)
+                                if chosen == file.key {
+                                    withAnimation(theme.motion.snappy) { reader.scrollTo(file.key) }
+                                }
+                            }
+                            .id(file.key)
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
                         }
                     }
                     .padding(.vertical, 1)
@@ -88,16 +96,56 @@ public struct CanvasFilesBar<Actions: View>: View {
         .padding(.horizontal, 6).frame(height: row + 6)
     }
 
-    private func tab(_ file: CanvasItem, selected: Bool) -> some View {
+    private func tab(_ file: CanvasItem, selected: Bool, open: @escaping () -> Void) -> some View {
         let news = !selected && store.isNew(.item(file), in: session.id)
-        return Button { pick(file.key) } label: {
-            HStack(spacing: 6) {
-                FileIcon(name: file.name, kind: file.kind, size: 14, missing: file.missing)
-                Text(file.name).lineLimit(1).truncationMode(.middle)
+        let identifier = "canvas.remove.\(AccessibilityIdentifier.token(file.key))"
+        #if os(iOS)
+            let removable = selected && visibleSelection == file.key
+        #endif
+        return HStack(spacing: 0) {
+            Button(action: open) {
+                HStack(spacing: 6) {
+                    FileIcon(name: file.name, kind: file.kind, size: 14, missing: file.missing)
+                    Text(file.name).lineLimit(1).truncationMode(.middle)
+                }
+                .appTextStyle(.footnote).fontWeight(.medium)
+                .foregroundStyle(file.missing ? theme.colors.inkFaint : selected ? theme.colors.ink : theme.colors.inkMuted)
+                .padding(.leading, 7)
+                #if os(iOS)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .padding(.trailing, selected ? (removable ? 0 : 44) : 7)
+                #else
+                    .frame(height: row - 2)
+                #endif
+                    .contentShape(Rectangle())
             }
-            .appTextStyle(.footnote).fontWeight(.medium)
-            .foregroundStyle(file.missing ? theme.colors.inkFaint : selected ? theme.colors.ink : theme.colors.inkMuted)
-            .padding(.leading, 7).padding(.trailing, closeKey + 10).frame(height: row - 2).frame(maxWidth: 220)
+            .buttonStyle(.plain)
+            .help(file.missing ? String(localized: "\(file.key) is missing", bundle: .module) : file.key)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .accessibilityAction(named: Text("Remove from Canvas", bundle: .module)) { remove(file) }
+            .accessibilityIdentifier("canvas.file.\(AccessibilityIdentifier.token(file.key))")
+            #if os(iOS)
+                if removable {
+                    RemoveKey(size: closeKey, identifier: identifier, inTab: true) { remove(file) }
+                }
+            #else
+                RemoveKey(size: closeKey, identifier: identifier) { remove(file) }
+                    .padding(.horizontal, 5)
+            #endif
+        }
+        .frame(maxWidth: 220)
+        #if os(iOS)
+            .onGeometryChange(for: Bool.self) { proxy in
+                guard selected, let viewport = proxy.bounds(of: .scrollView(axis: .horizontal)) else { return false }
+                return viewport.minX <= 0.5 && viewport.maxX >= proxy.size.width - 0.5
+            } action: { visible in
+                if visible {
+                    visibleSelection = file.key
+                } else if visibleSelection == file.key {
+                    visibleSelection = nil
+                }
+            }
+        #endif
             .background {
                 if selected {
                     RaisedBackground(shape: tabShape, fill: theme.colors.raised, elevation: .resting)
@@ -110,18 +158,7 @@ public struct CanvasFilesBar<Actions: View>: View {
                         .allowsHitTesting(false).transition(AnyTransition.pop)
                 }
             }
-            .contentShape(tabShape)
-        }
-        .buttonStyle(.plain)
-        .help(file.missing ? String(localized: "\(file.key) is missing", bundle: .module) : file.key)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityAction(named: Text("Remove from Canvas", bundle: .module)) { remove(file) }
-        .accessibilityIdentifier("canvas.file.\(AccessibilityIdentifier.token(file.key))")
-        .overlay(alignment: .trailing) {
-            RemoveKey(size: closeKey, identifier: "canvas.remove.\(AccessibilityIdentifier.token(file.key))") { remove(file) }
-                .padding(.trailing, 5)
-        }
-        .contextMenu { actions(file) }
+            .contextMenu { actions(file) }
     }
 }
 
@@ -131,6 +168,7 @@ struct RemoveKey: View {
     var title = String(localized: "Remove from Canvas", bundle: .module)
     let identifier: String
     var onCard = false
+    var inTab = false
     let action: () -> Void
     @State private var hovered = false
 
@@ -140,7 +178,9 @@ struct RemoveKey: View {
                 .foregroundStyle(hovered ? theme.colors.ink : theme.colors.inkMuted)
                 .frame(width: size, height: size)
                 .background(theme.colors.ink.opacity(hovered ? 0.14 : 0.08), in: Circle())
-            if onCard {
+            if inTab {
+                face.frame(width: 44, height: 44).contentShape(Rectangle())
+            } else if onCard {
                 face.contentShape(Circle())
             } else {
                 face.touchTarget(Circle(), reach: 6)

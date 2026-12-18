@@ -1,5 +1,8 @@
 #include "canvas/VideoDecoder.hpp"
 
+#include <QAbstractVideoBuffer>
+#include <QVideoFrame>
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/buffer.h>
@@ -10,12 +13,52 @@ extern "C" {
 #include <climits>
 #include <cstring>
 #include <future>
+#include <utility>
 
 Q_LOGGING_CATEGORY(kodosiVideo, "kodosi.video")
 
 namespace kodosi {
 namespace {
 constexpr int heldFrames = 3;
+
+class DecodedBuffer final : public QAbstractVideoBuffer {
+public:
+    explicit DecodedBuffer(AVFrame* frame)
+        : m_frame(frame)
+    {
+    }
+    ~DecodedBuffer() override { av_frame_free(&m_frame); }
+
+    [[nodiscard]] QVideoFrameFormat format() const override
+    {
+        QVideoFrameFormat format({ m_frame->width, m_frame->height },
+            m_frame->format == AV_PIX_FMT_NV12 ? QVideoFrameFormat::Format_NV12 : QVideoFrameFormat::Format_YUV420P);
+        format.setColorSpace(QVideoFrameFormat::ColorSpace_BT709);
+        format.setColorRange(QVideoFrameFormat::ColorRange_Video);
+        return format;
+    }
+
+    MapData map(QVideoFrame::MapMode mode) override
+    {
+        if (mode != QVideoFrame::ReadOnly)
+            return {};
+        MapData result;
+        result.planeCount = m_frame->format == AV_PIX_FMT_NV12 ? 2 : 3;
+        for (int i = 0; i < result.planeCount; ++i) {
+            const int rows = i == 0 ? m_frame->height : (m_frame->height + 1) / 2;
+            const int stride = m_frame->linesize[i];
+            if (!m_frame->data[i] || stride <= 0 || rows <= 0 || stride > INT_MAX / rows)
+                return {};
+            result.data[i] = m_frame->data[i];
+            result.bytesPerLine[i] = stride;
+            result.dataSize[i] = stride * rows;
+        }
+        return result;
+    }
+
+private:
+    AVFrame* m_frame;
+};
 
 AVPixelFormat chooseFormat(AVCodecContext* context, const AVPixelFormat* offered)
 {
@@ -39,12 +82,21 @@ VideoFrame::~VideoFrame()
 
 QSize VideoFrame::size() const
 {
-    return { m_frame->width, m_frame->height };
+    return m_frame ? QSize(m_frame->width, m_frame->height) : m_image.size();
 }
 
 bool VideoFrame::onGpu() const
 {
-    return m_frame->hw_frames_ctx != nullptr;
+    return m_frame && m_frame->hw_frames_ctx != nullptr;
+}
+
+bool VideoFrame::rasterize()
+{
+    if (m_frame->format != AV_PIX_FMT_NV12 && m_frame->format != AV_PIX_FMT_YUV420P && m_frame->format != AV_PIX_FMT_YUVJ420P)
+        return false;
+    QVideoFrame frame(std::make_unique<DecodedBuffer>(std::exchange(m_frame, nullptr)));
+    m_image = frame.toImage();
+    return !m_image.isNull();
 }
 
 std::shared_ptr<const VideoFrame> inMemory(const std::shared_ptr<const VideoFrame>& frame)

@@ -496,6 +496,7 @@ public struct ChatPerson: Decodable, Equatable, Sendable {
 
 public struct ChatFacts: Decodable, Equatable, Sendable {
     public var agent: String?
+    var draftKey: String?
     public var model: String?
     public var folder: String?
     public var effort: String?
@@ -507,7 +508,7 @@ public struct ChatFacts: Decodable, Equatable, Sendable {
     public var background: Int
 
     private enum Key: String, CodingKey {
-        case agent, model, folder, effort, mode, context, limits, cost, credits, background
+        case agent, draftKey, model, folder, effort, mode, context, limits, cost, credits, background
     }
 
     public init() {
@@ -518,6 +519,7 @@ public struct ChatFacts: Decodable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
         agent = try fields.decodeIfPresent(String.self, forKey: .agent)
+        draftKey = try fields.decodeIfPresent(String.self, forKey: .draftKey)
         model = try fields.decodeIfPresent(String.self, forKey: .model)
         folder = try fields.decodeIfPresent(String.self, forKey: .folder)
         effort = try fields.decodeIfPresent(String.self, forKey: .effort)

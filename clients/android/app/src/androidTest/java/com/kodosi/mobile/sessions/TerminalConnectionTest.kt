@@ -1,5 +1,7 @@
 package com.kodosi.mobile.sessions
 
+import android.view.InputDevice
+import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kodosi.mobile.AndroidWords
@@ -171,6 +173,200 @@ class TerminalConnectionTest {
     }
 
     @Test
+    fun canvasKeepsTheSameLiveTerminalWithoutAcceptingBackgroundTyping() = runBlocking {
+        Fixture().use { fixture ->
+            val first = withTimeout(5_000) { fixture.runtime.connections.receive() }
+            assertEquals(Ffi.OK, install(first))
+            fixture.runtime.succeed(first)
+            fixture.store.watch("fixture", true)
+            fixture.connection.park()
+            assertFalse(fixture.connection.send("covered".encodeToByteArray()))
+            fixture.connection.show(true)
+            fixture.connection.type(byteArrayOf())
+            assertTrue(fixture.connection.send("abc".encodeToByteArray()))
+            assertTrue(fixture.connection.send("def\r".encodeToByteArray()))
+            assertArrayEquals("abc".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            assertArrayEquals("def\r".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            assertTrue(fixture.runtime.connections.tryReceive().isFailure)
+
+            fixture.store.watch("fixture", false)
+            fixture.connection.park()
+            assertEquals(Ffi.STALE_SUBSCRIPTION, install(first))
+        }
+    }
+
+    @Test
+    fun terminalKeysAndReturnTakeOneOrderedPathWithoutInterceptingTheSoftKeyboardOrBack() = runBlocking {
+        Fixture().use { fixture ->
+            val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
+            assertEquals(Ffi.OK, install(link))
+            fixture.runtime.succeed(link)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.runOnMainSync {
+                val view = TerminalView(instrumentation.targetContext, fixture.connection, fixture.scope)
+                assertFalse(view.dispatch(KeyEvent.KEYCODE_BACK))
+                assertFalse(view.dispatch(KeyEvent.KEYCODE_ENTER, KeyEvent.FLAG_SOFT_KEYBOARD))
+                assertTrue(view.dispatch(KeyEvent.KEYCODE_A))
+                assertTrue(view.dispatch(KeyEvent.KEYCODE_B))
+                assertTrue(view.dispatch(KeyEvent.KEYCODE_ENTER))
+            }
+            for (part in listOf("a", "b", "\r")) {
+                assertArrayEquals(part.encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            }
+        }
+    }
+
+    @Test
+    fun onlyTheReviewedPartOfAnInterruptedLineCanBePastedWithoutReturn() = runBlocking {
+        Fixture().use { fixture ->
+            val first = withTimeout(5_000) { fixture.runtime.connections.receive() }
+            assertEquals(Ffi.OK, install(first))
+            fixture.runtime.succeed(first)
+            fixture.connection.park()
+            fixture.connection.show(true)
+            val second = withTimeout(5_000) { fixture.runtime.connections.receive() }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.runOnMainSync {
+                val view = TerminalView(instrumentation.targetContext, fixture.connection, fixture.scope)
+                view.dispatch(KeyEvent.KEYCODE_A)
+                view.dispatch(KeyEvent.KEYCODE_B)
+                assertEquals(Ffi.OK, install(second))
+                fixture.runtime.succeed(second)
+                fixture.connection.act()
+                view.dispatch(KeyEvent.KEYCODE_C)
+                view.dispatch(KeyEvent.KEYCODE_DEL)
+                view.dispatch(KeyEvent.KEYCODE_D)
+                view.dispatch(KeyEvent.KEYCODE_ENTER)
+                view.dispatch(KeyEvent.KEYCODE_E)
+                view.dispatch(KeyEvent.KEYCODE_ENTER)
+            }
+            val held = requireNotNull(fixture.connection.interrupted.value)
+            assertEquals("abd", held.words.text.toString())
+            assertFalse(fixture.connection.send("1\r".encodeToByteArray()))
+            assertFalse(fixture.connection.paste(held))
+            val bracketed = "\u001b[?2004h".encodeToByteArray()
+            second.onData(7, ByteBuffer.allocateDirect(bracketed.size).put(bracketed).apply { flip() })
+            held.reviewing = true
+            held.words.edit { append("\r") }
+            assertFalse(fixture.connection.paste(held))
+            held.words.edit { replace(0, length, "abc") }
+            assertTrue(fixture.connection.paste(held))
+            assertFalse(fixture.connection.paste(held))
+            assertTrue(held.words.text.isEmpty())
+            fixture.connection.type("!".encodeToByteArray())
+            for (part in listOf("\u001b[200~abc\u001b[201~", "!")) {
+                assertArrayEquals(part.encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+            }
+        }
+    }
+
+    @Test
+    fun anImeWordStartedOfflineStaysPrivateUntilItsReviewedPasteIsAccepted() = runBlocking {
+        Fixture().use { fixture ->
+            val connection = fixture.connection
+            val first = withTimeout(5_000) { fixture.runtime.connections.receive() }
+            assertEquals(Ffi.OK, install(first))
+            fixture.runtime.succeed(first)
+            connection.park()
+            connection.show(true)
+            connection.composing()
+            val next = withTimeout(5_000) { fixture.runtime.connections.receive() }
+            assertEquals(Ffi.OK, install(next))
+            fixture.runtime.succeed(next)
+            val text = "caf\u00e9"
+            connection.type(text.encodeToByteArray(), text)
+            val held = requireNotNull(connection.interrupted.value)
+            assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
+            held.reviewing = true
+            fixture.runtime.inputResult = Ffi.STALE_SUBSCRIPTION
+            assertFalse(withTimeout(5_000) { connection.paste(held) })
+            assertArrayEquals(text.encodeToByteArray(), fixture.runtime.inputs.tryReceive().getOrThrow())
+            assertEquals(text, held.words.text.toString())
+            assertFalse(held.reviewing)
+            connection.retry()
+            val replacement = withTimeout(5_000) { fixture.runtime.connections.receive() }
+            assertEquals(Ffi.OK, install(replacement))
+            fixture.runtime.succeed(replacement)
+            assertFalse(connection.paste(held))
+            assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
+        }
+    }
+
+    @Test
+    fun aStallOnTheSameSubscriptionInvalidatesPendingKeysAndReturn() = runBlocking {
+        Fixture().use { fixture ->
+            val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
+            fixture.connection.type("first".encodeToByteArray(), "first")
+            fixture.list(stalled = true)
+            fixture.connection.refresh()
+            fixture.list()
+            fixture.connection.refresh()
+            assertEquals(Ffi.OK, install(link))
+            fixture.runtime.succeed(link)
+            fixture.connection.type("\r".encodeToByteArray())
+            val held = requireNotNull(fixture.connection.interrupted.value)
+            assertTrue(held.words.text.isEmpty())
+            fixture.connection.resume(held)
+            fixture.connection.type("new".encodeToByteArray())
+            assertArrayEquals("new".encodeToByteArray(), withTimeout(5_000) { fixture.runtime.inputs.receive() })
+        }
+    }
+
+    @Test
+    fun aReviewExpiresOnDisconnectAndTheTextNeverLeavesItsForegroundTerminal() = runBlocking {
+        val changes = listOf<Fixture.() -> Unit>(
+            { connection.show(false) },
+            { connection.inputFocus(false) },
+            { list(incarnation = "new") },
+            { list(owner = "another-owner") },
+            { list(host = "another-host") },
+            { commands.setAccount("another-user", 1) }
+        )
+        for (change in changes) {
+            Fixture().use { fixture ->
+                val connection = fixture.connection
+                val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
+                assertEquals(Ffi.OK, install(link))
+                fixture.runtime.succeed(link)
+                connection.park()
+                connection.show(true)
+                connection.type("private".encodeToByteArray(), "private")
+                val held = requireNotNull(connection.interrupted.value)
+                val next = withTimeout(5_000) { fixture.runtime.connections.receive() }
+                assertEquals(Ffi.OK, install(next))
+                fixture.runtime.succeed(next)
+                held.reviewing = true
+                connection.retry()
+                val live = withTimeout(5_000) { fixture.runtime.connections.receive() }
+                assertEquals(Ffi.OK, install(live))
+                fixture.runtime.succeed(live)
+                assertFalse(connection.paste(held))
+                assertEquals("private", held.words.text.toString())
+                held.reviewing = true
+                fixture.change()
+                assertFalse(connection.paste(held))
+                connection.refresh()
+                assertTrue(held.words.text.isEmpty())
+                assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
+            }
+        }
+    }
+
+    @Test
+    fun aRestoredSessionMustHaveTheSameOwnerAndHostBeforeItTakesTheOpenPage() {
+        Fixture().use { fixture ->
+            val before = fixture.session().copy(hostDeviceId = "studio")
+            val next = before.copy(id = "new", restoredFrom = before.id)
+            val unrelated = listOf(next.copy(ownerUserId = "other"), next.copy(hostDeviceId = "elsewhere"))
+            fun replacement(sessions: List<RuntimeSession>) =
+                SessionsState(sessions).replacementOf(before.id, before.ownerUserId, before.hostDeviceId)
+            assertEquals(null, replacement(unrelated))
+            assertEquals(next, replacement(unrelated + next))
+            assertEquals(null, replacement(listOf(next.copy(hidden = true))))
+        }
+    }
+
+    @Test
     fun aParkedTerminalKeepsItsScreenOnlyForTheSameSessionProcessAndOwner() = runBlocking {
         Fixture().use { fixture ->
             val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
@@ -188,6 +384,10 @@ class TerminalConnectionTest {
             assertFalse(fixture.connection.showsKeptScreen.value)
         }
     }
+
+    private fun TerminalView.dispatch(code: Int, flags: Int = 0) = dispatchKeyEventPreIme(
+        KeyEvent(0, 0, KeyEvent.ACTION_DOWN, code, 0, 0, -1, 0, flags, InputDevice.SOURCE_KEYBOARD)
+    )
 
     private fun install(link: TerminalLink): Int {
         val context = InstrumentationRegistry.getInstrumentation().context
@@ -209,28 +409,33 @@ class TerminalConnectionTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val focuses = Channel<Focus>(Channel.UNLIMITED)
         private val words = AndroidWords(InstrumentationRegistry.getInstrumentation().targetContext)
-        private val commands = CommandSink(words).apply {
+        val commands = CommandSink(words).apply {
             transport = { bytes ->
                 val command = RuntimeJson.parseToJsonElement(bytes.decodeToString()) as JsonObject
                 if ((command["type"] as JsonPrimitive).content == "session.focus") focuses.trySend(Focus(command))
                 Ffi.OK
             }
         }
-        private val store = SessionStore(commands)
+        val store = SessionStore(commands)
 
         init {
             list()
         }
 
-        fun list(incarnation: String = "fixture-process", owner: String = "fixture-owner") {
+        fun list(
+            incarnation: String = "fixture-process",
+            owner: String = "fixture-owner",
+            host: String = "fixture-host",
+            stalled: Boolean = false
+        ) {
             store.receive(
                 RuntimeEvent.parse(
                     """
                     {"type":"sessions.snapshot","accountUserId":null,"accountEpoch":0,"sessions":[{
                     "id":"fixture","incarnationId":"$incarnation","kind":"remote","name":"Fixture",
                     "ownerUserId":"$owner","isOwner":true,"status":"running","connectionState":"connected",
-                    "working":false,"attention":false,"hidden":false,"sharedWith":[],"connectedUsers":[],
-                    "prompt":false,"repository":false,"hostName":"Fixture"}]}
+                    "working":false,"attention":false,"hidden":false,"sharedWith":[],"stalled":$stalled,
+                    "prompt":false,"repository":false,"hostDeviceId":"$host","hostName":"Fixture"}]}
                     """.trimIndent().encodeToByteArray()
                 )
             )

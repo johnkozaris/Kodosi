@@ -77,6 +77,11 @@
     <string name="session_ended">Cette session est terminée.</string>
     <string name="session_fell_behind">Cette session n\'arrive plus à suivre. Réessayez.</string>
     <string name="terminal_input_too_large">Le texte à coller est trop long. Rien n’a été envoyé.</string>
+    <string name="terminal_typing_interrupted">Saisie en pause</string>
+    <string name="terminal_unsent_text">Texte non envoyé</string>
+    <string name="terminal_review">Vérifier</string>
+    <string name="terminal_discard_text">Supprimer le texte non envoyé</string>
+    <string name="terminal_paste_note">Vérifiez ce que demande le terminal. Le collage n’appuie pas sur Entrée.</string>
     <string name="session_invalid_control">Kodosi n\'a pas pu lire les données de cette session. Réessayez pour la reconnecter.</string>
     <string name="session_not_available">Cette session n\'est pas disponible</string>
     <string name="session_opens_when_back">La session s\'ouvrira quand son ordinateur sera de nouveau en ligne.</string>

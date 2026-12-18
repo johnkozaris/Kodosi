@@ -4,6 +4,45 @@ import Foundation
 import KodosiKit
 import Testing
 
+@MainActor
+@Test func `a saved message waits for the question and cannot replace newer edits`() throws {
+    let log = ProjectCommandLog()
+    let commands = CommandSink { data in
+        RuntimeContract.verify(data)
+        log.append(data)
+        return 0
+    }
+    let store = CanvasStore(commands: commands)
+    let chat = store.chat(UUIDv7.generate())
+    let key = String(repeating: "ab", count: 32)
+    func show(asking: Bool) {
+        let ask = asking ? #"{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}"# : ""
+        chat.receive(Data("""
+        {"snapshot":{"destination":"same","revision":1,"state":"idle","facts":{"draftKey":"\(key)"},"items":[],"asks":[\(ask)]}}
+        """.utf8))
+    }
+    func answerRead() throws {
+        let read = try #require(log.take("chat.draft"))
+        let event = try documentEvent("chat.result", [
+            "requestId": #require(read["requestId"]), "operation": "chat.draft",
+            "draft": ["text": "/plan\n  later", "literal": true, "quote": "original"] as [String: Any],
+        ])
+        #expect(commands.receive(event) == .caller)
+    }
+    show(asking: true)
+    #expect(log.take("chat.draft") == nil)
+    show(asking: false)
+    try answerRead()
+    #expect(chat.draft == "/plan\n  later" && chat.literalDraft && chat.quote == "original")
+    show(asking: true)
+    #expect(chat.draft.isEmpty && chat.quote == nil)
+    #expect(log.take("chat.saveDraft") == nil)
+    show(asking: false)
+    chat.draft = "Newer"
+    try answerRead()
+    #expect(chat.draft == "Newer" && !chat.literalDraft && chat.quote == nil)
+}
+
 @Test func `cloud dictation keeps provisional words in the draft when confirmation is lost`() {
     let now = Date(timeIntervalSince1970: 0)
     var turn = TalkTurn(at: now, requireFinal: true)

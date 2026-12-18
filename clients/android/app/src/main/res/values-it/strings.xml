@@ -77,6 +77,11 @@
     <string name="session_ended">Questa sessione è terminata.</string>
     <string name="session_fell_behind">Questa sessione non riesce a stare al passo. Riprova.</string>
     <string name="terminal_input_too_large">Il testo da incollare è troppo lungo. Non è stato inviato nulla.</string>
+    <string name="terminal_typing_interrupted">Digitazione in pausa</string>
+    <string name="terminal_unsent_text">Testo non inviato</string>
+    <string name="terminal_review">Controlla</string>
+    <string name="terminal_discard_text">Scarta il testo non inviato</string>
+    <string name="terminal_paste_note">Controlla cosa chiede il terminale. Incollando il testo non premi Invio.</string>
     <string name="session_invalid_control">Kodosi non è riuscito a leggere i dati di questa sessione. Riprova per riconnetterti.</string>
     <string name="session_not_available">Questa sessione non è disponibile</string>
     <string name="session_opens_when_back">La sessione si aprirà quando il suo computer tornerà online.</string>

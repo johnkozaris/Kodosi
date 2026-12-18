@@ -1018,7 +1018,7 @@ impl Room {
         let linked = self
             .agent
             .as_ref()
-            .filter(|agent| agent.is_linked())
+            .filter(|agent| agent.can_show_chat())
             .map(|agent| ChatAgent {
                 face: if self.opens == Some(agent.name()) {
                     TerminalFace::Chat

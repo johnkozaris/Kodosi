@@ -240,6 +240,25 @@ impl Runtime {
             Command::DocumentClose { .. } => self.close_document(command)?,
             Command::ChatSend { .. } => self.send_to_chat(command)?,
             Command::ChatPicture { .. } => self.fetch_picture(command)?,
+            Command::ReadDraft {
+                session_id, key, ..
+            } => {
+                let key = self.draft_key(session_id, key)?;
+                let mut response = super::answer(command, Ok(()));
+                if let Some(draft) = self.drafts.get(&key) {
+                    response["draft"] = json!(draft);
+                }
+                self.emit(response);
+            }
+            Command::SaveDraft {
+                session_id,
+                key,
+                draft,
+                ..
+            } => {
+                let key = self.draft_key(session_id, key)?;
+                self.drafts.put(key, draft);
+            }
             Command::NotesSend {
                 notebook, frame, ..
             } => self.notes_send(*notebook, frame),
@@ -511,6 +530,7 @@ impl Runtime {
     }
 
     fn go_to_background(&mut self, command: &Command) {
+        self.drafts.flush();
         self.notes.hurry();
         let pausing = CancellationToken::new();
         if let Some(earlier) = self.pausing.replace(pausing.clone()) {
@@ -2761,7 +2781,8 @@ impl Runtime {
             }
         }
         match command {
-            Command::LeaveSession { .. } | Command::CloseSession { .. } => {
+            Command::LeaveSession { session_id, .. } | Command::CloseSession { session_id, .. } => {
+                self.drafts.forget(session_id);
                 self.remotes.remove(&id);
                 self.disconnect_remote(id);
             }

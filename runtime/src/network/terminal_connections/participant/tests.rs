@@ -302,8 +302,32 @@ async fn input_goes_at_once_in_order_and_waits_only_when_too_much_is_not_confirm
 
 #[cfg(feature = "host")]
 #[tokio::test(start_paused = true)]
+async fn canvas_reads_can_start_before_the_first_terminal_snapshot_but_changes_cannot() {
+    let mut view = view().await;
+    let (reply, response) = oneshot::channel();
+    view.commands
+        .send(RemoteRequest::Control {
+            control: TerminalControl::Canvas {
+                request: crate::canvas::CanvasRequest::Remove {
+                    keys: vec!["cedar.png".into()],
+                },
+            },
+            reply,
+        })
+        .await
+        .unwrap();
+    assert!(response.await.unwrap().is_err());
+    interleaved_reads(&mut view).await;
+}
+
+#[cfg(feature = "host")]
+#[tokio::test(start_paused = true)]
 async fn interleaved_canvas_reads_complete_only_their_own_request() {
-    let mut view = view_of(false).await;
+    interleaved_reads(&mut view_of(false).await).await;
+}
+
+#[cfg(feature = "host")]
+async fn interleaved_reads(view: &mut View) {
     let mut reads = Vec::new();
     for key in ["cedar.png", "dune.png"] {
         let (reply, response) = oneshot::channel();

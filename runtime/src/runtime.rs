@@ -45,6 +45,7 @@ mod commands;
 mod dosi;
 #[cfg(feature = "host")]
 mod dosi_canvas;
+mod drafts;
 mod faces;
 #[cfg(feature = "host")]
 mod look;
@@ -1598,6 +1599,7 @@ struct Runtime {
     project_unread: unread::UnreadMarks,
     project_looked: BTreeSet<String>,
     faces: faces::Faces,
+    drafts: drafts::Drafts,
     order: order::Order,
     wakes: wake::Wakes,
     reconnect: HashMap<Uuid, Reconnect>,
@@ -1667,6 +1669,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     let network_events = network.events();
     let project_seen = project_seen::ProjectSeen::load(&config.data_root);
     let faces = faces::Faces::load(&config.data_root);
+    let drafts = drafts::Drafts::load(&config.data_root);
     let order = order::Order::load(&config.data_root);
     let wakes = wake::Wakes::load(&config.data_root);
     let scope = Scope {
@@ -1808,6 +1811,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         project_unread: unread::UnreadMarks::default(),
         project_looked: BTreeSet::new(),
         faces,
+        drafts,
         order,
         wakes,
         reconnect: HashMap::new(),
@@ -1998,6 +2002,10 @@ impl Runtime {
             Err(Error::Invalid(
                 "Only the app can use speech settings.".into(),
             ))
+        } else if command.is_draft() && (origin != Origin::App || envelope.computer.is_some()) {
+            Err(Error::Invalid(
+                "Only the app can access chat drafts.".into(),
+            ))
         } else if origin != Origin::App && command.desktop_owner_only() {
             Err(Error::Invalid(
                 "Use the Kodosi app to control a window.".to_owned(),
@@ -2155,6 +2163,7 @@ impl Runtime {
         self.attention
             .retain(&entries.iter().map(|entry| entry.id.as_str()).collect());
         self.faces.follow(self.scope.user.as_deref(), &entries);
+        self.drafts.follow(self.scope.user.as_deref(), &entries);
         if self.order.follow(self.scope.user.as_deref(), &entries) {
             self.order.sort(self.scope.user.as_deref(), &mut entries);
         }
@@ -2612,6 +2621,13 @@ impl Runtime {
     fn catch_up(&mut self) {
         #[cfg(feature = "host")]
         self.start_waiting_restores();
+        if self
+            .drafts
+            .due
+            .is_some_and(|due| due <= tokio::time::Instant::now())
+        {
+            self.drafts.flush();
+        }
         if self.faces.expire(tokio::time::Instant::now()) {
             self.publish_catalog();
         }
@@ -2658,6 +2674,7 @@ impl Runtime {
             self.pipes_due(),
             self.catalog().due(),
             self.faces.due(),
+            self.drafts.due,
             self.approvals_due(),
             self.details_due(),
             self.dosi_due(),
@@ -2862,6 +2879,7 @@ impl Runtime {
         self.launcher.saved().await;
         self.project_seen.saved().await;
         self.faces.saved().await;
+        self.drafts.saved().await;
         self.order.saved().await;
         self.wakes.saved().await;
         notes.await;
@@ -4654,6 +4672,7 @@ impl Runtime {
     #[cfg(feature = "host")]
     fn ended(&mut self, id: Uuid) {
         self.links.retire(id);
+        self.drafts.forget(&id.to_string());
         self.mentions.forget(id);
         self.agent_changes.forget(id);
         if let Some(worktree) = self

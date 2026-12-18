@@ -177,6 +177,10 @@ public final class CanvasStore {
         return chat
     }
 
+    func draftCommands(for chat: SessionChat) -> CommandSink? {
+        chats[chat.session] === chat ? commands : nil
+    }
+
     public func document(_ item: CanvasItem, in session: String) -> DocumentLink {
         let link = DocumentLink(commands: commands, session: session, key: item.key)
         documents.add(link)

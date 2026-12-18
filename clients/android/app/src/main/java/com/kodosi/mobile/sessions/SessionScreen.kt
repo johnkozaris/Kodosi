@@ -34,18 +34,26 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicSecureTextField
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,16 +63,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -73,6 +88,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
@@ -94,6 +113,7 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.ConfirmDialog
+import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.HelperMarks
 import com.kodosi.mobile.ui.KodosiButton
@@ -112,6 +132,7 @@ import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.TextEntryDialog
+import com.kodosi.mobile.ui.UndimmedOnPaper
 import com.kodosi.mobile.ui.bezel
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
@@ -120,6 +141,7 @@ import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberLocalNetworkGate
 import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.terminalTile
+import com.kodosi.mobile.ui.well
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -142,6 +164,7 @@ fun SessionScreen(
     model: AppModel,
     sessionId: String,
     online: Boolean,
+    foreground: LifecycleOwner?,
     back: () -> Unit,
     addFriend: () -> Unit,
     canvas: (String?) -> Unit,
@@ -179,9 +202,12 @@ fun SessionScreen(
         R.string.local_network_wake_reason,
         rememberDecline = false
     )
-    val connection = remember(sessionId) { model.connection(sessionId) } ?: return
+    val connection = remember(sessionId, model.commands.accountEpoch) { model.connection(sessionId) } ?: return
     val state by connection.state.collectAsStateWithLifecycle()
     val keptScreen by connection.showsKeptScreen.collectAsStateWithLifecycle()
+    val held = connection.interrupted.collectAsStateWithLifecycle().value
+    val live = session.canControl && !session.waitsForConnection && !session.unreachable(online) &&
+        !keptScreen && state == TerminalConnection.State.Rendered
     val openResults by model.sessions.openResults.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
     val epaper = colors.paper
@@ -195,7 +221,8 @@ fun SessionScreen(
     val chatShown = chatting && session.isConnected
     var finding by rememberSaveable(sessionId, chatShown) { mutableStateOf(false) }
     val news by model.canvas.news.collectAsStateWithLifecycle()
-    var composing by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var composerOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
+    val composing = composerOpen && held == null
     var submitting by remember(sessionId) { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var closing by remember { mutableStateOf(false) }
@@ -207,39 +234,43 @@ fun SessionScreen(
     val focus = LocalFocusManager.current
     val composerFocus = remember { FocusRequester() }
     DisposableEffect(connection) { onDispose { model.keep(connection) } }
-    LifecycleResumeEffect(connection) {
-        model.notifications.showing(sessionId)
-        connection.show(true)
-        onPauseOrDispose {
-            clipboardAnswer = null
-            model.notifications.showing(null)
-            connection.show(false)
-        }
-    }
     SideEffect(session) { connection.refresh() }
-    LifecycleResumeEffect(composing, view, chatShown) {
-        connection.inputFocus(!composing && !chatShown)
-        val terminal = view
-        terminal?.isFocusableInTouchMode = !composing && !chatShown
-        val inputFocus = Runnable {
-            if (composing) {
-                terminal?.clearFocus()
-                composerFocus.requestFocus()
-            } else {
-                terminal?.requestFocus()
+    // Only the committed destination takes keys, without waiting for the navigation animation.
+    if (foreground != null) {
+        LifecycleResumeEffect(connection, lifecycleOwner = foreground) {
+            model.notifications.showing(sessionId)
+            connection.show(true)
+            onPauseOrDispose {
+                clipboardAnswer = null
+                model.notifications.showing(null)
+                connection.show(false)
             }
         }
-        if (!chatShown) terminal?.post(inputFocus)
-        onPauseOrDispose {
-            terminal?.removeCallbacks(inputFocus)
-            terminal?.isFocusableInTouchMode = false
-            terminal?.clearFocus()
+        // Keying this to the view would clear and reclaim focus when the factory publishes it.
+        LifecycleResumeEffect(connection, composing, chatShown, lifecycleOwner = foreground) {
+            connection.inputFocus(!composing && !chatShown)
+            val terminal = view
+            terminal?.isFocusableInTouchMode = !composing && !chatShown
+            val inputFocus = Runnable {
+                if (composing) {
+                    terminal?.clearFocus()
+                    composerFocus.requestFocus()
+                } else {
+                    terminal?.requestFocus()
+                }
+            }
+            if (!chatShown) terminal?.post(inputFocus)
+            onPauseOrDispose {
+                terminal?.removeCallbacks(inputFocus)
+                terminal?.isFocusableInTouchMode = false
+                terminal?.clearFocus()
+            }
         }
     }
 
     val typing = WindowInsets.isImeVisible
     val closeComposer: () -> Unit = {
-        composing = false
+        composerOpen = false
         keyboard?.hide()
     }
     BackHandler(composing && !chatShown && !typing, onBack = closeComposer)
@@ -266,17 +297,17 @@ fun SessionScreen(
                         system = session.hostDeviceId?.let { account.power[it]?.system }
                     )
                 }
-                if (typing && !landscape && !composing && !chatShown) {
+                if (typing && !landscape && !composing && !chatShown && held == null) {
                     ActionIcon(
                         AppSymbol.COMPOSE,
                         R.string.compose,
-                        { composing = true },
+                        { composerOpen = true },
                         enabled = session.canControl
                     )
                 }
                 if (session.face != null || chatting) {
                     FaceSwitch(chatting) { shown ->
-                        composing = false
+                        composerOpen = false
                         focus.clearFocus()
                         keyboard?.hide()
                         model.sessions.pick(if (shown) SessionFace.CHAT else SessionFace.TERMINAL, sessionId)
@@ -324,29 +355,31 @@ fun SessionScreen(
                     .terminalTile(colors, look = look.colors)
                     .clip(RoundedCornerShape(Radius.tile))
             ) {
-                AndroidView(
-                    factory = { context ->
-                        TerminalView(context, connection, scope, epaper).also { created ->
-                            created.onControlChanged = { control = it }
-                            created.onSelectionChanged = { selected = it }
-                            created.onClipboardRead = { clipboardAnswer = it }
-                            created.onFailure = { model.notify(model.words.didNotWork) }
-                            view = created
-                        }
-                    },
-                    onRelease = { if (view === it) view = null },
-                    update = {
-                        it.fontSize(textSize)
-                        it.look(look)
-                        it.onLink = { address -> links.open(address, session.hostName) }
-                        it.onPasteFiles = { items ->
-                            if (session.canControl) {
-                                scope.launch { model.runAction { pasteFiles(model, context, session, items) } }
+                key(connection) {
+                    AndroidView(
+                        factory = { context ->
+                            TerminalView(context, connection, scope, epaper).also { created ->
+                                created.onControlChanged = { control = it }
+                                created.onSelectionChanged = { selected = it }
+                                created.onClipboardRead = { clipboardAnswer = it }
+                                created.onFailure = { model.notify(model.words.didNotWork) }
+                                view = created
                             }
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize().padding(8.dp)
-                )
+                        },
+                        onRelease = { if (view === it) view = null },
+                        update = {
+                            it.fontSize(textSize)
+                            it.look(look)
+                            it.onLink = { address -> links.open(address, session.hostName) }
+                            it.onPasteFiles = { items ->
+                                if (session.canControl) {
+                                    scope.launch { model.runAction { pasteFiles(model, context, session, items) } }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize().padding(8.dp)
+                    )
+                }
                 KodosiTheme(dark = look == TerminalLook.DARK) {
                     val power = session.hostDeviceId?.let { account.power[it] }
                     val cover = coverOf(session, online, state, openResults[sessionId], power, keptScreen)
@@ -362,19 +395,20 @@ fun SessionScreen(
                             session.hostDeviceId?.let { id -> wakeGate.run { model.account.wakeComputer(id) } }
                         }
                     )
-                    ReconnectingNotice(
-                        shown == Cover.KeptScreen ||
-                            (session.waitsForConnection && state == TerminalConnection.State.Rendered),
-                        Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
-                    )
+                    val waiting = shown == Cover.KeptScreen ||
+                        (session.waitsForConnection && state == TerminalConnection.State.Rendered)
+                    val notice = Modifier.align(Alignment.TopCenter).padding(10.dp)
+                    ReconnectingNotice(waiting && !session.unreachable(online), notice)
                 }
             }
             WindowControls(model, session)
-            if (composing) {
+            if (held != null) {
+                InterruptedInput(connection, held, live)
+            } else if (composing) {
                 val inline = compactIme()
                 val controls: @Composable () -> Unit = {
                     ActionIcon(AppSymbol.KEYBOARD, R.string.keyboard, {
-                        composing = false
+                        composerOpen = false
                         view?.showKeyboard()
                     })
                     ActionIcon(AppSymbol.CLOSE, R.string.close, closeComposer)
@@ -391,7 +425,7 @@ fun SessionScreen(
                                     if (view?.submit(text) == true && draft.text.toString() == text) {
                                         draft.clearText()
                                         if (composing) {
-                                            composing = false
+                                            composerOpen = false
                                             focus.clearFocus()
                                             keyboard?.hide()
                                         }
@@ -402,7 +436,7 @@ fun SessionScreen(
                             }
                         }
                     },
-                    enabled = session.canControl && state == TerminalConnection.State.Rendered,
+                    enabled = live,
                     focusRequester = composerFocus,
                     leading = if (inline) controls else null
                 )
@@ -414,7 +448,7 @@ fun SessionScreen(
             } else if (typing) {
                 KeyRow(view, control, look) {
                     if (landscape) {
-                        ActionIcon(AppSymbol.COMPOSE, R.string.compose, { composing = true })
+                        ActionIcon(AppSymbol.COMPOSE, R.string.compose, { composerOpen = true })
                         ActionIcon(AppSymbol.HIDE_KEYBOARD, R.string.hide_keyboard, { keyboard?.hide() })
                         SessionActions(model, session, view, back, canvas, {
                             renaming = true
@@ -426,9 +460,7 @@ fun SessionScreen(
                     Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    if (session.needsUser && session.agent.isAgent &&
-                        state == TerminalConnection.State.Rendered
-                    ) {
+                    if (session.needsUser && session.agent.isAgent && live) {
                         listOf("1", "2", "3").forEach { answer ->
                             KeyCap(answer, look = look) { view?.paste(answer, enter = true) }
                         }
@@ -447,7 +479,7 @@ fun SessionScreen(
                     ActionIcon(
                         AppSymbol.COMPOSE,
                         R.string.compose,
-                        { composing = true },
+                        { composerOpen = true },
                         enabled = session.canControl
                     )
                     ActionIcon(
@@ -513,6 +545,126 @@ fun SessionScreen(
             sharing = false
             addFriend()
         })
+    }
+}
+
+@Composable
+private fun InterruptedInput(connection: TerminalConnection, held: InterruptedTyping, live: Boolean) {
+    val colors = KodosiTheme.colors
+    val scope = rememberCoroutineScope()
+    val text = held.words.text
+    Row(
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            val label = if (text.isNotEmpty()) R.string.terminal_unsent_text else R.string.terminal_typing_interrupted
+            Text(
+                stringResource(label),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = KodosiType.subhead,
+                color = colors.ink
+            )
+            if (text.isNotEmpty()) {
+                Text(
+                    "•".repeat(Character.codePointCount(text, 0, text.length).coerceAtMost(16)),
+                    Modifier.clearAndSetSemantics {},
+                    maxLines = 1,
+                    style = KodosiType.footnote,
+                    color = colors.inkMuted
+                )
+            }
+        }
+        if (text.isNotEmpty()) {
+            KodosiButton(
+                stringResource(R.string.terminal_review),
+                onClick = { held.reviewing = true },
+                enabled = live && !held.pasting,
+                kind = ButtonKind.SECONDARY
+            )
+            ActionIcon(AppSymbol.TRASH, R.string.terminal_discard_text, { connection.resume(held) }, !held.pasting)
+        } else {
+            KodosiButton(
+                stringResource(R.string.control_resume),
+                onClick = { connection.resume(held) },
+                enabled = live,
+                kind = ButtonKind.SECONDARY
+            )
+        }
+    }
+    if (live && held.reviewing) ReviewTyping(held) { scope.launch { connection.paste(held) } }
+}
+
+@Composable
+private fun ReviewTyping(held: InterruptedTyping, paste: () -> Unit) {
+    val colors = KodosiTheme.colors
+    val title = stringResource(R.string.terminal_unsent_text)
+    DisposableEffect(held) { onDispose { held.reviewing = false } }
+    val dismiss = { if (!held.pasting) held.reviewing = false }
+    val typing = WindowInsets.isImeVisible
+    val keepKeyboard = remember { typing }
+    Dialog(
+        onDismissRequest = dismiss,
+        properties = DialogProperties(
+            securePolicy = SecureFlagPolicy.SecureOn,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            windowTitle = title
+        )
+    ) {
+        UndimmedOnPaper()
+        val focus = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        if (keepKeyboard && LocalWindowInfo.current.isWindowFocused) {
+            LaunchedEffect(Unit) {
+                focus.requestFocus()
+                keyboard?.show()
+            }
+        }
+        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
+            Spacer(
+                Modifier.matchParentSize().clickable(null, indication = null, onClick = dismiss).clearAndSetSemantics {}
+            )
+            Column(
+                Modifier.padding(horizontal = 10.dp, vertical = 6.dp).widthIn(max = 600.dp).fillMaxWidth()
+                    .raised(colors, RoundedCornerShape(Radius.sheet), elevation = Elevation.FLOATING)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    stringResource(R.string.terminal_paste_note),
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    style = KodosiType.footnote,
+                    color = colors.inkMuted
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss, enabled = !held.pasting)
+                    BasicSecureTextField(
+                        held.words,
+                        enabled = !held.pasting,
+                        textObfuscationMode = TextObfuscationMode.Visible,
+                        inputTransformation = InputTransformation {
+                            if (!InterruptedTyping.plainLine(asCharSequence())) revertAllChanges()
+                        },
+                        textStyle = KodosiType.body.copy(color = colors.ink, fontFamily = FontFamily.Monospace),
+                        cursorBrush = SolidColor(colors.accent),
+                        modifier = Modifier.weight(1f).focusRequester(focus).well(colors).padding(14.dp).semantics {
+                            contentDescription = title
+                            password()
+                        }
+                    )
+                    KodosiButton(
+                        stringResource(R.string.paste),
+                        onClick = paste,
+                        enabled = held.words.text.isNotEmpty() && !held.pasting
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -623,7 +775,7 @@ private fun SessionActions(
             if (view != null) {
                 KodosiMenuItem(text = {
                     Text(stringResource(R.string.paste))
-                }, enabled = session.canControl, onClick = {
+                }, enabled = session.canControl && view.canPaste, onClick = {
                     menu = false
                     view.pasteClipboard()
                 })

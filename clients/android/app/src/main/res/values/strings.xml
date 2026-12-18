@@ -85,6 +85,11 @@
     <string name="session_ended">This session has ended.</string>
     <string name="session_fell_behind">This session fell behind. Try again.</string>
     <string name="terminal_input_too_large">That paste is too large. Nothing was sent.</string>
+    <string name="terminal_typing_interrupted">Typing paused</string>
+    <string name="terminal_unsent_text">Unsent text</string>
+    <string name="terminal_review">Review</string>
+    <string name="terminal_discard_text">Discard unsent text</string>
+    <string name="terminal_paste_note">Check the prompt. Paste won’t press Return.</string>
     <string name="session_invalid_control">Kodosi could not read this session\'s data. Try again to reconnect.</string>
     <string name="session_not_available">This session is not available</string>
     <string name="session_opens_when_back">The session opens when its computer is back.</string>

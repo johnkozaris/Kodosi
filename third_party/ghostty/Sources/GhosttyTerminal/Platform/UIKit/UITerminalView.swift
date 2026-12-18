@@ -21,6 +21,12 @@ open class UITerminalView: UIView {
     weak var observedScene: UIWindowScene?
     public var onFocusChange: ((Bool) -> Void)?
     public var onCursorRowChange: ((ClosedRange<CGFloat>) -> Void)?
+    public var onScreenChange: (() -> Void)?
+    public var viewportHeight: CGFloat? {
+        didSet {
+            if oldValue != viewportHeight { setNeedsLayout() }
+        }
+    }
     public var takesDroppedFiles = false
     var reportedCursorRow: ClosedRange<CGFloat>?
 
@@ -79,7 +85,7 @@ open class UITerminalView: UIView {
         }
         core.viewSize = { [weak self] in
             guard let self else { return (0, 0) }
-            return (bounds.width, bounds.height)
+            return (bounds.width, viewportHeight ?? bounds.height)
         }
         core.platformSetup = { [weak self] config in
             guard let self else { return }
@@ -95,6 +101,7 @@ open class UITerminalView: UIView {
         }
         core.onScreenChange = { [weak self] in
             self?.reportCursorRow()
+            self?.onScreenChange?()
         }
         core.onCellSizeDidChange = { [weak self] in
             self?.inputHandler.notifyGeometryDidChange()

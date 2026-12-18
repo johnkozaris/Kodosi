@@ -130,6 +130,10 @@ impl Copilot {
         chat.change_facts(|facts| {
             *facts = ChatFacts {
                 agent: Some(Self::NAME.to_owned()),
+                draft_key: self
+                    .session
+                    .as_deref()
+                    .and_then(|id| super::draft_key(Self::NAME, id)),
                 model: words(event, "model"),
                 effort: words(event, "effort"),
                 mode: self.mode(),

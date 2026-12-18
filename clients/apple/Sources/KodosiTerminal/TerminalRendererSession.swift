@@ -129,6 +129,7 @@ final class TerminalAccessibilityUpdateRelay: Sendable {
     @Observable
     public final class TerminalCursor {
         public internal(set) var row: ClosedRange<CGFloat>?
+        public internal(set) var screenRevision: UInt64 = 0
     }
 #endif
 
@@ -372,8 +373,8 @@ public final class TerminalRendererSession: ObservableObject {
         takeLeftView()?.tearDownSurface()
     }
 
-    public nonisolated func readViewportText() -> String? {
-        backend.readViewportText()
+    public nonisolated func readViewportText(fromRow row: UInt16 = 0) -> String? {
+        backend.readViewportText(fromRow: row)
     }
 
     func registerAccessibilityUpdateHandler(

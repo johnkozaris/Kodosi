@@ -644,7 +644,10 @@ fn reconnecting_only_keeps_messages_for_the_same_conversation() {
             play.take(&hello("first"));
             if name == "codex" {
                 open_thread(&mut play, "first");
+            } else if name == "antigravity" {
+                play.take(&json!({"k":"reply","tag":"session:load","r":{}}));
             }
+            let key = play.chat.facts().draft_key.clone().unwrap();
             let id = play
                 .chat
                 .queue(
@@ -658,7 +661,14 @@ fn reconnecting_only_keeps_messages_for_the_same_conversation() {
             play.take(&hello(resume));
             if name == "codex" {
                 open_thread(&mut play, resume);
+            } else if name == "antigravity" {
+                play.take(&json!({"k":"reply","tag":"session:load","r":{}}));
             }
+            assert_eq!(
+                play.chat.facts().draft_key.as_ref().unwrap() == &key,
+                resume == "first",
+                "{name} {resume}"
+            );
             assert_eq!(play.view.queued[0].id, id);
             assert_eq!(
                 play.view.queued[0].refused.is_none(),
@@ -3252,6 +3262,38 @@ async fn frame(ends: &mut crate::canvas::PipeEnds) -> ChatFrame {
         .expect("a frame in time")
         .expect("the pipe is open");
     serde_json::from_slice(&frame).expect("a frame of the chat")
+}
+
+#[tokio::test]
+async fn codex_startup_stays_in_the_terminal_until_a_root_conversation_exists() {
+    let chat = ChatHandle::spawn("startup".into(), None, None, None);
+    chat.opens_in(Some("codex")).await;
+    let linked = chat.linked();
+    assert!(
+        report(
+            &chat,
+            "one",
+            1,
+            vec![
+                json!({"k":"hello","agent":"codex"}),
+                json!({"k":"reply","tag":"loaded","r":{"data":[]}}),
+            ],
+        )
+        .await
+    );
+    assert!(chat.conversation().await.is_none());
+    assert!(linked.borrow().is_none());
+    assert!(report(
+        &chat,
+        "one",
+        2,
+        vec![json!({"k":"note","m":"thread/started","p":{"thread":{"id":"root","ephemeral":false}}})],
+    ).await);
+    assert_eq!(chat.conversation().await.as_deref(), Some("root"));
+    assert_eq!(
+        linked.borrow().as_ref().unwrap().face,
+        crate::terminal::TerminalFace::Chat
+    );
 }
 
 #[tokio::test]

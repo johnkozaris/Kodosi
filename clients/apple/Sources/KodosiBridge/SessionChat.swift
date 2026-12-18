@@ -48,6 +48,9 @@ public final class SessionChat {
     private var unconfirmed: [String: ChatAnswer] = [:]
     private var choices: [String: [Int: [String]]] = [:]
     @ObservationIgnored private var recoveredDraft: String?
+    @ObservationIgnored private var draftKey: String?
+    @ObservationIgnored private var readingDraft: UUID?
+    public private(set) var draftRestored = false
     public private(set) var answers: [String: ChatAnswer] = [:]
     public var draft = "" {
         didSet {
@@ -55,6 +58,7 @@ public final class SessionChat {
                 recoveredDraft = nil
                 draftMessage = nil
                 if literalDraft { literalDraft = false }
+                saveDraft()
             }
         }
     }
@@ -65,6 +69,7 @@ public final class SessionChat {
         didSet {
             if quote != oldValue {
                 draftMessage = nil
+                saveDraft()
             }
         }
     }
@@ -323,7 +328,50 @@ public final class SessionChat {
         guard !words.isEmpty else { return }
         draft = TalkWords.joined(draft, words)
         literalDraft = draft.drop(while: \.isWhitespace).first == "/"
+        if literalDraft { saveDraft() }
         if focus { drafted += 1 }
+    }
+
+    private func saveDraft() {
+        readingDraft = nil
+        draftRestored = false
+        guard let draftKey, question == nil, let commands = store?.draftCommands(for: self) else { return }
+        var value: [String: JSONValue] = ["text": .string(draft), "literal": .bool(literalDraft)]
+        if let quote { value["quote"] = .string(quote) }
+        commands.send("chat.saveDraft", ["sessionId": .string(session), "key": .string(draftKey), "draft": .object(value)])
+    }
+
+    private func followDraft() {
+        // A provider question temporarily uses the same field for a different reply.
+        guard let key = facts.draftKey,
+              key != draftKey || (!asks.isEmpty && (readingDraft != nil || draftRestored)) else { return }
+        if draftKey != nil {
+            readingDraft = nil
+            draftKey = nil
+            draft = ""
+            quote = nil
+        }
+        guard asks.isEmpty, let commands = store?.draftCommands(for: self) else { return }
+        draftKey = key
+        guard draft.isEmpty, quote == nil else {
+            saveDraft()
+            return
+        }
+        let read = UUID()
+        readingDraft = read
+        commands.request("chat.draft", ["sessionId": .string(session), "key": .string(key)]) { [weak self] result in
+            guard let self, readingDraft == read else { return }
+            readingDraft = nil
+            guard draftKey == key, asks.isEmpty, !sending, draft.isEmpty, quote == nil, attachments.isEmpty,
+                  store?.draftCommands(for: self) != nil, case let .success(event) = result, case let .object(value) = event.payload["draft"],
+                  let text = value["text"]?.stringValue else { return }
+            draftKey = nil
+            draft = text
+            literalDraft = value["literal"] == .bool(true)
+            quote = value["quote"]?.stringValue
+            draftKey = key
+            draftRestored = true
+        }
     }
 
     public func picture(_ picture: ChatPicture, small: Bool, filling pixels: CGSize? = nil) async -> CGImage? {
@@ -465,6 +513,7 @@ public final class SessionChat {
             revision = update.revision
             put(\.isEmpty, kept.isEmpty)
         }
+        followDraft()
     }
 
     private func updateQuestions(_ next: [ChatAsk], destination: String, snapshot: Bool) {

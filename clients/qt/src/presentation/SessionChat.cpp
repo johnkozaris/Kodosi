@@ -545,7 +545,47 @@ void SessionChat::changeDraft(const QString& draft, bool literal)
     m_draft = draft;
     m_literalDraft = literal;
     m_message.clear();
+    saveDraft();
     emit draftChanged();
+}
+
+void SessionChat::saveDraft()
+{
+    m_readingDraft.clear();
+    m_draftRestored = false;
+    if (!m_documents || m_draftKey.isEmpty() || asking())
+        return;
+    const QJsonObject draft { { QStringLiteral("text"), m_draft }, { QStringLiteral("literal"), m_literalDraft } };
+    const QJsonObject command { { QStringLiteral("type"), QStringLiteral("chat.saveDraft") },
+        { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
+        { QStringLiteral("sessionId"), m_sessionId }, { QStringLiteral("key"), m_draftKey }, { QStringLiteral("draft"), draft } };
+    (void)m_documents->commands().send(QJsonDocument(command).toJson(QJsonDocument::Compact));
+}
+
+void SessionChat::followDraft()
+{
+    const auto key = text(m_chat->facts, "draftKey");
+    const bool question = !m_chat->asks.isEmpty();
+    if (key.isEmpty() || (key == m_draftKey && !(question && (!m_readingDraft.isEmpty() || m_draftRestored))))
+        return;
+    m_readingDraft.clear();
+    if (!m_draftKey.isEmpty()) {
+        m_draftKey.clear();
+        changeDraft({}, false);
+    }
+    if (!m_documents || question)
+        return;
+    m_draftKey = key;
+    if (!m_draft.isEmpty()) {
+        saveDraft();
+        return;
+    }
+    m_readingDraft = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
+    const QJsonObject command { { QStringLiteral("type"), QStringLiteral("chat.draft") },
+        { QStringLiteral("requestId"), m_readingDraft }, { QStringLiteral("sessionId"), m_sessionId },
+        { QStringLiteral("key"), m_draftKey } };
+    if (!m_documents->commands().send(QJsonDocument(command).toJson(QJsonDocument::Compact)))
+        m_readingDraft.clear();
 }
 
 void SessionChat::write(const QString& words, bool replace)
@@ -697,6 +737,18 @@ void SessionChat::finishAlone(const bool sent)
 
 bool SessionChat::answered(const QJsonObject& event)
 {
+    if (!m_readingDraft.isEmpty() && event.value(QStringLiteral("requestId")).toString() == m_readingDraft) {
+        m_readingDraft.clear();
+        const auto draft = event.value(QStringLiteral("draft")).toObject();
+        if (!draft.isEmpty() && m_draft.isEmpty() && !asking() && !sending()
+            && m_pictures.isEmpty() && m_files.isEmpty() && m_waiting.isEmpty()) {
+            m_draft = text(draft, "text");
+            m_literalDraft = draft.value(QStringLiteral("literal")).toBool();
+            m_draftRestored = true;
+            emit draftChanged();
+        }
+        return true;
+    }
     if (m_alone && !m_alone->request.isEmpty() && event.value(QStringLiteral("requestId")).toString() == m_alone->request) {
         finishAlone(event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result"));
         return true;
@@ -1264,6 +1316,7 @@ void SessionChat::receive(const QByteArray& frame)
         ++m_askVersion;
         m_chat = std::move(chat);
         reconcileReplies(true);
+        followDraft();
         m_failure.clear();
         m_linked = true;
         shape();
@@ -1317,6 +1370,7 @@ void SessionChat::receive(const QByteArray& frame)
         ++m_askVersion;
         reconcileReplies(false);
     }
+    followDraft();
     shape();
     if (stateMoved)
         emit stateChanged();

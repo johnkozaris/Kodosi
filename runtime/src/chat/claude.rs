@@ -289,6 +289,7 @@ impl Claude {
         self.switched(chat, event);
         chat.change_facts(|facts| {
             facts.agent = Some(Self::NAME.to_owned());
+            facts.draft_key = super::draft_key(Self::NAME, conversation);
             facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
         });
         if let Some(usage) = event.get("usage") {

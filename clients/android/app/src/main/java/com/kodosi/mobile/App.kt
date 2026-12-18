@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -124,6 +125,8 @@ import com.kodosi.mobile.ui.groundBackdrop
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberLocalNetworkGate
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -234,7 +237,13 @@ private sealed class Stage(val key: String) {
 }
 
 @Serializable
-private data class Destination(val kind: String, val id: String = "", val part: String? = null) : NavKey
+private data class Destination(
+    val kind: String,
+    val id: String = "",
+    val part: String? = null,
+    val owner: String? = null,
+    val host: String? = null
+) : NavKey
 
 @Composable
 private fun Home(model: AppModel) {
@@ -255,6 +264,7 @@ private fun Home(model: AppModel) {
     val account = accountState.value
     val dosi = model.dosi.state.collectAsStateWithLifecycle()
     val shown = stack.lastOrNull() as? Destination
+    val foreground = LocalLifecycleOwner.current
     val visibleSessionId = remember(shown) {
         derivedStateOf {
             when (shown?.kind) {
@@ -274,9 +284,20 @@ private fun Home(model: AppModel) {
     LaunchedEffect(visibleSessionId, visibleOpens) {
         if (visibleOpens) visibleSessionId?.let { model.sessions.open(it) }
     }
+    LaunchedEffect(tab, shown) {
+        if (shown == null || (shown.kind != "session" && shown.kind != "canvas")) return@LaunchedEffect
+        val sessions = model.sessions.state
+        val next = sessions.mapNotNull { it.replacementOf(shown.id, shown.owner, shown.host) }.first()
+        for (index in stack.indices) {
+            val page = stack[index] as? Destination ?: continue
+            if (page.id == shown.id && (page.kind == "session" || page.kind == "canvas")) {
+                stack[index] = page.copy(id = next.id)
+            }
+        }
+    }
     LifecycleResumeEffect(visibleSessionId) {
         visibleSessionId?.let { model.sessions.watch(it, true) }
-        onPauseOrDispose { visibleSessionId?.let { model.sessions.watch(it, false) } }
+        onPauseOrDispose { visibleSessionId?.let(model::stopWatching) }
     }
     DisposableEffect(visibleSessionId) {
         onDispose { visibleSessionId?.let(model.sessions::disconnect) }
@@ -311,7 +332,8 @@ private fun Home(model: AppModel) {
         }
     }
     fun showSession(id: String, at: Int) {
-        val destination = Destination("session", id)
+        val session = model.sessions.session(id)
+        val destination = Destination("session", id, owner = session?.ownerUserId, host = session?.hostDeviceId)
         val entries = stacks[at]
         val previous = entries.indexOf(destination)
         if (previous >= 0) {
@@ -418,11 +440,12 @@ private fun Home(model: AppModel) {
     }
     val openHere: (String) -> Unit = { openSession(it, tab) }
     val openCanvas: (String, String?) -> Unit = { id, at ->
-        val canvas = model.canvasSession(id)?.canvas
+        val session = model.canvasSession(id)
+        val canvas = session?.canvas
         val selected =
             canvas?.openKey(at, model.preferences.state.value.closedCanvasParts(id, canvas)) ?: at ?: "browser"
         model.preferences.canvasPart(id, canvasPart(selected), true)
-        stack.add(Destination("canvas", id, selected))
+        stack.add(Destination("canvas", id, selected, session?.ownerUserId, session?.hostDeviceId))
     }
     val fading = fade<Float>()
     val sliding = fade<IntOffset>()
@@ -526,6 +549,7 @@ private fun Home(model: AppModel) {
                             model,
                             destination.id,
                             account.online,
+                            foreground.takeIf { shown == destination },
                             back,
                             addFriend = {
                                 addingFriend = true

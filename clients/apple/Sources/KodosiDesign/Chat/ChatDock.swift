@@ -184,6 +184,9 @@ struct ChatDock<ModelKey: View>: View {
             #endif
         }
         #if !os(macOS)
+        .onChange(of: chat.draftRestored) { _, restored in
+            if restored { selection = TextSelection(insertionPoint: chat.draft.endIndex) }
+        }
         .onChange(of: focused.wrappedValue) { _, active in
             guard active, continues else { return }
             continues = false

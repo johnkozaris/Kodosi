@@ -655,7 +655,14 @@ impl<T: Transport> Viewer<T> {
                 self.confirm_deliveries();
             }
             RemoteRequest::Control { control, reply } => {
-                if !self.started {
+                let read = matches!(
+                    control,
+                    TerminalControl::Canvas {
+                        request: crate::canvas::CanvasRequest::Read { .. }
+                    }
+                );
+                // A read names its file and revision; it doesn't act on the terminal's screen.
+                if !self.started && !read {
                     drop(reply.send(Err(Error::Text(text!(
                         "Wait for the session to open before you change it."
                     )))));
@@ -667,12 +674,6 @@ impl<T: Transport> Viewer<T> {
                 }
                 let request_id = Uuid::now_v7();
                 let closes = matches!(control, TerminalControl::Close);
-                let read = matches!(
-                    control,
-                    TerminalControl::Canvas {
-                        request: crate::canvas::CanvasRequest::Read { .. }
-                    }
-                );
                 let frame = Frame::Control {
                     request_id,
                     control,

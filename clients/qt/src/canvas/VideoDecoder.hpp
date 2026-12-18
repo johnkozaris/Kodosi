@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QByteArrayView>
+#include <QImage>
 #include <QLoggingCategory>
 #include <QSize>
 #include <QtGlobal>
@@ -35,9 +36,12 @@ public:
     [[nodiscard]] const AVFrame* av() const { return m_frame; }
     [[nodiscard]] QSize size() const;
     [[nodiscard]] bool onGpu() const;
+    [[nodiscard]] bool rasterize();
+    [[nodiscard]] const QImage& image() const { return m_image; }
 
 private:
     AVFrame* m_frame;
+    QImage m_image;
 };
 
 std::shared_ptr<const VideoFrame> inMemory(const std::shared_ptr<const VideoFrame>& frame);

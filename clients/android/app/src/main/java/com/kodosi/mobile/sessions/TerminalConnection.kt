@@ -1,5 +1,11 @@
 package com.kodosi.mobile.sessions
 
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.delete
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.kodosi.mobile.BuildConfig
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
@@ -11,6 +17,7 @@ import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
 import java.nio.ByteBuffer
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +38,41 @@ interface TerminalWords {
     val inputTooLarge: String
     val couldNotConnect: String
     val invalidControl: String
+}
+
+// This isn't a composer draft. Even ordinary terminal text can be a password.
+internal class InterruptedTyping {
+    val words = TextFieldState()
+    var reviewing by mutableStateOf(false)
+    var pasting by mutableStateOf(false)
+    private var ended = false
+
+    fun add(text: String?, backspace: Boolean) {
+        if (ended || reviewing || pasting) return
+        val before = words.text
+        when {
+            backspace && before.isNotEmpty() -> words.edit {
+                delete(Character.offsetByCodePoints(before, before.length, -1), before.length)
+            }
+
+            // Never join separate commands, or try to reconstruct a control sequence.
+            text == null -> ended = before.isNotEmpty()
+
+            text.length > LIMIT - before.length || !plainLine(text) -> {
+                words.clearText()
+                ended = true
+            }
+
+            else -> words.edit { append(text) }
+        }
+    }
+
+    companion object {
+        private const val LIMIT = 4096
+
+        fun plainLine(text: CharSequence) = text.length <= LIMIT &&
+            text.none { it.isISOControl() || it == '\u2028' || it == '\u2029' }
+    }
 }
 
 class TerminalConnection(
@@ -60,6 +102,9 @@ class TerminalConnection(
     val showsKeptScreen: StateFlow<Boolean>
         field = MutableStateFlow(false)
 
+    internal val interrupted: StateFlow<InterruptedTyping?>
+        field = MutableStateFlow<InterruptedTyping?>(null)
+
     @Volatile
     var onChange: () -> Unit = {}
 
@@ -69,6 +114,8 @@ class TerminalConnection(
     @Volatile
     private var incarnation = ""
     private var owner: String? = null
+    private var host: String? = null
+    private val accountEpoch = commands.accountEpoch
 
     @Volatile
     private var holdsScreen = false
@@ -89,19 +136,25 @@ class TerminalConnection(
         val bytes: ByteArray,
         val link: Link,
         val incarnation: String,
+        val visit: Long,
         val accepted: CompletableDeferred<Boolean>?
     )
 
     private val input = Channel<Input>(INPUT_CAPACITY)
+    private val lastKey = AtomicReference<Input?>()
 
     @Volatile
     private var shown = false
+
+    @Volatile
+    private var visit = 0L
     private var acceptsFocus = true
 
     init {
         scope.launch(Dispatchers.Default) {
             for (input in input) {
                 val accepted = deliver(input)
+                if (accepted) lastKey.compareAndSet(input, null)
                 input.accepted?.complete(accepted)
             }
         }
@@ -113,16 +166,21 @@ class TerminalConnection(
         if (visible) {
             refresh()
         } else {
+            endTyping()
+            forgetText()
             blur()
         }
     }
 
     fun refresh() {
-        val session = store.session(sessionId) ?: return
-        val current = link
-        if (current != null && session.incarnationId != incarnation) {
-            leave(current)
+        val session = store.session(sessionId)
+        if (session == null || !session.canOpen || !sameTerminal(session)) {
+            link?.let(::leave)
+            forgetText()
+            dropScreen()
+            if (session == null || !session.canOpen || commands.accountEpoch != accountEpoch) return
         }
+        if (!session.canControl || session.waitsForConnection) endTyping()
         if (!keepsScreenOf(session)) dropScreen()
         if (link == null && shown && session.isConnected) connect(session)
         if (shown && acceptsFocus && session.canControl && restored && focus == null && !focused) requestFocus()
@@ -130,7 +188,13 @@ class TerminalConnection(
 
     fun inputFocus(on: Boolean) {
         acceptsFocus = on
-        if (on) refresh() else blur()
+        if (on) {
+            refresh()
+        } else {
+            endTyping()
+            forgetText()
+            blur()
+        }
     }
 
     fun act() {
@@ -147,9 +211,68 @@ class TerminalConnection(
 
     fun send(bytes: ByteArray): Boolean = enqueue(bytes, null)
 
-    suspend fun submit(bytes: ByteArray): Boolean {
+    // An IME can start a word against the kept screen and commit it only after the link returns.
+    internal fun composing() {
+        if (shown && acceptsFocus && inputLink() == null) pauseTyping()
+    }
+
+    fun type(bytes: ByteArray?, text: String? = null, backspace: Boolean = false) {
+        if (!shown || !acceptsFocus || bytes?.isEmpty() == true) return
+        if (bytes != null && enqueue(bytes, null, typing = true)) return
+        val held = pauseTyping()
+        val session = store.session(sessionId) ?: return
+        if (sameTerminal(session) && session.canOpen) held.add(text, backspace)
+    }
+
+    private fun pauseTyping() = interrupted.value ?: InterruptedTyping().also { interrupted.value = it }
+
+    internal suspend fun paste(held: InterruptedTyping): Boolean {
+        if (held !== interrupted.value || !held.reviewing || held.pasting) return false
+        if (!acceptsFocus || state.value != State.Rendered) return false
+        val text = held.words.text
+        if (text.isEmpty() || !InterruptedTyping.plainLine(text)) return false
+        val bytes = kernel.encodePaste(text.toString()) ?: return false
+        held.pasting = true
+        try {
+            if (!submit(bytes, held)) return false
+        } finally {
+            held.pasting = false
+        }
+        if (held === interrupted.value) {
+            if (held.reviewing) resume(held) else forgetText()
+        }
+        return true
+    }
+
+    internal fun resume(held: InterruptedTyping) {
+        if (held !== interrupted.value || held.pasting) return
+        held.reviewing = false
+        held.words.clearText()
+        interrupted.value = null
+        act()
+    }
+
+    private fun forgetText() {
+        val held = interrupted.value ?: return
+        held.reviewing = false
+        if (held.words.text.isEmpty() && !held.pasting) return
+        held.words.clearText()
+        interrupted.value = InterruptedTyping()
+    }
+
+    private fun endTyping() {
+        // A stall or a change of focus can end this run of keys without replacing the link.
+        visit++
+        // An in-flight key might already have reached the host. Stop the suffix, but never offer that key again.
+        if (lastKey.getAndSet(null) != null) pauseTyping()
+        interrupted.value?.reviewing = false
+    }
+
+    suspend fun submit(bytes: ByteArray): Boolean = submit(bytes, null)
+
+    private suspend fun submit(bytes: ByteArray, reviewed: InterruptedTyping?): Boolean {
         val accepted = CompletableDeferred<Boolean>()
-        return enqueue(bytes, accepted) && accepted.await()
+        return enqueue(bytes, accepted, reviewed = reviewed) && accepted.await()
     }
 
     internal fun fitsInput(size: Int): Boolean {
@@ -158,16 +281,30 @@ class TerminalConnection(
         return false
     }
 
-    private fun enqueue(bytes: ByteArray, accepted: CompletableDeferred<Boolean>?): Boolean {
-        val current = link ?: return false
+    private fun inputLink(): Link? {
+        val current = link ?: return null
         val status = state.value
-        if (bytes.isEmpty() || (status != State.Connecting && status != State.Rendered) || !shown || !current.active ||
-            showsKeptScreen.value
+        val session = store.session(sessionId) ?: return null
+        if ((status != State.Connecting && status != State.Rendered) || !shown || !current.active ||
+            showsKeptScreen.value || !session.canControl || session.waitsForConnection || !sameTerminal(session)
         ) {
-            return false
+            return null
         }
+        return current
+    }
+
+    private fun enqueue(
+        bytes: ByteArray,
+        accepted: CompletableDeferred<Boolean>?,
+        typing: Boolean = false,
+        reviewed: InterruptedTyping? = null
+    ): Boolean {
+        if (bytes.isEmpty() || interrupted.value !== reviewed) return false
+        val current = inputLink() ?: return false
         if (!fitsInput(bytes.size)) return false
-        if (input.trySend(Input(bytes, current, incarnation, accepted)).isFailure) {
+        val next = Input(bytes, current, incarnation, visit, accepted)
+        if (typing) lastKey.set(next)
+        if (input.trySend(next).isFailure) {
             fail(current, words.fellBehind)
             return false
         }
@@ -178,7 +315,7 @@ class TerminalConnection(
     fun clipboardReader(): ((String) -> Boolean)? {
         val current = link ?: return null
         val stamp = incarnation
-        if (!shown || !focused || !acceptsFocus) return null
+        if (!shown || !focused || !acceptsFocus || interrupted.value != null) return null
         val request = Any()
         clipboardRequest = request
         return { text ->
@@ -201,15 +338,18 @@ class TerminalConnection(
         refresh()
     }
 
-    fun keepsScreenOf(session: RuntimeSession): Boolean = holdsScreen &&
-        session.status != RuntimeSession.Status.CLOSING &&
-        session.incarnationId == incarnation &&
-        session.ownerUserId == owner
+    private fun sameTerminal(session: RuntimeSession): Boolean = session.id == sessionId &&
+        commands.accountEpoch == accountEpoch &&
+        session.incarnationId == incarnation && session.ownerUserId == owner && session.hostDeviceId == host
+
+    fun keepsScreenOf(session: RuntimeSession): Boolean = holdsScreen && session.canOpen && sameTerminal(session)
 
     fun park() {
         show(false)
-        link?.let(::leave)
         onChange = {}
+        // Canvas covers the view, but the same session is still being watched.
+        if (store.watching == sessionId) return
+        link?.let(::leave)
         acted = true
         state.value = State.Connecting
     }
@@ -219,6 +359,7 @@ class TerminalConnection(
         opening = null
         show(false)
         link?.let(::leave)
+        interrupted.value = null
         input.close()
         kernel.close()
         dropScreen()
@@ -244,6 +385,7 @@ class TerminalConnection(
         link = next
         incarnation = session.incarnationId
         owner = session.ownerUserId
+        host = session.hostDeviceId
         restored = false
         focused = false
         focus = null
@@ -270,6 +412,7 @@ class TerminalConnection(
     private fun leave(current: Link) {
         blur()
         current.active = false
+        endTyping()
         current.ready.complete(false)
         runtime.disconnect(sessionId, current)
         if (link === current) link = null
@@ -350,7 +493,12 @@ class TerminalConnection(
     private suspend fun deliver(input: Input): Boolean {
         if (!input.link.ready.await()) return false
         for (wait in INPUT_BACKOFF_MS + listOf(0L)) {
-            if (link !== input.link || !input.link.active || incarnation != input.incarnation || !shown) return false
+            if (link !== input.link || !input.link.active || incarnation != input.incarnation ||
+                commands.accountEpoch != accountEpoch ||
+                !shown || visit != input.visit
+            ) {
+                return false
+            }
             val result = runtime.input(sessionId, input.incarnation, input.link, input.bytes)
             if (result == Ffi.OK) return true
             if (result != Ffi.BUSY || wait == 0L) break

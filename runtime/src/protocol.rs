@@ -32,7 +32,7 @@ fn validate_participants(users: &[String]) -> Result<()> {
     Ok(())
 }
 
-pub const VERSION: u32 = 153;
+pub const VERSION: u32 = 154;
 include!(concat!(env!("OUT_DIR"), "/protocol_contract.rs"));
 pub const MAX_COMMAND_BYTES: usize = 2 * 1024 * 1024;
 const MOST_WINDOW_WORDS: usize = 512;
@@ -125,6 +125,16 @@ pub struct ListenWord {
     pub end: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speaker: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatDraft {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub literal: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
@@ -816,6 +826,19 @@ pub enum Command {
         name: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         small: bool,
+    },
+    #[serde(rename = "chat.draft", rename_all = "camelCase")]
+    ReadDraft {
+        request_id: String,
+        session_id: String,
+        key: String,
+    },
+    #[serde(rename = "chat.saveDraft", rename_all = "camelCase")]
+    SaveDraft {
+        request_id: String,
+        session_id: String,
+        key: String,
+        draft: ChatDraft,
     },
     #[serde(rename = "notes.send")]
     NotesSend {
@@ -2002,6 +2025,8 @@ pub enum EventBody {
         operation: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<ChatDraft>,
     },
     #[serde(rename = "chat.error")]
     ChatError {
@@ -2909,6 +2934,10 @@ fn validated_command<'de, D: Deserializer<'de>>(
 }
 
 impl Command {
+    pub(crate) fn is_draft(&self) -> bool {
+        matches!(self, Self::ReadDraft { .. } | Self::SaveDraft { .. })
+    }
+
     pub(crate) fn desktop_owner_only(&self) -> bool {
         matches!(
             self,
@@ -3009,6 +3038,8 @@ impl Command {
             Self::DocumentClose { .. } => "document.close",
             Self::ChatSend { .. } => "chat.send",
             Self::ChatPicture { .. } => "chat.picture",
+            Self::ReadDraft { .. } => "chat.draft",
+            Self::SaveDraft { .. } => "chat.saveDraft",
             Self::NotesSend { .. } => "notes.send",
             Self::ShowProject { .. } => "project.show",
             Self::ListProjects { .. } => "project.list",
@@ -3237,6 +3268,8 @@ impl Command {
             | Self::DocumentClose { request_id, .. }
             | Self::ChatSend { request_id, .. }
             | Self::ChatPicture { request_id, .. }
+            | Self::ReadDraft { request_id, .. }
+            | Self::SaveDraft { request_id, .. }
             | Self::NotesSend { request_id, .. }
             | Self::ListProjects { request_id }
             | Self::ShowProject { request_id, .. }
@@ -3617,6 +3650,17 @@ impl Command {
                     return Err(Error::Invalid(
                         "Name a picture of the chat as the chat names it.".to_owned(),
                     ));
+                }
+            }
+            Self::ReadDraft {
+                session_id, key, ..
+            }
+            | Self::SaveDraft {
+                session_id, key, ..
+            } => {
+                parse_id(session_id)?;
+                if crate::hex::hash_from_hex(key).is_none() {
+                    return Err(Error::Invalid("Invalid conversation key.".to_owned()));
                 }
             }
             Self::CanvasAsk { request, .. } if !request.is_valid() => {
@@ -4342,7 +4386,7 @@ pub fn message_wait(bytes: usize) -> std::time::Duration {
 pub fn answers(operation: &str) -> bool {
     !matches!(
         operation,
-        "document.send" | "document.close" | "notes.send" | "speech.feed"
+        "document.send" | "document.close" | "notes.send" | "speech.feed" | "chat.saveDraft"
     )
 }
 
