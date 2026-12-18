@@ -402,7 +402,13 @@ final class CallListener {
 
     private func sendWords(to id: String) throws {
         while let batch = unsent.first {
-            try commands.hear(call: id, side: batch.side, words: batch.words, until: batch.until)
+            do {
+                try commands.hear(call: id, side: batch.side, words: batch.words, until: batch.until)
+            } catch let RuntimeError.rejected(code) where code == Int32(KODOSI_FFI_PAYLOAD_TOO_LARGE) || code == Int32(KODOSI_FFI_DESER_FAILED) {
+                // Retrying this batch would also prevent the final stop command.
+                report(RuntimeError.rejected(code))
+                stop()
+            }
             unsent.removeFirst()
         }
     }
