@@ -1,12 +1,12 @@
 use std::{collections::VecDeque, net::SocketAddr, sync::atomic::AtomicUsize};
 
 use bytes::Buf as _;
-use futures_util::FutureExt as _;
-use tokio::sync::watch;
+use futures_util::future::OptionFuture;
+use tokio::{sync::watch, time::Instant};
 
 use super::{
     channel::Transport,
-    peers::{Lane, Media},
+    peers::{Lane, LaneEvent, Media},
     wire::Frame,
     *,
 };
@@ -18,6 +18,8 @@ const DATA: u8 = 0;
 pub(super) const DATA_HEADER: usize = 1 + 2 * size_of::<u64>();
 const ACK: u8 = 1;
 const RESUME: u8 = 2;
+const TRIAL: u8 = 3;
+const RECEIPT: u8 = 4;
 const SENDING: usize = 64;
 const UNACKNOWLEDGED_BYTES: usize = 24 * 1024 * 1024;
 const RECEIVING_BYTES: usize = 16 * 1024 * 1024;
@@ -52,6 +54,60 @@ enum Carrier {
     Lane,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Relay,
+    Offering(Instant),
+    Lane,
+    Returning(Instant),
+}
+
+struct Trial {
+    sequence: u64,
+    pending: Option<Vec<u8>>,
+}
+
+struct Receipt {
+    until: Instant,
+    pending: Option<Vec<u8>>,
+}
+
+#[derive(Default)]
+struct RelayQueue {
+    required: Option<Vec<u8>>,
+    receipt: Option<Receipt>,
+    trial: Option<Trial>,
+}
+
+impl RelayQueue {
+    fn next(&mut self) -> Option<&mut Option<Vec<u8>>> {
+        if self.required.is_some() {
+            return Some(&mut self.required);
+        }
+        if let Some(receipt) = &mut self.receipt
+            && receipt.pending.is_some()
+        {
+            return Some(&mut receipt.pending);
+        }
+        let trial = self.trial.as_mut()?;
+        trial.pending.is_some().then_some(&mut trial.pending)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Alarm {
+    Close,
+    LoseLane,
+    Race,
+    DropReceipt,
+    Ack,
+    Late,
+}
+
+pub(super) fn optional(message: &[u8]) -> bool {
+    matches!(message.first(), Some(&TRIAL | &RECEIPT))
+}
+
 enum Incoming {
     Data(Bytes),
     Closed(Option<Error>),
@@ -80,29 +136,23 @@ impl Route {
         let (linked, link) = watch::channel(None);
         let (lateness, late) = watch::channel(false);
         let waiting = Arc::new(AtomicUsize::new(0));
-        let now = tokio::time::Instant::now();
         tokio::spawn(
             Actor {
                 relay,
+                queue: RelayQueue::default(),
                 lane: None,
-                lane_lost: false,
                 attached,
                 role,
-                sending: Carrier::Relay,
-                proposed: None,
-                proposed_at: now,
-                held: false,
+                phase: Phase::Relay,
                 closing: None,
                 next: 1,
                 unacknowledged: VecDeque::new(),
                 unacknowledged_bytes: 0,
                 replay: 0,
-                progress: now,
-                first_on_lane: 1,
-                racing: None,
+                progress: Instant::now(),
                 delivered: 0,
                 told: 0,
-                ack_at: None,
+                pending_ack: None,
                 outgoing: sent,
                 incoming: delivered,
                 waiting: Arc::clone(&waiting),
@@ -189,25 +239,20 @@ impl Paths {
 
 struct Actor<R> {
     relay: R,
+    queue: RelayQueue,
     lane: Option<Lane>,
-    lane_lost: bool,
     attached: mpsc::Receiver<Lane>,
     role: Role,
-    sending: Carrier,
-    proposed: Option<Carrier>,
-    proposed_at: tokio::time::Instant,
-    held: bool,
-    closing: Option<tokio::time::Instant>,
+    phase: Phase,
+    closing: Option<Instant>,
     next: u64,
     unacknowledged: VecDeque<(u64, Bytes)>,
     unacknowledged_bytes: usize,
     replay: usize,
-    progress: tokio::time::Instant,
-    first_on_lane: u64,
-    racing: Option<u64>,
+    progress: Instant,
     delivered: u64,
     told: u64,
-    ack_at: Option<tokio::time::Instant>,
+    pending_ack: Option<(u64, Instant)>,
     outgoing: mpsc::Receiver<Vec<u8>>,
     incoming: mpsc::UnboundedSender<Incoming>,
     waiting: Arc<AtomicUsize>,
@@ -223,153 +268,189 @@ impl<R: Transport> Actor<R> {
     }
 
     async fn serve(&mut self) -> Result<()> {
-        let timer = tokio::time::sleep_until(tokio::time::Instant::now());
+        let timer = tokio::time::sleep_until(Instant::now());
         tokio::pin!(timer);
         loop {
-            let due = self.due();
-            if let Some(at) = due
+            let idle = self.queue.required.is_none() && self.writing_since().is_none();
+            let ready = idle && !matches!(self.phase, Phase::Returning(_));
+            if self.closing.is_some()
+                && idle
+                && (self.unacknowledged.is_empty()
+                    || (self.phase == Phase::Relay && self.replay == 0))
+            {
+                return Ok(());
+            }
+            let alarm = self.alarm(ready);
+            if let Some((at, _)) = alarm
                 && timer.deadline() != at
             {
                 timer.as_mut().reset(at);
             }
+            // Transport::send takes the frame only once it has a permit. A
+            // blocked trial or reply never stops the active lane.
+            let sending = self.queue.next().map(|frame| self.relay.send(frame));
             tokio::select! {
                 biased;
-                Some(lane) = self.attached.recv() => self.attach(lane).await?,
+                Some(lane) = self.attached.recv() => self.attach(lane)?,
                 message = self.relay.receive() => match message? {
-                    Some(message) => self.heard(Carrier::Relay, message).await?,
+                    Some(message) => self.accept(Carrier::Relay, message)?,
                     None => return Ok(()),
                 },
-                () = &mut timer, if due.is_some() => self.timers().await?,
+                () = &mut timer, if alarm.is_some() => {
+                    if let Some((_, action)) = alarm {
+                        self.on_alarm(action)?;
+                    }
+                }
+                Some(result) = OptionFuture::from(sending) => result?,
                 message = next_on(&mut self.lane) => match message {
-                    Some(message) => self.heard(Carrier::Lane, message.into()).await?,
-                    None => self.lane_lost = true,
+                    LaneEvent::Received(message) => self.accept(Carrier::Lane, message.into())?,
+                    LaneEvent::Sent => {}
+                    LaneEvent::Lost => self.lost()?,
                 },
-                () = std::future::ready(()), if !self.held && self.replay > 0 => {
+                () = std::future::ready(()), if ready && self.replay > 0 => {
                     let index = self.unacknowledged.len() - self.replay;
                     self.replay -= 1;
-                    self.send_record(index).await?;
+                    self.send_record(index)?;
                 }
-                payload = self.outgoing.recv(), if !self.held && self.replay == 0 && self.closing.is_none() => match payload {
-                    Some(payload) => self.send(payload).await?,
-                    None if self.delivers_on_lane() => self.closing = Some(tokio::time::Instant::now()),
+                payload = self.outgoing.recv(), if ready && self.replay == 0 && self.closing.is_none() => match payload {
+                    Some(payload) => self.send(payload)?,
                     None => {
-                        self.ack().await?;
-                        return Ok(());
+                        self.closing = Some(Instant::now());
+                        self.ack()?;
                     }
                 },
-            }
-            if !self.lane_lost && self.delivered - self.told >= ACK_COUNT {
-                self.ack().await?;
-            }
-            if std::mem::take(&mut self.lane_lost) {
-                self.lost().await?;
-            }
-            if self.closing.is_some() && self.unacknowledged.is_empty() {
-                return Ok(());
             }
             self.tell_late();
         }
     }
 
-    async fn attach(&mut self, lane: Lane) -> Result<()> {
-        if self.sending == Carrier::Lane || self.proposed.is_some() {
+    fn attach(&mut self, lane: Lane) -> Result<()> {
+        if self.phase != Phase::Relay || self.closing.is_some() {
             return Ok(());
         }
         self.lane = Some(lane);
         if self.role == Role::Viewer {
-            self.propose(Carrier::Lane).await?;
+            self.phase = Phase::Offering(Instant::now());
+            self.send_number(Carrier::Lane, RESUME)?;
         }
         Ok(())
     }
 
-    async fn propose(&mut self, carrier: Carrier) -> Result<()> {
-        self.proposed = Some(carrier);
-        self.proposed_at = tokio::time::Instant::now();
-        self.send_resume(carrier).await
-    }
-
-    async fn heard(&mut self, from: Carrier, message: Bytes) -> Result<()> {
-        if let Some(resume) = self.accept(from, message)? {
-            self.resumed(from, resume).await?;
+    fn accept(&mut self, from: Carrier, mut message: Bytes) -> Result<()> {
+        if from == Carrier::Lane && optional(&message) {
+            return Err(broken());
         }
-        Ok(())
-    }
-
-    fn accept(&mut self, from: Carrier, mut message: Bytes) -> Result<Option<u64>> {
         match message.try_get_u8().map_err(|_| broken())? {
-            DATA => {
+            kind @ (DATA | TRIAL) => {
                 let sequence = message.try_get_u64().map_err(|_| broken())?;
-                let acknowledged = message.try_get_u64().map_err(|_| broken())?;
-                if message.is_empty() {
+                if kind == DATA {
+                    self.acknowledge(message.try_get_u64().map_err(|_| broken())?);
+                } else if !matches!(self.phase, Phase::Lane | Phase::Offering(_)) {
+                    return Ok(());
+                }
+                if sequence == 0 || message.is_empty() {
                     return Err(broken());
                 }
-                self.acknowledge(acknowledged);
                 if sequence == self.delivered + 1 {
+                    if kind == TRIAL
+                        && self.waiting.load(Ordering::Acquire) + message.len() > RECEIVING_BYTES
+                    {
+                        return Ok(());
+                    }
                     self.delivered = sequence;
                     self.deliver(message)?;
-                    self.ack_at
-                        .get_or_insert_with(|| tokio::time::Instant::now() + ACK_AFTER);
                 } else if sequence > self.delivered + 1 {
                     return Err(broken());
                 }
-                if from == Carrier::Relay && self.using_lane() && !self.held {
-                    // An old record can cross the upgrade, or a second copy
-                    // can race the lane. Confirm just this sequence on the relay.
-                    self.try_relay(numbered(ACK, sequence))?;
+                if kind == TRIAL {
+                    // An echo on the working half of a broken lane is not
+                    // proof the original key made it through that lane.
+                    self.queue.receipt = Some(Receipt {
+                        until: Instant::now() + STALL,
+                        pending: Some(numbered(RECEIPT, sequence)),
+                    });
+                } else if sequence >= self.told {
+                    // A replay can cross a switch that canceled the old ACK.
+                    let (upto, at) = self
+                        .pending_ack
+                        .get_or_insert_with(|| (sequence, Instant::now() + ACK_AFTER));
+                    *upto = (*upto).max(sequence);
+                    if *upto - self.told >= ACK_COUNT {
+                        *at = Instant::now();
+                    }
                 }
             }
-            ACK => {
+            ACK => self.acknowledge(number(&message)?),
+            RECEIPT => {
                 let received = number(&message)?;
-                if from == Carrier::Relay && self.racing == Some(received) {
-                    self.abandon_lane();
+                if let Some(trial) = &self.queue.trial
+                    && trial.pending.is_none()
+                    && trial.sequence == received
+                {
+                    self.acknowledge(received);
+                    self.lost()?;
                 }
-                self.acknowledge(received);
             }
-            RESUME => return Ok(Some(number(&message)?)),
+            RESUME => self.resumed(from, number(&message)?)?,
             _ => return Err(broken()),
         }
-        Ok(None)
+        Ok(())
     }
 
-    async fn resumed(&mut self, from: Carrier, received: u64) -> Result<()> {
+    fn resumed(&mut self, from: Carrier, received: u64) -> Result<()> {
+        let answer = match from {
+            Carrier::Relay => {
+                self.abandon_lane();
+                !matches!(self.phase, Phase::Returning(_)) || self.queue.required.is_some()
+            }
+            Carrier::Lane => match self.phase {
+                Phase::Offering(_) => false,
+                Phase::Relay => true,
+                Phase::Lane | Phase::Returning(_) => return Err(broken()),
+            },
+        };
         self.acknowledge(received);
-        if self.proposed != Some(from) {
-            self.send_resume(from).await?;
+        self.queue.required = None;
+        if from == Carrier::Relay {
+            self.queue.trial = None;
+            self.queue.receipt = None;
+        }
+        if answer {
+            self.send_number(from, RESUME)?;
         }
         self.replay = self.unacknowledged.len();
-        self.sending = from;
-        self.proposed = None;
-        self.held = false;
-        self.progress = tokio::time::Instant::now();
-        // Replayed records can still get receipts for the original relay send.
-        // Only a record first sent on this lane can measure the alternative.
-        self.first_on_lane = self.next;
-        self.racing = None;
-        if from == Carrier::Relay
-            && let Some(lane) = self.lane.take()
-        {
-            lane.abandon();
+        self.phase = match from {
+            Carrier::Relay => Phase::Relay,
+            Carrier::Lane => Phase::Lane,
+        };
+        self.progress = Instant::now();
+        self.publish();
+        Ok(())
+    }
+
+    fn lost(&mut self) -> Result<()> {
+        self.abandon_lane();
+        if matches!(self.phase, Phase::Lane | Phase::Offering(_)) {
+            self.queue = RelayQueue::default();
+            if self.unacknowledged.is_empty()
+                && self.outgoing.is_closed()
+                && self.outgoing.is_empty()
+            {
+                self.phase = Phase::Relay;
+            } else {
+                self.phase = Phase::Returning(Instant::now());
+                self.send_number(Carrier::Relay, RESUME)?;
+            }
         }
         self.publish();
         Ok(())
     }
 
-    async fn lost(&mut self) -> Result<()> {
-        self.lane = None;
-        self.racing = None;
-        if self.using_lane() && self.proposed != Some(Carrier::Relay) {
-            self.held = true;
-            self.propose(Carrier::Relay).await?;
-        }
-        self.publish();
-        Ok(())
-    }
-
-    async fn send(&mut self, payload: Vec<u8>) -> Result<()> {
+    fn send(&mut self, payload: Vec<u8>) -> Result<()> {
         let sequence = self.next;
         self.next += 1;
         if self.unacknowledged.is_empty() {
-            self.progress = tokio::time::Instant::now();
+            self.progress = Instant::now();
         }
         self.unacknowledged_bytes += payload.len();
         if self.unacknowledged_bytes > UNACKNOWLEDGED_BYTES {
@@ -377,120 +458,48 @@ impl<R: Transport> Actor<R> {
         }
         let index = self.unacknowledged.len();
         self.unacknowledged.push_back((sequence, payload.into()));
-        self.send_record(index).await
+        self.send_record(index)
     }
 
-    async fn send_record(&mut self, index: usize) -> Result<()> {
+    fn send_record(&mut self, index: usize) -> Result<()> {
+        self.take_ack();
         let (sequence, payload) = &self.unacknowledged[index];
-        self.told = self.delivered;
-        self.ack_at = None;
-        if self.sending == Carrier::Relay {
-            let mut pending = Some(data(*sequence, self.delivered, payload));
-            let sending = self.relay.send(&mut pending);
-            tokio::pin!(sending);
-            loop {
-                tokio::select! {
-                    biased;
-                    result = &mut sending => return result,
-                    incoming = self.relay.receive() => {
-                        let message = incoming?.ok_or(Error::Closed)?;
-                        if let Some(resume) = self.accept(Carrier::Relay, message)? {
-                            sending.await?;
-                            return self.resumed(Carrier::Relay, resume).await;
-                        }
-                    }
-                }
-            }
+        if self.phase == Phase::Lane {
+            self.lane
+                .as_mut()
+                .ok_or(Error::Closed)?
+                .queue(&data_header(*sequence, self.told), payload.clone())
+        } else {
+            self.queue.required = Some(data(*sequence, self.told, payload));
+            Ok(())
         }
-        self.send_on_lane(&data_header(*sequence, self.delivered), payload.clone())
-            .await
     }
 
-    async fn send_on_lane(&mut self, header: &[u8], payload: Bytes) -> Result<()> {
-        let Some(mut lane) = self.lane.take() else {
-            self.lane_lost = true;
-            return Ok(());
-        };
-        // A QUIC write can be partially complete. Keep polling the same future
-        // while receiving on both paths; only abandon it with the whole lane.
-        let resume = {
-            let sending = tokio::time::timeout(STALL, lane.writer.write_parts(header, payload));
-            tokio::pin!(sending);
-            loop {
-                let due = self.delivery_due();
-                let (from, message) = tokio::select! {
-                    biased;
-                    result = &mut sending => {
-                        self.lane_lost = !matches!(result, Ok(Ok(())));
-                        break None;
-                    }
-                    incoming = self.relay.receive() => (Carrier::Relay, incoming?.ok_or(Error::Closed)?),
-                    () = async {
-                        if let Some(at) = due { tokio::time::sleep_until(at).await; }
-                    }, if due.is_some() => {
-                        self.check_delivery()?;
-                        if self.lane_lost { break None; }
-                        continue;
-                    }
-                    incoming = lane.reader.recv() => match incoming {
-                        Some(bytes) => (Carrier::Lane, bytes.into()),
-                        None => {
-                            self.lane_lost = true;
-                            break None;
-                        }
-                    }
-                };
-                if let Some(received) = self.accept(from, message)? {
-                    if from == Carrier::Lane {
-                        self.lane_lost = !matches!(sending.await, Ok(Ok(())));
-                    }
-                    break Some((from, received));
-                }
-                if self.lane_lost {
-                    break None;
-                }
-            }
-        };
-        if self.lane_lost {
-            lane.abandon();
-            return Ok(());
+    fn writing_since(&self) -> Option<Instant> {
+        self.lane.as_ref().and_then(Lane::writing_since)
+    }
+
+    fn send_number(&mut self, to: Carrier, kind: u8) -> Result<()> {
+        if kind == RESUME {
+            self.pending_ack = None;
+            self.told = self.delivered;
         }
-        self.lane = Some(lane);
-        if let Some((from, received)) = resume {
-            self.resumed(from, received).await?;
+        let message = numbered(kind, self.told);
+        match to {
+            Carrier::Relay => self.queue.required = Some(message),
+            Carrier::Lane => self
+                .lane
+                .as_mut()
+                .ok_or(Error::Closed)?
+                .queue(&[], message.into())?,
         }
         Ok(())
-    }
-
-    async fn send_resume(&mut self, to: Carrier) -> Result<()> {
-        self.told = self.delivered;
-        self.ack_at = None;
-        let message = numbered(RESUME, self.delivered);
-        match to {
-            Carrier::Relay => self.relay.send(&mut Some(message)).await,
-            Carrier::Lane => {
-                let written = match self.lane.as_mut() {
-                    Some(lane) => tokio::time::timeout(STALL, lane.writer.write(message)).await,
-                    None => Ok(Err(Error::Closed)),
-                };
-                match written {
-                    Ok(Ok(())) => {}
-                    Ok(Err(_)) => {
-                        self.lane = None;
-                        self.lane_lost = true;
-                    }
-                    Err(_) => self.abandon_lane(),
-                }
-                Ok(())
-            }
-        }
     }
 
     fn abandon_lane(&mut self) {
         if let Some(lane) = self.lane.take() {
             lane.abandon();
         }
-        self.lane_lost = true;
     }
 
     fn acknowledge(&mut self, upto: u64) {
@@ -504,58 +513,9 @@ impl<R: Transport> Actor<R> {
         }
         if advanced {
             self.replay = self.replay.min(self.unacknowledged.len());
-            self.progress = tokio::time::Instant::now();
-            self.racing = None;
+            self.progress = Instant::now();
+            self.queue.trial = None;
         }
-    }
-
-    fn lane_due(&self) -> Option<tokio::time::Instant> {
-        if self.sending != Carrier::Lane || self.held {
-            return None;
-        }
-        let (sequence, _) = self.unacknowledged.front()?;
-        let can_race = *sequence >= self.first_on_lane && self.racing.is_none();
-        Some(self.progress + if can_race { RACE_AFTER } else { STALL })
-    }
-
-    fn delivery_due(&self) -> Option<tokio::time::Instant> {
-        let late =
-            (!self.unacknowledged.is_empty() && !*self.late.borrow()).then(|| self.progress + LATE);
-        [self.lane_due(), late].into_iter().flatten().min()
-    }
-
-    fn check_delivery(&mut self) -> Result<()> {
-        self.tell_late();
-        if self
-            .lane_due()
-            .is_none_or(|at| tokio::time::Instant::now() < at)
-        {
-            return Ok(());
-        }
-        if self.progress.elapsed() >= STALL {
-            self.abandon_lane();
-        } else if let Some((sequence, payload)) = self.unacknowledged.front() {
-            // Race only the oldest missing ciphertext. A faster receipt on
-            // either path retires it; a slow relay never holds up the lane.
-            self.racing = Some(*sequence);
-            self.try_relay(data(*sequence, self.delivered, payload))?;
-        }
-        Ok(())
-    }
-
-    fn try_relay(&self, message: Vec<u8>) -> Result<()> {
-        self.relay
-            .send(&mut Some(message))
-            .now_or_never()
-            .unwrap_or(Ok(()))
-    }
-
-    fn using_lane(&self) -> bool {
-        self.sending == Carrier::Lane || self.proposed == Some(Carrier::Lane)
-    }
-
-    fn delivers_on_lane(&self) -> bool {
-        !self.unacknowledged.is_empty() && (self.held || self.using_lane())
     }
 
     fn deliver(&self, payload: Bytes) -> Result<()> {
@@ -571,64 +531,87 @@ impl<R: Transport> Actor<R> {
             .map_err(|_| Error::Closed)
     }
 
-    async fn ack(&mut self) -> Result<()> {
-        self.ack_at = None;
-        if self.told == self.delivered {
-            return Ok(());
+    fn take_ack(&mut self) -> bool {
+        if let Some((sequence, _)) = self.pending_ack.take() {
+            self.told = sequence;
+            return true;
         }
-        self.told = self.delivered;
-        let message = numbered(ACK, self.delivered);
-        if self.sending == Carrier::Lane && !self.held {
-            self.send_on_lane(&[], message.into()).await
-        } else {
-            self.relay.send(&mut Some(message)).await
-        }
+        false
     }
 
-    async fn timers(&mut self) -> Result<()> {
-        let now = tokio::time::Instant::now();
-        if self.closing.is_some_and(|since| now >= since + RESUME_WAIT)
-            || (self.held && now >= self.proposed_at + RESUME_WAIT)
-        {
-            return Err(Error::Closed);
+    fn ack(&mut self) -> Result<()> {
+        if !self.take_ack() {
+            return Ok(());
         }
-        let unanswered = self.proposed == Some(Carrier::Lane) && now >= self.proposed_at + STALL;
-        if unanswered {
-            self.abandon_lane();
+        let to = if self.phase == Phase::Lane {
+            Carrier::Lane
         } else {
-            self.check_delivery()?;
-        }
-        if self.ack_at.is_some_and(|at| now >= at) {
-            self.ack().await?;
+            Carrier::Relay
+        };
+        self.send_number(to, ACK)
+    }
+
+    fn alarm(&self, ready: bool) -> Option<(Instant, Alarm)> {
+        let waiting = !self.unacknowledged.is_empty();
+        let path = match self.phase {
+            Phase::Offering(since) => Some((since + STALL, Alarm::LoseLane)),
+            Phase::Returning(since) => Some((since + RESUME_WAIT, Alarm::Close)),
+            Phase::Lane if waiting && self.queue.trial.is_none() => {
+                Some((self.progress + RACE_AFTER, Alarm::Race))
+            }
+            Phase::Lane if waiting => Some((self.progress + STALL, Alarm::LoseLane)),
+            _ => None,
+        };
+        [
+            self.closing
+                .map(|since| (since + RESUME_WAIT, Alarm::Close)),
+            path,
+            self.writing_since()
+                .map(|since| (since + STALL, Alarm::LoseLane)),
+            self.queue
+                .receipt
+                .as_ref()
+                .filter(|r| r.pending.is_some())
+                .map(|r| (r.until, Alarm::DropReceipt)),
+            self.pending_ack
+                .filter(|_| ready)
+                .map(|(_, at)| (at, Alarm::Ack)),
+            (waiting && !*self.late.borrow()).then(|| (self.progress + LATE, Alarm::Late)),
+        ]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(at, _)| *at)
+    }
+
+    fn on_alarm(&mut self, alarm: Alarm) -> Result<()> {
+        match alarm {
+            Alarm::Close => return Err(Error::Closed),
+            Alarm::LoseLane => self.lost()?,
+            Alarm::Race => {
+                if let Some((sequence, payload)) = self.unacknowledged.front() {
+                    let mut copy = numbered(TRIAL, *sequence);
+                    copy.extend_from_slice(payload);
+                    self.queue.trial = Some(Trial {
+                        sequence: *sequence,
+                        pending: Some(copy),
+                    });
+                }
+            }
+            Alarm::DropReceipt => self.queue.receipt = None,
+            Alarm::Ack => self.ack()?,
+            Alarm::Late => {}
         }
         Ok(())
     }
 
-    fn due(&self) -> Option<tokio::time::Instant> {
-        [
-            self.closing.map(|since| since + RESUME_WAIT),
-            self.held.then(|| self.proposed_at + RESUME_WAIT),
-            (self.proposed == Some(Carrier::Lane)).then(|| self.proposed_at + STALL),
-            self.delivery_due(),
-            self.ack_at,
-        ]
-        .into_iter()
-        .flatten()
-        .min()
-    }
-
     fn tell_late(&self) {
-        let late =
-            !self.unacknowledged.is_empty() && tokio::time::Instant::now() >= self.progress + LATE;
+        let late = !self.unacknowledged.is_empty() && self.progress.elapsed() >= LATE;
         self.late
             .send_if_modified(|current| std::mem::replace(current, late) != late);
     }
 
     fn publish(&self) {
-        let lane = match (&self.lane, self.sending, self.held) {
-            (Some(lane), Carrier::Lane, false) => Some(lane),
-            _ => None,
-        };
+        let lane = self.lane.as_ref().filter(|_| self.phase == Phase::Lane);
         let path = match lane {
             Some(lane) if lane.forwarded() => Path::Forwarded,
             Some(_) => Path::Direct,
@@ -654,9 +637,9 @@ impl<R: Transport> Actor<R> {
     }
 }
 
-async fn next_on(lane: &mut Option<Lane>) -> Option<Vec<u8>> {
+async fn next_on(lane: &mut Option<Lane>) -> LaneEvent {
     match lane {
-        Some(lane) => lane.reader.recv().await,
+        Some(lane) => lane.next().await,
         None => std::future::pending().await,
     }
 }

@@ -44,7 +44,14 @@ enum Incoming {
     Closed(Option<Error>),
 }
 
+#[derive(PartialEq, Eq)]
+enum PipeKind {
+    View,
+    Call,
+}
+
 struct Route {
+    kind: PipeKind,
     incoming: mpsc::UnboundedSender<Incoming>,
     waiting: Arc<AtomicUsize>,
 }
@@ -273,6 +280,7 @@ impl Link {
     pub(crate) async fn open(self: &Arc<Self>, session: Uuid, incarnation: Uuid) -> Result<Pipe> {
         self.until_connected().await;
         self.request(
+            PipeKind::View,
             |id| json!({"type":"open","pipe":id,"sessionId":session,"incarnationId":incarnation}),
         )
     }
@@ -291,7 +299,10 @@ impl Link {
 
     pub(crate) async fn call(self: &Arc<Self>, device: &str) -> Result<Pipe> {
         self.until_connected().await;
-        self.request(|id| json!({"type":"call","pipe":id,"deviceId":device}))
+        self.request(
+            PipeKind::Call,
+            |id| json!({"type":"call","pipe":id,"deviceId":device}),
+        )
     }
 
     async fn until_connected(&self) {
@@ -408,14 +419,18 @@ impl Link {
         }
     }
 
-    fn request(self: &Arc<Self>, message: impl FnOnce(Uuid) -> Value) -> Result<Pipe> {
+    fn request(
+        self: &Arc<Self>,
+        kind: PipeKind,
+        message: impl FnOnce(Uuid) -> Value,
+    ) -> Result<Pipe> {
         let id = Uuid::now_v7();
         let mut shared = self.shared.lock().map_err(|_| Error::Closed)?;
         let outgoing = shared
             .outgoing
             .clone()
             .ok_or_else(|| Error::Text(text!("Kodosi could not reach the connection service.")))?;
-        let pipe = self.route(&mut shared, id, &outgoing);
+        let pipe = self.route(&mut shared, id, &outgoing, kind);
         drop(shared);
         outgoing
             .control
@@ -424,12 +439,19 @@ impl Link {
         Ok(pipe)
     }
 
-    fn route(self: &Arc<Self>, shared: &mut Shared, id: Uuid, outgoing: &Outgoing) -> Pipe {
+    fn route(
+        self: &Arc<Self>,
+        shared: &mut Shared,
+        id: Uuid,
+        outgoing: &Outgoing,
+        kind: PipeKind,
+    ) -> Pipe {
         let (incoming, received) = mpsc::unbounded_channel();
         let waiting = Arc::new(AtomicUsize::new(0));
         shared.routes.insert(
             id,
             Route {
+                kind,
                 incoming,
                 waiting: Arc::clone(&waiting),
             },
@@ -537,8 +559,13 @@ impl Link {
         let Some(route) = shared.routes.get(&id) else {
             return;
         };
-        if route.waiting.fetch_add(payload.len(), Ordering::AcqRel) + payload.len()
-            > PIPE_WAITING_BYTES
+        let full = route.waiting.fetch_add(payload.len(), Ordering::AcqRel) + payload.len()
+            > PIPE_WAITING_BYTES;
+        if full && route.kind == PipeKind::View && route::optional(payload) {
+            route.waiting.fetch_sub(payload.len(), Ordering::AcqRel);
+            return;
+        }
+        if full
             || route
                 .incoming
                 .send(Incoming::Data(Bytes::copy_from_slice(payload)))
@@ -584,7 +611,7 @@ impl Link {
                     wire::text(value, "deviceId")?.to_owned(),
                 );
                 let event = HostEvent::Viewer {
-                    pipe: self.route(&mut shared, id, &outgoing),
+                    pipe: self.route(&mut shared, id, &outgoing, PipeKind::View),
                     user,
                     device,
                 };
@@ -643,7 +670,7 @@ impl Link {
             wire::text(value, "userId")?.to_owned(),
             wire::text(value, "deviceId")?.to_owned(),
         );
-        let pipe = self.route(shared, id, outgoing);
+        let pipe = self.route(shared, id, outgoing, PipeKind::Call);
         #[cfg(feature = "host")]
         let refused = match &shared.callers {
             Some(callers) => callers
@@ -899,6 +926,39 @@ mod tests {
         let sent = messages(&mut controls);
         assert_eq!(sent[1]["type"], "open");
         assert_eq!(sent[1]["pipe"], pipe.to_string());
+    }
+
+    #[tokio::test]
+    async fn the_device_drops_a_trial_but_never_a_call_or_revocation_on_overflow() {
+        let link = Arc::new(Link::default());
+        let mut controls = connect(&link);
+        let mut view = link.open(Uuid::now_v7(), Uuid::now_v7()).await.unwrap();
+        let call = link.call("computer").await.unwrap();
+        for pipe in [&view, &call] {
+            let mut frame = pipe.id.as_bytes().to_vec();
+            frame.resize(PIPE_ID + 64 * 1024, 0);
+            for _ in 0..PIPE_WAITING_BYTES / (64 * 1024) {
+                link.frame(&frame);
+            }
+            frame[PIPE_ID] = 3;
+            frame[PIPE_ID + 8] = 1;
+            link.frame(&frame);
+        }
+        let closed: Vec<_> = messages(&mut controls)
+            .into_iter()
+            .filter(|notice| notice["type"] == "close")
+            .collect();
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0]["pipe"], call.id.to_string());
+        link.message(&json!({"type":"closed","pipe":view.id,"status":403}))
+            .unwrap();
+        for _ in 0..PIPE_WAITING_BYTES / (64 * 1024) {
+            assert_eq!(view.receive().await.unwrap().unwrap()[0], 0);
+        }
+        assert!(matches!(
+            view.receive().await,
+            Err(Error::Backend { status: 403, .. })
+        ));
     }
 
     #[test]
