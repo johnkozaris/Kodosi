@@ -6,6 +6,7 @@ public enum ThemePreference: String, Sendable {
     case light
 
     public static let storageKey = "themePreference"
+    public static let defaultValue = ThemePreference.dark
 
     public func resolve(systemColorScheme: ColorScheme) -> AppTheme {
         switch self {

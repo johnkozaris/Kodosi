@@ -8,7 +8,7 @@ private struct KodosiThemeModifier: ViewModifier {
     let ground: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-    @AppStorage(ThemePreference.storageKey) private var preference: String = ThemePreference.system.rawValue
+    @AppStorage(ThemePreference.storageKey) private var preference = ThemePreference.defaultValue
     @AppStorage(MotionPreference.storageKey) private var reducesMotion = false
     @AppStorage(AppFont.storageKey) private var appFont = AppFont.system.rawValue
     #if os(macOS)
@@ -32,8 +32,7 @@ private struct KodosiThemeModifier: ViewModifier {
     }
 
     private var resolved: AppTheme {
-        let pref = ThemePreference(rawValue: preference) ?? .system
-        let theme = pref.resolve(systemColorScheme: systemColorScheme)
+        let theme = preference.resolve(systemColorScheme: systemColorScheme)
             .reducingMotion(reduceMotion || reducesMotion || !onScreen, lowPower: lowPower)
             .usingFont(AppFont(rawValue: appFont) ?? .system)
         #if os(macOS)
@@ -44,12 +43,11 @@ private struct KodosiThemeModifier: ViewModifier {
     }
 
     private var colorSchemeOverride: ColorScheme? {
-        let pref = ThemePreference(rawValue: preference) ?? .system
         #if os(macOS)
             // A SwiftUI window can retain its previous override when given nil. Follow the app, not that window.
-            return pref.preferredColorScheme ?? systemColorScheme
+            preference.preferredColorScheme ?? systemColorScheme
         #else
-            return pref.preferredColorScheme
+            preference.preferredColorScheme
         #endif
     }
 

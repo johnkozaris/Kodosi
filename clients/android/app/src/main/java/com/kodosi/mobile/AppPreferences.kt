@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 data class Preferences(
-    val appearance: String = "system",
+    val savedAppearance: String? = null,
     val appFont: String = "system",
     val appTextIncrease: Int = 0,
     val epaper: String = "automatic",
@@ -24,6 +24,8 @@ data class Preferences(
     val summaryFirst: Boolean = false,
     val barLayout: String = BarLayout().saved
 ) {
+    val appearance: String get() = savedAppearance ?: if (drawsForEpaper()) "system" else "dark"
+
     fun closedCanvasParts(session: String, canvas: Canvas?): Set<String> =
         canvas?.partChanges().orEmpty().filter { (part, changed) -> "$session/$part/$changed" in closedCanvas }.keys
 }
@@ -33,7 +35,7 @@ class AppPreferences(context: Context) {
     val state: StateFlow<Preferences>
         field = MutableStateFlow(
             Preferences(
-                saved.getString("appearance", "system").orEmpty(),
+                saved.getString("appearance", null),
                 saved.getString("appFont", "system").orEmpty(),
                 saved.getInt("appTextIncrease", 0).coerceIn(0, 40),
                 saved.getString("epaper", "automatic").orEmpty(),
@@ -120,7 +122,7 @@ class AppPreferences(context: Context) {
         val next = change(state.value)
         if (next == state.value) return
         saved.edit {
-            putString("appearance", next.appearance)
+            putString("appearance", next.savedAppearance)
             putString("appFont", next.appFont)
             putInt("appTextIncrease", next.appTextIncrease)
             putString("epaper", next.epaper)

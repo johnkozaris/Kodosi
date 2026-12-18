@@ -50,7 +50,8 @@ extension AppDependencies {
     }
 
     private func readThemePreference() -> Bool {
-        let preference = ThemePreference(rawValue: storageBootstrap.defaults.string(forKey: ThemePreference.storageKey) ?? "") ?? .system
+        let preference = storageBootstrap.defaults.string(forKey: ThemePreference.storageKey)
+            .flatMap(ThemePreference.init(rawValue:)) ?? .defaultValue
         guard preference != themePreference else { return false }
         themePreference = preference
         return true

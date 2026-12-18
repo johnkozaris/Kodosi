@@ -103,7 +103,7 @@ signals:
 private:
     std::unique_ptr<QSettings> m_settings;
     StyleHooks m_styleHooks;
-    Preference m_preference = Preference::System;
+    Preference m_preference = Preference::Dark;
     bool m_dark = false;
     bool m_keepsTerminalsDark = false;
     bool m_systemReducesMotion = false;

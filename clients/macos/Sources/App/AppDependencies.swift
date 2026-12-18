@@ -44,7 +44,7 @@ final class AppDependencies {
     var reportedVisible: VisibleReport?
     @ObservationIgnored var dosiCanvasViewed: String?
     var systemDark = false
-    var themePreference = ThemePreference.system
+    var themePreference = ThemePreference.defaultValue
     @ObservationIgnored var reportedLook: TerminalLook?
     @ObservationIgnored var appearanceWatch: NSKeyValueObservation?
     @ObservationIgnored var defaultsWatch: any NSObjectProtocol?
