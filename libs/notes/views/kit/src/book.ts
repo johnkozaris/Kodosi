@@ -19,7 +19,8 @@ import {
 } from "@notes/contract";
 import { changes, compose, sameFiles, splice, type TextStep } from "./changes";
 import { mondayOf } from "./dates";
-import { sameInks, sameStrokes } from "./ink";
+import { sameInks } from "./ink";
+import { printSingleLine } from "./lines";
 
 const QUIET = 250;
 const SAVE_WITHIN = 2000;
@@ -102,6 +103,21 @@ function same(one: Body | undefined, other: Body): boolean {
   return (
     one?.text === other.text && sameInks(one.ink, other.ink) && sameFiles(one.files, other.files)
   );
+}
+
+function canRollBack(before: Body, change: Changes): boolean {
+  if (!change.ink) return true;
+  if (change.files) return false;
+  const edits = Object.entries(change.ink);
+  if (edits.length !== 1) return false;
+  const [id, ink] = edits[0]!;
+  if (!ink?.sketch || ink.insert || ink.remove || ink.rows || ink.paper !== before.ink[id]?.paper)
+    return false;
+  if (!change.text) return true;
+  // An inserted sketch brings its own marker and a blank line, but never other typing.
+  if (before.ink[id] || change.text.remove) return false;
+  const marker = printSingleLine({ kind: "ink", text: id });
+  return [marker, `${marker}\n`, `\n${marker}\n`].includes(change.text.insert);
 }
 
 export function samePage(page: PageEntry, other: PageEntry | undefined): boolean {
@@ -971,9 +987,9 @@ export class Book {
         const from = draft.flights.find((f) => f.edit.seq === seen)?.body ?? draft.origin.body;
         this.leaves.set(leaf, { epoch, rev, body });
         const refused = message.type === "full" && (!draft.pending || draft.fullRebased);
-        if (refused && sameStrokes(from.ink, draft.body.ink)) {
+        const next = changes(from, draft.body);
+        if (refused && canRollBack(from, next)) {
           this.forget(leaf);
-          this.failed.delete(leaf);
           this.settleSaveWaiters(leaf, draft.version, false);
           this.hooks.changed(leaf);
           this.hooks.full(leaf);
@@ -981,7 +997,7 @@ export class Book {
         }
         draft.origin = { epoch, base: rev, body: from, restore: changes(body, from) };
         draft.retrySeq = seq;
-        draft.next = changes(from, draft.body);
+        draft.next = next;
         draft.pending = true;
         draft.flights.length = 0;
         if (message.type === "full") draft.fullRebased = true;

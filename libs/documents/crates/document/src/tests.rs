@@ -690,7 +690,8 @@ impl World {
                 }
                 Effect::Drop { pipe } => self.cut(pipe),
                 Effect::Append(record) => {
-                    self.answered.push(serde_json::from_slice(&record).unwrap());
+                    self.answered
+                        .push(serde_json::from_slice(crate::journal_parts(&record).0).unwrap());
                     self.records.push(record);
                 }
                 Effect::Write { rev, file } => {

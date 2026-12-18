@@ -113,11 +113,11 @@ fn viewer(name: &str) -> Viewer {
     }
 }
 
-fn message(document: &mut Document<Plain>, message: &ToDocument) {
+fn message(document: &mut Document<Plain>, message: &ToDocument) -> Vec<Effect> {
     document.step(Input::Message {
         pipe: 1,
         frame: contract::encode_message(message),
-    });
+    })
 }
 
 #[test]
@@ -247,8 +247,7 @@ fn consecutive_outside_writes_after_an_unsaved_local_edit_do_not_corrupt_or_stal
             fresh: true,
         },
     );
-    // Insert lines above so every subsequent ProseMirror offset shifts.
-    message(
+    let mut effects = message(
         &mut document,
         &ToDocument::Change {
             seq: 1,
@@ -259,67 +258,27 @@ fn consecutive_outside_writes_after_an_unsaved_local_edit_do_not_corrupt_or_stal
             }),
         },
     );
-    let mut records = Vec::new();
     let first = document.step(Input::FileChanged {
         file: b"one\ntwo edited first\nthree\n".to_vec(),
         writer: "script".to_owned(),
     });
     assert!(first.contains(&Effect::FileTaken));
-    for effect in first {
-        if let Effect::Append(record) = effect {
-            records.push(record);
-        }
-    }
-    let second = document.step(Input::FileChanged {
-        file: b"one\ntwo edited first\nthree edited second\n".to_vec(),
-        writer: "script".to_owned(),
-    });
-    assert!(second.contains(&Effect::FileTaken));
-    assert_eq!(
-        lines(document.model()),
-        [
-            "local A",
-            "local B",
-            "local C",
-            "one",
-            "two edited first",
-            "three edited second",
-        ]
-    );
-    // After a crash-restore with unsaved local + external steps, re-reading the external file must not stall.
-    let mut replayed_records = Vec::new();
-    let mut fresh = Document::<Plain>::open(original.clone(), 1, HashMap::new()).unwrap();
-    fresh.step(Input::Connected {
-        recovery: false,
-        pipe: 1,
-        viewer: viewer("ana"),
-    });
-    message(
-        &mut fresh,
-        &ToDocument::Join {
-            contract: CONTRACT,
-            client: "ana".to_owned(),
-            epoch: 0,
-            rev: 0,
-            fresh: true,
+    effects.extend(first);
+    effects.extend(message(
+        &mut document,
+        &ToDocument::Change {
+            seq: 2,
+            base: 2,
+            body: json!({"kind":"ops","ops":[{"op":"replaceLines","from":5,"text":"FINAL"}]}),
         },
-    );
-    for effect in fresh.step(Input::Message {
-        pipe: 1,
-        frame: contract::encode_message(&ToDocument::Change {
-            seq: 1,
-            base: 0,
-            body: json!({
-                "kind": "ops",
-                "ops": [{ "op": "insertLines", "after": 0, "text": "local A\nlocal B\nlocal C" }],
-            }),
-        }),
-    }) {
-        if let Effect::Append(record) = effect {
-            replayed_records.push(record);
-        }
-    }
-    replayed_records.extend(records);
+    ));
+    let records = effects
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::Append(bytes) => Some(bytes),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
     let mut restored = Document::<Plain>::restore(
         original,
         document::Restored {
@@ -328,25 +287,33 @@ fn consecutive_outside_writes_after_an_unsaved_local_edit_do_not_corrupt_or_stal
             seqs: HashMap::new(),
             saved: vec![],
         },
-        &replayed_records,
+        &records,
     )
     .unwrap();
-    let after_restore = restored.step(Input::FileChanged {
+    let unchanged = restored.step(Input::FileChanged {
         file: b"one\ntwo edited first\nthree\n".to_vec(),
         writer: "script".to_owned(),
     });
-    assert!(after_restore.contains(&Effect::FileTaken));
-    assert_eq!(
-        lines(restored.model()),
-        [
-            "local A",
-            "local B",
-            "local C",
-            "one",
-            "two edited first",
-            "three",
-        ]
-    );
+    assert_eq!(unchanged, [Effect::FileTaken]);
+    assert_eq!(lines(restored.model())[4], "FINAL");
+    for document in [&mut document, &mut restored] {
+        let second = document.step(Input::FileChanged {
+            file: b"one\ntwo edited first\nthree edited second\n".to_vec(),
+            writer: "script".to_owned(),
+        });
+        assert!(second.contains(&Effect::FileTaken));
+        assert_eq!(
+            lines(document.model()),
+            [
+                "local A",
+                "local B",
+                "local C",
+                "one",
+                "FINAL",
+                "three edited second",
+            ]
+        );
+    }
 }
 
 fn common(old: &[u8], new: &[u8]) -> usize {

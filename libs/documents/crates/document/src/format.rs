@@ -40,6 +40,12 @@ pub struct Ordered<C> {
     pub change: C,
 }
 
+impl<C> Ordered<C> {
+    pub fn from_file(&self) -> bool {
+        self.seq == 0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot(pub Value);
 
@@ -134,20 +140,14 @@ pub trait Format: 'static {
         _base: &Self::Model,
         _live: &Self::Model,
         _outside: &Self::Model,
+        _changes: &[Self::Change],
         _since: &[Ordered<Self::Change>],
     ) -> bool {
         true
     }
 
-    /// Whether `file:` log entries can be replayed without preceding local edits.
-    fn replays_file_changes() -> bool {
-        true
-    }
-
-    /// Whether an applied external change carries no document edits.
-    fn is_empty_change(_change: &Self::Change) -> bool {
-        false
-    }
+    /// Match identifiers from a file to those already in use by connected editors.
+    fn match_ids(_file: &mut Self::Model, _live: &Self::Model) {}
 
     fn base_asset(_model: &Self::Model) -> Option<Hash> {
         None

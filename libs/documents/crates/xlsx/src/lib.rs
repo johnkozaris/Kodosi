@@ -24,6 +24,14 @@ impl Format for Xlsx {
         read::read(file)
     }
 
+    fn match_ids(file: &mut Model, live: &Model) {
+        for tab in &mut file.sheets {
+            if let Some(known) = live.sheets.iter().find(|sheet| sheet.number == tab.number) {
+                tab.id.clone_from(&known.id);
+            }
+        }
+    }
+
     fn snapshot(model: &Model) -> Snapshot {
         Snapshot(model.snapshot())
     }
@@ -45,8 +53,14 @@ impl Format for Xlsx {
         apply::compare(from, to)
     }
 
-    fn can_merge(base: &Model, live: &Model, outside: &Model, since: &[Ordered<Change>]) -> bool {
-        apply::can_merge(base, live, outside, since)
+    fn can_merge(
+        base: &Model,
+        live: &Model,
+        outside: &Model,
+        changes: &[Change],
+        since: &[Ordered<Change>],
+    ) -> bool {
+        apply::can_merge(base, live, outside, changes, since)
     }
 
     fn write(model: &Model, file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {

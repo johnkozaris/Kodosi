@@ -527,7 +527,7 @@ pub(crate) fn can_merge(
     }
     since
         .iter()
-        .filter(|ordered| !ordered.client.starts_with("file:"))
+        .filter(|ordered| !ordered.from_file())
         .all(|ordered| safe_change(&ordered.change, base, live, outside))
 }
 

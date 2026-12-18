@@ -172,14 +172,6 @@ impl Format for Plain {
         merge::compare(from, to)
     }
 
-    fn replays_file_changes() -> bool {
-        false
-    }
-
-    fn is_empty_change(change: &Change) -> bool {
-        matches!(change, Change::Steps { steps } if steps.is_empty())
-    }
-
     fn distance(changes: &[Change]) -> usize {
         changes
             .iter()

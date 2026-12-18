@@ -455,7 +455,7 @@ test("a closed document cannot send more edits and reopens with a fresh snapshot
   expect(next.sent[0]).toMatchObject({ type: "join", epoch: 0, rev: 0 });
 });
 
-test("a behind refusal resets lastSeq so reconnecting with a snapshot keeps the unsent batch", async () => {
+test("reconnecting after a behind refusal keeps the unconfirmed batch", async () => {
   const editor = new OutboxEditor();
   const client = new Client();
   client.use(editor);
@@ -463,7 +463,6 @@ test("a behind refusal resets lastSeq so reconnecting with a snapshot keeps the 
   client.attach(first);
   await first.deliver(joined(0, 0, 7));
 
-  // Confirm seq 1 first so confirmedSeq = 1.
   editor.outbox.add("confirmed");
   client.pull();
   await settled();
@@ -479,7 +478,6 @@ test("a behind refusal resets lastSeq so reconnecting with a snapshot keeps the 
     body: "confirmed",
   });
 
-  // Send seq 2, receive Refused(behind), retry (still seq 2), then drop before acceptance.
   editor.outbox.add("retried");
   client.pull();
   await settled();
@@ -491,7 +489,6 @@ test("a behind refusal resets lastSeq so reconnecting with a snapshot keeps the 
   client.detach();
   const next = new TestPipe();
   client.attach(next);
-  // Server still reports seq: 1 on snapshot catchup -> sentOf must classify as "lost", not "unknown".
   await next.deliver(joined(2, 1, 8));
   await settled();
   expect(editor.dropped).toBe(false);

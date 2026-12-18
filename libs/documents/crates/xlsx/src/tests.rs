@@ -455,8 +455,8 @@ fn replacing_a_style_slot_cannot_retarget_pending_or_stale_editor_changes() {
     };
     let mut edited = base.clone();
     change(&mut edited, paint());
-    assert!(!Xlsx::can_merge(&base, &edited, &outside, &[]));
-    assert!(Xlsx::can_merge(&base, &base, &outside, &[]));
+    assert!(!Xlsx::can_merge(&base, &edited, &outside, &updates, &[]));
+    assert!(Xlsx::can_merge(&base, &base, &outside, &updates, &[]));
 
     let mut current = base;
     let since: Vec<_> = updates
@@ -1408,6 +1408,30 @@ fn concurrent_local_and_external_sheet_additions_cannot_collide_or_corrupt_workb
         reopened.sheets[1].cells[&(0, 0)].value,
         Some(Value::Number(99.0))
     );
+    live.step(Input::Saved { rev: live.rev() });
+    let mut outside = reopened;
+    ops(&mut outside, vec![set("A1", Value::Number(27.0))]).unwrap();
+    let from_disk = |model: &Model| Input::FileChanged {
+        file: saved(model, &written),
+        writer: "Excel".into(),
+    };
+    assert!(live.step(from_disk(&outside)).contains(&Effect::FileTaken));
+    assert_eq!(cell_value(live.model(), "A1"), 27.0);
+    assert!(live.model().sheet("k9a8s7d6").is_some());
+    ops(
+        &mut outside,
+        vec![Op::SetCell {
+            sheet: "LocalTab".into(),
+            cell: "B2".into(),
+            value: Some(Value::Number(42.0)),
+            formula: None,
+        }],
+    )
+    .unwrap();
+    assert!(live.step(from_disk(&outside)).contains(&Effect::FileTaken));
+    let tab = live.model().sheet("k9a8s7d6").unwrap();
+    assert_eq!(tab.cells[&(0, 0)].value, Some(Value::Number(99.0)));
+    assert_eq!(tab.cells[&(1, 1)].value, Some(Value::Number(42.0)));
 }
 
 #[test]

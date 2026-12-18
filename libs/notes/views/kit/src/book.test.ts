@@ -731,6 +731,39 @@ test("undo restores files before their links and rolls back on missing bytes", (
   book.close();
 });
 
+test("a full sketch batch keeps unsaved typing until a smaller draft saves", () => {
+  const original = { text: "Notes", ink: {}, files: {} };
+  const { book, leaf, sent } = opened(original);
+  const text = "Notes\nKeep this sentence.";
+  const sketch = [{ d: "M0 0L100 100", rgb: 0x282523, tenths: 15 }];
+  const mixed = {
+    text: `${text}\n![](ink:s)\n`,
+    ink: { s: { height: 640, strokes: [], sketch } },
+    files: {},
+  };
+  book.edited(leaf, text, {}, {});
+  book.edited(leaf, mixed.text, mixed.ink, {});
+  book.take({
+    type: "full",
+    to: book.view,
+    leaf,
+    epoch: "original",
+    rev: 5,
+    seq: sent[0]!.seq,
+    seen: 0,
+    body: original,
+  });
+  expect(book.body(leaf)).toEqual(mixed);
+  expect(book.hasFailed(leaf)).toBe(true);
+  book.edited(leaf, text, {}, {});
+  book.flush(leaf);
+  expect(sent[1]?.change).toEqual({ text: { at: 5, remove: 0, insert: "\nKeep this sentence." } });
+  book.take({ type: "saved", to: book.view, epoch: "original", leaf, rev: 6, seq: sent[1]!.seq });
+  expect(book.body(leaf).text).toBe(text);
+  expect(book.hasFailed(leaf)).toBe(false);
+  book.close();
+});
+
 test("a refused sketch insertion or replacement rolls back cleanly and reports the page as full", async () => {
   const sent: ToNotes[] = [];
   const fullCalls: string[] = [];

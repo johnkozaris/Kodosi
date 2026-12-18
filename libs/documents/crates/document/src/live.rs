@@ -91,7 +91,6 @@ struct Seat {
 
 struct External<M> {
     saved: Rev,
-    at: Rev,
     model: M,
 }
 
@@ -153,9 +152,20 @@ impl<F: Format> Document<F> {
         let mut document = Self::start(original, restored.epoch, restored.first_rev)?;
         document.seqs = restored.seqs;
         for record in records {
-            let (record, asset) = journal_parts(record);
-            if let Some(bytes) = asset {
-                document.assets.put(bytes);
+            let (record, outside) = journal_parts(record);
+            if let Some(bytes) = outside {
+                let (base, file) = bytes.split_first_chunk().ok_or_else(|| {
+                    Unreadable("the journal has an incomplete outside write".to_owned())
+                })?;
+                let saved = Rev::from_be_bytes(*base);
+                if !(document.first_rev..=document.rev).contains(&saved) {
+                    return Err(Unreadable(
+                        "the outside write has an invalid base".to_owned(),
+                    ));
+                }
+                let mut model = F::read(file, &mut document.assets)?;
+                F::match_ids(&mut model, &document.model);
+                document.external = Some(External { saved, model });
             }
             let changed: Changed = serde_json::from_slice(record)
                 .map_err(|error| Unreadable(format!("the journal is broken: {error}")))?;
@@ -483,7 +493,7 @@ impl<F: Format> Document<F> {
         author: String,
         client: String,
         seq: Seq,
-        imported: Option<&[u8]>,
+        imported: Option<(Rev, &[u8])>,
     ) -> Vec<Effect> {
         self.rev += 1;
         if F::seals(&change) {
@@ -506,8 +516,11 @@ impl<F: Format> Document<F> {
         };
         let changed = changed_of(&ordered);
         let mut record = serde_json::to_vec(&changed).unwrap_or_default();
-        if let Some(bytes) = imported {
+        if let Some((saved, bytes)) = imported {
+            // The ordered change uses live positions. Keep the writer's actual
+            // copy in the journal, never in the change sent to readers.
             record.push(b'\n');
+            record.extend_from_slice(&saved.to_be_bytes());
             record.extend_from_slice(bytes);
         }
         self.log.push(ordered);
@@ -606,15 +619,15 @@ impl<F: Format> Document<F> {
 
     fn file_changed(&mut self, file: &[u8], writer: &str) -> Vec<Effect> {
         let mut assets = self.assets.clone();
-        let Ok(new) = F::read(file, &mut assets) else {
+        let Ok(mut new) = F::read(file, &mut assets) else {
             return Vec::new();
         };
+        F::match_ids(&mut new, &self.model);
         let Some((saved, changes)) = self.nearest_changes(&new) else {
             return Vec::new();
         };
-        let imported = F::base_asset(&new).map(|_| file);
-        if imported.is_some() && changes.len() > 1 {
-            return Vec::new();
+        if changes.is_empty() {
+            return vec![Effect::FileTaken];
         }
         let mut staged = (changes.len() > 1).then(|| self.model.clone());
         let model = staged.as_mut().unwrap_or(&mut self.model);
@@ -629,84 +642,57 @@ impl<F: Format> Document<F> {
             self.model = model;
         }
         let mut effects = vec![Effect::FileTaken];
-        for change in accepted {
-            if F::is_empty_change(&change) {
-                continue;
-            }
+        let last = accepted.len() - 1;
+        for (index, change) in accepted.into_iter().enumerate() {
             effects.extend(self.ordered(
                 change,
                 writer.to_owned(),
                 format!("file:{writer}"),
                 0,
-                imported,
+                (index == last).then_some((saved, file)),
             ));
         }
         self.assets = assets;
-        self.external = Some(External {
-            saved,
-            at: self.rev,
-            model: new,
-        });
+        self.external = Some(External { saved, model: new });
         effects
     }
 
     fn nearest_changes(&self, new: &F::Model) -> Option<(Rev, Vec<F::Change>)> {
         let mut assets = self.assets.clone();
         let mut state = F::read(&self.original, &mut assets).ok()?;
+        F::match_ids(&mut state, &self.model);
         let mut applied = self.first_rev;
-        let mut nearest: Option<(usize, Option<(Rev, Vec<F::Change>)>)> = None;
+        let mut distance = usize::MAX;
+        let mut nearest = None;
         let mut log = self.log.iter();
-        for saved in self.saved_states.clone() {
+        for &saved in &self.saved_states {
             while applied < saved {
                 let ordered = log.next()?;
                 F::apply(&mut state, ordered.change.clone(), &[], &mut assets).ok()?;
                 applied = ordered.rev;
             }
             let since = log.as_slice();
-            let has_local = since
-                .iter()
-                .any(|ordered| !ordered.client.starts_with("file:"));
-            let has_file = since
-                .iter()
-                .any(|ordered| ordered.client.starts_with("file:"));
-            let (changes, safe) = if !has_local {
-                (F::compare(&self.model, new), true)
-            } else if let Some(external) = self
-                .external
-                .as_ref()
-                .filter(|ext| ext.saved == saved && ext.at > saved)
-            {
-                (
-                    F::compare(&external.model, new),
-                    F::can_merge(&external.model, &self.model, new, since),
-                )
-            } else if has_file && F::replays_file_changes() {
-                let mut merged_assets = assets.clone();
-                let mut merged = state.clone();
-                for ordered in since {
-                    if ordered.client.starts_with("file:") {
-                        F::apply(&mut merged, ordered.change.clone(), &[], &mut merged_assets)
-                            .ok()?;
-                    }
-                }
-                (
-                    F::compare(&merged, new),
-                    F::can_merge(&merged, &self.model, new, since),
-                )
+            let has_local = since.iter().any(|ordered| !ordered.from_file());
+            let base = if has_local {
+                self.external
+                    .as_ref()
+                    .filter(|ext| ext.saved == saved)
+                    .map_or(&state, |ext| &ext.model)
             } else {
-                (
-                    F::compare(&state, new),
-                    F::can_merge(&state, &self.model, new, since),
-                )
+                &self.model
             };
-            let distance = F::distance(&changes);
-            if nearest.as_ref().is_none_or(|(best, chosen)| {
-                distance < *best || (distance == *best && chosen.is_none())
-            }) {
-                nearest = Some((distance, safe.then_some((saved, changes))));
+            let changes = F::compare(base, new);
+            let cost = F::distance(&changes);
+            if cost > distance {
+                continue;
             }
+            // Saved revisions are oldest first. A conflict in the closest
+            // version must not make us apply a diff from a less likely base.
+            nearest = (!has_local || F::can_merge(base, &self.model, new, &changes, since))
+                .then_some((saved, changes));
+            distance = cost;
         }
-        nearest.and_then(|(_, changes)| changes)
+        nearest
     }
 
     pub fn save(&mut self, file: &[u8]) -> Vec<Effect> {
@@ -734,9 +720,6 @@ impl<F: Format> Document<F> {
 
     fn saved(&mut self, rev: Rev) -> Vec<Effect> {
         self.remember_save(rev);
-        if self.external.as_ref().is_some_and(|ext| ext.at <= rev) {
-            self.external = None;
-        }
         self.waits = false;
         let saved = ToClient::Saved { rev, waits: false };
         vec![send_to(self.joined_pipes().collect(), &saved)]

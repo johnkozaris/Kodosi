@@ -642,6 +642,82 @@ fn consecutive_outside_writes_after_an_unsaved_local_edit_preserve_both_edits() 
 }
 
 #[test]
+fn an_outside_writer_can_extend_its_copy_after_autosave_and_restart() {
+    use document::{Changed, Document, Effect, Input, Restored};
+
+    let file = |words: &[&str]| {
+        docx_file(
+            &words
+                .iter()
+                .map(|word| format!("<w:p><w:r><w:t>{word}</w:t></w:r></w:p>"))
+                .collect::<String>(),
+        )
+    };
+    let original = file(&["Alpha", "Beta", "Gamma"]);
+    let steps = steps_of(
+        &mut read(&original),
+        vec![Op::ReplaceText {
+            find: "Alpha".into(),
+            with: "LOCAL".into(),
+            block: None,
+            all: false,
+        }],
+    );
+    let mut records = vec![
+        serde_json::to_vec(&Changed {
+            rev: 1,
+            seq: 1,
+            author: "Ana".into(),
+            client: "editor".into(),
+            body: json!({"kind":"steps", "steps":steps}),
+        })
+        .unwrap(),
+    ];
+    let restore = |records: &[Vec<u8>], saved| {
+        Document::<Docx>::restore(
+            original.clone(),
+            Restored {
+                epoch: 1,
+                first_rev: 0,
+                seqs: Default::default(),
+                saved,
+            },
+            records,
+        )
+        .unwrap()
+    };
+    let mut doc = restore(&records, vec![]);
+    let external = |file| Input::FileChanged {
+        file,
+        writer: "Word".into(),
+    };
+    let first = file(&["Alpha", "Beta", "Gamma", "Delta"]);
+    for effect in doc.step(external(first.clone())) {
+        if let Effect::Append(record) = effect {
+            records.push(record);
+        }
+    }
+    let [Effect::Write { rev, .. }] = doc.save(&first)[..] else {
+        panic!("expected save")
+    };
+    doc.step(Input::Saved { rev });
+    let next = file(&["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]);
+    for mut open in [doc, restore(&records, vec![rev])] {
+        assert!(
+            open.step(external(next.clone()))
+                .contains(&Effect::FileTaken)
+        );
+        let reopened = read(&saved(open.model(), &next));
+        let paragraphs = blocks(&reopened);
+        let words = paragraphs
+            .iter()
+            .map(|block| block["text"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(words, ["LOCAL", "Beta", "Gamma", "Delta", "Epsilon"]);
+    }
+}
+
+#[test]
 fn the_view_has_what_the_file_takes_from_here() {
     let starts: Vec<&[u8]> = crate::write::PICTURES
         .iter()

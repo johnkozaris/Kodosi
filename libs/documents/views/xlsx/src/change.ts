@@ -248,6 +248,10 @@ function moveMerge(merge: Merge, kind: Line, at: number, count: number): Merge |
   return kind === "rows" ? [first, left, last, right] : [top, first, bottom, last];
 }
 
+function sameLook(a: Look | undefined, b: Look | undefined): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
 export class SheetFitting {
   private readonly held: Set<string>;
   lost = false;
@@ -271,8 +275,7 @@ export class SheetFitting {
     if (index == null || cell.look) return cell;
     if (!this.moved.has(index)) {
       const previous = this.old[index];
-      const same = JSON.stringify(previous) === JSON.stringify(this.current[index]);
-      this.moved.set(index, same ? undefined : previous);
+      this.moved.set(index, sameLook(previous, this.current[index]) ? undefined : previous);
     }
     const look = this.moved.get(index);
     if (!look) return cell;
@@ -380,32 +383,24 @@ export function syncLooks(
   looks: (Look | undefined)[],
   onStyle: (index: number, look: Look) => void,
 ): boolean {
+  function register(index: number | null | undefined, look: Look | null | undefined): boolean {
+    if (index == null) return true;
+    const known = looks[index];
+    if (known) return !look || sameLook(known, look);
+    if (!look) return false;
+    looks[index] = look;
+    onStyle(index, look);
+    return true;
+  }
+
   switch (change.kind) {
     case "group":
       return change.changes.every((inner) => syncLooks(inner, looks, onStyle));
     case "cells":
-      for (const cell of change.cells) {
-        if (typeof cell.style !== "number") continue;
-        if (cell.look) {
-          looks[cell.style] = cell.look;
-          onStyle(cell.style, cell.look);
-        } else if (looks[cell.style] === undefined) {
-          return false;
-        }
-      }
-      return true;
+      return change.cells.every((cell) => register(cell.style, cell.look));
     case "format":
-      if (typeof change.style === "number") {
-        looks[change.style] = change.look;
-        onStyle(change.style, change.look);
-      }
-      return true;
     case "columnStyle":
-      if (change.look && typeof change.style === "number") {
-        looks[change.style] = change.look;
-        onStyle(change.style, change.look);
-      }
-      return true;
+      return register(change.style, change.look);
     default:
       return true;
   }

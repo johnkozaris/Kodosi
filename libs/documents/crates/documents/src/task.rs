@@ -82,9 +82,9 @@ pub(crate) fn start(
             }
             Err(error) => return Err(error),
         };
-    let (disk, stamp, expected_hash) = match mismatched {
-        Some(expected) => (Vec::new(), None, Some(expected)),
-        None => (file, Some(stamp), None),
+    let disk = match mismatched {
+        Some(expected) => Disk::Expected(expected),
+        None => Disk::Current(file, stamp),
     };
     let unsaved = (document.rev() != document.saved_rev()).then(Instant::now);
     let (commands, incoming) = mpsc::channel(COMMANDS);
@@ -94,8 +94,6 @@ pub(crate) fn start(
         path,
         folder,
         disk,
-        stamp,
-        expected_hash,
         refused: None,
         pipes: HashMap::new(),
         first_unsaved: unsaved,
@@ -159,6 +157,29 @@ enum Log {
     Recovery,
 }
 
+enum Disk {
+    Current(Vec<u8>, Stamp),
+    Expected(Hash),
+}
+
+impl Disk {
+    fn stamp(&self) -> Option<Stamp> {
+        match self {
+            Self::Current(_, stamp) => Some(*stamp),
+            Self::Expected(_) => None,
+        }
+    }
+
+    fn file(&self) -> io::Result<&[u8]> {
+        match self {
+            Self::Current(file, _) => Ok(file),
+            Self::Expected(_) => Err(io::Error::other(
+                "the outside write has not been reconciled",
+            )),
+        }
+    }
+}
+
 enum Work {
     Batch(Vec<Command>),
     Deadline,
@@ -172,9 +193,7 @@ struct Task {
     journal: Log,
     path: PathBuf,
     folder: PathBuf,
-    disk: Vec<u8>,
-    stamp: Option<Stamp>,
-    expected_hash: Option<Hash>,
+    disk: Disk,
     refused: Option<(Stamp, Rev, Hash)>,
     pipes: HashMap<PipeId, Outgoing>,
     first_unsaved: Option<Instant>,
@@ -236,7 +255,7 @@ impl Task {
         match watch.inspect(&self.path).await {
             State::Removed => Some(Work::Removed),
             State::Present(stamp)
-                if !matches!(self.journal, Log::Recovery) && Some(stamp) != self.stamp =>
+                if !matches!(self.journal, Log::Recovery) && Some(stamp) != self.disk.stamp() =>
             {
                 Some(Work::Outside)
             }
@@ -341,7 +360,7 @@ impl Task {
             let journal = Journal::start(
                 &self.folder,
                 &self.path,
-                &self.disk,
+                self.disk.file()?,
                 epoch,
                 0,
                 memory::seqs_of(&self.remembered),
@@ -397,7 +416,7 @@ impl Task {
     }
 
     fn should_rotate(&self) -> bool {
-        self.stamp.is_some()
+        self.disk.stamp().is_some()
             && matches!(&self.journal, Log::Active(journal)
                 if self.document.needs_seal() || journal.bytes() > MOST_JOURNAL)
     }
@@ -440,7 +459,7 @@ impl Task {
 
     fn save(&mut self) -> io::Result<()> {
         if self.document.rev() != self.document.saved_rev() {
-            let expected = match self.stamp.filter(|stamp| stamp.current(&self.path)) {
+            let expected = match self.disk.stamp().filter(|stamp| stamp.current(&self.path)) {
                 Some(stamp) => Some(stamp),
                 None => self.refresh()?,
             };
@@ -463,7 +482,7 @@ impl Task {
     }
 
     fn save_changes(&mut self, expected: Stamp) -> io::Result<()> {
-        for effect in self.document.save(&self.disk) {
+        for effect in self.document.save(self.disk.file()?) {
             match effect {
                 Effect::Write { rev, file } => {
                     let (saved, stamp) = match disk::replace(&self.path, file, expected) {
@@ -474,8 +493,7 @@ impl Task {
                         }
                     };
                     self.writable_log()?.saved(rev, &hash_of(&saved))?;
-                    self.disk = saved;
-                    self.stamp = Some(stamp);
+                    self.disk = Disk::Current(saved, stamp);
                     let effects = self.document.step(Input::Saved { rev });
                     self.send_all(effects);
                 }
@@ -497,13 +515,13 @@ impl Task {
         self.journal = Log::Active(Journal::start(
             &self.folder,
             &self.path,
-            &self.disk,
+            self.disk.file()?,
             epoch,
             self.document.rev(),
             seqs,
         )?);
         self.memory.forget(&self.path)?;
-        let file = self.disk.clone();
+        let file = self.disk.file()?.to_vec();
         let effects = self.document.step(Input::Rebased { file, epoch });
         self.send_all(effects);
         Ok(())
@@ -523,13 +541,12 @@ impl Task {
                 return Ok(None);
             }
         };
-        let same_as_disk = if let Some(expected) = self.expected_hash {
-            hash_of(&file) == expected
-        } else {
-            file == self.disk
+        let changed = match &self.disk {
+            Disk::Current(known, _) if *known == file => None,
+            Disk::Current(..) => Some(hash_of(&file)),
+            Disk::Expected(expected) => Some(hash_of(&file)).filter(|hash| hash != expected),
         };
-        if !same_as_disk {
-            let digest = hash_of(&file);
+        if let Some(digest) = changed {
             if refused.is_some_and(|(_, _, prior)| prior == digest) {
                 self.refused = Some((stamp, self.document.rev(), digest));
                 return Ok(None);
@@ -543,13 +560,9 @@ impl Task {
                 return Ok(None);
             }
             self.run_effects(effects)?;
-            self.disk = file;
-        } else if self.stamp.is_none() {
-            self.disk = file;
         }
-        self.expected_hash = None;
         self.refused = None;
-        self.stamp = Some(stamp);
+        self.disk = Disk::Current(file, stamp);
         Ok(Some(stamp))
     }
 

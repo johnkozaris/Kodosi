@@ -1121,7 +1121,7 @@ class XlsxEditor implements Editor, Pictures {
 
   apply(changed: Changed, own: boolean): void {
     const change = changed.body as Change | { kind: "dateSystem" } | { kind: "styles" };
-    if (change.kind !== "dateSystem" && change.kind !== "styles") {
+    if (!this.workbookChanged && change.kind !== "dateSystem" && change.kind !== "styles") {
       const styles = this.univer?.univerAPI.getActiveWorkbook()?.getWorkbook().getStyles();
       if (
         !syncLooks(change, this.fileLooks, (id, look) =>

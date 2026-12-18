@@ -217,33 +217,17 @@ pub(crate) fn apply(
 
     let mut names = SheetEdits::new();
     sheet_edits(model, &change, &mut names);
-    let needs_copy = matches!(
-        &change,
-        Change::AddSheet { .. } | Change::RenameSheet { .. }
-    ) || matches!(&change, Change::Group { changes } if !validate_cell_batch(model, changes)?);
-    if needs_copy {
+    if let Change::Group { changes } = &change
+        && !validate_cell_batch(model, changes)?
+    {
         let mut copy = model.clone();
         apply_one(&mut copy, &mut change)?;
-        unique_sheet_numbers(&copy)?;
         *model = copy;
     } else {
         apply_one(model, &mut change)?;
     }
     update_references(model, &names);
     Ok(change)
-}
-
-fn unique_sheet_numbers(model: &Model) -> Result<(), Refused> {
-    let mut numbers = HashSet::with_capacity(model.sheets.len());
-    for sheet in &model.sheets {
-        if !numbers.insert(sheet.number) {
-            return Err(Refused::Invalid(format!(
-                "The sheet number {} is already in use.",
-                sheet.number
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn whole_columns([top, _, bottom, _]: [u32; 4]) -> bool {
@@ -732,16 +716,6 @@ fn styles_safe(base: &Model, live: &Model, outside: &Model) -> bool {
     true
 }
 
-fn flatten<'a>(changes: &'a [Change], out: &mut Vec<&'a Change>) {
-    for change in changes {
-        if let Change::Group { changes } = change {
-            flatten(changes, out);
-        } else {
-            out.push(change);
-        }
-    }
-}
-
 fn is_tab_edit(change: &Change) -> bool {
     matches!(
         change,
@@ -772,74 +746,10 @@ fn has_formula(change: &Change) -> bool {
     matches!(change, Change::Cells { cells, .. } if cells.iter().any(|cell| matches!(cell.formula, Some(Some(_)))))
 }
 
-fn ranges_overlap([t1, l1, b1, r1]: [u32; 4], [t2, l2, b2, r2]: [u32; 4]) -> bool {
-    t1 <= b2 && t2 <= b1 && l1 <= r2 && l2 <= r1
-}
-
-fn tabs_compatible(live: &Model, outside_changes: &[&Change]) -> bool {
-    if !outside_changes.iter().any(|change| is_tab_edit(change)) {
-        return true;
-    }
-    let mut tabs: Vec<(String, u32, String)> = live
-        .sheets
-        .iter()
-        .map(|s| (s.id.clone(), s.number, s.name.clone()))
-        .collect();
-    let mut last_number = live.last_number;
-    for change in outside_changes {
-        match change {
-            Change::AddSheet {
-                id, name, source, ..
-            } => {
-                if tabs.iter().any(|(known, ..)| known == id) {
-                    return false;
-                }
-                let number = match source {
-                    Some(source) => {
-                        if tabs.iter().any(|(_, num, _)| *num == source.number) {
-                            return false;
-                        }
-                        source.number
-                    }
-                    None => {
-                        let Some(next) = last_number.checked_add(1) else {
-                            return false;
-                        };
-                        next
-                    }
-                };
-                last_number = last_number.max(number);
-                tabs.push((id.clone(), number, name.clone()));
-            }
-            Change::RenameSheet { sheet, name } => {
-                let Some(entry) = tabs.iter_mut().find(|(known, ..)| known == sheet) else {
-                    return false;
-                };
-                entry.2.clone_from(name);
-            }
-            Change::RemoveSheet { sheet } => {
-                if tabs.len() == 1 {
-                    return false;
-                }
-                let Some(pos) = tabs.iter().position(|(known, ..)| known == sheet) else {
-                    return false;
-                };
-                tabs.remove(pos);
-            }
-            _ => {}
-        }
-    }
-    let mut numbers = HashSet::with_capacity(tabs.len());
-    let mut names = HashSet::with_capacity(tabs.len());
-    tabs.iter()
-        .all(|(_, number, name)| numbers.insert(*number) && names.insert(name.to_uppercase()))
-}
-
 #[derive(Default)]
 struct LocalEdits<'a> {
-    cells: HashSet<(&'a str, u32, u32)>,
-    ranges: Vec<(&'a str, [u32; 4])>,
-    merges: Vec<(&'a str, [u32; 4])>,
+    targets: ops::Targets<'a>,
+    sheets: HashSet<&'a str>,
     widths: HashSet<(&'a str, u32)>,
     heights: HashSet<(&'a str, u32)>,
     hidden_rows: HashSet<(&'a str, u32)>,
@@ -852,103 +762,50 @@ struct LocalEdits<'a> {
 }
 
 impl<'a> LocalEdits<'a> {
-    fn from_changes(changes: &[&'a Change]) -> Self {
-        let mut local = Self::default();
-        for &change in changes {
-            if is_tab_edit(change) {
-                local.has_tab_edit = true;
+    fn add(&mut self, change: &'a Change) {
+        self.has_tab_edit |= is_tab_edit(change);
+        self.has_formula |= has_formula(change);
+        self.sheets.extend(sheet_of(change));
+        match change {
+            Change::Group { changes } => {
+                for inner in changes {
+                    self.add(inner);
+                }
             }
-            if has_formula(change) {
-                local.has_formula = true;
+            Change::Rows { sheet, .. } | Change::Columns { sheet, .. } => {
+                self.shifted.insert(sheet);
             }
-            match change {
-                Change::Cells { sheet, cells } => {
-                    local
-                        .cells
-                        .extend(cells.iter().map(|c| (sheet.as_str(), c.row, c.column)));
-                }
-                Change::Clear { sheet, range } | Change::Format { sheet, range, .. } => {
-                    local.ranges.push((sheet, *range));
-                }
-                Change::ColumnStyle { sheet, column, .. } => {
-                    local
-                        .ranges
-                        .push((sheet, [0, *column, MOST_ROWS - 1, *column]));
-                }
-                Change::Rows { sheet, .. } | Change::Columns { sheet, .. } => {
-                    local.shifted.insert(sheet);
-                }
-                Change::RenameSheet { sheet, .. } | Change::RemoveSheet { sheet } => {
-                    local.renamed_or_removed.insert(sheet);
-                }
-                Change::Size {
-                    sheet,
-                    widths,
-                    heights,
-                } => {
-                    local
-                        .widths
-                        .extend(widths.keys().map(|col| (sheet.as_str(), *col)));
-                    local
-                        .heights
-                        .extend(heights.keys().map(|row| (sheet.as_str(), *row)));
-                }
-                Change::Merges { sheet, add, remove } => {
-                    local.merges.extend(
-                        add.iter()
-                            .chain(remove)
-                            .map(|range| (sheet.as_str(), *range)),
-                    );
-                }
-                Change::Hidden {
-                    sheet,
-                    rows,
-                    columns,
-                } => {
-                    local
-                        .hidden_rows
-                        .extend(rows.keys().map(|row| (sheet.as_str(), *row)));
-                    local
-                        .hidden_columns
-                        .extend(columns.keys().map(|col| (sheet.as_str(), *col)));
-                }
-                Change::Freeze { sheet, .. } => {
-                    local.frozen.insert(sheet);
-                }
-                _ => {}
+            Change::RenameSheet { sheet, .. } | Change::RemoveSheet { sheet } => {
+                self.renamed_or_removed.insert(sheet);
             }
+            Change::Size {
+                sheet,
+                widths,
+                heights,
+            } => {
+                self.widths
+                    .extend(widths.keys().map(|col| (sheet.as_str(), *col)));
+                self.heights
+                    .extend(heights.keys().map(|row| (sheet.as_str(), *row)));
+            }
+            Change::Hidden {
+                sheet,
+                rows,
+                columns,
+            } => {
+                self.hidden_rows
+                    .extend(rows.keys().map(|row| (sheet.as_str(), *row)));
+                self.hidden_columns
+                    .extend(columns.keys().map(|col| (sheet.as_str(), *col)));
+            }
+            Change::Freeze { sheet, .. } => {
+                self.frozen.insert(sheet);
+            }
+            _ => self.targets.add(change),
         }
-        local
     }
 
-    fn touches_cell(&self, sheet: &str, row: u32, column: u32) -> bool {
-        let point = [row, column, row, column];
-        self.cells.contains(&(sheet, row, column))
-            || self
-                .ranges
-                .iter()
-                .any(|&(s, r)| s == sheet && ranges_overlap(r, point))
-            || self
-                .merges
-                .iter()
-                .any(|&(s, r)| s == sheet && ranges_overlap(r, point))
-    }
-
-    fn touches_range(&self, sheet: &str, range: [u32; 4]) -> bool {
-        self.cells
-            .iter()
-            .any(|&(s, r, c)| s == sheet && ranges_overlap(range, [r, c, r, c]))
-            || self
-                .ranges
-                .iter()
-                .any(|&(s, r)| s == sheet && ranges_overlap(r, range))
-            || self
-                .merges
-                .iter()
-                .any(|&(s, r)| s == sheet && ranges_overlap(r, range))
-    }
-
-    fn conflicts(&self, change: &Change, local_sheets: &HashSet<&str>) -> bool {
+    fn conflicts(&self, change: &Change) -> bool {
         if is_tab_edit(change) && self.has_tab_edit {
             return true;
         }
@@ -960,7 +817,7 @@ impl<'a> LocalEdits<'a> {
                 return true;
             }
             if let Some(sheet) = sheet_of(change)
-                && local_sheets.contains(sheet)
+                && self.sheets.contains(sheet)
             {
                 return true;
             }
@@ -975,15 +832,7 @@ impl<'a> LocalEdits<'a> {
             return true;
         }
         match change {
-            Change::Cells { sheet, cells } => cells
-                .iter()
-                .any(|cell| self.touches_cell(sheet, cell.row, cell.column)),
-            Change::Clear { sheet, range } | Change::Format { sheet, range, .. } => {
-                self.touches_range(sheet, *range)
-            }
-            Change::ColumnStyle { sheet, column, .. } => {
-                self.touches_range(sheet, [0, *column, MOST_ROWS - 1, *column])
-            }
+            Change::Group { changes } => changes.iter().any(|inner| self.conflicts(inner)),
             Change::Size {
                 sheet,
                 widths,
@@ -996,10 +845,6 @@ impl<'a> LocalEdits<'a> {
                         .keys()
                         .any(|row| self.heights.contains(&(sheet.as_str(), *row)))
             }
-            Change::Merges { sheet, add, remove } => add
-                .iter()
-                .chain(remove)
-                .any(|range| self.touches_range(sheet, *range)),
             Change::Hidden {
                 sheet,
                 rows,
@@ -1012,7 +857,7 @@ impl<'a> LocalEdits<'a> {
                         .any(|col| self.hidden_columns.contains(&(sheet.as_str(), *col)))
             }
             Change::Freeze { sheet, .. } => self.frozen.contains(sheet.as_str()),
-            _ => false,
+            _ => self.targets.overlap(change).is_some(),
         }
     }
 }
@@ -1021,34 +866,19 @@ pub(crate) fn can_merge(
     base: &Model,
     live: &Model,
     outside: &Model,
+    changes: &[Change],
     since: &[Ordered<Change>],
 ) -> bool {
     if !outside.looks.starts_with(&base.looks) && !styles_safe(base, live, outside) {
         return false;
     }
-    let outside_list = compare(base, outside);
-    let mut outside_flat = Vec::new();
-    flatten(&outside_list, &mut outside_flat);
-    if !tabs_compatible(live, &outside_flat) {
-        return false;
-    }
-    let mut local_flat = Vec::new();
+    let mut local = LocalEdits::default();
     for ordered in since {
-        if !ordered.client.starts_with("file:") {
-            flatten(std::slice::from_ref(&ordered.change), &mut local_flat);
+        if !ordered.from_file() {
+            local.add(&ordered.change);
         }
     }
-    if local_flat.is_empty() {
-        return true;
-    }
-    let local = LocalEdits::from_changes(&local_flat);
-    let local_sheets: HashSet<&str> = local_flat
-        .iter()
-        .filter_map(|change| sheet_of(change))
-        .collect();
-    outside_flat
-        .iter()
-        .all(|change| !local.conflicts(change, &local_sheets))
+    !changes.iter().any(|change| local.conflicts(change))
 }
 
 pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
