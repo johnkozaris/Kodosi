@@ -58,33 +58,34 @@ function calendar(day: string): HTMLElement {
   return grid;
 }
 
-export function rowTargets<T>(
-  lines: readonly Line[],
-  elements: readonly T[],
-): { rows: number[]; byRow: Map<number, T> } {
-  const byRow = new Map<number, T>();
-  if (!lines.some((line) => line.kind === "code")) return { rows: [], byRow };
+export function lineRows(lines: readonly Line[]): number[] {
+  if (!lines.some((line) => line.kind === "code")) return [];
   let row = 0;
-  const rows = lines.map((line, index) => {
+  return lines.map((line) => {
     const start = row;
-    const span = line.kind === "code" ? line.text.split("\n").length + 2 : 1;
-    const element = elements[index];
-    if (element !== undefined) {
-      for (let r = start; r < start + span; r++) byRow.set(r, element);
-    }
-    row += span;
+    row += line.kind === "code" ? line.text.split("\n").length + 2 : 1;
     return start;
   });
-  return { rows, byRow };
+}
+
+function lastAtOrBefore<T>(items: readonly T[], reached: (item: T) => boolean): number {
+  let low = 0;
+  let high = items.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (reached(items[mid]!)) low = mid + 1;
+    else high = mid;
+  }
+  return low - 1;
 }
 
 export function rowElement<T>(
   rows: readonly number[],
-  byRow: ReadonlyMap<number, T>,
   elements: readonly T[],
   row: number,
 ): T | undefined {
-  return (rows.length ? byRow.get(row) : elements[row]) ?? elements.at(-1);
+  const index = rows.length ? lastAtOrBefore(rows, (start) => start <= row) : row;
+  return elements[index] ?? elements.at(-1);
 }
 
 export class Writing {
@@ -95,7 +96,6 @@ export class Writing {
   private readonly rest: HTMLElement;
   private elements: readonly HTMLElement[] = [];
   private rows: number[] = [];
-  private byRow = new Map<number, HTMLElement>();
   private stored = EMPTY;
   private visible = EMPTY;
   private scroll: HTMLElement | undefined;
@@ -141,9 +141,7 @@ export class Writing {
   show(ink: Ink | undefined, lines: readonly Line[], elements: readonly HTMLElement[]): void {
     this.stored = ink ?? EMPTY;
     this.elements = elements;
-    const mapped = rowTargets(lines, elements);
-    this.rows = mapped.rows;
-    this.byRow = mapped.byRow;
+    this.rows = lineRows(lines);
     this.layout();
   }
 
@@ -161,7 +159,7 @@ export class Writing {
       if (row === undefined) return stroke;
       let top = offsets.get(row);
       if (top === undefined) {
-        const line = rowElement(this.rows, this.byRow, this.elements, row);
+        const line = rowElement(this.rows, this.elements, row);
         top = line ? Math.round((line.getBoundingClientRect().top - box.top) * unit) : 0;
         offsets.set(row, top);
       }
@@ -178,16 +176,12 @@ export class Writing {
     if (!box.width) return stroke;
     const scale = WIDE / box.width;
     const y = firstY(stroke);
-    let low = 0;
-    let high = this.elements.length;
-    while (low < high) {
-      const mid = (low + high) >>> 1;
-      const element = this.elements[mid];
-      if (element && (element.getBoundingClientRect().top - box.top) * scale <= y) low = mid + 1;
-      else high = mid;
-    }
-    const line = this.elements[low - 1];
-    const row = this.rows[low - 1] ?? low - 1;
+    const index = lastAtOrBefore(
+      this.elements,
+      (element) => (element.getBoundingClientRect().top - box.top) * scale <= y,
+    );
+    const line = this.elements[index];
+    const row = this.rows[index] ?? index;
     const { row: _old, ...mark } = stroke;
     if (!line) return mark;
     const top = Math.round((line.getBoundingClientRect().top - box.top) * scale);

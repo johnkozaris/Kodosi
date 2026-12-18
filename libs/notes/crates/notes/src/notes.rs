@@ -1,4 +1,5 @@
 use std::{
+    cell::LazyCell,
     collections::{BTreeMap, BTreeSet, VecDeque},
     io,
     ops::Bound,
@@ -829,9 +830,18 @@ impl Notes {
         }
         let changed = was != body;
         if changed {
-            let mut removes = None;
-            let only_removes = || *removes.get_or_insert_with(|| body.only_removes_from(&was));
-            if !fits_unit_edit(&local, &next.local, only_removes) {
+            let only_removes = LazyCell::new(|| body.only_removes_from(&was));
+            let fits = |sketches, limit| {
+                local.edit_content(sketches).fits_edit(
+                    Some(&next.local.edit_content(sketches)),
+                    limit,
+                    || *only_removes,
+                )
+            };
+            if !fits(false, MOST_UNIT_BYTES)
+                || ((local.has_sketch() || next.local.has_sketch())
+                    && !fits(true, MOST_SKETCH_UNIT_BYTES))
+            {
                 return None;
             }
         }
@@ -879,35 +889,6 @@ impl Notes {
         Ok(true)
     }
 
-    fn fits_edit(&self, name: &str, local: &Unit, only_removes: impl FnOnce() -> bool) -> bool {
-        local.fits_edit(
-            self.units.get(name).map(|r| &r.local),
-            MOST_UNIT_BYTES,
-            only_removes,
-        )
-    }
-}
-
-fn fits_unit_edit(local: &Unit, previous: &Unit, mut only_removes: impl FnMut() -> bool) -> bool {
-    if !local.has_sketch() && !previous.has_sketch() {
-        return local.edit_content().fits_edit(
-            Some(&previous.edit_content()),
-            MOST_UNIT_BYTES,
-            only_removes,
-        );
-    }
-    local.text_content().fits_edit(
-        Some(&previous.text_content()),
-        MOST_UNIT_BYTES,
-        &mut only_removes,
-    ) && local.edit_content().fits_edit(
-        Some(&previous.edit_content()),
-        MOST_SKETCH_UNIT_BYTES,
-        only_removes,
-    )
-}
-
-impl Notes {
     fn write_local(
         &mut self,
         name: String,
@@ -1749,9 +1730,11 @@ impl Notes {
             pages: merged.clone(),
             categories: merged_cats.clone(),
         };
-        if !self.fits_edit(PAGES, &candidate, || {
-            subsequence(&now, &merged) && subsequence(&now_cats, &merged_cats)
-        }) {
+        if !candidate.fits_edit(
+            self.units.get(PAGES).map(|r| &r.local),
+            MOST_UNIT_BYTES,
+            || subsequence(&now, &merged) && subsequence(&now_cats, &merged_cats),
+        ) {
             merged.clone_from(&now);
             merged_cats.clone_from(&now_cats);
         }
@@ -4075,7 +4058,6 @@ mod tests {
         let mut notes = Notes::open(folder.path()).unwrap();
         open(&mut notes, "v", "2026-11-28");
 
-        // Construct a realistic ~155 KiB sketch whose deflated payload exceeds MOST_UNIT_BYTES (30 KiB).
         let make_sketch = |seed_base: u64, count: usize| -> Vec<crate::SketchPath> {
             let mut state = seed_base;
             let mut next = || -> u32 {
@@ -4084,33 +4066,21 @@ mod tests {
                     .wrapping_add(1442695040888963407);
                 (state >> 33) as u32
             };
+            let mut point = || {
+                format!(
+                    "{}.{} {}.{}",
+                    next() % 1000,
+                    next() % 10,
+                    next() % 640,
+                    next() % 10
+                )
+            };
             (0..count)
                 .map(|_| {
-                    let mut d = format!(
-                        "M{}.{} {}.{}",
-                        next() % 1000,
-                        next() % 10,
-                        next() % 640,
-                        next() % 10
-                    );
+                    let mut d = format!("M{}", point());
                     for _ in 0..8 {
                         use std::fmt::Write as _;
-                        let _ = write!(
-                            d,
-                            "C{}.{} {}.{} {}.{} {}.{} {}.{} {}.{}",
-                            next() % 1000,
-                            next() % 10,
-                            next() % 640,
-                            next() % 10,
-                            next() % 1000,
-                            next() % 10,
-                            next() % 640,
-                            next() % 10,
-                            next() % 1000,
-                            next() % 10,
-                            next() % 640,
-                            next() % 10,
-                        );
+                        write!(d, "C{} {} {}", point(), point(), point()).unwrap();
                     }
                     crate::SketchPath {
                         d,
@@ -4128,7 +4098,6 @@ mod tests {
             "raw={raw_json_len}"
         );
 
-        // Page with existing text + 160 KiB sketch saves cleanly via Edit and stays well under 1 MiB for sync.
         let leaf = "page:diagram";
         let existing_text = lines(0x517C_C1B7, 400);
         assert!(matches!(
@@ -4159,7 +4128,6 @@ mod tests {
         let synced = notes.units[leaf].local.for_sync().unwrap().unwrap();
         assert!(synced.len() < 1024 * 1024);
 
-        // Text on that same page still cannot bypass MOST_UNIT_BYTES (30 KiB).
         let huge_text = lines(0xA5A5_5A5A, 1500);
         let rev = notes.rev(leaf);
         let grow_text = serde_json::json!({
@@ -4177,7 +4145,6 @@ mod tests {
             "{text_reply:?}"
         );
 
-        // Excessive sketches beyond MOST_SKETCH_UNIT_BYTES are refused with ToView::Full.
         let mut oversized_body = notes.body(leaf);
         for idx in 2..=8 {
             let id = format!("s{idx}");

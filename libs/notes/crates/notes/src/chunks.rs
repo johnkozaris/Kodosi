@@ -288,54 +288,29 @@ impl Unit {
             .any(|body| body.ink.values().any(|ink| ink.sketch.is_some()))
     }
 
-    pub(crate) fn text_content(&self) -> Self {
-        fn content(body: &Body) -> Body {
+    pub(crate) fn edit_content(&self, include_sketches: bool) -> Self {
+        let content = |body: &Body| {
+            let mut ink = BTreeMap::new();
+            if include_sketches {
+                for (name, drawing) in &body.ink {
+                    if let Some(paths) = &drawing.sketch {
+                        ink.insert(
+                            name.clone(),
+                            Ink {
+                                height: drawing.height,
+                                sketch: Some(paths.clone()),
+                                ..Ink::default()
+                            },
+                        );
+                    }
+                }
+            }
             Body {
                 text: body.text.clone(),
                 files: body.files.clone(),
-                ink: BTreeMap::new(),
+                ink,
             }
-        }
-        match self {
-            Self::Page { body } => Self::Page {
-                body: content(body),
-            },
-            Self::Week { days } => Self::Week {
-                days: days
-                    .iter()
-                    .filter_map(|(day, body)| {
-                        let kept = content(body);
-                        (!kept.is_blank()).then(|| (day.clone(), kept))
-                    })
-                    .collect(),
-            },
-            _ => self.clone(),
-        }
-    }
-
-    pub(crate) fn edit_content(&self) -> Self {
-        fn content(body: &Body) -> Body {
-            Body {
-                text: body.text.clone(),
-                files: body.files.clone(),
-                ink: body
-                    .ink
-                    .iter()
-                    .filter_map(|(name, ink)| {
-                        ink.sketch.as_ref().map(|paths| {
-                            (
-                                name.clone(),
-                                Ink {
-                                    height: ink.height,
-                                    sketch: Some(paths.clone()),
-                                    ..Ink::default()
-                                },
-                            )
-                        })
-                    })
-                    .collect(),
-            }
-        }
+        };
         match self {
             Self::Page { body } => Self::Page {
                 body: content(body),

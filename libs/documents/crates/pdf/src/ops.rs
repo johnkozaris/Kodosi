@@ -379,48 +379,18 @@ fn to_changes(model: &Model, ops: Vec<Op>) -> Result<Vec<Change>, Refused> {
     Ok(changes)
 }
 
-fn check_conflicts(ops: &[Op], since: &[Ordered<Change>]) -> Result<(), Refused> {
-    for ordered in since {
-        let (notes, fields, pages_changed) = keys_of(&ordered.change);
-        for op in ops {
-            let met = match op {
-                Op::RemoveNote { note } => notes.contains(note),
-                Op::SetField { name, .. } => fields.contains(name),
-                Op::AddNote { .. }
-                | Op::MovePage { .. }
-                | Op::RotatePage { .. }
-                | Op::RemovePage { .. }
-                | Op::Redact { .. } => pages_changed,
-            };
-            if met {
-                return Err(Refused::Behind(format!(
-                    "{} changed this after you read it. Read again.",
-                    ordered.author
-                )));
-            }
-        }
+fn op_conflicts_with(op: &Op, prior: &Change) -> bool {
+    if let Change::Group { changes } = prior {
+        return changes.iter().any(|change| op_conflicts_with(op, change));
     }
-    Ok(())
-}
-
-fn keys_of(change: &Change) -> (Vec<String>, Vec<String>, bool) {
-    match change {
-        Change::Note { id, .. } => (vec![id.clone()], Vec::new(), false),
-        Change::Field { name, .. } => (Vec::new(), vec![name.clone()], false),
-        Change::Worked { .. } | Change::Base { .. } => (Vec::new(), Vec::new(), true),
-        Change::Group { changes } => {
-            let mut notes = Vec::new();
-            let mut fields = Vec::new();
-            let mut pages_changed = false;
-            for change in changes {
-                let (more_notes, more_fields, moved) = keys_of(change);
-                notes.extend(more_notes);
-                fields.extend(more_fields);
-                pages_changed |= moved;
-            }
-            (notes, fields, pages_changed)
-        }
-        _ => (Vec::new(), Vec::new(), false),
+    match op {
+        Op::RemoveNote { note } => matches!(prior, Change::Note { id, .. } if note == id),
+        Op::SetField { name, .. } => matches!(prior, Change::Field { name: id, .. } if name == id),
+        Op::AddNote { .. }
+        | Op::MovePage { .. }
+        | Op::RotatePage { .. }
+        | Op::RemovePage { .. }
+        | Op::Redact { .. } => matches!(prior, Change::Worked { .. } | Change::Base { .. }),
     }
 }
 
@@ -476,7 +446,14 @@ pub(crate) fn apply(
     assets: &mut Assets,
 ) -> Result<Change, Refused> {
     let change = if let Change::Ops { ops } = change {
-        check_conflicts(&ops, since)?;
+        for ordered in since {
+            if ops.iter().any(|op| op_conflicts_with(op, &ordered.change)) {
+                return Err(Refused::Behind(format!(
+                    "{} changed this after you read it. Read again.",
+                    ordered.author
+                )));
+            }
+        }
         Change::Group {
             changes: to_changes(model, ops)?,
         }

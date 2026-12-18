@@ -5,7 +5,7 @@ import { PAGE, pack, unpack } from "./ink";
 import { parse } from "./lines";
 import { pencil, readSketch } from "./pencil";
 import { lowest, shifted } from "./shapes";
-import { reanchor, rowElement, rowTargets } from "./writing";
+import { lineRows, reanchor, rowElement } from "./writing";
 
 const line = [
   { x: 10, y: 10, p: 0.5 },
@@ -229,16 +229,15 @@ test("strokes remapped onto non-opening lines of a fenced code block stay anchor
     height: 1000,
     strokes: [{ ...pack(1, { width: 3 }, line), row: 5 }],
   };
-  // Deleting "Below code" remaps row 5 onto row 4 (the closing ``` fence line).
   const remapped = reanchor(anchored, before, after);
   expect(remapped.strokes[0]?.row).toBe(4);
 
-  const elements = ["el-0", "el-1", "el-code"];
-  const { rows, byRow } = rowTargets(after, elements);
-  // Opening fence (2), interior body (3), closing fence (4) all map to the code block element.
-  expect(rowElement(rows, byRow, elements, 2)).toBe("el-code");
-  expect(rowElement(rows, byRow, elements, 3)).toBe("el-code");
-  expect(rowElement(rows, byRow, elements, 4)).toBe("el-code");
-  // Out-of-bounds trailing row clamps to the last element rather than falling back to 0.
-  expect(rowElement(rows, byRow, elements, 99)).toBe("el-code");
+  const elements = ["el-0", "el-1", "el-code", "below"];
+  const rows = lineRows(before);
+  for (const row of [2, 3, 4]) expect(rowElement(rows, elements, row)).toBe("el-code");
+  expect(rowElement(rows, elements, 5)).toBe("below");
+  expect(rowElement(rows, elements, 99)).toBe("below");
+  expect(rowElement(lineRows(after), elements.slice(0, -1), remapped.strokes[0]!.row!)).toBe(
+    "el-code",
+  );
 });
