@@ -155,6 +155,10 @@ extension AppDependencies {
             terminalManager.receiveFile(event)
             return
         }
+        if event.type == "session.notice" {
+            errorMessage = event.string("message")
+            return
+        }
         guard let cue = event.string("cue").flatMap(SessionNotifications.Cue.init) else { return }
         if event.type == "term.attention", let id = event.string("sessionId"), let current = session(id) {
             sessionNotifications.alert(current.alert, session: current, cue: cue)

@@ -2303,14 +2303,16 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
 
     runtime.restore_saved();
     runtime.save_terminals(HashMap::new());
-    runtime.restore.finish(false).await;
     runtime.restore.keep_screens(Vec::new());
+    runtime.restore.finish(false).await;
     let saved: Vec<restore::Saved> = serde_json::from_slice(&std::fs::read(list).unwrap()).unwrap();
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].id, id);
     assert_eq!(std::fs::read(&screen).unwrap(), b"Build output");
 
     runtime.jobs.shutdown().await;
+    let (app, _lifetime) = joined(&mut runtime, Origin::App);
+    let mut events = runtime.events.subscribe();
     runtime.config.initial_shell = Some(
         runtime
             .config
@@ -2324,14 +2326,21 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     complete_next_job(&mut runtime).await;
     runtime.catch_up();
     assert!(runtime.creating.is_empty() && runtime.local.is_empty());
+    assert!(heard_by(&mut events).iter().any(|(recipient, event)| {
+        *recipient == Some(app) && event["type"] == "session.notice"
+    }));
     runtime.save_terminals(HashMap::new());
-    runtime.restore.finish(false).await;
     runtime.restore.keep_screens(Vec::new());
-    assert_eq!(
-        restore::Restore::load(&runtime.config.data_root).take(),
-        saved
-    );
-    assert_eq!(std::fs::read(screen).unwrap(), b"Build output");
+    runtime.restore.finish(false).await;
+    let mut next = restore::Restore::load(&runtime.config.data_root);
+    assert_eq!(next.take(), saved);
+    assert_eq!(std::fs::read(&screen).unwrap(), b"Build output");
+
+    next.save(Vec::new());
+    next.keep_screens(Vec::new());
+    assert!(screen.exists());
+    next.finish(false).await;
+    assert!(!screen.exists());
 }
 
 #[cfg(feature = "host")]

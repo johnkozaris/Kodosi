@@ -109,6 +109,7 @@
 "Kodosi could not get its browser. Check the network and open it again.": "Kodosi가 브라우저를 내려받지 못했어요. 네트워크를 확인하고 다시 여세요.",
 "Kodosi could not keep the files of this message. Send it again.": "Kodosi가 이 메시지의 파일을 저장하지 못했어요. 다시 보내세요.",
 "Kodosi could not reach the connection service.": "Kodosi가 연결 서비스에 접속하지 못했어요.",
+"Kodosi could not reopen every session. Reopen the app to try again.": "일부 세션을 다시 열지 못했어요. 다시 시도하려면 Kodosi를 닫았다가 열어 주세요.",
 "Kodosi could not restore this document's edit history.": "Kodosi가 이 문서의 편집 기록을 복원하지 못했습니다.",
 "Kodosi could not sign you in": "Kodosi가 로그인하지 못했어요",
 "Kodosi could not trust this device after the reset.": "초기화 후 Kodosi가 이 기기를 신뢰하지 못했어요.",

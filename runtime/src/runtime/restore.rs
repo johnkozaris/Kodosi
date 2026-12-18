@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     agents::{Agent, Notes},
     terminal::TerminalSession,
+    text::Text,
     worktree::Worktree,
 };
 
@@ -165,7 +166,13 @@ impl Restore {
         if !self.save_rejected && self.saver.retry_failed() {
             self.saver.saved().await;
         }
-        if !update || !self.ready_for_update() || self.requested.is_empty() {
+        if !self.ready_for_update() {
+            return;
+        }
+        if self.can_prune {
+            self.prune_screens();
+        }
+        if !update || self.requested.is_empty() {
             return;
         }
         let written = fingerprint(&self.requested)
@@ -209,11 +216,12 @@ impl Restore {
         std::mem::take(&mut self.pending)
     }
 
-    pub(super) fn failed(&mut self, id: Uuid) {
-        if let Some(saved) = self.starting.remove(&id) {
-            // A failed launch waits for the next restore request, not the next free job.
-            self.pending.push(saved);
-        }
+    pub(super) fn failed(&mut self, id: Uuid) -> Option<Text> {
+        let saved = self.starting.remove(&id)?;
+        // Wait for the next restore request, not the next free job. Notify once per batch.
+        self.pending.push(saved);
+        (self.pending.len() == 1)
+            .then(|| text!("Kodosi could not reopen every session. Reopen the app to try again."))
     }
 
     pub(super) fn owner(&self) -> Option<String> {
@@ -294,9 +302,6 @@ impl Restore {
     }
 
     pub(super) fn keep_screens(&self, screens: Vec<(Uuid, Vec<u8>)>) {
-        if self.can_prune && self.ready_for_update() {
-            self.prune_screens();
-        }
         for (id, screen) in screens {
             let screen = newest_lines(&screen, SCREEN_MOST_BYTES);
             if screen.is_empty() {

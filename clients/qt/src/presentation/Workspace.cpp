@@ -498,6 +498,10 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         m_sessions.receiveFile(event);
         return;
     }
+    if (type == QStringLiteral("session.notice")) {
+        setError(event.value(QStringLiteral("message")).toString());
+        return;
+    }
     if (type == QStringLiteral("session.show")) {
         emit showRequested(event.value(QStringLiteral("sessionId")).toString());
         return;

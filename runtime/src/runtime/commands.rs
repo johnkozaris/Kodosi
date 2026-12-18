@@ -2005,7 +2005,9 @@ impl Runtime {
                 self.created(id, result, current);
                 if !self.local.contains_key(&id) {
                     self.links.retire(id);
-                    self.restore.failed(id);
+                    if let Some(message) = self.restore.failed(id) {
+                        self.tell_apps(&json!({"type":"session.notice","message":message}));
+                    }
                     self.launcher.release_quiet(id);
                 }
             }
