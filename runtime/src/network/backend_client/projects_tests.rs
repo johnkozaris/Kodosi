@@ -472,6 +472,20 @@ struct FakeProject {
 }
 
 impl FakeProject {
+    fn new(project: Uuid, key: Secret, keys: Arc<DeviceKeys>, user: String) -> Self {
+        Self {
+            project,
+            key,
+            keys,
+            user,
+            items: std::sync::Mutex::default(),
+            requests: std::sync::Mutex::default(),
+            refusals: std::sync::Mutex::default(),
+            trimmed: AtomicBool::default(),
+            cleared: AtomicU64::default(),
+        }
+    }
+
     fn add(&self, id: Uuid, version: u64, payload: &Payload) -> u64 {
         let kind = match payload {
             Payload::Message { .. } | Payload::DeletedMessage { .. } | Payload::Dosi { .. } => {
@@ -616,17 +630,7 @@ async fn fake_project() -> (
     let (keys, identity) = person();
     let user = identity.user_id.clone();
     let (project, cached, key) = signed_project(&keys, identity);
-    let fake = Arc::new(FakeProject {
-        project,
-        key,
-        keys: Arc::new(keys),
-        user,
-        items: std::sync::Mutex::default(),
-        requests: std::sync::Mutex::default(),
-        refusals: std::sync::Mutex::default(),
-        trimmed: AtomicBool::default(),
-        cleared: AtomicU64::default(),
-    });
+    let fake = Arc::new(FakeProject::new(project, key, Arc::new(keys), user));
     let server = Arc::clone(&fake);
     let address = crate::network::fake_backend::serve(move |request| {
         if request.line.starts_with("PUT ")
@@ -1204,13 +1208,76 @@ async fn only_a_quota_refusal_can_shorten_a_dosi_reply_and_it_does_not_revoke_ac
 }
 
 #[cfg(feature = "host")]
+fn workspace_write(edit: crate::dosi::WorkspaceEdit, before: &str) -> crate::dosi::WorkspaceWrite {
+    crate::dosi::WorkspaceWrite {
+        edit,
+        base: crate::hex::sha256_hex(before.as_bytes()),
+        previous: None,
+    }
+}
+
+#[cfg(feature = "host")]
+#[tokio::test]
+async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
+    let (_root, network, credentials, fake) = dosi_project().await;
+    let user = credentials.user_id.parse().unwrap();
+    let write = workspace_write(
+        crate::dosi::WorkspaceEdit::Instructions(Some("New".into())),
+        "Before",
+    );
+    let key = network
+        .inner
+        .projects
+        .lock()
+        .await
+        .projects
+        .get_mut(&fake.project)
+        .unwrap()
+        .keys
+        .remove(&1)
+        .unwrap();
+    assert!(matches!(network.dosi_save(user, &write).await, Err(e) if e.retry_dosi_save()));
+
+    fake.add(
+        fake.project,
+        1,
+        &Payload::DosiInstructions {
+            text: Some("Before".into()),
+        },
+    );
+    assert!(matches!(network.dosi_save(user, &write).await, Err(e) if e.retry_dosi_save()));
+    assert!(
+        fake.take_requests()
+            .iter()
+            .all(|request| request.starts_with("GET "))
+    );
+    network
+        .inner
+        .projects
+        .lock()
+        .await
+        .projects
+        .get_mut(&fake.project)
+        .unwrap()
+        .keys
+        .insert(1, key);
+    assert!(matches!(
+        network.dosi_save(user, &write).await,
+        Ok(crate::dosi::WorkspaceResult::Confirmed(2))
+    ));
+
+    fake.items.lock().unwrap()[0]["signature"] = json!("");
+    assert!(matches!(network.dosi_save(user, &write).await, Err(e) if !e.retry_dosi_save()));
+}
+
+#[cfg(feature = "host")]
 #[tokio::test]
 async fn a_dosi_sync_queued_by_another_account_cannot_use_the_current_project() {
     let (_root, network, _, fake) = dosi_project().await;
     let other = Uuid::now_v7();
     let edit = crate::dosi::WorkspaceEdit::Memory(Some("Private".to_owned()));
     assert!(matches!(
-        network.dosi_save(other, edit).await,
+        network.dosi_save(other, &workspace_write(edit, "")).await,
         Err(Error::Stale)
     ));
     assert!(matches!(
@@ -1239,10 +1306,17 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     let brief = SharedText {
         text: Some("Be brief.".into()),
     };
-    network
-        .dosi_save(user, WorkspaceEdit::Instructions(brief.text.clone()))
-        .await
-        .unwrap();
+    let first = workspace_write(WorkspaceEdit::Instructions(brief.text.clone()), "");
+    network.dosi_save(user, &first).await.unwrap();
+    assert!(matches!(
+        network.dosi_save(user, &first).await.unwrap(),
+        crate::dosi::WorkspaceResult::Confirmed(3)
+    ));
+    let stale = workspace_write(WorkspaceEdit::Instructions(None), "An older version");
+    assert!(matches!(
+        network.dosi_save(user, &stale).await.unwrap(),
+        crate::dosi::WorkspaceResult::Changed(_)
+    ));
     let log = network.dosi_read(user, 0).await.unwrap();
     assert_eq!(
         log.entries
@@ -1260,7 +1334,10 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
 
     let standard = SharedText { text: None };
     network
-        .dosi_save(user, WorkspaceEdit::Instructions(None))
+        .dosi_save(
+            user,
+            &workspace_write(WorkspaceEdit::Instructions(None), "Be brief."),
+        )
         .await
         .unwrap();
     let later = network.dosi_read(user, 3).await.unwrap();
@@ -1271,7 +1348,10 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
         text: Some("# Memory\n\nPrefers terse answers.".into()),
     };
     network
-        .dosi_save(user, WorkspaceEdit::Memory(memory.text.clone()))
+        .dosi_save(
+            user,
+            &workspace_write(WorkspaceEdit::Memory(memory.text.clone()), ""),
+        )
         .await
         .unwrap();
     let with_memory = network.dosi_read(user, 4).await.unwrap();
@@ -1616,4 +1696,34 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
         .unwrap();
     assert_eq!(epoch, 2);
     assert_eq!(writable.as_ref(), key.as_ref());
+
+    #[cfg(feature = "host")]
+    {
+        let old = FakeProject::new(project, old_key, mac.keys, user);
+        old.add(
+            project,
+            1,
+            &Payload::DosiInstructions {
+                text: Some("Old".into()),
+            },
+        );
+        let mut known: Item = serde_json::from_value(old.items.lock().unwrap()[0].clone()).unwrap();
+        let write = workspace_write(
+            crate::dosi::WorkspaceEdit::Instructions(Some("New".into())),
+            "",
+        );
+        let cache = network.inner.projects.lock().await;
+        assert!(
+            cache
+                .check_dosi_write(&credentials, project, &known, &write)
+                .unwrap()
+                .is_none()
+        );
+        known.signature.clear();
+        assert!(
+            cache
+                .check_dosi_write(&credentials, project, &known, &write)
+                .is_err()
+        );
+    }
 }

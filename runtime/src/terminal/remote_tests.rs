@@ -287,6 +287,64 @@ async fn reconnect(
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_remote_paste_cannot_type_the_rest_of_a_batch_after_a_long_outage() {
+    let (terminal, _view, mut requests, updates, mut changes) = start().await;
+    let file = |name: &str| SentFile::new(Bytes::from_static(b"example"), name.to_owned()).unwrap();
+    terminal
+        .paste_files(vec![file("one.txt"), file("two.txt")])
+        .await
+        .unwrap();
+    let TestRemoteRequest::File {
+        file: first,
+        reply: _pending,
+        ..
+    } = next_request(&mut requests).await
+    else {
+        panic!("expected the first file")
+    };
+    assert_eq!(first.name, "one.txt");
+    drop(updates);
+    while !matches!(
+        changes.recv().await.unwrap(),
+        SessionChange::RemoteInterrupted { .. }
+    ) {}
+    tokio::time::advance(RECONNECT_WAIT + Duration::from_secs(1)).await;
+
+    let (mut requests, _updates) = reconnect(&terminal).await;
+    terminal.paste_files(vec![file("fresh.txt")]).await.unwrap();
+    loop {
+        match next_request(&mut requests).await {
+            TestRemoteRequest::File {
+                file, following, ..
+            } => {
+                assert_eq!(file.name, "fresh.txt");
+                assert!(!following);
+                break;
+            }
+            TestRemoteRequest::Checkpoint => {}
+            _ => panic!("unexpected request"),
+        }
+    }
+    terminal.disconnect();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_attachment_waiting_for_reconnection_expires_even_without_other_input() {
+    let (terminal, _view, _requests, updates, mut changes) = start().await;
+    drop(updates);
+    interrupted(&mut changes, &terminal).await;
+    let file = SentFile::new(Bytes::from_static(b"example"), "readme.txt".into()).unwrap();
+    let waiting = terminal.attach(file.clone(), FileUse::Canvas);
+    let failed = tokio::time::timeout(RECONNECT_WAIT + Duration::from_secs(1), waiting)
+        .await
+        .expect("the attachment must finish")
+        .unwrap_err();
+    assert_eq!(failed.to_string(), reconnecting().to_string());
+    assert!(terminal.paste_files(vec![file]).await.is_err());
+    terminal.disconnect();
+}
+
+#[tokio::test(start_paused = true)]
 async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
     let (terminal, view, _requests, updates, mut changes) = start().await;
     drop(updates);

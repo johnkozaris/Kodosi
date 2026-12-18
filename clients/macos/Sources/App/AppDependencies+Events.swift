@@ -120,7 +120,7 @@ extension AppDependencies {
     private func receiveError(_ event: RuntimeEvent, delivery: CommandSink.Delivery) {
         guard delivery == .app, !["provider.", "canvas.", "document.", "app."].contains(where: event.type.hasPrefix),
               !["project.act", "meeting.reply"].contains(event.string("operation") ?? "") else { return }
-        if event.string("operation") == "meeting.heard" { listener.stop() }
+        if event.string("operation") == "meeting.heard" { listener.stop(incomplete: true) }
         people.absorb(error: event)
         let message = event.string("message") ?? String(localized: "That did not work.")
         let stage = account.stage
@@ -153,6 +153,10 @@ extension AppDependencies {
         }
         if event.type == "session.file" {
             terminalManager.receiveFile(event)
+            return
+        }
+        if event.type == "session.notice" {
+            errorMessage = event.string("message")
             return
         }
         guard let cue = event.string("cue").flatMap(SessionNotifications.Cue.init) else { return }

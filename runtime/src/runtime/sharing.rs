@@ -1396,7 +1396,7 @@ impl Runtime {
             .map(|(consumer, _)| *consumer)
     }
 
-    fn tell_apps(&self, value: &Value) {
+    pub(super) fn tell_apps(&self, value: &Value) {
         for app in self.apps() {
             self.tell(app, value.clone());
         }

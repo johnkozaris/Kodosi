@@ -8,8 +8,6 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
-#[cfg(feature = "host")]
-use super::WorkspaceEdit;
 use super::{
     DosiAsk, DosiBody, DosiComputer, DosiConversation, DosiEntry, DosiItem, DosiLive, DosiLog,
     DosiPage, DosiRecord, DosiRemote, DosiVoice, SharedText,
@@ -19,6 +17,8 @@ use super::{
     shared::Shared,
     store::{Book, Marks, Store},
 };
+#[cfg(feature = "host")]
+use super::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::{Error, Result};
 
 const REMOTE_LIFE: i64 = 10 * 60 * 1000;
@@ -52,7 +52,7 @@ pub(crate) enum Message {
     Saved {
         generation: u64,
         edit: WorkspaceEdit,
-        result: std::result::Result<(), Failure>,
+        result: std::result::Result<WorkspaceResult, Failure>,
     },
     #[cfg(feature = "host")]
     Run(super::engine::Run),
@@ -69,7 +69,7 @@ pub(crate) struct Output {
     #[cfg(feature = "host")]
     pub typing: Vec<super::engine::Typing>,
     #[cfg(feature = "host")]
-    pub saves: Vec<WorkspaceEdit>,
+    pub saves: Vec<WorkspaceWrite>,
 }
 
 impl Output {
@@ -283,7 +283,8 @@ impl Chat {
                 account.user,
                 account.computer,
                 (log.sequence > 0).then_some(log.sequence),
-                self.store.outbox(account.user, &self.device),
+                &self.store,
+                &self.device,
             )),
             None => Log::Local {
                 next: log.sequence + 1,
@@ -1073,19 +1074,13 @@ impl Chat {
         let known = shared.synced().unwrap_or_default();
         let again = shared.synced_to(log.sequence);
         #[cfg(feature = "host")]
-        let offers = shared.offers();
+        let mut log = log;
         #[cfg(feature = "host")]
-        let uninstructed = offers && log.instructions.is_none() && !shared.saving_instructions();
+        let (uninstructed, unremembered) = shared.workspace(&mut log);
         #[cfg(feature = "host")]
-        let unremembered = offers && log.memory.is_none() && !shared.saving_memory();
-        #[cfg(feature = "host")]
-        let instructions = log.instructions.filter(|_| !shared.saving_instructions());
+        let (instructions, memory) = (log.instructions, log.memory);
         #[cfg(not(feature = "host"))]
-        let instructions = None;
-        #[cfg(feature = "host")]
-        let memory = log.memory.filter(|_| !shared.saving_memory());
-        #[cfg(not(feature = "host"))]
-        let memory = None;
+        let (instructions, memory) = (None, None);
         self.devices = Some(log.devices).filter(|devices| devices.contains(&self.device));
         if self
             .last
@@ -1156,10 +1151,36 @@ impl Chat {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn save(&mut self, edit: WorkspaceEdit, out: &mut Output) {
+    pub(super) fn resume_workspace(&mut self, out: &mut Output) {
         if let Log::Shared(shared) = &mut self.log {
-            out.saves.extend(shared.save(edit));
+            out.saves
+                .extend(shared.workspace_saves().into_iter().flatten());
         }
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn workspace_problem(&self, memory: bool) -> Option<crate::text::Text> {
+        match &self.log {
+            Log::Shared(shared) => shared.problem(memory),
+            Log::Local { .. } => None,
+        }
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn save(
+        &mut self,
+        edit: WorkspaceEdit,
+        from_settings: bool,
+        out: &mut Output,
+    ) -> std::io::Result<()> {
+        if let Log::Shared(shared) = &mut self.log {
+            let problem = shared
+                .problem(matches!(edit, WorkspaceEdit::Memory(_)))
+                .is_some();
+            out.saves.extend(shared.save(edit, from_settings)?);
+            out.snapshot |= problem;
+        }
+        Ok(())
     }
 
     #[cfg(feature = "host")]
@@ -1167,7 +1188,7 @@ impl Chat {
         &mut self,
         generation: u64,
         edit: WorkspaceEdit,
-        result: std::result::Result<(), Failure>,
+        result: std::result::Result<WorkspaceResult, Failure>,
         out: &mut Output,
     ) {
         if generation != self.generation {
@@ -1177,16 +1198,14 @@ impl Chat {
             return;
         };
         let retry = result.as_ref().is_err_and(|failure| failure.retry);
-        if let Err(failure) = result
+        if let Err(failure) = &result
             && !retry
         {
-            let file = match edit {
-                WorkspaceEdit::Instructions(_) => super::folder::SOUL_FILE,
-                WorkspaceEdit::Memory(_) => super::folder::MEMORY_FILE,
-            };
-            tracing::warn!(message = %failure.message, file, "Dosi's file was not shared");
+            tracing::warn!(message = %failure.message, file = edit.file(), "Dosi's file was not shared");
         }
-        out.saves.extend(shared.saved(edit, retry));
+        let memory = matches!(edit, WorkspaceEdit::Memory(_));
+        out.saves.extend(shared.saved(edit, result));
+        out.snapshot |= shared.problem(memory).is_some();
         if retry {
             self.retry_later();
         }

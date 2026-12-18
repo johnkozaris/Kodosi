@@ -6214,6 +6214,9 @@
             "sent": {
               "additionalProperties": false,
               "properties": {
+                "destination": {
+                  "type": "string"
+                },
                 "id": {
                   "type": "string"
                 },
@@ -6229,7 +6232,8 @@
                 }
               },
               "required": [
-                "id"
+                "id",
+                "destination"
               ],
               "type": "object"
             }
@@ -19983,6 +19987,38 @@
             ]
           },
           "message": {
+            "type": "string"
+          },
+          "type": {
+            "const": "session.notice"
+          }
+        },
+        "required": [
+          "accountUserId",
+          "accountEpoch",
+          "type",
+          "message"
+        ],
+        "type": "object"
+      },
+      {
+        "additionalProperties": false,
+        "properties": {
+          "accountEpoch": {
+            "format": "u64",
+            "type": "integer"
+          },
+          "accountUserId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
             "anyOf": [
               {
                 "type": "string"
@@ -23107,6 +23143,9 @@
           "operation": {
             "type": "string"
           },
+          "refused": {
+            "type": "boolean"
+          },
           "requestId": {
             "type": "string"
           },
@@ -26055,6 +26094,16 @@
               "instructionsEdited": {
                 "type": "boolean"
               },
+              "instructionsProblem": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "items": {
                 "items": {
                   "additionalProperties": false,
@@ -26496,6 +26545,16 @@
               },
               "memoryEdited": {
                 "type": "boolean"
+              },
+              "memoryProblem": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "queued": {
                 "items": {

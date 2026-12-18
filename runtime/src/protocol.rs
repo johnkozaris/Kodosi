@@ -1809,6 +1809,8 @@ pub enum EventBody {
     },
     #[serde(rename = "session.show")]
     SessionShow { session_id: String },
+    #[serde(rename = "session.notice")]
+    SessionNotice { message: Text },
     #[serde(rename = "session.file")]
     SessionFile {
         session_id: String,
@@ -2006,6 +2008,8 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         message: Text,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        refused: bool,
     },
     #[serde(rename = "notes.frame")]
     NotesFrame { frame: String },
@@ -2797,6 +2801,7 @@ impl EventBody {
             Self::PushError { .. } => "push.error",
             Self::SessionsSnapshot { .. } => "sessions.snapshot",
             Self::SessionShow { .. } => "session.show",
+            Self::SessionNotice { .. } => "session.notice",
             Self::SessionFile { .. } => "session.file",
             Self::SessionResult { .. } => "session.result",
             Self::SessionError { .. } => "session.error",

@@ -122,6 +122,34 @@ public sealed class PlanTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APrivateNotebookKeepsSyncingPastTheSharedTaskLimit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var owner = await store.UserAsync("ana");
+        var notebook = await KeyedProjectAsync(store, owner, notes: true);
+        var project = await store.Db.Projects.SingleAsync(x => x.Id == notebook, ct);
+        for (var n = 1; n <= 4096; n++)
+        {
+            var id = Guid.CreateVersion7();
+            var signed = Item(owner, notebook, id, "task", 64);
+            var body = Convert.FromBase64String(signed.Body);
+            var signature = Convert.FromBase64String(signed.Signature);
+            store.Db.ProjectItems.Add(new Data.ProjectItem {
+                ProjectId = notebook, Id = id, Kind = "task", KeyVersion = 1, Version = 1, Sequence = n, Position = n,
+                UserId = owner.User.Id, DeviceId = owner.Device.Id, Body = body, Signature = signature, CreatedAt = DateTimeOffset.UtcNow
+            });
+            project.ContentSequence = n;
+            project.ContentBytes += body.Length + signature.Length;
+        }
+        await store.Db.SaveChangesAsync(ct);
+        var next = Guid.CreateVersion7();
+        await store.Projects.PutContentAsync(notebook, next, owner.User.Id, Item(owner, notebook, next, "task"), ct);
+        var page = JsonSerializer.SerializeToElement(await store.Projects.ContentAsync(notebook, owner.User.Id, null, 4096, null, null, ct), TestJson.Options);
+        Assert.Equal(next, Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+    }
+
+    [Fact]
     public async Task APrivateNotebookCanReadBackALargeMergedWeekWithoutEnlargingSharedProjectItems()
     {
         var ct = TestContext.Current.CancellationToken;

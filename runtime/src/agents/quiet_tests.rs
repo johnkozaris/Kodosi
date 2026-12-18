@@ -111,6 +111,37 @@ fn the_last_copilot_restores_only_unchanged_settings_in_any_exit_order() {
 }
 
 #[test]
+fn quiet_mode_never_makes_a_copilot_file_too_large_to_restore() {
+    let root = tempfile::tempdir().unwrap();
+    let (_folder, settings) = account();
+    let original = json!({"note": "a".repeat(MOST_BYTES - 48), "banner": "always"}).to_string();
+    std::fs::write(&settings, &original).unwrap();
+    let quiet = QuietSettings::load(root.path());
+    let terminal = Uuid::now_v7();
+
+    quiet.hold(terminal, &settings);
+    quiet.release(terminal);
+    assert_eq!(value(&settings)["banner"], "always");
+    assert!(text(&settings) == original);
+}
+
+#[test]
+fn a_file_that_grew_while_quiet_can_be_restored_after_it_shrinks() {
+    let root = tempfile::tempdir().unwrap();
+    let (_folder, settings) = account();
+    let quiet = QuietSettings::load(root.path());
+    let terminal = Uuid::now_v7();
+    quiet.hold(terminal, &settings);
+    let applied = text(&settings);
+    std::fs::write(&settings, format!("{applied}{}", " ".repeat(MOST_BYTES))).unwrap();
+    quiet.release(terminal);
+
+    std::fs::write(&settings, applied).unwrap();
+    drop(QuietSettings::load(root.path()));
+    assert_eq!(text(&settings), SETTINGS_OF_COPILOT);
+}
+
+#[test]
 fn settings_that_are_not_json_stay_as_they_are() {
     let root = tempfile::tempdir().unwrap();
     let (_folder, settings) = account();

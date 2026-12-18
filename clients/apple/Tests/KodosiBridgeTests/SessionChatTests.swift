@@ -41,7 +41,7 @@ import Testing
     #expect(sent["destination"] as? String == first)
     #expect(sent["literal"] as? Bool == true)
     let refusal = try documentEvent("chat.error", [
-        "requestId": #require(sent["requestId"]), "operation": "chat.send", "message": "Conversation changed",
+        "requestId": #require(sent["requestId"]), "operation": "chat.send", "message": "Conversation changed", "refused": true,
     ])
     #expect(commands.receive(refusal) == .caller)
     try await waitForUpdate { !chat.sending }
@@ -49,6 +49,7 @@ import Testing
     try #require(chat.submit())
     let retry = try await log.next("chat.send")
     #expect(retry["destination"] as? String == second)
+    #expect(retry["messageId"] as? String != sent["messageId"] as? String)
     #expect(retry["literal"] as? Bool == true)
     chat.draft += "  indented"
     watching.cancel()

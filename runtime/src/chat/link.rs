@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::{
     claude, http,
     mention::{Peer, Peers},
+    pictures::Cache,
     room::{Asked, ChatHandle, Job},
 };
 
@@ -26,8 +27,14 @@ pub(super) const MOST_EVENTS: usize = 4096;
 const MOST_NAME: usize = 64;
 const MOST_KEPT: usize = 9 * 1024 * 1024;
 
-type Rooms = Arc<Mutex<HashMap<Uuid, mpsc::WeakSender<Job>>>>;
+type Rooms = Arc<Mutex<HashMap<Uuid, Registration>>>;
 type Variables = Vec<(&'static str, String)>;
+
+struct Registration {
+    jobs: mpsc::WeakSender<Job>,
+    pictures: Option<Arc<Cache>>,
+    _stop: tokio_util::sync::DropGuard,
+}
 
 pub(crate) struct SessionChat {
     pub(crate) handle: ChatHandle,
@@ -60,7 +67,6 @@ struct CodexAddresses {
     namespace: Arc<str>,
     #[cfg(target_os = "macos")]
     packages: Arc<super::codex_link::Packages>,
-    stop: CancellationToken,
     tasks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 
@@ -69,17 +75,8 @@ impl Links {
         let rooms = Rooms::default();
         let stop = CancellationToken::new();
         let pictures: Arc<Path> = crate::terminal::pictures_root(root).into();
-        let (addresses, codex) = match listen(
-            root,
-            Arc::clone(&rooms),
-            Arc::clone(&pictures),
-            stop.clone(),
-        )
-        .await
-        {
-            Ok((addresses, namespace)) => {
-                (addresses, CodexAddresses::new(namespace, &stop, root).await)
-            }
+        let (addresses, codex) = match listen(root, Arc::clone(&rooms), stop.clone()).await {
+            Ok((addresses, namespace)) => (addresses, CodexAddresses::new(namespace, root).await),
             Err(error) => {
                 tracing::warn!(%error, "agents cannot report to the chats of their sessions");
                 (Vec::new(), None)
@@ -112,6 +109,10 @@ impl Links {
 
     pub(crate) async fn shutdown(&self) {
         self.stop.cancel();
+        self.rooms
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         let Some(codex) = &self.codex else {
             return;
         };
@@ -122,27 +123,39 @@ impl Links {
         let pictures = self
             .pictures
             .as_ref()
-            .map(|pictures| pictures.join(session.to_string()));
+            .map(|pictures| Arc::new(Cache(pictures.join(session.to_string()))));
         let handle = ChatHandle::spawn(
             session.to_string(),
             Some(self.peers.subscribe()),
             Some(files),
             pictures.clone(),
         );
-        {
-            let mut rooms = self.rooms.lock().unwrap_or_else(PoisonError::into_inner);
-            rooms.retain(|_, room| room.upgrade().is_some());
-            rooms.insert(session, handle.jobs());
-        }
+        let stop = self.stop.child_token();
+        let registration = Registration {
+            jobs: handle.jobs(),
+            pictures: pictures.clone(),
+            _stop: stop.clone().drop_guard(),
+        };
+        self.rooms
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(session, registration);
         let codex = self
             .codex
             .as_ref()
-            .and_then(|codex| codex.serve(session, &handle, pictures))
+            .and_then(|codex| codex.serve(session, &handle, pictures, stop))
             .map(|address| (super::CODEX_VARIABLE, address));
         SessionChat {
             variables: self.addresses.iter().cloned().chain(codex).collect(),
             handle,
         }
+    }
+
+    pub(crate) fn retire(&self, session: Uuid) {
+        self.rooms
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&session);
     }
 
     pub(crate) fn reach(&self, peers: Vec<Peer>) {
@@ -162,18 +175,23 @@ impl Links {
 }
 
 impl CodexAddresses {
-    async fn new(namespace: Arc<str>, stop: &CancellationToken, _root: &Path) -> Option<Self> {
+    async fn new(namespace: Arc<str>, _root: &Path) -> Option<Self> {
         Self::endpoints(&namespace, Uuid::max())?;
         Some(Self {
             namespace,
             #[cfg(target_os = "macos")]
             packages: super::codex_link::Packages::open(_root).await,
-            stop: stop.clone(),
             tasks: Arc::new(Mutex::new(Vec::new())),
         })
     }
 
-    fn serve(&self, session: Uuid, chat: &ChatHandle, pictures: Option<PathBuf>) -> Option<String> {
+    fn serve(
+        &self,
+        session: Uuid,
+        chat: &ChatHandle,
+        pictures: Option<Arc<Cache>>,
+        stop: CancellationToken,
+    ) -> Option<String> {
         let (endpoint, server) = Self::endpoints(&self.namespace, session)?;
         let address = super::codex_link::address(endpoint.address())?;
         let task = tokio::spawn(super::codex_link::serve(
@@ -185,7 +203,7 @@ impl CodexAddresses {
             },
             chat.jobs(),
             chat.linked(),
-            self.stop.clone(),
+            stop,
             pictures,
         ));
         let mut tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
@@ -226,7 +244,6 @@ impl CodexAddresses {
 async fn listen(
     root: &Path,
     rooms: Rooms,
-    pictures: Arc<Path>,
     stop: CancellationToken,
 ) -> std::io::Result<(Variables, Arc<str>)> {
     let root = kodosi_os::fs::canonicalize(root)?;
@@ -243,7 +260,6 @@ async fn listen(
         tokio::spawn(accept(
             listener,
             Arc::clone(&rooms),
-            Arc::clone(&pictures),
             Arc::clone(&slots),
             stop.clone(),
         ));
@@ -273,7 +289,6 @@ fn endpoints(namespace: &str) -> std::io::Result<Vec<(&'static str, kodosi_os::i
 async fn accept(
     mut listener: kodosi_os::ipc::Listener,
     rooms: Rooms,
-    pictures: Arc<Path>,
     slots: Arc<Semaphore>,
     stop: CancellationToken,
 ) {
@@ -291,23 +306,22 @@ async fn accept(
         let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
             continue;
         };
-        let (rooms, pictures, stop) = (Arc::clone(&rooms), Arc::clone(&pictures), stop.clone());
+        let (rooms, stop) = (Arc::clone(&rooms), stop.clone());
         tokio::spawn(async move {
             let _slot = slot;
             tokio::select! {
                 () = stop.cancelled() => {}
-                () = connection(stream, rooms, pictures) => {}
+                () = connection(stream, rooms) => {}
             }
         });
     }
 }
 
-async fn connection(mut stream: kodosi_os::ipc::Stream, rooms: Rooms, pictures: Arc<Path>) {
+async fn connection(mut stream: kodosi_os::ipc::Stream, rooms: Rooms) {
     let peer = stream.peer_pid();
     let mut kept = Vec::new();
     while let Ok(Some(request)) = http::read(&mut stream, &mut kept).await {
-        let Some((status, body)) =
-            respond(&mut stream, &mut kept, &rooms, &pictures, peer, request).await
+        let Some((status, body)) = respond(&mut stream, &mut kept, &rooms, peer, request).await
         else {
             return;
         };
@@ -325,7 +339,6 @@ async fn respond(
     stream: &mut kodosi_os::ipc::Stream,
     kept: &mut Vec<u8>,
     rooms: &Rooms,
-    pictures: &Path,
     peer: Option<u32>,
     request: http::Request,
 ) -> Option<(u16, Option<Value>)> {
@@ -344,9 +357,10 @@ async fn respond(
     let session = name("terminal").and_then(|session| Uuid::parse_str(&session).ok());
     let room = session.and_then(|session| {
         let rooms = rooms.lock().unwrap_or_else(PoisonError::into_inner);
-        rooms.get(&session).and_then(mpsc::WeakSender::upgrade)
+        let entry = rooms.get(&session)?;
+        Some((entry.jobs.upgrade()?, entry.pictures.clone()))
     });
-    let (Some(session), Some(room), Some(link)) = (session, room, name("link")) else {
+    let (Some((room, pictures)), Some(link)) = (room, name("link")) else {
         return Some((404, None));
     };
     Some(match request.path.as_str() {
@@ -358,10 +372,11 @@ async fn respond(
                 return Some((413, None));
             }
             started_with(&mut events, peer);
-            if events.iter().any(super::pictures::carries) {
-                let folder = pictures.join(session.to_string());
+            if let Some(folder) = pictures
+                && events.iter().any(super::pictures::carries)
+            {
                 events = tokio::task::spawn_blocking(move || {
-                    super::pictures::take(&mut events, &folder);
+                    super::pictures::take(&mut events, &folder.0);
                     events
                 })
                 .await
