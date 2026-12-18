@@ -202,6 +202,7 @@ pub(super) struct Run {
 
 pub(super) struct Session {
     pub(super) id: Uuid,
+    pub(super) retiring: Option<CancellationToken>,
     pub(super) folder: watch::Receiver<PathBuf>,
     pub(super) shared: watch::Receiver<bool>,
     pub(super) show: Box<dyn Fn(PathBuf) + Send + Sync>,
@@ -287,6 +288,9 @@ impl Browser {
     }
 
     async fn window(self: &Arc<Self>) -> Result<Window, Text> {
+        if self.closed.is_cancelled() {
+            return Err(text!("The session of this canvas closed."));
+        }
         let open = self
             .window
             .lock()
@@ -301,6 +305,11 @@ impl Browser {
             state.state = BrowserState::Starting;
             state.problem = None;
         });
+        // A replacement uses the same window, profile and agent-browser socket names.
+        self.wait_for_previous().await;
+        if self.closed.is_cancelled() {
+            return Err(text!("The session of this canvas closed."));
+        }
         let browsers = self
             .host
             .browsers(|part| self.change(|state| state.getting = Some(part)))
@@ -794,15 +803,15 @@ impl Browser {
         self.sleep().await;
     }
 
-    pub(super) async fn sleep(&self) {
-        let window = self.window.lock().await.take();
-        if let Some(window) = window {
+    async fn sleep(&self) {
+        let mut slot = self.window.lock().await;
+        if let Some(window) = slot.take() {
             window.close().await;
             window.closed().await;
+            let session_id = self.session.id.to_string();
+            self.host.remove_window(KEPT_PROFILE, &session_id).await;
+            self.host.remove_window(&session_id, &session_id).await;
         }
-        let session_id = self.session.id.to_string();
-        self.host.remove_window(KEPT_PROFILE, &session_id).await;
-        self.host.remove_window(&session_id, &session_id).await;
         self.clear_highlight();
         self.change(|state| {
             state.state = BrowserState::Asleep;
@@ -810,8 +819,31 @@ impl Browser {
         });
     }
 
+    async fn wait_for_previous(&self) {
+        if let Some(retiring) = &self.session.retiring {
+            retiring.cancelled().await;
+        }
+    }
+
+    pub(super) fn retire(self: Arc<Self>, remove_profile: bool) -> CancellationToken {
+        self.closed.cancel();
+        let retired = CancellationToken::new();
+        let done = retired.clone().drop_guard();
+        tokio::spawn(async move {
+            let _done = done;
+            if remove_profile {
+                self.remove().await;
+            } else {
+                self.end().await;
+                self.forget_pages().await;
+            }
+        });
+        retired
+    }
+
     pub(super) async fn end(&self) {
         self.closed.cancel();
+        self.wait_for_previous().await;
         self.sleep().await;
     }
 
@@ -823,7 +855,7 @@ impl Browser {
         self.forget_pages().await;
     }
 
-    pub(super) async fn forget_pages(&self) {
+    async fn forget_pages(&self) {
         let sockets = self.places.sockets.clone();
         let named = format!("{}.", self.session.id.simple());
         drop(
@@ -868,7 +900,11 @@ impl Browser {
             } else {
                 &self.places.sockets
             });
-        finished(command, limit).await
+        tokio::select! {
+            biased;
+            () = self.closed.cancelled() => Err(text!("The session of this canvas closed.")),
+            run = finished(command, limit) => run,
+        }
     }
 }
 

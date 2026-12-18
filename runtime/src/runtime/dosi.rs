@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::{Completion, MAX_JOBS, Runtime};
 #[cfg(feature = "host")]
-use crate::dosi::WorkspaceEdit;
+use crate::dosi::WorkspaceWrite;
 use crate::{
     Command, Error, EventBody, Result,
     dosi::{DosiComputer, DosiContext, DosiLive, DosiRecord, Failure, Message, Output},
@@ -544,7 +544,7 @@ impl Runtime {
     }
 
     #[cfg(feature = "host")]
-    fn dosi_save(&self, user: Uuid, edit: WorkspaceEdit) {
+    fn dosi_save(&self, user: Uuid, write: WorkspaceWrite) {
         let (network, messages, generation) = (
             self.network.clone(),
             self.dosi.sender(),
@@ -552,12 +552,15 @@ impl Runtime {
         );
         tokio::spawn(async move {
             let result = network
-                .dosi_save(user, edit.clone())
+                .dosi_save(user, &write)
                 .await
-                .map_err(|error| failure(&error));
+                .map_err(|error| Failure {
+                    retry: error.retry_dosi_save(),
+                    message: error.text(),
+                });
             let saved = Message::Saved {
                 generation,
-                edit,
+                edit: write.edit,
                 result,
             };
             drop(messages.send(saved).await);

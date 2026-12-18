@@ -954,10 +954,11 @@ private slots:
         chat->addFiles({ shotFile(folder, QStringLiteral("shot.png"), "PNG") });
         QTRY_COMPARE(chat->pictures().size(), 1);
         chat->setDraft(QStringLiteral("What is on it?"));
-        const auto failed = [&open] {
+        const auto failed = [&open](bool refused = false) {
             const auto message = open.commands.of(QStringLiteral("chat.send")).last();
             open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.error") },
                 { QStringLiteral("requestId"), message.value(QStringLiteral("requestId")) }, { QStringLiteral("operation"), QStringLiteral("chat.send") },
+                { QStringLiteral("refused"), refused },
                 { QStringLiteral("message"), QStringLiteral("The message did not go out. Send it again.") } });
             return message.value(QStringLiteral("messageId")).toString();
         };
@@ -976,10 +977,14 @@ private slots:
         QCOMPARE(chat->refusal(), QStringLiteral("The message did not go out. Send it again."));
         QVERIFY(chat->submit());
         QCOMPARE(open.commands.of(QStringLiteral("chat.send")).last().value(QStringLiteral("destination")).toString(), test::id(8));
-        QCOMPARE(failed(), lost);
+        QCOMPARE(failed(true), lost);
+        QVERIFY(chat->submit());
+        const auto retried = failed();
+        QVERIFY(retried != lost);
+        QCOMPARE(chat->pictures().size(), 1);
         chat->setDraft(QStringLiteral("What is on it now?"));
         QVERIFY(chat->submit());
-        QVERIFY(failed() != lost);
+        QVERIFY(failed() != retried);
     }
 
     void aPasteTakesCopiedFilesOrAPictureBeforeTheWordsThatCameWithThem()

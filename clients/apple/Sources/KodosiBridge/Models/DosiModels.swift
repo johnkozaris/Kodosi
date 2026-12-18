@@ -11,6 +11,8 @@ public struct DosiSnapshot: Decodable, Equatable, Sendable {
     public var agents: [DosiAgent]
     public var instructionsEdited: Bool
     public var memoryEdited: Bool
+    public var instructionsProblem: String?
+    public var memoryProblem: String?
     public var folder: String
     public var shared: Bool
     public var syncProblem: String?

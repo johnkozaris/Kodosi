@@ -257,7 +257,7 @@ ColumnLayout {
 
         ListGroup {
             Layout.fillWidth: true
-            footer: !field.editing ? "" : field.memory ? qsTr("Saved in MEMORY.md and synced across your computers.") : qsTr("Saved in SOUL.md and synced across your computers.")
+            footer: !field.editing || field.file.message.length > 0 ? "" : field.memory ? qsTr("Saved in MEMORY.md and synced across your computers.") : qsTr("Saved in SOUL.md and synced across your computers.")
 
             ListRow {
                 title: field.title

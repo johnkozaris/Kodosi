@@ -283,7 +283,7 @@ impl ProjectCache {
                 let key = cached.keys.get(&state.state.epoch)?.clone();
                 Some((state.state.version, state.state.epoch, key))
             })
-            .ok_or_else(|| Error::Text(text!("Project keys are still arriving.")))
+            .ok_or_else(|| Error::ProjectKeysPending(text!("Project keys are still arriving.")))
     }
 }
 
@@ -1169,10 +1169,9 @@ impl BackendClient {
             .last_key_value()
             .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?
             .1;
-        let prior_key = cached
-            .keys
-            .get(&previous.state.epoch)
-            .ok_or_else(|| Error::Text(text!("Project keys are still arriving on this device.")))?;
+        let prior_key = cached.keys.get(&previous.state.epoch).ok_or_else(|| {
+            Error::ProjectKeysPending(text!("Project keys are still arriving on this device."))
+        })?;
         let created = identity::now_ms().max(previous.state.created_at_ms);
         let mut standing = self
             .project_standing(credentials, previous, created, lookups)
@@ -1515,10 +1514,9 @@ impl BackendClient {
         limit: usize,
     ) -> Result<Payload> {
         let (_, content, len) = Self::verify_project_content(cached, project, item, limit)?;
-        let key = cached
-            .keys
-            .get(&content.epoch)
-            .ok_or_else(|| Error::Text(text!("Project history keys are still arriving.")))?;
+        let key = cached.keys.get(&content.epoch).ok_or_else(|| {
+            Error::ProjectKeysPending(text!("Project history keys are still arriving."))
+        })?;
         Ok(serde_json::from_slice(&content.decrypt(key, len)?)?)
     }
 

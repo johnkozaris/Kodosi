@@ -272,6 +272,7 @@ public final class SessionChat {
                 attachments.sent(sentPictures, sentFiles)
                 draftMessage = nil
             } catch {
+                if case RuntimeError.refused = error { draftMessage = nil }
                 attachments.refusal = .said(error.localizedDescription)
             }
         }

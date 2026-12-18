@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashSet, VecDeque},
     io::{self, Read as _},
     path::{Path, PathBuf},
     time::Duration,
@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     agents::{Agent, Notes},
     terminal::TerminalSession,
+    text::Text,
     worktree::Worktree,
 };
 
@@ -105,9 +106,10 @@ impl Sharing {
 pub(super) struct Restore {
     screens: PathBuf,
     updating: PathBuf,
-    updated: bool,
+    updated_at: Option<u64>,
     can_prune: bool,
     pending: Vec<Saved>,
+    pub(super) waiting: VecDeque<Saved>,
     pub starting: BTreeMap<Uuid, Saved>,
     requested: Vec<Saved>,
     save_rejected: bool,
@@ -133,22 +135,23 @@ impl Restore {
         let marker = std::fs::File::open(&updating)
             .ok()
             .and_then(|file| serde_json::from_reader::<_, Updating>(file.take(1024)).ok());
-        let updated = std::fs::remove_file(&updating).is_ok()
-            && can_prune
-            && marker.is_some_and(|record| {
-                came_back(record.at, crate::identity::now_ms())
-                    && fingerprint(&pending).is_ok_and(|id| id == record.manifest)
-            });
+        let consumed = std::fs::remove_file(&updating).is_ok();
+        let updated_at = marker
+            .filter(|record| {
+                consumed && can_prune && fingerprint(&pending).is_ok_and(|id| id == record.manifest)
+            })
+            .map(|record| record.at);
         Self {
             screens: data_root.join(SCREENS),
             updating,
-            updated,
+            updated_at,
             can_prune,
             requested: pending.clone(),
             // A failed read prevents pruning. Leave that list untouched while
             // idle. Only an unsaved change can hold up an update.
             save_rejected: false,
             pending,
+            waiting: VecDeque::new(),
             starting: BTreeMap::new(),
             saver: Saver::file(file, "the terminals that come back"),
         }
@@ -163,7 +166,13 @@ impl Restore {
         if !self.save_rejected && self.saver.retry_failed() {
             self.saver.saved().await;
         }
-        if !update || !self.ready_for_update() || self.requested.is_empty() {
+        if !self.ready_for_update() {
+            return;
+        }
+        if self.can_prune {
+            self.prune_screens();
+        }
+        if !update || self.requested.is_empty() {
             return;
         }
         let written = fingerprint(&self.requested)
@@ -191,15 +200,28 @@ impl Restore {
         ) {
             return None;
         }
-        Some(if self.updated {
-            Unfinished::Continue
-        } else {
-            Unfinished::Offer
-        })
+        Some(
+            if self
+                .updated_at
+                .is_some_and(|at| came_back(at, crate::identity::now_ms()))
+            {
+                Unfinished::Continue
+            } else {
+                Unfinished::Offer
+            },
+        )
     }
 
     pub(super) fn take(&mut self) -> Vec<Saved> {
         std::mem::take(&mut self.pending)
+    }
+
+    pub(super) fn failed(&mut self, id: Uuid) -> Option<Text> {
+        let saved = self.starting.remove(&id)?;
+        // Wait for the next restore request, not the next free job. Notify once per batch.
+        self.pending.push(saved);
+        (self.pending.len() == 1)
+            .then(|| text!("Kodosi could not reopen every session. Reopen the app to try again."))
     }
 
     pub(super) fn owner(&self) -> Option<String> {
@@ -226,6 +248,7 @@ impl Restore {
         let terminals = self
             .pending
             .iter()
+            .chain(&self.waiting)
             .chain(self.starting.values())
             .cloned()
             .chain(live)
@@ -279,9 +302,6 @@ impl Restore {
     }
 
     pub(super) fn keep_screens(&self, screens: Vec<(Uuid, Vec<u8>)>) {
-        if self.can_prune && self.ready_for_update() {
-            self.prune_screens();
-        }
         for (id, screen) in screens {
             let screen = newest_lines(&screen, SCREEN_MOST_BYTES);
             if screen.is_empty() {
@@ -291,10 +311,6 @@ impl Restore {
                 tracing::warn!(%error, "could not save the screen of a terminal");
             }
         }
-    }
-
-    pub(super) fn forget_screen(&self, id: Uuid) {
-        drop(std::fs::remove_file(self.screen_file(id)));
     }
 }
 
@@ -722,8 +738,10 @@ mod tests {
         let mut host = Restore::load(root.path());
         host.save(vec![session.clone()]);
         host.finish(true).await;
-        let restored = Restore::load(root.path());
+        let mut restored = Restore::load(root.path());
         assert_eq!(restored.unfinished(&session), Some(Unfinished::Continue));
+        restored.updated_at = Some(0);
+        assert_eq!(restored.unfinished(&session), Some(Unfinished::Offer));
         let attached = Saved {
             line: Some(attach_line(
                 "env 'CLAUDE_CONFIG_DIR=/accounts/work tree' claude",

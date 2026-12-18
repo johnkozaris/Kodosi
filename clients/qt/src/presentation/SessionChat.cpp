@@ -716,6 +716,8 @@ bool SessionChat::answered(const QJsonObject& event)
         m_message.clear();
         removePictureFiles(sent.pictures);
     } else {
+        if (event.value(QStringLiteral("refused")).toBool())
+            m_message.clear();
         m_refusal = event.value(QStringLiteral("message")).toString();
     }
     closeIfIdle();

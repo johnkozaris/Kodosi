@@ -652,6 +652,7 @@ struct RemoteActor {
     typed_at: Option<tokio::time::Instant>,
     lost_at: Option<tokio::time::Instant>,
     files: VecDeque<Outgoing>,
+    files_due: Option<tokio::time::Instant>,
     sending: Option<Sending>,
 }
 
@@ -705,6 +706,7 @@ impl RemoteActor {
             typed_at: None,
             lost_at: None,
             files: VecDeque::new(),
+            files_due: None,
             sending: None,
         }
     }
@@ -750,6 +752,8 @@ impl RemoteActor {
             )
             .await;
         }
+        // Paste paths are terminal input. A suffix of a batch cannot follow a lost prefix.
+        self.fail_files(Some(FileUse::Paste), &reconnecting()).await;
         self.reset();
         self.capture_requested = false;
         self.confirmed_focus = false;
@@ -1627,6 +1631,7 @@ impl RemoteActor {
                     .then_some(self.capture_asked + LOOK_AGAIN),
             )
             .chain(lost)
+            .chain(self.files_due)
             .min()
     }
 
@@ -1707,6 +1712,11 @@ impl RemoteActor {
     }
 
     fn wait_files(&mut self, files: Vec<Outgoing>) -> Result<()> {
+        if self.lost_too_long()
+            || self.link == Link::Lost && files.iter().any(|file| file.to == FileUse::Paste)
+        {
+            return Err(Error::Refused(reconnecting()));
+        }
         let files = files
             .into_iter()
             .filter(|outgoing| {
@@ -1729,10 +1739,24 @@ impl RemoteActor {
     }
 
     async fn next_file(&mut self) {
-        let open = self.connection.session.dosi || self.next_sequence.is_some();
-        if self.sending.is_some() || !open {
+        if self.sending.is_some() || self.files.is_empty() {
+            self.files_due = None;
             return;
         }
+        let now = tokio::time::Instant::now();
+        if self.files_due.is_some_and(|deadline| now >= deadline) {
+            self.files_due = None;
+            self.fail_files(None, &reconnecting()).await;
+            return;
+        }
+        if self.link != Link::Open || !self.connection.session.dosi && self.next_sequence.is_none()
+        {
+            // Time only a missing connection or checkpoint, never a healthy upload ahead of us.
+            self.files_due
+                .get_or_insert(self.lost_at.unwrap_or(now) + RECONNECT_WAIT);
+            return;
+        }
+        self.files_due = None;
         let Some(file) = self.files.pop_front() else {
             return;
         };
@@ -1748,6 +1772,25 @@ impl RemoteActor {
             total,
             result,
         });
+    }
+
+    async fn fail_files(&mut self, only: Option<FileUse>, reason: &Text) {
+        for waiting in std::mem::take(&mut self.files) {
+            if only.is_some_and(|to| waiting.to != to) {
+                self.files.push_back(waiting);
+            } else if let Some(done) = waiting.done {
+                drop(done.send(Err(Error::Text(reason.clone()))));
+            } else {
+                self.tell_file(
+                    waiting.shown,
+                    FileState::Failed,
+                    0,
+                    waiting.file.bytes.len() as u64,
+                    Some(reason.clone()),
+                )
+                .await;
+            }
+        }
     }
 
     async fn sent(&mut self, sending: Sending, result: std::result::Result<Option<String>, Text>) {
@@ -1802,8 +1845,8 @@ impl RemoteActor {
                 self.forward(request);
             }
             self.next_control();
-            self.next_file().await;
         }
+        self.next_file().await;
         let (reading, unsent) = (self.awaits_reading(), self.unsent());
         let due = self.due();
         if let Some(at) = due
@@ -1856,7 +1899,9 @@ impl RemoteActor {
                     Ok(())
                 }
                 Some(Request::Files { files, reply }) => {
-                    drop(reply.send(self.wait_files(files)));
+                    if !reply.is_closed() {
+                        drop(reply.send(self.wait_files(files)));
+                    }
                     Ok(())
                 }
                 None => return Step::Stop(text!("Disconnected from the session.")),
@@ -1916,21 +1961,7 @@ impl RemoteActor {
         if let Some(sending) = self.sending.take() {
             self.sent(sending, Err(reason.clone())).await;
         }
-        for waiting in std::mem::take(&mut self.files) {
-            if let Some(done) = waiting.done {
-                drop(done.send(Err(Error::Text(reason.clone()))));
-            } else {
-                let total = waiting.file.bytes.len() as u64;
-                self.tell_file(
-                    waiting.shown,
-                    FileState::Failed,
-                    0,
-                    total,
-                    Some(reason.clone()),
-                )
-                .await;
-            }
-        }
+        self.fail_files(None, &reason).await;
         for waiting in self.pending {
             waiting.reply.reject(Error::Text(reason.clone()));
         }

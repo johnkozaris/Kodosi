@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use bytes::Bytes;
@@ -8,6 +8,25 @@ use super::{ChatPicture, MOST_TARGET, state::start_of};
 use crate::terminal::{Picture, read_picture, save_picture};
 
 pub(super) const KEY: &str = "picture";
+
+// Blocking decoders can outlive the task that asked for a picture. The last user
+// of the session's cache removes it, never the directory of files sent to the shell.
+pub(super) struct Cache(pub PathBuf);
+
+impl Drop for Cache {
+    fn drop(&mut self) {
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let path = std::mem::take(&mut self.0);
+            runtime.spawn_blocking(move || {
+                if let Err(error) = std::fs::remove_dir_all(path)
+                    && error.kind() != std::io::ErrorKind::NotFound
+                {
+                    tracing::warn!(%error, "could not remove a closed chat's pictures");
+                }
+            });
+        }
+    }
+}
 
 // Keep display names separate from the saved picture keys. A tool can change several kinds of files.
 pub(super) fn target<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {

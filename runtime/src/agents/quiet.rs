@@ -121,12 +121,16 @@ impl QuietSettings {
         if kept.is_empty() {
             return Ok(());
         }
+        let bytes = encoded(&members)?;
+        if bytes.len() > MOST_BYTES {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
         if let Some(record) = self.records().get_mut(settings) {
             record.keys.extend(kept);
             record.created |= created;
         }
         self.save()?;
-        write(settings, &members)
+        kodosi_os::fs::replace_keeping_permissions(settings, &bytes)
     }
 
     pub(super) fn release(&self, terminal: Uuid) {
@@ -217,7 +221,7 @@ fn restore(settings: &Path, record: &Record) -> io::Result<()> {
     } else if record.created && members.0.is_empty() {
         std::fs::remove_file(settings)
     } else {
-        write(settings, &members)
+        kodosi_os::fs::replace_keeping_permissions(settings, &encoded(&members)?)
     }
 }
 
@@ -256,17 +260,17 @@ pub(super) fn read<T: DeserializeOwned>(file: &Path) -> io::Result<Option<T>> {
         .take(MOST_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() > MOST_BYTES {
-        return Err(invalid("the file of Copilot CLI is too long"));
+        return Err(io::ErrorKind::FileTooLarge.into());
     }
     serde_json::from_slice(&bytes)
         .map(Some)
         .map_err(|error| invalid(error.to_string()))
 }
 
-fn write(settings: &Path, members: &Members) -> io::Result<()> {
+fn encoded(members: &Members) -> io::Result<Vec<u8>> {
     let mut bytes = serde_json::to_vec_pretty(members)?;
     bytes.push(b'\n');
-    kodosi_os::fs::replace_keeping_permissions(settings, &bytes)
+    Ok(bytes)
 }
 
 fn invalid(message: impl Into<String>) -> io::Error {

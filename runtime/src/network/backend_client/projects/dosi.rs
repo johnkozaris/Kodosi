@@ -4,9 +4,9 @@ use super::{
     BackendClient, Credentials, Error, Hidden, Item, PAGE_LIMIT, Payload, ProjectCache, Result,
     Uuid,
 };
-#[cfg(feature = "host")]
-use crate::dosi::WorkspaceEdit;
 use crate::dosi::{DosiEntry, DosiLog, DosiRecord, SharedText};
+#[cfg(feature = "host")]
+use crate::dosi::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 
 pub(super) const RECORDS: &str = "network/dosi-records.json";
 
@@ -34,6 +34,37 @@ impl ProjectCache {
                     .cloned()
                     .collect()
             })
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn check_dosi_write(
+        &self,
+        credentials: &Credentials,
+        project: Uuid,
+        known: &Item,
+        write: &WorkspaceWrite,
+    ) -> Result<Option<WorkspaceResult>> {
+        let cached = self.projects.get(&project).ok_or(Error::Stale)?;
+        if !self
+            .dosi_devices(credentials, project)
+            .contains(&known.device_id)
+        {
+            // A recovered account can verify an old version without having its history key.
+            BackendClient::verify_project_content(
+                cached,
+                project,
+                known,
+                crate::protocol::PROJECT_ITEM_BYTES,
+            )?;
+            return Ok(None);
+        }
+        let content = BackendClient::project_payload(cached, project, known)?;
+        let text = match (&write.edit, content) {
+            (WorkspaceEdit::Instructions(_), Payload::DosiInstructions { text })
+            | (WorkspaceEdit::Memory(_), Payload::DosiMemory { text }) => text,
+            _ => return Err(Error::Stale),
+        };
+        Ok(write.check(text.as_deref(), known.sequence))
     }
 
     fn dosi_records(
@@ -110,12 +141,21 @@ impl BackendClient {
     }
 
     #[cfg(feature = "host")]
-    pub(crate) async fn dosi_save(&self, account: Uuid, edit: WorkspaceEdit) -> Result<()> {
+    pub(crate) async fn dosi_save(
+        &self,
+        account: Uuid,
+        write: &WorkspaceWrite,
+    ) -> Result<WorkspaceResult> {
         let credentials = self.enrolled_credentials(account)?;
         let project = self.own_hidden(&credentials, Hidden::Dosi).await?;
-        let (item, payload) = match edit {
-            WorkspaceEdit::Instructions(text) => (project, Payload::DosiInstructions { text }),
-            WorkspaceEdit::Memory(text) => (memory_item(project), Payload::DosiMemory { text }),
+        let (item, payload) = match &write.edit {
+            WorkspaceEdit::Instructions(text) => {
+                (project, Payload::DosiInstructions { text: text.clone() })
+            }
+            WorkspaceEdit::Memory(text) => (
+                memory_item(project),
+                Payload::DosiMemory { text: text.clone() },
+            ),
         };
         let saved = async {
             for _ in 0..3 {
@@ -126,17 +166,24 @@ impl BackendClient {
                         &format!("kind=task&limit={PAGE_LIMIT}&after=0"),
                     )
                     .await?;
-                let version = page
-                    .items
-                    .iter()
-                    .find(|known| known.id == item)
-                    .map_or(0, |known| known.version);
+                let version = if let Some(known) = page.items.iter().find(|known| known.id == item)
+                {
+                    let cache = self.inner.projects.lock().await;
+                    if let Some(result) =
+                        cache.check_dosi_write(&credentials, project, known, write)?
+                    {
+                        return Ok(result);
+                    }
+                    known.version
+                } else {
+                    0
+                };
                 match self
                     .project_write(&credentials, project, item, "task", version, &payload)
                     .await
                 {
                     Err(Error::Backend { status: 409, .. }) => {}
-                    written => return written.map(|_| ()),
+                    written => return written.map(WorkspaceResult::Confirmed),
                 }
             }
             Err(Error::Busy)

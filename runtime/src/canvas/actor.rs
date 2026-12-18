@@ -9,6 +9,7 @@ use std::{
 use documents_cli::Command;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
@@ -185,6 +186,7 @@ impl CanvasHandle {
             browsers: services.browsers,
             agent_browser: services.agent_browser,
             browser: None,
+            retiring_browser: None,
             screen: services.screen.clone(),
             watchable: services.screen.watchable(),
             available: services.screen.availability(),
@@ -484,6 +486,7 @@ struct Actor {
     browsers: Arc<BrowserHost>,
     agent_browser: PathBuf,
     browser: Option<(Arc<Browser>, watch::Receiver<CanvasBrowser>)>,
+    retiring_browser: Option<CancellationToken>,
     screen: ScreenHost,
     watchable: watch::Receiver<bool>,
     available: watch::Receiver<bool>,
@@ -641,7 +644,14 @@ impl Actor {
                 let host = Arc::clone(&self.browsers);
                 let out = out.unwrap_or_else(|| pictures(&self.data_root, self.id));
                 let shared_profile = (*self.sharing.borrow()).then(|| self.id.to_string());
+                let retiring = self
+                    .retiring_browser
+                    .clone()
+                    .filter(|_| shared_profile.is_some());
                 tokio::spawn(async move {
+                    if let Some(retiring) = retiring {
+                        retiring.cancelled().await;
+                    }
                     let drawn =
                         render::render(host, shared_profile, documents, viewer, file, out).await;
                     drop(reply.send(drawn));
@@ -848,7 +858,7 @@ impl Actor {
             CanvasRequest::Remove { keys } => {
                 let browser = keys.iter().any(|key| key == BROWSER_PIPE);
                 if browser && let Some((browser, _)) = self.browser.take() {
-                    tokio::spawn(async move { browser.remove().await });
+                    self.retiring_browser = Some(browser.retire(true));
                 }
                 let screen = keys.iter().any(|key| key == SCREEN_PIPE);
                 if screen {
@@ -940,10 +950,7 @@ impl Actor {
             .as_ref()
             .is_some_and(|(open, _)| Weak::as_ptr(closed) == Arc::as_ptr(open));
         if current && let Some((browser, _)) = self.browser.take() {
-            tokio::spawn(async move {
-                browser.end().await;
-                browser.forget_pages().await;
-            });
+            self.retiring_browser = Some(browser.retire(false));
             self.publish();
         }
     }
@@ -979,6 +986,7 @@ impl Actor {
         let browser = Browser::start(
             Session {
                 id: self.id,
+                retiring: self.retiring_browser.clone(),
                 folder: self.folder.clone(),
                 shared: self.sharing.clone(),
                 show: {
@@ -1024,6 +1032,9 @@ impl Actor {
     }
 
     async fn end(&mut self, remove: bool) {
+        if let Some(retiring) = self.retiring_browser.take() {
+            retiring.cancelled().await;
+        }
         if remove {
             drop(tokio::fs::remove_dir_all(pictures(&self.data_root, self.id)).await);
         }

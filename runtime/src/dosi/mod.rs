@@ -80,6 +80,10 @@ pub struct DosiSnapshot {
     pub agents: Vec<DosiAgent>,
     pub instructions_edited: bool,
     pub memory_edited: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions_problem: Option<crate::text::Text>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_problem: Option<crate::text::Text>,
     pub folder: String,
     pub shared: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -514,10 +518,56 @@ pub struct DosiEntry {
 }
 
 #[cfg(feature = "host")]
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum WorkspaceEdit {
     Instructions(Option<String>),
     Memory(Option<String>),
+}
+
+#[cfg(feature = "host")]
+impl WorkspaceEdit {
+    fn file(&self) -> &'static str {
+        match self {
+            Self::Instructions(_) => folder::SOUL_FILE,
+            Self::Memory(_) => folder::MEMORY_FILE,
+        }
+    }
+
+    pub(crate) fn text(&self) -> Option<&str> {
+        match self {
+            Self::Instructions(text) | Self::Memory(text) => text.as_deref(),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct WorkspaceWrite {
+    pub edit: WorkspaceEdit,
+    pub base: String,
+    pub previous: Option<String>,
+}
+
+#[cfg(feature = "host")]
+pub(crate) enum WorkspaceResult {
+    Confirmed(u64),
+    Changed(String),
+}
+
+#[cfg(feature = "host")]
+impl WorkspaceWrite {
+    fn fingerprint(text: Option<&str>) -> String {
+        crate::hex::sha256_hex(text.unwrap_or_default().as_bytes())
+    }
+
+    pub(crate) fn check(&self, text: Option<&str>, sequence: u64) -> Option<WorkspaceResult> {
+        if self.edit.text() == text {
+            return Some(WorkspaceResult::Confirmed(sequence));
+        }
+        let current = Self::fingerprint(text);
+        (current != self.base && self.previous.as_ref() != Some(&current))
+            .then_some(WorkspaceResult::Changed(current))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -251,7 +251,8 @@ public sealed partial class ProjectService
             throw ApiException.Conflict("This project item changed; refresh before retrying.");
         if (existing is { Kind: "message" } && existing.UserId != userId)
             throw ApiException.Forbidden("You can delete only your own messages.");
-        if (existing is null && kind != "message" && await db.ProjectItems.CountAsync(x => x.ProjectId == id && x.Kind == kind, ct) >= 4096)
+        // Ink blocks and deletion markers count toward the notebook's byte quota, not the shared task limit.
+        if (!project.Notes && existing is null && kind != "message" && await db.ProjectItems.CountAsync(x => x.ProjectId == id && x.Kind == kind, ct) >= 4096)
             throw ApiException.Conflict("The project has reached its item limit.");
         var incoming = (long)body.Length + signature.Length;
         var planned = (await plans.LimitsAsync(db, project.OwnerUserId, ct)).ProjectBytes;

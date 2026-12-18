@@ -58,6 +58,7 @@ final class CallListener {
     @ObservationIgnored private(set) var call: Meeting?
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored private var awaitingCall = false
+    @ObservationIgnored private var incomplete = false
     @ObservationIgnored private var unsent: [(side: ListenSide, words: [ListenWord], until: Double)] = []
     @ObservationIgnored private var events: AsyncStream<ListenEvent>.Continuation?
     @ObservationIgnored private var hearing: Task<Void, Never>?
@@ -173,6 +174,7 @@ final class CallListener {
         self.target = target
         self.source = source
         problem = nil
+        incomplete = false
         audioIssue = nil
         levels = [:]
         phase = .preparing(usingSoniox ? 1 : downloading ?? (modelsReady == true ? 1 : 0))
@@ -191,7 +193,8 @@ final class CallListener {
         }
     }
 
-    func stop() {
+    func stop(incomplete: Bool = false) {
+        if incomplete { self.incomplete = true }
         switch phase {
         case .off, .stopping:
             return
@@ -352,6 +355,7 @@ final class CallListener {
     }
 
     private func report(_ error: any Error) {
+        incomplete = true
         switch error as? ListenFailure {
         case .microphoneDenied:
             audioIssue = .microphone
@@ -376,6 +380,7 @@ final class CallListener {
             } catch RuntimeError.rejected(Int32(KODOSI_FFI_BUSY)) {
                 // These words go with the next ones, or when the recording ends.
             } catch {
+                report(error)
                 stop()
             }
         case let .level(side, level):
@@ -397,7 +402,13 @@ final class CallListener {
 
     private func sendWords(to id: String) throws {
         while let batch = unsent.first {
-            try commands.hear(call: id, side: batch.side, words: batch.words, until: batch.until)
+            do {
+                try commands.hear(call: id, side: batch.side, words: batch.words, until: batch.until)
+            } catch let RuntimeError.rejected(code) where code == Int32(KODOSI_FFI_PAYLOAD_TOO_LARGE) || code == Int32(KODOSI_FFI_DESER_FAILED) {
+                // Retrying this batch would also prevent the final stop command.
+                report(RuntimeError.rejected(code))
+                stop()
+            }
             unsent.removeFirst()
         }
     }
@@ -432,7 +443,7 @@ final class CallListener {
                 guard let self, call?.call == id else { return }
                 do {
                     try sendWords(to: id)
-                    try await commands.stopMeeting(id, incomplete: usingSoniox && problem != nil)
+                    try await commands.stopMeeting(id, incomplete: incomplete)
                     if call?.call == id { follow(nil) }
                     return
                 } catch {

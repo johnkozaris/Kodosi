@@ -13,6 +13,7 @@ use crate::agents::{Agent, AgentChoiceChange, AgentPick, Runner};
 use crate::dosi::{
     DosiAgent, DosiBody, DosiComputer, DosiEntry, DosiItem, DosiLog, DosiRecord, DosiTone,
     DosiToolStatus, DosiVoice, Failure, Message, Output, SharedText, Viewer, WorkspaceEdit,
+    WorkspaceResult,
     engine::{Answer, Engine, Runners},
 };
 
@@ -247,20 +248,28 @@ impl Rig {
                     &mut next,
                 );
             }
-            for edit in out.saves {
-                match edit.clone() {
-                    WorkspaceEdit::Instructions(text) => {
-                        shared.server.lock().unwrap().instructions = Some(SharedText { text });
-                    }
-                    WorkspaceEdit::Memory(text) => {
-                        shared.server.lock().unwrap().memory = Some(SharedText { text });
-                    }
-                }
+            for write in out.saves {
+                let mut server = shared.server.lock().unwrap();
+                let sequence = server.records.len() as u64;
+                let file = match &write.edit {
+                    WorkspaceEdit::Instructions(_) => &mut server.instructions,
+                    WorkspaceEdit::Memory(_) => &mut server.memory,
+                };
+                let result = file
+                    .as_ref()
+                    .and_then(|current| write.check(current.text.as_deref(), sequence))
+                    .unwrap_or_else(|| {
+                        *file = Some(SharedText {
+                            text: write.edit.text().map(str::to_owned),
+                        });
+                        WorkspaceResult::Confirmed(sequence)
+                    });
+                drop(server);
                 self.engine.handle(
                     Message::Saved {
                         generation,
-                        edit,
-                        result: Ok(()),
+                        edit: write.edit,
+                        result: Ok(result),
                     },
                     &mut next,
                 );
@@ -1960,6 +1969,253 @@ async fn oversized_local_memory_file_is_preserved_notifies_dosi_and_clears_on_ac
         std::fs::read_to_string(&memory_path).unwrap(),
         crate::dosi::folder::DEFAULT_MEMORY
     );
+}
+
+#[tokio::test]
+async fn memory_awaiting_retry_survives_a_restart_and_syncs_with_the_same_account() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    let mut out = Output::default();
+    rig.engine.write_memory(Some("Before."), &mut out).unwrap();
+    rig.apply(out);
+    let mut out = Output::default();
+    rig.engine.write_memory(Some("Edited."), &mut out).unwrap();
+    rig.engine.handle(
+        Message::Saved {
+            generation: rig.engine.generation(),
+            edit: out.saves.pop().unwrap().edit,
+            result: Err(Failure {
+                retry: true,
+                message: crate::text::Text::plain("Offline"),
+            }),
+        },
+        &mut Output::default(),
+    );
+
+    rig.restart("Studio");
+    assert_eq!(rig.file("home/.kodosi/dosi/MEMORY.md").trim(), "Edited.");
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .memory
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Edited.")
+    );
+}
+
+#[tokio::test]
+async fn a_lost_save_reply_does_not_turn_a_newer_offline_edit_into_a_conflict() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    let mut out = Output::default();
+    rig.engine.write_memory(Some("Sent."), &mut out).unwrap();
+    server.lock().unwrap().memory = Some(SharedText {
+        text: Some("Sent.".into()),
+    });
+    std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Later.\n").unwrap();
+    rig.restart("Studio");
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .memory
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Later.")
+    );
+    assert!(rig.snapshot()["memoryProblem"].is_null());
+}
+
+#[tokio::test]
+async fn a_coalesced_save_can_lose_its_reply_before_another_offline_edit() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    let mut out = Output::default();
+    rig.engine.write_memory(Some("First."), &mut out).unwrap();
+    rig.engine.write_memory(Some("Second."), &mut out).unwrap();
+    rig.engine.handle(
+        Message::Saved {
+            generation: rig.engine.generation(),
+            edit: out.saves.pop().unwrap().edit,
+            result: Ok(WorkspaceResult::Confirmed(1)),
+        },
+        &mut out,
+    );
+    server.lock().unwrap().memory = Some(SharedText {
+        text: out.saves.pop().unwrap().edit.text().map(str::to_owned),
+    });
+    std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Third.\n").unwrap();
+    rig.restart("Studio");
+    assert!(rig.snapshot()["memoryProblem"].is_null());
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .memory
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Third.")
+    );
+}
+
+#[tokio::test]
+async fn a_failed_journal_write_does_not_mark_an_external_edit_as_mirrored() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let mut rig = Rig::shared(&server, user, "Studio");
+    rig.instruct("Before.");
+    let pending = crate::dosi::store::Store::open(&rig.base.join("data"))
+        .pending_file(user, &WorkspaceEdit::Instructions(None));
+    std::fs::create_dir(&pending).unwrap();
+    std::fs::write(rig.base.join("home/.kodosi/dosi/SOUL.md"), "From disk.\n").unwrap();
+    let mut out = Output::default();
+    rig.engine.read_instructions(&mut out);
+    assert!(out.saves.is_empty());
+    std::fs::remove_dir(pending).unwrap();
+    rig.engine.read_instructions(&mut out);
+    rig.apply(out);
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .instructions
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("From disk.")
+    );
+}
+
+#[tokio::test]
+async fn a_corrected_file_can_sync_after_a_definitive_refusal() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    let mut out = Output::default();
+    rig.engine
+        .write_memory(Some("Too much."), &mut out)
+        .unwrap();
+    rig.engine.handle(
+        Message::Saved {
+            generation: rig.engine.generation(),
+            edit: out.saves.pop().unwrap().edit,
+            result: Err(Failure {
+                retry: false,
+                message: crate::text::Text::plain("Full"),
+            }),
+        },
+        &mut out,
+    );
+    assert!(!rig.snapshot()["memoryProblem"].is_null());
+    std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Short.\n").unwrap();
+    rig.engine.read_memory(&mut out);
+    rig.apply(out);
+    assert!(rig.snapshot()["memoryProblem"].is_null());
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .memory
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Short.")
+    );
+}
+
+#[tokio::test]
+async fn an_unconfirmed_memory_write_is_only_retried_for_its_original_account() {
+    let first = Arc::new(Mutex::new(Server::default()));
+    let second = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&first, Uuid::now_v7(), "Studio");
+    rig.engine
+        .write_memory(Some("Private."), &mut Output::default())
+        .unwrap();
+    let owner = rig.shared.replace(Shared {
+        server: Arc::clone(&second),
+        user: Uuid::now_v7(),
+        device: Server::device(&second),
+    });
+    rig.restart("Studio");
+    assert!(second.lock().unwrap().memory.is_none());
+    assert!(!rig.file("home/.kodosi/dosi/MEMORY.md").contains("Private."));
+    rig.shared = owner;
+    rig.restart("Studio");
+    assert_eq!(
+        first
+            .lock()
+            .unwrap()
+            .memory
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Private.")
+    );
+}
+
+#[tokio::test]
+async fn a_pending_clear_survives_an_unanswered_earlier_write_and_a_restart() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    rig.instruct("Before.");
+    let mut out = Output::default();
+    rig.engine
+        .write_instructions(Some("First edit."), &mut out)
+        .unwrap();
+    rig.engine.write_instructions(None, &mut out).unwrap();
+    server.lock().unwrap().instructions = Some(SharedText {
+        text: Some("First edit.".into()),
+    });
+    rig.restart("Studio");
+    assert!(!rig.engine.read_instructions(&mut Output::default()).edited);
+    assert_eq!(
+        server.lock().unwrap().instructions,
+        Some(SharedText { text: None })
+    );
+}
+
+#[tokio::test]
+async fn a_recovered_edit_cannot_silently_replace_a_different_edit_from_another_computer() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    rig.instruct("Before.");
+    rig.engine
+        .write_instructions(Some("Local."), &mut Output::default())
+        .unwrap();
+    let remote = SharedText {
+        text: Some("Remote.".into()),
+    };
+    server.lock().unwrap().instructions = Some(remote.clone());
+    rig.restart("Studio");
+    rig.nudge();
+    let local = rig.engine.read_instructions(&mut Output::default());
+    assert_eq!(local.text, "Local.");
+    assert!(!rig.snapshot()["instructionsProblem"].is_null());
+    assert_eq!(server.lock().unwrap().instructions, Some(remote));
+    rig.instruct("Local.");
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .instructions
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Local.")
+    );
+    rig.restart("Studio");
+    assert!(rig.snapshot()["instructionsProblem"].is_null());
 }
 
 #[tokio::test]

@@ -199,6 +199,7 @@ pub(crate) enum SessionChange {
     ChatSent {
         pipe: Uuid,
         id: String,
+        destination: String,
         refusal: Option<crate::text::Text>,
     },
     ChatPicture {

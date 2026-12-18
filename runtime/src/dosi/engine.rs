@@ -307,6 +307,7 @@ impl Engine {
             self.saved.mirrored_memory_user = user;
             self.save();
         }
+        self.chat.resume_workspace(out);
     }
 
     fn quiet(&mut self) {
@@ -394,6 +395,8 @@ impl Engine {
             agents: self.agents.clone(),
             instructions_edited: self.edited,
             memory_edited: self.memory_edited,
+            instructions_problem: self.chat.workspace_problem(false),
+            memory_problem: self.chat.workspace_problem(true),
             folder: self.folder.to_string_lossy().into_owned(),
             shared: self.book_user().is_some(),
             sync_problem: self.chat.sync_problem(),
@@ -588,7 +591,11 @@ impl Engine {
                 self.oversized_soul = false;
                 let normalized = normalized_soul(Some(&text));
                 if self.store.instructions().as_deref() != normalized.as_deref() {
-                    if let Err(error) = self.store.set_instructions(normalized.as_deref()) {
+                    if let Err(error) = self
+                        .chat
+                        .save(WorkspaceEdit::Instructions(normalized.clone()), false, out)
+                        .and_then(|()| self.store.set_instructions(normalized.as_deref()))
+                    {
                         tracing::warn!(%error, "local SOUL.md edit was not saved");
                     } else {
                         self.edited = normalized.is_some();
@@ -596,7 +603,6 @@ impl Engine {
                         self.save();
                         self.restart_process();
                         out.snapshot = true;
-                        self.chat.save(WorkspaceEdit::Instructions(normalized), out);
                     }
                 } else {
                     self.saved.mirrored_soul = Some(hash);
@@ -619,8 +625,12 @@ impl Engine {
                 let normalized = normalized_memory(Some(&text));
                 if self.store.memory(self.chat.book()).as_deref() != normalized.as_deref() {
                     if let Err(error) = self
-                        .store
-                        .set_memory(self.chat.book(), normalized.as_deref())
+                        .chat
+                        .save(WorkspaceEdit::Memory(normalized.clone()), false, out)
+                        .and_then(|()| {
+                            self.store
+                                .set_memory(self.chat.book(), normalized.as_deref())
+                        })
                     {
                         tracing::warn!(%error, "local MEMORY.md edit was not saved");
                     } else {
@@ -631,7 +641,6 @@ impl Engine {
                             self.restart_process();
                         }
                         out.snapshot = true;
-                        self.chat.save(WorkspaceEdit::Memory(normalized), out);
                     }
                 } else {
                     self.saved.mirrored_memory = Some(hash);
@@ -1277,8 +1286,12 @@ impl Engine {
                     self.quiet();
                 }
                 Heard::Uninstructed => {
-                    if let Some(text) = self.store.instructions() {
-                        self.chat.save(WorkspaceEdit::Instructions(Some(text)), out);
+                    if let Some(text) = self.store.instructions()
+                        && let Err(error) =
+                            self.chat
+                                .save(WorkspaceEdit::Instructions(Some(text)), false, out)
+                    {
+                        tracing::warn!(%error, "Dosi's instructions were not queued");
                     }
                 }
                 Heard::Unremembered => {
@@ -1295,8 +1308,12 @@ impl Engine {
                             drop(self.prepare_folder(false, false));
                         }
                     }
-                    if let Some(text) = self.store.memory(self.chat.book()) {
-                        self.chat.save(WorkspaceEdit::Memory(Some(text)), out);
+                    if let Some(text) = self.store.memory(self.chat.book())
+                        && let Err(error) =
+                            self.chat
+                                .save(WorkspaceEdit::Memory(Some(text)), false, out)
+                    {
+                        tracing::warn!(%error, "Dosi's memory was not queued");
                     }
                 }
                 Heard::ConversationReplaced => {
@@ -1890,7 +1907,8 @@ impl Engine {
     ) -> Result<DosiInstructions> {
         let text = normalized_soul(text);
         self.adopt_instructions(text.as_deref(), true, out)?;
-        self.chat.save(WorkspaceEdit::Instructions(text), out);
+        self.chat
+            .save(WorkspaceEdit::Instructions(text), true, out)?;
         Ok(DosiInstructions {
             text: self.instructions(),
             edited: self.edited,
@@ -1935,7 +1953,7 @@ impl Engine {
         }
         let text = normalized_memory(text);
         self.adopt_memory(text.as_deref(), true, out)?;
-        self.chat.save(WorkspaceEdit::Memory(text), out);
+        self.chat.save(WorkspaceEdit::Memory(text), true, out)?;
         Ok(DosiInstructions {
             text: self.memory_text(),
             edited: self.memory_edited,

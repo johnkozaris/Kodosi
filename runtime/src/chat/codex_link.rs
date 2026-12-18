@@ -3,12 +3,13 @@ use std::{
     path::{Path, PathBuf},
     pin::Pin,
     process::Stdio,
+    sync::Arc,
     task::{Context, Poll},
     time::Duration,
 };
 
 #[cfg(target_os = "macos")]
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Mutex, PoisonError, Weak};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{Value, json};
@@ -24,6 +25,7 @@ use uuid::Uuid;
 use super::{
     agent::ask_name,
     codex::Codex,
+    pictures::Cache,
     room::{Asked, Job},
 };
 
@@ -91,7 +93,7 @@ pub(super) async fn serve(
     room: mpsc::WeakSender<Job>,
     mut chat: watch::Receiver<Option<crate::terminal::ChatAgent>>,
     stop: CancellationToken,
-    pictures: Option<PathBuf>,
+    pictures: Option<Arc<Cache>>,
 ) {
     let mut listener = match kodosi_os::ipc::Listener::bind(&endpoint).await {
         Ok(listener) => listener,
@@ -124,7 +126,7 @@ async fn session(
     listener: &mut kodosi_os::ipc::Listener,
     address: &ServerAddress,
     room: mpsc::Sender<Job>,
-    pictures: Option<PathBuf>,
+    pictures: Option<Arc<Cache>>,
     stop: &CancellationToken,
 ) {
     let Some(start) = first.peer_pid().and_then(kodosi_pty::process_start) else {
@@ -440,7 +442,7 @@ async fn follow(
     socket: PathBuf,
     room: mpsc::Sender<Job>,
     left: CancellationToken,
-    pictures: Option<PathBuf>,
+    pictures: Option<Arc<Cache>>,
     ready: oneshot::Receiver<()>,
 ) {
     tokio::select! {
@@ -459,7 +461,7 @@ struct Reports {
     room: mpsc::Sender<Job>,
     link: String,
     batch: u64,
-    pictures: Option<PathBuf>,
+    pictures: Option<Arc<Cache>>,
 }
 
 impl Reports {
@@ -469,7 +471,7 @@ impl Reports {
         {
             let folder = folder.clone();
             event = tokio::task::spawn_blocking(move || {
-                super::codex::take_pictures(&mut event, &folder);
+                super::codex::take_pictures(&mut event, &folder.0);
                 event
             })
             .await
@@ -493,7 +495,7 @@ pub(super) async fn report<S>(
     stream: S,
     room: mpsc::Sender<Job>,
     left: CancellationToken,
-    pictures: Option<PathBuf>,
+    pictures: Option<Arc<Cache>>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {

@@ -534,7 +534,7 @@ void DosiFile::setText(const QString& text)
 
 void DosiFile::load()
 {
-    if (m_request.isEmpty() && !dirty())
+    if (m_request.isEmpty() && (!m_stored || m_text == *m_stored))
         submit(QJsonValue::Undefined);
 }
 
@@ -588,6 +588,7 @@ void DosiFile::finish(const QJsonObject& event, const QString& submitted)
 void DosiFile::clear()
 {
     m_stored.reset();
+    m_problem.clear();
     m_text.clear();
     m_request.clear();
     m_message.clear();
@@ -781,6 +782,11 @@ void DosiModel::applySnapshot(const QJsonObject& dosi)
         endFileSend();
     }
     m_snapshot = dosi;
+    for (auto* file : { &m_memory, &m_instructions }) {
+        const auto problem = dosi.value(file->name() + QStringLiteral("Problem")).toString();
+        if (std::exchange(file->m_problem, problem) != problem)
+            emit file->changed();
+    }
     if (moved)
         emit canvasChanged();
     m_workspace.m_desktop.setDosiOn(state() != QStringLiteral("off"));

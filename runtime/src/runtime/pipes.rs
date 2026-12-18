@@ -31,6 +31,13 @@ pub(super) struct Unanswered {
     until: Instant,
 }
 
+impl Unanswered {
+    fn matches(&self, pipe: Uuid, destination: &str) -> bool {
+        self.pipe == pipe
+            && matches!(&self.command, Command::ChatSend { destination: sent, .. } if sent == destination)
+    }
+}
+
 pub(super) struct Kept {
     session: Uuid,
     key: String,
@@ -294,11 +301,10 @@ impl Runtime {
         if let Some(target) = prompt_for {
             self.check_incarnation(kept.session, parse_id(&target.incarnation_id)?)?;
         }
-        if let Some(waiting) = self
-            .messages
-            .get_mut(message_id)
-            .filter(|waiting| waiting.pipe == pipe)
-        {
+        if let Some(waiting) = self.messages.get_mut(message_id) {
+            if !waiting.matches(pipe, destination) {
+                return Err(Error::Busy);
+            }
             waiting.command = command.clone();
             return Ok(());
         }
@@ -411,11 +417,17 @@ impl Runtime {
             .is_some_and(|kept| kept.key == crate::chat::CHAT_PIPE)
     }
 
-    pub(super) fn message_answered(&mut self, pipe: Uuid, id: &str, refusal: Option<Text>) {
+    pub(super) fn message_answered(
+        &mut self,
+        pipe: Uuid,
+        id: &str,
+        destination: &str,
+        refusal: Option<Text>,
+    ) {
         if self
             .messages
             .get(id)
-            .is_none_or(|message| message.pipe != pipe)
+            .is_none_or(|message| !message.matches(pipe, destination))
         {
             return;
         }
@@ -424,7 +436,7 @@ impl Runtime {
         };
         match refusal {
             None => self.result(&unanswered.command),
-            Some(refusal) => self.error(&unanswered.command, &Error::Text(refusal)),
+            Some(refusal) => self.error(&unanswered.command, &Error::Refused(refusal)),
         }
     }
 
@@ -1083,13 +1095,18 @@ impl Delivery {
         }
         if self.chat
             && frame.starts_with(br#"{"sent":"#)
-            && let Ok(crate::chat::ChatFrame::Sent { id, refusal }) = serde_json::from_slice(&frame)
+            && let Ok(crate::chat::ChatFrame::Sent {
+                id,
+                destination,
+                refusal,
+            }) = serde_json::from_slice(&frame)
         {
             return self
                 .ended
                 .send(SessionChange::ChatSent {
                     pipe: self.pipe,
                     id,
+                    destination,
                     refusal,
                 })
                 .await

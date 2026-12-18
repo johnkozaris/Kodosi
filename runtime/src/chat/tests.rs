@@ -4819,7 +4819,10 @@ async fn a_saved_prompt_only_reaches_the_chosen_agent_as_text() {
         )
         .await;
         loop {
-            if let ChatFrame::Sent { id: sent, refusal } = frame(&mut viewer).await {
+            if let ChatFrame::Sent {
+                id: sent, refusal, ..
+            } = frame(&mut viewer).await
+            {
                 assert_eq!(sent, id);
                 assert_eq!(refusal.is_some(), refused);
                 break;
@@ -5336,7 +5339,7 @@ async fn a_full_chat_tells_the_viewer_and_keeps_no_picture_of_the_message() {
     .await;
 
     let refusal = loop {
-        if let ChatFrame::Sent { id, refusal } = frame(&mut viewer).await
+        if let ChatFrame::Sent { id, refusal, .. } = frame(&mut viewer).await
             && id == "late"
         {
             break refusal;
@@ -5420,7 +5423,7 @@ async fn answered_and_waiting(
     let (mut heard, mut queued) = (Vec::new(), Vec::new());
     while heard.len() < answers || queued.len() < waiting {
         match frame(viewer).await {
-            ChatFrame::Sent { id, refusal } => heard.push((id, refusal)),
+            ChatFrame::Sent { id, refusal, .. } => heard.push((id, refusal)),
             ChatFrame::Update(update) => {
                 for change in update.changes {
                     if let ChatChange::Queued { queued: now } = change {
@@ -5450,6 +5453,26 @@ async fn chat_with_a_queue() -> (ChatHandle, crate::canvas::PipeEnds, String) {
         .expect("the chat opens");
     let destination = initial(&mut viewer).await.destination;
     (chat, viewer, destination)
+}
+
+#[tokio::test]
+async fn replaying_the_same_copilot_conversation_keeps_its_message_receipts() {
+    let chat = ChatHandle::spawn("retry".into(), None, None, None);
+    let hello = || vec![json!({"k":"hello", "agent":"copilot", "session":"one"})];
+    assert!(report(&chat, "first", 1, hello()).await);
+    let mut viewer = chat.attach("sam".into(), "Sam".into()).await.unwrap();
+    let first = initial(&mut viewer).await.destination;
+    accepted(&mut viewer, &message(&first, "accepted", "Earlier")).await;
+
+    assert!(report(&chat, "second", 1, hello()).await);
+    let again = snapshot(&chat).await;
+    assert_ne!(again.destination, first);
+    accepted(
+        &mut viewer,
+        &message(&again.destination, "accepted", "Earlier"),
+    )
+    .await;
+    assert_eq!(snapshot(&chat).await.queued, again.queued);
 }
 
 #[tokio::test]
@@ -5491,6 +5514,12 @@ async fn a_late_attachment_cannot_cross_a_chat_reset_on_the_same_pipe() {
         "This message was not sent to the new conversation."
     );
     accepted(&mut viewer, &delivered).await;
+    send(&viewer, &message(&current, "accepted", "Earlier")).await;
+    let (replies, _) = answered_and_waiting(&mut viewer, 1, 0).await;
+    assert!(
+        replies[0].1.is_some(),
+        "an old receipt cannot acknowledge a new conversation"
+    );
     accepted(&mut viewer, &message(&current, "current", "Now")).await;
     let shown = snapshot(&chat).await;
     assert_eq!(shown.queued.len(), 2);

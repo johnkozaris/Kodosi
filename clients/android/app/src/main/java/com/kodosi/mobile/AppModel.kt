@@ -49,6 +49,8 @@ import com.kodosi.mobile.share.IncomingShare
 import com.kodosi.mobile.share.ShareShortcuts
 import com.kodosi.mobile.sharing.SharingApprovals
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -72,6 +74,39 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val TALK_WISH_MILLIS = 20_000L
 private const val KEPT_TERMINALS = 2
 
+internal class ActivityReport(
+    private val operation: String,
+    private val commands: CommandSink,
+    private val scope: CoroutineScope
+) {
+    private var pending: Job? = null
+    private var latest: String? = null
+
+    fun reset() {
+        pending?.cancel()
+        pending = null
+        latest = null
+    }
+
+    fun report(state: String) {
+        if (state == latest) return
+        pending?.cancel()
+        latest = state
+        pending = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            for (wait in listOf(0L, 50L, 100L, 200L, 400L, 800L, 1600L)) {
+                if (wait != 0L) delay(wait)
+                try {
+                    commands.request(operation, fields("state" to state))
+                    return@launch
+                } catch (_: RuntimeFailure) {
+                    // The native queue may be full or a sign-in change may have retired the reply.
+                }
+            }
+            latest = null
+        }
+    }
+}
+
 class AppModel(
     private val application: Application,
     val preferences: AppPreferences = AppPreferences(application),
@@ -88,6 +123,8 @@ class AppModel(
     private val scope = MainScope()
     val words = AndroidWords(application)
     val commands = CommandSink(words)
+    private val presence = ActivityReport("app.presence", commands, scope)
+    private val lifecycle = ActivityReport("app.lifecycle", commands, scope)
     internal val speech = SpeechAccount(commands, scope, ::notify)
     val account = AccountStore(commands, words) { AppLanguage.tag(application) }
     val sessions = SessionStore(commands)
@@ -302,16 +339,18 @@ class AppModel(
 
     private fun reportPresence() {
         if (phase.value != Phase.Ready) return
-        commands.perform("app.presence", fields("state" to if (inFront) "kodosi" else "away"))
+        presence.report(if (inFront) "kodosi" else "away")
     }
 
     private fun reportLifecycle() {
         if (phase.value != Phase.Ready) return
-        commands.perform("app.lifecycle", fields("state" to if (awake) "foreground" else "background"))
+        lifecycle.report(if (awake) "foreground" else "background")
     }
 
     private fun networkChanged() {
         if (phase.value != Phase.Ready) return
+        reportPresence()
+        reportLifecycle()
         commands.perform("app.network")
     }
 
@@ -510,6 +549,8 @@ class AppModel(
             "system" -> if (event.type == "system.ready") {
                 speech.interruptStreams()
                 phase.value = Phase.Ready
+                presence.reset()
+                lifecycle.reset()
                 reportPresence()
                 reportLifecycle()
                 sessions.reportVisible()
@@ -626,6 +667,8 @@ class AppModel(
         canvas.reset()
         video.reset()
         notes.reset()
+        presence.reset()
+        lifecycle.reset()
         commands.cancelPending()
         commands.transport = null
         video.runtime = null

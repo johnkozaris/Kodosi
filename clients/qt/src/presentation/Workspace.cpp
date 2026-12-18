@@ -85,8 +85,8 @@ bool Workspace::sendUntracked(QString type, QJsonObject values)
 
 void Workspace::askRestore()
 {
-    if (!m_restoreAsked)
-        m_restoreAsked = sendUntracked(QStringLiteral("session.restore"));
+    if (!m_restored && m_restoreRequest.isEmpty())
+        m_restoreRequest = sendRequest(QStringLiteral("session.restore"));
 }
 
 QString Workspace::sendTracked(PendingDomain domain, QString type, QJsonObject values,
@@ -279,6 +279,7 @@ void Workspace::setError(QString error)
 void Workspace::clearAccountData(bool clearLinks, const QString& userId)
 {
     m_pending.clear();
+    m_restoreRequest.clear();
     m_viewedDosiCanvas.clear();
     m_account.setOnline(true);
     m_people.reset();
@@ -296,6 +297,7 @@ void Workspace::clearAccountData(bool clearLinks, const QString& userId)
 
 void Workspace::abandonPending(const QString& message)
 {
+    m_restoreRequest.clear();
     const auto epoch = m_account.m_epoch.value_or(0);
     for (const auto& [id, pending] : QHash(m_pending).asKeyValueRange()) {
         if (pending.operation == QStringLiteral("project.open"))
@@ -390,7 +392,8 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
     }
     if (type == QStringLiteral("system.ready")) {
         m_hostReady = true;
-        m_restoreAsked = false;
+        m_restoreRequest.clear();
+        m_restored = false;
         m_sharing.reset();
         m_reportedLook.clear();
         reportLook();
@@ -493,6 +496,10 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
     }
     if (type == QStringLiteral("session.file")) {
         m_sessions.receiveFile(event);
+        return;
+    }
+    if (type == QStringLiteral("session.notice")) {
+        setError(event.value(QStringLiteral("message")).toString());
         return;
     }
     if (type == QStringLiteral("session.show")) {
@@ -625,6 +632,16 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
             else
                 m_projects.open(m_projects.m_selectedId);
         }
+        return;
+    }
+    if ((type == QStringLiteral("session.result") || type == QStringLiteral("session.error"))
+        && event.value(QStringLiteral("operation")).toString() == QStringLiteral("session.restore")) {
+        if (m_restoreRequest.isEmpty() || m_restoreRequest != event.value(QStringLiteral("requestId")).toString())
+            return;
+        m_restoreRequest.clear();
+        m_restored = type == QStringLiteral("session.result");
+        if (!m_restored)
+            setError(event.value(QStringLiteral("message")).toString());
         return;
     }
     if ((type == QStringLiteral("session.result") || type == QStringLiteral("session.error"))
