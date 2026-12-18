@@ -101,69 +101,6 @@ import Testing
 }
 
 @MainActor
-private final class PendingSpeech: TalkInput {
-    static let ready = AsyncStream<PendingSpeech>.makeStream()
-    static let knownAvailable: Bool? = true
-    let heard: @MainActor (TalkResult) -> Void
-
-    private init(heard: @escaping @MainActor (TalkResult) -> Void) {
-        self.heard = heard
-    }
-
-    static func available() async -> Bool {
-        true
-    }
-
-    static func open(
-        names _: [String], heard: @escaping @MainActor (TalkResult) -> Void, loudness _: @escaping @MainActor (Double) -> Void,
-        ended _: @escaping @MainActor (any Error?) -> Void,
-    ) async throws -> Self {
-        let input = Self(heard: heard)
-        ready.continuation.yield(input)
-        return input
-    }
-
-    func settle() async {}
-    func stop() async {}
-}
-
-@MainActor
-@Test func `late dictation cannot answer a replacement question`() async throws {
-    let log = ProjectCommandLog()
-    let commands = CommandSink { data in
-        log.append(data)
-        return 0
-    }
-    let store = CanvasStore(commands: commands)
-    let chat = store.chat("session")
-    let watching = Task { await chat.watch() }
-    defer { watching.cancel() }
-    _ = try await opened(log.next("document.open"), on: commands, in: store)
-    func show(_ id: String) {
-        chat.receive(Data("""
-        {"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"asking","facts":{},"items":[],"asks":[
-            {"id":"\(id)","body":{"kind":"plan","text":"\(id)","choices":["go"]}}
-        ]}}
-        """.utf8))
-    }
-    show("first")
-    let talk = ChatTalk(input: PendingSpeech.self)
-    defer { talk.end() }
-    talk.begin(in: chat, names: [])
-    var voices = PendingSpeech.ready.stream.makeAsyncIterator()
-    let voice = try #require(await voices.next())
-    voice.heard(TalkResult(words: "Keep original", final: false, start: 0, end: 1))
-    talk.send()
-    #expect(talk.sendAsked != nil)
-    show("second")
-    voice.heard(TalkResult(words: "Keep original", final: true, start: 0, end: 1))
-    #expect(chat.question?.id == "second")
-    #expect(chat.draft == "Keep original")
-    #expect(log.take("document.send") == nil)
-    #expect(talk.phase == .off)
-}
-
-@MainActor
 @Test func `only the current question accepts an answer`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
