@@ -1178,7 +1178,7 @@ impl Chat {
                 .problem(matches!(edit, WorkspaceEdit::Memory(_)))
                 .is_some();
             out.saves.extend(shared.save(edit, from_settings)?);
-            out.snapshot |= problem && from_settings;
+            out.snapshot |= problem;
         }
         Ok(())
     }
@@ -1201,15 +1201,11 @@ impl Chat {
         if let Err(failure) = &result
             && !retry
         {
-            let file = match edit {
-                WorkspaceEdit::Instructions(_) => super::folder::SOUL_FILE,
-                WorkspaceEdit::Memory(_) => super::folder::MEMORY_FILE,
-            };
-            tracing::warn!(message = %failure.message, file, "Dosi's file was not shared");
+            tracing::warn!(message = %failure.message, file = edit.file(), "Dosi's file was not shared");
         }
-        out.snapshot |=
-            matches!(result, Ok(WorkspaceResult::Changed(_))) || result.is_err() && !retry;
+        let memory = matches!(edit, WorkspaceEdit::Memory(_));
         out.saves.extend(shared.saved(edit, result));
+        out.snapshot |= shared.problem(memory).is_some();
         if retry {
             self.retry_later();
         }

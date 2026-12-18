@@ -472,6 +472,20 @@ struct FakeProject {
 }
 
 impl FakeProject {
+    fn new(project: Uuid, key: Secret, keys: Arc<DeviceKeys>, user: String) -> Self {
+        Self {
+            project,
+            key,
+            keys,
+            user,
+            items: std::sync::Mutex::default(),
+            requests: std::sync::Mutex::default(),
+            refusals: std::sync::Mutex::default(),
+            trimmed: AtomicBool::default(),
+            cleared: AtomicU64::default(),
+        }
+    }
+
     fn add(&self, id: Uuid, version: u64, payload: &Payload) -> u64 {
         let kind = match payload {
             Payload::Message { .. } | Payload::DeletedMessage { .. } | Payload::Dosi { .. } => {
@@ -616,17 +630,7 @@ async fn fake_project() -> (
     let (keys, identity) = person();
     let user = identity.user_id.clone();
     let (project, cached, key) = signed_project(&keys, identity);
-    let fake = Arc::new(FakeProject {
-        project,
-        key,
-        keys: Arc::new(keys),
-        user,
-        items: std::sync::Mutex::default(),
-        requests: std::sync::Mutex::default(),
-        refusals: std::sync::Mutex::default(),
-        trimmed: AtomicBool::default(),
-        cleared: AtomicU64::default(),
-    });
+    let fake = Arc::new(FakeProject::new(project, key, Arc::new(keys), user));
     let server = Arc::clone(&fake);
     let address = crate::network::fake_backend::serve(move |request| {
         if request.line.starts_with("PUT ")
@@ -1638,4 +1642,34 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
         .unwrap();
     assert_eq!(epoch, 2);
     assert_eq!(writable.as_ref(), key.as_ref());
+
+    #[cfg(feature = "host")]
+    {
+        let old = FakeProject::new(project, old_key, mac.keys, user);
+        old.add(
+            project,
+            1,
+            &Payload::DosiInstructions {
+                text: Some("Old".into()),
+            },
+        );
+        let mut known: Item = serde_json::from_value(old.items.lock().unwrap()[0].clone()).unwrap();
+        let write = workspace_write(
+            crate::dosi::WorkspaceEdit::Instructions(Some("New".into())),
+            "",
+        );
+        let cache = network.inner.projects.lock().await;
+        assert!(
+            cache
+                .check_dosi_write(&credentials, project, &known, &write)
+                .unwrap()
+                .is_none()
+        );
+        known.signature.clear();
+        assert!(
+            cache
+                .check_dosi_write(&credentials, project, &known, &write)
+                .is_err()
+        );
+    }
 }

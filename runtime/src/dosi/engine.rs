@@ -591,16 +591,10 @@ impl Engine {
                 self.oversized_soul = false;
                 let normalized = normalized_soul(Some(&text));
                 if self.store.instructions().as_deref() != normalized.as_deref() {
-                    if let Err(error) =
-                        self.store
-                            .set_instructions(normalized.as_deref())
-                            .and_then(|()| {
-                                self.chat.save(
-                                    WorkspaceEdit::Instructions(normalized.clone()),
-                                    false,
-                                    out,
-                                )
-                            })
+                    if let Err(error) = self
+                        .chat
+                        .save(WorkspaceEdit::Instructions(normalized.clone()), false, out)
+                        .and_then(|()| self.store.set_instructions(normalized.as_deref()))
                     {
                         tracing::warn!(%error, "local SOUL.md edit was not saved");
                     } else {
@@ -631,11 +625,11 @@ impl Engine {
                 let normalized = normalized_memory(Some(&text));
                 if self.store.memory(self.chat.book()).as_deref() != normalized.as_deref() {
                     if let Err(error) = self
-                        .store
-                        .set_memory(self.chat.book(), normalized.as_deref())
+                        .chat
+                        .save(WorkspaceEdit::Memory(normalized.clone()), false, out)
                         .and_then(|()| {
-                            self.chat
-                                .save(WorkspaceEdit::Memory(normalized.clone()), false, out)
+                            self.store
+                                .set_memory(self.chat.book(), normalized.as_deref())
                         })
                     {
                         tracing::warn!(%error, "local MEMORY.md edit was not saved");

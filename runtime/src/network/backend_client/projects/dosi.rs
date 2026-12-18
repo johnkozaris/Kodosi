@@ -36,6 +36,37 @@ impl ProjectCache {
             })
     }
 
+    #[cfg(feature = "host")]
+    pub(super) fn check_dosi_write(
+        &self,
+        credentials: &Credentials,
+        project: Uuid,
+        known: &Item,
+        write: &WorkspaceWrite,
+    ) -> Result<Option<WorkspaceResult>> {
+        let cached = self.projects.get(&project).ok_or(Error::Stale)?;
+        if !self
+            .dosi_devices(credentials, project)
+            .contains(&known.device_id)
+        {
+            // A recovered account can verify an old version without having its history key.
+            BackendClient::verify_project_content(
+                cached,
+                project,
+                known,
+                crate::protocol::PROJECT_ITEM_BYTES,
+            )?;
+            return Ok(None);
+        }
+        let content = BackendClient::project_payload(cached, project, known)?;
+        let text = match (&write.edit, content) {
+            (WorkspaceEdit::Instructions(_), Payload::DosiInstructions { text })
+            | (WorkspaceEdit::Memory(_), Payload::DosiMemory { text }) => text,
+            _ => return Err(Error::Stale),
+        };
+        Ok(write.check(text.as_deref(), known.sequence))
+    }
+
     fn dosi_records(
         &self,
         credentials: &Credentials,
@@ -138,22 +169,8 @@ impl BackendClient {
                 let version = if let Some(known) = page.items.iter().find(|known| known.id == item)
                 {
                     let cache = self.inner.projects.lock().await;
-                    let cached = cache.projects.get(&project).ok_or(Error::Stale)?;
-                    let content = Self::read_project_payload(
-                        cached,
-                        project,
-                        known,
-                        crate::protocol::PROJECT_ITEM_BYTES,
-                    )?;
-                    let text = match (&write.edit, content) {
-                        (WorkspaceEdit::Instructions(_), Payload::DosiInstructions { text })
-                        | (WorkspaceEdit::Memory(_), Payload::DosiMemory { text }) => text,
-                        _ => return Err(Error::Stale),
-                    };
-                    if cache
-                        .dosi_devices(&credentials, project)
-                        .contains(&known.device_id)
-                        && let Some(result) = write.check(text.as_deref(), known.sequence)
+                    if let Some(result) =
+                        cache.check_dosi_write(&credentials, project, known, write)?
                     {
                         return Ok(result);
                     }

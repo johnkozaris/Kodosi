@@ -16,13 +16,26 @@ const REASONING_BYTES: usize = 8 * 1024;
 const TOOL_BYTES: usize = 4 * 1024;
 
 #[cfg(feature = "host")]
+enum SaveProblem {
+    Conflict,
+    Rejected(crate::text::Text),
+}
+
+#[cfg(feature = "host")]
 struct PendingSave {
     path: std::path::PathBuf,
     base: String,
     sending: Option<String>,
     latest: Option<WorkspaceWrite>,
     confirmed: u64,
-    problem: Option<crate::text::Text>,
+    problem: Option<SaveProblem>,
+}
+
+#[cfg(feature = "host")]
+impl WorkspaceWrite {
+    fn persist(&self, path: &std::path::Path) -> std::io::Result<()> {
+        kodosi_os::fs::write_private_queue(path, &serde_json::to_vec(self)?)
+    }
 }
 
 #[cfg(feature = "host")]
@@ -51,10 +64,8 @@ impl PendingSave {
         from_settings: bool,
     ) -> std::io::Result<Option<WorkspaceWrite>> {
         // A newer edit may supersede an outstanding write whose answer never arrives.
-        let pending = self
-            .latest
-            .as_ref()
-            .filter(|_| !from_settings || self.problem.is_none());
+        let conflict = matches!(self.problem, Some(SaveProblem::Conflict));
+        let pending = self.latest.as_ref().filter(|_| !from_settings || !conflict);
         let write = WorkspaceWrite {
             edit,
             base: pending.map_or_else(|| self.base.clone(), |p| p.base.clone()),
@@ -66,9 +77,9 @@ impl PendingSave {
                 })
             }),
         };
-        kodosi_os::fs::write_private_queue(&self.path, &serde_json::to_vec(&write)?)?;
+        write.persist(&self.path)?;
         self.latest = Some(write);
-        if from_settings {
+        if from_settings || !conflict {
             self.problem = None;
         }
         Ok(self.next())
@@ -98,6 +109,15 @@ impl PendingSave {
                 {
                     write.base.clone_from(&self.base);
                     write.previous = None;
+                    // The next write may arrive even if we never see its reply.
+                    if let Err(error) = write.persist(&self.path) {
+                        tracing::warn!(%error, "Dosi's pending workspace edit could not be updated");
+                        self.problem = Some(SaveProblem::Rejected(text!(
+                            "{name} could not be saved.",
+                            name = edit.file()
+                        )));
+                        return None;
+                    }
                     return self.next();
                 }
                 self.latest = None;
@@ -109,11 +129,14 @@ impl PendingSave {
             }
             Ok(WorkspaceResult::Changed(current)) => {
                 self.base = current;
-                self.problem = Some(text!(
-                    "This file changed on another computer. Your copy is saved here. Save again to use it everywhere."
-                ));
+                self.problem = Some(SaveProblem::Conflict);
             }
-            Err(failure) if !failure.retry => self.problem = Some(failure.message),
+            Err(failure) if !failure.retry => {
+                if self.latest.as_ref().is_some_and(|write| write.edit != edit) {
+                    return self.next();
+                }
+                self.problem = Some(SaveProblem::Rejected(failure.message));
+            }
             Err(_) => {}
         }
         None
@@ -323,13 +346,17 @@ impl Shared {
 
     #[cfg(feature = "host")]
     pub(super) fn problem(&self, memory: bool) -> Option<crate::text::Text> {
-        if memory {
+        let pending = if memory {
             &self.memory
         } else {
             &self.instructions
+        };
+        match pending.problem.as_ref()? {
+            SaveProblem::Conflict => Some(text!(
+                "This file changed on another computer. Your copy is saved here. Save again to use it everywhere."
+            )),
+            SaveProblem::Rejected(message) => Some(message.clone()),
         }
-        .problem
-        .clone()
     }
 
     #[cfg(feature = "host")]

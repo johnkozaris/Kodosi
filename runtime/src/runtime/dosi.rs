@@ -554,7 +554,10 @@ impl Runtime {
             let result = network
                 .dosi_save(user, &write)
                 .await
-                .map_err(|error| failure(&error));
+                .map_err(|error| Failure {
+                    retry: error.unanswered(),
+                    message: error.text(),
+                });
             let saved = Message::Saved {
                 generation,
                 edit: write.edit,

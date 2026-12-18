@@ -526,6 +526,13 @@ pub(crate) enum WorkspaceEdit {
 
 #[cfg(feature = "host")]
 impl WorkspaceEdit {
+    fn file(&self) -> &'static str {
+        match self {
+            Self::Instructions(_) => folder::SOUL_FILE,
+            Self::Memory(_) => folder::MEMORY_FILE,
+        }
+    }
+
     pub(crate) fn text(&self) -> Option<&str> {
         match self {
             Self::Instructions(text) | Self::Memory(text) => text.as_deref(),

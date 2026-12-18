@@ -2033,6 +2033,106 @@ async fn a_lost_save_reply_does_not_turn_a_newer_offline_edit_into_a_conflict() 
 }
 
 #[tokio::test]
+async fn a_coalesced_save_can_lose_its_reply_before_another_offline_edit() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    let mut out = Output::default();
+    rig.engine.write_memory(Some("First."), &mut out).unwrap();
+    rig.engine.write_memory(Some("Second."), &mut out).unwrap();
+    rig.engine.handle(
+        Message::Saved {
+            generation: rig.engine.generation(),
+            edit: out.saves.pop().unwrap().edit,
+            result: Ok(WorkspaceResult::Confirmed(1)),
+        },
+        &mut out,
+    );
+    server.lock().unwrap().memory = Some(SharedText {
+        text: out.saves.pop().unwrap().edit.text().map(str::to_owned),
+    });
+    std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Third.\n").unwrap();
+    rig.restart("Studio");
+    assert!(rig.snapshot()["memoryProblem"].is_null());
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .memory
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Third.")
+    );
+}
+
+#[tokio::test]
+async fn a_failed_journal_write_does_not_mark_an_external_edit_as_mirrored() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let mut rig = Rig::shared(&server, user, "Studio");
+    rig.instruct("Before.");
+    let pending = crate::dosi::store::Store::open(&rig.base.join("data"))
+        .pending_file(user, &WorkspaceEdit::Instructions(None));
+    std::fs::create_dir(&pending).unwrap();
+    std::fs::write(rig.base.join("home/.kodosi/dosi/SOUL.md"), "From disk.\n").unwrap();
+    let mut out = Output::default();
+    rig.engine.read_instructions(&mut out);
+    assert!(out.saves.is_empty());
+    std::fs::remove_dir(pending).unwrap();
+    rig.engine.read_instructions(&mut out);
+    rig.apply(out);
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .instructions
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("From disk.")
+    );
+}
+
+#[tokio::test]
+async fn a_corrected_file_can_sync_after_a_definitive_refusal() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    let mut out = Output::default();
+    rig.engine
+        .write_memory(Some("Too much."), &mut out)
+        .unwrap();
+    rig.engine.handle(
+        Message::Saved {
+            generation: rig.engine.generation(),
+            edit: out.saves.pop().unwrap().edit,
+            result: Err(Failure {
+                retry: false,
+                message: crate::text::Text::plain("Full"),
+            }),
+        },
+        &mut out,
+    );
+    assert!(!rig.snapshot()["memoryProblem"].is_null());
+    std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Short.\n").unwrap();
+    rig.engine.read_memory(&mut out);
+    rig.apply(out);
+    assert!(rig.snapshot()["memoryProblem"].is_null());
+    assert_eq!(
+        server
+            .lock()
+            .unwrap()
+            .memory
+            .as_ref()
+            .unwrap()
+            .text
+            .as_deref(),
+        Some("Short.")
+    );
+}
+
+#[tokio::test]
 async fn an_unconfirmed_memory_write_is_only_retried_for_its_original_account() {
     let first = Arc::new(Mutex::new(Server::default()));
     let second = Arc::new(Mutex::new(Server::default()));
