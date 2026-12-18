@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, net::SocketAddr, sync::atomic::AtomicUsize};
+use std::{collections::VecDeque, net::SocketAddr};
 
 use bytes::Buf as _;
 use futures_util::future::OptionFuture;
@@ -22,7 +22,6 @@ const TRIAL: u8 = 3;
 const RECEIPT: u8 = 4;
 const SENDING: usize = 64;
 const UNACKNOWLEDGED_BYTES: usize = 24 * 1024 * 1024;
-const RECEIVING_BYTES: usize = 16 * 1024 * 1024;
 const ACK_AFTER: Duration = Duration::from_millis(200);
 const ACK_COUNT: u64 = 32;
 const RACE_AFTER: Duration = ACK_AFTER.saturating_mul(2);
@@ -108,15 +107,9 @@ pub(super) fn optional(message: &[u8]) -> bool {
     matches!(message.first(), Some(&TRIAL | &RECEIPT))
 }
 
-enum Incoming {
-    Data(Bytes),
-    Closed(Option<Error>),
-}
-
 pub(super) struct Route {
     outgoing: mpsc::Sender<Vec<u8>>,
-    incoming: mpsc::UnboundedReceiver<Incoming>,
-    waiting: Arc<AtomicUsize>,
+    incoming: channel::Inbox,
 }
 
 #[derive(Clone)]
@@ -130,12 +123,11 @@ pub(super) struct Paths {
 impl Route {
     pub(super) fn new<R: Transport + 'static>(relay: R, role: Role) -> (Self, Paths) {
         let (outgoing, sent) = mpsc::channel(SENDING);
-        let (delivered, incoming) = mpsc::unbounded_channel();
+        let (delivered, incoming) = channel::inbox();
         let (lanes, attached) = mpsc::channel(1);
         let (moved, path) = watch::channel(Path::Relay);
         let (linked, link) = watch::channel(None);
         let (lateness, late) = watch::channel(false);
-        let waiting = Arc::new(AtomicUsize::new(0));
         tokio::spawn(
             Actor {
                 relay,
@@ -155,7 +147,6 @@ impl Route {
                 pending_ack: None,
                 outgoing: sent,
                 incoming: delivered,
-                waiting: Arc::clone(&waiting),
                 path: moved,
                 link: linked,
                 late: lateness,
@@ -163,11 +154,7 @@ impl Route {
             .run(),
         );
         (
-            Self {
-                outgoing,
-                incoming,
-                waiting,
-            },
+            Self { outgoing, incoming },
             Paths {
                 lanes,
                 path,
@@ -195,14 +182,7 @@ impl Transport for Route {
     }
 
     async fn receive(&mut self) -> Result<Option<Bytes>> {
-        match self.incoming.recv().await {
-            Some(Incoming::Data(bytes)) => {
-                self.waiting.fetch_sub(bytes.len(), Ordering::AcqRel);
-                Ok(Some(bytes))
-            }
-            Some(Incoming::Closed(Some(error))) => Err(error),
-            Some(Incoming::Closed(None)) | None => Ok(None),
-        }
+        self.incoming.receive().await
     }
 }
 
@@ -254,8 +234,7 @@ struct Actor<R> {
     told: u64,
     pending_ack: Option<(u64, Instant)>,
     outgoing: mpsc::Receiver<Vec<u8>>,
-    incoming: mpsc::UnboundedSender<Incoming>,
-    waiting: Arc<AtomicUsize>,
+    incoming: channel::Delivery,
     path: watch::Sender<Path>,
     link: watch::Sender<Option<Media>>,
     late: watch::Sender<bool>,
@@ -263,8 +242,9 @@ struct Actor<R> {
 
 impl<R: Transport> Actor<R> {
     async fn run(mut self) {
-        let ended = self.serve().await;
-        drop(self.incoming.send(Incoming::Closed(ended.err())));
+        if let Err(error) = self.serve().await {
+            self.incoming.fail(error);
+        }
     }
 
     async fn serve(&mut self) -> Result<()> {
@@ -352,13 +332,10 @@ impl<R: Transport> Actor<R> {
                     return Err(broken());
                 }
                 if sequence == self.delivered + 1 {
-                    if kind == TRIAL
-                        && self.waiting.load(Ordering::Acquire) + message.len() > RECEIVING_BYTES
-                    {
+                    if self.closing.is_none() && !self.incoming.push(message, kind == TRIAL)? {
                         return Ok(());
                     }
                     self.delivered = sequence;
-                    self.deliver(message)?;
                 } else if sequence > self.delivered + 1 {
                     return Err(broken());
                 }
@@ -516,19 +493,6 @@ impl<R: Transport> Actor<R> {
             self.progress = Instant::now();
             self.queue.trial = None;
         }
-    }
-
-    fn deliver(&self, payload: Bytes) -> Result<()> {
-        if self.closing.is_some() {
-            return Ok(());
-        }
-        if self.waiting.fetch_add(payload.len(), Ordering::AcqRel) + payload.len() > RECEIVING_BYTES
-        {
-            return Err(Error::Closed);
-        }
-        self.incoming
-            .send(Incoming::Data(payload))
-            .map_err(|_| Error::Closed)
     }
 
     fn take_ack(&mut self) -> bool {

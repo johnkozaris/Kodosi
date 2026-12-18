@@ -1,4 +1,4 @@
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use super::*;
 use crate::identity::keys::DeviceKeys;
@@ -175,7 +175,6 @@ async fn an_ordered_record_keeps_its_buffer_when_the_route_removes_the_header() 
     let received = host.receive().await.unwrap().unwrap();
     assert_eq!(received.as_ptr().addr(), start);
     assert_eq!(received, body);
-    assert_eq!(host.waiting.load(Ordering::Acquire), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -242,7 +241,7 @@ async fn an_incomplete_or_empty_record_does_not_enter_the_receive_queue() {
         let (mut host, _paths) = Route::new(relay, Role::Host);
         peer.send(&mut Some(record[..len].to_vec())).await.unwrap();
         assert!(host.receive().await.is_err());
-        assert_eq!(host.waiting.load(Ordering::Acquire), 0);
+        assert!(host.receive().await.unwrap().is_none());
     }
 }
 

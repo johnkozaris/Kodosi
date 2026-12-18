@@ -1,7 +1,4 @@
-use std::{
-    mem::DropGuard,
-    sync::atomic::{AtomicU64, AtomicUsize},
-};
+use std::{mem::DropGuard, sync::atomic::AtomicU64};
 
 use tokio::sync::watch;
 
@@ -14,7 +11,6 @@ use crate::{
 const SEND: Duration = Duration::from_secs(10);
 const PRESENCE_REFRESH: Duration = Duration::from_secs(crate::protocol::PRESENCE_REFRESH_SECONDS);
 const WAITING_FRAMES: usize = 256;
-const PIPE_WAITING_BYTES: usize = 16 * 1024 * 1024;
 pub(super) const PIPE_ID: usize = 16;
 const SILENCE: Duration = Duration::from_secs(45);
 const LINK_WAIT: Duration = Duration::from_secs(10);
@@ -39,11 +35,6 @@ pub(crate) enum HostEvent {
     },
 }
 
-enum Incoming {
-    Data(Bytes),
-    Closed(Option<Error>),
-}
-
 #[derive(PartialEq, Eq)]
 enum PipeKind {
     View,
@@ -52,8 +43,7 @@ enum PipeKind {
 
 struct Route {
     kind: PipeKind,
-    incoming: mpsc::UnboundedSender<Incoming>,
-    waiting: Arc<AtomicUsize>,
+    incoming: channel::Delivery,
 }
 
 #[cfg_attr(
@@ -176,8 +166,7 @@ pub(crate) struct Pipe {
     id: Uuid,
     link: Arc<Link>,
     frames: mpsc::Sender<Message>,
-    incoming: mpsc::UnboundedReceiver<Incoming>,
-    waiting: Arc<AtomicUsize>,
+    incoming: channel::Inbox,
 }
 
 impl Pipe {
@@ -209,14 +198,7 @@ impl Transport for Pipe {
     }
 
     async fn receive(&mut self) -> Result<Option<Bytes>> {
-        match self.incoming.recv().await {
-            Some(Incoming::Data(bytes)) => {
-                self.waiting.fetch_sub(bytes.len(), Ordering::AcqRel);
-                Ok(Some(bytes))
-            }
-            Some(Incoming::Closed(Some(error))) => Err(error),
-            Some(Incoming::Closed(None)) | None => Ok(None),
-        }
+        self.incoming.receive().await
     }
 }
 
@@ -446,22 +428,13 @@ impl Link {
         outgoing: &Outgoing,
         kind: PipeKind,
     ) -> Pipe {
-        let (incoming, received) = mpsc::unbounded_channel();
-        let waiting = Arc::new(AtomicUsize::new(0));
-        shared.routes.insert(
-            id,
-            Route {
-                kind,
-                incoming,
-                waiting: Arc::clone(&waiting),
-            },
-        );
+        let (incoming, received) = channel::inbox();
+        shared.routes.insert(id, Route { kind, incoming });
         Pipe {
             id,
             link: Arc::clone(self),
             frames: outgoing.frames.clone(),
             incoming: received,
-            waiting,
         }
     }
 
@@ -516,9 +489,7 @@ impl Link {
             shared
                 .down_since
                 .get_or_insert_with(tokio::time::Instant::now);
-            for route in std::mem::take(&mut shared.routes).into_values() {
-                drop(route.incoming.send(Incoming::Closed(None)));
-            }
+            shared.routes.clear();
         }
         self.ups_and_downs.send_replace(());
     }
@@ -556,20 +527,14 @@ impl Link {
         let Ok(mut shared) = self.shared.lock() else {
             return;
         };
-        let Some(route) = shared.routes.get(&id) else {
+        let Some(route) = shared.routes.get_mut(&id) else {
             return;
         };
-        let full = route.waiting.fetch_add(payload.len(), Ordering::AcqRel) + payload.len()
-            > PIPE_WAITING_BYTES;
-        if full && route.kind == PipeKind::View && route::optional(payload) {
-            route.waiting.fetch_sub(payload.len(), Ordering::AcqRel);
-            return;
-        }
-        if full
-            || route
-                .incoming
-                .send(Incoming::Data(Bytes::copy_from_slice(payload)))
-                .is_err()
+        let optional = route.kind == PipeKind::View && route::optional(payload);
+        if route
+            .incoming
+            .push(Bytes::copy_from_slice(payload), optional)
+            .is_err()
         {
             shared.routes.remove(&id);
             if let Some(outgoing) = &shared.outgoing {
@@ -648,10 +613,10 @@ impl Link {
                 )?)));
             }
             "closed" => {
-                if let Some(route) = shared.routes.remove(&wire::id(value, "pipe")?) {
-                    let error =
-                        (value["status"].as_u64().unwrap_or(0) != 0).then(|| refusal(value));
-                    drop(route.incoming.send(Incoming::Closed(error)));
+                if let Some(route) = shared.routes.remove(&wire::id(value, "pipe")?)
+                    && value["status"].as_u64().unwrap_or(0) != 0
+                {
+                    route.incoming.fail(refusal(value));
                 }
             }
             _ => return Err(invalid("Unsupported device connection message.")),
@@ -937,7 +902,7 @@ mod tests {
         for pipe in [&view, &call] {
             let mut frame = pipe.id.as_bytes().to_vec();
             frame.resize(PIPE_ID + 64 * 1024, 0);
-            for _ in 0..PIPE_WAITING_BYTES / (64 * 1024) {
+            for _ in 0..channel::INCOMING_BYTES / (64 * 1024) {
                 link.frame(&frame);
             }
             frame[PIPE_ID] = 3;
@@ -950,11 +915,16 @@ mod tests {
             .collect();
         assert_eq!(closed.len(), 1);
         assert_eq!(closed[0]["pipe"], call.id.to_string());
+        assert_eq!(view.receive().await.unwrap().unwrap()[0], 0);
+        let mut next = view.id.as_bytes().to_vec();
+        next.resize(PIPE_ID + 64 * 1024, 1);
+        link.frame(&next);
         link.message(&json!({"type":"closed","pipe":view.id,"status":403}))
             .unwrap();
-        for _ in 0..PIPE_WAITING_BYTES / (64 * 1024) {
+        for _ in 1..channel::INCOMING_BYTES / (64 * 1024) {
             assert_eq!(view.receive().await.unwrap().unwrap()[0], 0);
         }
+        assert_eq!(view.receive().await.unwrap().unwrap()[0], 1);
         assert!(matches!(
             view.receive().await,
             Err(Error::Backend { status: 403, .. })
