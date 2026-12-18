@@ -8,8 +8,10 @@ import com.kodosi.mobile.runtime.RuntimeJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
+private const val DEFAULT_APPEARANCE = "dark"
+
 data class Preferences(
-    val appearance: String = "system",
+    val appearance: String = DEFAULT_APPEARANCE,
     val appFont: String = "system",
     val appTextIncrease: Int = 0,
     val epaper: String = "automatic",
@@ -33,7 +35,7 @@ class AppPreferences(context: Context) {
     val state: StateFlow<Preferences>
         field = MutableStateFlow(
             Preferences(
-                saved.getString("appearance", "system").orEmpty(),
+                saved.getString("appearance", null) ?: DEFAULT_APPEARANCE,
                 saved.getString("appFont", "system").orEmpty(),
                 saved.getInt("appTextIncrease", 0).coerceIn(0, 40),
                 saved.getString("epaper", "automatic").orEmpty(),

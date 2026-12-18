@@ -8,7 +8,7 @@ struct TerminalSettingsView: View {
     @Environment(\.theme) private var theme
     @State private var draft = DesktopSettings.TerminalSettings.defaults
     @State private var families: [String] = []
-    @AppStorage(ThemePreference.storageKey) private var themePreference = ThemePreference.system.rawValue
+    @AppStorage(ThemePreference.storageKey) private var themePreference = ThemePreference.defaultValue
     @AppStorage(MotionPreference.storageKey) private var reducesMotion = false
     @AppStorage(TextSize.storageKey) private var textSize = TextSize.normal.rawValue
     @AppStorage(AppFont.storageKey) private var appFont = AppFont.system.rawValue
@@ -33,9 +33,9 @@ struct TerminalSettingsView: View {
             ListGroup {
                 ListRow(String(localized: "Appearance"), symbol: .appearance, tint: TileTint.graphite) {
                     SegmentedPill(selection: $themePreference, options: [
-                        SegmentOption(value: ThemePreference.system.rawValue, title: String(localized: "Auto")),
-                        SegmentOption(value: ThemePreference.light.rawValue, title: String(localized: "Light"), symbol: .sun),
-                        SegmentOption(value: ThemePreference.dark.rawValue, title: String(localized: "Dark"), symbol: .moon),
+                        SegmentOption(value: .system, title: String(localized: "Auto")),
+                        SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
+                        SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
                     ], compact: true, identifier: "settings.appearance")
                         .fittingSettingsRow("Appearance")
                 }
