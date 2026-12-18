@@ -359,7 +359,9 @@ internal fun SettingsScreen(
                                 else -> 0
                             }
                         ) { index ->
-                            model.preferences.update { it.copy(appearance = listOf("system", "light", "dark")[index]) }
+                            model.preferences.update {
+                                it.copy(savedAppearance = listOf("system", "light", "dark")[index])
+                            }
                         }
                     }
                     ListLine(stringResource(R.string.app_font), leading = {
