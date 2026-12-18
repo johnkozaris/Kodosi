@@ -77,6 +77,11 @@
     <string name="session_ended">Diese Session ist beendet.</string>
     <string name="session_fell_behind">Diese Session kommt nicht mehr hinterher. Versuche es erneut.</string>
     <string name="terminal_input_too_large">Der eingefügte Text ist zu lang. Es wurde nichts gesendet.</string>
+    <string name="terminal_typing_interrupted">Eingabe pausiert</string>
+    <string name="terminal_unsent_text">Nicht gesendeter Text</string>
+    <string name="terminal_review">Prüfen</string>
+    <string name="terminal_discard_text">Nicht gesendeten Text verwerfen</string>
+    <string name="terminal_paste_note">Prüfe die Eingabeaufforderung. Beim Einfügen wird die Eingabetaste nicht gedrückt.</string>
     <string name="session_invalid_control">Kodosi konnte die Daten dieser Session nicht lesen. Versuche es erneut, um die Verbindung wiederherzustellen.</string>
     <string name="session_not_available">Diese Session ist nicht verfügbar</string>
     <string name="session_opens_when_back">Die Session öffnet sich, sobald ihr Computer wieder da ist.</string>

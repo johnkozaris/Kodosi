@@ -18,7 +18,14 @@ data class SessionsState(
     val sessions: List<RuntimeSession> = emptyList(),
     val loaded: Boolean = false,
     val listed: Boolean = false
-)
+) {
+    fun replacementOf(id: String, owner: String?, host: String?): RuntimeSession? {
+        if (owner == null || host == null || sessions.any { it.id == id }) return null
+        return sessions.singleOrNull {
+            it.restoredFrom == id && it.ownerUserId == owner && it.hostDeviceId == host && !it.hidden && it.canOpen
+        }
+    }
+}
 
 data class OpenResult(val failure: String?)
 
@@ -31,7 +38,8 @@ class SessionStore(private val commands: CommandSink) {
 
     private val opening = HashMap<String, Any>()
     private var listing: String? = null
-    private var watching: String? = null
+    internal var watching: String? = null
+        private set
 
     fun session(id: String): RuntimeSession? = state.value.sessions.firstOrNull { it.id == id }
 

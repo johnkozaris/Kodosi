@@ -6,6 +6,7 @@
     @MainActor
     public struct TerminalRendererView: View {
         @ObservedObject private var session: TerminalRendererSession
+        private let viewportHeight: CGFloat
         private let sessionName: String
         private let accessibilityIdentifier: String
         private let shouldFocus: Bool
@@ -19,6 +20,7 @@
 
         public init(
             session: TerminalRendererSession,
+            viewportHeight: CGFloat,
             sessionName: String,
             accessibilityIdentifier: String,
             shouldFocus: Bool,
@@ -31,6 +33,7 @@
             onTap: @escaping () -> Void,
         ) {
             _session = ObservedObject(wrappedValue: session)
+            self.viewportHeight = viewportHeight
             self.sessionName = sessionName
             self.accessibilityIdentifier = accessibilityIdentifier
             self.shouldFocus = shouldFocus
@@ -46,6 +49,7 @@
         public var body: some View {
             TerminalRendererRepresentable(
                 session: session,
+                viewportHeight: viewportHeight,
                 sessionName: sessionName,
                 accessibilityIdentifier: accessibilityIdentifier,
                 shouldFocus: shouldFocus,
@@ -129,6 +133,7 @@
     @MainActor
     private struct TerminalRendererRepresentable: UIViewRepresentable {
         @ObservedObject var session: TerminalRendererSession
+        let viewportHeight: CGFloat
         let sessionName: String
         let accessibilityIdentifier: String
         let shouldFocus: Bool
@@ -164,6 +169,7 @@
             view.onFocusChange = nil
             view.onTap = nil
             view.onCursorRowChange = nil
+            view.onScreenChange = nil
             view.delegateProxy.target = nil
             view.delegateProxy.viewportDidResize = nil
             view.delegateProxy.clipboardReadRequested = nil
@@ -185,6 +191,7 @@
 
         private func configure(_ view: TerminalRendererHostedView) {
             view.owner = session
+            view.viewportHeight = viewportHeight
             session.setAllowsInput(allowsInput)
             session.inputView = view
             view.allowsFocus = allowsFocus
@@ -216,6 +223,9 @@
             view.onTap = onTap
             view.onCursorRowChange = { [weak cursor = session.cursor] row in
                 cursor?.row = row
+            }
+            view.onScreenChange = { [weak cursor = session.cursor] in
+                cursor?.screenRevision &+= 1
             }
             view.isAccessibilityElement = isSurfaceVisible
             view.accessibilityElementsHidden = !isSurfaceVisible

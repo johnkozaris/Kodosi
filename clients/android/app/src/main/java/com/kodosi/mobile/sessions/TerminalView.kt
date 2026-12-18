@@ -18,6 +18,7 @@ import android.text.InputType
 import android.view.ActionMode
 import android.view.DragEvent
 import android.view.GestureDetector
+import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Menu
@@ -81,6 +82,9 @@ class TerminalView(
     private val run = StringBuilder()
     private var scrolled = 0f
     private var accent = 0
+    private var issuedEditor = 0L
+    private var activeEditor = 0L
+    private var composing = ""
     private var selection: ActionMode? = null
     private var selecting = false
     private var mouseButton = 1
@@ -325,8 +329,10 @@ class TerminalView(
         take(clipboard.primaryClip ?: return)
     }
 
+    internal val canPaste get() = !connection.showsKeptScreen.value && connection.interrupted.value == null
+
     private fun take(clip: ClipData) {
-        if (clip.itemCount == 0 || connection.showsKeptScreen.value) return
+        if (clip.itemCount == 0 || !canPaste) return
         val files = (0 until clip.itemCount).mapNotNull { index ->
             clip.getItemAt(index).uri?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }
         }
@@ -415,6 +421,7 @@ class TerminalView(
     }
 
     override fun onDetachedFromWindow() {
+        endEditing()
         endSelection()
         if (connection.onChange === changeListener) connection.onChange = {}
         clipboardJob?.cancel()
@@ -474,7 +481,10 @@ class TerminalView(
 
     private fun send(key: TerminalKernel.Key, modifiers: Int) {
         typedAt = SystemClock.uptimeMillis()
-        connection.kernel.encodeKey(key, modifiers)?.let(connection::send)
+        connection.type(
+            connection.kernel.encodeKey(key, modifiers),
+            backspace = key == TerminalKernel.Key.BACKSPACE && modifiers == 0
+        )
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -542,7 +552,15 @@ class TerminalView(
 
     override fun onFocusChanged(gained: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gained, direction, previous)
+        if (!gained) endEditing()
         invalidate()
+    }
+
+    private fun endEditing() {
+        activeEditor = ++issuedEditor
+        composing = ""
+        accent = 0
+        control = false
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -699,15 +717,29 @@ class TerminalView(
 
     override fun onCheckIsTextEditor() = true
 
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        // While Android reattaches the IME, its asynchronous replies can put Return ahead of earlier keys.
+        if (event.action == KeyEvent.ACTION_DOWN && event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0 &&
+            (event.source == InputDevice.SOURCE_UNKNOWN || event.isFromSource(InputDevice.SOURCE_KEYBOARD)) &&
+            !event.isMetaPressed && composing.isEmpty() && terminalKey(keyCode, event)
+        ) {
+            return true
+        }
+        return super.onKeyPreIme(keyCode, event)
+    }
+
     override fun onCreateInputConnection(attributes: EditorInfo): InputConnection {
         attributes.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         attributes.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-            EditorInfo.IME_ACTION_NONE
-        return Typing()
+            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NONE
+        return Typing(++issuedEditor)
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        terminalKey(keyCode, event) || super.onKeyDown(keyCode, event)
+
+    private fun terminalKey(keyCode: Int, event: KeyEvent): Boolean {
         val modifiers = modifiers(event)
         val key = when (keyCode) {
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> TerminalKernel.Key.ENTER
@@ -731,7 +763,7 @@ class TerminalView(
             return true
         }
         val character = event.getUnicodeChar(event.metaState and MODIFIER_META.inv())
-        if (character == 0) return super.onKeyDown(keyCode, event)
+        if (character == 0) return false
         if (character and KeyCharacterMap.COMBINING_ACCENT != 0) {
             accent = character and KeyCharacterMap.COMBINING_ACCENT_MASK
             return true
@@ -764,25 +796,45 @@ class TerminalView(
             } else {
                 words.encodeToByteArray()
             }
-            bytes?.let(connection::send)
+            connection.type(bytes, words.takeUnless { modified })
         }
     }
 
-    private inner class Typing : BaseInputConnection(this@TerminalView, false) {
-        private var composing = ""
+    private inner class Typing(private val number: Long) : BaseInputConnection(this@TerminalView, false) {
+        private var closed = false
+
+        private fun current(): Boolean {
+            if (closed || number < activeEditor || !isAttachedToWindow || !isFocused || !hasWindowFocus()) return false
+            // Android can create a second connection but keep serving the first. Only actual input switches editors.
+            if (number != activeEditor) {
+                activeEditor = number
+                composing = ""
+            }
+            return true
+        }
+
+        override fun closeConnection() {
+            closed = true
+            if (number == activeEditor) composing = ""
+            super.closeConnection()
+        }
 
         override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
+            if (!current()) return false
             composing = ""
             type(text.toString())
             return true
         }
 
         override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
+            if (!current()) return false
+            if (text.isNotEmpty()) connection.composing()
             composing = text.toString()
             return true
         }
 
         override fun finishComposingText(): Boolean {
+            if (!current()) return false
             val pending = composing
             composing = ""
             type(pending)
@@ -790,6 +842,7 @@ class TerminalView(
         }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+            if (!current()) return false
             if (composing.isNotEmpty()) {
                 composing = composing.dropLast(beforeLength)
                 return true
@@ -797,6 +850,8 @@ class TerminalView(
             repeat(min(beforeLength, MAX_DELETE)) { press(TerminalKernel.Key.BACKSPACE) }
             return true
         }
+
+        override fun sendKeyEvent(event: KeyEvent): Boolean = current() && this@TerminalView.dispatchKeyEvent(event)
     }
 
     private class RowNodes(private val name: String, private val row: (Canvas, TerminalFrame, Int, Float) -> Unit) {

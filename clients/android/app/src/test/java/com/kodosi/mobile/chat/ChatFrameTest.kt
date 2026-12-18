@@ -21,6 +21,37 @@ import org.junit.Test
 
 class ChatFrameTest {
     @Test
+    fun savedWordsCannotBecomeAnAnswerOrOverwriteNewTyping() = runTest {
+        val sent = SentCommands()
+        val chat = CanvasStore(sent.sink, TestWords, backgroundScope).chat("session")
+        fun show(asking: Boolean) {
+            val ask = if (asking) """{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}""" else ""
+            chat.receive(
+                """{"snapshot":{"destination":"same","revision":1,"state":"idle",
+                    "facts":{"draftKey":"${"ab".repeat(32)}"},"items":[],"asks":[$ask]}}""".encodeToByteArray()
+            )
+            testScheduler.runCurrent()
+        }
+        val saved = """"draft":{"text":"/plan\n  later","literal":true}"""
+        show(true)
+        assertTrue(sent.types.isEmpty())
+        show(false)
+        sent.reply("chat.draft", saved)
+        testScheduler.runCurrent()
+        assertEquals("/plan\n  later", chat.draft.text.toString())
+        assertTrue(chat.literalDraft)
+        show(true)
+        assertTrue(chat.draft.text.isEmpty())
+        assertEquals(listOf("chat.draft"), sent.types)
+        show(false)
+        chat.draft.setTextAndPlaceCursorAtEnd("Newer")
+        sent.reply("chat.draft", saved)
+        testScheduler.runCurrent()
+        assertEquals("Newer", chat.draft.text.toString())
+        assertTrue(!chat.literalDraft)
+    }
+
+    @Test
     fun lateSpeechConfirmationLeavesTheAnswerEditableInsteadOfSendingTheGuess() {
         val turn = TalkTurn(0, requireFinal = true)
         assertEquals(TalkTurn.Step.Wait, turn.hearing("Ναι", 20, true))

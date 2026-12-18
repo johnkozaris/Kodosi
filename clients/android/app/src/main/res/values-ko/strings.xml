@@ -77,6 +77,11 @@
     <string name="session_ended">이 세션은 끝났어요.</string>
     <string name="session_fell_behind">이 세션이 처리 속도를 따라가지 못했어요. 다시 시도하세요.</string>
     <string name="terminal_input_too_large">붙여넣을 텍스트가 너무 길어요. 아무것도 보내지 않았어요.</string>
+    <string name="terminal_typing_interrupted">입력 일시 중지</string>
+    <string name="terminal_unsent_text">보내지 않은 텍스트</string>
+    <string name="terminal_review">검토</string>
+    <string name="terminal_discard_text">보내지 않은 텍스트 버리기</string>
+    <string name="terminal_paste_note">현재 프롬프트를 확인하세요. 붙여넣어도 Enter 키는 눌리지 않아요.</string>
     <string name="session_invalid_control">Kodosi가 이 세션의 데이터를 읽지 못했어요. 다시 시도해서 다시 연결하세요.</string>
     <string name="session_not_available">이 세션을 사용할 수 없어요</string>
     <string name="session_opens_when_back">컴퓨터가 다시 온라인이 되면 세션이 열려요.</string>

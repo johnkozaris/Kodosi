@@ -528,6 +528,7 @@ enum class TaskState {
 @Serializable
 data class ChatFacts(
     val agent: String? = null,
+    val draftKey: String? = null,
     val model: String? = null,
     val effort: String? = null,
     val mode: ChatMode? = null,

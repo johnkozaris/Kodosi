@@ -77,6 +77,11 @@
     <string name="session_ended">Esta sesión ha terminado.</string>
     <string name="session_fell_behind">Esta sesión no ha podido seguir el ritmo. Inténtalo de nuevo.</string>
     <string name="terminal_input_too_large">El texto que quieres pegar es demasiado largo. No se ha enviado nada.</string>
+    <string name="terminal_typing_interrupted">Escritura en pausa</string>
+    <string name="terminal_unsent_text">Texto sin enviar</string>
+    <string name="terminal_review">Revisar</string>
+    <string name="terminal_discard_text">Descartar el texto sin enviar</string>
+    <string name="terminal_paste_note">Comprueba qué te pide el terminal. Al pegar no se pulsa Intro.</string>
     <string name="session_invalid_control">Kodosi no ha podido leer los datos de esta sesión. Inténtalo de nuevo para reconectar.</string>
     <string name="session_not_available">Esta sesión no está disponible</string>
     <string name="session_opens_when_back">La sesión se abrirá cuando su ordenador vuelva.</string>

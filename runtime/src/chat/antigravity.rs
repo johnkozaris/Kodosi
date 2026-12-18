@@ -178,6 +178,12 @@ impl Antigravity {
                 } else {
                     self.conversation = words(result, "sessionId");
                 }
+                chat.change_facts(|facts| {
+                    facts.draft_key = self
+                        .conversation
+                        .as_deref()
+                        .and_then(|id| super::draft_key(Self::NAME, id));
+                });
                 let first = text(&self.start, "prompt").trim();
                 let first_id = if name == "new" && !first.is_empty() {
                     chat.queue(first.to_owned(), None, Vec::new())

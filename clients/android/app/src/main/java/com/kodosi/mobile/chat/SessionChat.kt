@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.canvas.DocumentLink
@@ -16,6 +17,8 @@ import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.flag
+import com.kodosi.mobile.runtime.string
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -152,6 +155,10 @@ class SessionChat internal constructor(
     }
 
     private var restored = false
+    private var draftKey: String? = null
+    private var readingDraft: Job? = null
+    private var draftRestored = false
+    private var savedText = ""
     private var expectedFiles by mutableStateOf(emptyList<String>())
     private var literalText by mutableStateOf<String?>(null)
 
@@ -170,8 +177,14 @@ class SessionChat internal constructor(
         attempt.value = null
     }
 
-    internal fun draftChanged(text: String) {
+    private fun draftChanged(text: String) {
         if (literalText != null && text.trim() != literalText) literalText = null
+        if (text != savedText) {
+            readingDraft?.cancel()
+            draftRestored = false
+            savedText = text
+            if (view.value.question == null) draftKey?.let { store.saveDraft(session, it, text, literalDraft) }
+        }
         val previous = attempt.value ?: return
         if (!sending.value && text.trim() != previous.words) {
             attempt.value = null
@@ -231,6 +244,48 @@ class SessionChat internal constructor(
     private var awaitsSnapshot = true
 
     private val openings = MutableStateFlow(0)
+
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            snapshotFlow { draft.text.toString() }.collect(::draftChanged)
+        }
+    }
+
+    private fun followDraft() {
+        val key = view.value.facts.draftKey ?: return
+        val asking = view.value.asks.isNotEmpty()
+        if (key == draftKey && !(asking && (readingDraft?.isActive == true || draftRestored))) return
+        readingDraft?.cancel()
+        if (draftKey != null) {
+            draftKey = null
+            draftRestored = false
+            savedText = ""
+            draft.clearText()
+            literalText = null
+        }
+        if (asking) return
+        draftKey = key
+        if (draft.text.isNotEmpty()) {
+            store.saveDraft(session, key, draft.text.toString(), literalDraft)
+            return
+        }
+        readingDraft = scope.launch {
+            val value = try {
+                store.draft(session, key)
+            } catch (_: RuntimeFailure) {
+                null
+            } ?: return@launch
+            if (draftKey != key || draft.text.isNotEmpty() || view.value.asks.isNotEmpty() || sending.value ||
+                attachments.items.isNotEmpty() || attempt.value != null
+            ) {
+                return@launch
+            }
+            savedText = value.string("text") ?: return@launch
+            literalText = savedText.trim().takeIf { value.flag("literal") }
+            draftRestored = true
+            draft.setTextAndPlaceCursorAtEnd(savedText)
+        }
+    }
 
     suspend fun watch() {
         if (!scope.isActive) return
@@ -608,6 +663,7 @@ class SessionChat internal constructor(
                 )
             }
         }
+        followDraft()
     }
 
     private fun grows(update: ChatUpdate): Boolean {

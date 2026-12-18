@@ -423,6 +423,7 @@ pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
     let config = Config::isolated(&kodosi_os::fs::canonicalize(root.path()).unwrap()).unwrap();
     let project_seen = project_seen::ProjectSeen::load(&config.data_root);
     let faces = faces::Faces::load(&config.data_root);
+    let drafts = drafts::Drafts::load(&config.data_root);
     let order = order::Order::load(&config.data_root);
     let wakes = wake::Wakes::load(&config.data_root);
     let network = BackendClient::new(BackendConfig {
@@ -563,6 +564,7 @@ pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
             project_unread: unread::UnreadMarks::default(),
             project_looked: BTreeSet::new(),
             faces,
+            drafts,
             order,
             wakes,
         },
@@ -2283,6 +2285,66 @@ fn heard_by(events: &mut broadcast::Receiver<Event>) -> Vec<(Option<Uuid>, Value
             (event.recipient, value)
         })
         .collect()
+}
+
+#[tokio::test]
+async fn only_the_app_that_asks_for_its_chat_draft_can_read_it() {
+    let (mut runtime, _root) = registry_fixture();
+    let id = Uuid::now_v7();
+    let session_id = id.to_string();
+    runtime.remotes.insert(id, session(&session_id, json!({})));
+    let key = crate::hex::sha256_hex(b"conversation");
+    let mut events = runtime.events.subscribe();
+    let (app, lifetime) = joined(&mut runtime, Origin::App);
+    let save = |text: &str| Command::SaveDraft {
+        request_id: Uuid::now_v7().to_string(),
+        session_id: session_id.clone(),
+        key: key.clone(),
+        draft: crate::protocol::ChatDraft {
+            text: text.to_owned(),
+            literal: true,
+            quote: None,
+        },
+    };
+    let read = || Command::ReadDraft {
+        request_id: Uuid::now_v7().to_string(),
+        session_id: session_id.clone(),
+        key: key.clone(),
+    };
+    runtime.command(
+        &as_client(&runtime, save("/review\n  later")),
+        app,
+        lifetime.clone(),
+        Origin::App,
+    );
+    assert!(heard_by(&mut events).is_empty());
+    for origin in [Origin::Command, Origin::Device] {
+        let (other, live) = joined(&mut runtime, origin);
+        runtime.command(
+            &as_client(&runtime, save("changed")),
+            other,
+            live.clone(),
+            origin,
+        );
+        runtime.command(&as_client(&runtime, read()), other, live, origin);
+        let heard = heard_by(&mut events);
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].1["type"], "chat.error");
+        assert!(heard[0].1.get("draft").is_none());
+    }
+    runtime.command(
+        &as_client(&runtime, read()),
+        app,
+        lifetime.clone(),
+        Origin::App,
+    );
+    let heard = heard_by(&mut events);
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].0, Some(app));
+    assert_eq!(
+        heard[0].1["draft"],
+        json!({"text":"/review\n  later","literal":true})
+    );
 }
 
 #[cfg(feature = "host")]

@@ -286,16 +286,18 @@ class AppModel(
         val previous = stopping
         consuming = scope.launch {
             previous?.join()
+            val language = AppLanguage.tag(application)
             val outcome = withContext(Dispatchers.IO) {
                 try {
                     RuntimeEnvironment.install(application)
                 } catch (failure: Exception) {
                     return@withContext RuntimeHandle.Start.Failed(words.storage)
                 }
-                handle.start(application, AppLanguage.tag(application))
+                handle.start(application, language)
             }
             when (outcome) {
                 RuntimeHandle.Start.Started -> {
+                    if (language != channelLanguage) RuntimeHandle.setLanguage(channelLanguage)
                     commands.transport = handle::send
                     video.runtime = handle
                     dosiTalk.runtime = handle
@@ -356,9 +358,10 @@ class AppModel(
 
     fun languageChanged() {
         val current = AppLanguage.tag(application)
-        if (runtime != null) RuntimeHandle.setLanguage(current)
         if (current != channelLanguage) {
             channelLanguage = current
+            // A handle exists before the native library has finished loading on the IO thread.
+            if (commands.transport != null) RuntimeHandle.setLanguage(current)
             notifications.ensureChannels()
             DosiTalkService.ensureChannel(application)
         }
@@ -421,9 +424,20 @@ class AppModel(
         while (keptTerminals.size > KEPT_TERMINALS) keptTerminals.remove(keptTerminals.keys.first())?.let(::release)
     }
 
+    fun stopWatching(sessionId: String) {
+        sessions.watch(sessionId, false)
+        keptTerminals[sessionId]?.park()
+    }
+
     fun releaseKeptTerminals() {
         keptTerminals.values.forEach(::release)
         keptTerminals.clear()
+    }
+
+    private fun resetTerminals() {
+        releaseKeptTerminals()
+        terminals.forEach { it.show(false) }
+        terminals.clear()
     }
 
     private fun releaseKeptTerminalsOfChangedSessions() {
@@ -506,8 +520,7 @@ class AppModel(
         speech.reset()
         DosiTalkStartActivity.offer(application, dosiTalk.available)
         if (!restoring) incomingShare?.takeIf { it.account != userId }?.let(::dismissShare)
-        releaseKeptTerminals()
-        terminals.clear()
+        resetTerminals()
         if (account.state.value.userId != null) cancelTalkWish()
         dosiTalk.end()
         account.reset(userId)
@@ -655,8 +668,7 @@ class AppModel(
     private fun stop() {
         notificationJob?.cancel()
         notificationJob = null
-        releaseKeptTerminals()
-        terminals.clear()
+        resetTerminals()
         cancelTalkWish()
         dosiTalk.end()
         dosiTalk.runtime = null

@@ -35,6 +35,10 @@ pub(super) trait Agent: Send {
 
     fn is_linked(&self) -> bool;
 
+    fn can_show_chat(&self) -> bool {
+        self.is_linked()
+    }
+
     fn retry(&mut self);
 
     fn route(&self, text: &str, literal: bool) -> Result<Route, crate::text::Text> {

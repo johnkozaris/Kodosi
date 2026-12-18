@@ -14,7 +14,8 @@ public final class TerminalReflow {
         }
     }
 
-    @ObservationIgnored private var shown: Grid?
+    private var shown: Grid?
+    public var rows: UInt16? { shown?.rows }
     @ObservationIgnored private var target: Grid?
     @ObservationIgnored private var limit: ContinuousClock.Instant?
     @ObservationIgnored private var reveal: Task<Void, Never>?

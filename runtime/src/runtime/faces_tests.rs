@@ -58,6 +58,19 @@ fn faces(root: &tempfile::TempDir) -> Faces {
 }
 
 #[tokio::test]
+async fn a_saved_chat_choice_does_not_cover_a_restarting_agents_terminal() {
+    let root = tempfile::tempdir().unwrap();
+    let mut faces = faces(&root);
+    let mut entry = session("a", json!({"program":"codex","face":"chat"}));
+    faces.pick(ANA, "a", Chat, Some(&entry));
+    entry.face = None;
+    faces.follow(ANA, std::slice::from_ref(&entry));
+    assert_eq!(faces.shown(ANA, &entry), Terminal);
+    entry.face = Some(Chat);
+    assert_eq!(faces.shown(ANA, &entry), Chat);
+}
+
+#[tokio::test]
 async fn picks_come_back_from_the_disk_for_their_account_only() {
     let root = tempfile::tempdir().unwrap();
     let mut first = faces(&root);

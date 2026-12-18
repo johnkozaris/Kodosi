@@ -253,6 +253,10 @@ the person can decide what to send again. The terminal stays visible until chat 
 startup questions stay in sight. Agents without chat stay in the terminal. Each device remembers
 the view a person picks for a session.
 
+Unsent chat text stays on the device where you wrote it. Reopening the same session and
+conversation brings the text back. It never goes to another device or the agent until you
+send it. Reopening a draft does not reopen files or answer a provider's question.
+
 ### People and agents are equals in a project
 Both humans and agents read and write the same project chat and tasks, and decide what to pick up
 next; nobody assigns work. A chat message reaches a session only when the mention identifies

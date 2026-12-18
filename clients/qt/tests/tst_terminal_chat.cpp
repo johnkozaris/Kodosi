@@ -307,6 +307,40 @@ private slots:
         QCOMPARE(chat->draft(), QStringLiteral("Unsent"));
     }
 
+    void aSavedDraftNeverAnswersAQuestionOrOverwritesNewTyping()
+    {
+        OpenChat open;
+        const auto show = [&open](bool asking) {
+            const QJsonObject plan { { QStringLiteral("kind"), QStringLiteral("plan") }, { QStringLiteral("text"), QStringLiteral("Review") },
+                { QStringLiteral("choices"), QJsonArray { QStringLiteral("go") } } };
+            const QJsonObject ask { { QStringLiteral("id"), QStringLiteral("a") }, { QStringLiteral("body"), plan } };
+            auto frame = QJsonDocument::fromJson(snapshot(1, QStringLiteral("idle"), {}, asking ? QJsonArray { ask } : QJsonArray {}))
+                             .object().value(QStringLiteral("snapshot")).toObject();
+            frame.insert(QStringLiteral("facts"), QJsonObject { { QStringLiteral("draftKey"), QString(64, u'a') } });
+            open.frame({ { QStringLiteral("snapshot"), frame } });
+        };
+        const auto restore = [&open] {
+            const auto request = open.commands.of(QStringLiteral("chat.draft")).last();
+            open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.result") },
+                { QStringLiteral("requestId"), request.value(QStringLiteral("requestId")) },
+                { QStringLiteral("draft"), QJsonObject { { QStringLiteral("text"), QStringLiteral("/plan") }, { QStringLiteral("literal"), true } } } });
+        };
+        show(true);
+        QVERIFY(open.commands.of(QStringLiteral("chat.draft")).isEmpty());
+        show(false);
+        restore();
+        QCOMPARE(open.chat->draft(), QStringLiteral("/plan"));
+        QVERIFY(open.chat->literalDraft());
+        show(true);
+        QVERIFY(open.chat->draft().isEmpty());
+        QVERIFY(open.commands.of(QStringLiteral("chat.saveDraft")).isEmpty());
+        show(false);
+        open.chat->setDraft(QStringLiteral("Newer"));
+        restore();
+        QCOMPARE(open.chat->draft(), QStringLiteral("Newer"));
+        QVERIFY(!open.chat->literalDraft());
+    }
+
     void switchingConversationsDropsTheOldReadingPositionButKeepsTheDraft()
     {
         OpenChat open;

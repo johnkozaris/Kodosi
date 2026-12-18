@@ -140,8 +140,7 @@ private struct SessionScreenContent: View {
                 if let session {
                     SessionTitle(
                         session: session, system: model.power.system(of: session.hostDeviceId), sign: model.sessions.sign(of: session),
-                        unreachable: session.unreachable(online: model.account.online),
-                        rename: session.isOwner ? { prompt = .rename(session) } : nil, reconnect: model.account.retryConnection,
+                        rename: session.isOwner ? { prompt = .rename(session) } : nil,
                         showChanges: { model.sessions.showChanges(session) },
                     )
                 }
@@ -317,7 +316,16 @@ private struct SessionScreenContent: View {
             .sessionTile(shown: !showingChat && !(session == nil && controller.ending))
             .overlay(alignment: .top) {
                 VStack(spacing: 8) {
-                    if waitsForConnection(session) {
+                    if let session, session.isConnected, session.unreachable(online: model.account.online) {
+                        HStack(spacing: 10) {
+                            Text("Offline").appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
+                            Button("Try again", action: model.account.retryConnection)
+                                .buttonStyle(.kodosi(.tinted, size: .small))
+                                .accessibilityIdentifier("terminal.header.retry")
+                        }
+                        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+                        .raisedCapsule(fill: theme.colors.lifted, elevation: .floating)
+                    } else if waitsForConnection(session) {
                         ReconnectingNotice(identifier: "terminal.reconnecting")
                     }
                     if let note = controller.sizeNote, session?.isConnected == true, !chatting {
@@ -401,9 +409,10 @@ private struct SessionScreenContent: View {
                     .transition(.identity)
                 }
                 if let surface {
-                    TerminalRowsFrame(renderer: surface.renderer) {
+                    TerminalRowsFrame(renderer: surface.renderer, rows: surface.reflow.rows) { viewportHeight in
                         TerminalRendererView(
                             session: surface.renderer,
+                            viewportHeight: viewportHeight,
                             sessionName: session.name,
                             accessibilityIdentifier: "terminal.surface",
                             shouldFocus: keyboard.focusesTerminal(composing: composing) && controller.canType && keyboardAllowed,

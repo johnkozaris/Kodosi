@@ -1,0 +1,220 @@
+use std::{path::Path, time::Duration};
+
+use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
+
+use super::{Runtime, account, continues, saver::Saver};
+use crate::{
+    Error, Result,
+    protocol::{ChatDraft, ConnectionState, SessionEntry, SessionKind},
+};
+
+const MOST_DRAFTS: usize = 32;
+// Leave room in the settings file for JSON escaping and identities.
+const MOST_TEXT: usize = 128 * 1024;
+
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
+pub(super) struct Key {
+    account: String,
+    session: String,
+    kind: SessionKind,
+    owner: Option<String>,
+    host: Option<String>,
+    conversation: String,
+}
+
+impl Key {
+    fn follows(&self, user: Option<&str>, entry: &SessionEntry) -> bool {
+        self.account == account(user)
+            && self.kind == entry.kind
+            && continues(
+                entry,
+                &self.session,
+                self.owner.as_deref(),
+                self.host.as_deref(),
+            )
+    }
+}
+
+impl Runtime {
+    pub(super) fn draft_key(&self, session: &str, conversation: &str) -> Result<Key> {
+        let entry = self
+            .session_entries()
+            .find(|entry| {
+                entry.id == session
+                    && entry.connection_state != ConnectionState::Blocked
+                    && !entry.hidden
+            })
+            .ok_or(Error::NotFound)?;
+        let remote = entry.kind == SessionKind::Remote;
+        if remote && (entry.owner_user_id.is_none() || entry.host_device_id.is_none()) {
+            return Err(Error::Stale);
+        }
+        Ok(Key {
+            account: account(self.scope.user.as_deref()).to_owned(),
+            session: entry.id.clone(),
+            kind: entry.kind,
+            owner: entry.owner_user_id.clone().filter(|_| remote),
+            host: entry.host_device_id.clone().filter(|_| remote),
+            conversation: conversation.to_owned(),
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    key: Key,
+    draft: ChatDraft,
+}
+
+fn size(draft: &ChatDraft) -> usize {
+    draft.text.len() + draft.quote.as_ref().map_or(0, String::len)
+}
+
+pub(super) struct Drafts {
+    entries: Vec<Saved>,
+    saver: Saver,
+    pub(super) due: Option<Instant>,
+}
+
+impl Drafts {
+    pub(super) fn load(root: &Path) -> Self {
+        let (entries, saver) = Saver::load(root.join("chat-drafts.json"), "unsent chat drafts");
+        Self {
+            entries,
+            saver,
+            due: None,
+        }
+    }
+
+    pub(super) fn get(&self, key: &Key) -> Option<&ChatDraft> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|saved| saved.key == *key)
+            .map(|saved| &saved.draft)
+    }
+
+    pub(super) fn put(&mut self, key: Key, draft: &ChatDraft) {
+        if self.get(&key) == Some(draft) {
+            return;
+        }
+        let before = self.entries.len();
+        self.entries.retain(|saved| saved.key != key);
+        if !(1..=crate::chat::MOST_MESSAGE).contains(&size(draft)) {
+            if before != self.entries.len() {
+                self.save();
+            }
+            return;
+        }
+        self.entries.push(Saved {
+            key,
+            draft: draft.clone(),
+        });
+        let mut bytes = 0;
+        let keep = self
+            .entries
+            .iter()
+            .rev()
+            .take(MOST_DRAFTS)
+            .take_while(|saved| {
+                bytes += size(&saved.draft);
+                bytes <= MOST_TEXT
+            })
+            .count();
+        self.entries.drain(..self.entries.len() - keep);
+        self.due
+            .get_or_insert_with(|| Instant::now() + Duration::from_millis(350));
+    }
+
+    pub(super) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
+        if self.entries.is_empty() {
+            return;
+        }
+        let mut changed = false;
+        for entry in entries.iter().filter(|entry| entry.restored_from.is_some()) {
+            for saved in &mut self.entries {
+                if saved.key.follows(user, entry) {
+                    saved.key.session.clone_from(&entry.id);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.save();
+        }
+    }
+
+    pub(super) fn forget(&mut self, session: &str) {
+        let before = self.entries.len();
+        self.entries.retain(|saved| saved.key.session != session);
+        if before != self.entries.len() {
+            self.save();
+        }
+    }
+
+    fn save(&mut self) {
+        self.due = None;
+        self.saver.save_json(&self.entries);
+    }
+
+    pub(super) fn flush(&mut self) {
+        if self.due.is_some() {
+            self.save();
+        }
+    }
+
+    pub(super) async fn saved(&mut self) {
+        self.flush();
+        self.saver.saved().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::tests::{registry_fixture, session};
+    use serde_json::json;
+    use uuid::Uuid;
+
+    #[tokio::test]
+    async fn only_the_same_conversation_on_a_verified_restart_recovers_unsent_text() {
+        let (mut runtime, root) = registry_fixture();
+        let data = root.path().join("core");
+        let id = Uuid::now_v7();
+        let next = Uuid::now_v7();
+        let first = session(&id.to_string(), json!({}));
+        runtime.remotes.insert(id, first);
+        let key = runtime.draft_key(&id.to_string(), "one").unwrap();
+        let mut draft = ChatDraft {
+            text: "/review\n  keep this\n".into(),
+            literal: true,
+            quote: None,
+        };
+        runtime.drafts.put(key, &draft);
+        runtime.drafts.saved().await;
+        let mut again = Drafts::load(&data);
+        let mut restart = session(&next.to_string(), json!({"restoredFrom":id}));
+        runtime.remotes.insert(next, restart.clone());
+        let key = runtime.draft_key(&next.to_string(), "one").unwrap();
+        again.follow(Some("other"), std::slice::from_ref(&restart));
+        restart.host_device_id = Some("elsewhere".into());
+        again.follow(None, std::slice::from_ref(&restart));
+        restart.host_device_id = Some("studio".into());
+        restart.owner_user_id = Some("other".into());
+        again.follow(None, std::slice::from_ref(&restart));
+        assert!(again.get(&key).is_none());
+        restart.owner_user_id = Some("ana".into());
+        again.follow(None, &[restart]);
+        assert_eq!(again.get(&key), Some(&draft));
+        assert!(
+            again
+                .get(&runtime.draft_key(&next.to_string(), "two").unwrap())
+                .is_none()
+        );
+        draft.text.clear();
+        again.put(key, &draft);
+        again.saved().await;
+        assert!(Drafts::load(&data).entries.is_empty());
+    }
+}

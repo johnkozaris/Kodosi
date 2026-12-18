@@ -34,6 +34,12 @@ shows: keys, text, pastes and quick answers do not go to the session, because th
 something else by now. The phone lets go of a kept screen when its session closes or starts again,
 or when its owner or the account changes.
 
+If typing is interrupted, the phone keeps only the part of the line it knows it never sent. You
+can finish typing, then **Review** that text against the live prompt, edit it and paste it without
+pressing Return, or discard it. It stays hidden until you ask to see it: a terminal can be asking
+for a password. Leaving the terminal clears the text. The phone never replays keys, guesses what
+reached the other end, or sends the rest of an interrupted command on its own.
+
 You can type directly into the terminal (with an accessory row for extra keys) or use the composer
 to send a paste plus Return on tap. Back hides the keyboard, then closes the composer without
 discarding its text while you stay in the session. While an agent is waiting, quick-answer buttons

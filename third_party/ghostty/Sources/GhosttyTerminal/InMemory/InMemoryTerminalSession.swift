@@ -68,13 +68,13 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
         lastResize.withLock { $0 }
     }
 
-    public func readViewportText() -> String? {
+    public func readViewportText(fromRow row: UInt16 = 0) -> String? {
         surfaceAccess.withCurrentSurface { surface in
             let topLeft = ghostty_point_s(
                 tag: GHOSTTY_POINT_VIEWPORT,
-                coord: GHOSTTY_POINT_COORD_TOP_LEFT,
+                coord: GHOSTTY_POINT_COORD_EXACT,
                 x: 0,
-                y: 0
+                y: UInt32(row)
             )
             let bottomRight = ghostty_point_s(
                 tag: GHOSTTY_POINT_VIEWPORT,
@@ -97,8 +97,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
             guard let textPtr = out.text, out.text_len > 0 else {
                 return ""
             }
-            let bytes = UnsafeBufferPointer(start: textPtr, count: Int(out.text_len))
-                .map { UInt8(bitPattern: $0) }
+            let bytes = UnsafeRawBufferPointer(start: textPtr, count: Int(out.text_len))
             return String(decoding: bytes, as: UTF8.self)
         } ?? nil
     }

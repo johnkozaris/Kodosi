@@ -230,6 +230,8 @@ private:
     [[nodiscard]] bool grows(const QJsonArray& changes) const;
     void flushText();
     void changeDraft(const QString& draft, bool literal);
+    void followDraft();
+    void saveDraft();
     [[nodiscard]] bool addFilesOf(const QMimeData& mime);
     void prepare(Waiting waiting);
     void prepareNext();
@@ -275,6 +277,9 @@ private:
     QHash<QString, FormDraft> m_forms;
     QString m_reviewing;
     QString m_recoveredDraft;
+    QString m_draftKey;
+    QString m_readingDraft;
+    bool m_draftRestored = false;
     QString m_draft;
     bool m_literalDraft = false;
     QString m_message;

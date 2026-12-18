@@ -5,7 +5,7 @@ use tokio::time::Instant;
 
 use super::{account, saver::Saver};
 use crate::{
-    protocol::{SessionEntry, SessionStatus},
+    protocol::{ConnectionState, SessionEntry, SessionStatus},
     terminal::{ProgramState, TerminalFace},
 };
 
@@ -181,6 +181,16 @@ impl Faces {
     pub(super) fn shown(&self, user: Option<&str>, entry: &SessionEntry) -> TerminalFace {
         if self.transitions.contains_key(&entry.id) {
             return TerminalFace::Chat;
+        }
+        if entry.face.is_none()
+            && entry.program.is_some()
+            && entry.status == SessionStatus::Running
+            && matches!(
+                entry.connection_state,
+                ConnectionState::Local | ConnectionState::Connected
+            )
+        {
+            return TerminalFace::Terminal;
         }
         self.accounts
             .get(account(user))

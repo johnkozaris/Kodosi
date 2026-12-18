@@ -17,6 +17,7 @@
 #include <QPainter>
 #include <QQuickWindow>
 #include <QRegion>
+#include <QSGTransformNode>
 #include <QThreadPool>
 #include <QTimer>
 #include <QtEndian>
@@ -94,6 +95,8 @@ class VideoStream final : public QObject, public VideoSink {
     Q_OBJECT
 
 public:
+    const bool software = QQuickWindow::sceneGraphBackend() == QStringLiteral("software");
+
     bool take(const Frame& frame) noexcept override
     {
         auto* decoder = decoderFor(frame.codec, frame.key);
@@ -107,6 +110,9 @@ public:
             m_decoder.reset();
             return false;
         }
+        // The software scene graph cannot execute the YUV shader. Convert on the decoder thread.
+        if (*decoded && software && !(*decoded)->rasterize())
+            return false;
         if (*decoded)
             show({ std::move(*decoded), frame.region });
         return true;
@@ -243,7 +249,7 @@ private:
         if (wire > static_cast<quint8>(VideoCodec::Hevc))
             return nullptr;
         const auto codec = static_cast<VideoCodec>(wire);
-        const auto gpu = videoGpu();
+        const auto gpu = software ? nullptr : videoGpu();
         const bool current
             = m_decoder && m_decoder->codec() == codec && (!m_decoder->onGpu() || (gpu && gpu->decodes(codec)));
         if (!current && key)
@@ -368,7 +374,8 @@ private:
             if (found == m_feeds.end() || !found->still)
                 continue;
             const auto size = found->still->size();
-            bytes += qsizetype(size.width()) * size.height() * 3 / 2;
+            bytes += found->still->image().isNull() ? qsizetype(size.width()) * size.height() * 3 / 2
+                                                   : found->still->image().sizeInBytes();
             if (bytes > mostKeptBytes)
                 found->still.reset();
         }
@@ -402,7 +409,8 @@ StreamVideo::StreamVideo(const QString& key, QQuickItem* parent)
                 watch(false);
         });
     }
-    videoGpu();
+    if (!m_stream->software)
+        videoGpu();
     m_settle.setSingleShot(true);
     m_settle.setInterval(settleWait);
     connect(&m_settle, &QTimer::timeout, this, [this] {
@@ -507,6 +515,8 @@ void StreamVideo::takeUp()
     resume(feed->view);
     if (feed->still && !m_frame) {
         m_frame = std::move(feed->still);
+        m_pixels = m_frame->image();
+        m_changedRows = m_pixels.rect();
         m_region = feed->region;
         update();
     }
@@ -602,7 +612,8 @@ void StreamVideo::watch(bool allowLayer)
     m_sentSize = sizeMessage();
     m_watching = true;
     static bool waited = false;
-    const auto gpu = videoGpu(layer || std::exchange(waited, true) ? std::chrono::milliseconds {} : gpuWait);
+    const auto gpu = m_stream->software ? nullptr
+        : videoGpu(layer || std::exchange(waited, true) ? std::chrono::milliseconds {} : gpuWait);
     const auto decoder = [&gpu](const QString& codec, VideoCodec decoded) {
         return QJsonObject { { QStringLiteral("codec"), codec },
             { QStringLiteral("detail"), true },
@@ -717,8 +728,8 @@ void StreamVideo::showPicture()
     auto [picture, stale, reset, patches] = m_stream->takeShown();
     if (picture.frame) {
         stopLayer();
-        m_pixels = {};
-        m_changedRows = {};
+        m_pixels = picture.frame->image();
+        m_changedRows = m_pixels.rect();
         const bool moved = picture.region != m_region;
         m_frame = std::move(picture.frame);
         m_region = picture.region;
@@ -989,26 +1000,38 @@ QRectF StreamVideo::pictureRect() const
 
 QSGNode* StreamVideo::updatePaintNode(QSGNode* node, UpdatePaintNodeData*)
 {
-    if (!m_pixels.isNull() && window())
-        return BrowserSurface::draw(*window(), node, m_pixels, std::exchange(m_changedRows, {}), pictureRect(), 1.0 - 0.5 * m_rest);
-    auto* video = dynamic_cast<VideoNode*>(node);
-    if (!video)
+    if (!window() || (m_pixels.isNull() && (!m_frame || m_stream->software))) {
         delete node;
-    if (!m_frame) {
-        delete video;
         return nullptr;
     }
-    if (video == nullptr)
-        video = new VideoNode;
-    video->show(m_frame, pictureRect(), static_cast<float>(m_rest));
-    if (m_detail.isNull() || !window()) {
-        delete video->firstChild();
-    } else if (auto* overlay = BrowserSurface::draw(*window(), video->firstChild(), m_detail,
+    // The software renderer only caches inherited transforms on state nodes, not plain QSGNodes.
+    if (!node)
+        node = new QSGTransformNode;
+    auto* base = node->firstChild();
+    if (!m_pixels.isNull()) {
+        base = BrowserSurface::draw(*window(), base, m_pixels, std::exchange(m_changedRows, {}), pictureRect(), 1.0 - 0.5 * m_rest);
+        if (!base) {
+            delete node;
+            return nullptr;
+        }
+    } else {
+        auto* video = dynamic_cast<VideoNode*>(base);
+        if (!video) {
+            delete base;
+            base = video = new VideoNode;
+        }
+        video->show(m_frame, pictureRect(), static_cast<float>(m_rest));
+    }
+    if (!base->parent())
+        node->prependChildNode(base);
+    if (m_detail.isNull()) {
+        delete base->nextSibling();
+    } else if (auto* overlay = BrowserSurface::draw(*window(), base->nextSibling(), m_detail,
                    std::exchange(m_changedDetail, {}), pictureRect(), 1.0 - m_rest);
                overlay && !overlay->parent()) {
-        video->appendChildNode(overlay);
+        node->appendChildNode(overlay);
     }
-    return video;
+    return node;
 }
 
 void StreamVideo::geometryChange(const QRectF& next, const QRectF& previous)
