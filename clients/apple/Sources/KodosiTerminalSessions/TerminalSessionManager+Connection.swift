@@ -15,29 +15,29 @@ extension TerminalSessionManager {
                 self?.handleControlFrame(data, sessionId: sessionId, token: token, resizeDelivery: resizeDelivery)
             }
         }
-        let link = RuntimeLink(sessionId: sessionId, token: token, runtime: runtimeHandle)
+        let link = RuntimeLink(sessionId: sessionId, token: token)
         runtimeHandle.connectTerminal(sessionId: sessionId, connection: .init(
             subscriptionId: token.subscriptionId,
             subscriptionGeneration: token.subscriptionGeneration,
             onData: outputHandler(link, renderer: renderer),
             onControl: controlHandler(link, controls: controls, renderer: renderer),
             onCheckpoint: checkpointHandler(link, renderer: renderer),
-            onConnectionResult: connectionResultHandler(link, resizeDelivery: resizeDelivery),
+            onConnectionFailure: connectionFailureHandler(link, resizeDelivery: resizeDelivery),
         ))
     }
 
-    func handleControlFrame(
+    private func handleControlFrame(
         _ data: Data,
         sessionId: String,
         token: TerminalConnectionToken,
-        resizeDelivery: ResizeDeliveryState? = nil,
+        resizeDelivery: ResizeDeliveryState,
     ) {
         TerminalControlFrames.handle(
             data,
             sessionId: sessionId,
             handlers: .init(
                 onClosed: { [weak self, token, resizeDelivery] reason in
-                    resizeDelivery?.reset()
+                    resizeDelivery.reset()
                     token.deactivate()
                     guard self?.sessions[sessionId]?.token === token else { return }
                     self?.renderStateBySession[sessionId] = .closed(reason)
@@ -54,11 +54,11 @@ extension TerminalSessionManager {
                     self?.onFocusResult(sessionId, incarnationId, requestId, accepted)
                 },
                 onResizeApplied: { [weak self, token] identity in
-                    guard resizeDelivery?.apply(identity) == true, self?.sessions[sessionId]?.token === token else { return }
+                    guard resizeDelivery.apply(identity), self?.sessions[sessionId]?.token === token else { return }
                     self?.resizeNotesBySession.removeValue(forKey: sessionId)
                 },
                 onResizeRejected: { [weak self, token] identity, reason in
-                    guard resizeDelivery?.reject(identity) == true, let managed = self?.sessions[sessionId], managed.token === token else { return }
+                    guard resizeDelivery.reject(identity), let managed = self?.sessions[sessionId], managed.token === token else { return }
                     managed.reflow.cancel()
                     if let reason {
                         self?.resizeNotesBySession[sessionId] = reason
@@ -76,14 +76,13 @@ extension TerminalSessionManager {
 private struct RuntimeLink: Sendable {
     let sessionId: String
     let token: TerminalConnectionToken
-    let runtime: RuntimeHandle
 }
 
 private extension TerminalSessionManager {
     func fail(_ link: RuntimeLink, message: String) {
         guard sessions[link.sessionId]?.token === link.token else { return }
-        link.runtime.disconnectTerminal(sessionId: link.sessionId, subscriptionId: link.token.subscriptionId,
-                                        subscriptionGeneration: link.token.subscriptionGeneration)
+        runtimeHandle.disconnectTerminal(sessionId: link.sessionId, subscriptionId: link.token.subscriptionId,
+                                         subscriptionGeneration: link.token.subscriptionGeneration)
         renderStateBySession[link.sessionId] = .failed(message)
     }
 
@@ -149,17 +148,14 @@ private extension TerminalSessionManager {
         }
     }
 
-    func connectionResultHandler(
+    func connectionFailureHandler(
         _ link: RuntimeLink, resizeDelivery: ResizeDeliveryState,
-    ) -> TerminalSubscriptionRegistry.ConnectionResult {
-        { [weak self] accepted, message in
-            guard !accepted else { return }
+    ) -> TerminalSubscriptionRegistry.ConnectionFailure {
+        { [weak self] message in
             Task { @MainActor [weak self] in
                 guard self?.sessions[link.sessionId]?.token === link.token, link.token.deactivate() else { return }
                 resizeDelivery.reset()
-                self?.renderStateBySession[link.sessionId] = .failed(
-                    message ?? String(localized: "The session could not connect.", bundle: .module),
-                )
+                self?.renderStateBySession[link.sessionId] = .failed(message)
             }
         }
     }

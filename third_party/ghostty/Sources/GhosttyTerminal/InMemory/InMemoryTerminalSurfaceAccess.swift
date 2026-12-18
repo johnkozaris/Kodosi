@@ -26,7 +26,7 @@ final class TerminalSurfaceAttachment {
 
 final class InMemoryTerminalSurfaceAccess: @unchecked Sendable {
     typealias Write = @Sendable (ghostty_surface_t, Data) -> Void
-    typealias HostResize = @Sendable (ghostty_surface_t, InMemoryTerminalViewport) -> Bool
+    typealias HostResize = @Sendable (ghostty_surface_t, TerminalGridMetrics) -> Bool
     typealias Restore = @Sendable (ghostty_surface_t, Span<UInt8>, Bool) -> Bool
 
     // Bytes may be appended only while this is the queued tail, under lock.
@@ -38,7 +38,7 @@ final class InMemoryTerminalSurfaceAccess: @unchecked Sendable {
 
     private enum Operation: Sendable {
         case write(Batch)
-        case hostResize(InMemoryTerminalViewport)
+        case hostResize(TerminalGridMetrics)
 
         var byteCount: Int {
             guard case let .write(batch) = self else { return 0 }
@@ -147,7 +147,7 @@ final class InMemoryTerminalSurfaceAccess: @unchecked Sendable {
     }
 
     @discardableResult
-    func enqueueHostResize(_ viewport: InMemoryTerminalViewport) -> Bool {
+    func enqueueHostResize(_ viewport: TerminalGridMetrics) -> Bool {
         admit(.hostResize(viewport))
     }
 

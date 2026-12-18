@@ -6,20 +6,20 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     private static let slowSurfaceWriteThreshold: Duration = .milliseconds(500)
 
     private let surfaceAccess: InMemoryTerminalSurfaceAccess
-    private let lastResize = Mutex<InMemoryTerminalViewport?>(nil)
+    private let lastResize = Mutex<TerminalGridMetrics?>(nil)
     private let writeHandler: @Sendable (Data) -> Void
-    private let resizeHandler: @Sendable (InMemoryTerminalViewport, UInt64) -> Void
+    private let resizeHandler: @Sendable (TerminalGridMetrics, UInt64) -> Void
 
     public convenience init(
         write: @escaping @Sendable (Data) -> Void,
-        resize: @escaping @Sendable (InMemoryTerminalViewport, UInt64) -> Void
+        resize: @escaping @Sendable (TerminalGridMetrics, UInt64) -> Void
     ) {
         self.init(write: write, resize: resize, surfaceWrite: Self.writeToSurface)
     }
 
     init(
         write: @escaping @Sendable (Data) -> Void,
-        resize: @escaping @Sendable (InMemoryTerminalViewport, UInt64) -> Void,
+        resize: @escaping @Sendable (TerminalGridMetrics, UInt64) -> Void,
         surfaceWrite: @escaping InMemoryTerminalSurfaceAccess.Write,
         surfaceHostResize: @escaping InMemoryTerminalSurfaceAccess.HostResize =
             InMemoryTerminalSession.resizeSurfaceToHost,
@@ -64,7 +64,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
         return currentSurface == surface
     }
 
-    public var viewport: InMemoryTerminalViewport? {
+    public var viewport: TerminalGridMetrics? {
         lastResize.withLock { $0 }
     }
 
@@ -104,15 +104,14 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     }
 
     func updateViewport(_ size: TerminalGridMetrics) {
+        let changed = lastResize.withLock { last in
+            guard size != last else { return false }
+            last = size
+            return true
+        }
+        guard changed else { return }
         TerminalDebugLog.log(.metrics, "in-memory viewport update \(size.debugSummary)")
-        dispatchResize(InMemoryTerminalViewport(
-            columns: size.columns,
-            rows: size.rows,
-            widthPixels: size.widthPixels,
-            heightPixels: size.heightPixels,
-            cellWidthPixels: size.cellWidthPixels,
-            cellHeightPixels: size.cellHeightPixels
-        ))
+        resizeHandler(size, surfaceGeneration)
     }
 
     @discardableResult
@@ -133,7 +132,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     }
 
     @discardableResult
-    public func applyHostResize(_ viewport: InMemoryTerminalViewport) -> Bool {
+    public func applyHostResize(_ viewport: TerminalGridMetrics) -> Bool {
         guard surfaceAccess.enqueueHostResize(viewport) else {
             TerminalDebugLog.log(
                 .metrics,
@@ -194,52 +193,6 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
         session.writeHandler(data)
     }
 
-    static let receiveResizeCallback: ghostty_surface_receive_resize_cb = { userdata, cols, rows, widthPx, heightPx in
-        guard userdata != nil else { return }
-        TerminalDebugLog.log(
-            .metrics,
-            "view resize observed, the host sets the grid cols=\(cols) rows=\(rows) pixels=\(widthPx)x\(heightPx)"
-        )
-    }
-
-    private func dispatchResize(_ resize: InMemoryTerminalViewport) {
-        let (mergedResize, changed) = lastResize.withLock { last in
-            let merged = Self.mergedResize(resize, last: last)
-            guard merged != last else { return (merged, false) }
-            last = merged
-            return (merged, true)
-        }
-        guard changed else {
-            TerminalDebugLog.log(
-                .metrics,
-                "resize unchanged cols=\(mergedResize.columns) rows=\(mergedResize.rows) pixels=\(mergedResize.widthPixels)x\(mergedResize.heightPixels) cell=\(mergedResize.cellWidthPixels)x\(mergedResize.cellHeightPixels)"
-            )
-            return
-        }
-
-        TerminalDebugLog.log(
-            .metrics,
-            "resize dispatched cols=\(mergedResize.columns) rows=\(mergedResize.rows) pixels=\(mergedResize.widthPixels)x\(mergedResize.heightPixels) cell=\(mergedResize.cellWidthPixels)x\(mergedResize.cellHeightPixels)"
-        )
-        resizeHandler(mergedResize, surfaceGeneration)
-    }
-
-    private static func mergedResize(
-        _ resize: InMemoryTerminalViewport,
-        last lastResize: InMemoryTerminalViewport?
-    ) -> InMemoryTerminalViewport {
-        guard let lastResize else { return resize }
-
-        return InMemoryTerminalViewport(
-            columns: resize.columns,
-            rows: resize.rows,
-            widthPixels: resize.widthPixels == 0 ? lastResize.widthPixels : resize.widthPixels,
-            heightPixels: resize.heightPixels == 0 ? lastResize.heightPixels : resize.heightPixels,
-            cellWidthPixels: resize.cellWidthPixels == 0 ? lastResize.cellWidthPixels : resize.cellWidthPixels,
-            cellHeightPixels: resize.cellHeightPixels == 0 ? lastResize.cellHeightPixels : resize.cellHeightPixels
-        )
-    }
-
     func waitForPendingOutput() {
         surfaceAccess.waitForPendingOutput()
     }
@@ -263,7 +216,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
 
     private static func resizeSurfaceToHost(
         _ surface: ghostty_surface_t,
-        _ viewport: InMemoryTerminalViewport
+        _ viewport: TerminalGridMetrics
     ) -> Bool {
         ghostty_surface_host_resize(
             surface,

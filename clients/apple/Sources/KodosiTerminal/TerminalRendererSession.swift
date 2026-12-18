@@ -11,6 +11,15 @@ import Synchronization
 
 public typealias TerminalFocusRevoker = @MainActor () -> Void
 
+private extension TerminalViewport {
+    init(_ grid: TerminalGridMetrics) {
+        self.init(
+            columns: grid.columns, rows: grid.rows,
+            cellWidthPixels: grid.cellWidthPixels, cellHeightPixels: grid.cellHeightPixels,
+        )
+    }
+}
+
 private final class TerminalInputAuthority: Sendable {
     private let allowed = Mutex(true)
 
@@ -157,15 +166,7 @@ public final class TerminalRendererSession: ObservableObject {
                 write(data)
             },
             resize: { viewport, generation in
-                resize(
-                    TerminalViewport(
-                        columns: viewport.columns,
-                        rows: viewport.rows,
-                        cellWidthPixels: viewport.cellWidthPixels,
-                        cellHeightPixels: viewport.cellHeightPixels,
-                    ),
-                    generation,
-                )
+                resize(TerminalViewport(viewport), generation)
             },
         )
         self.backend = backend
@@ -188,14 +189,7 @@ public final class TerminalRendererSession: ObservableObject {
     }
 
     public var currentViewport: TerminalViewport? {
-        backend.viewport.map {
-            TerminalViewport(
-                columns: $0.columns,
-                rows: $0.rows,
-                cellWidthPixels: $0.cellWidthPixels,
-                cellHeightPixels: $0.cellHeightPixels,
-            )
-        }
+        backend.viewport.map(TerminalViewport.init)
     }
 
     public func setAllowsInput(_ allowsInput: Bool) {
@@ -415,7 +409,7 @@ public final class TerminalRendererSession: ObservableObject {
 
     @discardableResult
     public nonisolated func applyHostResize(_ viewport: TerminalViewport) -> Bool {
-        guard backend.applyHostResize(InMemoryTerminalViewport(
+        guard backend.applyHostResize(TerminalGridMetrics(
             columns: viewport.columns,
             rows: viewport.rows,
             cellWidthPixels: viewport.cellWidthPixels,

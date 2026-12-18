@@ -66,7 +66,7 @@ struct InMemoryTerminalSessionOutputQueueTests {
         for _ in 0..<512 {
             #expect(session.receive("a"))
         }
-        #expect(session.applyHostResize(InMemoryTerminalViewport(columns: 80, rows: 24)))
+        #expect(session.applyHostResize(TerminalGridMetrics(columns: 80, rows: 24)))
         #expect(session.receive("b"))
         #expect(session.receive("c"))
         resume.signal()
@@ -161,7 +161,7 @@ struct InMemoryTerminalSessionOutputQueueTests {
         session.setSurface(testSurface(22))
         session.receive("blocking")
         #expect(writeStarted.wait(timeout: .now() + 1) == .success)
-        #expect(session.applyHostResize(InMemoryTerminalViewport(
+        #expect(session.applyHostResize(TerminalGridMetrics(
             columns: 20, rows: 5, cellWidthPixels: 7, cellHeightPixels: 15
         )))
         session.receive("after")
@@ -182,7 +182,7 @@ struct InMemoryTerminalSessionOutputQueueTests {
             }
         )
         session.receive("first")
-        session.applyHostResize(InMemoryTerminalViewport(columns: 30, rows: 8))
+        session.applyHostResize(TerminalGridMetrics(columns: 30, rows: 8))
         session.receive("second")
         session.setSurface(testSurface(23))
         session.waitForPendingOutput()
@@ -208,7 +208,7 @@ struct InMemoryTerminalSessionOutputQueueTests {
             }
         )
         session.setSurface(testSurface(24))
-        #expect(session.applyHostResize(InMemoryTerminalViewport(columns: 20, rows: 5)))
+        #expect(session.applyHostResize(TerminalGridMetrics(columns: 20, rows: 5)))
         #expect(resizeStarted.wait(timeout: .now() + 1) == .success)
         #expect(session.receive("queued"))
         allowResizeToFail.signal()
@@ -468,7 +468,7 @@ struct InMemoryTerminalSessionOutputQueueTests {
         session.setSurface(testSurface(6), onScreenChange: { changes.append(1) })
 
         session.receive("one")
-        #expect(session.applyHostResize(InMemoryTerminalViewport(columns: 80, rows: 24)))
+        #expect(session.applyHostResize(TerminalGridMetrics(columns: 80, rows: 24)))
         session.receive("two")
         session.waitForPendingOutput()
         await mainQueueTurn()

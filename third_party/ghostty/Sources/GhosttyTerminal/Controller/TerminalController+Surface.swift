@@ -14,7 +14,6 @@ extension TerminalController {
         surfaceConfig.backend = GHOSTTY_SURFACE_IO_BACKEND_HOST_MANAGED
         surfaceConfig.receive_userdata = surfaceConfig.userdata
         surfaceConfig.receive_buffer = InMemoryTerminalSession.receiveBufferCallback
-        surfaceConfig.receive_resize = InMemoryTerminalSession.receiveResizeCallback
 
         if let fontSize = configuration.fontSize {
             surfaceConfig.font_size = fontSize

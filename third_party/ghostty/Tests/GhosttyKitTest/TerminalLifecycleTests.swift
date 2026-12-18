@@ -4,11 +4,11 @@ import GhosttyKit
 @testable import GhosttyTerminal
 import Testing
 
-private let viewGrids = LockedValues<InMemoryTerminalViewport>()
+private let viewGrids = LockedValues<TerminalGridMetrics>()
 
 private func recordViewGrids(_ config: inout ghostty_surface_config_s) {
     config.receive_resize = { _, columns, rows, _, _ in
-        viewGrids.append(InMemoryTerminalViewport(columns: columns, rows: rows))
+        viewGrids.append(TerminalGridMetrics(columns: columns, rows: rows))
     }
 }
 
@@ -121,7 +121,7 @@ struct TerminalLifecycleTests {
             return session.readViewportText()?.count { $0 == "x" }
         }
 
-        #expect(session.applyHostResize(InMemoryTerminalViewport(
+        #expect(session.applyHostResize(TerminalGridMetrics(
             columns: 10, rows: 4, cellWidthPixels: 7, cellHeightPixels: 15
         )))
         #expect(session.receive(String(repeating: "x", count: 25) + "\r\ny\r\nz"))
@@ -167,13 +167,13 @@ struct TerminalLifecycleTests {
             ghostty_surface_free(surface)
             controller.remove(bridge)
         }
-        #expect(session.applyHostResize(InMemoryTerminalViewport(
+        #expect(session.applyHostResize(TerminalGridMetrics(
             columns: 10, rows: 4, cellWidthPixels: 7, cellHeightPixels: 15
         )))
         session.waitForPendingOutput()
         let hostGrid = ghostty_surface_size(surface)
-        let wider = InMemoryTerminalViewport(columns: 11, rows: 4)
-        let fitting = InMemoryTerminalViewport(columns: 10, rows: 4)
+        let wider = TerminalGridMetrics(columns: 11, rows: 4)
+        let fitting = TerminalGridMetrics(columns: 10, rows: 4)
 
         ghostty_surface_set_size(surface, hostGrid.width_px + hostGrid.cell_width_px, hostGrid.height_px)
         #expect(await viewGrids.last(after: earlierViewGrids, awaiting: wider) == wider)
@@ -356,7 +356,7 @@ struct TerminalLifecycleTests {
 
     @Test
     func `only the view that shows a terminal sets its size`() async throws {
-        let sizes = LockedValues<InMemoryTerminalViewport>()
+        let sizes = LockedValues<TerminalGridMetrics>()
         let session = InMemoryTerminalSession(write: { _ in }, resize: { size, _ in sizes.append(size) })
         let controller = TerminalController()
         let earlier = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
@@ -389,7 +389,7 @@ struct TerminalLifecycleTests {
                 cellWidthPixels: cell.cell_width_px,
                 cellHeightPixels: cell.cell_height_px
             )
-            return InMemoryTerminalViewport(columns: metrics.columns, rows: metrics.rows)
+            return TerminalGridMetrics(columns: metrics.columns, rows: metrics.rows)
         }
         let reports = sizes.values.count
 
