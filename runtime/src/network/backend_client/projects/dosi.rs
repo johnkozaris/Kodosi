@@ -195,10 +195,20 @@ impl BackendClient {
 
     pub(crate) async fn dosi_read(&self, account: Uuid, after: u64) -> Result<DosiLog> {
         let credentials = self.enrolled_credentials(account)?;
-        let project = self.own_hidden(&credentials, Hidden::Dosi).await?;
+        match self.dosi_read_once(&credentials, after).await {
+            // A reset can retire the pinned conversation. Retry only the read.
+            Err(Error::Backend { status: 404, .. }) => {
+                self.dosi_read_once(&credentials, after).await
+            }
+            result => result,
+        }
+    }
+
+    async fn dosi_read_once(&self, credentials: &Credentials, after: u64) -> Result<DosiLog> {
+        let project = self.own_hidden(credentials, Hidden::Dosi).await?;
         if after > 0
             && self
-                .project_kept(RECORDS, &credentials)?
+                .project_kept(RECORDS, credentials)?
                 .is_some_and(|records| records != project)
         {
             return Ok(DosiLog {
@@ -206,11 +216,11 @@ impl BackendClient {
                 ..DosiLog::default()
             });
         }
-        let read = self.read_dosi(&credentials, project, after).await;
+        let read = self.read_dosi(credentials, project, after).await;
         let log = self
-            .hidden_kept(&credentials, Hidden::Dosi, project, read)
+            .hidden_kept(credentials, Hidden::Dosi, project, read)
             .await?;
-        self.keep_project(RECORDS, &credentials, Some(project))?;
+        self.keep_project(RECORDS, credentials, Some(project))?;
         Ok(log)
     }
 

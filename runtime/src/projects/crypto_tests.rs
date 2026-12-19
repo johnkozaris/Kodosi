@@ -13,7 +13,10 @@ pub(crate) fn person() -> (DeviceKeys, IdentityBundle) {
     person_with(Uuid::now_v7().to_string(), None)
 }
 
-fn person_with(user: String, list_expires_at_ms: Option<u64>) -> (DeviceKeys, IdentityBundle) {
+pub(crate) fn person_with(
+    user: String,
+    list_expires_at_ms: Option<u64>,
+) -> (DeviceKeys, IdentityBundle) {
     let keys = DeviceKeys::generate().unwrap();
     let certificate = build_self_cert(
         &user,

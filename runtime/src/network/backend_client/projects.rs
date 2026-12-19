@@ -135,8 +135,18 @@ impl CachedProject {
 }
 
 impl ProjectCache {
+    fn for_device(credentials: &Credentials) -> Self {
+        Self {
+            generation: credentials.generation,
+            registered: Some(credentials.keys.device_id.clone()),
+            ..Self::default()
+        }
+    }
+
     fn current(&self, credentials: &Credentials) -> Result<()> {
-        (self.generation == credentials.generation).ok_or(Error::Stale)
+        (self.generation == credentials.generation
+            && self.registered.as_ref() == Some(&credentials.keys.device_id))
+        .ok_or(Error::Stale)
     }
 
     fn sequence(&self, credentials: &Credentials, project: Uuid) -> Result<Option<u64>> {
@@ -213,7 +223,7 @@ impl ProjectCache {
     }
 
     fn absorb(&mut self, credentials: &Credentials, project: Uuid, item: &Item) {
-        if self.generation == credentials.generation
+        if self.current(credentials).is_ok()
             && let (Some(cached), Some(content)) =
                 (self.projects.get(&project), self.contents.get_mut(&project))
             && item.sequence == content.sequence + 1
@@ -592,17 +602,15 @@ impl BackendClient {
     }
 
     pub(super) async fn register_project_key(&self, credentials: &Credentials) -> Result<()> {
+        if self
+            .inner
+            .projects
+            .lock()
+            .await
+            .current(credentials)
+            .is_ok()
         {
-            let mut cache = self.inner.projects.lock().await;
-            if cache.generation != credentials.generation {
-                *cache = ProjectCache {
-                    generation: credentials.generation,
-                    ..ProjectCache::default()
-                };
-            }
-            if cache.registered.as_ref() == Some(&credentials.keys.device_id) {
-                return Ok(());
-            }
+            return Ok(());
         }
         let proof = project_key_proof(
             &credentials.user_id,
@@ -612,7 +620,16 @@ impl BackendClient {
         let signature = crypto::sign(credentials.keys.signing_key(), &proof)?;
         let _response: Value = self.inner.http.device(Method::PUT, "api/me/project-key", credentials,
             Some(json!({"publicKey":BASE64.encode(credentials.keys.project_public()),"signature":BASE64.encode(signature)}))).await?;
-        self.inner.projects.lock().await.registered = Some(credentials.keys.device_id.clone());
+        let mut cache = self.inner.projects.lock().await;
+        let current = self.credentials()?;
+        if current.generation != credentials.generation
+            || current.keys.device_id != credentials.keys.device_id
+        {
+            return Err(Error::Stale);
+        }
+        if cache.current(credentials).is_err() {
+            *cache = ProjectCache::for_device(credentials);
+        }
         Ok(())
     }
 
@@ -898,12 +915,15 @@ impl BackendClient {
                 .ok_or_else(|| invalid("Project owner identity is missing."))?
                 .root();
         }
-        if let Some(saved) = self
-            .project_heads()?
-            .1
-            .get(&credentials.user_id)
-            .and_then(|projects| projects.get(&project))
-            .and_then(|head| head.owner_root)
+        // A private project belongs to the current identity, even on a device that
+        // remembers its history from before the owner started fresh.
+        if self.inner.projects.lock().await.hides(project).is_none()
+            && let Some(saved) = self
+                .project_heads()?
+                .1
+                .get(&credentials.user_id)
+                .and_then(|projects| projects.get(&project))
+                .and_then(|head| head.owner_root)
         {
             return Ok(saved);
         }
@@ -973,24 +993,29 @@ impl BackendClient {
                 return Err(invalid("Project key history is incomplete."));
             }
             for signed in history.states {
-                let verified = project_crypto::verify_state(
+                let verified = match project_crypto::verify_state(
                     &signed,
                     project,
                     &history.owner_user_id,
                     &anchor,
                     cached.states.last_key_value().map(|(_, state)| state),
-                )
-                .map_err(|error| match error {
-                    Error::Trust(_)
+                ) {
+                    Err(Error::Trust(reason))
                         if cached.states.is_empty()
                             && history.owner_user_id == credentials.user_id =>
                     {
-                        invalid(
-                            "You made this project before you started fresh. Delete it and make a new project.",
-                        )
+                        return Err(match self.inner.projects.lock().await.hides(project) {
+                            Some(Hidden::Dosi) => Error::Trust(text!(
+                                "Kodosi could not verify your conversation with Dosi."
+                            )),
+                            Some(_) => Error::Trust(reason),
+                            None => invalid(
+                                "You made this project before you started fresh. Delete it and make a new project.",
+                            ),
+                        });
                     }
-                    error => error,
-                })?;
+                    result => result?,
+                };
                 if let Ok(key) =
                     project_crypto::unwrap(&verified.state, &credentials.user_id, &credentials.keys)
                 {
@@ -1030,9 +1055,7 @@ impl BackendClient {
         mut cached: CachedProject,
     ) -> Result<CachedProject> {
         let mut cache = self.inner.projects.lock().await;
-        if cache.generation != credentials.generation {
-            return Err(Error::Stale);
-        }
+        cache.current(credentials)?;
         let current = cached
             .states
             .last_key_value()
@@ -1353,7 +1376,7 @@ impl BackendClient {
 
     async fn members_checked(&self, credentials: &Credentials, project: Uuid) -> bool {
         let cache = self.inner.projects.lock().await;
-        cache.generation == credentials.generation
+        cache.current(credentials).is_ok()
             && cache
                 .projects
                 .get(&project)
@@ -1363,7 +1386,7 @@ impl BackendClient {
 
     async fn mark_members_checked(&self, credentials: &Credentials, project: Uuid) {
         let mut cache = self.inner.projects.lock().await;
-        if cache.generation == credentials.generation
+        if cache.current(credentials).is_ok()
             && let Some(cached) = cache.projects.get_mut(&project)
         {
             cached.members_checked = Some(tokio::time::Instant::now());
@@ -1378,8 +1401,7 @@ impl BackendClient {
     ) -> Result<()> {
         {
             let cache = self.inner.projects.lock().await;
-            if cache.generation == credentials.generation
-                && cache.registered.as_ref() == Some(&credentials.keys.device_id)
+            if cache.current(credentials).is_ok()
                 && let Some(cached) = cache.projects.get(&project)
                 && let Some((&latest, _)) = cached.states.last_key_value()
                 && version.is_none_or(|version| latest >= version)
@@ -1689,11 +1711,13 @@ impl BackendClient {
             .retain(|kind, kept| *kind == Hidden::Speech || *kept != project);
     }
 
-    async fn forget_hidden_project(&self, project: Uuid) {
+    async fn forget_hidden_project(&self, credentials: &Credentials, project: Uuid) -> Result<()> {
         let mut cache = self.inner.projects.lock().await;
+        cache.current(credentials)?;
         cache.projects.remove(&project);
         cache.contents.remove(&project);
         cache.hidden.retain(|_, kept| *kept != project);
+        Ok(())
     }
 
     pub(super) async fn refresh_project(

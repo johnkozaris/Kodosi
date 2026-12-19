@@ -100,25 +100,27 @@ fn friends_who_part_end_only_the_projects_that_one_of_them_owns() {
 
 #[tokio::test]
 async fn a_device_with_new_keys_registers_its_own_project_key() {
-    let (_root, network) = fixture();
-    let credentials = project_credentials(
-        &network,
-        Uuid::now_v7().to_string(),
-        Arc::new(DeviceKeys::generate().unwrap()),
-    );
-    *network.inner.projects.lock().await = ProjectCache {
-        generation: credentials.generation,
-        registered: Some(credentials.keys.device_id.clone()),
-        ..ProjectCache::default()
-    };
+    let (_root, network, credentials, fake) = dosi_project().await;
     network.register_project_key(&credentials).await.unwrap();
+    assert!(fake.take_requests().is_empty());
     let replaced = Credentials {
         keys: Arc::new(DeviceKeys::generate().unwrap()),
-        ..credentials
+        ..credentials.clone()
     };
+    *network.inner.credentials.write().unwrap() = Some(replaced.clone());
     assert!(matches!(
-        network.register_project_key(&replaced).await,
-        Err(Error::Unreachable)
+        network.writing_key(&replaced, fake.project).await,
+        Err(Error::Stale)
+    ));
+    network.register_project_key(&replaced).await.unwrap();
+    assert_eq!(fake.take_requests(), ["PUT /api/me/project-key"]);
+    assert!(matches!(
+        network.writing_key(&replaced, fake.project).await,
+        Err(Error::ProjectKeysPending(_))
+    ));
+    assert!(matches!(
+        network.register_project_key(&credentials).await,
+        Err(Error::Stale)
     ));
 }
 
@@ -282,9 +284,8 @@ async fn a_key_made_by_someone_who_left_is_replaced_before_anyone_writes_with_it
     let mut left = departure(&bob, &member, &bob_key);
     assert!(left.key_maker_left());
     let mut cache = ProjectCache {
-        generation: credentials.generation,
         projects: BTreeMap::from([(project, left.clone())]),
-        ..ProjectCache::default()
+        ..ProjectCache::for_device(&credentials)
     };
     assert!(cache.writing_key(&credentials, project).is_err());
     let body = network
@@ -381,9 +382,8 @@ async fn a_device_keeps_the_project_state_that_it_signed_when_the_server_withhol
         ..CachedProject::default()
     };
     *network.inner.projects.lock().await = ProjectCache {
-        generation: credentials.generation,
         projects: BTreeMap::from([(project, withheld.clone())]),
-        ..ProjectCache::default()
+        ..ProjectCache::for_device(&credentials)
     };
 
     network
@@ -400,7 +400,7 @@ async fn a_device_keeps_the_project_state_that_it_signed_when_the_server_withhol
         .map(|(version, state)| (*version, state.state.members.contains_key(&member)));
     assert_eq!(kept, Some((2, false)));
     let restarted = BackendClient::new(network.inner.config.clone()).unwrap();
-    restarted.inner.projects.lock().await.generation = credentials.generation;
+    *restarted.inner.projects.lock().await = ProjectCache::for_device(&credentials);
     assert!(
         restarted
             .remember_project(&credentials, project, withheld)
@@ -432,7 +432,7 @@ async fn a_check_that_read_an_older_project_history_takes_the_newer_one_that_con
     let (storage, network) = fixture();
     std::fs::create_dir_all(storage.path().join("network")).unwrap();
     let credentials = project_credentials(&network, user, Arc::new(keys));
-    network.inner.projects.lock().await.generation = credentials.generation;
+    *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
     network
         .remember_project(&credentials, project, third)
         .await
@@ -592,6 +592,9 @@ impl FakeProject {
             _ => {}
         }
         self.requests.lock().unwrap().push(line.to_owned());
+        if path == "/api/me/project-key" {
+            return Value::Null;
+        }
         if method == "GET" {
             return self.page(query);
         }
@@ -655,10 +658,8 @@ async fn fake_project() -> (
     .unwrap();
     let credentials = project_credentials(&network, fake.user.clone(), Arc::clone(&fake.keys));
     *network.inner.projects.lock().await = ProjectCache {
-        generation: credentials.generation,
         projects: BTreeMap::from([(project, cached)]),
-        registered: Some(fake.keys.device_id.clone()),
-        ..ProjectCache::default()
+        ..ProjectCache::for_device(&credentials)
     };
     (storage, network, credentials, fake)
 }
@@ -1427,11 +1428,7 @@ async fn a_project_that_this_device_cannot_read_stops_a_parting_only_when_the_ot
     let address = format!("http://{}", listener.local_addr().unwrap());
     let (_root, network, user) = signed_in_at(&address).await;
     let credentials = network.credentials().unwrap();
-    *network.inner.projects.lock().await = ProjectCache {
-        generation: credentials.generation,
-        registered: Some(credentials.keys.device_id.clone()),
-        ..ProjectCache::default()
-    };
+    *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
     let (without, with) = (Uuid::now_v7(), Uuid::now_v7());
     let other = Uuid::now_v7().to_string();
     let missing = (404, json!({"error": "Project keys are missing."}));
@@ -1681,7 +1678,7 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
     let key = project_crypto::unwrap(&verified.state, &user, &credentials.keys).unwrap();
     cached.keys.insert(verified.state.epoch, key.clone());
     cached.states.insert(verified.state.version, verified);
-    network.inner.projects.lock().await.generation = credentials.generation;
+    *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
     let kept = network
         .remember_project(&credentials, project, cached)
         .await

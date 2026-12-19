@@ -13,7 +13,7 @@ use super::*;
 use crate::{
     identity::{keys::DeviceKeys, pins::IdentityBundle},
     network::BackendConfig,
-    projects::crypto_tests::person,
+    projects::crypto_tests::person_with,
 };
 
 pub(crate) struct NotesServer {
@@ -179,12 +179,15 @@ impl State {
                 )
             }
             ("GET", ["api", "projects"]) => {
-                let speech = self.made.first().is_some_and(|body| body["speech"] == true);
+                let hidden = |name: &str| {
+                    self.project
+                        .filter(|_| self.made.last().is_some_and(|body| body[name] == true))
+                };
                 (
                     200,
                     json!({"projects": [{"id": person.listed, "name": "Launch", "ownerUserId": user}],
-                    "invitations": [], "dosi": null, "notes": self.project.filter(|_| !speech),
-                    "speech":self.project.filter(|_| speech)}),
+                    "invitations": [], "dosi": hidden("dosi"), "notes": hidden("notes"),
+                    "speech": hidden("speech")}),
                 )
             }
             ("POST", ["api", "projects"]) => self.made(body),
@@ -220,8 +223,12 @@ impl Kept {
 
 impl NotesServer {
     pub(crate) async fn start() -> Self {
+        Self::for_user(Uuid::now_v7()).await
+    }
+
+    async fn for_user(user: Uuid) -> Self {
         use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
-        let (keys, identity) = person();
+        let (keys, identity) = person_with(user.to_string(), None);
         let kept = Arc::new(Kept {
             keys: Arc::new(keys),
             identity,
@@ -327,11 +334,7 @@ impl NotesServer {
             generation: network.generation(),
             cancel: CancellationToken::new(),
         };
-        *network.inner.projects.lock().await = ProjectCache {
-            generation: credentials.generation,
-            registered: Some(credentials.keys.device_id.clone()),
-            ..ProjectCache::default()
-        };
+        *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
         *network.inner.credentials.write().unwrap() = Some(credentials);
         network
             .inner
@@ -391,6 +394,53 @@ impl NotesServer {
             ..State::default()
         };
     }
+}
+
+#[tokio::test]
+async fn dosi_rejects_an_old_identity_and_rechecks_the_project_on_retry() {
+    let before = NotesServer::start().await;
+    let user = before.user();
+    let (_old, original) = before.device().await;
+    original.dosi_read(user, 0).await.unwrap();
+    let old_project = before.kept.state().project.unwrap();
+
+    let server = NotesServer::for_user(user).await;
+    *server.kept.state() = std::mem::take(&mut *before.kept.state());
+    let (_new, device) = server.device().await;
+    let returning = BackendClient::new(BackendConfig {
+        data_root: original.inner.config.data_root.clone(),
+        ..device.inner.config.clone()
+    })
+    .unwrap();
+    server.sign_in(&returning).await;
+    let credentials = device.credentials().unwrap();
+    for client in [&device, &returning] {
+        let Err(error) = client.dosi_read(user, 0).await else {
+            panic!("Dosi trusted the first keys of the previous identity");
+        };
+        assert!(matches!(error, Error::Trust(_)), "{error}");
+    }
+    assert_eq!(
+        device.pinned_hidden(&credentials, Hidden::Dosi).unwrap(),
+        None
+    );
+    assert_eq!(server.made(), 1);
+
+    server.lose_the_project();
+    let log = device.dosi_read(user, 0).await.unwrap();
+    assert!(log.devices.contains(&credentials.keys.device_id));
+    let current = device
+        .pinned_hidden(&credentials, Hidden::Dosi)
+        .unwrap()
+        .unwrap();
+    assert_ne!(current, old_project);
+    assert_eq!(server.kept.state().project, Some(current));
+    returning.dosi_read(user, 0).await.unwrap();
+    assert_eq!(
+        returning.pinned_hidden(&credentials, Hidden::Dosi).unwrap(),
+        Some(current)
+    );
+    assert_eq!(server.made(), 2);
 }
 
 #[tokio::test]

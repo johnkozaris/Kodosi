@@ -132,11 +132,15 @@ impl BackendClient {
     async fn hidden_project(&self, credentials: &Credentials, hidden: Hidden) -> Result<Uuid> {
         {
             let cache = self.inner.projects.lock().await;
-            cache.current(credentials)?;
-            if let Some(project) = cache.hidden.get(&hidden) {
+            // A listing alone must not keep a device retrying an unverified project.
+            if cache.current(credentials).is_ok()
+                && let Some(project) = cache.hidden.get(&hidden)
+                && cache.projects.contains_key(project)
+            {
                 return Ok(*project);
             }
         }
+        self.register_project_key(credentials).await?;
         let project = if let Some(project) = self.pinned_hidden(credentials, hidden)? {
             project
         } else if let Some(project) = self.listed_hidden(credentials, hidden).await? {
@@ -265,16 +269,8 @@ impl BackendClient {
                 ..
             } | Error::Backend { status: 404, .. })
         ) {
-            self.forget_hidden_project(project).await;
-            let current = self
-                .inner
-                .projects
-                .lock()
-                .await
-                .current(credentials)
-                .is_ok();
-            if current
-                && self.pinned_hidden(credentials, hidden).ok().flatten() == Some(project)
+            self.forget_hidden_project(credentials, project).await?;
+            if self.pinned_hidden(credentials, hidden).ok().flatten() == Some(project)
                 && let Err(error) = self.pin_hidden(credentials, hidden, None)
             {
                 tracing::warn!(%error, of = hidden.whose(), "a hidden project that is gone was not forgotten");
@@ -323,7 +319,7 @@ impl BackendClient {
             });
         }
         let mut cache = self.inner.projects.lock().await;
-        if cache.generation == credentials.generation {
+        if cache.current(credentials).is_ok() {
             cache.hidden.extend(found);
         }
     }
@@ -345,7 +341,7 @@ impl BackendClient {
             Err(Error::Backend {
                 status: 403 | 404, ..
             }) => {
-                self.forget_hidden_project(project).await;
+                self.forget_hidden_project(credentials, project).await?;
                 Ok(None)
             }
             Err(error) => Err(error),

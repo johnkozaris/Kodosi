@@ -113,6 +113,7 @@
 "Kodosi could not restore this document's edit history.": "Kodosi가 이 문서의 편집 기록을 복원하지 못했습니다.",
 "Kodosi could not sign you in": "Kodosi가 로그인하지 못했어요",
 "Kodosi could not trust this device after the reset.": "초기화 후 Kodosi가 이 기기를 신뢰하지 못했어요.",
+"Kodosi could not verify your conversation with Dosi.": "Kodosi가 Dosi와의 대화를 확인하지 못했어요.",
 "Kodosi did not get your OK in time.": "Kodosi가 제때 승인을 받지 못했어요.",
 "Kodosi did not send some of your last input.": "마지막 입력의 일부를 보내지 못했어요.",
 "Kodosi does not know whether the message arrived. Look at the chat before you send it again.": "메시지가 도착했는지 Kodosi가 알 수 없어요. 다시 보내기 전에 채팅을 확인하세요.",
