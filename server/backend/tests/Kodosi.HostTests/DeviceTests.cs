@@ -134,6 +134,32 @@ public sealed class DeviceTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task ANewIdentityCannotInheritDosiEvenWhenTheOldDevicesAreAlreadyGone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var owner = await store.UserAsync("owner");
+        var user = owner.User.Id;
+        var old = Guid.CreateVersion7(); var notes = Guid.CreateVersion7();
+        await store.Projects.CreateAsync(user, new(old, "Dosi", Dosi: true), ct);
+        await store.Projects.CreateAsync(user, new(notes, "Notes", Notes: true), ct);
+        await store.KeyProjectAsync(old);
+        owner.Device.Revoked = true;
+        owner.User.IdentityIncarnationId = null;
+        store.Db.DeviceLists.Remove(await store.Db.DeviceLists.SingleAsync(ct));
+        await store.Db.SaveChangesAsync(ct);
+        store.Db.ChangeTracker.Clear();
+
+        var enrollment = FirstDevice(store.Devices, new DeviceFixture(user, "new-device"), DateTimeOffset.UtcNow);
+        await store.Devices.EnrollAsync(user, enrollment, ct);
+        var current = Guid.CreateVersion7();
+        await store.Projects.CreateAsync(user, new(current, "Dosi", Dosi: true), ct);
+        await store.Devices.EnrollAsync(user, enrollment, ct);
+        Assert.Equal(current, (await store.Db.Projects.SingleAsync(x => x.Dosi, ct)).Id);
+        Assert.Equal(notes, (await store.Db.Projects.SingleAsync(x => x.Notes, ct)).Id);
+    }
+
+    [Fact]
     public async Task ADeviceJoinsOnlyWithProofOfItsKeyAndThroughAnOpenRequestThatTheApprovingDeviceSigned()
     {
         var ct = TestContext.Current.CancellationToken;

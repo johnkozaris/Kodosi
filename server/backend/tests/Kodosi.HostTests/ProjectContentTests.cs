@@ -13,6 +13,46 @@ namespace Kodosi.HostTests;
 public sealed class ProjectContentTests(PostgresFixture postgres)
 {
     [Fact]
+    public async Task UpgradingRetiresDosiOnlyWhenTheOwnersIdentityChanged()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var db = store.Db;
+        await db.Database.MigrateAsync("20261216162748_KeepSpeechSettingsPrivate", ct);
+        var reset = await store.UserAsync("reset");
+        var linked = await store.UserAsync("linked");
+
+        async Task<Guid> CreateAsync(TestUser owner, bool dosi)
+        {
+            var project = Guid.CreateVersion7();
+            await store.Projects.CreateAsync(owner.User.Id, new(project, dosi ? "Dosi" : "Launch", Dosi: dosi), ct);
+            var keys = KeyState(project, owner, owner, 1, 1, "", [owner.User.Id], [owner]);
+            await store.Projects.StoreKeysAsync(project, owner.User.Id, Signed(owner, keys), ct);
+            var message = Guid.CreateVersion7();
+            await store.Projects.PutContentAsync(project, message, owner.User.Id, Item(project, message, "message", 0, owner), ct);
+            return project;
+        }
+
+        var old = await CreateAsync(reset, true);
+        var visible = await CreateAsync(reset, false);
+        var kept = await CreateAsync(linked, true);
+        reset.Device.Revoked = linked.Device.Revoked = true;
+        reset.User.IdentityIncarnationId = Guid.CreateVersion7();
+        db.Devices.AddRange(
+            new Device { UserId = reset.User.Id, Id = "new-root", SignerDeviceId = "new-root", Revoked = true },
+            new Device { UserId = reset.User.Id, Id = "new-device", SignerDeviceId = "new-root" },
+            new Device { UserId = linked.User.Id, Id = "other-device", SignerDeviceId = linked.Device.Id });
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+
+        await DatabaseSetup.MigrateAsync(db, ct);
+        await store.RefusedAsync(404, () => store.Projects.KeyHistoryAsync(old, reset.User.Id, 0, ct));
+        await store.Projects.CreateAsync(reset.User.Id, new(Guid.CreateVersion7(), "Dosi", Dosi: true), ct);
+        Assert.Equal(new[] { visible, kept }.Order(), (await db.ProjectItems.Select(x => x.ProjectId).ToListAsync(ct)).Order());
+        await store.RefusedAsync(409, () => store.Projects.CreateAsync(linked.User.Id, new(Guid.CreateVersion7(), "Dosi", Dosi: true), ct));
+    }
+
+    [Fact]
     public async Task SignedContentKeepsOneOrderedHistoryAndRejectsStaleTaskUpdates()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -120,7 +120,11 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         VerifySignature(signingKey, DomainTags.DeviceListV1, listBytes, listSig);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var user = await db.LockUserAsync(userId, ct);
-        var replaced = await HasIdentityAsync(userId, ct) ? await ReplaceIdentityAsync(userId, request.DeviceId, signingKey, ct) : null;
+        var resetting = await HasIdentityAsync(userId, ct);
+        var replaced = resetting ? await ReplaceIdentityAsync(userId, request.DeviceId, signingKey, ct) : null;
+        // Dosi's old conversation can outlive the device list. Only an explicit reset clears notes and speech.
+        await db.Projects.Where(x => x.OwnerUserId == userId && (x.Dosi || resetting && (x.Notes || x.Speech)))
+            .ExecuteDeleteAsync(ct);
         db.Devices.Add(ToDevice(userId, cert, certBytes, certSig));
         db.DeviceLists.Add(ToList(userId, list, listBytes, listSig));
         user.IdentityIncarnationId = Guid.CreateVersion7();
