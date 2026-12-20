@@ -346,35 +346,16 @@ async fn create_retry_is_exact_and_does_not_launch_a_second_process() {
         like: None,
         size: None,
     };
-    runtime.send(command.clone()).await;
-    runtime.send(command.clone()).await;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let events = runtime.handle.snapshot().await.unwrap();
-        let sessions = serde_json::to_value(
-            events
-                .iter()
-                .find(|event| event.event.kind() == "sessions.snapshot")
-                .unwrap(),
-        )
-        .unwrap();
-        if sessions["sessions"].as_array().unwrap().len() == 1 {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
     let (_, mut events) = runtime.handle.observe().await.unwrap();
-    runtime.send(command).await;
-    timeout(Duration::from_secs(2), async {
-        loop {
-            if events.recv().await.unwrap().event.kind() == "session.result" {
-                break;
-            }
-        }
-    })
-    .await
-    .unwrap();
+    runtime.send(command.clone()).await;
+    for _ in 0..2 {
+        runtime.send(command.clone()).await;
+        timeout(Duration::from_secs(5), async {
+            while events.recv().await.unwrap().event.kind() != "session.result" {}
+        })
+        .await
+        .expect("session receipt");
+    }
     let snapshot = runtime.handle.snapshot().await.unwrap();
     let sessions = snapshot
         .iter()
@@ -672,7 +653,7 @@ async fn a_client_that_goes_lets_go_of_the_terminals_that_it_opened_at_once() {
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     runtime.replace_remotes(vec![remote.clone()]);
     let (client, lifetime) = (Uuid::now_v7(), CancellationToken::new());
-    let (_view, _updates) = open_shown(&mut runtime, &remote, client, &lifetime).await;
+    let (_view, updates) = open_shown(&mut runtime, &remote, client, &lifetime).await;
     let terminal = runtime.connections[&remote.id].clone();
     let shows = CommandEnvelope {
         account_user_id: runtime.scope.user.clone(),
@@ -698,13 +679,10 @@ async fn a_client_that_goes_lets_go_of_the_terminals_that_it_opened_at_once() {
         .unwrap();
     while events.recv().await.unwrap().recipient != Some(client) {}
     lifetime.cancel();
-    timeout(Duration::from_millis(100), async {
-        while !terminal.is_closed() {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .expect("the terminal is let go");
+    timeout(Duration::from_secs(5), updates.closed())
+        .await
+        .expect("the terminal is let go");
+    assert!(terminal.is_closed());
     looping.abort();
 }
 

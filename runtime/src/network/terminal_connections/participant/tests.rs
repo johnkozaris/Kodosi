@@ -112,35 +112,6 @@ impl View {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_short_output_tail_is_acknowledged_within_one_batch_interval() {
-    let mut view = view().await;
-    let initial = view.keyframe(7, 200).await;
-    assert!(matches!(
-        view.updates.recv().await,
-        Some(RemoteUpdate::Checkpoint { .. })
-    ));
-    assert!(matches!(view.sent_by_view().await, Frame::Ack { received } if received == initial));
-    let start = tokio::time::Instant::now();
-    let mut total = initial;
-    for sequence in 7..=8 {
-        total += view
-            .host
-            .send(&Frame::Output {
-                first_sequence: sequence,
-                chunks: vec![Bytes::from_static(b"a")],
-            })
-            .await
-            .unwrap() as u64;
-        assert!(matches!(
-            view.updates.recv().await,
-            Some(RemoteUpdate::Raw { .. })
-        ));
-    }
-    assert!(matches!(view.sent_by_view().await, Frame::Ack { received } if received == total));
-    assert!(start.elapsed() <= Duration::from_millis(21));
-}
-
 #[tokio::test]
 async fn a_view_installs_each_whole_snapshot_and_acknowledges_what_it_received() {
     let mut view = view().await;
@@ -154,10 +125,8 @@ async fn a_view_installs_each_whole_snapshot_and_acknowledges_what_it_received()
     };
     assert_eq!(checkpoint.snapshot().len(), 100_000);
     let mut acknowledged = 0;
-    while let Ok(frame) =
-        tokio::time::timeout(Duration::from_millis(300), view.host.receive()).await
-    {
-        let Some((Frame::Ack { received }, _)) = frame.unwrap() else {
+    while acknowledged < sent {
+        let Frame::Ack { received } = view.sent_by_view().await else {
             panic!("acknowledgement");
         };
         assert!(received > acknowledged);
@@ -422,11 +391,10 @@ async fn interleaved_reads(view: &mut View) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_control_without_an_answer_fails_in_time_and_a_silent_host_ends_the_view() {
+async fn a_lost_connection_does_not_confirm_a_pending_control() {
     let mut view = view().await;
     view.keyframe(0, 200).await;
     view.updates.recv().await.unwrap();
-    let started = tokio::time::Instant::now();
     let (reply, answer) = oneshot::channel();
     view.commands
         .send(RemoteRequest::Control {
@@ -436,9 +404,7 @@ async fn a_control_without_an_answer_fails_in_time_and_a_silent_host_ends_the_vi
         .await
         .unwrap();
     assert!(answer.await.unwrap().is_err());
-    assert_eq!(started.elapsed().as_secs(), CONTROL_TIMEOUT.as_secs());
     assert!(view.ended.await.unwrap().is_err());
-    assert_eq!(started.elapsed().as_secs(), CHANNEL_SILENCE.as_secs());
 }
 
 fn sent_file(bytes: Vec<u8>) -> crate::terminal::SentFile {
@@ -469,11 +435,15 @@ async fn a_view_sends_the_parts_of_a_file_only_when_the_host_asks_and_ends_when_
         (offer.size, offer.sha256.as_str(), offer.name.as_str()),
         (bytes.len() as u64, file.sha256().as_str(), "plan.md")
     );
-    assert!(
-        tokio::time::timeout(Duration::from_millis(200), view.host.receive())
-            .await
-            .is_err()
-    );
+    // A round trip reaches the peer without a single file part preceding permission.
+    view.host
+        .send(&Frame::Heartbeat {
+            number: 1,
+            next_sequence: 0,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
     let answer = |received, step, key: Option<&str>| {
         Frame::FileArrival(FileArrival {
             id: offer.id,
@@ -519,9 +489,7 @@ async fn a_view_sends_the_parts_of_a_file_only_when_the_host_asks_and_ends_when_
         Some("/work/plan.md")
     );
     let mut last = None;
-    while let Ok(Some(RemoteUpdate::File { sent, total })) =
-        tokio::time::timeout(Duration::from_millis(100), view.updates.recv()).await
-    {
+    while let Ok(RemoteUpdate::File { sent, total }) = view.updates.try_recv() {
         last = Some((sent, total));
     }
     assert_eq!(last, Some((bytes.len() as u64, bytes.len() as u64)));

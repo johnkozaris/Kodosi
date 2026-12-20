@@ -45,7 +45,7 @@
             }
             guard let target = targetArgument(for: url) else { return true }
             DispatchQueue.global(qos: .userInitiated).async {
-                _ = runOpen(arguments: [target], environment: clean)
+                _ = runOpen(target, environment: clean)
             }
             return true
         }
@@ -55,26 +55,15 @@
             environment: [String: String] = ProcessInfo.processInfo.environment,
             realHome: String = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
         ) -> Bool {
-            openSynchronously(url, environment: environment, realHome: realHome, newInstance: false)
-        }
-
-        static func openSynchronously(
-            _ url: URL,
-            environment: [String: String],
-            realHome: String,
-            newInstance: Bool,
-            publishableRelease: Bool = isPublishableRelease,
-        ) -> Bool {
             guard let clean = sanitizedEnvironment(
                 environment,
                 realHome: realHome,
-                publishableRelease: publishableRelease,
+                publishableRelease: isPublishableRelease,
             ) else {
                 return NSWorkspace.shared.open(url)
             }
             guard let target = targetArgument(for: url) else { return false }
-            let arguments = newInstance ? ["-n", target] : [target]
-            return runOpen(arguments: arguments, environment: clean)
+            return runOpen(target, environment: clean)
         }
 
         static func sanitizedEnvironment(
@@ -125,10 +114,10 @@
             return target
         }
 
-        private static func runOpen(arguments: [String], environment: [String: String]) -> Bool {
+        private static func runOpen(_ target: String, environment: [String: String]) -> Bool {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            process.arguments = arguments
+            process.arguments = [target]
             process.environment = environment
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice

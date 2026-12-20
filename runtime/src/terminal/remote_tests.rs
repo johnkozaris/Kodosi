@@ -353,7 +353,6 @@ async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
     ));
     let asked =
         tokio::spawn(terminal.canvas(crate::canvas::CanvasRequest::Remove { keys: vec![] }));
-    tokio::time::sleep(RECONNECT_WAIT + Duration::from_millis(200)).await;
     let refused = |result: Result<()>| result.expect_err("refused").to_string();
     let reconnecting = reconnecting().to_string();
     assert_eq!(refused(typed.await.expect("task")), reconnecting);
@@ -462,13 +461,14 @@ async fn input_that_waits_for_the_host_goes_out_as_one_ordered_control() {
     };
     let second = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"b"), false);
     let third = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"c"), false);
-    tokio::pin!(second, third);
-    assert!(
-        tokio::time::timeout(Duration::from_millis(10), &mut second)
-            .await
-            .is_err()
-    );
-    assert!(requests.try_recv().is_err());
+    // Both writes enter the terminal queue synchronously. A later checkpoint
+    // request tells us the actor has processed them before we release the first.
+    let cut = terminal.checkpoint(subscriber.connection_id);
+    assert!(matches!(
+        next_request(&mut requests).await,
+        TestRemoteRequest::Checkpoint
+    ));
+    drop(cut);
     first.send(Ok(Value::Null)).expect("first result");
     match next_request(&mut requests).await {
         TestRemoteRequest::Control {

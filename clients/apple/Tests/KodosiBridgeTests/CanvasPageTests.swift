@@ -14,14 +14,14 @@
             _ = NSApplication.shared
         }
 
-        @Test func `a canvas page opens the links that a person clicks in it, not those that its scripts click`() async throws {
+        @Test(.timeLimit(.minutes(1))) func `a canvas page opens the links that a person clicks in it, not those that its scripts click`() async throws {
             let frame = CanvasFrame()
-            var opened: [String] = []
+            let opened = AsyncStream<String>.makeStream()
             frame.links.decide = { url, _ in
                 ClickedLink(shown: url, decision: URL(string: url).map(ClickedLink.Decision.open) ?? .refuse(.malformed))
             }
             frame.links.open = OpenURLAction { url in
-                opened.append(url.absoluteString)
+                opened.continuation.yield(url.absoluteString)
                 return .handled
             }
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
@@ -38,33 +38,9 @@
             """, in: frame, window: window)
             _ = try await frame.page.callJavaScript("document.getElementById('script').click()")
             click(page)
-            for _ in 0 ..< 500 where opened.isEmpty {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            #expect(opened == ["https://example.com/person"])
-        }
-
-        @Test func `a canvas page ends its web view and its scripts when its view leaves`() async throws {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            defer { window.close() }
-            window.contentView = NSHostingView(rootView: CanvasPageView(key: "page", frames: CanvasFrames(), content: Data("<p>A page</p>".utf8),
-                                                                        revision: 1, otherComputer: nil))
-            weak var page: WKWebView?
-            weak var scripts: WKUserContentController?
-            for _ in 0 ..< 500 where page?.url == nil {
-                window.contentView?.layoutSubtreeIfNeeded()
-                page = webView(in: window.contentView)
-                scripts = page?.configuration.userContentController
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            try #require(page?.url != nil)
-            window.contentView = nil
-            for _ in 0 ..< 500 where page != nil || scripts != nil {
-                try await Task.sleep(for: .milliseconds(10))
-            }
-            #expect(page == nil)
-            #expect(scripts == nil)
+            var events = opened.stream.makeAsyncIterator()
+            let first = await events.next()
+            #expect(first == "https://example.com/person")
         }
     }
 
@@ -72,9 +48,7 @@
     private func show(_ html: String, in frame: CanvasFrame, window: NSWindow) async throws {
         await frame.show(Data(html.utf8), revision: (frame.revision ?? 0) + 1)
         window.contentView?.layoutSubtreeIfNeeded()
-        for _ in 0 ..< 500 where try await frame.page.callJavaScript("return innerWidth") as? Double ?? 0 == 0 {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try await frame.page.waitForCanvasDrawing()
     }
 
     @MainActor

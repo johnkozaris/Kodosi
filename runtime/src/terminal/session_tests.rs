@@ -781,32 +781,22 @@ async fn a_command_runs_only_while_the_shell_is_at_its_prompt() {
 #[tokio::test]
 async fn input_stays_whole_and_in_order_when_its_caller_stops_waiting() {
     let (session, _changes, root) = shell(
-        "stty raw -echo; while [ ! -f ready ]; do sleep 0.01; done; printf READY; while [ ! -f read ]; do sleep 0.01; done; head -c 65540 > received; exec /bin/cat",
+        "read -r start; stty raw -echo; printf READY; head -c 65540 > received; printf RECEIVED; exec /bin/cat",
     )
     .await;
     let mut subscription = session.subscribe().await.unwrap();
-    std::fs::write(root.path().join("ready"), b"").unwrap();
+    session
+        .write_input(subscription.connection_id, Bytes::from_static(b"start\n"))
+        .await
+        .unwrap();
     wait_text(&mut subscription, b"READY").await;
     let first = Bytes::from(vec![b'x'; 65_536]);
-    let abandoned = session.write_input(subscription.connection_id, first.clone());
-    assert!(
-        tokio::time::timeout(Duration::from_millis(50), abandoned)
-            .await
-            .is_err()
-    );
-    std::fs::write(root.path().join("read"), b"").unwrap();
+    drop(session.write_input(subscription.connection_id, first.clone()));
     session
         .write_input(subscription.connection_id, Bytes::from_static(b"tail"))
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), async {
-        while std::fs::metadata(root.path().join("received")).map_or(0, |meta| meta.len()) != 65_540
-        {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
+    wait_text(&mut subscription, b"RECEIVED").await;
     let mut expected = first.to_vec();
     expected.extend_from_slice(b"tail");
     assert_eq!(
