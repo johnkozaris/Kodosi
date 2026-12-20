@@ -622,6 +622,11 @@ qt_add_resources(kodosi-qt kodosi-fonts
         "${KODOSI_RUNTIME_ROOT}/clients/assets/fonts/KodosiNFMono-Italic.ttf"
         "${KODOSI_RUNTIME_ROOT}/clients/assets/fonts/KodosiNFMono-BoldItalic.ttf"
 )
+qt_add_resources(kodosi-qt kodosi-canvas
+    PREFIX /kodosi/canvas
+    BASE "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas"
+    FILES "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/selection.js"
+)
 qt_add_resources(kodosi-qt kodosi-translations
     PREFIX /i18n
     BASE "${CMAKE_CURRENT_BINARY_DIR}"

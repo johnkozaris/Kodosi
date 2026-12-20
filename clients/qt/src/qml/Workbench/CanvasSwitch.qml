@@ -24,19 +24,18 @@ Item {
     readonly property string sessionId: session.id || ""
     readonly property var canvas: session.canvas || null
     readonly property var files: canvas ? canvas.items || [] : []
-    readonly property var kinds: [
-        { id: "files", there: files.length > 0, offered: session.canControl === true },
-        { id: "browser", there: !!canvas && !!canvas.browser, offered: session.canControl === true },
-        { id: "screen", there: !!canvas && !!canvas.screen, offered: session.showsScreen === true }
-    ].filter(kind => kind.there || named && kind.offered)
-    readonly property bool wordy: {
-        if (!named)
-            return false;
-        let needed = 4 + (keys.count - 1) * row.spacing;
-        for (let index = 0; index < keys.count; ++index)
-            needed += (keys.itemAt(index) as Key)?.wordyWidth ?? 0;
-        return needed <= room;
+    /// The keys that show: the kinds the canvas holds, and in the named form the ones it can open.
+    readonly property var shown: {
+        const keys = [];
+        for (let index = 0; index < kinds.count; ++index) {
+            const key = kinds.itemAt(index) as Key;
+            if (key && key.listed)
+                keys.push(key);
+        }
+        return keys;
     }
+    readonly property bool wordy: named
+        && shown.reduce((needed, key) => needed + key.wordyWidth, 4 + (shown.length - 1) * row.spacing) <= room
     readonly property var newest: files.reduce((best, item) => !best || item.changed > best.changed ? item : best, null)
     readonly property string change: newest ? newest.key + "\n" + newest.changed : ""
     readonly property string browserChange: canvas && canvas.change && canvas.change.key === "browser" ? String(canvas.change.at) : ""
@@ -64,7 +63,7 @@ Item {
 
     implicitWidth: row.implicitWidth + 4
     implicitHeight: KodosiTheme.scaled(24) + 4
-    visible: kinds.length > 0
+    visible: shown.length > 0
     Accessible.role: Accessible.PageTabList
 
     onSessionIdChanged: toldSection = ""
@@ -87,9 +86,12 @@ Item {
     component Key: AbstractButton {
         id: key
 
-        required property var modelData
-        readonly property string kind: modelData.id
-        readonly property bool there: modelData.there
+        required property string modelData
+        readonly property string kind: modelData
+        readonly property bool there: kind === "files" ? root.files.length > 0
+            : !!root.canvas && !!root.canvas[kind]
+        readonly property bool offered: kind === "screen" ? root.session.showsScreen === true : root.session.canControl === true
+        readonly property bool listed: there || root.named && offered
         readonly property bool selected: kind === root.chosen
         readonly property bool news: !selected && Models.Canvas.revision >= 0
             && ((kind === "browser" && Models.Canvas.isNew(root.sessionId, "browser"))
@@ -97,18 +99,20 @@ Item {
         readonly property string told: !selected && root.toldSection === kind ? root.toldWords : ""
         readonly property string words: told.length > 0 ? told : root.named && (root.wordy || selected) ? root.title(kind) : ""
         readonly property int count: kind === "files" ? root.files.length : 0
+        readonly property bool counted: count > 1 && told.length === 0
         readonly property bool doing: kind === "browser" && there && !!root.canvas.browser.doing
         /// The width of the key with its own word, whatever it shows now.
-        readonly property real wordyWidth: KodosiTheme.scaled(13) + 5 + own.implicitWidth + (number.visible ? 5 + number.implicitWidth : 0) + 20
+        readonly property real wordyWidth: KodosiTheme.scaled(13) + 5 + own.implicitWidth + (counted ? 5 + number.implicitWidth : 0) + 20
 
         height: KodosiTheme.scaled(24)
         implicitWidth: Math.max(26, face.implicitWidth + (words.length > 0 ? 20 : 14))
+        visible: listed
         opacity: there ? 1 : 0.5
         hoverEnabled: true
         objectName: root.identifier + "." + kind
         Accessible.id: objectName
         Accessible.name: there ? root.title(kind) : root.opening(kind)
-        Accessible.description: number.visible ? number.text : ""
+        Accessible.description: counted ? number.text : ""
         Accessible.role: Accessible.PageTab
         Accessible.selected: selected
         ToolTip.text: Accessible.name
@@ -147,7 +151,7 @@ Item {
                     id: number
 
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: key.count > 1 && key.told.length === 0
+                    visible: key.counted
                     text: String(key.count)
                     color: root.look.inkFaint
                     font.pixelSize: KodosiTheme.fontCaption
@@ -218,9 +222,9 @@ Item {
         spacing: 2
 
         Repeater {
-            id: keys
+            id: kinds
 
-            model: root.kinds
+            model: ["files", "browser", "screen"]
 
             Key {}
         }

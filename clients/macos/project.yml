@@ -95,6 +95,9 @@ targets:
       - path: App
       - path: ../apple/Resources/AppIcon.icon
         buildPhase: resources
+      - path: ../assets/canvas
+        type: folder
+        buildPhase: resources
       - path: Resources/Assets.xcassets
         buildPhase: resources
       - path: Resources/Localizable.xcstrings

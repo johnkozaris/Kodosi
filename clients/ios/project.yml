@@ -89,6 +89,9 @@ targets:
       - path: App
       - path: ../apple/Resources/AppIcon.icon
         buildPhase: resources
+      - path: ../assets/canvas
+        type: folder
+        buildPhase: resources
       - path: Resources
     postBuildScripts:
       - name: Install Notices

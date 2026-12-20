@@ -172,28 +172,11 @@ final class CanvasFrame {
     nonisolated static let policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
         + "font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"
     nonisolated static let world = "kodosi"
-    nonisolated static let watch = """
-    (() => {
-      let held = false, asked = false;
-      const tell = () => {
-        asked = false;
-        const selection = getSelection();
-        const words = !held && selection && !selection.isCollapsed ? selection.toString().trim().slice(0, 2000) : "";
-        let rect = null;
-        if (words && selection.rangeCount) {
-          const box = selection.getRangeAt(0).getBoundingClientRect();
-          rect = { x: box.left, y: box.top, width: box.width, height: box.height };
-        }
-        webkit.messageHandlers.selection.postMessage({ words, rect });
-      };
-      const soon = () => { if (!asked) { asked = true; requestAnimationFrame(tell); } };
-      document.addEventListener("selectionchange", soon);
-      addEventListener("mousedown", () => { held = true; soon(); }, true);
-      addEventListener("mouseup", () => { held = false; soon(); }, true);
-      addEventListener("scroll", soon, { capture: true, passive: true });
-      addEventListener("resize", soon);
-    })();
-    """
+    /// Tells which words are selected and where, from a world of its own. Every app runs the one script of
+    /// clients/assets/canvas behind its own `tellSelection`.
+    nonisolated static let watch = "var tellSelection = (selection) => webkit.messageHandlers.selection.postMessage(selection);\n"
+        + (Bundle.main.url(forResource: "selection", withExtension: "js", subdirectory: "canvas")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
 
     @ObservationIgnored let page: WebPage
     @ObservationIgnored let links = CanvasLinks()

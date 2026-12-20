@@ -205,8 +205,10 @@ session do the same. Dosi's canvas has the same header without a session's keys.
 Files and browser tabs sit above their content. A tab shows its close key while it is chosen or
 under the pointer, and the key takes a press on 24 points. One plus follows the last tab: it adds a
 file, or opens a browser tab. The three keys of a page (ad blocking, sound, sign-ins) stand
-together after the address. Drop targets show a dashed copper outline while the dragged item
-appears as a lifted chip.
+together after the address. A question about a page starts at the words: selecting them raises a
+lifted capsule above them with the agent's mark and "Ask … about this". A whole file is asked about
+from its tab's menu, so the header has no key for it. Drop targets show a dashed copper outline while
+the dragged item appears as a lifted chip.
 A session dragged within its list in the sidebar leaves a dashed slot where it would land, and the
 other rows move aside for it.
 

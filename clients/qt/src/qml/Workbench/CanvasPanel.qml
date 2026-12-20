@@ -272,31 +272,18 @@ Item {
                     }
                 }
             }
-            Row {
-                spacing: 2
+            KIconButton {
+                glyph: "canvas"
+                size: 26
+                terminalLook: root.look
+                active: true
                 opacity: root.dosi && !hover.hovered ? 0.6 : 1
+                Accessible.id: objectName
+                Accessible.name: qsTr("Hide canvas")
+                objectName: "canvas.hide"
+                onClicked: root.hide()
 
                 Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
-
-                KIconButton {
-                    visible: !!root.current && root.asks
-                    glyph: "message-agent"
-                    size: 26
-                    terminalLook: root.look
-                    Accessible.name: root.askTitle
-                    objectName: "canvas.ask"
-                    onClicked: root.ask(root.currentKey)
-                }
-                KIconButton {
-                    glyph: "canvas"
-                    size: 26
-                    terminalLook: root.look
-                    active: true
-                    Accessible.id: objectName
-                    Accessible.name: qsTr("Hide canvas")
-                    objectName: "canvas.hide"
-                    onClicked: root.hide()
-                }
             }
             Rectangle {
                 visible: !root.dosi
@@ -814,7 +801,10 @@ Item {
 
         CanvasPage {
             sessionId: root.sessionId
+            session: root.session
             address: root.readyCount >= 0 && root.current ? Models.Canvas.pageAddress(root.sessionId, root.current.key) : ""
+            askTitle: root.askTitle
+            onAsked: words => root.askAbout(root.currentKey, words)
         }
     }
     Component {
