@@ -136,6 +136,13 @@ struct OpenChat {
             { QStringLiteral("sequence"), sequence++ }, { QStringLiteral("more"), false },
             { QStringLiteral("data"), QString::fromLatin1(QJsonDocument(value).toJson(QJsonDocument::Compact).toBase64()) } });
     }
+    void conversation(QChar key, int destination)
+    {
+        auto body = QJsonDocument::fromJson(snapshot(1, QStringLiteral("idle"), {})).object().value(QStringLiteral("snapshot")).toObject();
+        body.insert(QStringLiteral("destination"), test::id(destination));
+        body.insert(QStringLiteral("facts"), QJsonObject { { QStringLiteral("draftKey"), QString(64, key) } });
+        frame({ { QStringLiteral("snapshot"), body } });
+    }
     void plan(const QString& words)
     {
         const QJsonObject body { { QStringLiteral("kind"), QStringLiteral("plan") }, { QStringLiteral("text"), words },
@@ -378,6 +385,14 @@ private slots:
         QCOMPARE(open.chat->draft(), QStringLiteral("/check first"));
         QVERIFY(open.chat->literalDraft());
         QCOMPARE(open.commands.of(QStringLiteral("chat.saveDraft")).size(), saves);
+
+        show(false, u'f');
+        const auto missing = open.commands.of(QStringLiteral("chat.draft")).last();
+        open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.error") },
+            { QStringLiteral("requestId"), missing.value(QStringLiteral("requestId")) } });
+        show(false, u'f');
+        restore(QStringLiteral("Before reconnect"));
+        QCOMPARE(open.chat->draft(), QStringLiteral("Before reconnect"));
 
         // Words that wait for the stored draft are kept when a message is typed before it comes.
         show(true, u'e');
@@ -880,6 +895,28 @@ private slots:
         QCOMPARE(chat->draft(), QStringLiteral("Sketch"));
     }
 
+    void aNewConversationCannotSendAnEarlierAttachment()
+    {
+        OpenChat open;
+        QTemporaryDir folder;
+        const auto notes = folder.filePath(QStringLiteral("private.txt"));
+        QFile file(notes);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("Only for the first conversation");
+        file.close();
+        open.conversation(u'a', 7);
+        open.chat->addFiles({ QUrl::fromLocalFile(notes) });
+        open.conversation(u'a', 8);
+        QCOMPARE(open.chat->files().size(), 1);
+        open.chat->addFiles({ shotFile(folder, QStringLiteral("old.png"), "PNG") });
+        open.conversation(u'b', 9);
+        QVERIFY(open.chat->files().isEmpty());
+        QVERIFY(open.chat->pictures().isEmpty());
+        QVERIFY(!open.chat->submit());
+        QVERIFY(open.commands.of(QStringLiteral("chat.send")).isEmpty());
+        QVERIFY(file.exists());
+    }
+
     void aMessageTakesTheFilesOfTheDraftOnceTheRuntimeHasItAndAnAnswerToTheAgentLeavesThemThere()
     {
         OpenChat open;
@@ -1038,11 +1075,11 @@ private slots:
         send(QStringLiteral("Look again"), QStringLiteral("Look again"), true);
     }
 
-    void aMessageThatDidNotGoKeepsItsWordsPicturesAndIdAndSaysWhy()
+    void aFailedSendToTheSameConversationKeepsItsWordsPicturesAndId()
     {
         OpenChat open;
         auto* chat = open.chat;
-        open.frame(QJsonDocument::fromJson(snapshot(1, QStringLiteral("idle"), {})).object());
+        open.conversation(u'a', 7);
         QTemporaryDir folder;
         chat->addFiles({ shotFile(folder, QStringLiteral("shot.png"), "PNG") });
         QVERIFY(open.prepared());

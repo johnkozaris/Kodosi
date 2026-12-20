@@ -219,6 +219,7 @@ private:
         bool failed = false;
     };
     struct Sent {
+        quint64 draftVersion = 0;
         QString request;
         QString draft;
         QStringList pictures;
@@ -237,12 +238,14 @@ private:
     [[nodiscard]] bool grows(const QJsonArray& changes) const;
     void flushText();
     void changeDraft(const QString& draft, bool literal, bool save = true);
-    void followDraft();
+    void followDraft(bool snapshot = false);
+    void readDraft();
     void finishDraft(const QJsonObject& event);
     void recoverReply(const QString& words);
     void saveDraft();
     void storeDraft(const QString& operation, QJsonObject fields);
     [[nodiscard]] bool addFilesOf(const QMimeData& mime);
+    void clearAttachments();
     void prepare(Waiting waiting);
     void prepareNext();
     void take(const std::optional<Picture>& picture, const QString& file);
@@ -285,6 +288,7 @@ private:
     QString m_failure;
     QList<Reply> m_replies;
     qsizetype m_current = 0;
+    quint64 m_draftVersion = 0;
     QString m_draftKey;
     DraftRead m_readingDraft;
     QString m_draft;

@@ -346,10 +346,8 @@ SessionChat::~SessionChat()
 {
     if (m_documents && !m_pipe.isEmpty())
         m_documents->close(m_pipe);
-    QStringList files;
-    for (const auto& picture : std::as_const(m_pictures))
-        files.append(picture.file);
-    removePictureFiles(files);
+    clearAttachments();
+    removePictureFiles(m_sent.pictures);
 }
 
 QString SessionChat::state() const
@@ -454,13 +452,15 @@ void SessionChat::storeDraft(const QString& operation, QJsonObject fields)
     (void)m_documents->commands().send(QJsonDocument(fields).toJson(QJsonDocument::Compact));
 }
 
-void SessionChat::followDraft()
+void SessionChat::followDraft(bool snapshot)
 {
     const auto key = text(m_chat->facts, "draftKey");
     const bool reset = m_destination != m_chat->destination;
-    // A late receipt may trim the submitted prefix only from the draft that was sent.
-    if (m_draftKey.isEmpty() ? reset : key != m_draftKey)
-        m_sent.draft.clear();
+    // A new connection can still belong to the same saved conversation.
+    if (m_draftKey.isEmpty() ? reset && !m_destination.isEmpty() : key != m_draftKey) {
+        clearAttachments();
+        emit attachedChanged();
+    }
     if (reset) {
         // A reset closes the old questions, even if it reopens the same saved conversation.
         const auto replies = std::exchange(m_replies, {});
@@ -471,8 +471,11 @@ void SessionChat::followDraft()
             }
         }
     }
-    if (key == m_draftKey)
+    if (key == m_draftKey) {
+        if (snapshot && m_documents && m_readingDraft.failed && m_draft.isEmpty() && !sending() && !attached())
+            readDraft();
         return;
+    }
     if (!m_readingDraft.fallback.isEmpty())
         storeDraft(QStringLiteral("chat.appendDraft"), { { QStringLiteral("text"), m_readingDraft.fallback } });
     m_readingDraft = {};
@@ -487,6 +490,12 @@ void SessionChat::followDraft()
         saveDraft();
         return;
     }
+    readDraft();
+}
+
+void SessionChat::readDraft()
+{
+    m_readingDraft.failed = false;
     m_readingDraft.request = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
     const QJsonObject command { { QStringLiteral("type"), QStringLiteral("chat.draft") },
         { QStringLiteral("requestId"), m_readingDraft.request }, { QStringLiteral("sessionId"), m_sessionId },
@@ -618,7 +627,7 @@ bool SessionChat::submit()
         emit attachedChanged();
         return false;
     }
-    m_sent = { .request = request, .draft = m_draft, .pictures = pictures, .files = files };
+    m_sent = { .draftVersion = m_draftVersion, .request = request, .draft = m_draft, .pictures = pictures, .files = files };
     m_refusal.clear();
     emit sendingChanged();
     emit attachedChanged();
@@ -683,7 +692,9 @@ bool SessionChat::answered(const QJsonObject& event)
     if (!sending() || event.value(QStringLiteral("requestId")).toString() != m_sent.request)
         return false;
     const auto sent = std::exchange(m_sent, {});
-    if (event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result")) {
+    if (sent.draftVersion != m_draftVersion) {
+        removePictureFiles(sent.pictures);
+    } else if (event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result")) {
         if (!sent.draft.isEmpty() && m_draft.startsWith(sent.draft)) {
             auto start = sent.draft.size();
             if (start < m_draft.size() && m_draft.at(start) == u' ' && (start + 1 == m_draft.size() || !m_draft.at(start + 1).isSpace()))
@@ -712,8 +723,11 @@ void SessionChat::abandonSend(const QString& reason)
     finishAlone(false);
     if (!sending())
         return;
+    if (m_sent.draftVersion == m_draftVersion)
+        m_refusal = reason;
+    else
+        removePictureFiles(m_sent.pictures);
     m_sent = {};
-    m_refusal = reason;
     closeIfIdle();
     emit sendingChanged();
     emit attachedChanged();
@@ -832,6 +846,22 @@ qint64 SessionChat::attachedBytes() const
     return std::accumulate(m_files.cbegin(), m_files.cend(), pictures, [](qint64 sum, const File& file) { return sum + file.bytes; });
 }
 
+void SessionChat::clearAttachments()
+{
+    ++m_draftVersion;
+    m_message.clear();
+    m_refusal.clear();
+    m_files.clear();
+    m_waiting.clear();
+    QStringList discard;
+    for (const auto& picture : std::as_const(m_pictures)) {
+        if (!m_sent.pictures.contains(picture.file))
+            discard.append(picture.file);
+    }
+    m_pictures.clear();
+    removePictureFiles(discard);
+}
+
 void SessionChat::prepare(Waiting waiting)
 {
     if (attached() >= KODOSI_MESSAGE_MAX_FILES) {
@@ -845,11 +875,11 @@ void SessionChat::prepare(Waiting waiting)
 
 void SessionChat::prepareNext()
 {
-    QThreadPool::globalInstance()->start([owner = QPointer(this), open = m_waiting.first().open, file = agentPictureFile()] {
+    QThreadPool::globalInstance()->start([owner = QPointer(this), version = m_draftVersion, open = m_waiting.first().open, file = agentPictureFile()] {
         const auto source = open();
         auto picture = source ? ready(*source, file) : std::nullopt;
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, picture = std::move(picture), file] {
-            if (owner)
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, version, picture = std::move(picture), file] {
+            if (owner && owner->m_draftVersion == version)
                 owner->take(picture, file);
             else
                 QFile::remove(file);
@@ -1239,7 +1269,7 @@ void SessionChat::receive(const QByteArray& frame)
         }
         m_awaitsSnapshot = false;
         m_chat = std::move(chat);
-        followDraft();
+        followDraft(true);
         reconcileReplies(true);
         m_failure.clear();
         m_linked = true;
