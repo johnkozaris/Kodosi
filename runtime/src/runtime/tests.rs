@@ -515,7 +515,7 @@ pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
             reconnect: HashMap::new(),
             typing: HashMap::new(),
             inputs: 0,
-            unsent: HashMap::new(),
+            input_notices: HashMap::new(),
             details: session_details::Details::new(watch::channel(0).0),
             #[cfg(feature = "host")]
             dosi_canvas: None,
@@ -1745,7 +1745,7 @@ async fn closed_remote_is_not_reported_connected_and_old_close_cannot_replace_ne
         id,
         incarnation,
         instance_id: old_instance,
-        reason: crate::text::Text::plain("old connection"),
+        loss: crate::text::Text::plain("old connection").into(),
     });
     assert_eq!(runtime.connections[&id].instance_id, new_instance);
     runtime.connections[&id].disconnect();
@@ -1889,6 +1889,69 @@ async fn complete_next_job_for_an_account_that_left(runtime: &mut Runtime) {
     let mut job = runtime.jobs.join_next().await.unwrap().unwrap();
     job.scope.epoch += 1;
     runtime.complete(job);
+}
+
+#[tokio::test]
+async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged() {
+    use crate::network::{RemoteLoss, RemoteUpdate, TestRemoteRequest};
+
+    let (mut runtime, _root) = registry_fixture();
+    let (tx, mut changes) = mpsc::channel(16);
+    runtime.changes = tx;
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    let (view, _old, updates) = open_view(&mut runtime, &remote).await;
+    updates
+        .send(RemoteUpdate::Closed(RemoteLoss {
+            reason: crate::text::Text::plain("connection ended"),
+            input_unconfirmed: true,
+        }))
+        .await
+        .unwrap();
+    runtime.change(changes.recv().await.unwrap());
+    let notice = runtime.entries()[0].message.clone().unwrap();
+    assert!(notice.to_string().contains("unconfirmed"));
+
+    runtime.connect(remote.id);
+    let (connection, mut requests, updates) =
+        crate::network::test_remote_connection(remote.clone());
+    connected(&mut runtime, remote.id, Ok(connection));
+    updates.send(first_snapshot()).await.unwrap();
+    assert_eq!(runtime.entries()[0].message.as_ref(), Some(&notice));
+    let (reply, result) = oneshot::channel();
+    runtime.input(
+        remote.id,
+        remote.incarnation_id,
+        view.connection_id,
+        Bytes::from_static(b"x"),
+        Arc::new(tokio::sync::Semaphore::new(1))
+            .acquire_owned()
+            .await
+            .unwrap(),
+        Some(reply),
+    );
+    loop {
+        match requests.recv().await.unwrap() {
+            TestRemoteRequest::Checkpoint => {}
+            TestRemoteRequest::Control {
+                control: TerminalControl::Input { bytes },
+                reply,
+            } => {
+                assert_eq!(bytes, b"x");
+                reply.send(Ok(Value::Null)).unwrap();
+            }
+            TestRemoteRequest::Delivered { reply } => {
+                assert_eq!(runtime.entries()[0].message.as_ref(), Some(&notice));
+                reply.send(()).unwrap();
+                break;
+            }
+            _ => panic!("unexpected request"),
+        }
+    }
+    while runtime.typing.contains_key(&remote.id) {
+        complete_next_job(&mut runtime).await;
+    }
+    result.await.unwrap().unwrap();
+    assert!(runtime.entries()[0].message.is_none());
 }
 
 #[tokio::test]

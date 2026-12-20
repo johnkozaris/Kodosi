@@ -789,10 +789,28 @@ fn answer(command: &Command, outcome: std::result::Result<(), &Error>) -> Value 
     value
 }
 
-fn unsent(error: Error) -> Error {
+fn input_failure(error: Error) -> Error {
     match error {
         Error::Stopped | Error::NotFound => error,
-        error => Error::Unsent(error.text()),
+        error => Error::Input {
+            unconfirmed: !matches!(error, Error::Refused(_) | Error::Busy | Error::Stale),
+            reason: error.text(),
+        },
+    }
+}
+
+struct InputNotice {
+    through: u64,
+    unconfirmed: bool,
+}
+
+impl InputNotice {
+    fn text(&self) -> crate::text::Text {
+        if self.unconfirmed {
+            text!("Input delivery is unconfirmed. Check the terminal before sending again.")
+        } else {
+            text!("Kodosi did not send some of your last input.")
+        }
     }
 }
 
@@ -817,6 +835,7 @@ enum Completion {
     },
     Typed {
         session: Uuid,
+        incarnation: Uuid,
         number: u64,
         reply: Option<oneshot::Sender<Result<()>>>,
         result: Result<()>,
@@ -1635,7 +1654,7 @@ struct Runtime {
     reconnect: HashMap<Uuid, Reconnect>,
     typing: HashMap<Uuid, usize>,
     inputs: u64,
-    unsent: HashMap<Uuid, u64>,
+    input_notices: HashMap<Uuid, InputNotice>,
     details: session_details::Details,
     dosi_watch: dosi::Watch,
     #[cfg(feature = "host")]
@@ -1847,7 +1866,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         reconnect: HashMap::new(),
         typing: HashMap::new(),
         inputs: 0,
-        unsent: HashMap::new(),
+        input_notices: HashMap::new(),
         details: session_details::Details::new(details_version),
         #[cfg(feature = "host")]
         dosi_canvas: None,
@@ -2152,6 +2171,13 @@ impl Runtime {
         self.order.sort(self.scope.user.as_deref(), &mut entries);
         for entry in &mut entries {
             show_program(entry);
+            if !self.input_notices.is_empty()
+                && entry.message.is_none()
+                && let Ok(id) = Uuid::parse_str(&entry.id)
+                && let Some(notice) = self.input_notices.get(&id)
+            {
+                entry.message = Some(notice.text());
+            }
         }
         entries
     }
@@ -3603,28 +3629,60 @@ impl Runtime {
         }
     }
 
-    fn clear_input_notice(&mut self, session: Uuid) {
-        self.unsent.remove(&session);
-        if let Some(entry) = self.remotes.get_mut(&session)
-            && entry.message == Some(crate::network::input_not_sent())
-        {
-            entry.message = None;
+    fn finish_input(
+        &mut self,
+        session: Uuid,
+        incarnation: Uuid,
+        number: u64,
+        result: Result<()>,
+        reply: Option<oneshot::Sender<Result<()>>>,
+    ) {
+        let changed = match &result {
+            Ok(())
+                if self
+                    .input_notices
+                    .get(&session)
+                    .is_some_and(|notice| number > notice.through) =>
+            {
+                self.input_notices.remove(&session);
+                true
+            }
+            Err(Error::Input { unconfirmed, .. })
+                if self.check_incarnation(session, incarnation).is_ok() =>
+            {
+                self.note_input_failure(session, *unconfirmed)
+            }
+            _ => false,
+        };
+        if changed {
             self.publish_catalog();
+        }
+        if let Some(reply) = reply {
+            drop(reply.send(result));
+        } else if let Err(error) = result
+            && !matches!(
+                error,
+                Error::Stopped | Error::NotFound | Error::Input { .. }
+            )
+        {
+            tracing::warn!(%error, "input did not reach its terminal");
         }
     }
 
-    fn note_unsent_input(&mut self, session: Uuid) {
-        let remotes = &self.remotes;
-        self.unsent.retain(|id, _| remotes.contains_key(id));
-        let notice = crate::network::input_not_sent();
-        let Some(entry) = self.remotes.get_mut(&session) else {
-            return;
-        };
-        self.unsent.insert(session, self.inputs);
-        if entry.message.as_ref() != Some(&notice) {
-            entry.message = Some(notice);
-            self.publish_catalog();
-        }
+    fn note_input_failure(&mut self, session: Uuid, unconfirmed: bool) -> bool {
+        let old = self
+            .input_notices
+            .get(&session)
+            .map(|notice| notice.unconfirmed);
+        let unconfirmed = unconfirmed || old == Some(true);
+        self.input_notices.insert(
+            session,
+            InputNotice {
+                through: self.inputs,
+                unconfirmed,
+            },
+        );
+        old != Some(unconfirmed)
     }
 
     fn admit_input(&self, session: Uuid, target: TerminalTarget) -> Result<TerminalTarget> {
@@ -3643,7 +3701,7 @@ impl Runtime {
         });
         match admitted {
             Ok(()) => Ok(target),
-            Err(error) if remote => Err(unsent(error)),
+            Err(error) if remote => Err(input_failure(error.before_send())),
             Err(error) => Err(error),
         }
     }
@@ -3672,8 +3730,13 @@ impl Runtime {
                     }
                     TerminalTarget::Remote(terminal) => {
                         *self.typing.entry(session).or_default() += 1;
-                        let written = terminal.write_input(connection, bytes);
-                        async move { written.await.map_err(unsent) }.boxed()
+                        // Clearing an earlier warning requires a host receipt. Normal typing stays pipelined.
+                        let written = terminal.write_input(
+                            connection,
+                            bytes,
+                            self.input_notices.contains_key(&session),
+                        );
+                        async move { written.await.map_err(input_failure) }.boxed()
                     }
                 };
                 self.spawn(async move {
@@ -3681,25 +3744,14 @@ impl Runtime {
                     drop(permit);
                     Completion::Typed {
                         session,
+                        incarnation,
                         number,
                         reply,
                         result,
                     }
                 });
             }
-            Err(error) => {
-                if matches!(error, Error::Unsent(_)) {
-                    self.note_unsent_input(session);
-                }
-                match reply {
-                    Some(reply) => drop(reply.send(Err(error))),
-                    None if matches!(
-                        error,
-                        Error::Stopped | Error::NotFound | Error::Unsent(_)
-                    ) => {}
-                    None => tracing::warn!(%error, "input did not reach its terminal"),
-                }
-            }
+            Err(error) => self.finish_input(session, incarnation, self.inputs, Err(error), reply),
         }
     }
 
@@ -3980,6 +4032,7 @@ impl Runtime {
         self.wakes.forget_account();
         self.listed.clear();
         self.remotes.clear();
+        self.input_notices.clear();
         self.reopen_pipes();
         self.starting.clear();
         self.faces.forget_transitions();
@@ -4345,6 +4398,11 @@ impl Runtime {
         }
         self.views
             .retain(|id, _| desired.contains_key(id) || self.opening.contains_key(id));
+        self.input_notices.retain(|id, _| {
+            self.listed
+                .get(id)
+                .is_some_and(|old| desired.get(id) == Some(&old.incarnation_id))
+        });
         self.connections.retain(|id, connection| {
             let keep =
                 desired.get(id) == Some(&connection.incarnation_id) && !connection.is_closed();
@@ -4686,10 +4744,7 @@ impl Runtime {
                 .filter(|_| live)
                 .is_some_and(|entry| entry.shows_screen),
             hidden: remote.hidden && !remote.online,
-            message: self
-                .remotes
-                .get(&remote.id)
-                .and_then(|entry| entry.message.clone()),
+            message: previous.and_then(|entry| entry.message.clone()),
             project_id: remote.project_id.map(|id| id.to_string()),
             project_name: remote.project_name,
             shared_with: remote.shared_with,
@@ -5034,8 +5089,8 @@ impl Runtime {
                 id,
                 incarnation,
                 instance_id,
-                reason,
-            } => self.remote_lost(id, incarnation, instance_id, reason, true),
+                loss,
+            } => self.remote_lost(id, incarnation, instance_id, loss, true),
             SessionChange::RemotePaused {
                 id,
                 incarnation,
@@ -5089,8 +5144,8 @@ impl Runtime {
                 id,
                 incarnation,
                 instance_id,
-                reason,
-            } => self.remote_lost(id, incarnation, instance_id, reason, false),
+                loss,
+            } => self.remote_lost(id, incarnation, instance_id, loss, false),
             SessionChange::File {
                 id,
                 incarnation,
@@ -5117,13 +5172,17 @@ impl Runtime {
         id: Uuid,
         incarnation: Uuid,
         instance_id: Uuid,
-        reason: crate::text::Text,
+        loss: crate::network::RemoteLoss,
         interrupted: bool,
     ) {
         if !self.current(id, incarnation, instance_id) {
             return;
         }
-        tracing::warn!(%id, %reason, interrupted, "remote terminal connection lost");
+        let crate::network::RemoteLoss {
+            reason,
+            input_unconfirmed,
+        } = loss;
+        tracing::warn!(%id, %reason, interrupted, input_unconfirmed, "remote terminal connection lost");
         if interrupted && self.views.contains_key(&id) {
             let previous = self.reconnect.get(&id);
             let stable = previous
@@ -5150,16 +5209,15 @@ impl Runtime {
         let kept = self.views.contains_key(&id) && self.keeps_screen(id);
         let online = self.host_online(id);
         let status = self.remote_status(id, online);
+        if input_unconfirmed {
+            self.note_input_failure(id, true);
+        }
         if let Some(entry) = self.remotes.get_mut(&id) {
             entry.connected_users.clear();
             entry.direct = false;
             if kept {
                 entry.status = status;
-                let lost = crate::network::input_not_sent();
-                entry.message = reason.words().ends_with(lost.words()).then_some(lost);
-                if entry.message.is_some() {
-                    self.unsent.insert(id, self.inputs);
-                }
+                entry.message = None;
             } else {
                 entry.connection_state = ConnectionState::Offline;
                 entry.message = online.then_some(reason);

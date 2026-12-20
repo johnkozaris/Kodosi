@@ -8,7 +8,7 @@ struct View {
     host: Channel<Pipe>,
     commands: mpsc::Sender<RemoteRequest>,
     updates: mpsc::Receiver<RemoteUpdate>,
-    ended: tokio::task::JoinHandle<(Result<()>, Text)>,
+    ended: tokio::task::JoinHandle<Result<()>>,
 }
 
 async fn view() -> View {
@@ -16,25 +16,32 @@ async fn view() -> View {
 }
 
 async fn view_of(terminal: bool) -> View {
+    view_with_room(terminal, 128).await
+}
+
+async fn view_with_room(terminal: bool, room: usize) -> View {
     let (host, viewer) = (
         DeviceKeys::generate().unwrap(),
         DeviceKeys::generate().unwrap(),
     );
     let (channel, host) = pair(&host, &viewer).await;
     let (commands, requests) = mpsc::channel(128);
-    let (updates_tx, updates) = mpsc::channel(128);
-    let ended = drive(Viewer::new(
-        channel,
-        requests,
-        updates_tx,
-        Finder::relay(),
-        (
-            watch::channel(false).1,
-            watch::channel(Path::Relay).1,
-            watch::channel(None).1,
-        ),
-        terminal,
-    ));
+    let (updates_tx, updates) = mpsc::channel(room + 1);
+    let ended = drive(
+        Viewer::new(
+            channel,
+            requests,
+            updates_tx,
+            Finder::relay(),
+            (
+                watch::channel(false).1,
+                watch::channel(Path::Relay).1,
+                watch::channel(None).1,
+            ),
+            terminal,
+        )
+        .unwrap(),
+    );
     View {
         host,
         commands,
@@ -43,18 +50,16 @@ async fn view_of(terminal: bool) -> View {
     }
 }
 
-fn drive<T: Transport + 'static>(
-    mut viewer: Viewer<T>,
-) -> tokio::task::JoinHandle<(Result<()>, Text)> {
+fn drive<T: Transport + 'static>(mut viewer: Viewer<T>) -> tokio::task::JoinHandle<Result<()>> {
     tokio::spawn(async move {
         let timer = tokio::time::sleep_until(tokio::time::Instant::now());
         tokio::pin!(timer);
         let mut trust = tokio::time::interval(Duration::from_hours(1));
         loop {
             if let Err(error) = viewer.step(timer.as_mut(), &mut trust).await {
-                viewer.settle(&error);
-                let reason = viewer.unconfirmed(Text::plain("Lost."));
-                return (Err(error), reason);
+                let result = Err(error);
+                viewer.finish(&result, &CancellationToken::new()).await;
+                return result;
             }
         }
     })
@@ -212,7 +217,8 @@ async fn a_view_refuses_a_snapshot_that_does_not_end() {
             watch::channel(None).1,
         ),
         true,
-    );
+    )
+    .unwrap();
     viewer.snapshot_sequence = Some(1);
     viewer.snapshot = vec![0; wire::PACKED_SNAPSHOT_LIMIT - wire::KEYFRAME_PART / 2];
     let part = Frame::Keyframe {
@@ -221,6 +227,48 @@ async fn a_view_refuses_a_snapshot_that_does_not_end() {
         part: Bytes::from(vec![0; wire::KEYFRAME_PART]),
     };
     assert!(viewer.frame(part, 0).await.is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_full_view_keeps_the_last_input_receipt_when_the_link_closes() {
+    for confirmed in [false, true] {
+        let mut view = view_with_room(true, 1).await;
+        view.keyframe(0, 200).await;
+        assert!(matches!(
+            view.updates.recv().await,
+            Some(RemoteUpdate::Checkpoint { .. })
+        ));
+        assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
+        view.input(b"x").await.unwrap();
+        assert!(matches!(
+            view.sent_by_view().await,
+            Frame::Input { offset: 0, .. }
+        ));
+        if confirmed {
+            view.host
+                .send(&Frame::InputAck { offset: 1 })
+                .await
+                .unwrap();
+        }
+        view.host
+            .send(&Frame::Output {
+                first_sequence: 0,
+                chunks: vec![Bytes::from_static(b"y")],
+            })
+            .await
+            .unwrap();
+        assert!(matches!(view.sent_by_view().await, Frame::Ack { .. }));
+        view.host.close().await;
+        assert!(view.ended.await.unwrap().is_err());
+        assert!(matches!(
+            view.updates.recv().await,
+            Some(RemoteUpdate::Raw { sequence: 0, .. })
+        ));
+        let Some(RemoteUpdate::Closed(loss)) = view.updates.recv().await else {
+            panic!("the disconnect disappeared behind output");
+        };
+        assert_eq!(loss.input_unconfirmed, !confirmed);
+    }
 }
 
 #[tokio::test]
@@ -389,8 +437,7 @@ async fn a_control_without_an_answer_fails_in_time_and_a_silent_host_ends_the_vi
         .unwrap();
     assert!(answer.await.unwrap().is_err());
     assert_eq!(started.elapsed().as_secs(), CONTROL_TIMEOUT.as_secs());
-    let (result, _) = view.ended.await.unwrap();
-    assert!(result.is_err());
+    assert!(view.ended.await.unwrap().is_err());
     assert_eq!(started.elapsed().as_secs(), CHANNEL_SILENCE.as_secs());
 }
 
@@ -555,14 +602,16 @@ async fn an_early_offer_waits_for_the_route_but_does_not_outlive_it() {
     let viewer = DeviceKeys::generate().unwrap();
     let (channel, _host) = pair(&host, &viewer).await;
     let (_link, link) = watch::channel(None);
+    let (updates, _reader) = mpsc::channel(2);
     let mut viewer = Viewer::new(
         channel,
         mpsc::channel(1).1,
-        mpsc::channel(1).0,
+        updates,
         Finder::relay(),
         (watch::channel(false).1, watch::channel(Path::Relay).1, link),
         false,
-    );
+    )
+    .unwrap();
     let id = Uuid::now_v7();
     let (frames, _reader) = mpsc::channel(2);
     let lifetime = CancellationToken::new();

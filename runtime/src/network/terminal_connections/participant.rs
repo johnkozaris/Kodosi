@@ -11,7 +11,7 @@ use super::{
     wire::{ControlResult, FILE_PART, FileArrival, FileOffer, FileStep, FileUse, Frame},
     *,
 };
-use crate::network::untrusted;
+use crate::network::{RemoteLoss, untrusted};
 use crate::text::Text;
 
 const ACKNOWLEDGE_BYTES: u64 = 4 * 1024;
@@ -158,7 +158,7 @@ pub(super) async fn connect(
         () = credentials.cancel.cancelled() => Err(Error::Stale),
         opened = opened => opened,
     }?;
-    let (updates_tx, updates) = mpsc::channel(128);
+    let (updates_tx, updates) = mpsc::channel(128 + 1);
     let (commands, commands_rx) = mpsc::channel(128);
     network.check_credentials(&credentials)?;
     let cancellation = credentials.cancel.child_token();
@@ -178,34 +178,21 @@ pub(super) async fn connect(
         (public.clone(), pipe, own),
         Arc::clone(&network.inner.link),
     );
+    let mut viewer = Viewer::new(
+        channel,
+        commands_rx,
+        updates_tx,
+        finder,
+        (late, path, link),
+        !dto.dosi,
+    )?;
     tokio::spawn(async move {
-        let mut viewer = Viewer::new(
-            channel,
-            commands_rx,
-            updates_tx.clone(),
-            finder,
-            (late, path, link),
-            !dto.dosi,
-        );
         let result = tokio::select! {
             () = cancel.cancelled() => Ok(()),
             () = network.inner.shutdown.cancelled() => Ok(()),
             result = viewer.run(&network, &credentials, &dto, &public) => result,
         };
-        if let Err(error) = &result {
-            viewer.settle(error);
-        }
-        if !cancel.is_cancelled() {
-            let reason = result.err().map_or_else(
-                || text!("The connection to the session ended."),
-                |error| error.text(),
-            );
-            let _outcome = updates_tx.try_send(RemoteUpdate::Closed {
-                reason: viewer.unconfirmed(reason),
-            });
-        }
-        cancel.cancel();
-        viewer.channel.close().await;
+        viewer.finish(&result, &cancel).await;
     });
     Ok(RemoteConnection {
         session,
@@ -379,6 +366,7 @@ struct Viewer<T> {
     channel: Channel<T>,
     commands: mpsc::Receiver<RemoteRequest>,
     updates: mpsc::Sender<RemoteUpdate>,
+    closing: mpsc::OwnedPermit<RemoteUpdate>,
     pending: BTreeMap<Uuid, Pending>,
     snapshot: Vec<u8>,
     snapshot_sequence: Option<u64>,
@@ -414,11 +402,17 @@ impl<T: Transport> Viewer<T> {
             watch::Receiver<Option<Media>>,
         ),
         terminal: bool,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        // A full output queue must neither lose the final receipt nor block shutdown.
+        let closing = updates
+            .clone()
+            .try_reserve_owned()
+            .map_err(|_| Error::Closed)?;
+        Ok(Self {
             channel,
             commands,
             updates,
+            closing,
             pending: BTreeMap::new(),
             snapshot: Vec::new(),
             snapshot_sequence: None,
@@ -440,17 +434,25 @@ impl<T: Transport> Viewer<T> {
             pipes: BTreeMap::new(),
             finder,
             upload: None,
-        }
+        })
     }
 
-    fn unconfirmed(&self, reason: Text) -> Text {
-        match self.input_sent - self.input_confirmed {
-            0 => reason,
-            _ => text!(
-                "{reason} Kodosi did not send some of your last input.",
-                reason = reason
-            ),
+    async fn finish(mut self, result: &Result<()>, cancel: &CancellationToken) {
+        if let Err(error) = result {
+            self.settle(error);
         }
+        if !cancel.is_cancelled() {
+            let reason = result.as_ref().err().map_or_else(
+                || text!("The connection to the session ended."),
+                Error::text,
+            );
+            drop(self.closing.send(RemoteUpdate::Closed(RemoteLoss {
+                reason,
+                input_unconfirmed: self.input_sent != self.input_confirmed,
+            })));
+        }
+        cancel.cancel();
+        self.channel.close().await;
     }
 
     fn settle(&mut self, error: &Error) {

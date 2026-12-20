@@ -30,7 +30,7 @@ use crate::{
     Error, Result,
     network::{
         CONTROL_TIMEOUT, CheckpointCut, FileUse, RECONNECT_WAIT, RemoteConnection, RemoteControl,
-        RemoteUpdate, TerminalControl, TerminalEnd,
+        RemoteLoss, RemoteUpdate, TerminalControl, TerminalEnd,
     },
     protocol::FileState,
     text::Text,
@@ -91,13 +91,16 @@ struct QueuedControl {
     reply: Option<oneshot::Sender<Result<Value>>>,
     budget: Option<OwnedSemaphorePermit>,
     returning: bool,
+    confirm_input: bool,
 }
 
 impl QueuedControl {
     fn reject(&mut self, error: Error) {
         if let Some(reply) = self.reply.take() {
             let error = match self.control {
-                TerminalControl::Paste { .. } => error.before_send(),
+                TerminalControl::Paste { .. } | TerminalControl::Input { .. } => {
+                    error.before_send()
+                }
                 _ => error,
             };
             drop(reply.send(Err(error)));
@@ -205,9 +208,12 @@ impl RemoteTerminal {
         &self,
         connection: Uuid,
         bytes: Bytes,
+        confirm: bool,
     ) -> impl Future<Output = Result<()>> + Send + use<> {
         let (reply, result) = oneshot::channel();
-        let admission = self.queue_input(Some(connection), bytes, Some(reply));
+        let admission = self
+            .queue_input(Some(connection), bytes, Some(reply), confirm)
+            .map_err(Error::before_send);
         async move {
             wait_for(admission, result, CONTROL_TIMEOUT)
                 .await
@@ -217,7 +223,7 @@ impl RemoteTerminal {
 
     #[cfg(test)]
     pub(crate) fn input(&self, connection: Uuid, bytes: Bytes) -> Result<()> {
-        self.queue_input(Some(connection), bytes, None)
+        self.queue_input(Some(connection), bytes, None, false)
     }
 
     pub(crate) fn read(
@@ -245,7 +251,7 @@ impl RemoteTerminal {
         bytes: Bytes,
     ) -> impl Future<Output = Result<()>> + Send + use<> {
         let (reply, result) = oneshot::channel();
-        let admission = self.queue_input(None, bytes, Some(reply));
+        let admission = self.queue_input(None, bytes, Some(reply), true);
         async move {
             wait_for(admission, result, CONTROL_TIMEOUT)
                 .await
@@ -258,6 +264,7 @@ impl RemoteTerminal {
         connection: Option<Uuid>,
         bytes: Bytes,
         reply: Option<oneshot::Sender<Result<Value>>>,
+        confirm_input: bool,
     ) -> Result<()> {
         if bytes.len() > super::TERMINAL_INPUT_MAX_BYTES {
             return Err(Error::Invalid("terminal input exceeds 1 MiB".to_owned()));
@@ -274,6 +281,7 @@ impl RemoteTerminal {
             reply,
             budget: Some(budget),
             returning: false,
+            confirm_input,
         }))
     }
 
@@ -317,6 +325,7 @@ impl RemoteTerminal {
                 reply: Some(reply),
                 budget: None,
                 returning,
+                confirm_input: false,
             }))
         };
         let admission = if paste {
@@ -488,14 +497,14 @@ struct InFlight {
 
 enum Step {
     Next,
-    Failed(Text),
+    Failed(RemoteLoss),
     Stop(Text),
     Ended(TerminalEnd),
 }
 
 impl From<Result<()>> for Step {
     fn from(outcome: Result<()>) -> Self {
-        outcome.map_or_else(|error| Self::Failed(error.text()), |()| Self::Next)
+        outcome.map_or_else(|error| Self::Failed(error.text().into()), |()| Self::Next)
     }
 }
 
@@ -682,16 +691,16 @@ impl RemoteActor {
         self.resyncing = true;
     }
 
-    async fn interrupt(&mut self, reason: Text) -> Option<Text> {
+    async fn interrupt(&mut self, loss: RemoteLoss) -> Option<RemoteLoss> {
         self.subscribers.prune();
         if self.subscribers.is_empty() {
-            return Some(reason);
+            return Some(loss);
         }
         self.set_link(Link::Lost);
         self.lost_at.get_or_insert_with(tokio::time::Instant::now);
         self.connection.disconnect();
         self.leave_route();
-        let refuse = || Error::Text(reason.clone());
+        let refuse = || Error::Text(loss.reason.clone());
         for reply in self
             .in_flight
             .take()
@@ -730,7 +739,7 @@ impl RemoteActor {
                     id: self.connection.session.id,
                     incarnation: self.connection.session.incarnation_id,
                     instance_id: self.instance_id,
-                    reason,
+                    loss,
                 })
                 .await,
         );
@@ -1123,7 +1132,7 @@ impl RemoteActor {
                 self.direct.store(direct, Ordering::Release);
                 self.tell_route();
             }
-            RemoteUpdate::Ended(_) | RemoteUpdate::Closed { .. } => return Err(Error::Stopped),
+            RemoteUpdate::Ended(_) | RemoteUpdate::Closed(_) => return Err(Error::Stopped),
         }
         Ok(())
     }
@@ -1209,6 +1218,7 @@ impl RemoteActor {
             reply: None,
             budget: None,
             returning: false,
+            confirm_input: false,
         })
     }
 
@@ -1307,7 +1317,13 @@ impl RemoteActor {
                     resize_owner = authorization.map(|token| (id, token));
                 }
                 TerminalControl::Input { bytes } => {
-                    self.merge_input(queued.connection, bytes, &mut replies, &mut budgets);
+                    self.merge_input(
+                        queued.connection,
+                        queued.confirm_input,
+                        bytes,
+                        &mut replies,
+                        &mut budgets,
+                    );
                 }
                 TerminalControl::Message { .. }
                 | TerminalControl::Paste { .. }
@@ -1322,9 +1338,13 @@ impl RemoteActor {
                 replies.insert(0, reply);
             }
             budgets.extend(queued.budget);
-            let delivers =
-                queued.connection.is_none() && matches!(control, TerminalControl::Input { .. });
-            self.begin(control, replies, resize_owner, budgets, delivers);
+            self.begin(
+                control,
+                replies,
+                resize_owner,
+                budgets,
+                queued.confirm_input,
+            );
             break;
         }
     }
@@ -1357,6 +1377,7 @@ impl RemoteActor {
                 reply: None,
                 budget: None,
                 returning: false,
+                confirm_input: false,
             });
         }
     }
@@ -1364,12 +1385,14 @@ impl RemoteActor {
     fn merge_input(
         &mut self,
         connection: Option<Uuid>,
+        confirm_input: bool,
         bytes: &mut Vec<u8>,
         replies: &mut Vec<oneshot::Sender<Result<Value>>>,
         budgets: &mut Vec<OwnedSemaphorePermit>,
     ) {
         while let Some(next) = self.queued.front()
             && next.connection == connection
+            && next.confirm_input == confirm_input
             && let TerminalControl::Input { bytes: more } = &next.control
             && bytes.len() + more.len() <= MERGED_INPUT_BYTES
             && let Some(next) = self.queued.pop_front()
@@ -1642,20 +1665,21 @@ impl RemoteActor {
     fn connection_update(&mut self, update: Option<RemoteUpdate>) -> Step {
         if matches!(
             &update,
-            None | Some(RemoteUpdate::Closed { .. } | RemoteUpdate::Ended(_))
+            None | Some(RemoteUpdate::Closed(_) | RemoteUpdate::Ended(_))
         ) && let Some(result) = self
             .in_flight
             .as_mut()
             .and_then(|active| active.result.as_mut().now_or_never())
             && let Err(error) = self.finish_control(result)
+            && !matches!(update, Some(RemoteUpdate::Closed(_)))
         {
-            return Step::Failed(error.text());
+            return Step::Failed(error.text().into());
         }
         match update {
             Some(RemoteUpdate::Ended(end)) => Step::Ended(end),
-            Some(RemoteUpdate::Closed { reason }) => Step::Failed(reason),
+            Some(RemoteUpdate::Closed(loss)) => Step::Failed(loss),
             Some(update) => Step::from(self.update(update)),
-            None => Step::Failed(text!("The remote host disconnected.")),
+            None => Step::Failed(text!("The remote host disconnected.").into()),
         }
     }
 
@@ -1858,7 +1882,7 @@ impl RemoteActor {
             () = timer, if due.is_some() => Ok(()),
         };
         if let Err(error) = outcome {
-            return Step::Failed(error.text());
+            return Step::Failed(error.text().into());
         }
         Step::from(self.maintain().await)
     }
@@ -1867,38 +1891,39 @@ impl RemoteActor {
         let timer = tokio::time::sleep_until(tokio::time::Instant::now());
         tokio::pin!(timer);
         let mut ended = None;
-        let reason = loop {
+        let loss = loop {
             if self.cancellation.is_cancelled() {
-                break text!("Disconnected from the session.");
+                break text!("Disconnected from the session.").into();
             }
             match self.step(timer.as_mut()).await {
                 Step::Next => {}
                 Step::Failed(failure) => {
-                    if let Some(reason) = self.interrupt(failure).await {
-                        break reason;
+                    if let Some(loss) = self.interrupt(failure).await {
+                        break loss;
                     }
                 }
-                Step::Stop(reason) => break reason,
+                Step::Stop(reason) => break reason.into(),
                 Step::Ended(end) => {
                     ended = Some(end.final_sequence);
-                    break end.reason;
+                    break end.reason.into();
                 }
             }
             if self.link == Link::Lost && self.subscribers.is_empty() {
-                break text!("Disconnected from the session.");
+                break text!("Disconnected from the session.").into();
             }
         };
+        let reason = &loss.reason;
         self.cancellation.cancel();
         self.connection.disconnect();
         self.requests.close();
         self.subscribers.close(
-            &reason,
+            reason,
             ended.or(self.next_sequence).unwrap_or(self.delivered),
         );
         if let Some(sending) = self.sending.take() {
             self.sent(sending, Err(reason.clone())).await;
         }
-        self.fail_files(None, &reason);
+        self.fail_files(None, reason);
         for waiting in self.pending {
             waiting.reply.reject(Error::Text(reason.clone()));
         }
@@ -1927,7 +1952,7 @@ impl RemoteActor {
                     id: self.connection.session.id,
                     incarnation: self.connection.session.incarnation_id,
                     instance_id: self.instance_id,
-                    reason,
+                    loss,
                 })
                 .await,
         );

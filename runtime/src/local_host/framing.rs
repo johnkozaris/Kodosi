@@ -91,7 +91,7 @@ pub(super) fn input_ack_frame(result: &Result<()>) -> Result<Vec<u8>> {
         &json!({
             "accepted": result.is_ok(),
             "ended": matches!(result, Err(Error::Stopped | Error::NotFound)),
-            "shown": matches!(result, Err(Error::Unsent(_))),
+            "shown": matches!(result, Err(Error::Input { .. })),
             "message": result.as_ref().err().map(Error::text),
         }),
     )?;

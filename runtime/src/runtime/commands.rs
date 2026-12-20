@@ -17,7 +17,7 @@ use super::{Completion, Job, MAX_SESSIONS, Opening, Runtime, Scope};
 use super::{Local, StartedSession};
 use crate::{
     Command, Error, Result,
-    network::{BackendReply, RemoteConnection, input_not_sent},
+    network::{BackendReply, RemoteConnection},
     protocol::{AppLifecycle, ConnectionState, PowerBusy, SessionStatus, parse_id},
     terminal::RemoteTerminal,
 };
@@ -1732,9 +1732,7 @@ impl Runtime {
             if !keeps_screen {
                 entry.connection_state = ConnectionState::Connecting;
             }
-            entry
-                .message
-                .take_if(|message| *message != input_not_sent());
+            entry.message = None;
         }
         self.publish_catalog();
         let network = self.network.clone();
@@ -1964,6 +1962,7 @@ impl Runtime {
             }
             Completion::Typed {
                 session,
+                incarnation,
                 number,
                 reply,
                 result,
@@ -1975,28 +1974,9 @@ impl Runtime {
                     }
                 }
                 if current {
-                    match &result {
-                        Ok(()) => {
-                            if self.unsent.get(&session).is_none_or(|last| number > *last) {
-                                self.clear_input_notice(session);
-                            }
-                        }
-                        Err(Error::Unsent(_)) => self.note_unsent_input(session),
-                        Err(_) => {}
-                    }
-                }
-                match reply {
-                    Some(reply) => {
-                        drop(reply.send(if current { result } else { Err(Error::Stale) }));
-                    }
-                    None => {
-                        if current
-                            && let Err(error) = result
-                            && !matches!(error, Error::Stopped | Error::NotFound | Error::Unsent(_))
-                        {
-                            tracing::warn!(%error, "input did not reach its terminal");
-                        }
-                    }
+                    self.finish_input(session, incarnation, number, result, reply);
+                } else if let Some(reply) = reply {
+                    drop(reply.send(Err(Error::Stale)));
                 }
             }
             Completion::Initialized(result) => {
@@ -2619,17 +2599,12 @@ impl Runtime {
                         },
                     );
                 }
-                let notice = self
-                    .remotes
-                    .get(&id)
-                    .and_then(|entry| entry.message.clone())
-                    .filter(|message| *message == input_not_sent());
                 let mut entry = self.remote_entry(self.listed_remote(&connection.session));
                 entry.connection_state = ConnectionState::Connected;
                 entry.status = SessionStatus::Running;
                 entry.stalled = false;
                 entry.direct = false;
-                entry.message = notice;
+                entry.message = None;
                 let resumed = self.connections.get(&id).is_some_and(|existing| {
                     existing.is_interrupted()
                         && existing.incarnation_id == connection.session.incarnation_id

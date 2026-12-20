@@ -570,6 +570,20 @@ pub(crate) enum PublishedFrame {
     },
 }
 
+pub(crate) struct RemoteLoss {
+    pub reason: Text,
+    pub input_unconfirmed: bool,
+}
+
+impl From<Text> for RemoteLoss {
+    fn from(reason: Text) -> Self {
+        Self {
+            reason,
+            input_unconfirmed: false,
+        }
+    }
+}
+
 pub(crate) enum RemoteUpdate {
     Ended(TerminalEnd),
     Checkpoint {
@@ -588,9 +602,7 @@ pub(crate) enum RemoteUpdate {
         at_sequence: u64,
     },
     Resync,
-    Closed {
-        reason: Text,
-    },
+    Closed(RemoteLoss),
     File {
         sent: u64,
         total: u64,
@@ -743,9 +755,7 @@ pub(crate) type PublishedMark = tokio::sync::watch::Receiver<Option<crate::termi
 pub(crate) use backend_client::NotesServer;
 #[cfg(test)]
 pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
-pub(crate) use terminal_connections::{
-    CONTROL_TIMEOUT, RECONNECT_WAIT, STABLE_CONNECTION, input_not_sent,
-};
+pub(crate) use terminal_connections::{CONTROL_TIMEOUT, RECONNECT_WAIT, STABLE_CONNECTION};
 pub(crate) use wire::FileUse;
 pub(crate) use wire::{Elsewhere, End as TerminalEnd};
 

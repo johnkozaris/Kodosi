@@ -183,7 +183,7 @@ pub(crate) enum SessionChange {
         id: Uuid,
         incarnation: Uuid,
         instance_id: Uuid,
-        reason: crate::text::Text,
+        loss: crate::network::RemoteLoss,
     },
     RemotePaused {
         id: Uuid,
@@ -221,7 +221,7 @@ pub(crate) enum SessionChange {
         id: Uuid,
         incarnation: Uuid,
         instance_id: Uuid,
-        reason: crate::text::Text,
+        loss: crate::network::RemoteLoss,
     },
     File {
         id: Uuid,

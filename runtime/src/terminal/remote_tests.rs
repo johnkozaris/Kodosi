@@ -346,8 +346,11 @@ async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
     let (terminal, view, _requests, updates, mut changes) = start().await;
     drop(updates);
     interrupted(&mut changes, &terminal).await;
-    let typed =
-        tokio::spawn(terminal.write_input(view.connection_id, Bytes::from_static(b"too late")));
+    let typed = tokio::spawn(terminal.write_input(
+        view.connection_id,
+        Bytes::from_static(b"too late"),
+        false,
+    ));
     let asked =
         tokio::spawn(terminal.canvas(crate::canvas::CanvasRequest::Remove { keys: vec![] }));
     tokio::time::sleep(RECONNECT_WAIT + Duration::from_millis(200)).await;
@@ -361,14 +364,14 @@ async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
     assert_eq!(
         refused(
             terminal
-                .write_input(view.connection_id, Bytes::from_static(b"still away"))
+                .write_input(view.connection_id, Bytes::from_static(b"still away"), false)
                 .await
         ),
         reconnecting
     );
     let (mut requests, _updates) = reconnect(&terminal).await;
     let fresh =
-        tokio::spawn(terminal.write_input(view.connection_id, Bytes::from_static(b"fresh")));
+        tokio::spawn(terminal.write_input(view.connection_id, Bytes::from_static(b"fresh"), false));
     loop {
         match next_request(&mut requests).await {
             TestRemoteRequest::Control {
@@ -457,8 +460,8 @@ async fn input_that_waits_for_the_host_goes_out_as_one_ordered_control() {
         }
         _ => panic!("input expected"),
     };
-    let second = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"b"));
-    let third = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"c"));
+    let second = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"b"), false);
+    let third = terminal.write_input(subscriber.connection_id, Bytes::from_static(b"c"), false);
     tokio::pin!(second, third);
     assert!(
         tokio::time::timeout(Duration::from_millis(10), &mut second)

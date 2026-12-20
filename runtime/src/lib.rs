@@ -78,7 +78,10 @@ pub enum Error {
     Refused(text::Text),
     NotAllowed(text::Text),
     Text(text::Text),
-    Unsent(text::Text),
+    Input {
+        reason: text::Text,
+        unconfirmed: bool,
+    },
     HostBusy(text::Text),
     HostOutdated {
         kind: HostKind,
@@ -110,7 +113,7 @@ impl Error {
             Self::Refused(text)
             | Self::NotAllowed(text)
             | Self::Text(text)
-            | Self::Unsent(text)
+            | Self::Input { reason: text, .. }
             | Self::HostBusy(text) => text.clone(),
             Self::HostOutdated { .. } => {
                 text!("Kodosi was updated, but its host still runs the earlier version.")
