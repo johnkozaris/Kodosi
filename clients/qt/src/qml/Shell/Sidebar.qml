@@ -129,11 +129,6 @@ Item {
     signal notesRequested
     signal machinesRequested(string computer)
 
-    function signIn(): void {
-        Models.DesktopState.activeView = Models.DesktopState.Settings
-        if (!Models.Account.signedIn)
-            Models.Account.login()
-    }
     function openProject(id: string): void {
         Models.DesktopState.activeView = Models.DesktopState.Projects
         Models.Projects.open(id)
@@ -580,7 +575,7 @@ Item {
                         backing: KodosiTheme.ground
                     }
                 }
-                onClicked: root.accountReady ? root.accountSettingsRequested() : root.signIn()
+                onClicked: root.accountReady ? root.accountSettingsRequested() : Models.DesktopState.signInRequested()
             }
             SidebarMenu {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -842,7 +837,7 @@ Item {
                     unread: root.projectsUnread
                     waitingSession: root.projectsWaitingSession
                     onClicked: Models.DesktopState.projectsCollapsed = !Models.DesktopState.projectsCollapsed
-                    onAddClicked: root.accountReady ? root.newProjectRequested() : root.signIn()
+                    onAddClicked: root.accountReady ? root.newProjectRequested() : Models.DesktopState.signInRequested()
 
                     Repeater {
                         model: root.projectsFolded ? root.projects.length : 0
@@ -1735,7 +1730,7 @@ Item {
                             session: signInButton.approving ? root.approvalSign : null
                         }
                     }
-                    onClicked: root.signIn()
+                    onClicked: Models.DesktopState.signInRequested()
 
                     KFocusIndicator { active: signInButton.visualFocus }
                 }
@@ -1777,7 +1772,7 @@ Item {
                 }
                 SidebarMenu {
                     Layout.fillWidth: root.accountReady
-                    wide: root.accountReady
+                    named: root.accountReady || !Models.Account.signedIn
                     selected: root.selection === "people" || root.selection === "settings"
                     notesOffered: root.notesOffered
                     onAboutRequested: root.aboutRequested()

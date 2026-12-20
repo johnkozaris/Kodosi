@@ -10,12 +10,14 @@ AccountModel::AccountModel(Workspace& workspace)
 
 void AccountModel::login()
 {
+    m_cancelling = false;
     m_workspace.sendUntracked(QStringLiteral("auth.login.start"),
         { { QStringLiteral("browser"), QStringLiteral("system") }, { QStringLiteral("language"), AppLanguage::current() } });
 }
 
 void AccountModel::cancelLogin()
 {
+    m_cancelling = true;
     m_workspace.sendUntracked(QStringLiteral("auth.login.cancel"));
 }
 

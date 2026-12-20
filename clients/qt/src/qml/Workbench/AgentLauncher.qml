@@ -79,8 +79,10 @@ ColumnLayout {
     signal resumeRequested
     signal started
 
+    /// Gives the prompt the keyboard while this launcher is what the person is at: shown, and not under a sheet.
     function focusPrompt(): void {
-        promptInput.forceActiveFocus()
+        if (visible && (inSheet || !Models.DesktopState.modalOpen))
+            promptInput.forceActiveFocus()
     }
     function showDraft(): void {
         const prompt = promptInput.command ? Models.DesktopState.launcherCommand : Models.DesktopState.launcherPrompt
@@ -176,7 +178,7 @@ ColumnLayout {
         }
         if (computer.length > 0)
             launcher.closeFolders()
-        promptInput.forceActiveFocus()
+        focusPrompt()
     }
     function pick(kind: string, id: string): void {
         if (kind === "computer") {
@@ -244,13 +246,12 @@ ColumnLayout {
             askFolders()
             root.launcher.refresh(false)
             root.launcher.refreshUsage()
-            promptInput.forceActiveFocus()
+            focusPrompt()
         }
     }
     onAgentIdChanged: {
         closeMenu()
         root.launcher.loadModels(agentId)
-        promptInput.forceActiveFocus()
     }
     onInfoChanged: root.launcher.loadModels(agentId)
 
@@ -443,7 +444,7 @@ ColumnLayout {
                         }
                         onClicked: {
                             root.launcher.chooseAgent(modelData.id)
-                            promptInput.forceActiveFocus()
+                            root.focusPrompt()
                         }
                     }
                 }
@@ -609,7 +610,7 @@ ColumnLayout {
 
             onTapped: eventPoint => {
                 if (!commandLine.contains(commandLine.mapFromItem(bodyTap.parent, eventPoint.position)))
-                    promptInput.forceActiveFocus()
+                    root.focusPrompt()
             }
         }
         Column {

@@ -34,6 +34,7 @@ class DevicesModel final : public QObject {
     Q_PROPERTY(QString checkedLabel READ checkedLabel NOTIFY changed FINAL)
     Q_PROPERTY(QVariantMap pendingReset READ pendingReset NOTIFY changed FINAL)
     Q_PROPERTY(QVariantMap waitingReset READ waitingReset NOTIFY changed FINAL)
+    Q_PROPERTY(QString resetReadyAt READ resetReadyAt NOTIFY changed FINAL)
 
 public:
     explicit DevicesModel(Workspace& workspace);
@@ -62,6 +63,8 @@ public:
     QString checkedLabel() const { return m_checkedLabel; }
     QVariantMap pendingReset() const { return m_pendingReset; }
     QVariantMap waitingReset() const;
+    /// The day and time after which the pending reset may go ahead.
+    QString resetReadyAt() const;
 
     Q_INVOKABLE void revoke(const QString& deviceId);
     Q_INVOKABLE void sleep(const QString& deviceId);

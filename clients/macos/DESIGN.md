@@ -152,7 +152,9 @@ Buttons are flat rounded rectangles lit from the top left: copper for primary ac
 neutral fills for secondary ones. Icon-only buttons turn copper only when toggled on and show a
 tooltip after a brief hover delay. The sidebar's New key shows its shortcut only under the pointer.
 At the sidebar's foot your avatar opens your account and a wide Menu key opens your places and
-Kodosi's own items; signed out, Sign in takes the width and Menu shrinks to its icon.
+Kodosi's own items. Signed out, Sign in takes the width and Menu keeps its word beside it, because
+that is when a person knows the app least. Menu shrinks to its icon only while a longer prompt needs
+the row: a sign-in under way, or this computer waiting for approval.
 
 Selected rows use a raised pill with a copper indicator bar. Segmented controls and tabs animate a
 sliding raised thumb inside a recessed track.

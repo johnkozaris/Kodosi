@@ -41,11 +41,7 @@ Item {
             text: Models.Account.signedIn ? qsTr("Approve this device") : qsTr("Sign in")
             objectName: "panel.people.signIn"
             Accessible.id: objectName
-            onClicked: {
-                Models.DesktopState.activeView = Models.DesktopState.Settings;
-                if (!Models.Account.signedIn)
-                    Models.Account.login();
-            }
+            onClicked: Models.DesktopState.signInRequested()
         }
     }
     KScrollView {

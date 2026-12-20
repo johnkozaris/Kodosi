@@ -14,10 +14,9 @@ Item {
         if (focusCode)
             Qt.callLater(() => devices.focusCode());
     }
-    function showAccountStep(): void {
-        if (!Models.Account.signedIn && Models.Account.signInPage.length > 0)
-            section = 2;
-        else if (Models.Account.signedIn && !Models.Devices.localDeviceEnrolled)
+    /// A computer that waits for approval opens Settings at the place that approves it.
+    function showApproval(): void {
+        if (Models.Account.signedIn && !Models.Devices.localDeviceEnrolled)
             section = 3;
     }
 
@@ -26,17 +25,9 @@ Item {
 
     onVisibleChanged: {
         if (visible)
-            showAccountStep();
+            showApproval();
     }
-    Component.onCompleted: showAccountStep()
-    Connections {
-        function onLoginChanged() {
-            if (Models.Account.signInPage.length > 0 && !Models.Account.signedIn)
-                root.section = 2;
-        }
-
-        target: Models.Account
-    }
+    Component.onCompleted: showApproval()
     KScrollView {
         id: scroll
         anchors.fill: parent

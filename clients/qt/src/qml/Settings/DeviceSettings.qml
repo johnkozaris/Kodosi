@@ -8,20 +8,12 @@ import Kodosi.Models 1.0 as Models
 ColumnLayout {
     id: root
 
-    readonly property bool waiting: Models.Devices.approvalCode.length > 0
     readonly property var reset: Models.Devices.pendingReset
-    readonly property bool resetWaits: reset.thisDevice === true
-    readonly property bool resetAsked: reset.resetId !== undefined && !resetWaits
-    property bool recovering: false
+    readonly property bool resetAsked: reset.resetId !== undefined && reset.thisDevice !== true
     property bool copied: false
 
     function focusCode(): void {
         code.forceActiveFocus();
-    }
-
-    function readyAt(): string {
-        const ready = new Date(root.reset.readyAtMs);
-        return Qt.locale().dayName(ready.getDay(), Locale.LongFormat) + " " + ready.toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
     }
 
     spacing: 18
@@ -36,7 +28,7 @@ ColumnLayout {
         KButton {
             variant: KButton.Primary
             text: qsTr("Sign in")
-            onClicked: Models.Account.login()
+            onClicked: Models.DesktopState.signInRequested()
         }
     }
     ColumnLayout {
@@ -57,7 +49,7 @@ ColumnLayout {
                 SignPhase {
                     id: pulse
                     period: 1250
-                    running: root.waiting && !KodosiTheme.reduceMotion && KodosiTheme.shown
+                    running: approval.waiting && !KodosiTheme.reduceMotion && KodosiTheme.shown
                 }
                 Repeater {
                     model: 3
@@ -78,116 +70,16 @@ ColumnLayout {
             }
             IconTile { iconName: Models.Devices.computerIcons[""]; tint: KodosiTheme.accent; size: 44 }
         }
-        EmptyState {
+        DeviceApproval {
+            id: approval
             Layout.fillWidth: true
-            title: root.waiting ? qsTr("Scan or type this code on one of your devices") : qsTr("Approve this computer")
-            message: root.waiting ? qsTr("On that device, open Settings and choose Add a device.")
-                : root.resetWaits ? qsTr("This computer can start fresh after %1. Until then, your other devices can stop it. If you still have one of them, approve this computer with it instead, and keep your friends and projects.").arg(root.readyAt())
-                : qsTr("One of your devices must approve this computer once.")
-        }
-        ScanCode {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 200
-            Layout.preferredHeight: 200
-            visible: root.waiting && Models.Devices.approvalQr.length > 0
-            rows: Models.Devices.approvalQr
-            Accessible.name: qsTr("QR code of this code")
-            objectName: "panel.settings.enrollment.qr"
-            Accessible.id: objectName
-        }
-        CodeKeys {
-            Layout.alignment: Qt.AlignHCenter
-            visible: root.waiting
-            code: Models.Devices.approvalCode
-            Accessible.name: qsTr("Device approval code") + " " + Models.Devices.approvalCode
-            objectName: "panel.settings.enrollment.reason"
-            Accessible.id: objectName
-        }
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 8
-
-            KButton {
-                Accessible.id: objectName
-                variant: root.waiting ? KButton.Ghost : KButton.Primary
-                objectName: "panel.settings.enrollment"
-                text: root.waiting ? qsTr("Cancel") : qsTr("Get a code")
-                visible: !root.resetWaits
-
-                onClicked: root.waiting ? Models.Devices.cancelApproval() : Models.Devices.requestApproval()
-            }
-            KButton {
-                Accessible.id: objectName
-                objectName: "panel.settings.use-recovery-key"
-                text: qsTr("Use my recovery key")
-                visible: !root.waiting && !root.recovering && !root.resetWaits
-
-                onClicked: root.recovering = true
-            }
-            KButton {
-                Accessible.id: objectName
-                objectName: "panel.settings.start-fresh"
-                text: root.resetWaits ? qsTr("Start fresh") : qsTr("Start fresh…")
-                variant: root.resetWaits ? KButton.Primary : KButton.Ghost
-                visible: !root.waiting
-
-                onClicked: root.resetWaits ? Models.Devices.startFresh() : startFresh.open()
-            }
-            KButton {
-                Accessible.id: objectName
-                objectName: "panel.settings.stop-reset"
-                text: qsTr("Do not start fresh")
-                variant: KButton.Ghost
-                visible: root.resetWaits
-
-                onClicked: Models.Devices.stopReset()
-            }
-        }
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            visible: root.recovering && !root.waiting
-            spacing: 8
-
-            KTextField {
-                id: recoveryKeyField
-
-                Accessible.id: objectName
-                Accessible.name: qsTr("Recovery key")
-                Layout.preferredWidth: 380
-                Layout.preferredHeight: 30
-                font.family: "monospace"
-                objectName: "panel.settings.recovery-key"
-                placeholderText: qsTr("Recovery key")
-                onAccepted: recover.clicked()
-            }
-            KButton {
-                id: recover
-
-                Accessible.id: objectName
-                compact: true
-                variant: KButton.Primary
-                enabled: recoveryKeyField.text.trim().length > 0
-                objectName: "panel.settings.recover"
-                text: qsTr("Approve")
-
-                onClicked: Models.Devices.useRecoveryKey(recoveryKeyField.text.trim())
-            }
-        }
-        PlainLabel {
-            Layout.fillWidth: true
-            visible: Models.Devices.notice.length > 0
-            text: Models.Devices.notice
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
         }
     }
     ListGroup {
         Layout.fillWidth: true
         visible: Models.Account.signedIn && Models.Devices.localDeviceEnrolled && root.resetAsked
         title: qsTr("%1 asked to start fresh").arg(root.reset.deviceLabel ?? "")
-        footer: qsTr("If nobody stops it, it can start fresh after %1, and all your devices lose access. Stop it unless you asked for it.").arg(root.resetAsked ? root.readyAt() : "")
+        footer: qsTr("If nobody stops it, it can start fresh after %1, and all your devices lose access. Stop it unless you asked for it.").arg(Models.Devices.resetReadyAt)
 
         ListRow {
             iconName: "warning"
@@ -342,10 +234,6 @@ ColumnLayout {
             if (Models.Devices.newRecoveryKey.length > 0 && !newRecoveryKey.opened) {
                 root.copied = false;
                 newRecoveryKey.open();
-            }
-            if (Models.Devices.localDeviceEnrolled) {
-                root.recovering = false;
-                recoveryKeyField.clear();
             }
             if (Models.Devices.checkedLabel.length > 0 && !approveChecked.opened)
                 approveChecked.open();
@@ -538,24 +426,6 @@ ColumnLayout {
                     root.copied = true;
                 }
             }
-        }
-    }
-    KDialog {
-        id: startFresh
-
-        destructive: true
-        objectName: "panel.settings.start-fresh.confirmation"
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        title: qsTr("Start fresh on this computer?")
-
-        onAccepted: Models.Devices.startFresh()
-        onOpened: standardButton(Dialog.Ok).text = qsTr("Start fresh")
-
-        PlainLabel {
-            color: KodosiTheme.inkMuted
-            text: qsTr("Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.")
-            width: 380
-            wrapMode: Text.WordWrap
         }
     }
     KDialog {

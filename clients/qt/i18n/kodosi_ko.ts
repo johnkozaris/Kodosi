@@ -2666,20 +2666,8 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Continue in your browser</source>
-        <translation>브라우저에서 계속하세요</translation>
-    </message>
-    <message>
-        <source>Open the browser again</source>
-        <translation>브라우저 다시 열기</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>취소</translation>
-    </message>
-    <message>
-        <source>Waiting for you</source>
-        <translation>내 수락 대기 중</translation>
     </message>
     <message>
         <source>Kodosi keeps your sign-in in the system keychain.</source>
@@ -5040,6 +5028,68 @@
     <message>
         <source>Sign out…</source>
         <translation>로그아웃…</translation>
+    </message>
+</context>
+<context>
+    <name>SignInSheet</name>
+    <message>
+        <source>Close</source>
+        <translation>닫기</translation>
+    </message>
+    <message>
+        <source>Connecting your account</source>
+        <translation>내 계정 연결 중</translation>
+    </message>
+    <message>
+        <source>Continue in your browser</source>
+        <translation>브라우저에서 계속하세요</translation>
+    </message>
+    <message>
+        <source>Open the browser again</source>
+        <translation>브라우저 다시 열기</translation>
+    </message>
+    <message>
+        <source>You are in</source>
+        <translation>참여했어요</translation>
+    </message>
+    <message>
+        <source>Share a session or make a project.</source>
+        <translation>세션을 공유하거나 프로젝트를 만드세요.</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>나중에</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>취소</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>다시 시도</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>완료</translation>
+    </message>
+</context>
+<context>
+    <name>SignInTrack</name>
+    <message>
+        <source>Sign-in progress</source>
+        <translation>로그인 진행 상황</translation>
+    </message>
+    <message>
+        <source>%1 of 3 steps complete</source>
+        <translation>3단계 중 %1단계 완료</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>나</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>이 컴퓨터</translation>
     </message>
 </context>
 <context>

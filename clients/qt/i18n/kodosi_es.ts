@@ -2679,20 +2679,8 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Continue in your browser</source>
-        <translation>Continúa en tu navegador</translation>
-    </message>
-    <message>
-        <source>Open the browser again</source>
-        <translation>Abrir el navegador de nuevo</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Cancelar</translation>
-    </message>
-    <message>
-        <source>Waiting for you</source>
-        <translation>Esperándote</translation>
     </message>
     <message>
         <source>Kodosi keeps your sign-in in the system keychain.</source>
@@ -5062,6 +5050,68 @@
     <message>
         <source>Sign out…</source>
         <translation>Salir de la cuenta…</translation>
+    </message>
+</context>
+<context>
+    <name>SignInSheet</name>
+    <message>
+        <source>Close</source>
+        <translation>Cerrar</translation>
+    </message>
+    <message>
+        <source>Connecting your account</source>
+        <translation>Conectando tu cuenta</translation>
+    </message>
+    <message>
+        <source>Continue in your browser</source>
+        <translation>Continúa en tu navegador</translation>
+    </message>
+    <message>
+        <source>Open the browser again</source>
+        <translation>Abrir el navegador de nuevo</translation>
+    </message>
+    <message>
+        <source>You are in</source>
+        <translation>Ya estás dentro</translation>
+    </message>
+    <message>
+        <source>Share a session or make a project.</source>
+        <translation>Comparte una sesión o crea un proyecto.</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>Ahora no</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Reintentar</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Listo</translation>
+    </message>
+</context>
+<context>
+    <name>SignInTrack</name>
+    <message>
+        <source>Sign-in progress</source>
+        <translation>Progreso del acceso</translation>
+    </message>
+    <message>
+        <source>%1 of 3 steps complete</source>
+        <translation>%1 de 3 pasos completados</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>Tú</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>Este ordenador</translation>
     </message>
 </context>
 <context>

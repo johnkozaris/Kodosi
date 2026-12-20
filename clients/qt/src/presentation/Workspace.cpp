@@ -711,6 +711,8 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         notifyBusy();
     }
     if (type == QStringLiteral("auth.error")) {
+        // A person who cancels the sign-in needs no notice that it was cancelled.
+        quiet = quiet || std::exchange(m_account.m_cancelling, false);
         m_account.m_finalizing = false;
         m_account.m_signInPage.clear();
         emit m_account.loginChanged();

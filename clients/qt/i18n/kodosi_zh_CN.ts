@@ -2666,20 +2666,8 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Continue in your browser</source>
-        <translation>请在浏览器中继续</translation>
-    </message>
-    <message>
-        <source>Open the browser again</source>
-        <translation>再次打开浏览器</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>取消</translation>
-    </message>
-    <message>
-        <source>Waiting for you</source>
-        <translation>等待你的操作</translation>
     </message>
     <message>
         <source>Kodosi keeps your sign-in in the system keychain.</source>
@@ -5040,6 +5028,68 @@
     <message>
         <source>Sign out…</source>
         <translation>退出登录…</translation>
+    </message>
+</context>
+<context>
+    <name>SignInSheet</name>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Connecting your account</source>
+        <translation>正在连接你的账号</translation>
+    </message>
+    <message>
+        <source>Continue in your browser</source>
+        <translation>请在浏览器中继续</translation>
+    </message>
+    <message>
+        <source>Open the browser again</source>
+        <translation>再次打开浏览器</translation>
+    </message>
+    <message>
+        <source>You are in</source>
+        <translation>你已加入</translation>
+    </message>
+    <message>
+        <source>Share a session or make a project.</source>
+        <translation>共享一个会话，或创建一个项目。</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>暂不</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完成</translation>
+    </message>
+</context>
+<context>
+    <name>SignInTrack</name>
+    <message>
+        <source>Sign-in progress</source>
+        <translation>登录进度</translation>
+    </message>
+    <message>
+        <source>%1 of 3 steps complete</source>
+        <translation>已完成 %1/3 步</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>你</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>这台电脑</translation>
     </message>
 </context>
 <context>

@@ -472,6 +472,7 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/Wordmark.qml
         qml/Shell/AboutDialog.qml
         qml/Shell/CommandPalette.qml
+        qml/Shell/DeviceApproval.qml
         qml/Shell/KeepRunningQuestion.qml
         qml/Shell/MachinesSheet.qml
         qml/Shell/NotesPage.qml
@@ -480,6 +481,8 @@ qt_add_qml_module(kodosi-ui
         qml/Shell/SharingApprovalDialog.qml
         qml/Shell/Sidebar.qml
         qml/Shell/SidebarMenu.qml
+        qml/Shell/SignInSheet.qml
+        qml/Shell/SignInTrack.qml
         qml/Shell/SignOutDialog.qml
         qml/Shell/StartupOverlay.qml
         qml/Shell/UsageMenu.qml

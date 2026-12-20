@@ -78,6 +78,10 @@ ApplicationWindow {
         aboutLoader.active = true;
         return aboutLoader.item as AboutDialog;
     }
+    function signInSheet(): SignInSheet {
+        signInLoader.active = true;
+        return signInLoader.item as SignInSheet;
+    }
     function quitDialog(): QuitDialog {
         quitLoader.active = true;
         return quitLoader.item as QuitDialog;
@@ -716,6 +720,18 @@ ApplicationWindow {
         id: aboutLoader
         active: false
         sourceComponent: AboutDialog {}
+    }
+    Loader {
+        id: signInLoader
+        active: false
+        sourceComponent: SignInSheet {}
+    }
+    Connections {
+        function onSignInRequested() {
+            window.signInSheet().open();
+        }
+
+        target: Models.DesktopState
     }
     StartupOverlay {}
     SharingApprovalDialog {}

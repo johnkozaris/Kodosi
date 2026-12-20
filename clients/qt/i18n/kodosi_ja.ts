@@ -2666,20 +2666,8 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Continue in your browser</source>
-        <translation>ブラウザで続けてください</translation>
-    </message>
-    <message>
-        <source>Open the browser again</source>
-        <translation>ブラウザをもう一度開く</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>キャンセル</translation>
-    </message>
-    <message>
-        <source>Waiting for you</source>
-        <translation>あなたの承認待ち</translation>
     </message>
     <message>
         <source>Kodosi keeps your sign-in in the system keychain.</source>
@@ -5040,6 +5028,68 @@
     <message>
         <source>Sign out…</source>
         <translation>サインアウト…</translation>
+    </message>
+</context>
+<context>
+    <name>SignInSheet</name>
+    <message>
+        <source>Close</source>
+        <translation>閉じる</translation>
+    </message>
+    <message>
+        <source>Connecting your account</source>
+        <translation>アカウントを接続中</translation>
+    </message>
+    <message>
+        <source>Continue in your browser</source>
+        <translation>ブラウザで続けてください</translation>
+    </message>
+    <message>
+        <source>Open the browser again</source>
+        <translation>ブラウザをもう一度開く</translation>
+    </message>
+    <message>
+        <source>You are in</source>
+        <translation>参加しました</translation>
+    </message>
+    <message>
+        <source>Share a session or make a project.</source>
+        <translation>セッションを共有するか、プロジェクトを作成しましょう。</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>今はしない</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>キャンセル</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>再試行</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>完了</translation>
+    </message>
+</context>
+<context>
+    <name>SignInTrack</name>
+    <message>
+        <source>Sign-in progress</source>
+        <translation>サインインの進行状況</translation>
+    </message>
+    <message>
+        <source>%1 of 3 steps complete</source>
+        <translation>3 ステップ中 %1 ステップ完了</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>あなた</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>このコンピュータ</translation>
     </message>
 </context>
 <context>

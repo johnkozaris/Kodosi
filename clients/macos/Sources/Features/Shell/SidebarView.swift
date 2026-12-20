@@ -311,6 +311,10 @@ struct SidebarView: View {
 
     private var footer: some View {
         let signedIn = deps.signInPrompt == nil
+        // Signed out with nothing under way, Sign in is short and Menu keeps its word beside it.
+        let account = deps.account
+        let menu: SidebarMenu.Form = signedIn ? .filling
+            : account.userId == nil && !account.signingIn && !account.stage.isPending ? .named : .icon
         return VStack(spacing: 2) {
             if scenePhase == .active, !deps.notesFront, let id = deps.frontSessionId, let session = deps.session(id),
                session.agent.isAgent, session.working || session.waiting != nil
@@ -329,7 +333,7 @@ struct SidebarView: View {
             }
             HStack(spacing: signedIn ? 4 : 8) {
                 AccountCapsule()
-                SidebarMenu(selected: selection == .people || selection == .settings, wide: signedIn)
+                SidebarMenu(selected: selection == .people || selection == .settings, form: menu)
             }
             .padding(.leading, signedIn ? 7 : 12).padding(.trailing, 12)
             .padding(.top, 6)

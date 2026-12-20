@@ -68,6 +68,7 @@ private:
     QString m_credentialFolder;
     std::optional<std::uint64_t> m_epoch;
     bool m_finalizing = true;
+    bool m_cancelling = false;
     bool m_deleting = false;
     bool m_online = true;
 

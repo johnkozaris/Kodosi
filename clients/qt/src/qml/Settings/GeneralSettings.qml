@@ -8,7 +8,6 @@ import Kodosi.Models 1.0 as Models
 ColumnLayout {
     id: root
 
-    readonly property bool inBrowser: Models.Account.signInPage.length > 0
     readonly property var ownedProjects: Models.Projects.projects
         .filter(project => project.ownerUserId === Models.Account.userId)
         .map(project => project.name)
@@ -38,49 +37,8 @@ ColumnLayout {
         target: Models.Account
     }
 
-    ColumnLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: 10
-        visible: root.inBrowser
-        spacing: 16
-
-        PlainLabel {
-            Layout.alignment: Qt.AlignHCenter
-            text: qsTr("Continue in your browser")
-            color: KodosiTheme.inkMuted
-        }
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 8
-
-            KButton {
-                Accessible.id: objectName
-                variant: KButton.Primary
-                iconName: "open"
-                iconTrailing: true
-                objectName: "panel.settingsView.open-sign-in-page"
-                text: qsTr("Open the browser again")
-
-                onClicked: Models.DesktopFiles.openWebUrl(Models.Account.signInPage)
-            }
-            KButton {
-                variant: KButton.Ghost
-                text: qsTr("Cancel")
-                objectName: "panel.settings.account.cancel"
-                Accessible.id: objectName
-                onClicked: Models.Account.cancelLogin()
-            }
-        }
-        RowLayout {
-            Layout.alignment: Qt.AlignHCenter
-            spacing: 8
-            CursorBlock { Layout.preferredWidth: 6; Layout.preferredHeight: 12; blinks: true }
-            ShimmerText { text: qsTr("Waiting for you"); active: true; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote }
-        }
-    }
     ListGroup {
         Layout.fillWidth: true
-        visible: !root.inBrowser
         footer: {
             const folder = Models.Account.credentialFolder;
             switch (Models.Account.credentialStore) {
@@ -128,13 +86,12 @@ ColumnLayout {
                 text: Models.Account.signedIn ? qsTr("Sign out…") : Models.Account.signingIn ? qsTr("Signing in…")
                     : Models.Account.restoring.length > 0 ? qsTr("Try again") : qsTr("Sign in")
 
-                onClicked: Models.Account.signedIn ? signOutConfirmation.open() : Models.Account.login()
+                onClicked: Models.Account.signedIn ? signOutConfirmation.open() : Models.DesktopState.signInRequested()
             }
         }
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: !root.inBrowser
 
         ListRow {
             visible: Models.Account.signedIn
@@ -317,7 +274,7 @@ ColumnLayout {
         readonly property var access: sharing.access || null
 
         Layout.fillWidth: true
-        visible: !root.inBrowser && sharing.available === true
+        visible: sharing.available === true
         title: qsTr("Screen")
         footer: qsTr("Kodosi shows who is watching and lets you stop it.")
 
@@ -370,7 +327,6 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: !root.inBrowser
 
         Repeater {
             model: [

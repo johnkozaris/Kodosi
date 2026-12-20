@@ -2679,20 +2679,8 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Continue in your browser</source>
-        <translation>Συνεχίστε στον browser σας</translation>
-    </message>
-    <message>
-        <source>Open the browser again</source>
-        <translation>Άνοιγμα του browser ξανά</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Ακύρωση</translation>
-    </message>
-    <message>
-        <source>Waiting for you</source>
-        <translation>Σας περιμένει</translation>
     </message>
     <message>
         <source>Kodosi keeps your sign-in in the system keychain.</source>
@@ -5062,6 +5050,68 @@
     <message>
         <source>Sign out…</source>
         <translation>Αποσύνδεση…</translation>
+    </message>
+</context>
+<context>
+    <name>SignInSheet</name>
+    <message>
+        <source>Close</source>
+        <translation>Κλείσιμο</translation>
+    </message>
+    <message>
+        <source>Connecting your account</source>
+        <translation>Σύνδεση του λογαριασμού σας</translation>
+    </message>
+    <message>
+        <source>Continue in your browser</source>
+        <translation>Συνεχίστε στον browser σας</translation>
+    </message>
+    <message>
+        <source>Open the browser again</source>
+        <translation>Άνοιγμα του browser ξανά</translation>
+    </message>
+    <message>
+        <source>You are in</source>
+        <translation>Μπήκατε</translation>
+    </message>
+    <message>
+        <source>Share a session or make a project.</source>
+        <translation>Μοιραστείτε μια συνεδρία ή δημιουργήστε ένα έργο.</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>Όχι τώρα</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Ακύρωση</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Δοκιμάστε ξανά</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Τέλος</translation>
+    </message>
+</context>
+<context>
+    <name>SignInTrack</name>
+    <message>
+        <source>Sign-in progress</source>
+        <translation>Πρόοδος σύνδεσης</translation>
+    </message>
+    <message>
+        <source>%1 of 3 steps complete</source>
+        <translation>%1 από 3 βήματα ολοκληρώθηκαν</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>Εσείς</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>Αυτός ο υπολογιστής</translation>
     </message>
 </context>
 <context>

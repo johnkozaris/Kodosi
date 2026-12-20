@@ -2679,20 +2679,8 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Continue in your browser</source>
-        <translation>Continua nel browser</translation>
-    </message>
-    <message>
-        <source>Open the browser again</source>
-        <translation>Riapri il browser</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Annulla</translation>
-    </message>
-    <message>
-        <source>Waiting for you</source>
-        <translation>Ti sta aspettando</translation>
     </message>
     <message>
         <source>Kodosi keeps your sign-in in the system keychain.</source>
@@ -5062,6 +5050,68 @@
     <message>
         <source>Sign out…</source>
         <translation>Esci…</translation>
+    </message>
+</context>
+<context>
+    <name>SignInSheet</name>
+    <message>
+        <source>Close</source>
+        <translation>Chiudi</translation>
+    </message>
+    <message>
+        <source>Connecting your account</source>
+        <translation>Collegamento del tuo account</translation>
+    </message>
+    <message>
+        <source>Continue in your browser</source>
+        <translation>Continua nel browser</translation>
+    </message>
+    <message>
+        <source>Open the browser again</source>
+        <translation>Riapri il browser</translation>
+    </message>
+    <message>
+        <source>You are in</source>
+        <translation>Ci sei</translation>
+    </message>
+    <message>
+        <source>Share a session or make a project.</source>
+        <translation>Condividi una sessione o crea un progetto.</translation>
+    </message>
+    <message>
+        <source>Not now</source>
+        <translation>Non ora</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annulla</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Riprova</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Fine</translation>
+    </message>
+</context>
+<context>
+    <name>SignInTrack</name>
+    <message>
+        <source>Sign-in progress</source>
+        <translation>Avanzamento dell&apos;accesso</translation>
+    </message>
+    <message>
+        <source>%1 of 3 steps complete</source>
+        <translation>%1 di 3 passaggi completati</translation>
+    </message>
+    <message>
+        <source>You</source>
+        <translation>Tu</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>Questo computer</translation>
     </message>
 </context>
 <context>

@@ -146,9 +146,7 @@ KPopover {
             text: Models.Account.signedIn ? qsTr("Approve this device") : qsTr("Sign in")
             onClicked: {
                 root.close();
-                Models.DesktopState.activeView = Models.DesktopState.Settings;
-                if (!Models.Account.signedIn)
-                    Models.Account.login();
+                Models.DesktopState.signInRequested();
             }
         }
         ColumnLayout {

@@ -10,7 +10,8 @@ AbstractButton {
     id: root
 
     property bool selected: false
-    property bool wide: false
+    /// Shows the word Menu beside the picture. The key then takes the room of its word, or the room it is given.
+    property bool named: false
     property bool notesOffered: false
     property int size: 34
     property bool opensRight: false
@@ -30,15 +31,15 @@ AbstractButton {
         root.startRequested()
     }
 
-    implicitWidth: wide ? 120 : size
+    implicitWidth: named ? face.implicitWidth : size
     implicitHeight: size
     hoverEnabled: true
     activeFocusOnTab: true
-    scale: pressed ? (wide ? 0.97 : 0.95) : 1
+    scale: pressed ? (named ? 0.97 : 0.95) : 1
     objectName: "sidebar.menu"
     Accessible.id: objectName
     Accessible.name: qsTr("Menu")
-    ToolTip.visible: !wide && hovered && !menu.visible
+    ToolTip.visible: !named && hovered && !menu.visible
     ToolTip.text: Accessible.name
     ToolTip.delay: Tip.delay
     onClicked: {
@@ -59,15 +60,17 @@ AbstractButton {
     contentItem: Item {
         KIcon {
             anchors.centerIn: parent
-            visible: !root.wide
+            visible: !root.named
             width: 17
             height: 17
             name: "app-menu"
             color: root.lit ? KodosiTheme.ink : KodosiTheme.inkMuted
         }
         RowLayout {
+            id: face
+
             anchors.fill: parent
-            visible: root.wide
+            visible: root.named
             spacing: 7
 
             KIcon {
@@ -93,7 +96,7 @@ AbstractButton {
     }
 
     CountBadge {
-        visible: !root.wide && Models.People.incoming.length > 0
+        visible: !root.named && Models.People.incoming.length > 0
         x: parent.width - width + 5
         y: -5
         count: Models.People.incoming.length

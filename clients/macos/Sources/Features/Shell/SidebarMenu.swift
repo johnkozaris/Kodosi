@@ -9,8 +9,13 @@ struct SidebarMenu: View {
     @State private var open = false
     @State private var hovered = false
     @State private var signingOut = false
+    /// A picture alone, the picture with the word Menu, or that with the rest of the row.
+    enum Form {
+        case icon, named, filling
+    }
+
     let selected: Bool
-    var wide = false
+    var form = Form.icon
     var size: CGFloat = 34
     var alignment: HorizontalAlignment = .trailing
 
@@ -22,9 +27,9 @@ struct SidebarMenu: View {
                 .background { BezelBackground(shape: shape, fill: theme.buttonFace(lit: lit), bezel: .quiet) }
                 .contentShape(shape)
         }
-        .buttonStyle(PressScaleStyle(scale: wide ? 0.97 : 0.95))
+        .buttonStyle(PressScaleStyle(scale: form == .icon ? 0.95 : 0.97))
         .overlay(alignment: .topTrailing) {
-            if !wide, !deps.people.incoming.isEmpty {
+            if form == .icon, !deps.people.incoming.isEmpty {
                 CountBadge(count: deps.people.incoming.count).offset(x: 5, y: -5)
                     .allowsHitTesting(false)
                     .transition(AnyTransition.pop)
@@ -33,7 +38,7 @@ struct SidebarMenu: View {
         .onHover { hovered = $0 }
         .animation(theme.motion.hover, value: lit)
         .animation(theme.motion.snappy, value: deps.people.incoming.count)
-        .sidebarMenuTip(shown: !wide)
+        .sidebarMenuTip(shown: form == .icon)
         .accessibilityLabel(Text("Menu"))
         .accessibilityIdentifier("sidebar.menu")
         .kodosiPopover(isPresented: $open, arrowEdge: .top, alignment: alignment) {
@@ -48,21 +53,23 @@ struct SidebarMenu: View {
 
     @ContentBuilder
     private func face(lit: Bool) -> some View {
-        if wide {
+        if form != .icon {
             HStack(spacing: 7) {
                 Image(icon: .appMenu).font(scaled: 13, weight: .bold)
                     .foregroundStyle(theme.colors.ink)
                 Text("Menu")
                     .appTextStyle(.subhead).fontWeight(.semibold).lineLimit(1)
                     .foregroundStyle(theme.colors.ink)
-                Spacer(minLength: 0)
+                if form == .filling {
+                    Spacer(minLength: 0)
+                }
                 if !deps.people.incoming.isEmpty {
                     CountBadge(count: deps.people.incoming.count)
                         .transition(AnyTransition.pop)
                 }
             }
             .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity).frame(height: size)
+            .frame(maxWidth: form == .filling ? .infinity : nil).frame(height: size)
         } else {
             Image(icon: .appMenu).font(.system(size: size * 0.44, weight: .semibold))
                 .foregroundStyle(lit ? theme.colors.ink : theme.colors.inkMuted)

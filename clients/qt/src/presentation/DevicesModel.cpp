@@ -4,8 +4,10 @@
 #include <algorithm>
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QGuiApplication>
 #include <QJsonObject>
+#include <QLocale>
 #include <QMimeData>
 
 namespace kodosi {
@@ -142,6 +144,17 @@ QVariantMap DevicesModel::waitingReset() const
     if (id.isEmpty() || id == m_dismissedReset || m_pendingReset.value(QStringLiteral("thisDevice")).toBool())
         return {};
     return m_pendingReset;
+}
+
+QString DevicesModel::resetReadyAt() const
+{
+    const auto at = m_pendingReset.value(QStringLiteral("readyAtMs"));
+    if (!at.isValid())
+        return {};
+    const auto ready = QDateTime::fromMSecsSinceEpoch(at.toLongLong());
+    const QLocale locale;
+    return locale.dayName(ready.date().dayOfWeek(), QLocale::LongFormat) + QLatin1Char(' ')
+        + locale.toString(ready.time(), QLocale::ShortFormat);
 }
 
 bool DevicesModel::hasRecoveryKey() const
