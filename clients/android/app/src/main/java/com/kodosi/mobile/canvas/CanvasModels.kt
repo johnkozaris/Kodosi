@@ -1,6 +1,7 @@
 package com.kodosi.mobile.canvas
 
 import com.kodosi.mobile.runtime.NativeRuntime
+import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -15,12 +16,25 @@ data class Canvas(
     val home: String = "",
     val desktopRevision: Long? = null
 ) {
-    val latestNotice: CanvasOpen? get() = listOfNotNull(open, change).maxByOrNull { it.at }
+    val isEmpty: Boolean get() = items.isEmpty() && browser == null && screen == null
 
-    fun partChanges(): Map<String, Long> = buildMap {
-        items.maxOfOrNull { it.changed }?.let { put("files", it) }
-        browser?.let { put("browser", it.changed) }
-        if (screen != null) put("screen", 0L)
+    /** File tabs run from the last file to the first. */
+    val tabs: List<CanvasItem> get() = items.asReversed()
+
+    /** What the runtime's canvas view reads of a canvas. */
+    val held: JsonObject
+        get() = fields(
+            "files" to items.map { fields("key" to it.key, "changed" to it.changed) },
+            "browser" to browser?.changed,
+            "screen" to (screen != null),
+            "open" to open?.let { fields("key" to it.key, "at" to it.at) },
+            "change" to change?.let { fields("key" to it.key, "at" to it.at) }
+        )
+
+    fun holds(key: String): Boolean = when (key) {
+        "browser" -> browser != null
+        "screen" -> screen != null
+        else -> items.any { it.key == key }
     }
 
     fun shownAt(link: String): String? = NativeRuntime.canvasLink(
@@ -64,18 +78,16 @@ data class Canvas(
             else -> null
         }
     }
-
-    fun shownFile(chosen: String?): CanvasItem? =
-        items.firstOrNull { it.key == chosen } ?: items.maxByOrNull { it.changed }
-
-    fun openKey(at: String?, closed: Set<String>): String {
-        if (at == "browser" || at == "screen" || items.any { it.key == at }) return at!!
-        val parts = partChanges()
-        val showing = parts.filterKeys { it !in closed }
-        val part = (showing.ifEmpty { parts }).maxByOrNull { it.value }?.key ?: "browser"
-        return if (part == "files") items.maxBy { it.changed }.key else part
-    }
 }
+
+/** What the runtime's canvas view says to draw for one session. */
+@Serializable
+data class CanvasDrawn(
+    val current: String? = null,
+    val kinds: List<String> = emptyList(),
+    val shelf: Boolean = false,
+    val opening: Boolean = false
+)
 
 @Serializable
 data class CanvasScreen(val shared: Boolean = false)

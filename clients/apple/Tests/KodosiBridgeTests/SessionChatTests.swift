@@ -18,7 +18,7 @@ final class SessionChatTests {
             log.append(data)
             return 0
         }
-        store = CanvasStore(commands: commands)
+        store = canvasStore(commands: commands)
         chat = store.chat(UUIDv7.generate())
     }
 

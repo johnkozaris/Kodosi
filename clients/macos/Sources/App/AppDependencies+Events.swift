@@ -384,16 +384,8 @@ extension AppDependencies {
 
     func followCanvas() {
         guard let id = frontSessionId, let session = session(id) else { return }
-        var open = canvasOpen(id)
-        for news in canvas.news(session) {
-            let opens = switch news {
-            case .shown: open || settings.opensCanvas
-            case .changed: !open && settings.opensCanvas && !canvas.isShut(id)
-            }
-            guard opens else { continue }
-            canvas.reveal(news.shown, in: session)
+        if canvas.follow(session, open: canvasOpen(id), opens: settings.opensCanvas).revealed {
             showCanvas(id)
-            open = true
         }
     }
 

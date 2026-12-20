@@ -3,7 +3,6 @@ package com.kodosi.mobile
 import android.content.Context
 import androidx.core.content.edit
 import com.kodosi.mobile.canvas.BrowserPage
-import com.kodosi.mobile.canvas.Canvas
 import com.kodosi.mobile.runtime.RuntimeJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,15 +18,11 @@ data class Preferences(
     val disabledViewers: Set<String> = emptySet(),
     val documentPages: Boolean = true,
     val documentDark: Boolean = true,
-    val closedCanvas: Set<String> = emptySet(),
     val notifications: Boolean = true,
     val summaryFirst: Boolean = false,
     val barLayout: String = BarLayout().saved
 ) {
     val appearance: String get() = savedAppearance ?: if (drawsForEpaper()) "system" else "dark"
-
-    fun closedCanvasParts(session: String, canvas: Canvas?): Set<String> =
-        canvas?.partChanges().orEmpty().filter { (part, changed) -> "$session/$part/$changed" in closedCanvas }.keys
 }
 
 class AppPreferences(context: Context) {
@@ -45,7 +40,6 @@ class AppPreferences(context: Context) {
                 saved.getStringSet("disabledViewers", emptySet()).orEmpty().toSet(),
                 saved.getBoolean("documentPages", true),
                 saved.getBoolean("documentDark", true),
-                saved.getStringSet("canvas/closed", emptySet()).orEmpty().toSet(),
                 saved.getBoolean("notifications", true),
                 saved.getBoolean("summaryFirst", false),
                 saved.getString("barLayout", null) ?: BarLayout().saved
@@ -94,19 +88,8 @@ class AppPreferences(context: Context) {
             saved.all.keys.filter { it.startsWith("launch/") }.forEach(::remove)
             putString("launch/account", user)
             remove("browser/history")
-            remove("canvas/closed")
         }
         browserHistory.value = emptyList()
-        state.value = state.value.copy(closedCanvas = emptySet())
-    }
-
-    fun canvasPart(session: String, part: String, open: Boolean, changed: Long = 0) {
-        val prefix = "$session/$part/"
-        update {
-            val remaining = it.closedCanvas.filterNot { key -> key.startsWith(prefix) }.toSet()
-            val closed = if (open) remaining else remaining + "$prefix$changed"
-            it.copy(closedCanvas = closed.toList().takeLast(512).toSet())
-        }
     }
 
     fun browsed(title: String, address: String) {
@@ -132,7 +115,6 @@ class AppPreferences(context: Context) {
             putStringSet("disabledViewers", next.disabledViewers)
             putBoolean("documentPages", next.documentPages)
             putBoolean("documentDark", next.documentDark)
-            putStringSet("canvas/closed", next.closedCanvas)
             putBoolean("notifications", next.notifications)
             putBoolean("summaryFirst", next.summaryFirst)
             putString("barLayout", next.barLayout)

@@ -3,8 +3,10 @@ package com.kodosi.mobile.canvas
 import com.kodosi.mobile.chat.ChatPictureCache
 import com.kodosi.mobile.chat.SessionChat
 import com.kodosi.mobile.runtime.CommandSink
+import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
+import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
@@ -20,20 +22,36 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 
 class CanvasStore(private val commands: CommandSink, private val words: Words, private val scope: CoroutineScope) {
     private data class Cached(val session: String, val key: String, val revision: Long)
+
+    /**
+     * The runtime's rule for a canvas view (`runtime/src/canvas/view.rs`): a view and an action in, a
+     * step out. Tests run without the runtime and replace it.
+     */
+    var viewStep: (ByteArray, ByteArray) -> ByteArray? = { view, action -> NativeRuntime.canvasStep(view, action) }
 
     private val cache = LinkedHashMap<Cached, ByteArray>(16, 0.75f, true)
     private val links = mutableSetOf<DocumentLink>()
     private val chats = mutableMapOf<String, SessionChat>()
     private val desktops = mutableMapOf<String, DesktopControl>()
-    private val seenNotices = mutableMapOf<String, Long>()
+
+    /** Each session's canvas view, kept as the runtime gave it, and what it last observed. */
+    private val views = mutableMapOf<String, ByteArray>()
+    private val observedViews = mutableMapOf<String, JsonObject>()
+    private var onScreen: String? = null
+    val drawn: StateFlow<Map<String, CanvasDrawn>>
+        field = MutableStateFlow<Map<String, CanvasDrawn>>(emptyMap())
     internal val pictures = ChatPictureCache()
     private val pictureRequests = Semaphore(PICTURE_REQUESTS)
 
     private val woken = mutableSetOf<String>()
     private var observed: List<RuntimeSession>? = null
+
+    /** What arrived on a session's canvas and waits for the person to open it: the key of the thing. */
     val news: StateFlow<Map<String, String>>
         field = MutableStateFlow<Map<String, String>>(emptyMap())
     private var generation = 0
@@ -49,9 +67,12 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         links.toList().forEach(DocumentLink::close)
         cache.clear()
         pictures.clear()
-        seenNotices.clear()
+        views.clear()
+        observedViews.clear()
+        onScreen = null
         woken.clear()
         observed = null
+        drawn.value = emptyMap()
         news.value = emptyMap()
     }
 
@@ -61,7 +82,6 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         val byId = sessions.associateBy { it.id }
         val present = byId.keys
         cache.keys.removeAll { it.session !in present }
-        seenNotices.keys.retainAll(present)
         woken.retainAll(sessions.filter { it.canvas?.browser?.state == "asleep" }.map { it.id }.toSet())
         chats.entries.removeAll { (session, chat) -> (session !in present).also { gone -> if (gone) chat.close() } }
         desktops.entries.removeAll { (id, control) ->
@@ -77,21 +97,97 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
             }
             gone
         }
-        news.value = sessions.mapNotNull { session ->
-            if (!session.isConnected && session.canvas == null) return@mapNotNull null
-            val show = session.canvas?.latestNotice
-            val seen = seenNotices.getOrPut(session.id) { show?.at ?: Long.MIN_VALUE }
-            if (show != null && show.at > seen) session.id to show.key else null
-        }.toMap()
+        for (session in sessions) {
+            val action = fields(
+                "type" to "observe",
+                "connected" to session.isConnected,
+                "canvas" to session.canvas?.held
+            )
+            if (observedViews.put(session.id, action) == action) continue
+            step(session.id, action)
+            val followed = step(
+                session.id,
+                fields(
+                    "type" to "follow",
+                    "open" to (session.id == onScreen),
+                    "opens" to false
+                )
+            )
+            followed?.string("arrived")?.let { news.value += session.id to it }
+        }
+        views.keys.retainAll(present)
+        observedViews.keys.retainAll(present)
+        drawn.value = drawn.value.filterKeys { it in present }
+        news.value = news.value.filter { (session, key) -> byId[session]?.canvas?.holds(key) == true }
     }
 
-    fun saw(session: RuntimeSession) {
-        session.canvas?.latestNotice?.let { seenNotices[session.id] = it.at }
-        news.value = news.value - session.id
+    /** Takes one action on a session's canvas view and keeps what the rule says to draw. */
+    private fun step(session: String, action: JsonObject): JsonObject? {
+        val answer = viewStep(views[session] ?: byteArrayOf(), action.toString().encodeToByteArray()) ?: return null
+        val step = RuntimeJson.parseToJsonElement(answer.decodeToString()).jsonObject
+        views[session] = step.getValue("view").toString().encodeToByteArray()
+        val shown = RuntimeJson.decodeFromJsonElement<CanvasDrawn>(step.getValue("drawn"))
+        if (drawn.value[session] != shown) drawn.value += session to shown
+        return step
     }
 
-    fun newShow(session: RuntimeSession): CanvasOpen? = seenNotices[session.id]?.let { seen ->
-        session.canvas?.open?.takeIf { it.at > seen }
+    /** The person opens a session's canvas: at one thing when they asked for it and it is there. */
+    fun open(session: RuntimeSession, at: String?) {
+        val action = if (at != null && session.canvas?.holds(at) == true) {
+            fields("type" to "reveal", "key" to at)
+        } else {
+            fields("type" to "open")
+        }
+        step(session.id, action)
+        news.value -= session.id
+    }
+
+    /** The canvas of this session is on screen, so what the host shows there comes to the front. */
+    fun watch(session: String) {
+        onScreen = session
+        news.value -= session
+    }
+
+    /** The person leaves the canvas or sends its notice away. Only a show brings it back, not a change. */
+    fun shut(session: String) {
+        if (onScreen == session) onScreen = null
+        step(session, fields("type" to "shut"))
+        news.value -= session
+    }
+
+    fun pick(session: String, key: String) {
+        step(session, fields("type" to "pick", "key" to key))
+    }
+
+    fun reveal(session: String, key: String) {
+        step(session, fields("type" to "reveal", "key" to key))
+    }
+
+    fun show(session: String, kind: String) {
+        step(session, fields("type" to "show", "kind" to kind))
+    }
+
+    fun close(session: String, kind: String) {
+        step(session, fields("type" to "close", "kind" to kind))
+    }
+
+    fun saw(session: String, key: String) {
+        step(session, fields("type" to "saw", "key" to key))
+    }
+
+    fun shelf(session: String, shown: Boolean) {
+        step(session, fields("type" to "shelf", "shown" to shown))
+    }
+
+    /** Asks the host for a browser or a screen the canvas does not have yet. The canvas shows it once it is there. */
+    suspend fun start(session: String, kind: String) {
+        step(session, fields("type" to "expect", "kind" to kind))
+        try {
+            if (kind == "browser") wake(session) else ask(session, fields("type" to "showScreen"))
+        } catch (failure: Exception) {
+            step(session, fields("type" to "expect", "kind" to null))
+            throw failure
+        }
     }
 
     fun receive(event: RuntimeEvent) {
@@ -257,10 +353,6 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
             woken -= session
             throw failure
         }
-    }
-
-    suspend fun showScreen(session: String) {
-        ask(session, fields("type" to "showScreen"))
     }
 
     private companion object {

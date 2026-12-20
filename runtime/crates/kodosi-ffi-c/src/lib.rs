@@ -21,6 +21,7 @@ use uuid::Uuid;
 mod android;
 mod app;
 mod callbacks;
+mod canvas;
 mod instance;
 #[cfg_attr(feature = "host", path = "host_link.rs")]
 #[cfg_attr(not(feature = "host"), path = "viewer_link.rs")]

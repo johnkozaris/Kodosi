@@ -36,7 +36,7 @@ private struct SessionScreenContent: View {
     @State private var prompt: SessionPrompt?
     @State private var showsSharing = false
     @State private var canvasOpen = false
-    @State private var arrival: CanvasNews?
+    @State private var arrival: CanvasShown?
     @State private var addingFile = false
     @State private var finding = false
     @State private var keyboard = TerminalKeyboard(hardware: GCKeyboard.coalesced != nil)
@@ -253,19 +253,8 @@ private struct SessionScreenContent: View {
     }
 
     private func followCanvas() {
-        guard let session = controller.session else { return }
-        let store = model.sessions.canvas
-        for news in controller.canvasNews() {
-            switch news {
-            case let .shown(shown) where canvasOpen:
-                store.reveal(shown, in: session)
-            case .shown:
-                arrival = news
-            case .changed where !canvasOpen && !store.isShut(session.id):
-                arrival = news
-            case .changed:
-                break
-            }
+        if let arrived = controller.canvasArrival(open: canvasOpen) {
+            arrival = arrived
         }
     }
 
@@ -332,9 +321,9 @@ private struct SessionScreenContent: View {
                         TerminalSizeNote(note: note, resize: controller.resizeHere)
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    if let arrival, let session, session.canvas?.shown(arrival.shown.key) != nil {
-                        CanvasBanner(news: arrival) {
-                            openCanvas(at: arrival.shown, in: session)
+                    if let arrival, let session, session.canvas?.shown(arrival.key) != nil {
+                        CanvasBanner(shown: arrival) {
+                            openCanvas(at: arrival, in: session)
                         } dismiss: {
                             dismissArrival(in: session)
                         }

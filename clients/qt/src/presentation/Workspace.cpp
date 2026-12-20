@@ -218,16 +218,8 @@ void Workspace::followCanvas()
     const auto id = frontSessionId();
     if (id.isEmpty() || !m_canvas)
         return;
-    bool open = canvasOpen(id);
-    for (const auto& news : m_canvas->news(id)) {
-        const bool opens = news.shown ? open || m_settings.opensCanvas()
-                                      : !open && m_settings.opensCanvas() && !m_canvas->isShut(id);
-        if (!opens)
-            continue;
-        m_canvas->reveal(id, news.key);
+    if (m_canvas->follow(id, canvasOpen(id), m_settings.opensCanvas()))
         openCanvas(id, {});
-        open = true;
-    }
 }
 
 void Workspace::viewDosiCanvas()
@@ -253,16 +245,8 @@ void Workspace::followDosiCanvas()
     const auto id = m_dosi.canvas().value(QStringLiteral("id")).toString();
     if (id.isEmpty() || !m_canvas || !m_desktop.dosiOpen() || !m_desktop.sidebarOpen() || !m_desktop.onScreen())
         return;
-    bool open = m_desktop.dosiCanvasShown();
-    const bool wanted = m_settings.opensCanvas() && m_desktop.dosiTakesKeys();
-    for (const auto& news : m_canvas->news(id)) {
-        const bool opens = news.shown ? open || wanted : !open && wanted && !m_canvas->isShut(id);
-        if (!opens)
-            continue;
-        m_canvas->reveal(id, news.key);
+    if (m_canvas->follow(id, m_desktop.dosiCanvasShown(), m_settings.opensCanvas() && m_desktop.dosiTakesKeys()))
         m_desktop.setDosiCanvasShown(true);
-        open = true;
-    }
 }
 
 void Workspace::addFiles(const QString& sessionId, const QList<QUrl>& files)

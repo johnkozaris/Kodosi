@@ -176,16 +176,9 @@ extension AppDependencies {
 
     func followDosiCanvas() {
         guard windowShown(), workbench.dosiOpen, !workbench.sidebarCollapsed, let shown = dosiCanvas else { return }
-        var open = workbench.dosiCanvasShown
-        for news in canvas.news(shown) {
-            let opens = switch news {
-            case .shown: open || (settings.opensCanvas && workbench.dosiTakesKeys)
-            case .changed: !open && settings.opensCanvas && workbench.dosiTakesKeys && !canvas.isShut(shown.id)
-            }
-            guard opens else { continue }
-            canvas.reveal(news.shown, in: shown)
+        let opens = settings.opensCanvas && workbench.dosiTakesKeys
+        if canvas.follow(shown, open: workbench.dosiCanvasShown, opens: opens).revealed {
             workbench.showDosiCanvas()
-            open = true
         }
     }
 

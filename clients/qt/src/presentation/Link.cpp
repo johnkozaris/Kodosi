@@ -1,4 +1,5 @@
 #include "presentation/Link.hpp"
+#include "runtime/RuntimeBridge.hpp"
 
 #include <kodosi_runtime.h>
 
@@ -92,22 +93,11 @@ QJsonObject runtimeDecision(const QString& value, const QString& otherComputer)
 {
     const auto link = value.toUtf8();
     const auto computer = otherComputer.toUtf8();
-    QByteArray decision(4096, Qt::Uninitialized);
-    const auto decide = [&] {
+    const auto decision = runtimeAnswer([&](std::uint8_t* out, std::uintptr_t capacity) {
         return kodosi_link_decision(
-            reinterpret_cast<const uint8_t*>(link.constData()), static_cast<uintptr_t>(link.size()),
-            reinterpret_cast<const uint8_t*>(computer.constData()), static_cast<uintptr_t>(computer.size()),
-            reinterpret_cast<uint8_t*>(decision.data()), static_cast<uintptr_t>(decision.size()));
-    };
-    auto length = decide();
-    if (length > decision.size()) {
-        decision.resize(static_cast<qsizetype>(length));
-        length = decide();
-    }
-    if (length < 0 || length > decision.size()) {
-        return {};
-    }
-    return QJsonDocument::fromJson(decision.first(static_cast<qsizetype>(length))).object();
+            runtimeBytes(link), runtimeSize(link), runtimeBytes(computer), runtimeSize(computer), out, capacity);
+    });
+    return QJsonDocument::fromJson(decision.value_or(QByteArray {})).object();
 }
 
 }

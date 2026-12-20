@@ -32,10 +32,6 @@ public struct Canvas: Decodable, Equatable, Sendable {
         items.map(CanvasShown.item) + (browser.map { [CanvasShown.browser($0)] } ?? []) + (screen == nil ? [] : [.screen])
     }
 
-    public var newest: CanvasShown? {
-        shown.max { $0.changed < $1.changed }
-    }
-
     public var files: [CanvasItem] {
         items.reversed()
     }
@@ -44,16 +40,20 @@ public struct Canvas: Decodable, Equatable, Sendable {
         (items.isEmpty ? [] : [.files]) + (browser == nil ? [] : [.browser]) + (screen == nil ? [] : [.screen])
     }
 
-    public func changed(of section: CanvasSection) -> UInt64? {
-        switch section {
-        case .files: items.map(\.changed).max()
-        case .browser: browser?.changed
-        case .screen: screen == nil ? nil : CanvasShown.screen.changed
-        }
-    }
-
     public func shown(_ key: String) -> CanvasShown? {
         shown.first { $0.key == key }
+    }
+
+    /// What the runtime's canvas view reads of a canvas.
+    var held: [String: Any] {
+        func mark(_ mark: CanvasOpen) -> [String: Any] {
+            ["key": mark.key, "at": mark.at]
+        }
+        var held: [String: Any] = ["files": items.map { ["key": $0.key, "changed": $0.changed] }, "screen": screen != nil]
+        held["browser"] = browser?.changed
+        held["open"] = open.map(mark)
+        held["change"] = change.map(mark)
+        return held
     }
 
     public func shown(by tool: DosiTool, in folder: String? = nil) -> CanvasShown? {
@@ -92,20 +92,12 @@ public struct Canvas: Decodable, Equatable, Sendable {
         let home = Array(home.utf8)
         let files = Array(items.map(\.key).joined(separator: "\n").utf8)
         let tabs = Array((browser?.tabs.map(\.url) ?? []).joined(separator: "\n").utf8)
-        var key = [UInt8](repeating: 0, count: 4096)
-        func find() -> Int {
-            Int(kodosi_canvas_link(
-                link, UInt(link.count), home, UInt(home.count), files, UInt(files.count), tabs, UInt(tabs.count),
-                &key, UInt(key.count),
-            ))
+        let key = runtimeAnswer { out, capacity in
+            kodosi_canvas_link(
+                link, UInt(link.count), home, UInt(home.count), files, UInt(files.count), tabs, UInt(tabs.count), out, capacity,
+            )
         }
-        var length = find()
-        if length > key.count {
-            key = [UInt8](repeating: 0, count: length)
-            length = find()
-        }
-        guard (1 ... key.count).contains(length) else { return nil }
-        return shown(String(decoding: key.prefix(length), as: UTF8.self))
+        return key.flatMap { shown(String(decoding: $0, as: UTF8.self)) }
     }
 }
 

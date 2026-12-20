@@ -276,6 +276,15 @@ int32_t kodosi_prepare(kodosi_activation_cb_t on_activation,
  void kodosi_close_app(void) ;
 
 
+int64_t kodosi_canvas_step(const uint8_t *view,
+                           uintptr_t view_length,
+                           const uint8_t *action,
+                           uintptr_t action_length,
+                           uint8_t *out,
+                           uintptr_t capacity)
+;
+
+
 void *kodosi_start(const struct kodosi_callbacks_t *callbacks,
                    uintptr_t callbacks_size,
                    void *userdata)

@@ -59,6 +59,36 @@ std::optional<QByteArray> decoded(const QJsonValue& value)
     return std::move(*result);
 }
 
+/// What the runtime's canvas view reads of a canvas.
+QJsonObject held(const QVariantMap& canvas)
+{
+    const auto whole = [](const QVariant& value) { return static_cast<qint64>(number(value)); };
+    QJsonArray files;
+    for (const auto& value : canvas.value(QStringLiteral("items")).toList()) {
+        const auto item = value.toMap();
+        files.append(QJsonObject { { QStringLiteral("key"), item.value(QStringLiteral("key")).toString() },
+            { QStringLiteral("changed"), whole(item.value(QStringLiteral("changed"))) } });
+    }
+    QJsonObject held { { QStringLiteral("files"), files },
+        { screenItem, canvas.value(screenItem).typeId() == QMetaType::QVariantMap } };
+    if (const auto browser = canvas.value(browserItem).toMap(); !browser.isEmpty())
+        held.insert(browserItem, whole(browser.value(QStringLiteral("changed"))));
+    for (const auto& name : { QStringLiteral("open"), QStringLiteral("change") }) {
+        if (const auto mark = canvas.value(name).toMap(); !mark.isEmpty())
+            held.insert(name, QJsonObject { { QStringLiteral("key"), mark.value(QStringLiteral("key")).toString() },
+                                  { QStringLiteral("at"), whole(mark.value(QStringLiteral("at"))) } });
+    }
+    return held;
+}
+
+QJsonObject viewAction(QLatin1StringView type, QLatin1StringView field = {}, const QJsonValue& value = {})
+{
+    QJsonObject action { { QStringLiteral("type"), type } };
+    if (!field.isEmpty())
+        action.insert(field, value);
+    return action;
+}
+
 QString writtenOut(const QString& text)
 {
     QString shown;
@@ -101,33 +131,6 @@ QString CanvasModel::storedId(const QString& sessionId, const QString& key)
     return sessionId + QLatin1Char('\n') + key;
 }
 
-QList<CanvasModel::Shown> CanvasModel::shown(const QString& sessionId) const
-{
-    const auto session = m_sessions.session(sessionId);
-    if (!session || session->canvas.isEmpty())
-        return {};
-    QList<Shown> result;
-    for (const auto& value : session->canvas.value(QStringLiteral("items")).toList()) {
-        const auto item = value.toMap();
-        result.append({ item.value(QStringLiteral("key")).toString(), number(item.value(QStringLiteral("changed"))) });
-    }
-    const auto browser = session->canvas.value(QStringLiteral("browser")).toMap();
-    if (!browser.isEmpty())
-        result.append({ browserItem, number(browser.value(QStringLiteral("changed"))) });
-    if (session->canvas.value(screenItem).typeId() == QMetaType::QVariantMap)
-        result.append({ screenItem, 0 });
-    return result;
-}
-
-std::optional<CanvasModel::Mark> CanvasModel::mark(const QString& sessionId, const QString& name) const
-{
-    const auto session = m_sessions.session(sessionId);
-    const auto mark = session ? session->canvas.value(name).toMap() : QVariantMap {};
-    if (mark.isEmpty())
-        return std::nullopt;
-    return Mark { mark.value(QStringLiteral("key")).toString(), number(mark.value(QStringLiteral("at"))) };
-}
-
 QVariantMap CanvasModel::item(const QString& sessionId, const QString& key) const
 {
     const auto session = m_sessions.session(sessionId);
@@ -149,21 +152,9 @@ void CanvasModel::touch()
 void CanvasModel::observe()
 {
     QSet<QString> ids;
-    bool moved = false;
     bool retired = false;
     for (const auto& id : m_sessions.canvasOwners()) {
         ids.insert(id);
-        const auto entries = shown(id);
-        if (!m_firstSeen.contains(id)) {
-            quint64 newest = 0;
-            for (const auto& entry : entries)
-                newest = std::max(newest, entry.changed);
-            m_firstSeen.insert(id, newest);
-        }
-        if (!m_opened.contains(id)) {
-            m_opened.insert(id, m_started);
-            m_noticed.insert(id, m_started);
-        }
         const auto session = m_sessions.session(id).value_or(SessionCatalogModel::Session {});
         const auto& canvas = session.canvas;
         const auto revision = windowRevision(session);
@@ -182,40 +173,19 @@ void CanvasModel::observe()
         }
         if (canvas.value(browserItem).toMap().value(QStringLiteral("state")).toString() != QStringLiteral("asleep"))
             m_woken.remove(id);
-        const auto sequence = number(canvas.value(QStringLiteral("sequence")));
-        if (!m_sequences.contains(id) || m_sequences.value(id) != sequence) {
-            m_sequences.insert(id, sequence);
-            moved = true;
+        const bool here = session.kind == QStringLiteral("local");
+        auto action = viewAction(QLatin1StringView("observe"), QLatin1StringView("connected"),
+            here || session.connectionState == QStringLiteral("connected"));
+        if (!canvas.isEmpty())
+            action.insert(QStringLiteral("canvas"), held(canvas));
+        if (here)
+            action.insert(QStringLiteral("started"), static_cast<qint64>(m_started));
+        if (m_observed.value(id) != action) {
+            m_observed.insert(id, action);
+            step(id, action);
         }
-        if (const auto section = m_opening.value(id);
-            !section.isEmpty() && std::ranges::any_of(entries, [&](const Shown& entry) { return entry.key == section; })) {
-            m_opening.remove(id);
-            m_picks.insert(id, section);
-            moved = true;
-        }
-        QStringList files;
-        for (const auto& entry : entries) {
-            if (sectionOf(entry.key) == QStringLiteral("files"))
-                files.append(entry.key);
-        }
-        const auto pick = m_picks.value(id);
-        if (!pick.isEmpty() && std::ranges::none_of(entries, [&](const Shown& entry) { return entry.key == pick; })) {
-            const auto beside = fileBeside(id, pick, files);
-            if (beside.isEmpty()) {
-                m_picks.remove(id);
-            } else {
-                m_picks.insert(id, beside);
-                m_lastFiles.insert(id, beside);
-            }
-            moved = true;
-        }
-        if (files.isEmpty())
-            m_fileOrders.remove(id);
-        else
-            m_fileOrders.insert(id, files);
     }
     const auto gone = [&ids](const QString& id) { return !ids.contains(id); };
-    m_firstSeen.removeIf([&](const auto& entry) { return gone(entry.key()); });
     if (m_desktops.removeIf([&](const auto& entry) { return gone(entry.key()); }) || retired) {
         m_requests.removeIf([&](const auto& entry) {
             const auto& request = entry.value();
@@ -226,19 +196,10 @@ void CanvasModel::observe()
         });
         emit desktopChanged();
     }
-    m_opened.removeIf([&](const auto& entry) { return gone(entry.key()); });
-    m_noticed.removeIf([&](const auto& entry) { return gone(entry.key()); });
-    m_marks.removeIf([&](const auto& entry) { return gone(entry.key()); });
-    if (m_sequences.removeIf([&](const auto& entry) { return gone(entry.key()); }) > 0)
-        moved = true;
-    m_picks.removeIf([&](const auto& entry) { return gone(entry.key()); });
-    m_lastFiles.removeIf([&](const auto& entry) { return gone(entry.key()); });
-    m_fileOrders.removeIf([&](const auto& entry) { return gone(entry.key()); });
-    m_opening.removeIf([&](const auto& entry) { return gone(entry.key()); });
+    m_observed.removeIf([&](const auto& entry) { return gone(entry.key()); });
+    m_views.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_chosen.removeIf([&](const auto& entry) { return gone(entry.key()); });
-    m_shelves.removeIf(gone);
     m_woken.removeIf(gone);
-    m_shut.removeIf(gone);
     m_readings.removeIf([&](const auto& entry) { return gone(entry.value().sessionId); });
     for (const auto& id : QStringList(m_storedOrder)) {
         if (gone(id.section(QLatin1Char('\n'), 0, 0))) {
@@ -246,74 +207,52 @@ void CanvasModel::observe()
             m_storedOrder.removeOne(id);
         }
     }
-    if (moved)
+    if (m_drawn.removeIf([&](const auto& entry) { return gone(entry.key()); }) > 0)
         touch();
 }
 
-// The tab that takes the place of a file that left the canvas: the next one, or the one before the last.
-// Tabs run from the last item to the first.
-QString CanvasModel::fileBeside(const QString& sessionId, const QString& gone, const QStringList& left) const
+// Takes one action on a session's canvas view through the runtime, which owns the rule
+// (runtime/src/canvas/view.rs), and keeps what it says to draw.
+QJsonObject CanvasModel::step(const QString& sessionId, const QJsonObject& action)
 {
-    const auto before = m_fileOrders.value(sessionId);
-    const auto place = before.indexOf(gone);
-    if (place < 0)
+    const auto view = m_views.value(sessionId);
+    const auto asked = QJsonDocument(action).toJson(QJsonDocument::Compact);
+    const auto answer = runtimeAnswer([&](std::uint8_t* out, std::uintptr_t capacity) {
+        return kodosi_canvas_step(
+            runtimeBytes(view), runtimeSize(view), runtimeBytes(asked), runtimeSize(asked), out, capacity);
+    });
+    if (!answer) {
+        qWarning().noquote() << QStringLiteral("The canvas could not take the step %1: error %2")
+                                    .arg(action[QStringLiteral("type")].toString())
+                                    .arg(answer.error());
         return {};
-    for (auto next = place - 1; next >= 0; --next) {
-        if (left.contains(before.at(next)))
-            return before.at(next);
     }
-    for (auto previous = place + 1; previous < before.size(); ++previous) {
-        if (left.contains(before.at(previous)))
-            return before.at(previous);
+    const auto step = QJsonDocument::fromJson(*answer).object();
+    const auto shown = step[QStringLiteral("drawn")].toObject();
+    m_views.insert(sessionId, QJsonDocument(step[QStringLiteral("view")].toObject()).toJson(QJsonDocument::Compact));
+    const Drawn drawn { shown[QStringLiteral("current")].toString(),
+        shown[QStringLiteral("kinds")].toVariant().toStringList(), shown[QStringLiteral("new")].toVariant().toStringList(),
+        shown[QStringLiteral("shelf")].toBool(), shown[QStringLiteral("opening")].toBool() };
+    if (m_drawn.value(sessionId) != drawn) {
+        m_drawn.insert(sessionId, drawn);
+        touch();
     }
-    return {};
-}
-
-QString CanvasModel::sectionOf(const QString& key)
-{
-    return key == browserItem || key == screenItem ? key : QStringLiteral("files");
+    return step;
 }
 
 QStringList CanvasModel::sections(const QString& sessionId) const
 {
-    const auto entries = shown(sessionId);
-    const auto is = [](const QString& key) { return [key](const Shown& entry) { return entry.key == key; }; };
-    QStringList result;
-    if (!std::ranges::all_of(entries, [](const Shown& entry) { return sectionOf(entry.key) != QStringLiteral("files"); }))
-        result.append(QStringLiteral("files"));
-    if (std::ranges::any_of(entries, is(browserItem)))
-        result.append(browserItem);
-    if (std::ranges::any_of(entries, is(screenItem)))
-        result.append(screenItem);
-    return result;
+    return m_drawn.value(sessionId).kinds;
 }
 
 QString CanvasModel::current(const QString& sessionId) const
 {
-    const auto entries = shown(sessionId);
-    const auto pick = m_picks.value(sessionId);
-    if (!pick.isEmpty() && std::ranges::any_of(entries, [&](const Shown& entry) { return entry.key == pick; }))
-        return pick;
-    QStringList left;
-    for (const auto& entry : entries)
-        left.append(entry.key);
-    if (const auto beside = fileBeside(sessionId, pick, left); !beside.isEmpty())
-        return beside;
-    const auto newest = std::ranges::max_element(entries, {}, &Shown::changed);
-    return newest == entries.end() ? QString {} : newest->key;
+    return m_drawn.value(sessionId).current;
 }
 
 void CanvasModel::pick(const QString& sessionId, const QString& key)
 {
-    const bool file = !key.isEmpty() && sectionOf(key) == QStringLiteral("files");
-    if (m_picks.value(sessionId) == key && !(file && m_shelves.contains(sessionId)))
-        return;
-    m_picks.insert(sessionId, key);
-    if (file) {
-        m_lastFiles.insert(sessionId, key);
-        m_shelves.remove(sessionId);
-    }
-    touch();
+    step(sessionId, viewAction(QLatin1StringView("pick"), QLatin1StringView("key"), key));
 }
 
 bool CanvasModel::showsSomething(const QString& sessionId) const
@@ -323,20 +262,22 @@ bool CanvasModel::showsSomething(const QString& sessionId) const
 
 void CanvasModel::show(const QString& sessionId, const QString& section)
 {
-    if (section != QStringLiteral("files") && !sections(sessionId).contains(section)) {
-        expect(sessionId, section);
-        if (section == browserItem)
-            wake(sessionId);
-        else if (const auto error = ask(Asked::Act, sessionId, { { QStringLiteral("type"), QStringLiteral("showScreen") } });
-            !error.isEmpty())
-            emit problem(error);
-        return;
-    }
-    if (section != QStringLiteral("files"))
-        choose(sessionId, section);
-    else
+    const auto kind = QLatin1StringView("kind");
+    if (section == QStringLiteral("files")) {
         m_chosen.remove(sessionId);
-    display(sessionId, section);
+    } else {
+        choose(sessionId, section);
+        if (!sections(sessionId).contains(section)) {
+            step(sessionId, viewAction(QLatin1StringView("expect"), kind, section));
+            if (section == browserItem)
+                wake(sessionId);
+            else if (const auto error = ask(Asked::Act, sessionId, { { QStringLiteral("type"), QStringLiteral("showScreen") } });
+                !error.isEmpty())
+                emit problem(error);
+            return;
+        }
+    }
+    step(sessionId, viewAction(QLatin1StringView("show"), kind, section));
 }
 
 void CanvasModel::choose(const QString& sessionId, const QString& section)
@@ -359,56 +300,22 @@ bool CanvasModel::takeChoice(const QString& sessionId, const QString& section)
     return true;
 }
 
-void CanvasModel::display(const QString& sessionId, const QString& section)
-{
-    settle(sessionId);
-    m_shut.remove(sessionId);
-    if (section != QStringLiteral("files")) {
-        m_picks.insert(sessionId, section);
-    } else {
-        const auto entries = shown(sessionId);
-        const auto last = m_lastFiles.value(sessionId);
-        auto files = entries;
-        files.removeIf([](const Shown& entry) { return sectionOf(entry.key) != QStringLiteral("files"); });
-        const auto newest = std::ranges::max_element(files, {}, &Shown::changed);
-        if (std::ranges::any_of(files, [&](const Shown& entry) { return entry.key == last; }))
-            m_picks.insert(sessionId, last);
-        else if (newest != files.end())
-            m_picks.insert(sessionId, newest->key);
-        else
-            m_picks.remove(sessionId);
-    }
-    touch();
-}
-
 void CanvasModel::open(const QString& sessionId, const QString& section)
 {
-    m_shut.remove(sessionId);
-    if (!section.isEmpty()) {
+    if (section.isEmpty())
+        step(sessionId, viewAction(QLatin1StringView("open")));
+    else
         show(sessionId, section);
-        return;
-    }
-    if (showsSomething(sessionId))
-        return;
-    const auto entries = shown(sessionId);
-    if (const auto newest = std::ranges::max_element(entries, {}, &Shown::changed); newest != entries.end())
-        display(sessionId, sectionOf(newest->key));
 }
 
 bool CanvasModel::showsShelf(const QString& sessionId) const
 {
-    return m_shelves.contains(sessionId);
+    return m_drawn.value(sessionId).shelf;
 }
 
 void CanvasModel::showShelf(const QString& sessionId, bool shown)
 {
-    if (shown == m_shelves.contains(sessionId))
-        return;
-    if (shown)
-        m_shelves.insert(sessionId);
-    else
-        m_shelves.remove(sessionId);
-    touch();
+    step(sessionId, viewAction(QLatin1StringView("shelf"), QLatin1StringView("shown"), shown));
 }
 
 QVariantMap CanvasModel::desktopWindows() const
@@ -478,22 +385,21 @@ void CanvasModel::desktopIntent(const QString& sessionId, const QVariantMap& int
         emit problem(error);
 }
 
-void CanvasModel::expect(const QString& sessionId, const QString& section)
-{
-    m_shut.remove(sessionId);
-    m_opening.insert(sessionId, section);
-    choose(sessionId, section);
-    touch();
-}
-
 bool CanvasModel::opens(const QString& sessionId) const
 {
-    return m_opening.contains(sessionId);
+    return m_drawn.value(sessionId).opening;
 }
 
 bool CanvasModel::holds(const QString& sessionId, const QString& key) const
 {
-    return std::ranges::any_of(shown(sessionId), [&](const Shown& entry) { return entry.key == key; });
+    const auto session = m_sessions.session(sessionId);
+    if (!session)
+        return false;
+    if (key == browserItem)
+        return !session->canvas.value(browserItem).toMap().isEmpty();
+    if (key == screenItem)
+        return session->canvas.value(screenItem).typeId() == QMetaType::QVariantMap;
+    return !item(sessionId, key).isEmpty();
 }
 
 QString CanvasModel::shownAt(const QString& sessionId, const QString& link) const
@@ -511,99 +417,44 @@ QString CanvasModel::shownAt(const QString& sessionId, const QString& link) cons
     const auto home = session->canvas.value(QStringLiteral("home")).toString().toUtf8();
     const auto keys = files.join(u'\n').toUtf8();
     const auto pages = tabs.join(u'\n').toUtf8();
-    QByteArray key(4096, Qt::Uninitialized);
-    const auto find = [&] {
-        return kodosi_canvas_link(reinterpret_cast<const uint8_t*>(address.constData()), static_cast<uintptr_t>(address.size()),
-            reinterpret_cast<const uint8_t*>(home.constData()), static_cast<uintptr_t>(home.size()),
-            reinterpret_cast<const uint8_t*>(keys.constData()), static_cast<uintptr_t>(keys.size()),
-            reinterpret_cast<const uint8_t*>(pages.constData()), static_cast<uintptr_t>(pages.size()),
-            reinterpret_cast<uint8_t*>(key.data()), static_cast<uintptr_t>(key.size()));
-    };
-    auto length = find();
-    if (length > key.size()) {
-        key.resize(static_cast<qsizetype>(length));
-        length = find();
-    }
-    if (length <= 0 || length > key.size())
-        return {};
-    return QString::fromUtf8(key.first(static_cast<qsizetype>(length)));
+    const auto key = runtimeAnswer([&](std::uint8_t* out, std::uintptr_t capacity) {
+        return kodosi_canvas_link(runtimeBytes(address), runtimeSize(address), runtimeBytes(home), runtimeSize(home),
+            runtimeBytes(keys), runtimeSize(keys), runtimeBytes(pages), runtimeSize(pages), out, capacity);
+    });
+    return QString::fromUtf8(key.value_or(QByteArray {}));
 }
 
 bool CanvasModel::isNew(const QString& sessionId, const QString& key) const
 {
-    const auto entries = shown(sessionId);
-    const auto entry = std::ranges::find(entries, key, &Shown::key);
-    if (entry == entries.end())
-        return false;
-    const auto marks = m_marks.value(sessionId);
-    return entry->changed > (marks.contains(key) ? marks.value(key) : m_firstSeen.value(sessionId));
+    return m_drawn.value(sessionId).fresh.contains(key);
 }
 
 bool CanvasModel::hasNews(const QString& sessionId) const
 {
-    return std::ranges::any_of(shown(sessionId), [&](const Shown& entry) { return isNew(sessionId, entry.key); });
+    return !m_drawn.value(sessionId).fresh.isEmpty();
 }
 
 void CanvasModel::saw(const QString& sessionId, const QString& key)
 {
-    if (!m_picks.contains(sessionId) && !key.isEmpty())
-        m_picks.insert(sessionId, key);
-    if (!isNew(sessionId, key))
-        return;
-    const auto entries = shown(sessionId);
-    m_marks[sessionId].insert(key, std::ranges::find(entries, key, &Shown::key)->changed);
-    touch();
+    step(sessionId, viewAction(QLatin1StringView("saw"), QLatin1StringView("key"), key));
 }
 
-QList<CanvasModel::News> CanvasModel::news(const QString& sessionId)
+bool CanvasModel::follow(const QString& sessionId, bool open, bool opens)
 {
-    const auto entries = shown(sessionId);
-    QList<std::pair<quint64, News>> found;
-    const auto take = [&](const QString& name, QHash<QString, quint64>& acted, bool shown) {
-        const auto mark = this->mark(sessionId, name);
-        if (!mark || mark->at <= acted.value(sessionId, m_started))
-            return;
-        acted.insert(sessionId, mark->at);
-        if (std::ranges::find(entries, mark->key, &Shown::key) == entries.end())
-            return;
-        if (shown)
-            m_shut.remove(sessionId);
-        found.append({ mark->at, News { shown, mark->key } });
-    };
-    take(QStringLiteral("open"), m_opened, true);
-    take(QStringLiteral("change"), m_noticed, false);
-    std::ranges::sort(found, {}, &std::pair<quint64, News>::first);
-    QList<News> result;
-    for (const auto& [at, news] : found)
-        result.append(news);
-    return result;
+    auto action = viewAction(QLatin1StringView("follow"), QLatin1StringView("open"), open);
+    action.insert(QStringLiteral("opens"), opens);
+    return step(sessionId, action)[QStringLiteral("revealed")].toBool();
 }
 
 void CanvasModel::reveal(const QString& sessionId, const QString& key)
 {
-    settle(sessionId);
-    m_shut.remove(sessionId);
-    pick(sessionId, key);
-    touch();
+    step(sessionId, viewAction(QLatin1StringView("reveal"), QLatin1StringView("key"), key));
 }
 
 void CanvasModel::closeCanvas(const QString& sessionId)
 {
-    m_shut.insert(sessionId);
     m_chosen.remove(sessionId);
-}
-
-bool CanvasModel::isShut(const QString& sessionId) const
-{
-    return m_shut.contains(sessionId);
-}
-
-void CanvasModel::settle(const QString& sessionId)
-{
-    if (const auto show = mark(sessionId, QStringLiteral("open")))
-        m_opened.insert(sessionId, std::max(m_opened.value(sessionId, m_started), show->at));
-    if (const auto change = mark(sessionId, QStringLiteral("change")))
-        m_noticed.insert(sessionId, std::max(m_noticed.value(sessionId, m_started), change->at));
+    step(sessionId, viewAction(QLatin1StringView("shut")));
 }
 
 void CanvasModel::remove(const QString& sessionId, const QString& key)
@@ -1241,13 +1092,12 @@ void CanvasModel::apply(const QJsonObject& event)
             receivePart(request, answer);
         return;
     case Asked::Act:
-        if (failed && m_opening.remove(request.sessionId)) {
+        if (failed && opens(request.sessionId)) {
             m_chosen.remove(request.sessionId);
-            emit problem(message);
-            touch();
-        } else if (failed) {
-            emit problem(message);
+            step(request.sessionId, viewAction(QLatin1StringView("expect")));
         }
+        if (failed)
+            emit problem(message);
         return;
     case Asked::Wake:
         return;
@@ -1259,8 +1109,8 @@ void CanvasModel::apply(const QJsonObject& event)
         if (failed) {
             emit problem(message);
         } else {
-            show(request.sessionId, QStringLiteral("files"));
-            pick(request.sessionId, answer.value(QStringLiteral("key")).toString());
+            m_chosen.remove(request.sessionId);
+            reveal(request.sessionId, answer.value(QStringLiteral("key")).toString());
         }
         return;
     case Asked::Give:
@@ -1289,17 +1139,10 @@ void CanvasModel::reset()
 {
     m_desktops.clear();
     emit desktopChanged();
-    m_marks.clear();
-    m_firstSeen.clear();
-    m_opened.clear();
-    m_noticed.clear();
-    m_shut.clear();
-    m_sequences.clear();
-    m_picks.clear();
-    m_lastFiles.clear();
-    m_opening.clear();
+    m_drawn.clear();
+    m_views.clear();
+    m_observed.clear();
     m_chosen.clear();
-    m_shelves.clear();
     m_woken.clear();
     m_screenRequests.clear();
     m_stored.clear();

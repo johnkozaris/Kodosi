@@ -48,11 +48,6 @@ public:
         QString named;
         int windows = 0;
     };
-    struct News {
-        bool shown = false;
-        QString key;
-    };
-
     CanvasModel(CommandDispatcher& commands, SessionCatalogModel& sessions,
         quint64 started = static_cast<quint64>(QDateTime::currentMSecsSinceEpoch()), QObject* parent = nullptr);
 
@@ -104,10 +99,11 @@ public:
     Q_INVOKABLE [[nodiscard]] bool isNew(const QString& sessionId, const QString& key) const;
     Q_INVOKABLE [[nodiscard]] bool hasNews(const QString& sessionId) const;
     Q_INVOKABLE void saw(const QString& sessionId, const QString& key);
-    QList<News> news(const QString& sessionId);
+    /// Takes what the host announced since the last time. `open` says the canvas is on screen and
+    /// `opens` that the app opens it by itself. True asks the caller to show the canvas.
+    [[nodiscard]] bool follow(const QString& sessionId, bool open, bool opens);
     Q_INVOKABLE void reveal(const QString& sessionId, const QString& key);
     Q_INVOKABLE void closeCanvas(const QString& sessionId);
-    [[nodiscard]] bool isShut(const QString& sessionId) const;
     Q_INVOKABLE void remove(const QString& sessionId, const QString& key);
     Q_INVOKABLE void removeAll(const QString& sessionId);
     Q_INVOKABLE void trash(const QString& sessionId, const QString& key);
@@ -152,13 +148,14 @@ signals:
     void linkRefused(const QString& sessionId, const QString& target, const QString& reason);
 
 private:
-    struct Shown {
-        QString key;
-        quint64 changed = 0;
-    };
-    struct Mark {
-        QString key;
-        quint64 at = 0;
+    /// What the runtime's canvas view says to draw for one session.
+    struct Drawn {
+        QString current;
+        QStringList kinds;
+        QStringList fresh;
+        bool shelf = false;
+        bool opening = false;
+        bool operator==(const Drawn&) const = default;
     };
     struct Reading {
         QString sessionId;
@@ -205,20 +202,13 @@ private:
     CommandDispatcher& m_commands;
     SessionCatalogModel& m_sessions;
     int m_revision = 0;
-    QHash<QString, QHash<QString, quint64>> m_marks;
-    QHash<QString, quint64> m_firstSeen;
-    QHash<QString, quint64> m_sequences;
+    QHash<QString, Drawn> m_drawn;
+    /// Each session's canvas view, kept as the runtime gave it, and what it last observed.
+    QHash<QString, QByteArray> m_views;
+    QHash<QString, QJsonObject> m_observed;
     QHash<QString, Desktop> m_desktops;
-    QHash<QString, QString> m_picks;
-    QHash<QString, QString> m_lastFiles;
-    QHash<QString, QStringList> m_fileOrders;
-    QHash<QString, quint64> m_opened;
-    QHash<QString, quint64> m_noticed;
-    QSet<QString> m_shut;
     quint64 m_started = 0;
-    QHash<QString, QString> m_opening;
     QHash<QString, QString> m_chosen;
-    QSet<QString> m_shelves;
     QSet<QString> m_woken;
     QHash<QString, Stored> m_stored;
     QStringList m_storedOrder;
@@ -245,19 +235,13 @@ private:
     QString m_screenProblem;
     QHash<QString, QString> m_screenRequests;
 
-    [[nodiscard]] QList<Shown> shown(const QString& sessionId) const;
-    [[nodiscard]] std::optional<Mark> mark(const QString& sessionId, const QString& name) const;
-    [[nodiscard]] static QString sectionOf(const QString& key);
-    [[nodiscard]] QString fileBeside(const QString& sessionId, const QString& gone, const QStringList& left) const;
     [[nodiscard]] QVariantMap item(const QString& sessionId, const QString& key) const;
     [[nodiscard]] int publish(const QString& sessionId, const QString& key);
     void observe();
+    QJsonObject step(const QString& sessionId, const QJsonObject& action);
     void readDesktop(const QString& id, Desktop& desktop);
     void retryDesktop(const QString& id, Desktop& desktop, const QString& error);
-    void display(const QString& sessionId, const QString& section);
     void choose(const QString& sessionId, const QString& section);
-    void expect(const QString& sessionId, const QString& section);
-    void settle(const QString& sessionId);
     void touch();
     bool attach(const QUrl& file, const Request& request);
     void gave(const Request& request, const QString& key);

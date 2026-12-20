@@ -7,6 +7,7 @@ import com.kodosi.mobile.runtime.TestWords
 import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.runtime.testCanvasStore
 import com.kodosi.mobile.sessions.RuntimeSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -73,7 +74,7 @@ class DesktopControlTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun aBusyWindowReadRecoversWithoutAnotherRevisionAndStopsOnSharing() = runTest {
-        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val store = testCanvasStore(sent.sink, backgroundScope)
         val active = session.copy(canvas = Canvas(desktopRevision = 1))
         sent.result = Ffi.BUSY
         val control = store.desktop(active)
@@ -98,7 +99,7 @@ class DesktopControlTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun restoringPipesRechecksTheSameRevisionWithoutRestoringAnOldWriter() = runTest {
-        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val store = testCanvasStore(sent.sink, backgroundScope)
         val active = session.copy(canvas = Canvas(desktopRevision = 1))
         sent.result = Ffi.BUSY
         val control = store.desktop(active)
@@ -117,7 +118,7 @@ class DesktopControlTest {
 
     @Test
     fun windowRevisionsCoalesceWithoutAcceptingAnOutdatedWriter() = runTest {
-        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val store = testCanvasStore(sent.sink, backgroundScope)
         val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
         testScheduler.runCurrent()
         for (revision in 2L..8L) {
@@ -140,7 +141,7 @@ class DesktopControlTest {
 
     @Test
     fun watchingDoesNotInterruptTheAgentAndOnlyItsWriterCanResume() = runTest {
-        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val store = testCanvasStore(sent.sink, backgroundScope)
         val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
         testScheduler.runCurrent()
         reply(human.copy(phase = "agent", mine = false, canResume = false, inputGeneration = 2))
@@ -157,7 +158,7 @@ class DesktopControlTest {
 
     @Test
     fun sharingDuringSpeechDiscardsTheReplyAndAllPendingInput() = runTest {
-        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val store = testCanvasStore(sent.sink, backgroundScope)
         val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
         testScheduler.runCurrent()
         reply(human)
@@ -183,7 +184,7 @@ class DesktopControlTest {
 
     @Test
     fun aConcurrentWindowReadDoesNotEraseATakeoverRefusal() = runTest {
-        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val store = testCanvasStore(sent.sink, backgroundScope)
         val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
         testScheduler.runCurrent()
         reply(human)
@@ -214,7 +215,7 @@ class DesktopControlTest {
         sent.sink.onFailure = { notices += it }
         for (early in listOf(false, true)) {
             notices.clear()
-            val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+            val store = testCanvasStore(sent.sink, backgroundScope)
             val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
             testScheduler.runCurrent()
             reply(human)
@@ -233,7 +234,7 @@ class DesktopControlTest {
 
     @Test
     fun restoredStateAndALateTakeoverAfterClosingTheViewerNeverOpenTheMicrophone() = runTest {
-        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val store = testCanvasStore(sent.sink, backgroundScope)
         val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 2)))
         testScheduler.runCurrent()
         reply(voice)

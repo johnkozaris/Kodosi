@@ -2,6 +2,7 @@
 #include "app/AppActivation.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "presentation/SessionCatalogModel.hpp"
+#include "runtime/RuntimeBridge.hpp"
 #include <QDebug>
 #include <QEvent>
 #include <QGuiApplication>
@@ -25,25 +26,19 @@ QJsonObject stepped(const QJsonObject& stage, const QJsonObject& action)
 {
     const auto before = QJsonDocument(stage).toJson(QJsonDocument::Compact);
     const auto asked = QJsonDocument(action).toJson(QJsonDocument::Compact);
-    QByteArray reply(16384, Qt::Uninitialized);
-    const auto run = [&] {
-        return kodosi_stage_step(
-            reinterpret_cast<const uint8_t*>(before.constData()), static_cast<uintptr_t>(before.size()),
-            reinterpret_cast<const uint8_t*>(asked.constData()), static_cast<uintptr_t>(asked.size()),
-            reinterpret_cast<uint8_t*>(reply.data()), static_cast<uintptr_t>(reply.size()));
-    };
-    auto length = run();
-    if (length > reply.size()) {
-        reply.resize(static_cast<qsizetype>(length));
-        length = run();
-    }
-    if (length < 0 || length > reply.size()) {
+    const auto reply = runtimeAnswer(
+        [&](std::uint8_t* out, std::uintptr_t capacity) {
+            return kodosi_stage_step(
+                runtimeBytes(before), runtimeSize(before), runtimeBytes(asked), runtimeSize(asked), out, capacity);
+        },
+        16384);
+    if (!reply) {
         qWarning().noquote() << QStringLiteral("The stage could not take the step %1: error %2")
                                     .arg(action[QStringLiteral("type")].toString())
-                                    .arg(length);
+                                    .arg(reply.error());
         return {};
     }
-    return QJsonDocument::fromJson(reply.first(static_cast<qsizetype>(length))).object();
+    return QJsonDocument::fromJson(*reply).object();
 }
 
 bool holds(const QJsonArray& effects, QLatin1StringView type)

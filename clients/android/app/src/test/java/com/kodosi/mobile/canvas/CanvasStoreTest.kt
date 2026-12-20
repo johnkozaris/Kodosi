@@ -6,7 +6,7 @@ import com.kodosi.mobile.runtime.TestWords
 import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.sessions.RuntimeSession
+import com.kodosi.mobile.runtime.testCanvasStore
 import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,38 +23,8 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class CanvasStoreTest {
     private val sent = SentCommands()
-    private val store = CanvasStore(sent.sink, TestWords, TestScope())
+    private val store = testCanvasStore(sent.sink, TestScope())
     private val item = CanvasItem("file", "report.txt", "text", revision = 1, bytes = 3, changed = 0)
-
-    @Test
-    fun canvasNoticesCompareSnapshotsOfTheSameSessionNotClocksOfDifferentDevices() {
-        val first = RuntimeSession(
-            id = "first",
-            incarnationId = "process",
-            kind = RuntimeSession.Kind.REMOTE,
-            name = "First",
-            status = RuntimeSession.Status.RUNNING,
-            connectionState = RuntimeSession.Connection.CONNECTED,
-            isWorking = false,
-            canvas = Canvas(open = CanvasOpen("already-shown", Long.MAX_VALUE - 1))
-        )
-        val second = first.copy(id = "second", canvas = null)
-        store.observe(listOf(first.copy(connectionState = RuntimeSession.Connection.OFFLINE, canvas = null)))
-        store.observe(listOf(first, second))
-        assertEquals(emptyMap<String, String>(), store.news.value)
-        assertEquals(null, store.newShow(first))
-
-        val show = CanvasOpen("new-file", 100)
-        val changed = second.copy(canvas = Canvas(open = show))
-        store.observe(listOf(first, changed))
-        assertEquals(mapOf("second" to "new-file"), store.news.value)
-        assertEquals(show, store.newShow(changed))
-
-        store.saw(changed)
-        store.observe(listOf(changed))
-        assertEquals(emptyMap<String, String>(), store.news.value)
-        assertEquals(null, store.newShow(changed))
-    }
 
     @Test
     fun restartsAStaleReadWithoutMixingRevisionsAndCachesTheResult() = runTest {
@@ -97,7 +67,7 @@ class CanvasStoreTest {
 
     @Test
     fun afterTheAppFallsBehindAnOpenPipeAndAPipeWhoseAnswerWentMissingBothStartAgain() = runTest {
-        val store = CanvasStore(sent.sink, TestWords, backgroundScope)
+        val store = testCanvasStore(sent.sink, backgroundScope)
         val open = store.link("terminal", "browser")
         val opening = async(start = CoroutineStart.UNDISPATCHED) { open.open() }
         val first = sent.last("document.open").string("pipe")

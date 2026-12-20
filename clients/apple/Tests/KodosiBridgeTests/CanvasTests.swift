@@ -20,6 +20,14 @@ private func canvasItem(_ name: String, changed: UInt64) -> JSONValue {
     ])
 }
 
+/// A canvas store for these tests, which run without the runtime: its canvas views draw nothing.
+@MainActor
+func canvasStore(commands: CommandSink, videoPipes: VideoPipes = VideoPipes()) -> CanvasStore {
+    let store = CanvasStore(commands: commands, videoPipes: videoPipes)
+    store.viewStep = { _, _ in nil }
+    return store
+}
+
 func canvasTerminal(canvas: [String: JSONValue]?, remote: Bool = false, overrides: [String: JSONValue] = [:]) throws -> RuntimeSession {
     var fields: [String: JSONValue] = [
         "id": .string("01992e43-53db-7040-8e02-f6ebf4149b28"), "incarnationId": .string("01992e43-53db-7040-8e02-f6ebf4149b29"),
@@ -103,36 +111,13 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
 }
 
 @MainActor
-@Test func `remote canvas announcements follow host order without replaying the initial snapshot`() throws {
-    func showing(at time: UInt64) throws -> RuntimeSession {
-        try canvasTerminal(canvas: [
-            "items": .array([canvasItem("plan.md", changed: time)]),
-            "open": .object(["key": .string("/tmp/work/plan.md"), "at": .uint(time)]),
-        ], remote: true)
-    }
-
-    for hostTime: UInt64 in [1000, 20000] {
-        let store = CanvasStore(commands: CommandSink(), started: 10000)
-        let initial = try showing(at: hostTime)
-        store.observe([initial])
-        #expect(store.news(initial).isEmpty)
-
-        let next = try showing(at: hostTime + 1)
-        store.observe([next])
-        let item = try #require(next.canvas?.shown.first)
-        #expect(store.news(next) == [.shown(item)])
-        #expect(store.news(next).isEmpty)
-    }
-}
-
-@MainActor
 @Test(.timeLimit(.minutes(1))) func `closing a canvas stops its file read but leaves a concurrent copy alive`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         log.append(data)
         return 0
     }
-    let store = CanvasStore(commands: commands)
+    let store = canvasStore(commands: commands)
     let session = "01992e43-53db-7040-8e02-f6ebf4149b28"
     let closed = Task { try await store.content(of: canvasNotes, in: session) }
     let cancelled = try await log.next("canvas.request")
@@ -176,7 +161,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
             return 0
         }
     }
-    let store = CanvasStore(commands: commands)
+    let store = canvasStore(commands: commands)
     _ = try await store.copySignIns(from: "Firefox", scope: .site("example.com"))
     _ = try await store.copySignIns(from: "Firefox", scope: .all)
     #expect(sent == [.object(["site": .string("example.com")]), .string("all")])
@@ -189,7 +174,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
         log.append(data)
         return 0
     }
-    let store = CanvasStore(commands: commands)
+    let store = canvasStore(commands: commands)
     let link = store.document(canvasNotes, in: "01992e43-53db-7040-8e02-f6ebf4149b28")
     defer { link.close() }
     let frames = Mutex<[Data]>([])
@@ -226,7 +211,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
         log.append(data)
         return 0
     }
-    let store = CanvasStore(commands: commands)
+    let store = canvasStore(commands: commands)
     let open = store.document(canvasNotes, in: "01992e43-53db-7040-8e02-f6ebf4149b28")
     let waiting = store.document(canvasNotes, in: "01992e43-53db-7040-8e02-f6ebf4149b29")
     defer {
@@ -341,7 +326,7 @@ private struct DesktopRequests {
 @MainActor
 @Test(.timeLimit(.minutes(1))) func `a lost window state reply is retried without replaying an old grant`() async throws {
     let host = DesktopRequests()
-    let store = CanvasStore(commands: host.commands)
+    let store = canvasStore(commands: host.commands)
     let control = try store.desktop(canvasTerminal(canvas: ["desktopRevision": .uint(1)], remote: true))
     let lost = try await host.next("state")
     host.commands.abandonPending()
@@ -356,7 +341,7 @@ private struct DesktopRequests {
 @MainActor
 @Test(.timeLimit(.minutes(1))) func `a burst of window revisions skips obsolete writer grants and stops reading on release`() async throws {
     let host = DesktopRequests()
-    let store = CanvasStore(commands: host.commands)
+    let store = canvasStore(commands: host.commands)
     let control = try store.desktop(canvasTerminal(canvas: ["desktopRevision": .uint(1)], remote: true))
     let first = try await host.next("state")
     for revision in 2 ... 8 {
@@ -377,7 +362,7 @@ private struct DesktopRequests {
 @MainActor
 @Test(.timeLimit(.minutes(1))) func `Takeover opens without agent activity and typed follow ups use the pointed control`() async throws {
     let host = DesktopRequests()
-    let store = CanvasStore(commands: host.commands)
+    let store = canvasStore(commands: host.commands)
     let control = try store.desktop(canvasTerminal(canvas: nil))
     let ready = Task { await control.checkDecisions() }
     try await host.answer(host.next("liveReady"), phase: "idle", ["decisions": .bool(true)])
@@ -411,7 +396,7 @@ private struct DesktopRequests {
 @MainActor
 @Test(.timeLimit(.minutes(1))) func `steering cancels a pending match and Stop keeps the command bar open`() async throws {
     let host = DesktopRequests()
-    let store = CanvasStore(commands: host.commands)
+    let store = canvasStore(commands: host.commands)
     let control = try store.desktop(canvasTerminal(canvas: nil))
     let ready = Task { await control.checkDecisions() }
     try await host.answer(host.next("liveReady"), phase: "idle", ["decisions": .bool(true)])
@@ -448,7 +433,7 @@ private struct DesktopRequests {
         func stop() {}
     }
     let host = DesktopRequests()
-    let store = CanvasStore(commands: host.commands)
+    let store = canvasStore(commands: host.commands)
     let session = try canvasTerminal(canvas: ["desktopRevision": .uint(1)])
     let control = store.desktop(session)
     try await host.answer(host.next("state"), phase: "agent")
@@ -502,7 +487,7 @@ private struct DesktopRequests {
 @Test(.timeLimit(.minutes(1)), arguments: [true, false])
 func `a failed Takeover keeps its reason across window teardown and a late state reply`(endsFirst: Bool) async throws {
     let host = DesktopRequests()
-    let store = CanvasStore(commands: host.commands)
+    let store = canvasStore(commands: host.commands)
     let control = try store.desktop(canvasTerminal(canvas: nil))
     let ready = Task { await control.checkDecisions() }
     try await host.answer(host.next("liveReady"), phase: "idle", ["decisions": .bool(true)])
@@ -529,7 +514,7 @@ func `a failed Takeover keeps its reason across window teardown and a late state
 @MainActor
 @Test(.timeLimit(.minutes(1))) func `a delayed launch cannot replace a newer window or turn on speech`() async throws {
     let host = DesktopRequests()
-    let store = CanvasStore(commands: host.commands)
+    let store = canvasStore(commands: host.commands)
     let control = try store.desktop(canvasTerminal(canvas: nil))
     let ready = Task { await control.checkDecisions() }
     try await host.answer(host.next("liveReady"), phase: "idle", ["decisions": .bool(true)])

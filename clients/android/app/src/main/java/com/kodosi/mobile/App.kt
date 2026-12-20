@@ -84,7 +84,6 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.canvas.CanvasScreen
-import com.kodosi.mobile.canvas.canvasPart
 import com.kodosi.mobile.dosi.DosiScreen
 import com.kodosi.mobile.dosi.canvas
 import com.kodosi.mobile.machines.ComputerScreen
@@ -438,11 +437,8 @@ private fun Home(model: AppModel) {
     val openHere: (String) -> Unit = { openSession(it, tab) }
     val openCanvas: (String, String?) -> Unit = { id, at ->
         val session = model.canvasSession(id)
-        val canvas = session?.canvas
-        val selected =
-            canvas?.openKey(at, model.preferences.state.value.closedCanvasParts(id, canvas)) ?: at ?: "browser"
-        model.preferences.canvasPart(id, canvasPart(selected), true)
-        stack.add(Destination("canvas", id, selected, session?.ownerUserId, session?.hostDeviceId))
+        session?.let { model.canvas.open(it, at) }
+        stack.add(Destination("canvas", id, at, session?.ownerUserId, session?.hostDeviceId))
     }
     val fading = fade<Float>()
     val sliding = fade<IntOffset>()

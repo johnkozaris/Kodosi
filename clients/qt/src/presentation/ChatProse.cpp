@@ -1,5 +1,6 @@
 #include "presentation/ChatProse.hpp"
 #include "presentation/Link.hpp"
+#include "runtime/RuntimeBridge.hpp"
 
 #include <kodosi_runtime.h>
 
@@ -42,29 +43,28 @@ QString preWrapped(const QString& html)
     return QStringLiteral("<span style=\"white-space:pre-wrap\">") + html + QStringLiteral("</span>");
 }
 
+/// The first room for the runtime's answer about these words.
+qsizetype room(const QByteArray& words)
+{
+    return std::max<qsizetype>(4096, words.size() * 4);
+}
+
 QJsonArray runtimeBlocks(const QString& text, const QString& folder, const QStringList& shown)
 {
     const auto words = text.toUtf8();
     const auto place = folder.toUtf8();
     const auto files = shown.join(u'\n').toUtf8();
-    QByteArray blocks(std::max<qsizetype>(4096, words.size() * 4), Qt::Uninitialized);
-    const auto readInto = [&] {
-        return kodosi_prose(
-            reinterpret_cast<const uint8_t*>(words.constData()), static_cast<uintptr_t>(words.size()),
-            reinterpret_cast<const uint8_t*>(place.constData()), static_cast<uintptr_t>(place.size()),
-            reinterpret_cast<const uint8_t*>(files.constData()), static_cast<uintptr_t>(files.size()),
-            reinterpret_cast<uint8_t*>(blocks.data()), static_cast<uintptr_t>(blocks.size()));
-    };
-    auto length = readInto();
-    if (length > blocks.size()) {
-        blocks.resize(static_cast<qsizetype>(length));
-        length = readInto();
-    }
-    if (length < 0 || length > blocks.size()) {
-        qWarning().noquote() << QStringLiteral("The words of an agent could not be read: error %1").arg(length);
+    const auto blocks = runtimeAnswer(
+        [&](std::uint8_t* out, std::uintptr_t capacity) {
+            return kodosi_prose(runtimeBytes(words), runtimeSize(words), runtimeBytes(place), runtimeSize(place),
+                runtimeBytes(files), runtimeSize(files), out, capacity);
+        },
+        room(words));
+    if (!blocks) {
+        qWarning().noquote() << QStringLiteral("The words of an agent could not be read: error %1").arg(blocks.error());
         return {};
     }
-    return QJsonDocument::fromJson(blocks.first(static_cast<qsizetype>(length))).array();
+    return QJsonDocument::fromJson(*blocks).array();
 }
 
 struct Written {
@@ -78,24 +78,17 @@ std::optional<Written> runtimeWritten(const QByteArray& words, const QString& fo
 {
     const auto place = folder.toUtf8();
     const auto files = shown.join(u'\n').toUtf8();
-    QByteArray read(std::max<qsizetype>(4096, words.size() * 4), Qt::Uninitialized);
-    const auto readInto = [&] {
-        return kodosi_prose_written(
-            reinterpret_cast<const uint8_t*>(words.constData()), static_cast<uintptr_t>(words.size()),
-            reinterpret_cast<const uint8_t*>(place.constData()), static_cast<uintptr_t>(place.size()),
-            reinterpret_cast<const uint8_t*>(files.constData()), static_cast<uintptr_t>(files.size()),
-            static_cast<uintptr_t>(drawn), reinterpret_cast<uint8_t*>(read.data()), static_cast<uintptr_t>(read.size()));
-    };
-    auto length = readInto();
-    if (length > read.size()) {
-        read.resize(static_cast<qsizetype>(length));
-        length = readInto();
-    }
-    if (length < 0 || length > read.size()) {
-        qWarning().noquote() << QStringLiteral("The words that an agent writes could not be read: error %1").arg(length);
+    const auto read = runtimeAnswer(
+        [&](std::uint8_t* out, std::uintptr_t capacity) {
+            return kodosi_prose_written(runtimeBytes(words), runtimeSize(words), runtimeBytes(place), runtimeSize(place),
+                runtimeBytes(files), runtimeSize(files), static_cast<std::uintptr_t>(drawn), out, capacity);
+        },
+        room(words));
+    if (!read) {
+        qWarning().noquote() << QStringLiteral("The words that an agent writes could not be read: error %1").arg(read.error());
         return std::nullopt;
     }
-    const auto written = QJsonDocument::fromJson(read.first(static_cast<qsizetype>(length))).object();
+    const auto written = QJsonDocument::fromJson(*read).object();
     return Written { .blocks = written.value(QStringLiteral("blocks")).toArray(),
         .settled = static_cast<qsizetype>(written.value(QStringLiteral("settled")).toInteger()),
         .from = static_cast<qsizetype>(written.value(QStringLiteral("from")).toInteger()),
@@ -104,23 +97,17 @@ std::optional<Written> runtimeWritten(const QByteArray& words, const QString& fo
 
 QJsonArray runtimeRuns(const QByteArray& words, const QByteArray& named)
 {
-    QByteArray runs(std::max<qsizetype>(4096, words.size() * 4), Qt::Uninitialized);
-    const auto readInto = [&] {
-        return kodosi_prose_inline(
-            reinterpret_cast<const uint8_t*>(words.constData()), static_cast<uintptr_t>(words.size()),
-            reinterpret_cast<const uint8_t*>(named.constData()), static_cast<uintptr_t>(named.size()),
-            reinterpret_cast<uint8_t*>(runs.data()), static_cast<uintptr_t>(runs.size()));
-    };
-    auto length = readInto();
-    if (length > runs.size()) {
-        runs.resize(static_cast<qsizetype>(length));
-        length = readInto();
-    }
-    if (length < 0 || length > runs.size()) {
-        qWarning().noquote() << QStringLiteral("The words of a person could not be read: error %1").arg(length);
+    const auto runs = runtimeAnswer(
+        [&](std::uint8_t* out, std::uintptr_t capacity) {
+            return kodosi_prose_inline(
+                runtimeBytes(words), runtimeSize(words), runtimeBytes(named), runtimeSize(named), out, capacity);
+        },
+        room(words));
+    if (!runs) {
+        qWarning().noquote() << QStringLiteral("The words of a person could not be read: error %1").arg(runs.error());
         return { QJsonObject { { QStringLiteral("text"), QString::fromUtf8(words) } } };
     }
-    return QJsonDocument::fromJson(runs.first(static_cast<qsizetype>(length))).array();
+    return QJsonDocument::fromJson(*runs).array();
 }
 
 QString fileAddress(const QString& path)

@@ -32,10 +32,9 @@ public struct ProseBlock: Equatable, Sendable {
     public static func blocks(of text: String, folder: String? = nil, shown: [String] = []) -> [ProseBlock] {
         let folder = Array((folder ?? "").utf8)
         let shown = Array(shown.joined(separator: "\n").utf8)
-        return readProse(text) { words, out in
+        return readProse(text) { words, out, capacity in
             kodosi_prose(
-                words.baseAddress, UInt(words.count), folder, UInt(folder.count), shown, UInt(shown.count),
-                out.baseAddress, UInt(out.count),
+                words.baseAddress, UInt(words.count), folder, UInt(folder.count), shown, UInt(shown.count), out, capacity,
             )
         } ?? []
     }
@@ -43,38 +42,26 @@ public struct ProseBlock: Equatable, Sendable {
     public static func written(_ text: String, from: Int, folder: String?, shown: [String], drawn: Int) -> ProseWritten {
         let folder = Array((folder ?? "").utf8)
         let shown = Array(shown.joined(separator: "\n").utf8)
-        return readProse(text, from: from) { words, out in
+        return readProse(text, from: from) { words, out, capacity in
             kodosi_prose_written(
                 words.baseAddress, UInt(words.count), folder, UInt(folder.count), shown, UInt(shown.count),
-                UInt(drawn), out.baseAddress, UInt(out.count),
+                UInt(drawn), out, capacity,
             )
         } ?? ProseWritten(blocks: [], settled: 0, from: 0, drawn: drawn)
     }
 }
 
-/// Borrow the unread bytes for this call and decode directly from the runtime's
-/// output buffer. A result larger than the first buffer reports the size needed.
+/// Borrows the unread bytes for this call and decodes the runtime's answer.
 private func readProse<Result: Decodable>(
     _ text: String, from: Int = 0,
-    render: (UnsafeBufferPointer<UInt8>, UnsafeMutableBufferPointer<UInt8>) -> Int64,
+    render: (UnsafeBufferPointer<UInt8>, UnsafeMutablePointer<UInt8>?, UInt) -> Int64,
 ) -> Result? {
     var text = text
     return text.withUTF8 { bytes in
         guard (0 ... bytes.count).contains(from) else { return nil }
         let words = UnsafeBufferPointer(rebasing: bytes[from...])
-        var data = Data(count: max(4096, words.count * 4))
-        func read() -> Int {
-            data.withUnsafeMutableBytes { buffer in
-                Int(render(words, buffer.bindMemory(to: UInt8.self)))
-            }
-        }
-        var length = read()
-        if length > data.count {
-            data = Data(count: length)
-            length = read()
-        }
-        guard (0 ... data.count).contains(length) else { return nil }
-        return try? JSONDecoder().decode(Result.self, from: data.prefix(length))
+        let answer = runtimeAnswer(first: max(4096, words.count * 4)) { out, capacity in render(words, out, capacity) }
+        return answer.flatMap { try? JSONDecoder().decode(Result.self, from: $0) }
     }
 }
 
@@ -97,10 +84,8 @@ public struct ProseRun: Equatable, Sendable {
 
     public static func runs(of text: String, names: [[String]] = []) -> [ProseRun] {
         let names = names.isEmpty ? [] : (try? JSONEncoder().encode(names)).map(Array.init) ?? []
-        let decoded: [ProseRun]? = readProse(text) { words, out in
-            kodosi_prose_inline(
-                words.baseAddress, UInt(words.count), names, UInt(names.count), out.baseAddress, UInt(out.count),
-            )
+        let decoded: [ProseRun]? = readProse(text) { words, out, capacity in
+            kodosi_prose_inline(words.baseAddress, UInt(words.count), names, UInt(names.count), out, capacity)
         }
         return decoded ?? [ProseRun(
             text: text, strong: false, emphasis: false, code: false, struck: false, link: nil, file: nil, mention: nil,

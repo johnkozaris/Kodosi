@@ -38,16 +38,16 @@ struct CanvasBanner: View {
 
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .footnote) private var glyph: CGFloat = 12
-    let news: CanvasNews
+    let shown: CanvasShown
     let open: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(icon: news.shown.symbol)
+            Image(icon: shown.symbol)
                 .font(.system(size: glyph, weight: .semibold))
                 .foregroundStyle(theme.colors.accentStrong)
-            Text(news.shown.title)
+            Text(shown.title)
                 .appTextStyle(.footnote)
                 .foregroundStyle(theme.colors.ink)
                 .lineLimit(1)

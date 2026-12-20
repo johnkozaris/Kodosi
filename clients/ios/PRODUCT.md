@@ -47,7 +47,8 @@ A device without an available recognizer shows no mic key.
 
 ### Full-screen canvas
 The canvas opens full screen on demand and never interrupts you automatically. When an agent shows
-or updates something, a banner names the item so you can tap to open it.
+or updates something, a banner names the item so you can tap to open it. After you close the canvas
+or the banner, an update stays quiet until the agent shows something again.
 
 On a narrow screen the browser shows the site name. Tap it to edit the full address.
 

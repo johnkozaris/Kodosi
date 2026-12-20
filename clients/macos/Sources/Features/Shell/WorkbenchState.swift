@@ -444,24 +444,14 @@ final class WorkbenchState {
     @ObservationIgnored var stageStep: @MainActor (Data, Data) -> Data? = WorkbenchState.runtimeStageStep
 
     private static func runtimeStageStep(_ before: Data, _ action: Data) -> Data? {
-        var out = [UInt8](repeating: 0, count: 16384)
-        func run() -> Int {
+        runtimeAnswer(first: 16384) { out, capacity in
             before.withUnsafeBytes { before in
                 action.withUnsafeBytes { asked in
-                    Int(kodosi_stage_step(
-                        before.bindMemory(to: UInt8.self).baseAddress, UInt(before.count),
-                        asked.bindMemory(to: UInt8.self).baseAddress, UInt(asked.count), &out, UInt(out.count),
-                    ))
+                    kodosi_stage_step(before.bindMemory(to: UInt8.self).baseAddress, UInt(before.count),
+                                      asked.bindMemory(to: UInt8.self).baseAddress, UInt(asked.count), out, capacity)
                 }
             }
         }
-        var length = run()
-        if length > out.count {
-            out = [UInt8](repeating: 0, count: length)
-            length = run()
-        }
-        guard (0 ... out.count).contains(length) else { return nil }
-        return Data(out.prefix(length))
     }
 
     @discardableResult

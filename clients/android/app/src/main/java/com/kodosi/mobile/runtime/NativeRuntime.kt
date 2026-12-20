@@ -69,6 +69,9 @@ internal object NativeRuntime {
     @JvmStatic
     external fun canvasLink(link: ByteArray, home: ByteArray, files: ByteArray, tabs: ByteArray): ByteArray?
 
+    /** One step of the runtime's rule for a canvas view. An empty view is a session seen for the first time. */
+    @JvmStatic external fun canvasStep(view: ByteArray, action: ByteArray): ByteArray?
+
     @JvmStatic external fun prose(text: ByteArray, folder: ByteArray, shown: ByteArray): ByteArray?
 
     @JvmStatic external fun proseWritten(text: ByteArray, folder: ByteArray, shown: ByteArray, drawn: Int): ByteArray?

@@ -281,7 +281,7 @@ fun DosiScreen(
     Column(Modifier.fillMaxSize().imePadding()) {
         if (!compactIme()) {
             PageHeader(stringResource(R.string.dosi), back, actions = {
-                if (shown != null && !shown.canvas?.partChanges().isNullOrEmpty()) {
+                if (shown?.canvas?.isEmpty == false) {
                     ActionIcon(AppSymbol.CANVAS, R.string.canvas, { canvas(shown, null) })
                 }
                 ActionIcon(AppSymbol.COMPOSE, R.string.new_chat, { renewing = true }, enabled = state.connected)
@@ -307,7 +307,7 @@ fun DosiScreen(
         }
         shown?.let { session ->
             news[session.id]?.let { key ->
-                CanvasNotice(session, key, open = { canvas(session, key) }, dismiss = { model.canvas.saw(session) })
+                CanvasNotice(session, key, open = { canvas(session, key) }, dismiss = { model.canvas.shut(session.id) })
             }
         }
         Box(Modifier.weight(1f)) {

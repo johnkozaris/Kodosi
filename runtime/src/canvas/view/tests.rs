@@ -1,0 +1,94 @@
+use serde_json::{Value, json};
+
+use super::*;
+
+fn stepped(view: &mut Value, action: Value) -> Value {
+    let taken = step(
+        serde_json::from_value::<View>(view.take()).unwrap(),
+        serde_json::from_value(action).unwrap(),
+    );
+    let mut step = serde_json::to_value(taken).unwrap();
+    *view = step["view"].take();
+    step
+}
+
+fn files(keys: &[&str]) -> Value {
+    let files = keys
+        .iter()
+        .zip(1..)
+        .map(|(key, changed)| json!({"key": key, "changed": changed}));
+    json!({"files": files.collect::<Vec<_>>()})
+}
+
+#[test]
+fn closing_the_shown_file_keeps_the_person_in_files_on_the_tab_beside_it() {
+    let mut view = json!({});
+    let observe = |canvas: Value| json!({"type": "observe", "canvas": canvas, "started": 100, "connected": false});
+    let mut held = files(&["a", "b", "c"]);
+    held["browser"] = json!(900);
+    stepped(&mut view, observe(held.clone()));
+    let drawn = stepped(&mut view, json!({"type": "pick", "key": "b"}))["drawn"].take();
+    assert_eq!(drawn["current"], "b");
+    assert_eq!(drawn["kinds"], json!(["files", "browser"]));
+
+    held["files"] = files(&["a", "c"])["files"].take();
+    assert_eq!(
+        stepped(&mut view, observe(held.clone()))["drawn"]["current"],
+        "a"
+    );
+    held["files"] = files(&["c"])["files"].take();
+    assert_eq!(
+        stepped(&mut view, observe(held.clone()))["drawn"]["current"],
+        "c"
+    );
+    held["files"] = json!([]);
+    assert_eq!(
+        stepped(&mut view, observe(held))["drawn"]["current"],
+        "browser"
+    );
+}
+
+#[test]
+fn another_computers_canvas_is_followed_from_what_it_first_said_whatever_its_clock() {
+    for host_time in [1_000_u64, 20_000] {
+        let mut view = json!({});
+        let held = |at: u64| {
+            json!({"type": "observe", "connected": true, "canvas": {
+                "files": [{"key": "plan.md", "changed": at}], "open": {"key": "plan.md", "at": at},
+            }})
+        };
+        let follow = json!({"type": "follow", "open": false, "opens": false});
+        stepped(&mut view, held(host_time));
+        let first = stepped(&mut view, follow.clone());
+        assert_eq!(
+            (&first["arrived"], &first["drawn"]["new"]),
+            (&Value::Null, &json!([]))
+        );
+
+        stepped(&mut view, held(host_time + 1));
+        let next = stepped(&mut view, follow.clone());
+        assert_eq!(
+            (&next["arrived"], &next["drawn"]["new"]),
+            (&json!("plan.md"), &json!(["plan.md"]))
+        );
+        assert_eq!(stepped(&mut view, follow)["arrived"], Value::Null);
+    }
+}
+
+#[test]
+fn a_change_never_reopens_a_canvas_the_person_closed_but_a_show_does() {
+    let mut view = json!({});
+    let held = |change: u64, open: u64| {
+        json!({"type": "observe", "started": 10, "connected": false, "canvas": {
+            "files": [{"key": "plan.md", "changed": change.max(open)}],
+            "change": {"key": "plan.md", "at": change}, "open": {"key": "plan.md", "at": open},
+        }})
+    };
+    let follow = json!({"type": "follow", "open": false, "opens": true});
+    stepped(&mut view, held(1, 2));
+    stepped(&mut view, json!({"type": "shut"}));
+    stepped(&mut view, held(20, 2));
+    assert_eq!(stepped(&mut view, follow.clone())["revealed"], false);
+    stepped(&mut view, held(20, 30));
+    assert_eq!(stepped(&mut view, follow)["revealed"], true);
+}

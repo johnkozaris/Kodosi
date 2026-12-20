@@ -84,11 +84,13 @@ one question at a time; when the owner says no, the change ends without a messag
 
 The canvas opens full screen only when requested. Items already there when the phone first sees the session's canvas
 stay quiet; new or updated items display a banner with the item name and open on tap, without
-interrupting your view. While open, the canvas follows explicit agent `show` events rather than
-background file edits, and closed panels stay hidden on this device until updated.
+interrupting your view. After you leave the canvas or dismiss a banner, file edits stay quiet until
+the agent shows something again. While open, the canvas follows explicit agent `show` events rather
+than background file edits, and a closed panel stays hidden until it is updated.
 
 Files open as tabs or cards, with support for adding files via the system file picker, saving a
-copy, removing items, or asking the agent about selected content. Documents, spreadsheets,
+copy, removing items, or asking the agent about selected content. Tabs run from the last file
+shown to the first, and removing the shown file shows the tab that takes its place. Documents, spreadsheets,
 presentations, PDFs, and text files edit live, images support zoom, and the shared browser
 provides tabs, history, named remote cursors, keyboard input, and downloads. The address bar
 shows the site name and expands to edit the full address. On a phone, **More** holds Back,

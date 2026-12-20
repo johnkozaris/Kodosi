@@ -208,9 +208,11 @@ mark and name lead the header. Giving the canvas the session's room is a row of 
 not a key, because people rarely change it; a double click on the seam and a click on the small
 session do the same. Dosi's canvas has the same header without a session's keys.
 
-Files and browser tabs sit above their content. A tab shows its close key while it is chosen or
-under the pointer, and the key takes a press on 24 points. One plus follows the last tab: it adds a
-file, or opens a browser tab. The three keys of a page (ad blocking, sound, sign-ins) stand
+Files and browser tabs sit above their content. File tabs run from the last file shown to the
+first, so a new file arrives at the end. A tab shows its close key while it is chosen or under the
+pointer, and the key takes a press on 24 points. Closing the shown tab shows the tab that takes its
+place, or else the one before it, so a person stays in Files. One plus follows the last tab: it adds
+a file, or opens a browser tab. The three keys of a page (ad blocking, sound, sign-ins) stand
 together after the address. A question about a page starts at the words: selecting them raises a
 lifted capsule above them with the agent's mark and "Ask … about this". A whole file is asked about
 from its tab's menu, so the header has no key for it. Drop targets show a dashed copper outline while

@@ -43,7 +43,7 @@ func opened(_ command: [String: Any], on commands: CommandSink, in store: Canvas
         log.append(data)
         return 0
     }
-    let store = CanvasStore(commands: commands)
+    let store = canvasStore(commands: commands)
     let link = store.document(CanvasItem(key: "draft", name: "draft", kind: .document, view: .text, revision: 1, bytes: 4, changed: 1), in: "session")
     defer { link.close() }
     let opening = Task { try await link.open() }
@@ -69,7 +69,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         log.append(data)
         return 0
     }
-    let store = CanvasStore(commands: commands)
+    let store = canvasStore(commands: commands)
     let link = store.document(CanvasItem(key: "draft", name: "draft", kind: .document, view: .text, revision: 1, bytes: 4, changed: 1), in: "session")
     defer { link.close() }
     nonisolated(unsafe) var news: [DocumentLink.News] = []
@@ -112,7 +112,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         log.append(data)
         return 0
     }
-    let store = CanvasStore(commands: commands)
+    let store = canvasStore(commands: commands)
     let feed = ScreenFeed(store: store, session: "session")
     func setShared(_ shared: Bool) throws {
         let session = try canvasTerminal(canvas: ["screen": .object(["shared": .bool(shared)])])
@@ -151,7 +151,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         return 0
     }
     let video = VideoPipes()
-    let store = CanvasStore(commands: commands, videoPipes: video)
+    let store = canvasStore(commands: commands, videoPipes: video)
     let session = try canvasTerminal(canvas: ["screen": .object(["shared": .bool(true)])])
     store.observe([session])
     let feed = store.screenFeed(session.id)
@@ -193,7 +193,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         return 0
     }
     let video = VideoPipes()
-    let store = CanvasStore(commands: commands, videoPipes: video)
+    let store = canvasStore(commands: commands, videoPipes: video)
     let session = try canvasTerminal(canvas: ["screen": .object(["shared": .bool(true)])])
     store.observe([session])
     let feed = store.screenFeed(session.id)
@@ -273,7 +273,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         log.append(data)
         return 0
     }
-    let store = CanvasStore(commands: commands)
+    let store = canvasStore(commands: commands)
     let feed = store.feed("session")
     let first = Task { await feed.watch() }
     defer { first.cancel() }
@@ -311,7 +311,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
 
 @MainActor
 @Test func `cached feeds and chat do not keep a discarded canvas alive`() {
-    var store: CanvasStore? = CanvasStore(commands: CommandSink())
+    var store: CanvasStore? = canvasStore(commands: CommandSink())
     weak let owner = store
     weak let screen = store?.screenFeed("session")
     weak let browser = store?.feed("session")
@@ -332,7 +332,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         return 0
     }
     let video = VideoPipes()
-    let store = CanvasStore(commands: commands, videoPipes: video)
+    let store = canvasStore(commands: commands, videoPipes: video)
     let feed = store.feed("session")
     let copies = Copies()
     let watching = Task { await feed.watch { copies.values.append($0) } }
@@ -381,7 +381,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         return 0
     }
     let video = VideoPipes()
-    let store = CanvasStore(commands: commands, videoPipes: video)
+    let store = canvasStore(commands: commands, videoPipes: video)
     let feed = store.feed("session")
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
@@ -440,7 +440,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         return 0
     }
     let video = VideoPipes()
-    let store = CanvasStore(commands: commands, videoPipes: video)
+    let store = canvasStore(commands: commands, videoPipes: video)
     let feed = store.feed("session")
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }

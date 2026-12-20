@@ -9,6 +9,7 @@ private func testApp(prefix: String) throws -> AppDependencies {
     let defaults = try #require(EphemeralUserDefaults(prefix: prefix))
     let bootstrap = RuntimeStorageBootstrap(dataRoot: URL.temporaryDirectory.appending(path: prefix), defaultWorkingDirectory: nil, defaults: defaults)
     let app = AppDependencies(defaults: defaults, storageBootstrap: bootstrap)
+    app.canvas.viewStep = { _, _ in nil }
     app.workbench.stageStep = { before, action in
         var state = (try? JSONSerialization.jsonObject(with: before) as? [String: Any]) ?? [:]
         guard let asked = try? JSONSerialization.jsonObject(with: action) as? [String: Any],

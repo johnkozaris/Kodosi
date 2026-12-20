@@ -76,7 +76,7 @@ private struct DosiScreen: View {
     @State private var finding = false
     @State private var width: CGFloat = 0
     @State private var viewing: String?
-    @State private var arrival: CanvasNews?
+    @State private var arrival: CanvasShown?
 
     var body: some View {
         let canvas = model.dosiCanvas
@@ -115,9 +115,9 @@ private struct DosiScreen: View {
                 }
             }
             .overlay(alignment: .top) {
-                if let arrival, let canvas, canvas.canvas?.shown(arrival.shown.key) != nil {
-                    CanvasBanner(news: arrival) {
-                        model.sessions.canvas.open(arrival.shown, in: canvas)
+                if let arrival, let canvas, canvas.canvas?.shown(arrival.key) != nil {
+                    CanvasBanner(shown: arrival) {
+                        model.sessions.canvas.open(arrival, in: canvas)
                         openCanvas = canvas.id
                     } dismiss: {
                         model.sessions.canvas.closeCanvas(canvas.id)
@@ -191,18 +191,8 @@ private struct DosiScreen: View {
 
     private func follow(_ canvas: RuntimeSession?) {
         guard shown, scenePhase == .active, !model.lock.locked, let canvas else { return }
-        let store = model.sessions.canvas
-        for news in store.news(canvas) {
-            switch news {
-            case let .shown(shown) where openCanvas == canvas.id:
-                store.reveal(shown, in: canvas)
-            case .shown:
-                arrival = news
-            case .changed where openCanvas == nil && !store.isShut(canvas.id):
-                arrival = news
-            case .changed:
-                break
-            }
+        if let arrived = model.sessions.canvas.follow(canvas, open: openCanvas == canvas.id, opens: false).arrived {
+            arrival = arrived
         }
     }
 

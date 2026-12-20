@@ -311,7 +311,7 @@ fun SessionScreen(
                         model.sessions.pick(if (shown) SessionFace.CHAT else SessionFace.TERMINAL, sessionId)
                     }
                 }
-                if (!session.canvas?.partChanges().isNullOrEmpty()) {
+                if (session.canvas?.isEmpty == false) {
                     ActionIcon(AppSymbol.CANVAS, R.string.canvas, { canvas(null) })
                 }
                 SessionActions(
@@ -334,7 +334,7 @@ fun SessionScreen(
             }
         }
         news[sessionId]?.let { key ->
-            CanvasNotice(session, key, open = { canvas(key) }, dismiss = { model.canvas.saw(session) })
+            CanvasNotice(session, key, open = { canvas(key) }, dismiss = { model.canvas.shut(session.id) })
         }
         if (closingChat || (chatting && session.status == RuntimeSession.Status.CLOSING)) {
             ProgressCaption(stringResource(R.string.closing), Modifier.weight(1f).fillMaxWidth())

@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,56 +73,40 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val catalog by model.sessions.state.collectAsStateWithLifecycle()
     val dosi by model.dosi.state.collectAsStateWithLifecycle()
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
+    val views by model.canvas.drawn.collectAsStateWithLifecycle()
     val session =
         catalog.sessions.firstOrNull { it.id == sessionId } ?: dosi.canvases.firstOrNull { it.id == sessionId }
     val canvas = session?.canvas
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
-    val closed = preferences.closedCanvasParts(sessionId, canvas)
-    var selected by rememberSaveable(sessionId) {
-        mutableStateOf(canvas?.openKey(initialKey, closed) ?: initialKey ?: "browser")
-    }
-    var part by rememberSaveable(sessionId) { mutableStateOf(canvasPart(selected)) }
-
+    val drawn = views[sessionId] ?: CanvasDrawn()
+    val part = drawn.current?.let(::canvasPart)
+    val shelf = part == "files" && drawn.shelf
+    val shownFile = canvas?.items?.firstOrNull { it.key == drawn.current }
+    val item = shownFile?.takeIf { !shelf }
     var opening by rememberSaveable(sessionId) { mutableStateOf(true) }
-    var shelf by rememberSaveable(sessionId) { mutableStateOf(false) }
-    var followedShow by rememberSaveable(sessionId) { mutableLongStateOf(canvas?.open?.at ?: 0L) }
-    val shownFile = canvas?.shownFile(selected)
-    val item = shownFile?.takeIf { part == "files" && !shelf }
     var menu by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var actionItem by remember { mutableStateOf<CanvasItem?>(null) }
     val menuItem = actionItem ?: item
     val links = LocalLinkOpener.current
-    val closePart: (String) -> Unit = { closing ->
-        val next = closed + closing
-        model.preferences.canvasPart(sessionId, closing, false, canvas?.partChanges()?.get(closing) ?: 0)
-        if (part == closing) {
-            val other = canvas?.partChanges()?.keys?.firstOrNull { it != closing && it !in next }
-            if (other == null) back() else part = other
+
+    // Shows a kind. A browser or a screen that is not there yet is asked for first.
+    val show: (String) -> Unit = { kind ->
+        if (kind != "files") model.video.choose(sessionId, kind)
+        if (kind == "files" || canvas?.holds(kind) == true) {
+            model.canvas.show(sessionId, kind)
+        } else {
+            scope.launch { model.runAction { model.canvas.start(sessionId, kind) } }
         }
     }
-    val choose: (CanvasItem) -> Unit = {
-        selected = it.key
-        part = "files"
-        model.preferences.canvasPart(sessionId, "files", true)
-        shelf = false
-    }
+    val choose: (CanvasItem) -> Unit = { model.canvas.pick(sessionId, it.key) }
     val actions: (CanvasItem) -> Unit = {
         actionItem = it
         menu = true
     }
     var working by remember { mutableStateOf(false) }
-    var browserStarting by remember { mutableStateOf(false) }
-    suspend fun wakeBrowser() {
-        browserStarting = true
-        try {
-            model.runAction { model.canvas.wake(sessionId) }
-        } finally {
-            browserStarting = false
-        }
-    }
     var saving by remember { mutableStateOf<CanvasItem?>(null) }
     var selection by remember(item?.key) { mutableStateOf<suspend () -> String?>({ null }) }
 
@@ -172,10 +155,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                 model.runAction {
                     for (uri in uris) {
                         SentFiles.withCopy(context, uri) { model.canvas.attach(sessionId, it.absolutePath) }?.let {
-                            selected = it
-                            part = "files"
-                            model.preferences.canvasPart(sessionId, "files", true)
-                            shelf = false
+                            model.canvas.reveal(sessionId, it)
                         }
                     }
                 }
@@ -185,56 +165,34 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }
     }
     LaunchedEffect(sessionId, initialKey) {
-        model.preferences.canvasPart(sessionId, part, true)
-        if (opening && part != "files") model.video.choose(sessionId, part)
+        if (opening && part != null && part != "files") model.video.choose(sessionId, part)
         opening = false
-        if (initialKey == "browser" && canvas?.browser == null && session?.canControl == true) wakeBrowser()
+        if (initialKey == "browser" && canvas?.browser == null && session?.canControl == true) show("browser")
     }
     SideEffect(part) {
         if (part == "files") model.video.forget(sessionId)
     }
-    DisposableEffect(sessionId) { onDispose { model.video.forget(sessionId) } }
-    SideEffect(canvas?.open, canvas?.change) {
-        session?.let { terminal ->
-            model.canvas.newShow(terminal)?.let { show ->
-                if (show.at > followedShow) {
-                    part = canvasPart(show.key)
-                    if (part == "files") selected = show.key
-                    model.preferences.canvasPart(sessionId, part, true)
-                    shelf = false
-                }
-            }
-            followedShow = canvas?.open?.at ?: followedShow
-            model.canvas.saw(terminal)
+    DisposableEffect(sessionId) {
+        model.canvas.watch(sessionId)
+        onDispose {
+            model.canvas.shut(sessionId)
+            model.video.forget(sessionId)
         }
     }
-    SideEffect(item?.key) { item?.let { selected = it.key } }
-    val parts = listOfNotNull(
-        if (!canvas?.items.isNullOrEmpty() && "files" !in closed) {
-            "files" to DockItem(stringResource(R.string.files), AppSymbol.STACK, canvas.items.size)
-        } else {
-            null
-        },
-        if (canvas?.browser != null && "browser" !in closed) {
-            "browser" to DockItem(stringResource(R.string.browser), AppSymbol.BROWSER)
-        } else {
-            null
-        },
-        if (canvas?.screen != null && "screen" !in closed) {
-            "screen" to DockItem(stringResource(R.string.screen), AppSymbol.DISPLAY)
-        } else {
-            null
+    LaunchedEffect(drawn.current) { drawn.current?.let { model.canvas.saw(sessionId, it) } }
+    val parts = drawn.kinds.map { kind ->
+        kind to when (kind) {
+            "files" -> DockItem(stringResource(R.string.files), AppSymbol.STACK, canvas?.items.orEmpty().size)
+            "browser" -> DockItem(stringResource(R.string.browser), AppSymbol.BROWSER)
+            else -> DockItem(stringResource(R.string.screen), AppSymbol.DISPLAY)
         }
-    )
+    }
     Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
         PageHeader(stringResource(R.string.canvas), back, titleContent = {
             if (parts.isEmpty()) {
                 Text(stringResource(R.string.canvas), style = KodosiType.headline)
             } else {
-                SectionDock(parts.map { it.second }, parts.indexOfFirst { it.first == part }) {
-                    part = parts[it].first
-                    if (part != "files") model.video.choose(sessionId, part)
-                }
+                SectionDock(parts.map { it.second }, parts.indexOfFirst { it.first == part }) { show(parts[it].first) }
             }
         }, actions = {
             Box {
@@ -242,38 +200,29 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                     adding = true
                 }, enabled = !working, open = adding)
                 KodosiMenu(adding, onDismissRequest = { adding = false }) {
-                    if (!canvas?.items.isNullOrEmpty() && "files" in closed) {
+                    if (!canvas?.items.isNullOrEmpty() && "files" !in drawn.kinds) {
                         KodosiMenuItem(text = { Text(stringResource(R.string.files)) }, onClick = {
                             adding = false
-                            model.preferences.canvasPart(sessionId, "files", true)
-                            part = "files"
+                            show("files")
                         })
                     }
-                    if (canvas?.browser == null || "browser" in closed) {
+                    if ("browser" !in drawn.kinds) {
                         KodosiMenuItem(
                             text = { Text(stringResource(R.string.browser)) },
-                            enabled = !browserStarting && (canvas?.browser != null || session?.canControl == true),
+                            enabled = !drawn.opening && (canvas?.browser != null || session?.canControl == true),
                             onClick = {
                                 adding = false
-                                model.preferences.canvasPart(sessionId, "browser", true)
-                                part = "browser"
-                                model.video.choose(sessionId, part)
-                                if (canvas?.browser == null) scope.launch { wakeBrowser() }
+                                show("browser")
                             }
                         )
                     }
-                    if (session?.showsScreen == true && (canvas?.screen == null || "screen" in closed)) {
+                    if (session?.showsScreen == true && "screen" !in drawn.kinds) {
                         KodosiMenuItem(
                             text = { Text(stringResource(R.string.screen)) },
                             enabled = canvas?.screen != null || session.canControl,
                             onClick = {
                                 adding = false
-                                model.preferences.canvasPart(sessionId, "screen", true)
-                                part = "screen"
-                                model.video.choose(sessionId, part)
-                                if (canvas?.screen == null) {
-                                    scope.launch { model.runAction { model.canvas.showScreen(sessionId) } }
-                                }
+                                show("screen")
                             }
                         )
                     }
@@ -328,20 +277,29 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                             })
                         }
                     }
-                    KodosiMenuItem(text = { Text(stringResource(R.string.close_part)) }, onClick = {
-                        menu = false
-                        closePart(part)
-                    })
+                    if (part != null) {
+                        KodosiMenuItem(text = { Text(stringResource(R.string.close_part)) }, onClick = {
+                            menu = false
+                            model.canvas.close(sessionId, part)
+                            if (model.canvas.drawn.value[sessionId]?.kinds.isNullOrEmpty()) back()
+                        })
+                    }
                 }
             }
         })
-        if (part == "files" && !canvas?.items.isNullOrEmpty()) {
-            CanvasFilesBar(canvas.items, shownFile?.key.orEmpty(), shelf, { shelf = !shelf }, choose, remove = { file ->
-                scope.launch { model.runAction { model.canvas.remove(sessionId, file.key) } }
-            }, actions = actions)
+        if (part == "files" && canvas != null) {
+            CanvasFilesBar(
+                canvas.tabs,
+                shownFile?.key.orEmpty(),
+                shelf,
+                { model.canvas.shelf(sessionId, !shelf) },
+                choose,
+                remove = { file -> scope.launch { model.runAction { model.canvas.remove(sessionId, file.key) } } },
+                actions = actions
+            )
         }
         Unfolding(working) { ProgressCaption(stringResource(R.string.uploading)) }
-        Unfolding(browserStarting) { ProgressCaption(stringResource(R.string.loading)) }
+        Unfolding(drawn.opening) { ProgressCaption(stringResource(R.string.loading)) }
         val canvasLinks = remember(links, session?.hostName) {
             LinkOpener { address, computer ->
                 links.open(address, computer ?: session?.hostName)
@@ -350,7 +308,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         Box(Modifier.weight(1f).fillMaxWidth()) {
             CompositionLocalProvider(LocalLinkOpener provides canvasLinks) {
                 when {
-                    part == "files" && shelf -> CanvasShelf(
+                    shelf -> CanvasShelf(
                         canvas?.items.orEmpty(),
                         model.canvas,
                         sessionId,

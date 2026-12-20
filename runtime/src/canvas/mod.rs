@@ -28,6 +28,7 @@ mod render;
 pub(crate) mod screen;
 #[cfg(all(test, feature = "host"))]
 mod tests;
+pub mod view;
 #[cfg(feature = "host")]
 mod viewers;
 

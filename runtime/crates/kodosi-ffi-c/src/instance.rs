@@ -99,6 +99,24 @@ pub(super) fn failure(code: i32) -> Option<Error> {
 pub(super) fn caught(action: impl FnOnce() -> i32) -> i32 {
     std::panic::catch_unwind(AssertUnwindSafe(action)).unwrap_or(KODOSI_FFI_PANIC)
 }
+/// Runs a call that answers with bytes and gives their length, also when `out` is too small
+/// to take them. A failure is its negative code.
+pub(super) unsafe fn answered(
+    out: *mut u8,
+    capacity: usize,
+    answer: impl FnOnce() -> Result<Vec<u8>, i32>,
+) -> i64 {
+    std::panic::catch_unwind(AssertUnwindSafe(|| match answer() {
+        Ok(bytes) => {
+            if bytes.len() <= capacity && !out.is_null() {
+                unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+            }
+            i64::try_from(bytes.len()).unwrap_or(i64::MAX)
+        }
+        Err(code) => -i64::from(code),
+    }))
+    .unwrap_or_else(|_| i64::from(KODOSI_FFI_PANIC))
+}
 pub(super) unsafe fn text<'a>(value: *const c_char) -> Option<&'a str> {
     if value.is_null() {
         return None;

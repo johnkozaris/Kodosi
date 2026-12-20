@@ -60,6 +60,7 @@ class DosiLifecycleTest {
     @Test
     fun aShortcutSurvivesColdStartupAndWaitingForKeysButCannotCrossAnAccount() {
         val app = AppModel(RuntimeEnvironment.getApplication())
+        app.canvas.viewStep = { _, _ -> null }
         val sent = SentCommands()
         app.commands.transport = sent.sink.transport
         fun deliver(type: String, fields: String) {

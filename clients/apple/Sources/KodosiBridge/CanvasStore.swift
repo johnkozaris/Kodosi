@@ -1,20 +1,32 @@
 import Foundation
+import KodosiKit
 import Observation
-
-public enum CanvasNews: Equatable, Sendable {
-    case shown(CanvasShown)
-    case changed(CanvasShown)
-
-    public var shown: CanvasShown {
-        switch self {
-        case let .shown(shown), let .changed(shown): shown
-        }
-    }
-}
 
 @MainActor
 @Observable
 public final class CanvasStore {
+    /// What the runtime's canvas view says to draw for one session.
+    private struct Drawn: Equatable {
+        let current: String?
+        let kinds: [CanvasSection]
+        let new: Set<String>
+        let shelf: Bool
+        let opening: Bool
+
+        init(_ drawn: [String: Any]) {
+            current = drawn["current"] as? String
+            kinds = (drawn["kinds"] as? [String] ?? []).compactMap(CanvasSection.init)
+            new = Set(drawn["new"] as? [String] ?? [])
+            shelf = drawn["shelf"] as? Bool ?? false
+            opening = drawn["opening"] as? Bool ?? false
+        }
+    }
+
+    private struct Observed: Equatable {
+        let canvas: Canvas?
+        let connected: Bool
+    }
+
     struct FeedState {
         let offline: Bool
         let browser: CanvasBrowser.State?
@@ -53,18 +65,11 @@ public final class CanvasStore {
 
     private let commands: CommandSink
     private let videoPipes: VideoPipes
-    private var marks: [String: [String: UInt64]] = [:]
-    private var firstSeen: [String: UInt64] = [:]
-    public private(set) var picks: [String: String] = [:]
-    public private(set) var shelves: Set<String> = []
-    private var lastFiles: [String: String] = [:]
-    @ObservationIgnored private var fileOrder: [String: [String]] = [:]
+    private var drawn: [String: Drawn] = [:]
+    /// Each session's canvas view, kept as the runtime gave it.
+    @ObservationIgnored private var views: [String: Data] = [:]
+    @ObservationIgnored private var observed: [String: Observed] = [:]
     public private(set) var reads: [String: Double] = [:]
-    private var opening: [String: CanvasSection] = [:]
-    private var closed: [String: [CanvasSection: UInt64]] = [:]
-    private var opened: [String: UInt64] = [:]
-    private var noticed: [String: UInt64] = [:]
-    private var shut: Set<String> = []
     private let started: UInt64
     @ObservationIgnored private var stored: [Stored: Data] = [:]
     @ObservationIgnored private var storedOrder: [Stored] = []
@@ -214,48 +219,23 @@ public final class CanvasStore {
                 control.observe(session)
             }
         }
-        for session in sessions where firstSeen[session.id] == nil {
-            firstSeen[session.id] = session.canvas?.newest?.changed ?? 0
-        }
-        for session in sessions where opened[session.id] == nil {
-            if session.kind == .remote {
-                guard session.isConnected || session.canvas != nil else { continue }
-                opened[session.id] = session.canvas?.open?.at ?? 0
-                noticed[session.id] = session.canvas?.change?.at ?? 0
-            } else {
-                opened[session.id] = started
-                noticed[session.id] = started
-            }
-        }
-        drop(\.firstSeen, except: ids)
-        drop(\.opened, except: ids)
-        drop(\.noticed, except: ids)
-        drop(\.marks, except: ids)
         for session in sessions {
-            if let section = opening[session.id], session.canvas?.sections.contains(section) == true {
-                opening[session.id] = nil
-                place(section, in: session)
+            let now = Observed(canvas: session.canvas, connected: session.isConnected)
+            guard observed[session.id] != now else { continue }
+            observed[session.id] = now
+            let waited = isOpening(session.id)
+            var action: [String: Any] = ["type": "observe", "connected": now.connected]
+            action["canvas"] = session.canvas?.held
+            action["started"] = session.kind == .remote ? nil : started
+            step(session.id, action)
+            if waited, !isOpening(session.id) {
                 use(session)
             }
-            if let pick = picks[session.id], session.canvas?.shown(pick) == nil {
-                let beside = fileBeside(pick, in: session)
-                picks[session.id] = beside
-                if let beside {
-                    lastFiles[session.id] = beside
-                }
-            }
-            fileOrder[session.id] = session.canvas.flatMap { $0.items.isEmpty ? nil : $0.items.map(\.key) }
         }
-        drop(\.opening, except: ids)
-        drop(\.closed, except: ids)
-        drop(\.picks, except: ids)
-        drop(\.lastFiles, except: ids)
-        drop(\.fileOrder, except: ids)
-        if !shut.isSubset(of: ids) {
-            shut.formIntersection(ids)
-        }
-        if !shelves.isSubset(of: ids) {
-            shelves.formIntersection(ids)
+        if observed.keys.contains(where: { !ids.contains($0) }) {
+            observed = observed.filter { ids.contains($0.key) }
+            views = views.filter { ids.contains($0.key) }
+            drawn = drawn.filter { ids.contains($0.key) }
         }
         for (id, feed) in feeds {
             if let state = seen[id], state.browser != nil {
@@ -280,52 +260,56 @@ public final class CanvasStore {
         }
     }
 
-    /// The tab that takes the place of a file that left the canvas: the next one, or the one before the last.
-    /// Tabs run from the last item to the first.
-    private func fileBeside(_ gone: String, in session: RuntimeSession) -> String? {
-        guard let before = fileOrder[session.id], let place = before.firstIndex(of: gone), let canvas = session.canvas else {
-            return nil
+    /// The runtime's rule for a canvas view (`runtime/src/canvas/view.rs`): a view and an action
+    /// in, a step out. Tests run without the runtime and replace it.
+    @ObservationIgnored public var viewStep: @MainActor (Data, Data) -> Data? = CanvasStore.runtimeViewStep
+
+    private static func runtimeViewStep(_ view: Data, _ action: Data) -> Data? {
+        runtimeAnswer { out, capacity in
+            view.withUnsafeBytes { view in
+                action.withUnsafeBytes { asked in
+                    kodosi_canvas_step(view.bindMemory(to: UInt8.self).baseAddress, UInt(view.count),
+                                       asked.bindMemory(to: UInt8.self).baseAddress, UInt(asked.count), out, capacity)
+                }
+            }
         }
-        let left = Set(canvas.items.map(\.key))
-        return before[..<place].last(where: left.contains) ?? before[(place + 1)...].first(where: left.contains)
     }
 
-    private func drop(_ map: ReferenceWritableKeyPath<CanvasStore, [String: some Any]>, except ids: Set<String>) {
-        if self[keyPath: map].keys.contains(where: { !ids.contains($0) }) {
-            self[keyPath: map] = self[keyPath: map].filter { ids.contains($0.key) }
+    /// Takes one action on a session's canvas view and keeps what the rule says to draw.
+    @discardableResult
+    private func step(_ session: String, _ action: [String: Any]) -> [String: Any]? {
+        guard let asked = try? JSONSerialization.data(withJSONObject: action),
+              let answer = viewStep(views[session] ?? Data(), asked),
+              let step = try? JSONSerialization.jsonObject(with: answer) as? [String: Any],
+              let next = step["view"], let kept = try? JSONSerialization.data(withJSONObject: next),
+              let shown = (step["drawn"] as? [String: Any]).map(Drawn.init)
+        else { return nil }
+        views[session] = kept
+        if drawn[session] != shown {
+            drawn[session] = shown
         }
+        return step
     }
 
     public func isNew(_ shown: CanvasShown, in session: String) -> Bool {
-        shown.changed > (marks[session]?[shown.key] ?? firstSeen[session] ?? 0)
+        drawn[session]?.new.contains(shown.key) == true
     }
 
     public func hasNews(_ session: RuntimeSession) -> Bool {
-        session.canvas?.shown.contains { isNew($0, in: session.id) } ?? false
+        drawn[session.id]?.new.isEmpty == false
     }
 
     public func saw(_ shown: CanvasShown, in session: String) {
-        if picks[session] == nil {
-            picks[session] = shown.key
-        }
-        guard isNew(shown, in: session) else { return }
-        marks[session, default: [:]][shown.key] = shown.changed
+        step(session, ["type": "saw", "key": shown.key])
     }
 
     public func current(_ session: RuntimeSession) -> CanvasShown? {
         guard let canvas = session.canvas, !watchingWindow(session) else { return nil }
-        let open = sections(session)
-        if let pick = picks[session.id].flatMap(canvas.shown), open.contains(pick.section) {
-            return pick
-        }
-        return canvas.shown.filter { open.contains($0.section) }.max { $0.changed < $1.changed }
+        return drawn[session.id]?.current.flatMap(canvas.shown)
     }
 
     public func sections(_ session: RuntimeSession) -> [CanvasSection] {
-        guard let canvas = session.canvas else { return [] }
-        return canvas.sections.filter { section in
-            closed[session.id]?[section].map { (canvas.changed(of: section) ?? 0) > $0 } ?? true
-        }
+        drawn[session.id]?.kinds ?? []
     }
 
     public func showsSomething(_ session: RuntimeSession) -> Bool {
@@ -349,25 +333,16 @@ public final class CanvasStore {
     }
 
     public func close(_ section: CanvasSection, in session: RuntimeSession) {
-        guard let canvas = session.canvas else { return }
-        settle(session)
-        closed[session.id, default: [:]][section] = canvas.changed(of: section) ?? 0
-        if picks[session.id].flatMap(canvas.shown)?.section == section {
-            picks[session.id] = nil
-        }
-        if section == .files {
-            shelves.remove(session.id)
-        }
+        step(session.id, ["type": "close", "kind": section.rawValue])
     }
 
     public func open(_ session: RuntimeSession, at section: CanvasSection? = nil) {
-        shut.remove(session.id)
         if let section {
-            place(section, in: session)
-        } else if !showsSomething(session), let newest = session.canvas?.newest {
-            place(newest.section, in: session)
+            show(section, in: session)
+        } else {
+            step(session.id, ["type": "open"])
+            use(session)
         }
-        use(session)
     }
 
     public func open(_ shown: CanvasShown, in session: RuntimeSession) {
@@ -386,52 +361,28 @@ public final class CanvasStore {
         }
     }
 
-    public func news(_ session: RuntimeSession) -> [CanvasNews] {
-        guard let canvas = session.canvas, !watchingWindow(session) else { return [] }
-        var news: [(at: UInt64, news: CanvasNews)] = []
-        if let open = canvas.open, open.at > opened[session.id] ?? started {
-            opened[session.id] = open.at
-            if let shown = canvas.shown(open.key) {
-                shut.remove(session.id)
-                news.append((open.at, .shown(shown)))
-            }
-        }
-        if let change = canvas.change, change.at > noticed[session.id] ?? started {
-            noticed[session.id] = change.at
-            if let shown = canvas.shown(change.key) {
-                news.append((change.at, .changed(shown)))
-            }
-        }
-        return news.sorted { $0.at < $1.at }.map(\.news)
+    /// Takes what the host announced since the last time. `open` says the canvas is on screen and
+    /// `opens` that this app opens it by itself. `revealed` asks the app to show the canvas;
+    /// `arrived` is left for the person to open.
+    public func follow(_ session: RuntimeSession, open: Bool, opens: Bool) -> (revealed: Bool, arrived: CanvasShown?) {
+        guard let canvas = session.canvas, !watchingWindow(session),
+              let step = step(session.id, ["type": "follow", "open": open, "opens": opens])
+        else { return (false, nil) }
+        return (step["revealed"] as? Bool == true, (step["arrived"] as? String).flatMap(canvas.shown))
     }
 
     public func reveal(_ shown: CanvasShown, in session: RuntimeSession) {
-        settle(session)
-        shut.remove(session.id)
-        closed[session.id]?[shown.section] = nil
-        pick(shown.key, in: session.id)
+        stopWatching(session.id)
+        step(session.id, ["type": "reveal", "key": shown.key])
     }
 
     public func closeCanvas(_ session: String) {
         stopWatching(session)
-        shut.insert(session)
+        step(session, ["type": "shut"])
     }
 
     public func stopWatching(_ session: String) {
         desktops[session]?.hide()
-    }
-
-    public func isShut(_ session: String) -> Bool {
-        shut.contains(session)
-    }
-
-    private func settle(_ session: RuntimeSession) {
-        if let at = session.canvas?.open?.at {
-            opened[session.id] = max(opened[session.id] ?? started, at)
-        }
-        if let at = session.canvas?.change?.at {
-            noticed[session.id] = max(noticed[session.id] ?? started, at)
-        }
     }
 
     public func feed(_ session: String) -> BrowserFeed {
@@ -469,47 +420,23 @@ public final class CanvasStore {
         return desktop
     }
 
-    public func pick(_ key: String?, in session: String) {
-        desktops[session]?.hide()
-        picks[session] = key
-        if let key, key != CanvasShown.browserKey, key != CanvasShown.screenKey {
-            lastFiles[session] = key
-            shelves.remove(session)
-        }
+    public func pick(_ key: String, in session: String) {
+        stopWatching(session)
+        step(session, ["type": "pick", "key": key])
     }
 
     public func show(_ section: CanvasSection, in session: RuntimeSession) {
-        place(section, in: session)
+        stopWatching(session.id)
+        step(session.id, ["type": "show", "kind": section.rawValue])
         use(session)
     }
 
-    private func place(_ section: CanvasSection, in session: RuntimeSession) {
-        desktops[session.id]?.hide()
-        settle(session)
-        shut.remove(session.id)
-        closed[session.id]?[section] = nil
-        switch section {
-        case .browser:
-            pick(CanvasShown.browserKey, in: session.id)
-        case .screen:
-            pick(CanvasShown.screenKey, in: session.id)
-        case .files:
-            let canvas = session.canvas
-            picks[session.id] = lastFiles[session.id].flatMap { canvas?.shown($0) == nil ? nil : $0 }
-                ?? canvas?.items.max { $0.changed < $1.changed }?.key
-        }
-    }
-
     public func showsShelf(_ session: String) -> Bool {
-        shelves.contains(session)
+        drawn[session]?.shelf == true
     }
 
     public func showShelf(_ shown: Bool, in session: String) {
-        if shown {
-            shelves.insert(session)
-        } else {
-            shelves.remove(session)
-        }
+        step(session, ["type": "shelf", "shown": shown])
     }
 
     public func stored(_ item: CanvasItem, in session: String) -> Data? {
@@ -604,7 +531,7 @@ public final class CanvasStore {
     }
 
     public func isOpening(_ session: String) -> Bool {
-        opening[session] != nil
+        drawn[session]?.opening == true
     }
 
     public func openBrowser(of session: RuntimeSession) async throws {
@@ -628,14 +555,12 @@ public final class CanvasStore {
     }
 
     private func open(_ section: CanvasSection, of session: RuntimeSession, by asking: () async throws -> Void) async throws {
-        desktops[session.id]?.hide()
-        shut.remove(session.id)
-        closed[session.id]?[section] = nil
-        opening[session.id] = section
+        stopWatching(session.id)
+        step(session.id, ["type": "expect", "kind": section.rawValue])
         do {
             try await asking()
         } catch {
-            opening[session.id] = nil
+            step(session.id, ["type": "expect"])
             throw error
         }
     }
@@ -653,7 +578,9 @@ public final class CanvasStore {
     }
 
     public func attach(_ file: URL, in session: String) async throws {
-        try await pick(upload(file, to: session), in: session)
+        guard let key = try await upload(file, to: session) else { return }
+        stopWatching(session)
+        step(session, ["type": "reveal", "key": key])
     }
 
     func upload(_ file: URL, to session: String, page: Bool = false) async throws -> String? {
@@ -663,9 +590,6 @@ public final class CanvasStore {
         #else
             let given = file
         #endif
-        if !page {
-            closed[session]?[.files] = nil
-        }
         let event = try await commands.request("canvas.attach", [
             "sessionId": .string(session), "path": .string(given.path), "page": .bool(page),
         ])

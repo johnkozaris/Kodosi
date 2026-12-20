@@ -192,9 +192,10 @@ final class SessionController {
         store.live.takeSize(for: sessionId)
     }
 
-    func canvasNews() -> [CanvasNews] {
-        guard presence.active, !lock.locked, let session else { return [] }
-        return store.canvas.news(session)
+    /// What arrived on the canvas for the person to open. It is taken once, while they are looking.
+    func canvasArrival(open: Bool) -> CanvasShown? {
+        guard presence.active, !lock.locked, let session else { return nil }
+        return store.canvas.follow(session, open: open, opens: false).arrived
     }
 
     func open() {

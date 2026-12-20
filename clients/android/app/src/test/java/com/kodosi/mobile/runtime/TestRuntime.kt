@@ -1,5 +1,7 @@
 package com.kodosi.mobile.runtime
 
+import com.kodosi.mobile.canvas.CanvasStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -16,6 +18,10 @@ object TestWords : Words {
 
     override fun rejected(code: Int) = "rejected $code"
 }
+
+/** A canvas store for tests, which run without the runtime: its canvas views draw nothing. */
+fun testCanvasStore(sink: CommandSink, scope: CoroutineScope) =
+    CanvasStore(sink, TestWords, scope).apply { viewStep = { _, _ -> null } }
 
 fun event(json: String): RuntimeEvent = RuntimeEvent.parse(json.encodeToByteArray())
 
