@@ -124,7 +124,7 @@ class ShareTest {
             )
             val sessions = listOf(session("studio", true), session("shared", false))
             model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, fields("sessions" to sessions)))
-            val chat = model.canvas.chat("studio")
+            val chat = model.chats.chat("studio")
             val opened = mutableListOf<String?>()
             val target = "chat:studio:one:codex"
             chat.write("Keep")
@@ -150,7 +150,7 @@ class ShareTest {
                 chat.attachments.remove(picture)
                 assertFalse(picture.file.exists())
             } finally {
-                model.canvas.reset()
+                model.chats.reset()
             }
         }
     }
@@ -184,7 +184,7 @@ class ShareTest {
                 assertTrue(opened.isEmpty())
                 assertTrue(choose("fresh", false))
                 assertEquals(listOf("fresh"), opened)
-                assertEquals("My note", model.canvas.chat("fresh").draft.text.toString())
+                assertEquals("My note", model.chats.chat("fresh").draft.text.toString())
                 val known = JsonObject(session + fields("face" to "chat", "shownFace" to "chat"))
                 val updated = fields("sessions" to listOf(known))
                 model.sessions.receive(RuntimeEvent("sessions.snapshot", "owner", 1, updated))
@@ -192,7 +192,7 @@ class ShareTest {
                 assertTrue(choose(null, false))
                 assertEquals(listOf("fresh", "fresh"), opened)
             } finally {
-                model.canvas.reset()
+                model.chats.reset()
             }
         }
     }
