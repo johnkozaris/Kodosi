@@ -520,7 +520,7 @@ Flickable {
                             width: 10
                             height: 10
                             name: waiting.terminal ? "terminal" : waiting.refusal.length > 0 ? "warning"
-                                : waiting.given.length > 0 ? "check" : "clock"
+                                : "clock"
                             color: !waiting.terminal && waiting.refusal.length > 0 ? root.look.caution : root.look.inkFaint
                             Accessible.role: Accessible.StaticText
                             Accessible.name: waiting.terminal ? qsTr("Command needs terminal view")

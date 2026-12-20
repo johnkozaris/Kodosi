@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::{Value, json};
+use tokio::time::{Duration, Instant};
 
 use super::{
     AskAlways, AskBody, ChatAnswer, ChatAsk, ChatBody, ChatCommand, ChatContext, ChatControl,
@@ -27,6 +28,7 @@ const REFUSED_WITH_WORDS: &str = "The user doesn't want to proceed with this too
 const MOST_ROWS: usize = 4096;
 const NO_CONTENT: &str = "(no content)";
 const MOST_SAID: usize = 400;
+const PROMPT_RECEIPT_LIMIT: Duration = Duration::from_mins(1);
 const STOPPED: [&str; 2] = [
     "the prompt was removed from the queue before it ran",
     "the session was stopped and nobody has sent input since",
@@ -164,8 +166,15 @@ struct Handed {
     n: u64,
     queued: String,
     text: String,
-    command: bool,
+    receipt: Receipt,
     by: Option<ChatPerson>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Receipt {
+    Command,
+    Prompt { until: Instant, accepted: bool },
+    Unconfirmed,
 }
 
 #[derive(Default)]
@@ -401,7 +410,7 @@ impl Claude {
         let helper = text(event, "agent");
         let door = text(event, "door");
         let mut closed = Vec::new();
-        if door == "prompt" && helper.is_empty() {
+        if matches!(door, "prompt" | "delivery") && helper.is_empty() {
             self.prompt(chat, event, at);
             return closed;
         }
@@ -426,8 +435,9 @@ impl Claude {
     fn prompt(&mut self, chat: &mut Chat, event: &Value, at: u64) {
         let origin = event.get("origin").unwrap_or(&Value::Null);
         let from_chat = text(origin, "kind") == "plugin"
+            && text(origin, "name") == crate::agents::PLUGIN_NAME
             && origin.get("asUser").and_then(Value::as_bool) == Some(true);
-        if !from_chat && text(origin, "kind") != "composer" {
+        if !from_chat && (text(event, "door") != "prompt" || text(origin, "kind") != "composer") {
             return;
         }
         let words = joined(
@@ -442,7 +452,12 @@ impl Claude {
             .map(|block| pictures::of(block).unwrap_or_default())
             .collect::<Vec<_>>();
         if !words.is_empty() || !pictures.is_empty() {
-            self.person_said(chat, &words, from_chat, pictures, at);
+            let handed = if from_chat {
+                self.take_prompt(&words)
+            } else {
+                None
+            };
+            self.person_said(chat, &words, handed, pictures, at);
         }
     }
 
@@ -488,7 +503,15 @@ impl Claude {
             self.changes.pop_front();
             return;
         }
-        self.person_said(chat, words, from_chat, Vec::new(), at);
+        let handed = if from_chat {
+            self.handed
+                .iter()
+                .position(|item| item.receipt == Receipt::Command && item.text == words)
+                .and_then(|index| self.handed.remove(index))
+        } else {
+            None
+        };
+        self.person_said(chat, words, handed, Vec::new(), at);
     }
 
     fn recap(&mut self, chat: &mut Chat, event: &Value, at: u64) {
@@ -526,22 +549,30 @@ impl Claude {
         }
     }
 
+    fn take_prompt(&mut self, words: &str) -> Option<Handed> {
+        // A hook can rewrite a prompt. A late echo, however, can only claim its exact words.
+        let index = self
+            .handed
+            .iter()
+            .position(|item| item.receipt != Receipt::Command && item.text == words)
+            .or_else(|| {
+                self.handed
+                    .iter()
+                    .position(|item| matches!(item.receipt, Receipt::Prompt { .. }))
+            })?;
+        self.handed.remove(index)
+    }
+
     fn person_said(
         &mut self,
         chat: &mut Chat,
         words: &str,
-        from_chat: bool,
+        handed: Option<Handed>,
         pictures: Vec<ChatPicture>,
         at: u64,
     ) {
-        self.held &= from_chat;
+        self.held &= handed.is_some();
         self.end_writing(chat);
-        let handed = from_chat
-            .then(|| {
-                let same = self.handed.iter().position(|handed| handed.text == words);
-                self.handed.remove(same.unwrap_or_default())
-            })
-            .flatten();
         if let Some(handed) = handed {
             chat.read_queued(handed.queued, at, pictured(words, handed.by, pictures));
         } else {
@@ -1096,12 +1127,21 @@ impl Claude {
             });
             return closed;
         }
-        let closed = self.lost(chat);
+        // A clean exit gives back prompts still waiting in Claude, not ones it already accepted.
         for handed in self.handed.drain(..) {
-            chat.take_back(&handed.queued);
+            if matches!(
+                handed.receipt,
+                Receipt::Prompt {
+                    accepted: false,
+                    ..
+                }
+            ) {
+                chat.take_back(&handed.queued);
+            } else {
+                chat.return_unconfirmed(&handed.queued);
+            }
         }
-        self.picker = None;
-        closed
+        self.lost(chat)
     }
 
     fn can_start(&self, chat: &Chat) -> bool {
@@ -1111,7 +1151,7 @@ impl Claude {
             && self
                 .handed
                 .iter()
-                .all(|handed| Some(handed.n) == self.picker)
+                .all(|item| item.receipt == Receipt::Unconfirmed || Some(item.n) == self.picker)
     }
 
     fn did(&mut self, chat: &mut Chat, event: &Value, at: u64) {
@@ -1120,8 +1160,15 @@ impl Claude {
         let Some(index) = self.handed.iter().position(|handed| Some(handed.n) == n) else {
             return;
         };
-        if error.is_empty() && drop.is_empty() && !self.handed[index].command {
-            return;
+        if error.is_empty() && drop.is_empty() {
+            match &mut self.handed[index].receipt {
+                Receipt::Command => {}
+                Receipt::Prompt { accepted, .. } => {
+                    *accepted = true;
+                    return;
+                }
+                Receipt::Unconfirmed => return,
+            }
         }
         let Some(handed) = self.handed.remove(index) else {
             return;
@@ -1129,19 +1176,20 @@ impl Claude {
         if self.picker == Some(handed.n) {
             self.picker = None;
         }
-        if !drop.is_empty() {
-            if handed.command {
+        if handed.receipt == Receipt::Unconfirmed {
+            let reason = if drop.is_empty() { error } else { drop };
+            chat.refuse(
+                &handed.queued,
+                Some(start_of(reason, MOST_TARGET).to_owned()),
+            );
+        } else if !drop.is_empty() {
+            if matches!(handed.receipt, Receipt::Prompt { .. }) && STOPPED.contains(&drop) {
+                chat.take_back(&handed.queued);
+                self.held = true;
+            } else {
                 chat.return_message(&handed.queued, start_of(drop, MOST_TARGET).to_owned());
-                return;
             }
-            let refusal =
-                (!STOPPED.contains(&drop)).then(|| start_of(drop, MOST_TARGET).to_owned());
-            chat.take_back(&handed.queued);
-            chat.refuse(&handed.queued, refusal);
-            self.held = true;
-            return;
-        }
-        if handed.command {
+        } else if handed.receipt == Receipt::Command {
             self.ran_command(chat, handed, at);
             if !error.is_empty() {
                 chat.push(
@@ -1154,14 +1202,8 @@ impl Claude {
                     },
                 );
             }
-        } else if !error.is_empty() {
-            chat.refuse(
-                &handed.queued,
-                Some(start_of(error, MOST_TARGET).to_owned()),
-            );
-            self.held = true;
         } else {
-            chat.unqueue(&handed.queued);
+            chat.return_message(&handed.queued, start_of(error, MOST_TARGET).to_owned());
         }
     }
 
@@ -1279,7 +1321,8 @@ impl Agent for Claude {
             "compact" => {
                 self.compacting = text(event, "phase") == "start";
                 let compact = self.handed.iter().position(|handed| {
-                    handed.command && handed.text.split_whitespace().next() == Some("/compact")
+                    handed.receipt == Receipt::Command
+                        && handed.text.split_whitespace().next() == Some("/compact")
                 });
                 if self.compacting
                     && let Some(handed) = compact.and_then(|index| self.handed.remove(index))
@@ -1330,11 +1373,13 @@ impl Agent for Claude {
         self.turn = None;
         self.now = None;
         self.compacting = false;
-        self.handed.retain(|handed| {
-            if handed.command {
-                chat.return_unconfirmed(&handed.queued);
+        self.handed.retain_mut(|handed| {
+            chat.return_unconfirmed(&handed.queued);
+            if handed.receipt == Receipt::Command {
+                return false;
             }
-            !handed.command
+            handed.receipt = Receipt::Unconfirmed;
+            true
         });
         let shown = chat
             .queued()
@@ -1358,6 +1403,18 @@ impl Agent for Claude {
     }
 
     fn back(&mut self, chat: &mut Chat) {
+        // Polls continue even if Claude never appends the prompt. Never resend an uncertain submission.
+        self.handed.retain_mut(|item| {
+            match item.receipt {
+                Receipt::Prompt { until, .. } if Instant::now() >= until => {
+                    chat.return_unconfirmed(&item.queued);
+                    item.receipt = Receipt::Unconfirmed;
+                }
+                Receipt::Unconfirmed => return chat.has_returned(&item.queued),
+                _ => {}
+            }
+            true
+        });
         if !self.linked {
             self.linked = true;
             self.show(chat);
@@ -1380,7 +1437,9 @@ impl Agent for Claude {
     }
 
     fn has(&self, queued: &str) -> bool {
-        self.handed.iter().any(|handed| handed.queued == queued)
+        self.handed
+            .iter()
+            .any(|item| item.queued == queued && item.receipt != Receipt::Unconfirmed)
     }
 
     fn decision(
@@ -1466,7 +1525,12 @@ impl Agent for Claude {
     }
 
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value> {
-        if !self.linked || self.awaiting_session.is_some() || self.held {
+        if !self.linked
+            || self.awaiting_session.is_some()
+            || self.held
+            || self.compacting
+            || !chat.asks().is_empty()
+        {
             return Vec::new();
         }
         let mut commands = Vec::new();
@@ -1495,7 +1559,14 @@ impl Agent for Claude {
                 n: self.sent,
                 queued: queued.id.clone(),
                 text,
-                command,
+                receipt: if command {
+                    Receipt::Command
+                } else {
+                    Receipt::Prompt {
+                        until: Instant::now() + PROMPT_RECEIPT_LIMIT,
+                        accepted: false,
+                    }
+                },
                 by: queued.by.clone(),
             });
             if command {
@@ -1503,7 +1574,14 @@ impl Agent for Claude {
             }
         }
         for queued in given {
-            chat.give(&queued, ChatGiven::Turn);
+            chat.give(
+                &queued,
+                if self.turn.is_some() {
+                    ChatGiven::Step
+                } else {
+                    ChatGiven::Turn
+                },
+            );
         }
         commands
     }

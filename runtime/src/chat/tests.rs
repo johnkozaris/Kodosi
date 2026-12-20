@@ -621,6 +621,95 @@ fn copilot_returns_steered_prompt_unconfirmed_on_terminal_abort() {
 }
 
 #[test]
+fn claude_waits_for_its_own_stored_row_not_a_plugin_receipt_or_another_author() {
+    let mut play = Play::of(record!("text"), &[]);
+    play.take(&json!({"k":"turn"}));
+    let id = play
+        .chat
+        .queue("Follow up".to_owned(), Some(sam()), Vec::new())
+        .unwrap();
+    let request = play.agent.commands(&mut play.chat).remove(0);
+    play.take(&json!({"k":"did","n":request["n"]}));
+    let row = |door: &str, plugin: &str, uuid: &str| {
+        json!({
+            "k":"row","door":door,"origin":{"kind":"plugin","name":plugin,"asUser":true},
+            "uuid":uuid,"content":[{"type":"text","text":"Follow up"}]
+        })
+    };
+    play.take(&row("queue", "kodosi", "queued"));
+    play.take(&row("prompt", "other", "other"));
+    assert_eq!(play.view.queued[0].id, id);
+    assert_eq!(play.view.queued[0].given, Some(ChatGiven::Step));
+    assert!(play.agent.commands(&mut play.chat).is_empty());
+    let delivered = row("delivery", "kodosi", "read");
+    play.take(&delivered);
+    play.take(&delivered);
+    assert!(play.view.queued.is_empty());
+    let last = play.view.items.last().unwrap();
+    assert_eq!(last.id, id);
+    assert!(matches!(&last.body, ChatBody::Person { by, .. } if *by == Some(sam())));
+    assert_eq!(
+        play.people().iter().filter(|s| **s == "Follow up").count(),
+        1
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn claude_returns_a_missing_prompt_receipt_without_resubmitting_it() {
+    let mut play = Play::default();
+    play.take(&json!({"k":"hello","agent":"claude","session":"same"}));
+    let id = play
+        .chat
+        .queue("Run once".to_owned(), None, vec![])
+        .unwrap();
+    let sent = play.agent.commands(&mut play.chat);
+    play.take(&json!({"k":"did","n":sent[0]["n"]}));
+    tokio::time::advance(std::time::Duration::from_mins(2)).await;
+    play.agent.back(&mut play.chat);
+    play.follow();
+    let row = &play.view.queued[0];
+    assert!(row.refused.is_some() && !row.starting && row.given.is_none());
+    assert!(!play.agent.has(&id));
+    play.chat.queue("Next".to_owned(), None, vec![]);
+    play.agent.retry();
+    let next = play.agent.commands(&mut play.chat);
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0]["text"], "Next");
+    play.take(&json!({
+        "k":"row","door":"prompt","origin":{"kind":"plugin","name":"kodosi","asUser":true},
+        "uuid":"late","content":[{"type":"text","text":"Run once"}]
+    }));
+    assert_eq!(play.view.items.last().unwrap().id, id);
+    assert_eq!(play.view.queued.len(), 1);
+    assert_eq!(play.view.queued[0].text, "Next");
+}
+
+#[test]
+fn claude_never_replays_an_accepted_or_refused_prompt_on_exit() {
+    for outcome in [
+        json!({"k":"did","n":1}),
+        json!({"k":"did","n":1,"drop":"A hook refused it"}),
+        json!({"k":"did","n":1,"error":"Cannot submit"}),
+    ] {
+        let hello = json!({"k":"hello","agent":"claude","session":"same"});
+        let mut play = Play::default();
+        play.take(&hello);
+        play.chat.queue("Once".to_owned(), None, vec![]);
+        assert_eq!(play.agent.commands(&mut play.chat).len(), 1);
+        play.take(&outcome);
+        play.take(&json!({"k":"end","reason":"prompt_input_exit"}));
+        play.take(&hello);
+        let refused = play.view.queued[0].refused.as_deref().unwrap();
+        if let Some(reason) = outcome["drop"].as_str().or(outcome["error"].as_str()) {
+            assert_eq!(refused, reason);
+        } else {
+            assert!(refused.contains("unconfirmed"));
+        }
+        assert!(play.agent.commands(&mut play.chat).is_empty());
+    }
+}
+
+#[test]
 fn claude_does_not_resubmit_handed_prompt_after_relink() {
     let mut play = Play::new(Box::new(Claude::default()));
     let hello = json!({"k":"hello","agent":"claude","session":"same"});
@@ -5616,7 +5705,7 @@ fn claude_keeps_the_starting_prompt_identifiable_until_it_reads_or_returns_it() 
     play.take(&json!({"k":"turn"}));
     assert!(play.chat.queued()[0].starting);
     play.take(
-        &json!({"k":"row", "door":"prompt", "origin":{"kind":"plugin","asUser":true},
+        &json!({"k":"row", "door":"prompt", "origin":{"kind":"plugin","name":"kodosi","asUser":true},
         "uuid":"one", "content":[{"type":"text","text":"rewritten"},{"type":"image"},{"type":"text","text":"first"}]}),
     );
     assert_eq!(play.chat.items()[0].id, first);

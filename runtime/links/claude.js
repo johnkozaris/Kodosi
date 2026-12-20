@@ -353,7 +353,8 @@ function run($, command) {
   const slash = !command.literal && /^\s*\/(\S+)\s*([\s\S]*)$/.exec(text)
   const model = slash && slash[1] === 'model' ? slash[2].trim().toLowerCase() : ''
   if (model) chosen = model
-  const sent = slash ? $.command.run({ command: slash[1], args: slash[2] }) : $.prompt.submit({ text, asUser: true })
+  // asUser supplies bare words; Claude still records which plugin submitted them.
+  const sent = slash ? $.command.run({ command: slash[1], args: slash[2] }) : $.prompt.submit({ text, asUser: true, wait: false })
   let ended = false
   sent.then(
     result => {
@@ -472,20 +473,23 @@ export function register(on) {
   })
 
   on('session.append', async ($, e, next) => {
-    const door = e.door
-    const message = e.message || {}
-    if (door === 'prompt' || door === 'command' || door === 'response' || door === 'tool-result') {
+    const appended = await next(e)
+    if (!appended.message) return appended
+    const message = appended.message
+    const door = e.door === 'attachment' && message.name === 'queued_command' ? 'delivery' : e.door
+    if (door === 'prompt' || door === 'command' || door === 'response' || door === 'tool-result'
+      || (door === 'delivery' && e.origin?.kind === 'plugin' && e.origin.asUser)) {
       tell($, 'row', {
         door,
         origin: e.origin,
-        uuid: e.uuid,
+        uuid: appended.uuid,
         agent: e.agentId,
         content: blocks(message.content, door === 'response' && !e.agentId),
       })
     } else if (message.type === 'system' && message.name === 'away_summary' && !e.agentId) {
-      tell($, 'recap', { uuid: e.uuid, content: blocks(message.content) })
+      tell($, 'recap', { uuid: appended.uuid, content: blocks(message.content) })
     }
-    return next(e)
+    return appended
   })
 
   on('turn.start', async ($, e, next) => {

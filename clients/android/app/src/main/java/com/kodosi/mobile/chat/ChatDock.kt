@@ -578,7 +578,7 @@ private fun QueuedSign(queued: ChatQueued, agent: AgentKind) {
         )
 
         else -> AppIcon(
-            if (queued.given != null) AppSymbol.CHECK else AppSymbol.CLOCK,
+            AppSymbol.CLOCK,
             Modifier.size(12.dp),
             description = when (queued.given) {
                 ChatGiven.STEP -> stringResource(R.string.chat_reads_before_next_step, agentLabel(agent))

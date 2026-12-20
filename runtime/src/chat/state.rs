@@ -861,6 +861,12 @@ impl Chat {
         &self.queued[self.returned..]
     }
 
+    pub(super) fn has_returned(&self, id: &str) -> bool {
+        self.queued[..self.returned]
+            .iter()
+            .any(|queued| queued.id == id)
+    }
+
     pub(super) fn queued_command(&self, id: &str) -> bool {
         self.queued().iter().any(|queued| {
             queued.id == id && !queued.literal && super::agent::is_command(&queued.said)

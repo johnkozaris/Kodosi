@@ -79,7 +79,7 @@ struct ChatQueuedRow: View {
         if queued.refused != nil {
             return .warning
         }
-        return queued.given == nil ? .clock : .check
+        return .clock
     }
 
     private var status: Text {
