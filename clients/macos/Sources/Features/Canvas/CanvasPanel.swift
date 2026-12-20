@@ -139,18 +139,18 @@ struct CanvasPanel: View {
     let hide: () -> Void
     @State private var frames = CanvasFrames()
     @State private var hover = TileHover()
-    @State private var adding = false
     @State private var revealed = false
 
     var body: some View {
         let current = deps.canvas.current(session)
         let shelf = current?.section == .files && deps.canvas.showsShelf(session.id)
         let shown = revealed || theme.motion.reduced
+        let add: (() -> Void)? = session.canControl ? { addFile() } : nil
         VStack(spacing: 0) {
             header(shown: shown)
             VStack(spacing: 0) {
                 if current?.section == .files {
-                    CanvasFilesBar(session: session, store: deps.canvas, chosen: current?.key) { key in
+                    CanvasFilesBar(session: session, store: deps.canvas, chosen: current?.key, add: add) { key in
                         deps.canvas.pick(key, in: session.id)
                     } remove: { item in
                         remove([item.key])
@@ -219,63 +219,38 @@ struct CanvasPanel: View {
         .accessibilityIdentifier("canvas.\(AccessibilityIdentifier.token(session.id))")
     }
 
-    @ContentBuilder
+    /// One header for a session's canvas and for Dosi's: whose canvas it is where it covers the session, the
+    /// switch, and at the end the canvas key and the session's own keys.
     private func header(shown: Bool) -> some View {
-        if session.isDosi {
+        HStack(spacing: 6) {
             HStack(spacing: 8) {
-                CanvasDock(session: session, store: deps.canvas, chosen: deps.canvas.current(session)?.section, identifier: "canvas.key") { section in
-                    deps.canvas.show(section, in: session)
-                } close: { section in
-                    deps.canvas.close(section, in: session)
-                    if !deps.canvas.showsSomething(session) {
-                        hide()
-                    }
-                } open: { section in
-                    switch section {
-                    case .browser: deps.openBrowser(of: session)
-                    case .screen: deps.openScreen(of: session)
-                    case .files: deps.canvas.show(section, in: session)
-                    }
-                } add: {
-                    if deps.addFile(to: session) {
-                        place.show(session, .files)
-                    }
+                if wide, !session.isDosi {
+                    AgentMark(session: session, size: 20, activity: session.mark(rested: .awake))
+                    Text(session.name).appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
+                        .lineLimit(1).frame(maxWidth: 160, alignment: .leading).fixedSize()
                 }
-                if deps.dosi.canvases.count > 1 {
+                CanvasSwitch(session: session, chosen: deps.canvas.current(session)?.section, named: true,
+                             identifier: session.isDosi ? "canvas.key" : "\(AccessibilityIdentifier.stageSession(session.id)).canvas")
+                {
+                    show($0)
+                }
+                if session.isDosi, deps.dosi.canvases.count > 1 {
                     DosiCanvasComputer(canvas: session)
                 }
-                Color.clear.frame(minWidth: 6, maxWidth: .infinity).titleBarGap()
-                DosiCanvasHideButton(hover: hover, hide: hide)
             }
-            .padding(.leading, wide ? 7 : 7 + CanvasBody.clearance).padding(.trailing, 6).frame(height: CanvasBody.band)
-        } else {
-            HStack(spacing: 4) {
-                HStack(spacing: 4) {
-                    if session.canControl {
-                        adder
-                    }
-                    if let widen {
-                        IconButton(title: wide ? "Side by side" : "More room",
-                                   symbol: wide ? .shrink : .expand,
-                                   identifier: "canvas.wide", size: 26, active: wide)
-                        {
-                            widen(!wide)
-                        }
-                    }
-                }
-                .opacity(shown ? 1 : 0)
-                .animation(theme.motion.snappy, value: revealed)
-                Color.clear.frame(minWidth: 6, maxWidth: .infinity).titleBarGap()
+            .opacity(shown ? 1 : 0)
+            .animation(theme.motion.snappy, value: revealed)
+            .layoutPriority(1)
+            Color.clear.frame(minWidth: 6, maxWidth: .infinity).titleBarGap()
+            if session.isDosi {
+                DosiCanvasHideButton(hover: hover, hide: hide)
+            } else {
                 SessionTileTrailingControls(
                     session: session, isFocused: isFocused, projectEmbedded: projectEmbedded,
-                    showsActions: true, isClosing: false,
+                    showsActions: true, isClosing: false, canvasWide: wide, widen: widen,
                     find: deps.workbench.showsChat(session) && !session.showsChatProgress ? {
                         if wide {
-                            if let widen {
-                                widen(false)
-                            } else {
-                                hide()
-                            }
+                            uncover()
                         }
                         deps.workbench.findRequest = .session(session.id)
                     } : nil,
@@ -283,82 +258,50 @@ struct CanvasPanel: View {
                     deps.workbench.closeRequest = session.id
                 }
             }
-            .padding(.leading, wide ? 7 : 7 + CanvasBody.clearance).padding(.trailing, 6).frame(height: CanvasBody.band)
         }
-    }
-
-    private var adder: some View {
-        let closed = deps.canvas.closedSections(session)
-        return IconButton(title: "Open", symbol: .add, identifier: "canvas.key.open", size: 26, open: adding) {
-            adding.toggle()
-        }
-        .kodosiPopover(isPresented: $adding, arrowEdge: .bottom, alignment: .leading) {
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(closed) { section in
-                    Button {
-                        adding = false
-                        switch section {
-                        case .browser:
-                            deps.openBrowser(of: session)
-                            place.show(session, .browser)
-                        case .screen:
-                            deps.openScreen(of: session)
-                            place.show(session, .screen)
-                        case .files:
-                            deps.canvas.show(section, in: session)
-                        }
-                    } label: {
-                        MenuRow(title: section.title, symbol: section.symbol)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("canvas.key.open.\(section.rawValue)")
-                }
-                Button {
-                    adding = false
-                    if deps.addFile(to: session) {
-                        place.show(session, .files)
-                    }
-                } label: {
-                    MenuRow(title: String(localized: "Add a File…"), symbol: CanvasSymbol.addFile)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("canvas.key.add")
-            }
-            .padding(6).frame(width: 184)
-            .chromeScope()
-        }
+        .padding(.leading, wide ? 7 : 7 + CanvasBody.clearance).padding(.trailing, 6).frame(height: CanvasBody.band)
     }
 
     private var emptySessionCanvas: some View {
         SessionCanvasEmpty {
             if session.canControl {
                 FlowLayout(spacing: 8) {
-                    Button {
-                        if deps.addFile(to: session) {
-                            place.show(session, .files)
-                        }
-                    } label: {
-                        Label("Add a File…", icon: CanvasSymbol.addFile)
-                    }
-                    .buttonStyle(.kodosi(.secondary, size: .small))
-                    Button {
-                        deps.openBrowser(of: session)
-                        place.show(session, .browser)
-                    } label: {
-                        Label("Open Browser", icon: .browserA)
-                    }
-                    .buttonStyle(.kodosi(.secondary, size: .small))
+                    Button { show(.files) } label: { Label("Add a file…", icon: CanvasSymbol.addFile) }
+                    Button { show(.browser) } label: { Label("Open Browser", icon: .browserA) }
                     if session.showsScreen == true {
-                        Button {
-                            deps.openScreen(of: session)
-                            place.show(session, .screen)
-                        } label: {
-                            Label("Open Screen", icon: CanvasSymbol.screen)
-                        }
-                        .buttonStyle(.kodosi(.secondary, size: .small))
+                        Button { show(.screen) } label: { Label("Open Screen", icon: CanvasSymbol.screen) }
                     }
                 }
+                .buttonStyle(.kodosi(.secondary, size: .small))
             }
+        }
+    }
+
+    /// Shows a kind of the canvas. One the canvas does not hold yet starts first: a file to pick, the shared
+    /// browser, or the computer's screen.
+    private func show(_ section: CanvasSection) {
+        let held = session.canvas?.sections.contains(section) == true
+        switch section {
+        case .files where !held: return addFile()
+        case .browser where !held: deps.openBrowser(of: session)
+        case .screen where !held: deps.openScreen(of: session)
+        default: break
+        }
+        place.show(session, section)
+    }
+
+    private func addFile() {
+        if deps.addFile(to: session) {
+            place.show(session, .files)
+        }
+    }
+
+    /// Brings the session back beside its canvas, or hides the canvas where the stage is too narrow for both.
+    private func uncover() {
+        if let widen {
+            widen(false)
+        } else {
+            hide()
         }
     }
 
@@ -431,11 +374,7 @@ struct CanvasPanel: View {
                 } else {
                     try await deps.mutateSession("session.input", session: session, fields: ["text": .string(question)])
                 }
-                if let widen {
-                    widen(false)
-                } else {
-                    hide()
-                }
+                uncover()
                 deps.workbench.selectSession(session.id)
             } catch { deps.errorMessage = error.localizedDescription }
         }
@@ -623,6 +562,6 @@ private struct DosiCanvasHideButton: View {
 
     var body: some View {
         IconButton(title: "Hide canvas", symbol: .canvas, identifier: "canvas.hide", size: 26, action: hide)
-            .opacity(hover.inside ? 1 : 0.28)
+            .resting(!hover.inside)
     }
 }

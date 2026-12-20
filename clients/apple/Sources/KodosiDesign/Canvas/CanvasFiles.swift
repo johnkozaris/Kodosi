@@ -12,15 +12,20 @@ import SwiftUI
     private let closeKey: CGFloat = 16
 #endif
 
+/// The row above a canvas's files: the key to all of them, a tab for each, and where a file can be added a
+/// plus after the last tab.
 public struct CanvasFilesBar<Actions: View>: View {
     @Environment(\.theme) private var theme
     @Namespace private var thumb
     #if os(iOS)
         @State private var visibleSelection: String?
+    #else
+        @State private var pointed: String?
     #endif
     let session: RuntimeSession
     let store: CanvasStore
     let chosen: String?
+    let add: (() -> Void)?
     let pick: (String) -> Void
     let remove: (CanvasItem) -> Void
     let actions: (CanvasItem) -> Actions
@@ -29,12 +34,14 @@ public struct CanvasFilesBar<Actions: View>: View {
         RoundedRectangle(cornerRadius: Radius.xs, style: .continuous)
     }
 
-    public init(session: RuntimeSession, store: CanvasStore, chosen: String?, pick: @escaping (String) -> Void,
-                remove: @escaping (CanvasItem) -> Void, @ContentBuilder actions: @escaping (CanvasItem) -> Actions)
+    public init(session: RuntimeSession, store: CanvasStore, chosen: String?, add: (() -> Void)? = nil,
+                pick: @escaping (String) -> Void, remove: @escaping (CanvasItem) -> Void,
+                @ContentBuilder actions: @escaping (CanvasItem) -> Actions)
     {
         self.session = session
         self.store = store
         self.chosen = chosen
+        self.add = add
         self.pick = pick
         self.remove = remove
         self.actions = actions
@@ -47,53 +54,90 @@ public struct CanvasFilesBar<Actions: View>: View {
             Button {
                 withAnimation(theme.motion.snappy) { store.showShelf(!shelf, in: session.id) }
             } label: {
-                HStack(spacing: 5) {
-                    Image(icon: .stack).font(scaled: 11, weight: .semibold)
-                    Text(files.count, format: .number).monospacedDigit()
-                }
-                .appTextStyle(.footnote).fontWeight(.medium)
-                .foregroundStyle(shelf ? theme.colors.ink : theme.colors.inkMuted)
-                .padding(.horizontal, 9).frame(height: row - 2)
-                .background {
-                    if shelf {
-                        RaisedBackground(shape: tabShape, fill: theme.colors.raised, elevation: .resting)
-                            .matchedGeometryEffect(id: "thumb", in: thumb)
+                shelfFace(count: files.count)
+                    .appTextStyle(.footnote).fontWeight(.medium)
+                    .foregroundStyle(shelf ? theme.colors.ink : theme.colors.inkMuted)
+                    .frame(height: row - 2)
+                    .background {
+                        if shelf {
+                            RaisedBackground(shape: tabShape, fill: theme.colors.raised, elevation: .resting)
+                                .matchedGeometryEffect(id: "thumb", in: thumb)
+                        }
                     }
-                }
-                .contentShape(tabShape)
+                    .contentShape(tabShape)
             }
             .buttonStyle(.plain)
             .help(String(localized: "All files", bundle: .module))
+            .accessibilityLabel(Text("All files", bundle: .module))
             .accessibilityAddTraits(shelf ? .isSelected : [])
             .accessibilityIdentifier("canvas.files.all")
-            ScrollViewReader { reader in
-                SteadyScrollView(.horizontal) {
-                    HStack(spacing: 2) {
-                        ForEach(files) { file in
-                            tab(file, selected: !shelf && file.key == chosen) {
-                                pick(file.key)
-                                if chosen == file.key {
-                                    withAnimation(theme.motion.snappy) { reader.scrollTo(file.key) }
-                                }
-                            }
-                            .id(file.key)
-                            .transition(.scale(scale: 0.9).combined(with: .opacity))
-                        }
+            if let add {
+                let plus = IconButton(title: "Add a file…", bundle: .module, symbol: .add, identifier: "canvas.files.add",
+                                      size: row, action: add)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        tabs(files, shelf: shelf).fixedSize()
+                        plus
+                        Spacer(minLength: 0)
                     }
-                    .padding(.vertical, 1)
-                    .animation(theme.motion.snappy, value: files.map(\.key))
-                    .animation(theme.motion.snappy, value: shelf ? nil : chosen)
-                }
-                .scrollIndicators(.never)
-                .touchRoom(height: row)
-                .onChange(of: chosen, initial: true) { _, key in
-                    if let key {
-                        withAnimation(theme.motion.snappy) { reader.scrollTo(key) }
+                    HStack(spacing: 4) {
+                        scrollingTabs(files, shelf: shelf)
+                        plus
                     }
                 }
+            } else {
+                scrollingTabs(files, shelf: shelf)
             }
         }
         .padding(.horizontal, 6).frame(height: row + 6)
+    }
+
+    /// The iPhone's key carries the count of the files. On the Mac the canvas's switch does.
+    private func shelfFace(count: Int) -> some View {
+        #if os(iOS)
+            HStack(spacing: 5) {
+                Image(icon: .stack).font(scaled: 11, weight: .semibold)
+                Text(count, format: .number).monospacedDigit()
+            }
+            .padding(.horizontal, 9)
+        #else
+            Image(icon: .grid).font(scaled: 11, weight: .semibold).frame(width: row)
+        #endif
+    }
+
+    private func scrollingTabs(_ files: [CanvasItem], shelf: Bool) -> some View {
+        ScrollViewReader { reader in
+            SteadyScrollView(.horizontal) {
+                tabs(files, shelf: shelf) { key in
+                    withAnimation(theme.motion.snappy) { reader.scrollTo(key) }
+                }
+            }
+            .scrollIndicators(.never)
+            .touchRoom(height: row)
+            .onChange(of: chosen, initial: true) { _, key in
+                if let key {
+                    withAnimation(theme.motion.snappy) { reader.scrollTo(key) }
+                }
+            }
+        }
+    }
+
+    private func tabs(_ files: [CanvasItem], shelf: Bool, reveal: @escaping (String) -> Void = { _ in }) -> some View {
+        HStack(spacing: 2) {
+            ForEach(files) { file in
+                tab(file, selected: !shelf && file.key == chosen) {
+                    pick(file.key)
+                    if chosen == file.key {
+                        reveal(file.key)
+                    }
+                }
+                .id(file.key)
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+        .padding(.vertical, 1)
+        .animation(theme.motion.snappy, value: files.map(\.key))
+        .animation(theme.motion.snappy, value: shelf ? nil : chosen)
     }
 
     private func tab(_ file: CanvasItem, selected: Bool, open: @escaping () -> Void) -> some View {
@@ -131,6 +175,7 @@ public struct CanvasFilesBar<Actions: View>: View {
             #else
                 RemoveKey(size: closeKey, identifier: identifier) { remove(file) }
                     .padding(.horizontal, 5)
+                    .opacity(selected || pointed == file.key ? 1 : 0)
             #endif
         }
         .frame(maxWidth: 220)
@@ -143,6 +188,16 @@ public struct CanvasFilesBar<Actions: View>: View {
                     visibleSelection = file.key
                 } else if visibleSelection == file.key {
                     visibleSelection = nil
+                }
+            }
+        #else
+            .onHover { inside in
+                withAnimation(theme.motion.hover) {
+                    if inside {
+                        pointed = file.key
+                    } else if pointed == file.key {
+                        pointed = nil
+                    }
                 }
             }
         #endif
@@ -183,7 +238,11 @@ struct RemoveKey: View {
             } else if onCard {
                 face.contentShape(Circle())
             } else {
-                face.touchTarget(Circle(), reach: 6)
+                #if os(iOS)
+                    face.touchTarget(Circle(), reach: 6)
+                #else
+                    face.contentShape(Circle().inset(by: min(0, (size - 24) / 2)))
+                #endif
             }
         }
         .buttonStyle(PressScaleStyle(scale: 0.88))

@@ -189,11 +189,24 @@ theme.
 
 ### Canvas and drag-and-drop
 A session and its open canvas form two lobes of one body, with a soft waist at the seam between
-them. The session name and view switch stay on the left lobe while the compact canvas tabs, the
-stationary canvas toggle, the actions menu, and the session close key stay anchored at the trailing
-edge without shifting as the canvas opens, widens, or closes. Canvas tab controls sit in a recessed
-well, with files and browser tabs sitting above their content. Drop targets show a dashed copper
-outline while the dragged item appears as a lifted chip.
+them. The session name and view switch stay on the left lobe while the canvas toggle, the actions
+menu, and the session close key stay anchored at the trailing edge without shifting as the canvas
+opens, widens, or closes. Keys of a session you are not working in rest at 60%.
+
+The canvas's switch says what the canvas holds and leads to each: Files with its count, Browser, and
+Screen where the computer can show one. It sits in a recessed well. It leads the open canvas's
+header and carries its words while there is room, then only the chosen one does; beside a closed
+canvas it stands in its short form before the canvas toggle. A kind with nothing yet is fainter and
+a press opens it, so no separate key adds a kind. Where the canvas covers the session, the session's
+mark and name lead the header. Giving the canvas the session's room is a row of the actions menu,
+not a key, because people rarely change it; a double click on the seam and a click on the small
+session do the same. Dosi's canvas has the same header without a session's keys.
+
+Files and browser tabs sit above their content. A tab shows its close key while it is chosen or
+under the pointer, and the key takes a press on 24 points. One plus follows the last tab: it adds a
+file, or opens a browser tab. The three keys of a page (ad blocking, sound, sign-ins) stand
+together after the address. Drop targets show a dashed copper outline while the dragged item
+appears as a lifted chip.
 A session dragged within its list in the sidebar leaves a dashed slot where it would land, and the
 other rows move aside for it.
 

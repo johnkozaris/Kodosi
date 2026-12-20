@@ -501,7 +501,7 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/AgentOptions.qml
         qml/Workbench/CanvasBody.qml
         qml/Workbench/CanvasBrowser.qml
-        qml/Workbench/CanvasDock.qml
+        qml/Workbench/CanvasSwitch.qml
         qml/Workbench/CanvasDocument.qml
         qml/Workbench/CanvasFile.qml
         qml/Workbench/CanvasPage.qml
@@ -530,6 +530,7 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/ShareSheet.qml
         qml/Workbench/StageOverview.qml
         qml/Workbench/SessionActionsMenu.qml
+        qml/Workbench/SessionKeys.qml
         qml/Workbench/SessionDivider.qml
         qml/Workbench/SessionStage.qml
         qml/Workbench/SessionTile.qml

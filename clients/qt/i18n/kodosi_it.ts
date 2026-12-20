@@ -765,33 +765,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasDock</name>
-    <message>
-        <source>Browser</source>
-        <translation>Browser</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>File</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>Schermo</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Chiudi</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Apri</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>Aggiungi un file…</translation>
-    </message>
-</context>
-<context>
     <name>CanvasFile</name>
     <message>
         <source>%1 MB</source>
@@ -901,44 +874,12 @@
         <translation>Computer</translation>
     </message>
     <message>
-        <source>Open</source>
-        <translation>Apri</translation>
-    </message>
-    <message>
-        <source>Browser</source>
-        <translation>Browser</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>Schermo</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>File</translation>
-    </message>
-    <message>
         <source>Add a file…</source>
         <translation>Aggiungi un file…</translation>
     </message>
     <message>
-        <source>Side by side</source>
-        <translation>Affiancati</translation>
-    </message>
-    <message>
-        <source>More room</source>
-        <translation>Più spazio</translation>
-    </message>
-    <message>
         <source>Hide canvas</source>
         <translation>Nascondi canvas</translation>
-    </message>
-    <message>
-        <source>Actions</source>
-        <translation>Azioni</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>Chiudi sessione</translation>
     </message>
     <message>
         <source>All files</source>
@@ -1077,6 +1018,33 @@
     <message>
         <source>Resize canvas</source>
         <translation>Ridimensiona il canvas</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasSwitch</name>
+    <message>
+        <source>Browser</source>
+        <translation>Browser</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>Schermo</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>File</translation>
+    </message>
+    <message>
+        <source>Open Browser</source>
+        <translation>Apri browser</translation>
+    </message>
+    <message>
+        <source>Open Screen</source>
+        <translation>Apri schermo</translation>
+    </message>
+    <message>
+        <source>Add a file…</source>
+        <translation>Aggiungi un file…</translation>
     </message>
 </context>
 <context>
@@ -4294,36 +4262,24 @@
         <translation>Verbosità</translation>
     </message>
     <message>
-        <source>Canvas</source>
-        <translation>Canvas</translation>
-    </message>
-    <message>
-        <source>Open Browser</source>
-        <translation>Apri browser</translation>
-    </message>
-    <message>
-        <source>Open Screen</source>
-        <translation>Apri schermo</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>Aggiungi un file…</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>Sessione</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>Riduci a icona</translation>
     </message>
     <message>
-        <source>Return to tiles</source>
-        <translation>Torna ai riquadri</translation>
-    </message>
-    <message>
         <source>Zoom</source>
         <translation>Zoom</translation>
+    </message>
+    <message>
+        <source>Show all</source>
+        <translation>Mostra tutto</translation>
+    </message>
+    <message>
+        <source>Side by side</source>
+        <translation>Affiancati</translation>
+    </message>
+    <message>
+        <source>More room for the canvas</source>
+        <translation>Più spazio per il canvas</translation>
     </message>
     <message>
         <source>Share…</source>
@@ -4492,6 +4448,17 @@
     </message>
 </context>
 <context>
+    <name>SessionKeys</name>
+    <message>
+        <source>Actions</source>
+        <translation>Azioni</translation>
+    </message>
+    <message>
+        <source>Close session</source>
+        <translation>Chiudi sessione</translation>
+    </message>
+</context>
+<context>
     <name>SessionStage</name>
     <message>
         <source>Session stage, %1</source>
@@ -4568,16 +4535,8 @@
         <translation>Terminale</translation>
     </message>
     <message>
-        <source>Actions</source>
-        <translation>Azioni</translation>
-    </message>
-    <message>
         <source>Session action failed</source>
         <translation>Azione della sessione non riuscita</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>Chiudi sessione</translation>
     </message>
     <message>
         <source>The session closed.</source>

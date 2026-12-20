@@ -763,33 +763,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasDock</name>
-    <message>
-        <source>Browser</source>
-        <translation>浏览器</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>文件</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>屏幕</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>关闭</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>打开</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>添加文件…</translation>
-    </message>
-</context>
-<context>
     <name>CanvasFile</name>
     <message>
         <source>%1 MB</source>
@@ -899,44 +872,12 @@
         <translation>电脑</translation>
     </message>
     <message>
-        <source>Open</source>
-        <translation>打开</translation>
-    </message>
-    <message>
-        <source>Browser</source>
-        <translation>浏览器</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>屏幕</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>文件</translation>
-    </message>
-    <message>
         <source>Add a file…</source>
         <translation>添加文件…</translation>
     </message>
     <message>
-        <source>Side by side</source>
-        <translation>并排</translation>
-    </message>
-    <message>
-        <source>More room</source>
-        <translation>更多空间</translation>
-    </message>
-    <message>
         <source>Hide canvas</source>
         <translation>隐藏画布</translation>
-    </message>
-    <message>
-        <source>Actions</source>
-        <translation>操作</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>关闭会话</translation>
     </message>
     <message>
         <source>All files</source>
@@ -1075,6 +1016,33 @@
     <message>
         <source>Resize canvas</source>
         <translation>调整画布大小</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasSwitch</name>
+    <message>
+        <source>Browser</source>
+        <translation>浏览器</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>屏幕</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>文件</translation>
+    </message>
+    <message>
+        <source>Open Browser</source>
+        <translation>打开浏览器</translation>
+    </message>
+    <message>
+        <source>Open Screen</source>
+        <translation>打开屏幕</translation>
+    </message>
+    <message>
+        <source>Add a file…</source>
+        <translation>添加文件…</translation>
     </message>
 </context>
 <context>
@@ -4273,36 +4241,24 @@
         <translation>详细程度</translation>
     </message>
     <message>
-        <source>Canvas</source>
-        <translation>画布</translation>
-    </message>
-    <message>
-        <source>Open Browser</source>
-        <translation>打开浏览器</translation>
-    </message>
-    <message>
-        <source>Open Screen</source>
-        <translation>打开屏幕</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>添加文件…</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>会话</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>最小化</translation>
     </message>
     <message>
-        <source>Return to tiles</source>
-        <translation>返回平铺视图</translation>
-    </message>
-    <message>
         <source>Zoom</source>
         <translation>缩放</translation>
+    </message>
+    <message>
+        <source>Show all</source>
+        <translation>显示全部</translation>
+    </message>
+    <message>
+        <source>Side by side</source>
+        <translation>并排</translation>
+    </message>
+    <message>
+        <source>More room for the canvas</source>
+        <translation>给画布更多空间</translation>
     </message>
     <message>
         <source>Share…</source>
@@ -4471,6 +4427,17 @@
     </message>
 </context>
 <context>
+    <name>SessionKeys</name>
+    <message>
+        <source>Actions</source>
+        <translation>操作</translation>
+    </message>
+    <message>
+        <source>Close session</source>
+        <translation>关闭会话</translation>
+    </message>
+</context>
+<context>
     <name>SessionStage</name>
     <message>
         <source>Session stage, %1</source>
@@ -4546,16 +4513,8 @@
         <translation>终端</translation>
     </message>
     <message>
-        <source>Actions</source>
-        <translation>操作</translation>
-    </message>
-    <message>
         <source>Session action failed</source>
         <translation>会话操作失败</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>关闭会话</translation>
     </message>
     <message>
         <source>The session closed.</source>

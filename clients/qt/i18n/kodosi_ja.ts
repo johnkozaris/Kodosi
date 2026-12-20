@@ -763,33 +763,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasDock</name>
-    <message>
-        <source>Browser</source>
-        <translation>ブラウザ</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>ファイル</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>画面</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>閉じる</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>開く</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>ファイルを追加…</translation>
-    </message>
-</context>
-<context>
     <name>CanvasFile</name>
     <message>
         <source>%1 MB</source>
@@ -899,44 +872,12 @@
         <translation>コンピュータ</translation>
     </message>
     <message>
-        <source>Open</source>
-        <translation>開く</translation>
-    </message>
-    <message>
-        <source>Browser</source>
-        <translation>ブラウザ</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>画面</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>ファイル</translation>
-    </message>
-    <message>
         <source>Add a file…</source>
         <translation>ファイルを追加…</translation>
     </message>
     <message>
-        <source>Side by side</source>
-        <translation>並べて表示</translation>
-    </message>
-    <message>
-        <source>More room</source>
-        <translation>広く表示</translation>
-    </message>
-    <message>
         <source>Hide canvas</source>
         <translation>キャンバスを非表示</translation>
-    </message>
-    <message>
-        <source>Actions</source>
-        <translation>アクション</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>セッションを閉じる</translation>
     </message>
     <message>
         <source>All files</source>
@@ -1075,6 +1016,33 @@
     <message>
         <source>Resize canvas</source>
         <translation>キャンバスのサイズを変更</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasSwitch</name>
+    <message>
+        <source>Browser</source>
+        <translation>ブラウザ</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>画面</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>ファイル</translation>
+    </message>
+    <message>
+        <source>Open Browser</source>
+        <translation>ブラウザを開く</translation>
+    </message>
+    <message>
+        <source>Open Screen</source>
+        <translation>画面を開く</translation>
+    </message>
+    <message>
+        <source>Add a file…</source>
+        <translation>ファイルを追加…</translation>
     </message>
 </context>
 <context>
@@ -4273,36 +4241,24 @@
         <translation>詳細度</translation>
     </message>
     <message>
-        <source>Canvas</source>
-        <translation>キャンバス</translation>
-    </message>
-    <message>
-        <source>Open Browser</source>
-        <translation>ブラウザを開く</translation>
-    </message>
-    <message>
-        <source>Open Screen</source>
-        <translation>画面を開く</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>ファイルを追加…</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>セッション</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>最小化</translation>
     </message>
     <message>
-        <source>Return to tiles</source>
-        <translation>タイル表示に戻る</translation>
-    </message>
-    <message>
         <source>Zoom</source>
         <translation>ズーム</translation>
+    </message>
+    <message>
+        <source>Show all</source>
+        <translation>すべて表示</translation>
+    </message>
+    <message>
+        <source>Side by side</source>
+        <translation>並べて表示</translation>
+    </message>
+    <message>
+        <source>More room for the canvas</source>
+        <translation>キャンバスを広く表示</translation>
     </message>
     <message>
         <source>Share…</source>
@@ -4471,6 +4427,17 @@
     </message>
 </context>
 <context>
+    <name>SessionKeys</name>
+    <message>
+        <source>Actions</source>
+        <translation>アクション</translation>
+    </message>
+    <message>
+        <source>Close session</source>
+        <translation>セッションを閉じる</translation>
+    </message>
+</context>
+<context>
     <name>SessionStage</name>
     <message>
         <source>Session stage, %1</source>
@@ -4546,16 +4513,8 @@
         <translation>ターミナル</translation>
     </message>
     <message>
-        <source>Actions</source>
-        <translation>アクション</translation>
-    </message>
-    <message>
         <source>Session action failed</source>
         <translation>セッションの操作に失敗しました</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>セッションを閉じる</translation>
     </message>
     <message>
         <source>The session closed.</source>

@@ -301,14 +301,17 @@ En cuanto el lienzo tiene contenido, la cabecera de la sesión añade los botone
 **Navegador**, con un punto cobrizo siempre que haya novedades:
 
 - Haz clic en cualquiera de los dos botones para abrir el lienzo junto a la sesión.
-- Haz clic en **Más espacio** para que el lienzo ocupe el escenario mientras la sesión se reduce
-  a una esquina.
-- Cierra un panel con la `×` de su botón y vuelve a abrirlo con `+`.
-- Abre el navegador manualmente desde **Abrir navegador** en el menú de acciones, o añade archivos
-  mediante **Añadir un archivo…** (o arrastrándolos sobre el lienzo), lo que también copia el
-  archivo a la carpeta de la sesión.
+- El lienzo abierto muestra **Archivos**, **Navegador** y, donde el ordenador puede mostrar una,
+  **Pantalla**. Un botón más tenue aún no tiene nada: haz clic en **Navegador** para abrir el
+  navegador compartido, o en **Archivos** para añadir un archivo. El `+` que sigue a las pestañas de
+  archivos añade otro, igual que arrastrar un archivo sobre el lienzo. Cada archivo añadido se copia
+  también a la carpeta de la sesión.
+- Elige **Más espacio para el lienzo** en el menú de acciones de la sesión para que el lienzo ocupe
+  el escenario mientras la sesión se reduce a una esquina. **En paralelo**, en el mismo menú, o un
+  clic en la sesión pequeña la devuelve a su sitio.
 - En el iPhone, el botón del lienzo está en la barra de la sesión, y un aviso anuncia los elementos
-  nuevos o actualizados con un botón **Abrir**.
+  nuevos o actualizados con un botón **Abrir**. Allí, cierra un panel con la `×` de su botón y
+  vuelve a abrirlo con `+`, que también abre el navegador o añade un archivo.
 
 ### Documentos en directo y páginas
 
@@ -406,7 +409,8 @@ Si solo quieres la transcripción, desactiva **Escribir notas al final** antes d
     administrador, y la pantalla aparece como bloqueada mientras Windows pide la aprobación de un
     administrador. El icono que indica quién mira puede quedar oculto tras el ^ de la barra de
     tareas hasta que lo ancles.
-- Elige **Abrir pantalla** en el menú de acciones de una sesión de ese ordenador, o deja que su
+- Abre el lienzo de una sesión de ese ordenador y haz clic en **Pantalla** (en el iPhone, elige
+  **Abrir pantalla** en el menú de acciones de la sesión), o deja que su
   agente ejecute `kodosi show screen`. Escoge otra pantalla o, en un Mac, una sola ventana encima de
   la pantalla, pellizca para acercar y señala, haz clic y escribe como si estuvieras frente al
   ordenador. Los atajos funcionan según la letra que pulsas, y ⌘ funciona como Ctrl en Linux y

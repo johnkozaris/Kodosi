@@ -311,14 +311,18 @@ Sobald das Canvas Inhalte hat, erscheinen in der Kopfzeile der Session Buttons f
 und **Browser**, jeweils mit einem kupferfarbenen Punkt bei neuen Inhalten:
 
 - Klicke auf einen der beiden Buttons, um das Canvas neben der Session zu öffnen.
-- Klicke auf **Mehr Platz**, damit das Canvas die Bühne einnimmt und die Session klein in einer
-  Ecke bleibt.
-- Schließe einen Bereich über das `×` auf seinem Button und öffne ihn mit `+` wieder.
-- Öffne den Browser manuell über **Browser öffnen** im Aktionen-Menü oder füge Dateien über
-  **Datei hinzufügen…** (oder per Drag-and-drop auf das Canvas) hinzu, wodurch die Datei auch in
-  den Ordner der Session kopiert wird.
+- Das geöffnete Canvas zeigt **Dateien**, **Browser** und, wo der Computer einen zeigen kann,
+  **Bildschirm**. Ein blasserer Button enthält noch nichts: Klicke auf **Browser**, um den geteilten
+  Browser zu öffnen, oder auf **Dateien**, um eine Datei hinzuzufügen. Das `+` hinter den Datei-Tabs
+  fügt eine weitere hinzu, ebenso Drag-and-drop auf das Canvas. Eine hinzugefügte Datei wird auch in
+  den Ordner der Session kopiert.
+- Wähle im Aktionen-Menü der Session **Mehr Platz für das Canvas**, damit das Canvas die Bühne
+  einnimmt und die Session klein in einer Ecke bleibt. **Nebeneinander** im selben Menü oder ein
+  Klick auf die kleine Session holt sie zurück.
 - Auf dem iPhone befindet sich der Canvas-Button in der Leiste der Session, und ein Banner meldet
-  neue oder aktualisierte Einträge mit einem **Öffnen**-Button.
+  neue oder aktualisierte Einträge mit einem **Öffnen**-Button. Dort schließt du einen Bereich über
+  das `×` auf seinem Button und öffnest ihn mit `+` wieder; das `+` öffnet auch den Browser oder
+  fügt eine Datei hinzu.
 
 ### Live-Dokumente und Seiten
 
@@ -419,7 +423,8 @@ Kodosi beendest. Wenn du nur die Mitschrift möchtest, schalte vor dem Start
     steuern, und solange Windows um die Zustimmung eines Administrators bittet, erscheint der
     Bildschirm als gesperrt. Das Symbol, das zeigt, wer zusieht, kann sich hinter dem ^ in der
     Taskleiste verbergen, bis du es anheftest.
-- Wähle im Aktionen-Menü einer Session auf diesem Computer **Bildschirm öffnen**, oder lass ihren
+- Öffne das Canvas einer Session auf diesem Computer und klicke auf **Bildschirm** (auf dem iPhone
+  wähle **Bildschirm öffnen** im Aktionen-Menü der Session), oder lass ihren
   Agent `kodosi show screen` ausführen. Such dir über dem Bildschirm ein anderes Display oder, auf
   einem Mac, ein einzelnes Fenster aus, zoome mit zwei Fingern hinein, und zeige, klicke und tippe,
   als säßest du am Computer. Kurzbefehle richten sich nach dem Buchstaben, den du drückst, und ⌘

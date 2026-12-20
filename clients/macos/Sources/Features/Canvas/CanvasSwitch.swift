@@ -1,0 +1,189 @@
+import KodosiBridge
+import KodosiDesign
+import SwiftUI
+
+/// What a canvas holds and the way to each: Files with its count, Browser, and Screen where the session's
+/// computer can show one. A kind with nothing yet is fainter, and a press opens it. Each kind carries its
+/// word while there is room; where there is not, only the chosen one does.
+struct CanvasSwitch: View {
+    @Environment(AppDependencies.self) private var deps
+    @Environment(\.theme) private var theme
+    let session: RuntimeSession
+    /// The kind the open canvas shows. Nil beside a closed canvas.
+    let chosen: CanvasSection?
+    /// The kinds carry their words, and the kinds with nothing yet are offered. Off for the short form
+    /// beside a closed canvas, which lists only what the canvas holds.
+    var named = false
+    let identifier: String
+    let press: (CanvasSection) -> Void
+    @State private var told: CanvasKeys.Told?
+    @State private var tellings = 0
+
+    private struct Change: Equatable {
+        let key: String
+        let changed: UInt64
+    }
+
+    private var kinds: [CanvasSection] {
+        let held = session.canvas?.sections ?? []
+        return [CanvasSection.files, .browser, .screen].filter { kind in
+            held.contains(kind) || named && (kind == .screen ? session.showsScreen == true : session.canControl)
+        }
+    }
+
+    var body: some View {
+        let kinds = kinds
+        let canvas = session.canvas
+        let newest = canvas?.items.max { $0.changed < $1.changed }
+        if !kinds.isEmpty {
+            Group {
+                if named {
+                    ViewThatFits(in: .horizontal) {
+                        keys(kinds, wordy: true)
+                        keys(kinds, wordy: false)
+                    }
+                } else {
+                    keys(kinds, wordy: false)
+                }
+            }
+            .onChange(of: newest.map { Change(key: $0.key, changed: $0.changed) }) { _, change in
+                if change != nil, let newest {
+                    tell(.files, newest.name)
+                }
+            }
+            .onAppear {
+                if let newest, deps.canvas.isNew(.item(newest), in: session.id) {
+                    tell(.files, newest.name)
+                }
+            }
+            .onChange(of: canvas?.change) { _, change in
+                if change?.key == CanvasShown.browserKey {
+                    tell(.browser, CanvasSection.browser.title)
+                }
+            }
+            .task(id: tellings) {
+                guard tellings > 0 else { return }
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                told = nil
+            }
+        }
+    }
+
+    private func keys(_ kinds: [CanvasSection], wordy: Bool) -> some View {
+        CanvasKeys(session: session, store: deps.canvas, kinds: kinds, chosen: chosen, named: named, wordy: wordy,
+                   told: told, identifier: identifier, press: press)
+    }
+
+    /// Says for a moment what came to a kind: the file's name, or that the browser moved.
+    private func tell(_ section: CanvasSection, _ words: String) {
+        told = CanvasKeys.Told(section: section, words: words)
+        tellings += 1
+    }
+}
+
+/// One drawing of the switch: every kind with its word, or only the chosen one.
+private struct CanvasKeys: View {
+    struct Told: Equatable {
+        let section: CanvasSection
+        let words: String
+    }
+
+    @Environment(\.theme) private var theme
+    @Namespace private var thumb
+    let session: RuntimeSession
+    let store: CanvasStore
+    let kinds: [CanvasSection]
+    let chosen: CanvasSection?
+    let named: Bool
+    let wordy: Bool
+    let told: Told?
+    let identifier: String
+    let press: (CanvasSection) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(kinds) { kind in
+                key(kind).transition(.scale(scale: 0.7).combined(with: .opacity))
+            }
+        }
+        .background {
+            if let chosen, kinds.contains(chosen) {
+                RaisedBackground(shape: Capsule(), fill: theme.colors.raised, elevation: .resting)
+                    .matchedGeometryEffect(id: chosen, in: thumb, isSource: false)
+            }
+        }
+        .padding(2)
+        .wellCapsule()
+        .fixedSize()
+        .animation(theme.motion.snappy, value: kinds)
+        .animation(theme.motion.snappy, value: told)
+        .animation(theme.motion.snappy, value: chosen)
+    }
+
+    private func key(_ kind: CanvasSection) -> some View {
+        let canvas = session.canvas
+        let there = canvas?.sections.contains(kind) == true
+        let selected = kind == chosen
+        let heard = !selected && told?.section == kind ? told?.words : nil
+        let words = heard ?? (named && (wordy || selected) ? kind.title : nil)
+        let count = kind == .files ? canvas?.items.count ?? 0 : 0
+        let news = !selected && (canvas?.shown.contains { $0.section == kind && store.isNew($0, in: session.id) } ?? false)
+        let newest = kind == .files ? canvas?.items.map(\.changed).max() : nil
+        let doing = kind == .browser && canvas?.browser?.doing != nil
+        let title = there ? kind.title : kind.opening
+        return Button { press(kind) } label: {
+            HStack(spacing: 5) {
+                Image(icon: selected ? kind.symbol.fill : kind.symbol)
+                    .font(scaled: 11.5, weight: .semibold)
+                    .foregroundStyle(selected ? theme.colors.accentStrong : theme.colors.inkMuted)
+                if let words {
+                    Text(words).lineLimit(1).truncationMode(.middle)
+                        .frame(maxWidth: 160, alignment: .leading)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundStyle(selected ? theme.colors.ink : theme.colors.inkMuted)
+                        .transition(.opacity.combined(with: .offset(x: -6)))
+                }
+                if count > 1, heard == nil {
+                    Text(count, format: .number).monospacedDigit()
+                        .appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
+                }
+            }
+            .appTextStyle(.footnote).fontWeight(.medium)
+            .padding(.leading, words == nil ? 7 : 9).padding(.trailing, words == nil ? 7 : 11)
+            .frame(minWidth: 26).controlHeight(24)
+            .background { Color.clear.matchedGeometryEffect(id: kind, in: thumb) }
+            .wash(trigger: newest, radius: 12)
+            .overlay {
+                if doing {
+                    LightRim(.working, cornerRadius: 12, lineWidth: 1.5).transition(.opacity)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if news {
+                    BreathingDot(color: theme.colors.glowOrange, size: 6).offset(x: -1, y: 1)
+                        .allowsHitTesting(false).transition(AnyTransition.pop)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .opacity(there ? 1 : 0.5)
+        .help(title)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(count > 0 ? Text(count, format: .number) : Text(verbatim: ""))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("\(identifier).\(kind.rawValue)")
+    }
+}
+
+private extension CanvasSection {
+    /// What a press does to a kind the canvas does not hold yet.
+    var opening: String {
+        switch self {
+        case .files: String(localized: "Add a file…")
+        case .browser: String(localized: "Open Browser")
+        case .screen: String(localized: "Open Screen")
+        }
+    }
+}

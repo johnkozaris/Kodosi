@@ -273,13 +273,16 @@ Once the canvas has content, the session header adds buttons for **Files** and *
 copper dot whenever something is new:
 
 - Click either button to open the canvas beside the session.
-- Click **More room** to let the canvas take over the stage while shrinking the session into a
-  corner.
-- Close a panel with the `×` on its button, and reopen it with `+`.
-- Open the browser manually via **Open Browser** in the actions menu, or add files via **Add a
-  File** (or drag and drop onto the canvas), which also copies the file into the session's folder.
+- The open canvas lists **Files**, **Browser**, and, where the computer can show one, **Screen**. A
+  fainter button holds nothing yet: click **Browser** to open the shared browser, or **Files** to
+  add a file. The `+` after the file tabs adds another, as does dragging a file onto the canvas. An
+  added file is also copied into the session's folder.
+- Choose **More room for the canvas** in the session's actions menu to let the canvas take over the
+  stage while shrinking the session into a corner. **Side by side** in the same menu, or a click on
+  the small session, brings it back.
 - On iPhone, the canvas button lives in the session bar, and a banner announces new or updated
-  items with an **Open** button.
+  items with an **Open** button. There, close a panel with the `×` on its button and reopen it with
+  `+`, which also opens the browser or adds a file.
 
 ### Live documents and pages
 
@@ -365,11 +368,12 @@ you only want the transcript.
   - Windows needs no permission. Kodosi can't control programs that run as administrator, and
     the screen shows as locked while Windows asks for administrator approval. The icon that says
     who watches may sit behind the ^ in the taskbar until you pin it.
-- Choose **Open Screen** in the actions menu of a session on that computer, or let its agent run
-  `kodosi show screen`. Pick another display or, on a Mac, a single window above the screen, pinch
-  to zoom in, and point, click, and type as if you sat at the computer. Shortcuts work by the letter
-  you press, and ⌘ works as Ctrl on Linux and Windows. Text you copy there lands on your device, and
-  what you paste comes from your device.
+- Open the canvas of a session on that computer and click **Screen** (on iPhone, choose **Open
+  Screen** in the session's actions menu), or let its agent run `kodosi show screen`. Pick another
+  display or, on a Mac, a single window above the screen, pinch to zoom in, and point, click, and
+  type as if you sat at the computer. Shortcuts work by the letter you press, and ⌘ works as Ctrl
+  on Linux and Windows. Text you copy there lands on your device, and what you paste comes from
+  your device.
 - When the screen can't show, it says why in one line: the computer is locked, asleep, offline, on
   another account, or not sharing. It shows again by itself once that changes.
 - Only your own devices see the screen, even in a session that you share with friends. While someone

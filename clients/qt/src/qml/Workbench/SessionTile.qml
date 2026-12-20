@@ -439,7 +439,7 @@ Item {
                     enabled: root.power.canWake === true
                     objectName: root.objectName + ".state.wake"
                     terminalLook: root.look
-                    opacity: tileHover.hovered || root.active && !root.joined ? 1 : 0.35
+                    opacity: tileHover.hovered || root.active && !root.joined ? 1 : 0.6
                     text: root.power.busy === "waking" ? qsTr("Waking…") : qsTr("Wake")
                     variant: KButton.Ghost
                     visible: root.lostComputer && root.power.away === "asleep"
@@ -451,7 +451,7 @@ Item {
                     compact: true
                     objectName: root.objectName + ".state.retry"
                     terminalLook: root.look
-                    opacity: tileHover.hovered || root.active && !root.joined ? 1 : 0.35
+                    opacity: tileHover.hovered || root.active && !root.joined ? 1 : 0.6
                     text: qsTr("Try again")
                     variant: KButton.Ghost
                     visible: root.unreachable && root.remoteConnected
@@ -492,14 +492,12 @@ Item {
                     sourceComponent: Row {
                         spacing: 6
 
-                        CanvasDock {
+                        CanvasSwitch {
                             anchors.verticalCenter: parent.verticalCenter
                             session: root.session
+                            look: root.look
                             identifier: root.objectName + ".canvas"
-                            compact: true
-                            visible: !!root.session.canvas && ((root.session.canvas.items || []).length > 0
-                                || !!root.session.canvas.browser || !!root.session.canvas.screen)
-                            onPressed: section => root.canvasRequested(section)
+                            onPicked: section => root.canvasRequested(section)
                         }
                         KIconButton {
                             anchors.verticalCenter: parent.verticalCenter
@@ -517,50 +515,20 @@ Item {
                             height: 14
                             color: KodosiTheme.alpha(root.look.hairline, 0.8)
                         }
-                        Row {
+                        SessionKeys {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 0
-                            opacity: tileHover.hovered || root.active ? 1 : 0.35
-
-                            Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
-
-                            KIconButton {
-                                id: actionsKey
-
-                                glyph: "more"
-                                size: 26
-                                terminalLook: root.look
-                                open: actionsMenu.visible
-                                objectName: root.objectName + ".actions"
-                                Accessible.id: objectName
-                                Accessible.name: qsTr("Actions")
-                                onClicked: actionsMenu.popup(actionsKey, actionsKey.width - actionsMenu.width, actionsKey.height + 4)
-
-                                SessionActionsMenu {
-                                    id: actionsMenu
-
-                                    chatting: root.chatting
-                                    session: root.session
-                                    sessionId: root.sessionId
-                                    identifier: root.objectName
-                                    projectEmbedded: root.projectEmbedded
-                                    zoomed: root.zoomed
-                                    onCanvasRequested: section => root.canvasRequested(section)
-                                    onShareRequested: root.shareSessionRequested(root.sessionId)
-                                    onInspectRequested: root.inspectSessionRequested(root.sessionId)
-                                    onFindRequested: (chatView.item as SessionChatView)?.find()
-                                }
-                            }
-                            KIconButton {
-                                Accessible.id: objectName
-                                Accessible.name: qsTr("Close session")
-                                glyph: "close"
-                                size: 26
-                                terminalLook: root.look
-                                destructive: true
-                                objectName: root.objectName + ".close"
-                                onClicked: root.requestClose()
-                            }
+                            session: root.session
+                            sessionId: root.sessionId
+                            look: root.look
+                            identifier: root.objectName
+                            chatting: root.chatting
+                            projectEmbedded: root.projectEmbedded
+                            zoomed: root.zoomed
+                            resting: !tileHover.hovered && !root.active
+                            onShareRequested: root.shareSessionRequested(root.sessionId)
+                            onInspectRequested: root.inspectSessionRequested(root.sessionId)
+                            onFindRequested: (chatView.item as SessionChatView)?.find()
+                            onCloseRequested: root.requestClose()
                         }
                     }
                 }

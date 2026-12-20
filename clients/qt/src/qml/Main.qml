@@ -223,7 +223,6 @@ ApplicationWindow {
             Models.AppState.openCanvas(front, "files");
             break;
         case "canvasBrowser":
-            Models.Canvas.openBrowser(front);
             Models.AppState.openCanvas(front, "browser");
             break;
         case "previousTerminal":

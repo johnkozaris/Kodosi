@@ -1,6 +1,8 @@
 import KodosiBridge
 import SwiftUI
 
+/// The kinds of a canvas on the iPhone and iPad: a key for each one that is open, a close key on the chosen
+/// one, and a plus that opens the others or adds a file. The Mac has `CanvasSwitch`.
 public struct CanvasDock: View {
     @Environment(\.theme) private var theme
     @Namespace private var thumb
@@ -12,14 +14,11 @@ public struct CanvasDock: View {
     let close: ((CanvasSection) -> Void)?
     let open: ((CanvasSection) -> Void)?
     let add: (() -> Void)?
-    let compact: Bool
     @State private var told: Told?
     @State private var tellings = 0
     @State private var pointed: CanvasSection?
-    @State private var adding = false
 
     public init(session: RuntimeSession, store: CanvasStore, chosen: CanvasSection?, identifier: String,
-                compact: Bool = false,
                 press: @escaping (CanvasSection) -> Void, close: ((CanvasSection) -> Void)? = nil,
                 open: ((CanvasSection) -> Void)? = nil, add: (() -> Void)? = nil)
     {
@@ -27,7 +26,6 @@ public struct CanvasDock: View {
         self.store = store
         self.chosen = chosen
         self.identifier = identifier
-        self.compact = compact
         self.press = press
         self.close = close
         self.open = open
@@ -109,8 +107,8 @@ public struct CanvasDock: View {
     private func key(_ section: CanvasSection, canvas: KodosiBridge.Canvas?) -> some View {
         let selected = section == chosen
         let closing = close != nil && (selected || pointed == section)
-        let words: String? = !compact && (selected || closing) ? section.title
-            : !selected && told?.section == section ? told?.words : nil
+        let words: String? = selected || closing ? section.title
+            : told?.section == section ? told?.words : nil
         let count = section == .files ? canvas?.items.count ?? 0 : 0
         let news = !selected && (canvas?.shown.contains { $0.section == section && store.isNew($0, in: session.id) } ?? false)
         let newest = section == .files ? canvas?.items.map(\.changed).max() : nil
@@ -186,54 +184,21 @@ public struct CanvasDock: View {
         #endif
     }
 
-    @ContentBuilder
     private func adder(_ closed: [CanvasSection], open: @escaping (CanvasSection) -> Void) -> some View {
-        let plus = Image(icon: .add).font(.system(size: 10.5, weight: .bold)).foregroundStyle(theme.colors.inkMuted)
-            .frame(width: 24, height: 24).touchTarget(Circle())
-        #if os(macOS)
-            Button { adding.toggle() } label: { plus }
-                .buttonStyle(PressScaleStyle(scale: 0.88))
-                .help(String(localized: "Open", bundle: .module))
-                .accessibilityLabel(Text("Open", bundle: .module))
-                .accessibilityIdentifier("\(identifier).open")
-                .kodosiPopover(isPresented: $adding, arrowEdge: .bottom, alignment: .leading) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        ForEach(closed) { section in
-                            Button {
-                                adding = false
-                                open(section)
-                            } label: {
-                                MenuRow(title: section.title, symbol: section.symbol)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("\(identifier).open.\(section.rawValue)")
-                        }
-                        if let add {
-                            Button {
-                                adding = false
-                                add()
-                            } label: {
-                                MenuRow(title: String(localized: "Add a File…", bundle: .module), symbol: CanvasSymbol.addFile)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("\(identifier).add")
-                        }
-                    }
-                    .padding(6).frame(width: 184)
-                }
-        #else
-            Menu {
-                ForEach(closed) { section in
-                    Button(section.title, icon: section.symbol) { open(section) }
-                }
-                if let add {
-                    Button(String(localized: "Add a File…", bundle: .module), icon: CanvasSymbol.addFile, action: add)
-                        .accessibilityIdentifier("\(identifier).add")
-                }
-            } label: { plus }
-                .accessibilityLabel(Text("Open", bundle: .module))
-                .accessibilityIdentifier("\(identifier).open")
-        #endif
+        Menu {
+            ForEach(closed) { section in
+                Button(section.title, icon: section.symbol) { open(section) }
+            }
+            if let add {
+                Button(String(localized: "Add a File…", bundle: .module), icon: CanvasSymbol.addFile, action: add)
+                    .accessibilityIdentifier("\(identifier).add")
+            }
+        } label: {
+            Image(icon: .add).font(.system(size: 10.5, weight: .bold)).foregroundStyle(theme.colors.inkMuted)
+                .frame(width: 24, height: 24).touchTarget(Circle())
+        }
+        .accessibilityLabel(Text("Open", bundle: .module))
+        .accessibilityIdentifier("\(identifier).open")
     }
 }
 

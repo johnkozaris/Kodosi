@@ -765,33 +765,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasDock</name>
-    <message>
-        <source>Browser</source>
-        <translation>Browser</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>Αρχεία</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>Οθόνη</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Κλείσιμο</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Άνοιγμα</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>Προσθήκη αρχείου…</translation>
-    </message>
-</context>
-<context>
     <name>CanvasFile</name>
     <message>
         <source>%1 MB</source>
@@ -901,44 +874,12 @@
         <translation>Υπολογιστής</translation>
     </message>
     <message>
-        <source>Open</source>
-        <translation>Άνοιγμα</translation>
-    </message>
-    <message>
-        <source>Browser</source>
-        <translation>Browser</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>Οθόνη</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>Αρχεία</translation>
-    </message>
-    <message>
         <source>Add a file…</source>
         <translation>Προσθήκη αρχείου…</translation>
     </message>
     <message>
-        <source>Side by side</source>
-        <translation>Δίπλα-δίπλα</translation>
-    </message>
-    <message>
-        <source>More room</source>
-        <translation>Περισσότερος χώρος</translation>
-    </message>
-    <message>
         <source>Hide canvas</source>
         <translation>Απόκρυψη canvas</translation>
-    </message>
-    <message>
-        <source>Actions</source>
-        <translation>Ενέργειες</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>Κλείσιμο συνεδρίας</translation>
     </message>
     <message>
         <source>All files</source>
@@ -1077,6 +1018,33 @@
     <message>
         <source>Resize canvas</source>
         <translation>Αλλαγή μεγέθους canvas</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasSwitch</name>
+    <message>
+        <source>Browser</source>
+        <translation>Browser</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>Οθόνη</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>Αρχεία</translation>
+    </message>
+    <message>
+        <source>Open Browser</source>
+        <translation>Άνοιγμα browser</translation>
+    </message>
+    <message>
+        <source>Open Screen</source>
+        <translation>Άνοιγμα οθόνης</translation>
+    </message>
+    <message>
+        <source>Add a file…</source>
+        <translation>Προσθήκη αρχείου…</translation>
     </message>
 </context>
 <context>
@@ -4294,36 +4262,24 @@
         <translation>Λεπτομέρεια</translation>
     </message>
     <message>
-        <source>Canvas</source>
-        <translation>Canvas</translation>
-    </message>
-    <message>
-        <source>Open Browser</source>
-        <translation>Άνοιγμα browser</translation>
-    </message>
-    <message>
-        <source>Open Screen</source>
-        <translation>Άνοιγμα οθόνης</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>Προσθήκη αρχείου…</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>Συνεδρία</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>Ελαχιστοποίηση</translation>
     </message>
     <message>
-        <source>Return to tiles</source>
-        <translation>Επιστροφή στα πλακίδια</translation>
-    </message>
-    <message>
         <source>Zoom</source>
         <translation>Ζουμ</translation>
+    </message>
+    <message>
+        <source>Show all</source>
+        <translation>Εμφάνιση όλων</translation>
+    </message>
+    <message>
+        <source>Side by side</source>
+        <translation>Δίπλα-δίπλα</translation>
+    </message>
+    <message>
+        <source>More room for the canvas</source>
+        <translation>Περισσότερος χώρος για το canvas</translation>
     </message>
     <message>
         <source>Share…</source>
@@ -4492,6 +4448,17 @@
     </message>
 </context>
 <context>
+    <name>SessionKeys</name>
+    <message>
+        <source>Actions</source>
+        <translation>Ενέργειες</translation>
+    </message>
+    <message>
+        <source>Close session</source>
+        <translation>Κλείσιμο συνεδρίας</translation>
+    </message>
+</context>
+<context>
     <name>SessionStage</name>
     <message>
         <source>Session stage, %1</source>
@@ -4568,16 +4535,8 @@
         <translation>Τερματικό</translation>
     </message>
     <message>
-        <source>Actions</source>
-        <translation>Ενέργειες</translation>
-    </message>
-    <message>
         <source>Session action failed</source>
         <translation>Η ενέργεια συνεδρίας απέτυχε</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>Κλείσιμο συνεδρίας</translation>
     </message>
     <message>
         <source>The session closed.</source>

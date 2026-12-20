@@ -85,16 +85,14 @@ public:
     void applyScreen(const QJsonObject& event);
     Q_INVOKABLE [[nodiscard]] QString current(const QString& sessionId) const;
     Q_INVOKABLE void pick(const QString& sessionId, const QString& key);
+    /// The kinds that have something to show: files, the browser, the screen.
     Q_INVOKABLE [[nodiscard]] QStringList sections(const QString& sessionId) const;
     Q_INVOKABLE [[nodiscard]] bool showsSomething(const QString& sessionId) const;
-    Q_INVOKABLE [[nodiscard]] QStringList closedSections(const QString& sessionId) const;
-    Q_INVOKABLE void close(const QString& sessionId, const QString& section);
+    /// Shows a kind. A browser or a screen that is not there yet is asked for first.
     Q_INVOKABLE void show(const QString& sessionId, const QString& section);
     Q_INVOKABLE void open(const QString& sessionId, const QString& section = {});
     Q_INVOKABLE [[nodiscard]] bool showsShelf(const QString& sessionId) const;
     Q_INVOKABLE void showShelf(const QString& sessionId, bool shown);
-    Q_INVOKABLE void openBrowser(const QString& sessionId);
-    Q_INVOKABLE void openScreen(const QString& sessionId);
     [[nodiscard]] QVariantMap desktopWindows() const;
     Q_INVOKABLE void desktopIntent(const QString& sessionId, const QVariantMap& intent);
     [[nodiscard]] QString controlledSession() const;
@@ -214,7 +212,6 @@ private:
     QHash<QString, QString> m_picks;
     QHash<QString, QString> m_lastFiles;
     QHash<QString, QStringList> m_fileOrders;
-    QHash<QString, QHash<QString, quint64>> m_closed;
     QHash<QString, quint64> m_opened;
     QHash<QString, quint64> m_noticed;
     QSet<QString> m_shut;
@@ -250,8 +247,6 @@ private:
 
     [[nodiscard]] QList<Shown> shown(const QString& sessionId) const;
     [[nodiscard]] std::optional<Mark> mark(const QString& sessionId, const QString& name) const;
-    [[nodiscard]] QStringList present(const QString& sessionId) const;
-    [[nodiscard]] quint64 changedOf(const QString& sessionId, const QString& section) const;
     [[nodiscard]] static QString sectionOf(const QString& key);
     [[nodiscard]] QString fileBeside(const QString& sessionId, const QString& gone, const QStringList& left) const;
     [[nodiscard]] QVariantMap item(const QString& sessionId, const QString& key) const;
@@ -262,7 +257,6 @@ private:
     void display(const QString& sessionId, const QString& section);
     void choose(const QString& sessionId, const QString& section);
     void expect(const QString& sessionId, const QString& section);
-    [[nodiscard]] bool showsScreen(const QString& sessionId) const;
     void settle(const QString& sessionId);
     void touch();
     bool attach(const QUrl& file, const Request& request);

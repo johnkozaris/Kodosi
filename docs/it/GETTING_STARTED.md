@@ -303,14 +303,17 @@ Quando il canvas contiene qualcosa, nell'intestazione della sessione compaiono i
 **Browser**, con un pallino color rame ogni volta che c'è una novità:
 
 - Fai clic su uno dei due pulsanti per aprire il canvas accanto alla sessione.
-- Fai clic su **Più spazio** per espandere il canvas su tutta la scena riducendo la sessione in un
-  angolo.
-- Chiudi un pannello con la `×` sul relativo pulsante e riaprilo con `+`.
-- Apri il browser manualmente tramite **Apri browser** nel menu delle azioni, oppure aggiungi file
-  con **Aggiungi un file…** (o trascinandoli sul canvas), operazione che copia il file anche nella
+- Il canvas aperto elenca **File**, **Browser** e, dove il computer può mostrarne uno, **Schermo**.
+  Un pulsante più tenue non contiene ancora nulla: fai clic su **Browser** per aprire il browser
+  condiviso, oppure su **File** per aggiungere un file. Il `+` dopo le schede dei file ne aggiunge
+  un altro, così come trascinare un file sul canvas. Un file aggiunto viene copiato anche nella
   cartella della sessione.
+- Scegli **Più spazio per il canvas** nel menu delle azioni della sessione per espandere il canvas
+  su tutta la scena riducendo la sessione in un angolo. **Affiancati**, nello stesso menu, o un clic
+  sulla sessione piccola la riporta al suo posto.
 - Su iPhone il pulsante del canvas si trova nella barra della sessione, e un banner segnala gli
-  elementi nuovi o aggiornati con un pulsante **Apri**.
+  elementi nuovi o aggiornati con un pulsante **Apri**. Lì chiudi un pannello con la `×` sul
+  relativo pulsante e lo riapri con `+`, che apre anche il browser o aggiunge un file.
 
 ### Documenti dal vivo e pagine
 
@@ -408,7 +411,8 @@ Kodosi. Se vuoi solo la trascrizione, disattiva **Scrivi le note alla fine** pri
     amministratore, e lo schermo appare bloccato mentre Windows chiede l'approvazione di un
     amministratore. L'icona che indica chi sta guardando può restare nascosta dietro il ^ nella
     barra delle applicazioni finché non la fissi.
-- Scegli **Apri schermo** nel menu delle azioni di una sessione su quel computer, oppure lascia che
+- Apri il canvas di una sessione su quel computer e fai clic su **Schermo** (su iPhone, scegli
+  **Apri schermo** nel menu delle azioni della sessione), oppure lascia che
   il suo agente esegua `kodosi show screen`. Seleziona un altro monitor o, su un Mac, una sola
   finestra sopra lo schermo, pizzica per ingrandire, e punta, fai clic e scrivi come se fossi
   davanti al computer. Le scorciatoie funzionano in base alla lettera che premi, e ⌘ funziona come

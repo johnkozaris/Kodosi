@@ -67,6 +67,7 @@ Item {
             sessionId: modelData
             session: root.canvasSessionId === modelData ? root.canvasSession : ({})
             wide: root.zoomed
+            widens: !root.narrow
             chatting: root.chatting
             projectEmbedded: root.projectEmbedded
             zoomedSession: root.zoomedSession

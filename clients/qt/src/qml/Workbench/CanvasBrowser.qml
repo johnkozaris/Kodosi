@@ -176,7 +176,7 @@ Item {
                 id: tabsArea
 
                 x: 6
-                width: Math.max(0, Math.min(contentWidth, strip.width - x - newTab.width - sound.width - signIns.width - 16))
+                width: Math.max(0, Math.min(contentWidth, strip.width - x - newTab.width - 10))
                 height: 26
                 anchors.verticalCenter: parent.verticalCenter
                 contentWidth: tabRow.implicitWidth
@@ -252,6 +252,7 @@ Item {
                                     Item {
                                         Layout.preferredWidth: 14
                                         Layout.preferredHeight: 14
+                                        visible: tab.modelData.loading || tab.favicon.length > 0
 
                                         Spinner {
                                             anchors.centerIn: parent
@@ -260,18 +261,10 @@ Item {
                                         }
                                         Image {
                                             anchors.fill: parent
-                                            visible: !tab.modelData.loading && tab.favicon.length > 0
+                                            visible: !tab.modelData.loading
                                             source: tab.favicon
                                             sourceSize: Qt.size(28, 28)
                                             smooth: true
-                                        }
-                                        KIcon {
-                                            anchors.centerIn: parent
-                                            width: 12
-                                            height: 12
-                                            visible: !tab.modelData.loading && tab.favicon.length === 0
-                                            name: "web"
-                                            color: tab.selected ? KodosiTheme.accentStrong : KodosiTheme.inkFaint
                                         }
                                     }
                                     PlainLabel {
@@ -320,6 +313,7 @@ Item {
                                 anchors.rightMargin: 5
                                 anchors.verticalCenter: parent.verticalCenter
                                 size: 16
+                                visible: tab.selected || tab.hovered || tab.activeFocus || activeFocus
                                 objectName: "canvas.browser.close." + tab.modelData.id
                                 Accessible.name: qsTr("Close tab")
                                 onClicked: {
@@ -343,34 +337,6 @@ Item {
                 Accessible.name: qsTr("New tab")
                 objectName: "canvas.browser.newTab"
                 onClicked: root.newTab()
-            }
-            KIconButton {
-                id: sound
-
-                anchors.right: signIns.left
-                anchors.rightMargin: 2
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: "speaker"
-                size: 26
-                active: video.listening
-                open: video.waitingForSound && (soundDelay.running || soundHint.running)
-                enabled: video.listening || (!root.offline && root.parts.selection != null)
-                Accessible.name: active ? qsTr("Mute on this device") : qsTr("Turn on sound on this device")
-                objectName: "canvas.browser.sound"
-                onClicked: video.toggleSound()
-            }
-            KIconButton {
-                id: signIns
-
-                anchors.right: parent.right
-                anchors.rightMargin: 6
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: "key"
-                size: 26
-                Accessible.name: qsTr("Sign-in options")
-                objectName: "canvas.browser.signIns"
-                open: signInHelp.visible
-                onClicked: signInHelp.open()
             }
             KDialog {
                 id: signInHelp
@@ -688,6 +654,28 @@ Item {
                         }
                     }
                 }
+            }
+            KIconButton {
+                id: sound
+
+                glyph: "speaker"
+                size: 26
+                active: video.listening
+                open: video.waitingForSound && (soundDelay.running || soundHint.running)
+                enabled: video.listening || (!root.offline && root.parts.selection != null)
+                Accessible.name: active ? qsTr("Mute on this device") : qsTr("Turn on sound on this device")
+                objectName: "canvas.browser.sound"
+                onClicked: video.toggleSound()
+            }
+            KIconButton {
+                id: signIns
+
+                glyph: "key"
+                size: 26
+                Accessible.name: qsTr("Sign-in options")
+                objectName: "canvas.browser.signIns"
+                open: signInHelp.visible
+                onClicked: signInHelp.open()
             }
             Tag {
                 id: sharedTag

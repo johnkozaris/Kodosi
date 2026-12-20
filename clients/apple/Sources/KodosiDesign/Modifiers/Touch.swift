@@ -17,13 +17,11 @@ public extension View {
         #endif
     }
 
-    func touchTarget(_ shape: some Shape, reach: CGFloat) -> some View {
-        #if os(iOS)
+    #if os(iOS)
+        func touchTarget(_ shape: some Shape, reach: CGFloat) -> some View {
             contentShape(TouchArea(reach: reach)).contentShape(.accessibility, shape)
-        #else
-            contentShape(shape)
-        #endif
-    }
+        }
+    #endif
 
     func touchRoom(height: CGFloat) -> some View {
         #if os(iOS)

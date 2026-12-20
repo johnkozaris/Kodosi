@@ -15,11 +15,15 @@ KMenu {
     property bool chatting: false
     property bool projectEmbedded: false
     property bool zoomed: false
+    /// The session's canvas is open on a stage that holds both, so it can take the session's room too.
+    property bool canvasWidens: false
+    /// The canvas covers the session.
+    property bool canvasWide: false
     readonly property bool shareable: session.isOwner === true
     readonly property bool changesAgent: agentChanges.shown
     readonly property var launcher: agentChanges.launcher
 
-    signal canvasRequested(string section)
+    signal widenRequested(bool wide)
     signal shareRequested()
     signal inspectRequested()
     signal findRequested()
@@ -28,11 +32,18 @@ KMenu {
     onAboutToShow: agentChanges.loadModels()
 
     KMenuItem {
+        id: find
+
         visible: root.chatting && root.session.startingChat !== true && root.session.status !== "closing"
         iconName: "search"
         text: Models.Shortcuts.titles.findInChat
         hint: Models.Shortcuts.hints.findInChat
         onTriggered: root.findRequested()
+    }
+    MenuSeparator {
+        visible: find.visible && !root.agentOnly
+        height: visible ? implicitHeight : 0
+        contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline }
     }
     PlainLabel {
         visible: agentChanges.shown
@@ -101,60 +112,6 @@ KMenu {
         options: agentChanges.outputOptions
         current: agentChanges.output
     }
-    PlainLabel {
-        visible: !root.agentOnly && root.session.canControl === true
-        height: visible ? implicitHeight : 0
-        leftPadding: 10
-        topPadding: 4
-        bottomPadding: 2
-        text: qsTr("Canvas")
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
-        font.weight: Font.Medium
-    }
-    KMenuItem {
-        text: qsTr("Open Browser")
-        iconName: "browser-a"
-        visible: !root.agentOnly && root.session.canControl === true
-        objectName: root.identifier + ".browser"
-        onTriggered: {
-            Models.Canvas.openBrowser(root.sessionId);
-            root.canvasRequested("browser");
-        }
-    }
-    KMenuItem {
-        text: qsTr("Open Screen")
-        iconName: "display"
-        visible: !root.agentOnly && root.session.showsScreen === true
-        objectName: root.identifier + ".screen"
-        onTriggered: {
-            Models.Canvas.openScreen(root.sessionId);
-            root.canvasRequested("screen");
-        }
-    }
-    KMenuItem {
-        text: qsTr("Add a file…")
-        iconName: "doc-add"
-        visible: !root.agentOnly && root.session.canControl === true
-        objectName: root.identifier + ".addFile"
-        onTriggered: Models.DesktopFiles.requestFiles(root.sessionId)
-    }
-    MenuSeparator {
-        visible: !root.agentOnly && root.session.canControl === true
-        height: visible ? implicitHeight : 0
-        contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline }
-    }
-    PlainLabel {
-        visible: !root.agentOnly
-        height: visible ? implicitHeight : 0
-        leftPadding: 10
-        topPadding: 4
-        bottomPadding: 2
-        text: qsTr("Session")
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
-        font.weight: Font.Medium
-    }
     KMenuItem {
         text: qsTr("Minimize")
         iconName: "minimize"
@@ -163,7 +120,7 @@ KMenu {
         onTriggered: Models.SessionActions.minimize(root.sessionId)
     }
     KMenuItem {
-        text: root.zoomed ? qsTr("Return to tiles") : qsTr("Zoom")
+        text: root.zoomed ? qsTr("Show all") : qsTr("Zoom")
         iconName: root.zoomed ? "shrink" : "expand"
         visible: !root.agentOnly && !root.projectEmbedded
         objectName: root.identifier + ".focus"
@@ -171,6 +128,13 @@ KMenu {
             Models.DesktopState.selectSession(root.sessionId);
             Models.DesktopState.toggleFocusForSelectedSession();
         }
+    }
+    KMenuItem {
+        text: root.canvasWide ? qsTr("Side by side") : qsTr("More room for the canvas")
+        iconName: "canvas"
+        visible: !root.agentOnly && root.canvasWidens
+        objectName: root.identifier + ".canvasWide"
+        onTriggered: root.widenRequested(!root.canvasWide)
     }
     KMenuItem {
         text: qsTr("Share…")

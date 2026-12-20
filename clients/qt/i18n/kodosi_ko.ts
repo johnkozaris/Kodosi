@@ -763,33 +763,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasDock</name>
-    <message>
-        <source>Browser</source>
-        <translation>브라우저</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>파일</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>화면</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>닫기</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>열기</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>파일 추가…</translation>
-    </message>
-</context>
-<context>
     <name>CanvasFile</name>
     <message>
         <source>%1 MB</source>
@@ -899,44 +872,12 @@
         <translation>컴퓨터</translation>
     </message>
     <message>
-        <source>Open</source>
-        <translation>열기</translation>
-    </message>
-    <message>
-        <source>Browser</source>
-        <translation>브라우저</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>화면</translation>
-    </message>
-    <message>
-        <source>Files</source>
-        <translation>파일</translation>
-    </message>
-    <message>
         <source>Add a file…</source>
         <translation>파일 추가…</translation>
     </message>
     <message>
-        <source>Side by side</source>
-        <translation>나란히 보기</translation>
-    </message>
-    <message>
-        <source>More room</source>
-        <translation>더 넓게</translation>
-    </message>
-    <message>
         <source>Hide canvas</source>
         <translation>캔버스 숨기기</translation>
-    </message>
-    <message>
-        <source>Actions</source>
-        <translation>동작</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>세션 닫기</translation>
     </message>
     <message>
         <source>All files</source>
@@ -1075,6 +1016,33 @@
     <message>
         <source>Resize canvas</source>
         <translation>캔버스 크기 조절</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasSwitch</name>
+    <message>
+        <source>Browser</source>
+        <translation>브라우저</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>화면</translation>
+    </message>
+    <message>
+        <source>Files</source>
+        <translation>파일</translation>
+    </message>
+    <message>
+        <source>Open Browser</source>
+        <translation>브라우저 열기</translation>
+    </message>
+    <message>
+        <source>Open Screen</source>
+        <translation>화면 열기</translation>
+    </message>
+    <message>
+        <source>Add a file…</source>
+        <translation>파일 추가…</translation>
     </message>
 </context>
 <context>
@@ -4273,36 +4241,24 @@
         <translation>상세도</translation>
     </message>
     <message>
-        <source>Canvas</source>
-        <translation>캔버스</translation>
-    </message>
-    <message>
-        <source>Open Browser</source>
-        <translation>브라우저 열기</translation>
-    </message>
-    <message>
-        <source>Open Screen</source>
-        <translation>화면 열기</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>파일 추가…</translation>
-    </message>
-    <message>
-        <source>Session</source>
-        <translation>세션</translation>
-    </message>
-    <message>
         <source>Minimize</source>
         <translation>최소화</translation>
     </message>
     <message>
-        <source>Return to tiles</source>
-        <translation>타일로 돌아가기</translation>
-    </message>
-    <message>
         <source>Zoom</source>
         <translation>확대/축소</translation>
+    </message>
+    <message>
+        <source>Show all</source>
+        <translation>모두 보기</translation>
+    </message>
+    <message>
+        <source>Side by side</source>
+        <translation>나란히 보기</translation>
+    </message>
+    <message>
+        <source>More room for the canvas</source>
+        <translation>캔버스 더 넓게</translation>
     </message>
     <message>
         <source>Share…</source>
@@ -4471,6 +4427,17 @@
     </message>
 </context>
 <context>
+    <name>SessionKeys</name>
+    <message>
+        <source>Actions</source>
+        <translation>동작</translation>
+    </message>
+    <message>
+        <source>Close session</source>
+        <translation>세션 닫기</translation>
+    </message>
+</context>
+<context>
     <name>SessionStage</name>
     <message>
         <source>Session stage, %1</source>
@@ -4546,16 +4513,8 @@
         <translation>터미널</translation>
     </message>
     <message>
-        <source>Actions</source>
-        <translation>동작</translation>
-    </message>
-    <message>
         <source>Session action failed</source>
         <translation>세션 동작을 실행하지 못했어요</translation>
-    </message>
-    <message>
-        <source>Close session</source>
-        <translation>세션 닫기</translation>
     </message>
     <message>
         <source>The session closed.</source>

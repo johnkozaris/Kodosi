@@ -11,7 +11,10 @@ Item {
     id: root
 
     required property string sessionId
+    /// The canvas covers the session.
     property bool wide: false
+    /// The stage holds the session beside the canvas, so the session's menu offers the canvas more room.
+    property bool widens: false
     property bool chatting: false
     property bool projectEmbedded: false
     property bool zoomedSession: false
@@ -210,215 +213,113 @@ Item {
             Layout.rightMargin: 6
             spacing: 6
 
-            Loader {
-                active: root.dosi
-                visible: active
-                sourceComponent: Row {
+            Item {
+                id: lead
+
+                Layout.fillWidth: true
+                implicitHeight: 30
+                opacity: root.dosi || root.revealed ? 1 : 0
+
+                Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
 
-                    CanvasDock {
+                    Row {
+                        id: owner
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.wide && !root.dosi
+                        spacing: 8
+
+                        AgentMark {
+                            anchors.verticalCenter: parent.verticalCenter
+                            program: root.session.program || ""
+                            size: 20
+                            session: root.session
+                        }
+                        PlainLabel {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, 160)
+                            text: root.session.name || ""
+                            color: root.look.ink
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                    }
+                    CanvasSwitch {
                         anchors.verticalCenter: parent.verticalCenter
                         session: root.session
+                        look: root.look
                         chosen: root.section
-                        inPanel: true
-                        onPressed: section => Models.Canvas.show(root.sessionId, section)
-                        onCloseRequested: section => {
-                            Models.Canvas.close(root.sessionId, section);
-                            if (!Models.Canvas.showsSomething(root.sessionId))
-                                root.hide();
-                        }
-                        onOpenRequested: section => section === "browser" ? Models.Canvas.openBrowser(root.sessionId)
-                            : section === "screen" ? Models.Canvas.openScreen(root.sessionId)
-                            : Models.Canvas.show(root.sessionId, section)
-                        onAddRequested: Models.DesktopFiles.requestFiles(root.sessionId)
+                        named: true
+                        room: lead.width - (owner.visible ? owner.width + parent.spacing : 0)
+                            - (computer.visible ? computer.width + parent.spacing : 0)
+                        identifier: root.dosi ? "canvas.key" : "stage.tile." + root.sessionId + ".canvas"
+                        onPicked: section => Models.Canvas.show(root.sessionId, section)
                     }
                     KPicker {
+                        id: computer
+
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: values.length > 1
+                        visible: root.dosi && values.length > 1
                         objectName: "dosi.canvas.computer"
                         Accessible.name: qsTr("Computer")
-                        values: Models.Sessions.dosiCanvases.map(canvas => ({ value: canvas.computerId, label: canvas.hostLabel }))
+                        values: root.dosi ? Models.Sessions.dosiCanvases.map(canvas => ({ value: canvas.computerId, label: canvas.hostLabel })) : []
                         current: root.session.computerId || ""
                         onPicked: value => Models.DesktopState.dosiCanvasComputer = value
                     }
                 }
             }
-            Loader {
-                active: !root.dosi
-                visible: active
-                sourceComponent: Row {
-                    spacing: 2
-                    opacity: root.revealed ? 1 : 0
+            Row {
+                spacing: 2
+                opacity: root.dosi && !hover.hovered ? 0.6 : 1
 
-                    Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
 
-                    KIconButton {
-                        id: panelAdder
-
-                        visible: root.session.canControl === true
-                        glyph: "add"
-                        size: 26
-                        terminalLook: root.look
-                        open: panelAddMenu.visible
-                        objectName: "canvas.key.open"
-                        Accessible.id: objectName
-                        Accessible.name: qsTr("Open")
-                        onClicked: panelAddMenu.popup(panelAdder, 0, panelAdder.height + 4)
-
-                        KMenu {
-                            id: panelAddMenu
-
-                            property var choices: []
-
-                            onAboutToShow: choices = Models.Canvas.closedSections(root.sessionId)
-                            Instantiator {
-                                model: panelAddMenu.choices
-                                onObjectAdded: (index, item) => panelAddMenu.insertItem(index, item)
-                                onObjectRemoved: (index, item) => panelAddMenu.removeItem(item)
-                                delegate: KMenuItem {
-                                    required property string modelData
-
-                                    text: modelData === "browser" ? qsTr("Browser") : modelData === "screen" ? qsTr("Screen") : qsTr("Files")
-                                    iconName: modelData === "browser" ? "browser-a" : modelData === "screen" ? "display" : "stack"
-                                    objectName: "canvas.key.open." + modelData
-                                    onTriggered: modelData === "browser" ? Models.Canvas.openBrowser(root.sessionId)
-                                        : modelData === "screen" ? Models.Canvas.openScreen(root.sessionId)
-                                        : Models.Canvas.show(root.sessionId, modelData)
-                                }
-                            }
-                            KMenuItem {
-                                text: qsTr("Add a file…")
-                                iconName: "doc-add"
-                                objectName: "canvas.key.add"
-                                onTriggered: Models.DesktopFiles.requestFiles(root.sessionId)
-                            }
-                        }
-                    }
-                    KIconButton {
-                        glyph: root.wide ? "shrink" : "expand"
-                        size: 26
-                        terminalLook: root.look
-                        active: root.wide
-                        Accessible.name: root.wide ? qsTr("Side by side") : qsTr("More room")
-                        objectName: "canvas.wide"
-                        onClicked: root.widen(!root.wide)
-                    }
-                    KIconButton {
-                        visible: !!root.current && root.asks
-                        glyph: "message-agent"
-                        size: 26
-                        terminalLook: root.look
-                        Accessible.name: root.askTitle
-                        objectName: "canvas.ask"
-                        onClicked: root.ask(root.currentKey)
-                    }
+                KIconButton {
+                    visible: !!root.current && root.asks
+                    glyph: "message-agent"
+                    size: 26
+                    terminalLook: root.look
+                    Accessible.name: root.askTitle
+                    objectName: "canvas.ask"
+                    onClicked: root.ask(root.currentKey)
+                }
+                KIconButton {
+                    glyph: "canvas"
+                    size: 26
+                    terminalLook: root.look
+                    active: true
+                    Accessible.id: objectName
+                    Accessible.name: qsTr("Hide canvas")
+                    objectName: "canvas.hide"
+                    onClicked: root.hide()
                 }
             }
-            Item { Layout.fillWidth: true }
-            Loader {
-                active: root.dosi
-                visible: active
-                sourceComponent: Row {
-                    spacing: 0
-                    opacity: hover.hovered ? 1 : 0.28
-
-                    Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
-
-                    KIconButton {
-                        visible: !!root.current && root.asks
-                        glyph: "message-agent"
-                        size: 26
-                        terminalLook: root.look
-                        Accessible.name: root.askTitle
-                        objectName: "canvas.ask"
-                        onClicked: root.ask(root.currentKey)
-                    }
-                    KIconButton {
-                        glyph: "canvas"
-                        size: 26
-                        terminalLook: root.look
-                        Accessible.id: objectName
-                        Accessible.name: qsTr("Hide canvas")
-                        objectName: "canvas.hide"
-                        onClicked: root.hide()
-                    }
-                }
+            Rectangle {
+                visible: !root.dosi
+                Layout.preferredWidth: 1
+                Layout.preferredHeight: 14
+                color: KodosiTheme.alpha(root.look.hairline, 0.8)
             }
-            Loader {
-                active: !root.dosi
-                visible: active
-                sourceComponent: Row {
-                    spacing: 6
-
-                    CanvasDock {
-                        anchors.verticalCenter: parent.verticalCenter
-                        session: root.session
-                        chosen: root.section
-                        compact: true
-                        identifier: "stage.tile." + root.sessionId + ".canvas"
-                        visible: !!root.canvas && (root.files.length > 0 || !!root.canvas.browser || !!root.canvas.screen)
-                        onPressed: section => Models.Canvas.show(root.sessionId, section)
-                    }
-                    KIconButton {
-                        anchors.verticalCenter: parent.verticalCenter
-                        glyph: "canvas"
-                        size: 26
-                        terminalLook: root.look
-                        active: true
-                        Accessible.id: objectName
-                        Accessible.name: qsTr("Hide canvas")
-                        objectName: "canvas.hide"
-                        onClicked: root.hide()
-                    }
-                    Rectangle {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 1
-                        height: 14
-                        color: KodosiTheme.alpha(root.look.hairline, 0.8)
-                    }
-                    Row {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 0
-
-                        KIconButton {
-                            id: panelActionsKey
-
-                            glyph: "more"
-                            size: 26
-                            terminalLook: root.look
-                            open: panelActionsMenu.visible
-                            objectName: "stage.tile." + root.sessionId + ".actions"
-                            Accessible.id: objectName
-                            Accessible.name: qsTr("Actions")
-                            onClicked: panelActionsMenu.popup(panelActionsKey, panelActionsKey.width - panelActionsMenu.width, panelActionsKey.height + 4)
-
-                            SessionActionsMenu {
-                                id: panelActionsMenu
-
-                                chatting: root.chatting
-                                session: root.session
-                                sessionId: root.sessionId
-                                identifier: "stage.tile." + root.sessionId
-                                projectEmbedded: root.projectEmbedded
-                                zoomed: root.zoomedSession
-                                onCanvasRequested: section => Models.Canvas.show(root.sessionId, section)
-                                onShareRequested: root.shareSessionRequested(root.sessionId)
-                                onInspectRequested: root.inspectSessionRequested(root.sessionId)
-                                onFindRequested: root.findRequested()
-                            }
-                        }
-                        KIconButton {
-                            glyph: "close"
-                            size: 26
-                            terminalLook: root.look
-                            destructive: true
-                            objectName: "stage.tile." + root.sessionId + ".close"
-                            Accessible.id: objectName
-                            Accessible.name: qsTr("Close session")
-                            onClicked: root.closeRequested()
-                        }
-                    }
-                }
+            SessionKeys {
+                visible: !root.dosi
+                session: root.session
+                sessionId: root.sessionId
+                look: root.look
+                identifier: "stage.tile." + root.sessionId
+                chatting: root.chatting
+                projectEmbedded: root.projectEmbedded
+                zoomed: root.zoomedSession
+                canvasWidens: root.widens
+                canvasWide: root.wide
+                onWidenRequested: wide => root.widen(wide)
+                onShareRequested: root.shareSessionRequested(root.sessionId)
+                onInspectRequested: root.inspectSessionRequested(root.sessionId)
+                onFindRequested: root.findRequested()
+                onCloseRequested: root.closeRequested()
             }
         }
         Rectangle {
@@ -451,7 +352,7 @@ Item {
                         id: all
 
                         Layout.preferredHeight: 24
-                        implicitWidth: allRow.implicitWidth + 18
+                        implicitWidth: 26
                         hoverEnabled: true
                         objectName: "canvas.files.all"
                         Accessible.id: objectName
@@ -461,27 +362,12 @@ Item {
                         ToolTip.visible: hovered
                         ToolTip.delay: Tip.delay
                         contentItem: Item {
-                            Row {
-                                id: allRow
-
-                                x: 9
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 5
-
-                                KIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: KodosiTheme.scaled(12)
-                                    height: KodosiTheme.scaled(12)
-                                    name: "stack"
-                                    color: root.shelf ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                }
-                                PlainLabel {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: String(root.files.length)
-                                    color: root.shelf ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                    font.pixelSize: KodosiTheme.fontFootnote
-                                    font.weight: Font.Medium
-                                }
+                            KIcon {
+                                anchors.centerIn: parent
+                                width: KodosiTheme.scaled(12)
+                                height: KodosiTheme.scaled(12)
+                                name: "grid"
+                                color: root.shelf || all.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
                             }
                         }
                         background: Raised { radius: KodosiTheme.radiusXs; visible: root.shelf }
@@ -491,6 +377,9 @@ Item {
                         id: tabsArea
 
                         Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.preferredWidth: contentWidth
+                        Layout.maximumWidth: contentWidth
                         Layout.preferredHeight: 26
                         contentWidth: tabs.implicitWidth
                         clip: true
@@ -518,7 +407,7 @@ Item {
                                     readonly property bool selected: !root.shelf && modelData.key === root.currentKey
                                     readonly property bool fresh: !selected && Models.Canvas.revision >= 0
                                         && Models.Canvas.isNew(root.sessionId, modelData.key)
-                                    readonly property bool closing: hovered
+                                    readonly property bool closing: selected || hovered || activeFocus || removeKey.activeFocus
 
                                     function keepInView(): void {
                                         if (selected || activeFocus)
@@ -529,7 +418,7 @@ Item {
                                     }
 
                                     height: 24
-                                    implicitWidth: Math.min(200, tabRow.implicitWidth + 17)
+                                    implicitWidth: Math.min(220, tabRow.implicitWidth + 34)
                                     hoverEnabled: true
                                     objectName: "canvas.file." + modelData.key
                                     Accessible.id: objectName
@@ -545,14 +434,13 @@ Item {
                                             id: tabRow
 
                                             x: 7
-                                            width: Math.min(implicitWidth, tab.width - 17)
+                                            width: Math.min(implicitWidth, tab.width - 34)
                                             anchors.verticalCenter: parent.verticalCenter
                                             spacing: 5
 
                                             KIcon {
                                                 Layout.preferredWidth: KodosiTheme.scaled(12)
                                                 Layout.preferredHeight: KodosiTheme.scaled(12)
-                                                opacity: tab.closing ? 0 : 1
                                                 name: root.glyph(tab.modelData.kind)
                                                 solid: tab.selected
                                                 color: tab.selected ? KodosiTheme.accentStrong : KodosiTheme.inkFaint
@@ -577,7 +465,7 @@ Item {
                                             border.width: tab.visualFocus ? 1.5 : 0
                                             border.color: KodosiTheme.accentStrong
                                         }
-                                        BreathingDot { x: parent.width - 8; y: 2; size: 6; color: KodosiTheme.glowOrange; visible: tab.fresh }
+                                        BreathingDot { x: 2; y: 2; size: 6; color: KodosiTheme.glowOrange; visible: tab.fresh }
                                     }
                                     onClicked: Models.Canvas.pick(root.sessionId, modelData.key)
                                     T.ContextMenu.onRequested: position => root.openFileMenu(tab.modelData, tab, position)
@@ -586,8 +474,11 @@ Item {
                                     Component.onCompleted: keepInView()
 
                                     RemoveKey {
-                                        x: 5
+                                        id: removeKey
+
                                         z: 2
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 5
                                         anchors.verticalCenter: parent.verticalCenter
                                         size: 16
                                         visible: tab.closing
@@ -598,6 +489,16 @@ Item {
                             }
                         }
                     }
+                    KIconButton {
+                        visible: root.session.canControl === true
+                        glyph: "add"
+                        size: 26
+                        objectName: "canvas.files.add"
+                        Accessible.id: objectName
+                        Accessible.name: qsTr("Add a file…")
+                        onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
+                    }
+                    Item { Layout.fillWidth: true }
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -801,14 +702,14 @@ Item {
                                 compact: true
                                 iconName: "browser-a"
                                 text: qsTr("Open Browser")
-                                onClicked: Models.Canvas.openBrowser(root.sessionId)
+                                onClicked: Models.Canvas.show(root.sessionId, "browser")
                             }
                             KButton {
                                 visible: root.session.showsScreen === true
                                 compact: true
                                 iconName: "display"
                                 text: qsTr("Open Screen")
-                                onClicked: Models.Canvas.openScreen(root.sessionId)
+                                onClicked: Models.Canvas.show(root.sessionId, "screen")
                             }
                         }
                     }

@@ -234,7 +234,6 @@ void CanvasModel::observe()
     m_picks.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_lastFiles.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_fileOrders.removeIf([&](const auto& entry) { return gone(entry.key()); });
-    m_closed.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_opening.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_chosen.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_shelves.removeIf(gone);
@@ -275,7 +274,7 @@ QString CanvasModel::sectionOf(const QString& key)
     return key == browserItem || key == screenItem ? key : QStringLiteral("files");
 }
 
-QStringList CanvasModel::present(const QString& sessionId) const
+QStringList CanvasModel::sections(const QString& sessionId) const
 {
     const auto entries = shown(sessionId);
     const auto is = [](const QString& key) { return [key](const Shown& entry) { return entry.key == key; }; };
@@ -289,27 +288,9 @@ QStringList CanvasModel::present(const QString& sessionId) const
     return result;
 }
 
-bool CanvasModel::showsScreen(const QString& sessionId) const
-{
-    const auto session = m_sessions.session(sessionId);
-    return session && session->showsScreen;
-}
-
-quint64 CanvasModel::changedOf(const QString& sessionId, const QString& section) const
-{
-    quint64 newest = 0;
-    for (const auto& entry : shown(sessionId)) {
-        if (sectionOf(entry.key) == section)
-            newest = std::max(newest, entry.changed);
-    }
-    return newest;
-}
-
 QString CanvasModel::current(const QString& sessionId) const
 {
-    const auto open = sections(sessionId);
-    auto entries = shown(sessionId);
-    entries.removeIf([&](const Shown& entry) { return !open.contains(sectionOf(entry.key)); });
+    const auto entries = shown(sessionId);
     const auto pick = m_picks.value(sessionId);
     if (!pick.isEmpty() && std::ranges::any_of(entries, [&](const Shown& entry) { return entry.key == pick; }))
         return pick;
@@ -335,49 +316,22 @@ void CanvasModel::pick(const QString& sessionId, const QString& key)
     touch();
 }
 
-QStringList CanvasModel::sections(const QString& sessionId) const
-{
-    const auto closed = m_closed.value(sessionId);
-    auto result = present(sessionId);
-    result.removeIf([&](const QString& section) {
-        return closed.contains(section) && changedOf(sessionId, section) <= closed.value(section);
-    });
-    return result;
-}
-
 bool CanvasModel::showsSomething(const QString& sessionId) const
 {
     return !sections(sessionId).isEmpty();
 }
 
-QStringList CanvasModel::closedSections(const QString& sessionId) const
-{
-    const auto open = sections(sessionId);
-    const auto there = present(sessionId);
-    QStringList result;
-    for (const auto& section : { QStringLiteral("files"), browserItem, screenItem }) {
-        if (!open.contains(section)
-            && (section == browserItem || there.contains(section) || (section == screenItem && showsScreen(sessionId))))
-            result.append(section);
-    }
-    return result;
-}
-
-void CanvasModel::close(const QString& sessionId, const QString& section)
-{
-    settle(sessionId);
-    m_closed[sessionId].insert(section, changedOf(sessionId, section));
-    if (const auto pick = m_picks.value(sessionId); !pick.isEmpty() && sectionOf(pick) == section)
-        m_picks.remove(sessionId);
-    if (section == QStringLiteral("files"))
-        m_shelves.remove(sessionId);
-    else if (m_chosen.value(sessionId) == section)
-        m_chosen.remove(sessionId);
-    touch();
-}
-
 void CanvasModel::show(const QString& sessionId, const QString& section)
 {
+    if (section != QStringLiteral("files") && !sections(sessionId).contains(section)) {
+        expect(sessionId, section);
+        if (section == browserItem)
+            wake(sessionId);
+        else if (const auto error = ask(Asked::Act, sessionId, { { QStringLiteral("type"), QStringLiteral("showScreen") } });
+            !error.isEmpty())
+            emit problem(error);
+        return;
+    }
     if (section != QStringLiteral("files"))
         choose(sessionId, section);
     else
@@ -409,7 +363,6 @@ void CanvasModel::display(const QString& sessionId, const QString& section)
 {
     settle(sessionId);
     m_shut.remove(sessionId);
-    m_closed[sessionId].remove(section);
     if (section != QStringLiteral("files")) {
         m_picks.insert(sessionId, section);
     } else {
@@ -456,28 +409,6 @@ void CanvasModel::showShelf(const QString& sessionId, bool shown)
     else
         m_shelves.remove(sessionId);
     touch();
-}
-
-void CanvasModel::openBrowser(const QString& sessionId)
-{
-    if (present(sessionId).contains(browserItem)) {
-        show(sessionId, browserItem);
-        return;
-    }
-    expect(sessionId, browserItem);
-    wake(sessionId);
-}
-
-void CanvasModel::openScreen(const QString& sessionId)
-{
-    if (present(sessionId).contains(screenItem)) {
-        show(sessionId, screenItem);
-        return;
-    }
-    expect(sessionId, screenItem);
-    if (const auto error = ask(Asked::Act, sessionId, { { QStringLiteral("type"), QStringLiteral("showScreen") } });
-        !error.isEmpty())
-        emit problem(error);
 }
 
 QVariantMap CanvasModel::desktopWindows() const
@@ -550,7 +481,6 @@ void CanvasModel::desktopIntent(const QString& sessionId, const QVariantMap& int
 void CanvasModel::expect(const QString& sessionId, const QString& section)
 {
     m_shut.remove(sessionId);
-    m_closed[sessionId].remove(section);
     m_opening.insert(sessionId, section);
     choose(sessionId, section);
     touch();
@@ -653,7 +583,6 @@ void CanvasModel::reveal(const QString& sessionId, const QString& key)
 {
     settle(sessionId);
     m_shut.remove(sessionId);
-    m_closed[sessionId].remove(sectionOf(key));
     pick(sessionId, key);
     touch();
 }
@@ -1368,7 +1297,6 @@ void CanvasModel::reset()
     m_sequences.clear();
     m_picks.clear();
     m_lastFiles.clear();
-    m_closed.clear();
     m_opening.clear();
     m_chosen.clear();
     m_shelves.clear();

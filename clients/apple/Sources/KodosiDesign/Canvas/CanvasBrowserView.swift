@@ -32,6 +32,9 @@ public struct CanvasBrowserView: View {
     @State private var signInHelp = false
     @State private var tries = 0
     @State private var copies = 0
+    #if os(macOS)
+        @State private var pointedTab: String?
+    #endif
     @FocusState private var editing: Bool
 
     public init(browser: CanvasBrowser, feed: BrowserFeed, session: RuntimeSession, typing: Bool = false, ask: CanvasAsk? = nil) {
@@ -71,35 +74,12 @@ public struct CanvasBrowserView: View {
             if browser.state == .awake {
                 HStack(spacing: 4) {
                     tabStrip
-                    if width == .compact, browser.ownSignIns {
-                        SharedBrowserKey(height: control - 6)
-                    }
-                    IconButton(title: feed.listening ? "Mute on this device" : "Turn on sound on this device", bundle: .module,
-                               symbol: feed.listening ? .speaker.fill : .speaker, identifier: "canvas.browser.sound",
-                               size: max(control, 26), active: feed.listening)
-                    {
-                        feed.toggleSound()
-                    }
-                    .disabled(feed.window.selection == nil || feed.offline || !onScreen)
-                    IconButton(title: "Sign-in options", bundle: .module, symbol: .key, identifier: "canvas.browser.signIns",
-                               size: max(control, 26), open: signInHelp) { signInHelp.toggle() }
-                        .popover(isPresented: $signInHelp) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Sign-in options", bundle: .module).fontWeight(.semibold)
-                                Text("Passkeys aren’t available here. On the site, choose another option like a code or approval in its app.", bundle: .module)
-                                if browser.ownSignIns {
-                                    Text(SharedBrowserKey.explanation)
-                                } else {
-                                    Text("For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.",
-                                         bundle: .module)
-                                }
-                            }
-                            .appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: 260).padding(14)
-                            .presentationCompactAdaptation(.popover)
+                    #if os(iOS)
+                        if width == .compact, browser.ownSignIns {
+                            SharedBrowserKey(height: control - 6)
                         }
-                        .padding(.trailing, 6)
+                        HStack(spacing: 4) { pageKeys }.padding(.trailing, 6)
+                    #endif
                 }
                 .transition(.opacity)
             }
@@ -239,6 +219,37 @@ public struct CanvasBrowserView: View {
         }
     }
 
+    /// Sound on this device and the help for signing in. With ad blocking they are the keys of the page: the
+    /// Mac keeps the three together after the address, and the iPhone keeps these two beside its tabs.
+    @ContentBuilder
+    private var pageKeys: some View {
+        IconButton(title: feed.listening ? "Mute on this device" : "Turn on sound on this device", bundle: .module,
+                   symbol: feed.listening ? .speaker.fill : .speaker, identifier: "canvas.browser.sound",
+                   size: max(control, 26), active: feed.listening)
+        {
+            feed.toggleSound()
+        }
+        .disabled(feed.window.selection == nil || feed.offline || !onScreen)
+        IconButton(title: "Sign-in options", bundle: .module, symbol: .key, identifier: "canvas.browser.signIns",
+                   size: max(control, 26), open: signInHelp) { signInHelp.toggle() }
+            .popover(isPresented: $signInHelp) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Sign-in options", bundle: .module).fontWeight(.semibold)
+                    Text("Passkeys aren’t available here. On the site, choose another option like a code or approval in its app.", bundle: .module)
+                    if browser.ownSignIns {
+                        Text(SharedBrowserKey.explanation)
+                    } else {
+                        Text("For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.",
+                             bundle: .module)
+                    }
+                }
+                .appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 260).padding(14)
+                .presentationCompactAdaptation(.popover)
+            }
+    }
+
     private var tabs: [BrowserWindow.Tab] {
         if !feed.window.tabs.isEmpty {
             return feed.window.tabs
@@ -304,19 +315,7 @@ public struct CanvasBrowserView: View {
         let title = Self.title(of: tab)
         return Button { feed.send(.tab(tab.id)) } label: {
             HStack(spacing: 6) {
-                Group {
-                    if tab.loading, onScreen {
-                        Spinner(size: 10)
-                    } else if let icon = feed.icons[tab.id] {
-                        Image(decorative: icon, scale: 2).resizable().interpolation(.high)
-                            .frame(width: 14, height: 14)
-                            .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                    } else {
-                        Image(icon: .web).font(scaled: 10, weight: .semibold)
-                    }
-                }
-                .foregroundStyle(tab.active ? theme.colors.accentStrong : theme.colors.inkFaint)
-                .frame(width: 14)
+                tabMark(tab).foregroundStyle(tab.active ? theme.colors.accentStrong : theme.colors.inkFaint)
                 Text(title).lineLimit(1).truncationMode(.tail)
             }
             .appTextStyle(.footnote).fontWeight(.medium)
@@ -340,6 +339,37 @@ public struct CanvasBrowserView: View {
             RemoveKey(size: closeKey, title: String(localized: "Close tab", bundle: .module),
                       identifier: "canvas.browser.close.\(AccessibilityIdentifier.token(tab.id))") { feed.send(.closeTab(tab.id)) }
                 .padding(.trailing, 5)
+            #if os(macOS)
+                .opacity(tab.active || pointedTab == tab.id ? 1 : 0)
+            #endif
+        }
+        #if os(macOS)
+        .onHover { inside in
+            withAnimation(theme.motion.hover) {
+                if inside {
+                    pointedTab = tab.id
+                } else if pointedTab == tab.id {
+                    pointedTab = nil
+                }
+            }
+        }
+        #endif
+    }
+
+    /// What stands before a tab's name: the spinner while it loads, or the site's icon. A site without one gets
+    /// the globe on the iPhone and nothing on the Mac.
+    @ContentBuilder
+    private func tabMark(_ tab: BrowserWindow.Tab) -> some View {
+        if tab.loading, onScreen {
+            Spinner(size: 10).frame(width: 14)
+        } else if let icon = feed.icons[tab.id] {
+            Image(decorative: icon, scale: 2).resizable().interpolation(.high)
+                .frame(width: 14, height: 14)
+                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        } else {
+            #if os(iOS)
+                Image(icon: .web).font(scaled: 10, weight: .semibold).frame(width: 14)
+            #endif
         }
     }
 
@@ -378,6 +408,9 @@ public struct CanvasBrowserView: View {
                     feed.send(.adblock(enabled: enabled, site: site))
                 }
                 .padding(.leading, 4)
+                #if os(macOS)
+                    pageKeys
+                #endif
             }
             .disabled(browser.state != .awake)
             if browser.ownSignIns, width != .compact || browser.state != .awake {

@@ -154,7 +154,7 @@ struct SessionTileHeader: View {
                 .accessibilityIdentifier("\(stageId).unreachable")
             Button("Try again") { deps.account.retryConnection() }
                 .buttonStyle(.kodosi(.ghost, size: .small))
-                .opacity(showsActions ? 1 : 0.28)
+                .resting(!showsActions)
                 .accessibilityIdentifier("\(stageId).unreachable.retry")
         } else {
             if session.kind == .remote, session.isConnected, session.status == .offline {
@@ -171,7 +171,7 @@ struct SessionTileHeader: View {
                     Button(power.canWake ? "Wake" : "Waking…") { deps.power.wake(power.deviceId) }
                         .buttonStyle(.kodosi(.ghost, size: .small))
                         .disabled(!power.canWake)
-                        .opacity(showsActions ? 1 : 0.28)
+                        .resting(!showsActions)
                         .accessibilityIdentifier("\(stageId).offline.wake")
                 }
             }
@@ -183,6 +183,8 @@ struct SessionTileHeader: View {
     }
 }
 
+/// The end of a session's header and of its open canvas's header: Record meeting, the canvas key, and the
+/// session's menu and Close. Beside a closed canvas the short switch says what the canvas holds.
 struct SessionTileTrailingControls: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
@@ -193,6 +195,10 @@ struct SessionTileTrailingControls: View {
     let showsActions: Bool
     let isClosing: Bool
     var compact = false
+    /// The open canvas covers the session.
+    var canvasWide = false
+    /// Gives the canvas the session's room or takes it back, where the stage holds both.
+    var widen: ((Bool) -> Void)?
     var find: (() -> Void)?
     let close: () -> Void
 
@@ -212,14 +218,10 @@ struct SessionTileTrailingControls: View {
         HStack(spacing: 6) {
             if let target = MeetingTarget(session) {
                 MeetingKey(target: target)
-                    .opacity(showsActions || (deps.listener.busy && deps.listener.target == target) ? 1 : 0.28)
+                    .resting(!showsActions && !(deps.listener.busy && deps.listener.target == target))
             }
-            if hasCanvas, !compact {
-                CanvasDock(
-                    session: session, store: deps.canvas,
-                    chosen: canvasOpen ? deps.canvas.current(session)?.section : nil,
-                    identifier: "\(stageId).canvas", compact: true,
-                ) { section in
+            if hasCanvas, !canvasOpen, !compact {
+                CanvasSwitch(session: session, chosen: nil, identifier: "\(stageId).canvas") { section in
                     canvasPlace.show(session, section)
                 }
                 .transition(AnyTransition.pop)
@@ -240,13 +242,21 @@ struct SessionTileTrailingControls: View {
                 .fill(theme.colors.hairline.opacity(0.8))
                 .frame(width: 1, height: 14)
             HStack(spacing: 0) {
-                SessionActions(session: session, stageId: stageId, isFocused: isFocused, projectEmbedded: projectEmbedded, find: find)
+                SessionActions(session: session, stageId: stageId, isFocused: isFocused, projectEmbedded: projectEmbedded,
+                               canvasWide: canvasWide, widen: widen, find: find)
                 IconButton(title: "Close session", symbol: .close, identifier: "\(stageId).close", size: 26, destructive: true, action: close)
                     .disabled(!session.canClose || isClosing)
             }
-            .opacity(showsActions ? 1 : 0.28)
+            .resting(!showsActions)
         }
         .animation(theme.motion.snappy, value: hasCanvas)
+    }
+}
+
+extension View {
+    /// The keys of a tile you are not working in stand back.
+    func resting(_ rests: Bool) -> some View {
+        opacity(rests ? 0.6 : 1)
     }
 }
 
@@ -329,6 +339,8 @@ private struct SessionName: View {
     }
 }
 
+/// The session's menu: its work first (find, the branch's changes), then its place on the stage and who it is
+/// shared with.
 private struct SessionActions: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
@@ -337,6 +349,8 @@ private struct SessionActions: View {
     let stageId: String
     let isFocused: Bool
     let projectEmbedded: Bool
+    let canvasWide: Bool
+    let widen: ((Bool) -> Void)?
     var find: (() -> Void)?
     @State private var open = false
     @State private var hovered = false
@@ -367,38 +381,17 @@ private struct SessionActions: View {
     private var menu: some View {
         VStack(alignment: .leading, spacing: 2) {
             if let find {
-                PanelMenuRow(Text("Find in chat"), icon: .symbol(.search), identifier: "\(stageId).find") {
-                    open = false
-                    find()
+                PanelMenuRow(Text("Find in chat"), icon: .symbol(.search), identifier: "\(stageId).find", action: find)
+            }
+            if session.changes != nil {
+                PanelMenuRow(Text(BranchChangesKey.title), icon: .symbol(.diff), identifier: "\(stageId).showChanges") {
+                    deps.showChanges(session)
+                    canvasPlace.show(session, .files)
                 }
+            }
+            if find != nil || session.changes != nil {
                 PanelMenuDivider()
             }
-            if session.canControl {
-                PanelMenuHeader(title: "Canvas")
-                if session.changes != nil {
-                    PanelMenuRow(Text(BranchChangesKey.title), icon: .symbol(.diff), identifier: "\(stageId).showChanges") {
-                        deps.showChanges(session)
-                        canvasPlace.show(session, .files)
-                    }
-                }
-                PanelMenuRow(Text("Open Browser"), icon: .symbol(.browserA), identifier: "\(stageId).browser") {
-                    deps.openBrowser(of: session)
-                    canvasPlace.show(session, .browser)
-                }
-                if session.showsScreen == true {
-                    PanelMenuRow(Text("Open Screen"), icon: .symbol(CanvasSymbol.screen), identifier: "\(stageId).screen") {
-                        deps.openScreen(of: session)
-                        canvasPlace.show(session, .screen)
-                    }
-                }
-                PanelMenuRow(Text("Add a File…"), icon: .symbol(CanvasSymbol.addFile), identifier: "\(stageId).addFile") {
-                    if deps.addFile(to: session) {
-                        canvasPlace.show(session, .files)
-                    }
-                }
-                PanelMenuDivider()
-            }
-            PanelMenuHeader(title: "Session")
             PanelMenuRow(Text("Minimize"), icon: .symbol(.minimize), identifier: "\(stageId).minimize") {
                 deps.dismissSession(session.id)
             }
@@ -408,6 +401,13 @@ private struct SessionActions: View {
                              identifier: "\(stageId).focus")
                 {
                     deps.workbench.toggleFocus(session.id)
+                }
+            }
+            if let widen {
+                PanelMenuRow(Text(canvasWide ? "Side by side" : "More room for the canvas"), icon: .symbol(.canvas),
+                             identifier: "\(stageId).canvasWide")
+                {
+                    widen(!canvasWide)
                 }
             }
             if session.isOwner {

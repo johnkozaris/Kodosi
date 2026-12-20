@@ -315,14 +315,17 @@ Dès que le canvas contient un élément, l'en-tête de la session ajoute les bo
 **Navigateur**, accompagnés d'un point cuivré en cas de nouveauté :
 
 - Cliquez sur l'un ou l'autre bouton pour ouvrir le canvas à côté de la session.
-- Cliquez sur **Plus d'espace** pour laisser le canvas occuper la scène tout en réduisant la
-  session dans un coin.
-- Fermez un panneau avec la croix `×` de son bouton, et rouvrez-le avec `+`.
-- Ouvrez le navigateur manuellement via **Ouvrir le navigateur** dans le menu d'actions, ou ajoutez
-  des fichiers via **Ajouter un fichier…** (ou par glisser-déposer sur le canvas), ce qui copie
-  également le fichier dans le dossier de la session.
+- Le canvas ouvert affiche **Fichiers**, **Navigateur** et, là où l'ordinateur peut en montrer un,
+  **Écran**. Un bouton plus pâle ne contient encore rien : cliquez sur **Navigateur** pour ouvrir le
+  navigateur partagé, ou sur **Fichiers** pour ajouter un fichier. Le `+` qui suit les onglets de
+  fichiers en ajoute un autre, tout comme un glisser-déposer sur le canvas. Un fichier ajouté est
+  également copié dans le dossier de la session.
+- Choisissez **Plus d'espace pour le canvas** dans le menu d'actions de la session pour laisser le
+  canvas occuper la scène tout en réduisant la session dans un coin. **Côte à côte**, dans le même
+  menu, ou un clic sur la petite session la ramène.
 - Sur iPhone, le bouton du canvas se trouve dans la barre de la session, et un bandeau signale les
-  éléments ajoutés ou mis à jour avec un bouton **Ouvrir**.
+  éléments ajoutés ou mis à jour avec un bouton **Ouvrir**. Là, fermez un panneau avec la croix `×`
+  de son bouton, et rouvrez-le avec `+`, qui ouvre aussi le navigateur ou ajoute un fichier.
 
 ### Documents en direct et pages
 
@@ -425,7 +428,8 @@ vous quittez Kodosi. Pour obtenir uniquement la transcription, désactivez
     en tant qu'administrateur, et l'écran apparaît comme verrouillé pendant que Windows demande
     l'approbation d'un administrateur. L'icône indiquant qui regarde peut se cacher derrière le ^ de
     la barre des tâches jusqu'à ce que vous l'épingliez.
-- Choisissez **Ouvrir l’écran** dans le menu d'actions d'une session de cet ordinateur, ou laissez
+- Ouvrez le canvas d'une session de cet ordinateur et cliquez sur **Écran** (sur iPhone, choisissez
+  **Ouvrir l’écran** dans le menu d'actions de la session), ou laissez
   son agent exécuter `kodosi show screen`. Sélectionnez un autre écran ou, sur un Mac, une seule
   fenêtre au-dessus de l'écran, pincez pour zoomer, puis pointez, cliquez et tapez comme si vous
   étiez devant l'ordinateur. Les raccourcis fonctionnent selon la lettre sur laquelle vous appuyez,
