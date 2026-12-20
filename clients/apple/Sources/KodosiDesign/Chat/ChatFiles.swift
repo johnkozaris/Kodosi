@@ -233,13 +233,10 @@ public struct ChatAttachKey: View {
 public extension View {
     func takesFiles(_ attachments: DraftAttachments, enabled: Bool) -> some View {
         modifier(ChatFileDropping(attachments: attachments, enabled: enabled))
+        #if os(macOS)
+            .environment(\.composerAttachments, enabled ? attachments : nil)
+        #endif
     }
-
-    #if os(macOS)
-        func pastesFiles(_ attachments: DraftAttachments, enabled: Bool) -> some View {
-            environment(\.composerAttachments, enabled ? attachments : nil)
-        }
-    #endif
 }
 
 private struct ChatFileDropping: ViewModifier {
@@ -272,7 +269,7 @@ private struct ChatFileDropping: ViewModifier {
             .init(UTType.webP.identifier), .init(UTType.heic.identifier), .tiff,
         ]
 
-        func paste(from board: NSPasteboard) -> Bool {
+        func attach(from board: NSPasteboard) -> Bool {
             let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             for file in files {
                 attach(file: { file }, copied: false)

@@ -314,7 +314,6 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 onEscape: { mentioning.dismiss(query: mentionQuery) },
             )
             .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 4)
-            .pastesFiles(chat.attachments, enabled: takesKeys && chat.canWriteMessage)
         #else
             TextField(placeholder, text: $chat.draft, selection: $selection, axis: .vertical)
                 .textFieldStyle(.plain)

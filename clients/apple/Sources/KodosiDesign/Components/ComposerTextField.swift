@@ -163,6 +163,7 @@
             view.isEditable = editable
             view.isSelectable = editable
             view.attachments = editable && context.environment.onScreen ? context.environment.composerAttachments : nil
+            view.takesKeys = context.environment.chatTakesKeys
             view.setAccessibilityIdentifier(identifier)
             view.setAccessibilityLabel(accessibilityLabelText ?? placeholder)
             view.setAccessibilityPlaceholderValue(placeholder)
@@ -431,19 +432,28 @@
         var maxLines = 8
         var onFocusChange: ((Bool) -> Void)?
         weak var attachments: DraftAttachments?
+        var takesKeys = false
 
         override public var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
-            guard attachments != nil else { return super.readablePasteboardTypes }
+            guard takesKeys, attachments != nil else { return super.readablePasteboardTypes }
             return [.fileURL] + super.readablePasteboardTypes + DraftAttachments.pictureTypes
         }
 
         override public func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-            if let attachments, isEditable, let window, window.isKeyWindow, window.firstResponder === self, !isHiddenOrHasHiddenAncestor,
-               attachments.paste(from: board)
-            {
-                return true
+            if type == .fileURL || DraftAttachments.pictureTypes.contains(type) {
+                guard takesKeys, let window, window.isKeyWindow, window.firstResponder === self else { return false }
+                return attach(from: board)
             }
             return super.readSelection(from: board, type: type)
+        }
+
+        override public func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+            // A drop targets the field under the pointer, even in a window without keyboard focus.
+            attach(from: sender.draggingPasteboard) || super.performDragOperation(sender)
+        }
+
+        private func attach(from board: NSPasteboard) -> Bool {
+            isEditable && !isHiddenOrHasHiddenAncestor && attachments?.attach(from: board) == true
         }
 
         var placeholder = "" {
