@@ -3,6 +3,9 @@ import ImageIO
 import KodosiBridge
 import PDFKit
 import SwiftUI
+#if os(macOS)
+    import AppKit
+#endif
 
 #if os(iOS)
     private let row: CGFloat = 44
@@ -199,9 +202,46 @@ public struct CanvasFilesBar<Actions: View>: View {
                         .allowsHitTesting(false).transition(AnyTransition.pop)
                 }
             }
-            .contextMenu { actions(file) }
+            .fileMenu { actions(file) }
     }
 }
+
+private extension View {
+    func fileMenu(@ContentBuilder _ items: @escaping () -> some View) -> some View {
+        #if os(macOS)
+            // SwiftUI's context-menu responder retains its delegate and the entire closed canvas.
+            overlay { FileMenuSource { NSHostingMenu(rootView: items()) } }
+                .accessibilityActions { items() }
+        #else
+            contextMenu(menuItems: items)
+        #endif
+    }
+}
+
+#if os(macOS)
+    private struct FileMenuSource: NSViewRepresentable {
+        let makeMenu: () -> NSMenu
+
+        func makeNSView(context _: Context) -> Target { Target() }
+
+        func updateNSView(_ view: Target, context _: Context) {
+            view.makeMenu = makeMenu
+        }
+
+        final class Target: NSView {
+            var makeMenu: (() -> NSMenu)?
+
+            override func hitTest(_ point: NSPoint) -> NSView? {
+                guard let event = NSApp.currentEvent,
+                      event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+                else { return nil }
+                return super.hitTest(point)
+            }
+
+            override func menu(for _: NSEvent) -> NSMenu? { makeMenu?() }
+        }
+    }
+#endif
 
 struct RemoveKey: View {
     @Environment(\.theme) private var theme
@@ -264,7 +304,7 @@ public struct CanvasShelf<Actions: View>: View {
                 ForEach(Array(files)) { file in
                     CanvasCard(file: file, content: store.stored(file, in: session.id), news: store.isNew(.item(file), in: session.id),
                                remove: { remove(file) }, action: { pick(file.key) })
-                        .contextMenu { actions(file) }
+                        .fileMenu { actions(file) }
                         .transition(.scale(scale: 0.94).combined(with: .opacity))
                 }
             }

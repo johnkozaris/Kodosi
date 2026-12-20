@@ -23,6 +23,7 @@ public struct CanvasAsk {
 
 public struct CanvasPageView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.onScreen) private var onScreen
     @Environment(\.theme) private var theme
     let key: String
     let frames: CanvasFrames
@@ -31,6 +32,12 @@ public struct CanvasPageView: View {
     let otherComputer: String?
     let ask: CanvasAsk?
     @State private var frame: CanvasFrame?
+    @State private var loads: AsyncStream<Load?>.Continuation?
+
+    private struct Load {
+        let content: Data
+        let revision: UInt64
+    }
 
     public init(key: String, frames: CanvasFrames, content: Data?, revision: UInt64, otherComputer: String?, ask: CanvasAsk? = nil) {
         self.key = key
@@ -43,30 +50,54 @@ public struct CanvasPageView: View {
 
     public var body: some View {
         ZStack {
-            if let frame {
+            if frame?.state == .failed(revision), content != nil {
+                SessionStateCard(symbol: .warning, title: String(localized: "This did not load", bundle: .module), message: nil, working: false) {
+                    Button(action: load) { Text("Try again", bundle: .module) }
+                        .buttonStyle(.kodosi(.secondary))
+                        .accessibilityIdentifier("canvas.page.retry")
+                }
+            } else if let frame {
                 WebView(frame.page)
                     .webViewLinkPreviews(.disabled)
                     .webViewBackForwardNavigationGestures(.disabled)
                     .overlay { selectionKey(frame) }
+                    .modifier(CanvasPageCover(kind: .page, ready: content != nil && frame.revision == revision))
+            } else {
+                CanvasLoading(kind: .page)
             }
         }
-        .modifier(CanvasPageCover(kind: .page, ready: content != nil && frame?.revision == revision))
-        .task(id: content == nil ? nil : revision) {
-            guard !Task.isCancelled else { return }
-            let frame = frame ?? CanvasFrame()
-            self.frame = frame
-            frames.hold(frame, for: key)
-            guard let content else { return }
-            frame.links.open = openURL
-            frame.links.otherComputer = otherComputer
-            await frame.show(content, revision: revision)
+        .task {
+            // Cancelling a WebPage navigation can stop its successor. Finish one at a time;
+            // keep only the newest pending revision, or none when the page is hidden.
+            let (stream, loads) = AsyncStream.makeStream(of: Load?.self, bufferingPolicy: .bufferingNewest(1))
+            self.loads = loads
+            load()
+            for await case let next? in stream {
+                guard !Task.isCancelled else { return }
+                if frame?.revision == next.revision { continue }
+                let frame = frame ?? CanvasFrame()
+                self.frame = frame
+                frames.hold(frame, for: key)
+                frame.links.open = openURL
+                frame.links.otherComputer = otherComputer
+                await frame.show(next.content, revision: next.revision)
+            }
+        }
+        .onChange(of: onScreen && content != nil ? revision : nil) {
+            if frame?.state != .failed(revision) { load() }
         }
         .onDisappear {
+            loads?.finish()
+            loads = nil
             if let frame {
                 frames.release(frame, for: key)
             }
             frame = nil
         }
+    }
+
+    private func load() {
+        loads?.yield(onScreen ? content.map { Load(content: $0, revision: revision) } : nil)
     }
 
     private func selectionKey(_ frame: CanvasFrame) -> some View {
@@ -168,6 +199,12 @@ public final class CanvasFrames {
 @MainActor
 @Observable
 final class CanvasFrame {
+    enum State: Equatable {
+        case loading
+        case ready(UInt64)
+        case failed(UInt64)
+    }
+
     nonisolated static let scheme = "kodosi-canvas"
     nonisolated static let policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
         + "font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'"
@@ -181,12 +218,16 @@ final class CanvasFrame {
     @ObservationIgnored let page: WebPage
     @ObservationIgnored let links = CanvasLinks()
     private(set) var selection: CanvasSelection?
-    private(set) var revision: UInt64?
+    private(set) var state = State.loading
+    var revision: UInt64? {
+        if case let .ready(revision) = state { return revision }
+        return nil
+    }
+
     @ObservationIgnored private let document = CanvasDocument()
     @ObservationIgnored private let watcher = SelectionWatcher()
     @ObservationIgnored private let scripts: WKUserContentController
     @ObservationIgnored private var shown = 0
-    @ObservationIgnored private var loaded = 0
     @ObservationIgnored private var place: [Double]?
 
     init() {
@@ -212,37 +253,39 @@ final class CanvasFrame {
     }
 
     func show(_ content: Data, revision: UInt64) async {
-        let remembersPlace = self.revision != nil && loaded == shown
-        shown += 1
-        let showing = shown
+        let remembersPlace = self.revision != nil
+        state = .loading
         if remembersPlace {
-            let previous = try? await page.callJavaScript(
+            place = try? await page.callJavaScript(
                 "return [scrollX, scrollY, innerHeight + scrollY >= document.documentElement.scrollHeight - 8 ? 1 : 0]",
                 contentWorld: .defaultClient,
             ) as? [Double]
-            guard !Task.isCancelled, showing == shown else { return }
-            place = previous
+            guard !Task.isCancelled else { return }
         }
         selection = nil
+        shown += 1
         let url = document.publish(content, as: shown)
         do {
             for try await _ in page.load(URLRequest(url: url)) {}
-        } catch { return }
-        guard !Task.isCancelled, showing == shown else { return }
-        if let place, place.count == 3 {
-            let end = place[2] > 0 ? "document.documentElement.scrollHeight" : "y"
-            _ = try? await page.callJavaScript("scrollTo(x, \(end))", arguments: ["x": place[0], "y": place[1]], contentWorld: .defaultClient)
+            guard !Task.isCancelled else { return }
+            if let place, place.count == 3 {
+                let end = place[2] > 0 ? "document.documentElement.scrollHeight" : "y"
+                _ = try? await page.callJavaScript("scrollTo(x, \(end))", arguments: ["x": place[0], "y": place[1]], contentWorld: .defaultClient)
+            }
+            if shown > 1 {
+                try await page.waitForCanvasDrawing()
+            }
+            guard !Task.isCancelled else { return }
+            state = .ready(revision)
+        } catch {
+            guard !Task.isCancelled else { return }
+            state = .failed(revision)
         }
-        if showing > 1 {
-            do { try await page.waitForCanvasDrawing() } catch { return }
-        }
-        guard !Task.isCancelled, showing == shown else { return }
-        loaded = showing
-        self.revision = revision
     }
 
     func selectedWords() async -> String? {
-        try? await page.callJavaScript("return getSelection().toString()", contentWorld: .defaultClient) as? String
+        guard revision != nil else { return nil }
+        return try? await page.callJavaScript("return getSelection().toString()", contentWorld: .defaultClient) as? String
     }
 
     func clearSelection() {
