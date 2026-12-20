@@ -8,6 +8,7 @@
 #include <kodosi_runtime.h>
 
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonValue>
 #include <QUuid>
@@ -158,9 +159,9 @@ bool SessionActionsModel::activateInProject(const QString& id)
     return opened;
 }
 
-void SessionActionsModel::giveTypedKeys(const QString& id)
+void SessionActionsModel::giveTypedKeys(const QString& id, QObject* target)
 {
-    m_typeAhead.deliver(id);
+    m_typeAhead.deliver(id, target);
 }
 
 void SessionActionsModel::pickFace(const QString& id, const QString& face)
@@ -185,7 +186,6 @@ void SessionActionsModel::markUnread(const QString& id, bool unread)
 
 void SessionActionsModel::completeCreation(const QString& id, const QString& projectId)
 {
-    m_typeAhead.expect(id);
     if (projectId.isEmpty()) {
         if (m_sessions.containsSession(id)) activate(id);
         else m_activeLink = DeepLinkDestination { .sessionId = id };
@@ -230,10 +230,7 @@ void SessionActionsModel::dropRemote(const QString& id)
 bool SessionActionsModel::resume(
     const QString& provider, const QString& nativeConversationId, const QString& workingDirectory)
 {
-    if (!createInternal({}, workingDirectory, provider, nativeConversationId))
-        return false;
-    m_settings.setWorkingDirectory(workingDirectory);
-    return true;
+    return !createInternal({}, workingDirectory, provider, nativeConversationId).isEmpty();
 }
 
 void SessionActionsModel::suggestBranch()
@@ -245,7 +242,7 @@ void SessionActionsModel::suggestBranch()
 bool SessionActionsModel::createOnBranch(const QString& directory, const QString& branch)
 {
     const auto name = branch.trimmed();
-    return !directory.isEmpty() && !name.isEmpty() && createInternal(name, directory, {}, {}, {}, name);
+    return !directory.isEmpty() && !name.isEmpty() && !createInternal(name, directory, {}, {}, {}, name).isEmpty();
 }
 
 bool SessionActionsModel::create(const QString& name, const QString& directory, const QString& command,
@@ -263,11 +260,7 @@ bool SessionActionsModel::create(const QString& name, const QString& directory, 
         line.insert(QStringLiteral("computer"), computer);
     if (!like.isEmpty())
         line.insert(QStringLiteral("like"), like);
-    if (!createInternal(name, directory, {}, {}, projectId, {}, line))
-        return false;
-    if (computer.isEmpty())
-        m_settings.setWorkingDirectory(directory);
-    return true;
+    return !createInternal(name, directory, {}, {}, projectId, {}, line).isEmpty();
 }
 
 bool SessionActionsModel::createInFolder(const QString& key)
@@ -303,21 +296,23 @@ bool SessionActionsModel::openQuick(const QString& like)
         return false;
     const auto selected = m_sessions.session(m_desktop.selectedSessionId());
     const auto folder = selected && selected->kind == QStringLiteral("local") ? selected->workingDirectory : QString();
-    if (!create({}, QFileInfo(folder).isDir() ? folder : m_settings.effectiveWorkingDirectory(), {}, {}, {}, {}, {},
-            like))
-        return false;
-    m_typeAhead.hold();
-    return true;
+    QJsonObject line;
+    if (!like.isEmpty())
+        line.insert(QStringLiteral("like"), like);
+    const auto directory = QFileInfo(folder).isDir() ? folder : m_settings.effectiveWorkingDirectory();
+    const auto request = createInternal({}, directory, {}, {}, {}, {}, line);
+    m_typeAhead.hold(QGuiApplication::focusWindow(), request);
+    return !request.isEmpty();
 }
 
-bool SessionActionsModel::createInternal(const QString& name, const QString& directory,
+QString SessionActionsModel::createInternal(const QString& name, const QString& directory,
     const QString& provider, const QString& nativeConversationId, const QString& projectId,
     const QString& branch, const QJsonObject& line)
 {
     const auto title = name.trimmed();
     if (!title.isEmpty() && !Workspace::validName(title)) {
         m_workspace.setError(tr("Use a name of 1 to 128 UTF-8 bytes."));
-        return false;
+        return {};
     }
     QJsonObject values;
     if (!title.isEmpty())
@@ -339,14 +334,17 @@ bool SessionActionsModel::createInternal(const QString& name, const QString& dir
     if (!nativeConversationId.isEmpty()) {
         if (provider != QStringLiteral("claude") && provider != QStringLiteral("copilot")) {
             m_workspace.setError(tr("Choose a supported provider."));
-            return false;
+            return {};
         }
         values.insert(QStringLiteral("resume"),
             QJsonObject { { QStringLiteral("provider"), provider },
                 { QStringLiteral("nativeConversationId"), nativeConversationId } });
     }
-    return !m_workspace.sendTracked(
-        Workspace::PendingDomain::Session, QStringLiteral("session.create"), values, {}, projectId).isEmpty();
+    const auto request = m_workspace.sendTracked(
+        Workspace::PendingDomain::Session, QStringLiteral("session.create"), values, {}, projectId);
+    if (!request.isEmpty() && branch.isEmpty() && !line.contains(QStringLiteral("computer")))
+        m_settings.setWorkingDirectory(directory);
+    return request;
 }
 
 bool SessionActionsModel::command(

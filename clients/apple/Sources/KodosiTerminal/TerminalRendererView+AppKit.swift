@@ -4,6 +4,13 @@
     import SwiftUI
     import Synchronization
 
+    public extension TerminalRendererSession {
+        func acceptsInput(from target: NSView) -> Bool {
+            guard let view = target as? TerminalRendererHostedView else { return false }
+            return view.owner === self && view.allowsInput
+        }
+    }
+
     @MainActor
     public struct TerminalRendererView: View {
         @ObservedObject private var session: TerminalRendererSession

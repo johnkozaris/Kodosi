@@ -152,7 +152,7 @@ Item {
         reportShown();
     }
     onShownChanged: reportShown()
-    onTakesKeysChanged: if (takesKeys) Models.SessionActions.giveTypedKeys(sessionId)
+    onTakesKeysChanged: if (takesKeys) Models.SessionActions.giveTypedKeys(sessionId, terminal)
 
     Connections {
         function onModelReset() {

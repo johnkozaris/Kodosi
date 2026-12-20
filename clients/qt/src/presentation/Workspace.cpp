@@ -356,8 +356,11 @@ void Workspace::receiveResult(const QString& type, const QJsonObject& event)
     if (pending.operation == QStringLiteral("session.suggestBranch"))
         emit m_sessionActions.branchSuggested(event.value(QStringLiteral("branch")).toString());
     const auto created = event.value(QStringLiteral("sessionId")).toString();
-    if (pending.operation == QStringLiteral("session.create") && !created.isEmpty())
-        m_sessionActions.completeCreation(created, pending.projectId);
+    if (pending.operation == QStringLiteral("session.create")) {
+        m_sessionActions.m_typeAhead.expect(id, created);
+        if (!created.isEmpty())
+            m_sessionActions.completeCreation(created, pending.projectId);
+    }
     if (pending.operation == QStringLiteral("session.attachProject") && !pending.projectId.isEmpty())
         m_sessionActions.showInProject(pending.sessionId, pending.projectId);
     if (pending.operation == QStringLiteral("project.open") && pending.projectId == m_projects.m_selectedId) {
@@ -692,6 +695,8 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         }
         if (pending.operation == QStringLiteral("session.close"))
             m_desktop.cancelClosing(pending.sessionId);
+        if (pending.operation == QStringLiteral("session.create"))
+            m_sessionActions.m_typeAhead.expect(id, {});
         m_pending.remove(id);
         notifyBusy();
     }
@@ -725,9 +730,6 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         setError(message);
     if (type == QStringLiteral("session.error") && operation == QStringLiteral("session.list")) {
         m_sessions.fail(message);
-    }
-    if (type == QStringLiteral("session.error") && operation == QStringLiteral("session.create")) {
-        m_sessionActions.m_typeAhead.drop();
     }
 }
 }

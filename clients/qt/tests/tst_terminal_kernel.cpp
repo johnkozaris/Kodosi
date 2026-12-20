@@ -451,7 +451,6 @@ void TerminalKernelTest::hiddenAndDisabledTerminalRejectsInputAndCancelsRetries(
     hiddenIme.setCommitString(QStringLiteral("hidden"));
     QCoreApplication::sendEvent(&view, &hiddenIme);
     QVERIFY(!view.inputMethodQuery(Qt::ImEnabled).toBool());
-    QTest::qWait(80);
     QCOMPARE(dispatcher.inputCommands.size(), beforeHidden);
     container.setVisible(true);
     dispatcher.busyInputCommands = 0;
@@ -461,7 +460,6 @@ void TerminalKernelTest::hiddenAndDisabledTerminalRejectsInputAndCancelsRetries(
     QCOMPARE(dispatcher.inputCommands.size(), beforeHidden + 1);
     container.setEnabled(false);
     QCoreApplication::sendEvent(&view, &hiddenIme);
-    QTest::qWait(80);
     QCOMPARE(dispatcher.inputCommands.size(), beforeHidden + 1);
     container.setEnabled(true);
     window.hide();
@@ -849,8 +847,10 @@ void TerminalKernelTest::terminalViewGatesDeniedCommandsAndRevocation()
             .toString(),
         QStringLiteral("session.focus"));
     QCOMPARE(dispatcher.terminalCommands.size(), 3);
-    QTest::qWait(40);
-    QCOMPARE(dispatcher.inputCommands.size(), inputAttempts);
+    QKeyEvent next(QEvent::KeyPress, Qt::Key_B, Qt::NoModifier, QStringLiteral("b"));
+    QCoreApplication::sendEvent(&view, &next);
+    QCOMPARE(dispatcher.inputCommands.size(), inputAttempts + 1);
+    QCOMPARE(dispatcher.inputCommands.last(), QByteArrayLiteral("b"));
     QVERIFY(!view.readOnly());
     QVERIFY(view.canSendInput());
 }
@@ -1152,7 +1152,6 @@ void TerminalKernelTest::terminalProgramsReadTheClipboardOnlyWhenAllowed()
     QCOMPARE(dispatcher.inputCommands.last(), QByteArrayLiteral("\x1b]52;c;\x1b\\"));
 
     view.answerClipboardRead(true);
-    QTest::qWait(20);
     QCOMPARE(dispatcher.inputCommands.size(), 2);
     window.hide();
 }
@@ -1284,10 +1283,7 @@ void TerminalKernelTest::terminalViewRetriesRevocationBlurBeforeRefocus()
     view.setTerminalInteraction(true, false);
     QCOMPARE(dispatcher.terminalCommands.size(), 2);
 
-    QTRY_COMPARE_WITH_TIMEOUT(
-        dispatcher.terminalCommands.size(),
-        4,
-        250);
+    QTRY_COMPARE(dispatcher.terminalCommands.size(), 4);
     const QStringList types {
         dispatcher.terminalCommands.at(0)
             .value(QStringLiteral("type")).toString(),
@@ -1418,13 +1414,9 @@ void TerminalKernelTest::terminalViewSendsItsSizeOnlyWhileItMayResize()
         deniedSubscription,
         QStringLiteral("denied-incarnation")));
     makeTerminalReady(registry, deniedSubscription);
-    QTest::qWait(20);
     QCOMPARE(dispatcher.terminalCommands.size(), beforeDenied);
     denied.setTerminalInteraction(false, true);
-    QTRY_COMPARE_WITH_TIMEOUT(
-        dispatcher.terminalCommands.size(),
-        beforeDenied + 1,
-        250);
+    QTRY_COMPARE(dispatcher.terminalCommands.size(), beforeDenied + 1);
 }
 
 void TerminalKernelTest::terminalViewDefersResizeWhileEffectivelyHidden()
@@ -1451,23 +1443,16 @@ void TerminalKernelTest::terminalViewDefersResizeWhileEffectivelyHidden()
         subscription,
         QStringLiteral("hidden-incarnation")));
     makeTerminalReady(registry, subscription);
-    QTRY_COMPARE_WITH_TIMEOUT(
-        dispatcher.terminalCommands.size(),
-        1,
-        250);
+    QTRY_COMPARE(dispatcher.terminalCommands.size(), 1);
 
     container.setVisible(false);
     QVERIFY(!view.isVisible());
     view.setWidth(640);
-    QTest::qWait(20);
     QCOMPARE(dispatcher.terminalCommands.size(), 1);
 
     container.setVisible(true);
     QVERIFY(view.isVisible());
-    QTRY_COMPARE_WITH_TIMEOUT(
-        dispatcher.terminalCommands.size(),
-        2,
-        250);
+    QTRY_COMPARE(dispatcher.terminalCommands.size(), 2);
 }
 
 void TerminalKernelTest::surfaceControllerFencesSessionIncarnations()

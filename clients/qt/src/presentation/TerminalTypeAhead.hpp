@@ -17,10 +17,10 @@ class TerminalTypeAhead final : public QObject {
 public:
     explicit TerminalTypeAhead(QObject* parent = nullptr);
 
-    bool holding() const { return m_holding; }
-    void hold();
-    void expect(const QString& sessionId);
-    void deliver(const QString& sessionId);
+    bool holding() const { return m_expiry.isActive(); }
+    void hold(QWindow* window, const QString& request);
+    void expect(const QString& request, const QString& sessionId);
+    void deliver(const QString& sessionId, QObject* target);
     void drop();
 
 protected:
@@ -29,10 +29,10 @@ protected:
 private:
     QTimer m_expiry;
     QPointer<QWindow> m_window;
+    QString m_request;
     QString m_terminal;
     QSet<int> m_pressed;
     std::vector<std::unique_ptr<QEvent>> m_keys;
-    bool m_holding = false;
 };
 
 }

@@ -1,5 +1,7 @@
+import AppKit
 import KodosiBridge
 import KodosiDesign
+import KodosiTerminal
 import KodosiTerminalSessions
 import SwiftUI
 
@@ -224,7 +226,14 @@ struct SessionTileView: View, Equatable {
     }
 
     private func selectChat() {
-        if chatInteractive, !projectEmbedded, !isSelected { select() }
+        guard chatInteractive else { return }
+        if !projectEmbedded, !isSelected { select() }
+        if deps.typeAhead.isHolding {
+            let chat = deps.chats.chat(session.id)
+            deps.typeAhead.deliver(to: session.id) { target in
+                chat.canWriteMessage && (target as? ComposerTextView)?.acceptsInput(for: chat.attachments) == true
+            }
+        }
     }
 
     private func openSession(_ id: String) {
@@ -291,7 +300,7 @@ struct SessionTileView: View, Equatable {
                         subscriptionId: managed.token.subscriptionId,
                         subscriptionGeneration: managed.token.subscriptionGeneration, surfaceId: surfaceId,
                     )
-                    deps.typeAhead.deliver(to: session.id)
+                    deps.typeAhead.deliver(to: session.id, accepts: managed.renderer.acceptsInput(from:))
                 } else {
                     deps.terminalFocus.release(surfaceId: surfaceId)
                 }

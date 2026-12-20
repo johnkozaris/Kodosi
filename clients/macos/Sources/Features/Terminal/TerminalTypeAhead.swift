@@ -6,40 +6,69 @@ final class TerminalTypeAhead {
 
     private var monitor: Any?
     private var keys: [NSEvent] = []
-    private(set) var terminal: String?
+    private weak var window: NSWindow?
+    private var clipboard: Int?
+    private var request: UUID?
+    private var terminal: String?
     private var expiry: Task<Void, Never>?
 
     var isHolding: Bool {
         monitor != nil
     }
 
-    func hold() {
-        expiry?.cancel()
+    func hold() -> UUID {
+        drop()
+        let request = UUID()
+        self.request = request
+        window = NSApp.keyWindow
         expiry = Task { [weak self] in
             try? await Task.sleep(for: Self.patience)
             guard !Task.isCancelled else { return }
             self?.drop()
         }
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, !event.modifierFlags.contains(.command) else { return event }
-            if keys.count < Self.limit {
-                keys.append(event)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self else { return event }
+            guard event.type == .keyDown, let window, event.window === window else {
+                drop()
+                return event
             }
+            if event.modifierFlags.contains(.command) {
+                guard event.charactersIgnoringModifiers?.lowercased() == "v" else {
+                    drop()
+                    return event
+                }
+                if clipboard == nil { clipboard = NSPasteboard.general.changeCount }
+            }
+            if keys.count < Self.limit { keys.append(event) }
             return nil
         }
+        return request
     }
 
-    func expect(_ id: String?) {
+    func expect(_ id: String?, for request: UUID) {
+        guard self.request == request else { return }
+        guard let id else { return drop() }
         terminal = id
     }
 
-    func deliver(to id: String) {
-        guard isHolding, id == terminal else { return }
+    func deliver(to id: String, accepts: @escaping (NSView) -> Bool) {
+        guard id == terminal, let window else { return }
         let held = keys
+        let paste = clipboard
         drop()
-        DispatchQueue.main.async {
-            held.forEach(NSApp.sendEvent)
+        guard !held.isEmpty else { return }
+        // AppKit finishes the first-responder change after the focus callback.
+        DispatchQueue.main.async { [weak window] in
+            guard let window, let target = window.firstResponder as? NSView else { return }
+            for event in held {
+                guard window.isKeyWindow, window.firstResponder === target, !target.isHiddenOrHasHiddenAncestor,
+                      accepts(target) else { return }
+                if event.modifierFlags.contains(.command) {
+                    guard NSPasteboard.general.changeCount == paste, target.tryToPerform(#selector(NSText.paste(_:)), with: nil) else { return }
+                } else {
+                    target.keyDown(with: event)
+                }
+            }
         }
     }
 
@@ -51,6 +80,9 @@ final class TerminalTypeAhead {
         }
         monitor = nil
         keys = []
+        window = nil
+        clipboard = nil
+        request = nil
         terminal = nil
     }
 }

@@ -670,6 +670,8 @@ Item {
                     objectName: "chat.input"
                     Accessible.id: objectName
                     Accessible.name: placeholderText
+                    onActiveFocusChanged: if (activeFocus && !root.chat.asking)
+                        Models.SessionActions.giveTypedKeys(root.sessionId, field)
                     Component.onCompleted: text = root.chat.draft
                     onTextChanged: root.chat.draft = text
                     Keys.onPressed: event => {

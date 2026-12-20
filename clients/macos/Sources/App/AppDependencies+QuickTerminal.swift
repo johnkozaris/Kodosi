@@ -26,14 +26,16 @@ extension AppDependencies {
             errorMessage = stageFullMessage
             return
         }
-        typeAhead.hold()
+        let request = typeAhead.hold()
         let directory = quickFolder
         Task { [weak self] in
             guard let self else { return }
             do {
-                try await typeAhead.expect(createSession(directory: directory, like: like))
+                let id = try await createSession(directory: directory, like: like, activate: false)
+                typeAhead.expect(id, for: request)
+                if let id { activateSession(id) }
             } catch {
-                typeAhead.drop()
+                typeAhead.expect(nil, for: request)
                 errorMessage = error.localizedDescription
             }
         }

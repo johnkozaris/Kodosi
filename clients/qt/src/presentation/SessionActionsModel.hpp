@@ -56,7 +56,7 @@ public:
     Q_INVOKABLE bool input(const QString& sessionId, const QString& text);
     Q_INVOKABLE bool pastePicture(const QString& sessionId, const QString& path);
     Q_INVOKABLE bool pasteFiles(const QString& sessionId, const QStringList& paths);
-    Q_INVOKABLE void giveTypedKeys(const QString& sessionId);
+    Q_INVOKABLE void giveTypedKeys(const QString& sessionId, QObject* target);
     Q_INVOKABLE void pickFace(const QString& sessionId, const QString& face);
     Q_INVOKABLE void arrange(const QStringList& sessionIds);
     Q_INVOKABLE void markUnread(const QString& sessionId, bool unread);
@@ -98,7 +98,7 @@ private:
     void dropRemote(const QString& sessionId);
 
     bool openQuick(const QString& like);
-    bool createInternal(const QString& name, const QString& directory,
+    QString createInternal(const QString& name, const QString& directory,
         const QString& provider, const QString& nativeConversationId, const QString& projectId = {},
         const QString& branch = {}, const QJsonObject& line = {});
     bool command(QString type, const QString& id, QJsonObject values = {}, bool ownerOnly = false,

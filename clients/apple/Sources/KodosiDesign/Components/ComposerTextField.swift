@@ -159,10 +159,10 @@
             view.selectedTextAttributes = [.backgroundColor: NSColor(theme.colors.accent.opacity(0.32))]
             view.placeholderColor = NSColor(theme.colors.inkFaint)
             view.placeholder = placeholder
-            let editable = enabled && context.environment.isEnabled
+            let editable = enabled && context.environment.isEnabled && context.environment.onScreen
             view.isEditable = editable
             view.isSelectable = editable
-            view.attachments = editable && context.environment.onScreen ? context.environment.composerAttachments : nil
+            view.attachments = editable ? context.environment.composerAttachments : nil
             view.takesKeys = context.environment.chatTakesKeys
             view.setAccessibilityIdentifier(identifier)
             view.setAccessibilityLabel(accessibilityLabelText ?? placeholder)
@@ -180,10 +180,10 @@
                 coordinator.reportCaret(view, async: true)
             }
 
-            if !editable { scroll.cancelPendingFocus() }
+            if !editable || !view.takesKeys { scroll.cancelPendingFocus() }
             if coordinator.lastFocusRequest != focusRequest || (!editable && coordinator.viewFocused) {
                 coordinator.lastFocusRequest = focusRequest
-                if editable, focusRequest.take {
+                if editable, view.takesKeys, focusRequest.take {
                     scroll.requestFocusWhenAttached()
                 } else {
                     scroll.cancelPendingFocus()
@@ -293,6 +293,7 @@
             public func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
                 switch selector {
                 case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+                    guard (view as? ComposerTextView)?.ownsKeyboard == true else { return true }
                     let modifiers = NSApp.currentEvent?.modifierFlags ?? []
                     if modifiers.contains(.shift) || modifiers.contains(.option) {
                         view.insertNewlineIgnoringFieldEditor(nil)
@@ -361,7 +362,7 @@
 
         private func applyPendingFocus() {
             DispatchQueue.main.async { [weak self] in
-                guard let self, pendingFocus, textView.isEditable, let window else { return }
+                guard let self, pendingFocus, textView.isEditable, textView.takesKeys, let window else { return }
                 pendingFocus = false
                 if window.firstResponder !== textView {
                     window.makeFirstResponder(textView)
@@ -434,6 +435,20 @@
         weak var attachments: DraftAttachments?
         var takesKeys = false
 
+        public func acceptsInput(for draft: DraftAttachments) -> Bool {
+            ownsKeyboard && attachments === draft
+        }
+
+        var ownsKeyboard: Bool {
+            guard isEditable, takesKeys, !isHiddenOrHasHiddenAncestor, let window else { return false }
+            return window.isKeyWindow && window.firstResponder === self
+        }
+
+        override public func paste(_ sender: Any?) {
+            guard ownsKeyboard else { return }
+            super.paste(sender)
+        }
+
         override public var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
             guard takesKeys, attachments != nil else { return super.readablePasteboardTypes }
             return [.fileURL] + super.readablePasteboardTypes + DraftAttachments.pictureTypes
@@ -441,7 +456,7 @@
 
         override public func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
             if type == .fileURL || DraftAttachments.pictureTypes.contains(type) {
-                guard takesKeys, let window, window.isKeyWindow, window.firstResponder === self else { return false }
+                guard ownsKeyboard else { return false }
                 return attach(from: board)
             }
             return super.readSelection(from: board, type: type)
