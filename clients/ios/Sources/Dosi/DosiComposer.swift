@@ -31,16 +31,14 @@ struct DosiComposer: View {
         let computer = model.dosiComputer
         let chooses = computer.map { model.dosiComputers.count > 1 || model.dosiAway($0) } ?? true
         VStack(alignment: .leading, spacing: 8) {
-            DosiQueue(dosi)
             if let session = model.dosiCanvas, session.hasDesktopRun {
                 DesktopStrip(DesktopTools(session, store: model.sessions.canvas))
             }
-            if !connected || chooses {
+            DosiConnectionNote(dosi, account: model.account, connecting: connected ? nil : String(localized: "Connecting…"))
+                .transition(.opacity)
+            if connected, chooses {
                 ZStack(alignment: .leading) {
-                    if !connected {
-                        DosiConnectionNote(dosi, account: model.account, connecting: String(localized: "Connecting…"))
-                            .transition(.opacity)
-                    } else if computer != nil || !model.dosiComputers.isEmpty {
+                    if computer != nil || !model.dosiComputers.isEmpty {
                         DosiComputerMenu(computer: computer)
                             .disabled(talks || dosi.sending)
                             .transition(.opacity)

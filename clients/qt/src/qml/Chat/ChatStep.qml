@@ -176,7 +176,7 @@ Column {
                 spacing: 8
 
                 Repeater {
-                    model: (root.detail.files && root.detail.files.length > 1) ? root.detail.files : [root.detail]
+                    model: root.detail.files
 
                     Column {
                         id: fileBlock

@@ -74,9 +74,10 @@ class DosiLifecycleTest {
             """"selfDeviceId":"phone","localDeviceEnrolled":true,"devices":[{"deviceId":"mac","label":"Studio"}]"""
         )
         deliver("devices.hosts", """"deviceIds":["mac"]""")
-        deliver("dosi.snapshot", """"dosi":{"state":"connecting","shared":true,"syncProblem":"Waiting for keys"}""")
+        val problem = "Can't load this chat. Trying again…"
+        deliver("dosi.snapshot", """"dosi":{"state":"connecting","shared":true,"syncProblem":"$problem"}""")
         assertTrue(app.talkWanted.value)
-        assertEquals("Waiting for keys", app.dosi.state.value.snapshot?.syncProblem)
+        assertEquals(problem, app.dosi.state.value.snapshot?.syncProblem)
         app.dosi.draft.words.edit { append("hi") }
         app.dosi.submit(app.account.state.value)
         assertEquals("hi", app.dosi.draft.words.text.toString())

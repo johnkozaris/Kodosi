@@ -6,69 +6,61 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
-KIconButton {
-    id: root
+KPopover {
+    id: confirm
 
-    glyph: "compose"
-    open: confirm.visible
-    enabled: Models.Dosi.state !== "unavailable"
-    objectName: "dosi.new"
-    Accessible.id: objectName
-    Accessible.name: qsTr("New chat")
-    onClicked: confirm.open()
+    readonly property string actionText: qsTr("New chat")
+    readonly property bool available: !Models.Dosi.empty && (Models.Dosi.busy || Models.Dosi.state === "idle")
 
-    KPopover {
-        id: confirm
+    x: parent.width - width
+    y: parent.height + 8
+    width: 280
+    padding: 14
+    focus: true
+    transformOrigin: Popup.TopRight
+    objectName: "dosi.new.confirm"
+    onOpened: cancel.forceActiveFocus(Qt.PopupFocusReason)
+    onAvailableChanged: if (!available) close()
 
-        x: root.width - width
-        y: root.height + 8
-        width: 280
-        padding: 14
-        focus: true
-        transformOrigin: Popup.TopRight
-        objectName: "dosi.new.confirm"
-        onOpened: cancel.forceActiveFocus(Qt.PopupFocusReason)
+    contentItem: ColumnLayout {
+        spacing: 10
+        Keys.onReturnPressed: confirm.close()
+        Keys.onEnterPressed: confirm.close()
 
-        contentItem: ColumnLayout {
-            spacing: 10
-            Keys.onReturnPressed: confirm.close()
-            Keys.onEnterPressed: confirm.close()
+        PlainLabel {
+            text: qsTr("Start a new chat?")
+            font.pixelSize: KodosiTheme.fontHeadline
+            font.weight: Font.DemiBold
+        }
+        PlainLabel {
+            Layout.fillWidth: true
+            text: qsTr("Dosi forgets this chat, here and on your other computers.")
+            color: KodosiTheme.inkMuted
+            font.pixelSize: KodosiTheme.fontFootnote
+            wrapMode: Text.WordWrap
+        }
+        RowLayout {
+            spacing: 6
 
-            PlainLabel {
-                text: qsTr("Start a new chat?")
-                color: KodosiTheme.ink
-                font.pixelSize: KodosiTheme.fontHeadline
-                font.weight: Font.DemiBold
+            Item { Layout.fillWidth: true }
+            KButton {
+                id: cancel
+                compact: true
+                text: qsTr("Cancel")
+                objectName: "dosi.new.cancel"
+                Accessible.id: objectName
+                onClicked: confirm.close()
             }
-            PlainLabel {
-                Layout.fillWidth: true
-                text: qsTr("Dosi forgets this chat, here and on your other computers.")
-                color: KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
-                wrapMode: Text.WordWrap
-            }
-            RowLayout {
-                spacing: 6
-
-                Item { Layout.fillWidth: true }
-                KButton {
-                    id: cancel
-                    compact: true
-                    text: qsTr("Cancel")
-                    objectName: "dosi.new.cancel"
-                    Accessible.id: objectName
-                    onClicked: confirm.close()
-                }
-                KButton {
-                    compact: true
-                    variant: KButton.Danger
-                    text: qsTr("Start new chat")
-                    objectName: "dosi.new.start"
-                    Accessible.id: objectName
-                    onClicked: {
-                        confirm.close()
-                        Models.Dosi.renew()
-                    }
+            KButton {
+                compact: true
+                variant: KButton.Danger
+                text: qsTr("Start new chat")
+                enabled: confirm.available
+                objectName: "dosi.new.start"
+                Accessible.id: objectName
+                onClicked: {
+                    confirm.close()
+                    Models.Dosi.renew()
                 }
             }
         }

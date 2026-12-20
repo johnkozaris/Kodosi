@@ -36,7 +36,7 @@ pub enum Error {
         reason: String,
     },
     Text(Text),
-    ProjectKeysPending(Text),
+    ProjectKeysPending,
     Trust(Text),
     NotAllowed(Text),
     SignedOut,
@@ -70,10 +70,12 @@ impl Error {
         match self {
             Self::Invalid { reason } => Text::plain(reason.clone()),
             Self::Text(text)
-            | Self::ProjectKeysPending(text)
             | Self::Trust(text)
             | Self::NotAllowed(text)
             | Self::Backend { message: text, .. } => text.clone(),
+            Self::ProjectKeysPending => {
+                text!("Access isn't ready on this device. Try again in a moment.")
+            }
             Self::SignedOut => text!("Sign in to continue."),
             Self::AccountDeleted => text!("This Kodosi account was deleted."),
             Self::AccountBanned => text!(
@@ -192,9 +194,34 @@ impl Error {
             if matches!(limit.as_str(), "dosi-message" | "project-data"))
     }
 
+    pub(crate) fn dosi_text(&self, fallback: Text) -> Text {
+        match self {
+            Self::SignedOut
+            | Self::AccountDeleted
+            | Self::AccountBanned
+            | Self::EnrollmentRequired
+            | Self::NotAllowed(_)
+            | Self::Backend { status: 401, .. }
+            | Self::UpdateRequired
+            | Self::ServerOutdated => self.text(),
+            Self::Trust(_) => text!("Kodosi could not verify your conversation with Dosi."),
+            Self::Backend {
+                status: 403,
+                limit: Some(limit),
+                ..
+            } if limit == "project-data" => {
+                text!("Dosi is out of storage space.")
+            }
+            Self::Backend { status, .. } if *status == 413 || self.dosi_quota() => {
+                text!("This message is too large to send.")
+            }
+            _ => fallback,
+        }
+    }
+
     #[cfg(feature = "host")]
     pub(crate) fn retry_dosi_save(&self) -> bool {
-        self.unanswered() || matches!(self, Self::ProjectKeysPending(_))
+        self.unanswered() || matches!(self, Self::ProjectKeysPending)
     }
 
     pub(crate) fn never_taken(&self) -> bool {

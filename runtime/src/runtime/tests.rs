@@ -1289,7 +1289,10 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
     .await
     .unwrap();
     assert_eq!(&file.bytes[..], b"selected file");
-    runtime.dosi.renew(&mut crate::dosi::Output::default());
+    runtime
+        .dosi
+        .renew(&mut crate::dosi::Output::default())
+        .unwrap();
     reply.send(Ok(Some(file.sha256()))).unwrap();
     complete_next_job(&mut runtime).await;
     let error = timeout(Duration::from_secs(5), async {

@@ -137,10 +137,6 @@
                                           {
                                             "additionalProperties": false,
                                             "properties": {
-                                              "added": {
-                                                "format": "u32",
-                                                "type": "integer"
-                                              },
                                               "files": {
                                                 "items": {
                                                   "additionalProperties": false,
@@ -148,6 +144,16 @@
                                                     "added": {
                                                       "format": "u32",
                                                       "type": "integer"
+                                                    },
+                                                    "display": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
                                                     },
                                                     "lines": {
                                                       "items": {
@@ -198,50 +204,11 @@
                                               },
                                               "kind": {
                                                 "const": "change"
-                                              },
-                                              "lines": {
-                                                "items": {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "sign": {
-                                                      "oneOf": [
-                                                        {
-                                                          "const": "same"
-                                                        },
-                                                        {
-                                                          "const": "added"
-                                                        },
-                                                        {
-                                                          "const": "removed"
-                                                        }
-                                                      ]
-                                                    },
-                                                    "text": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "sign",
-                                                    "text"
-                                                  ],
-                                                  "type": "object"
-                                                },
-                                                "type": "array"
-                                              },
-                                              "path": {
-                                                "type": "string"
-                                              },
-                                              "removed": {
-                                                "format": "u32",
-                                                "type": "integer"
                                               }
                                             },
                                             "required": [
                                               "kind",
-                                              "path",
-                                              "added",
-                                              "removed",
-                                              "lines"
+                                              "files"
                                             ],
                                             "type": "object"
                                           },
@@ -1453,10 +1420,6 @@
                                           {
                                             "additionalProperties": false,
                                             "properties": {
-                                              "added": {
-                                                "format": "u32",
-                                                "type": "integer"
-                                              },
                                               "files": {
                                                 "items": {
                                                   "additionalProperties": false,
@@ -1464,6 +1427,16 @@
                                                     "added": {
                                                       "format": "u32",
                                                       "type": "integer"
+                                                    },
+                                                    "display": {
+                                                      "anyOf": [
+                                                        {
+                                                          "type": "string"
+                                                        },
+                                                        {
+                                                          "type": "null"
+                                                        }
+                                                      ]
                                                     },
                                                     "lines": {
                                                       "items": {
@@ -1514,50 +1487,11 @@
                                               },
                                               "kind": {
                                                 "const": "change"
-                                              },
-                                              "lines": {
-                                                "items": {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "sign": {
-                                                      "oneOf": [
-                                                        {
-                                                          "const": "same"
-                                                        },
-                                                        {
-                                                          "const": "added"
-                                                        },
-                                                        {
-                                                          "const": "removed"
-                                                        }
-                                                      ]
-                                                    },
-                                                    "text": {
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "sign",
-                                                    "text"
-                                                  ],
-                                                  "type": "object"
-                                                },
-                                                "type": "array"
-                                              },
-                                              "path": {
-                                                "type": "string"
-                                              },
-                                              "removed": {
-                                                "format": "u32",
-                                                "type": "integer"
                                               }
                                             },
                                             "required": [
                                               "kind",
-                                              "path",
-                                              "added",
-                                              "removed",
-                                              "lines"
+                                              "files"
                                             ],
                                             "type": "object"
                                           },
@@ -2386,6 +2320,153 @@
                   "format": "u64",
                   "type": "integer"
                 },
+                "rows": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "end": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "how": {
+                                "oneOf": [
+                                  {
+                                    "const": "done"
+                                  },
+                                  {
+                                    "const": "stopped"
+                                  },
+                                  {
+                                    "const": "failed"
+                                  },
+                                  {
+                                    "const": "refused"
+                                  }
+                                ]
+                              },
+                              "ms": {
+                                "format": "u64",
+                                "type": "integer"
+                              },
+                              "separate": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "how",
+                              "ms",
+                              "separate"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "item": {
+                        "format": "u32",
+                        "type": "integer"
+                      },
+                      "live": {
+                        "type": "boolean"
+                      },
+                      "rest": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "end": {
+                              "format": "u32",
+                              "type": "integer"
+                            },
+                            "start": {
+                              "format": "u32",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "start",
+                            "end"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "work": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "asking": {
+                                "type": "boolean"
+                              },
+                              "batches": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "end": {
+                                      "format": "u32",
+                                      "type": "integer"
+                                    },
+                                    "start": {
+                                      "format": "u32",
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "start",
+                                    "end"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "decisions": {
+                                "format": "u32",
+                                "type": "integer"
+                              },
+                              "failed": {
+                                "format": "u32",
+                                "type": "integer"
+                              },
+                              "helpers": {
+                                "format": "u32",
+                                "type": "integer"
+                              },
+                              "ms": {
+                                "format": "u64",
+                                "type": "integer"
+                              },
+                              "steps": {
+                                "format": "u32",
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "steps",
+                              "decisions",
+                              "helpers",
+                              "failed",
+                              "asking",
+                              "ms",
+                              "batches"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "item"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
                 "settings": {
                   "items": {
                     "additionalProperties": false,
@@ -2816,10 +2897,6 @@
                                                     {
                                                       "additionalProperties": false,
                                                       "properties": {
-                                                        "added": {
-                                                          "format": "u32",
-                                                          "type": "integer"
-                                                        },
                                                         "files": {
                                                           "items": {
                                                             "additionalProperties": false,
@@ -2827,6 +2904,16 @@
                                                               "added": {
                                                                 "format": "u32",
                                                                 "type": "integer"
+                                                              },
+                                                              "display": {
+                                                                "anyOf": [
+                                                                  {
+                                                                    "type": "string"
+                                                                  },
+                                                                  {
+                                                                    "type": "null"
+                                                                  }
+                                                                ]
                                                               },
                                                               "lines": {
                                                                 "items": {
@@ -2877,50 +2964,11 @@
                                                         },
                                                         "kind": {
                                                           "const": "change"
-                                                        },
-                                                        "lines": {
-                                                          "items": {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "sign": {
-                                                                "oneOf": [
-                                                                  {
-                                                                    "const": "same"
-                                                                  },
-                                                                  {
-                                                                    "const": "added"
-                                                                  },
-                                                                  {
-                                                                    "const": "removed"
-                                                                  }
-                                                                ]
-                                                              },
-                                                              "text": {
-                                                                "type": "string"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "sign",
-                                                              "text"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          "type": "array"
-                                                        },
-                                                        "path": {
-                                                          "type": "string"
-                                                        },
-                                                        "removed": {
-                                                          "format": "u32",
-                                                          "type": "integer"
                                                         }
                                                       },
                                                       "required": [
                                                         "kind",
-                                                        "path",
-                                                        "added",
-                                                        "removed",
-                                                        "lines"
+                                                        "files"
                                                       ],
                                                       "type": "object"
                                                     },
@@ -3782,10 +3830,6 @@
                                                   {
                                                     "additionalProperties": false,
                                                     "properties": {
-                                                      "added": {
-                                                        "format": "u32",
-                                                        "type": "integer"
-                                                      },
                                                       "files": {
                                                         "items": {
                                                           "additionalProperties": false,
@@ -3793,6 +3837,16 @@
                                                             "added": {
                                                               "format": "u32",
                                                               "type": "integer"
+                                                            },
+                                                            "display": {
+                                                              "anyOf": [
+                                                                {
+                                                                  "type": "string"
+                                                                },
+                                                                {
+                                                                  "type": "null"
+                                                                }
+                                                              ]
                                                             },
                                                             "lines": {
                                                               "items": {
@@ -3843,50 +3897,11 @@
                                                       },
                                                       "kind": {
                                                         "const": "change"
-                                                      },
-                                                      "lines": {
-                                                        "items": {
-                                                          "additionalProperties": false,
-                                                          "properties": {
-                                                            "sign": {
-                                                              "oneOf": [
-                                                                {
-                                                                  "const": "same"
-                                                                },
-                                                                {
-                                                                  "const": "added"
-                                                                },
-                                                                {
-                                                                  "const": "removed"
-                                                                }
-                                                              ]
-                                                            },
-                                                            "text": {
-                                                              "type": "string"
-                                                            }
-                                                          },
-                                                          "required": [
-                                                            "sign",
-                                                            "text"
-                                                          ],
-                                                          "type": "object"
-                                                        },
-                                                        "type": "array"
-                                                      },
-                                                      "path": {
-                                                        "type": "string"
-                                                      },
-                                                      "removed": {
-                                                        "format": "u32",
-                                                        "type": "integer"
                                                       }
                                                     },
                                                     "required": [
                                                       "kind",
-                                                      "path",
-                                                      "added",
-                                                      "removed",
-                                                      "lines"
+                                                      "files"
                                                     ],
                                                     "type": "object"
                                                   },
@@ -4669,10 +4684,6 @@
                                                     {
                                                       "additionalProperties": false,
                                                       "properties": {
-                                                        "added": {
-                                                          "format": "u32",
-                                                          "type": "integer"
-                                                        },
                                                         "files": {
                                                           "items": {
                                                             "additionalProperties": false,
@@ -4680,6 +4691,16 @@
                                                               "added": {
                                                                 "format": "u32",
                                                                 "type": "integer"
+                                                              },
+                                                              "display": {
+                                                                "anyOf": [
+                                                                  {
+                                                                    "type": "string"
+                                                                  },
+                                                                  {
+                                                                    "type": "null"
+                                                                  }
+                                                                ]
                                                               },
                                                               "lines": {
                                                                 "items": {
@@ -4730,50 +4751,11 @@
                                                         },
                                                         "kind": {
                                                           "const": "change"
-                                                        },
-                                                        "lines": {
-                                                          "items": {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "sign": {
-                                                                "oneOf": [
-                                                                  {
-                                                                    "const": "same"
-                                                                  },
-                                                                  {
-                                                                    "const": "added"
-                                                                  },
-                                                                  {
-                                                                    "const": "removed"
-                                                                  }
-                                                                ]
-                                                              },
-                                                              "text": {
-                                                                "type": "string"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "sign",
-                                                              "text"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          "type": "array"
-                                                        },
-                                                        "path": {
-                                                          "type": "string"
-                                                        },
-                                                        "removed": {
-                                                          "format": "u32",
-                                                          "type": "integer"
                                                         }
                                                       },
                                                       "required": [
                                                         "kind",
-                                                        "path",
-                                                        "added",
-                                                        "removed",
-                                                        "lines"
+                                                        "files"
                                                       ],
                                                       "type": "object"
                                                     },
@@ -6198,6 +6180,174 @@
                     ]
                   },
                   "type": "array"
+                },
+                "outline": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "from": {
+                          "format": "u32",
+                          "type": "integer"
+                        },
+                        "rows": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "end": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "how": {
+                                        "oneOf": [
+                                          {
+                                            "const": "done"
+                                          },
+                                          {
+                                            "const": "stopped"
+                                          },
+                                          {
+                                            "const": "failed"
+                                          },
+                                          {
+                                            "const": "refused"
+                                          }
+                                        ]
+                                      },
+                                      "ms": {
+                                        "format": "u64",
+                                        "type": "integer"
+                                      },
+                                      "separate": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [
+                                      "how",
+                                      "ms",
+                                      "separate"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "item": {
+                                "format": "u32",
+                                "type": "integer"
+                              },
+                              "live": {
+                                "type": "boolean"
+                              },
+                              "rest": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "end": {
+                                      "format": "u32",
+                                      "type": "integer"
+                                    },
+                                    "start": {
+                                      "format": "u32",
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "start",
+                                    "end"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "work": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "asking": {
+                                        "type": "boolean"
+                                      },
+                                      "batches": {
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "end": {
+                                              "format": "u32",
+                                              "type": "integer"
+                                            },
+                                            "start": {
+                                              "format": "u32",
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "start",
+                                            "end"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "decisions": {
+                                        "format": "u32",
+                                        "type": "integer"
+                                      },
+                                      "failed": {
+                                        "format": "u32",
+                                        "type": "integer"
+                                      },
+                                      "helpers": {
+                                        "format": "u32",
+                                        "type": "integer"
+                                      },
+                                      "ms": {
+                                        "format": "u64",
+                                        "type": "integer"
+                                      },
+                                      "steps": {
+                                        "format": "u32",
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "steps",
+                                      "decisions",
+                                      "helpers",
+                                      "failed",
+                                      "asking",
+                                      "ms",
+                                      "batches"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "item"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "rows"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "revision": {
                   "format": "u64",

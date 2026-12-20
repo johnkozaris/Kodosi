@@ -232,11 +232,16 @@ impl Play {
                 ChatChange::Reset { destination } => {
                     self.view.destination.clone_from(destination);
                     self.view.items.clear();
+                    self.view.rows.clear();
                     self.view.asks.clear();
                     self.view.tasks.clear();
                     self.view.helpers.clear();
                 }
             }
+        }
+        if let Some(outline) = &update.outline {
+            self.view.rows.truncate(outline.from as usize);
+            self.view.rows.extend_from_slice(&outline.rows);
         }
     }
 
@@ -295,6 +300,10 @@ fn the_reply_replay_matches_the_reconnected_transcript() {
     };
     let mut play = Play::new(Box::new(Codex::default()));
     play.view = *start;
+    assert_eq!(
+        play.view.rows,
+        rows::rows(&play.view.items, play.view.state)
+    );
     let mut reconnected = false;
     for frame in frames {
         match frame {
@@ -306,6 +315,10 @@ fn the_reply_replay_matches_the_reconnected_transcript() {
             ChatFrame::Snapshot(view) => play.view = *view,
             _ => panic!("expected a transcript frame"),
         }
+        assert_eq!(
+            play.view.rows,
+            rows::rows(&play.view.items, play.view.state)
+        );
     }
     assert!(reconnected);
 }
@@ -2652,6 +2665,31 @@ fn codex_history_keeps_question_answers_literal_and_combined_input_intact() {
 }
 
 #[test]
+fn successful_delegation_keeps_a_failed_child_ahead_of_routine_steps() {
+    let mut play = Play::codex(&[], &[]);
+    codex_note(
+        &mut play,
+        "item/completed",
+        json!({"item":{
+            "type":"collabAgentToolCall","id":"wait","status":"completed","tool":"wait",
+            "receiverThreadIds":["worker"], "agentsStates":{"worker":{"status":"errored","message":"Could not finish."}}
+        }}),
+    );
+    for _ in 0..MOST_ITEMS {
+        play.chat.push(
+            1,
+            ChatBody::Tool {
+                tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
+            },
+        );
+    }
+    play.follow();
+    assert!(play.tools().iter().any(|tool| matches!(&tool.detail,
+        Some(ToolDetail::Agent { children, .. }) if children.iter().any(|child| child.state == ToolState::Failed)
+    )));
+}
+
+#[test]
 fn codex_collaboration_updates_only_the_reported_receivers_with_their_own_states() {
     let mut play = Play::codex(&[], &[]);
     let parent = play.agent.conversation().unwrap().to_owned();
@@ -2978,6 +3016,153 @@ fn copilot_finishing_one_reply_keeps_the_other_one_writing() {
     for (row, label) in [(first, "one"), (second, "two")] {
         assert!(matches!(&row.body, ChatBody::Sources { sources } if sources[0].label == label));
     }
+}
+
+#[test]
+fn copilot_steps_cannot_push_the_conversation_out_of_live_or_replayed_chat() {
+    let mut events = vec![
+        json!({"type":"user.message","data":{"content":"What changed?"}}),
+        json!({"type":"assistant.message","data":{"messageId":"first","content":"The layout.",
+            "sources":[{"title":"Design","url":"https://example.org/design"}]}}),
+        json!({"type":"session.idle"}),
+    ];
+    for n in 2..100 {
+        events.extend([
+            json!({"type":"user.message","data":{"content":format!("Check panel {n}.")}}),
+            json!({"type":"assistant.message","data":{"messageId":format!("panel-{n}"),"content":format!("Panel {n} fits.")}}),
+            json!({"type":"session.idle"}),
+        ]);
+    }
+    events.extend([
+        json!({"type":"user.message","data":{"content":"Check the desktop too."}}),
+        json!({"type":"assistant.message","data":{"messageId":"second","content":"Checking now."}}),
+    ]);
+    for n in 0..396 {
+        let call = format!("view-{n}");
+        events.push(json!({"type":"tool.execution_start","data":{
+            "toolCallId":call,"toolName":"view","arguments":{"path":"view.png"}}}));
+        let pictures = if n < 55 {
+            vec![json!({"picture":{"name":format!("picture-{n:016x}.png")}})]
+        } else {
+            vec![]
+        };
+        events.push(json!({"type":"tool.execution_complete","data":{
+            "toolCallId":call,"success":n >= 4,"pictures":pictures}}));
+        if n % 100 == 0 {
+            events.push(json!({"type":"assistant.reasoning","data":{
+                "reasoningId":format!("r-{n}"),"content":"Checking the measurements."}}));
+        }
+    }
+    let words = |kind: &str| {
+        events
+            .iter()
+            .filter(|event| event["type"] == kind)
+            .map(|event| event["data"]["content"].as_str().unwrap())
+            .collect::<Vec<_>>()
+    };
+    for replay in [false, true] {
+        let mut play = Play::copilot("", &[]);
+        for group in events.chunks(40) {
+            if replay {
+                play.take(&json!({"k":"history","events":group,"more":true}));
+            } else {
+                for event in group {
+                    let mut live = event.clone();
+                    live["k"] = json!("event");
+                    play.agent.apply(&mut play.chat, &live);
+                }
+                play.follow();
+            }
+        }
+        assert_eq!(play.people(), words("user.message"));
+        assert_eq!(play.answers(), words("assistant.message"));
+        assert!(matches!(play.view.items[2].body, ChatBody::Sources { .. }));
+        assert_eq!(
+            play.tools()
+                .iter()
+                .map(|tool| tool.pictures.len())
+                .sum::<usize>(),
+            55
+        );
+        assert!(play.view.items.len() <= MOST_ITEMS);
+        assert_eq!(
+            play.tools()
+                .iter()
+                .filter(|tool| tool.state == ToolState::Failed)
+                .count(),
+            4
+        );
+        if replay {
+            play.take(&json!({"k":"history","events":[]}));
+            assert_eq!(play.people(), words("user.message"));
+        }
+        play.take(&json!({"k":"event","type":"assistant.message_delta","data":{"messageId":"next","deltaContent":"Done."}}));
+        assert_eq!(play.answers().last(), Some(&"Done."));
+    }
+}
+
+#[test]
+fn a_full_live_tool_window_makes_room_for_recovered_conversation_in_order() {
+    let mut play = Play::new(Box::new(Codex::default()));
+    let step = || ChatBody::Tool {
+        tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
+    };
+    for _ in 0..MOST_ITEMS {
+        play.chat.push(1, step());
+    }
+    play.follow();
+    let end = play.view.items.last().unwrap().id.clone();
+    play.changes.clear();
+    play.chat.restore_history(|history| {
+        history.chat.push(0, agent::person("Earlier", None));
+        history.chat.push(0, step());
+        history.after(&end);
+        history.chat.push(2, agent::answer("Later", false));
+    });
+    play.follow();
+    assert_eq!(play.people(), ["Earlier"]);
+    assert_eq!(play.answers(), ["Later"]);
+    assert_eq!(play.view.items.len(), MOST_ITEMS);
+    assert_eq!(play.view.items[MOST_ITEMS - 2].id, end);
+    assert!(!play.changes.iter().any(|change| matches!(change,
+        ChatChange::Insert { items, .. } if items.iter().any(|item| matches!(item.body, ChatBody::Tool { .. }))
+    )));
+}
+
+#[test]
+fn trimming_a_replay_gap_keeps_both_sides_of_the_live_message_in_order() {
+    let mut play = Play::new(Box::new(Codex::default()));
+    let step = || ChatBody::Tool {
+        tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
+    };
+    let live = play.chat.push(1, agent::answer("Live", false));
+    play.follow();
+    play.chat.restore_history(|history| {
+        history.chat.push(0, agent::answer("First", false));
+        let source = history.chat.push(0, step());
+        history.chat.set_sources(
+            &source,
+            0,
+            vec![ChatSource {
+                label: "Reference".into(),
+                url: "https://example.org".into(),
+            }],
+        );
+        history.after(&live);
+        history.chat.push(2, agent::answer("Next", false));
+        for _ in 0..MOST_ITEMS {
+            history.chat.push(3, step());
+        }
+    });
+    play.follow();
+    assert_eq!(play.answers(), ["First", "Live", "Next"]);
+    assert!(
+        !play
+            .view
+            .items
+            .iter()
+            .any(|item| matches!(item.body, ChatBody::Sources { .. }))
+    );
 }
 
 #[test]
@@ -3381,16 +3566,10 @@ fn codex_treats_new_and_deleted_files_as_text_even_when_they_contain_patch_marke
     ]);
     let update = json!({"id":"files","type":"fileChange","changes":changes,"status":"completed"});
     codex_note(&mut play, "item/completed", json!({"item":update}));
-    let Some(ToolDetail::Change {
-        files,
-        added,
-        removed,
-        ..
-    }) = &play.tools()[0].detail
-    else {
+    let Some(ToolDetail::Change { files }) = &play.tools()[0].detail else {
         panic!("missing file preview");
     };
-    assert_eq!((*added, *removed), (4, 4));
+    assert_eq!(files.len(), 2);
     for (file, sign) in files.iter().zip([ChangeSign::Added, ChangeSign::Removed]) {
         assert_eq!(
             file.lines,
@@ -3438,7 +3617,7 @@ fn codex_replaces_the_proposed_change_with_the_actual_file() {
         json!({"itemId":"edit","changes":change("revised","inProgress")["item"]["changes"]});
     codex_note(&mut play, "item/fileChange/patchUpdated", update.clone());
     assert!(
-        matches!(&play.tools()[0].detail,Some(ToolDetail::Change{lines,..}) if lines[0].text=="revised")
+        matches!(&play.tools()[0].detail,Some(ToolDetail::Change{files}) if files[0].lines[0].text=="revised")
     );
     codex_note(
         &mut play,
@@ -3451,7 +3630,7 @@ fn codex_replaces_the_proposed_change_with_the_actual_file() {
     let tool = play.tools()[0];
     assert_eq!(tool.state, ToolState::Done);
     assert!(
-        matches!(&tool.detail,Some(ToolDetail::Change{added:2, lines,..}) if lines[0].text=="saved")
+        matches!(&tool.detail,Some(ToolDetail::Change{files}) if files[0].added==2 && files[0].lines[0].text=="saved")
     );
 }
 
@@ -3466,7 +3645,7 @@ fn every_file_in_a_large_codex_change_gets_some_preview_budget() {
         .collect::<Vec<_>>();
     let item = json!({"id":"batch","type":"fileChange","changes":changes,"status":"completed"});
     codex_note(&mut play, "item/completed", json!({"item":item}));
-    let Some(ToolDetail::Change { files, .. }) = &play.tools()[0].detail else {
+    let Some(ToolDetail::Change { files }) = &play.tools()[0].detail else {
         panic!("missing file preview");
     };
     assert_eq!(files.len(), 64);
@@ -3503,7 +3682,7 @@ fn chat_previews_keep_utf8_boundaries_line_endings_and_both_sides_of_a_rewrite()
 
 #[test]
 fn a_change_of_a_file_by_codex_shows_its_lines_and_is_allowed_once_or_for_the_session() {
-    let play = Play::codex(&[codex!("first"), codex!("edit")], &[ChatAnswer::Allow]);
+    let mut play = Play::codex(&[codex!("first"), codex!("edit")], &[ChatAnswer::Allow]);
 
     let tools = play.tools();
     let tool = tools.last().expect("the change");
@@ -3512,16 +3691,26 @@ fn a_change_of_a_file_by_codex_shows_its_lines_and_is_allowed_once_or_for_the_se
     assert_eq!(
         tool.detail,
         Some(ToolDetail::Change {
-            path: "/home/sam/shop/notes.md".to_owned(),
-            added: 1,
-            removed: 1,
-            lines: vec![
-                line(ChangeSign::Same, "- The tax is 24 percent."),
-                line(ChangeSign::Removed, "- The totl must show two decimals."),
-                line(ChangeSign::Added, "- The total must show two decimals."),
-            ],
-            files: Vec::new(),
+            files: vec![FileChange {
+                path: "/home/sam/shop/notes.md".to_owned(),
+                display: Some("notes.md".to_owned()),
+                added: 1,
+                removed: 1,
+                lines: vec![
+                    line(ChangeSign::Same, "- The tax is 24 percent."),
+                    line(ChangeSign::Removed, "- The totl must show two decimals."),
+                    line(ChangeSign::Added, "- The total must show two decimals."),
+                ],
+            }],
         })
+    );
+
+    play.chat
+        .change_facts(|facts| facts.folder = Some("/home/sam".to_owned()));
+    play.follow();
+    assert!(
+        matches!(&play.tools().last().unwrap().detail, Some(ToolDetail::Change { files })
+        if files[0].display.as_deref() == Some("shop/notes.md"))
     );
 
     Play::codex(&[codex!("first"), codex!("session")], &[ChatAnswer::Always]);
@@ -3661,18 +3850,24 @@ fn a_message_goes_into_the_turn_of_codex_and_starts_the_next_turn_when_the_turn_
 #[cfg(unix)]
 #[tokio::test]
 async fn the_next_host_ends_a_server_of_codex_that_the_host_before_left() {
-    use std::{os::unix::net::UnixListener, time::Duration};
+    use std::{
+        os::unix::net::{UnixListener, UnixStream},
+        path::Path,
+        time::Duration,
+    };
 
     const NAME: &str =
         "chat::tests::the_next_host_ends_a_server_of_codex_that_the_host_before_left";
     const LEFT: &str = "KODOSI_TEST_LEFT_SERVER";
     if let Some(address) = std::env::var_os(LEFT) {
-        let _server = UnixListener::bind(address).expect("the address is free");
-        std::thread::sleep(Duration::from_secs(60));
+        let _server = UnixListener::bind(&address).expect("the address is free");
+        let mut parent = UnixStream::connect(Path::new(&address).with_extension("ready")).unwrap();
+        std::io::copy(&mut parent, &mut std::io::sink()).unwrap();
         return;
     }
     let folder = tempfile::tempdir_in("/tmp").expect("a folder");
     let server = folder.path().join("codex-0123456789abcdef-s.sock");
+    let ready = tokio::net::UnixListener::bind(server.with_extension("ready")).unwrap();
     let closed = folder.path().join("codex-0123456789abcdef.sock");
     let other = folder.path().join("agents.sock");
     drop(UnixListener::bind(&closed).expect("the address is free"));
@@ -3686,13 +3881,10 @@ async fn the_next_host_ends_a_server_of_codex_that_the_host_before_left() {
         .kill_on_drop(true)
         .spawn()
         .expect("the server starts");
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while tokio::net::UnixStream::connect(&server).await.is_err() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the server takes programs");
+    let (_child, _) = tokio::time::timeout(Duration::from_secs(5), ready.accept())
+        .await
+        .expect("the server starts")
+        .unwrap();
 
     codex_link::end_left_servers(folder.path()).await;
 
@@ -4730,7 +4922,7 @@ fn a_person_allows_a_command_and_a_file_of_antigravity_in_the_chat() {
     );
     assert!(matches!(
         &write.detail,
-        Some(ToolDetail::Change { path, added: 1, removed: 0, .. }) if path == "/home/ana/work/notes.txt"
+        Some(ToolDetail::Change { files }) if files[0].path == "/home/ana/work/notes.txt" && files[0].added == 1 && files[0].removed == 0
     ));
     assert_eq!(play.answers(), ["I listed the files and wrote notes.txt."]);
     assert!(
@@ -6106,19 +6298,10 @@ fn copilot_multi_file_apply_patch_preserves_every_changed_file() {
         }));
         let tools = play.tools();
         let tool = tools.last().expect("patch tool");
-        let Some(ToolDetail::Change {
-            path,
-            added,
-            removed,
-            files,
-            ..
-        }) = &tool.detail
-        else {
+        let Some(ToolDetail::Change { files }) = &tool.detail else {
             panic!("expected a patch, got {:?}", tool.detail);
         };
-        assert_eq!(path, &paths[0]);
         assert_eq!(files.len(), paths.len());
-        assert_eq!((*added, *removed), (count, count.div_ceil(2)));
         for (index, file) in files.iter().enumerate() {
             assert_eq!(file.path, paths[index]);
             assert_eq!((file.added, file.removed), (1, u32::from(index % 2 == 0)));

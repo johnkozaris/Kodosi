@@ -416,9 +416,7 @@ fn unwrap_for(state: &State, user: &str, device: &str, project: &ProjectKeyPair)
         .recipients
         .iter()
         .find(|recipient| recipient.user_id == user && recipient.device_id == device)
-        .ok_or_else(|| {
-            crate::network::Error::Text(text!("Project keys are still arriving on this device."))
-        })?;
+        .ok_or(crate::network::Error::ProjectKeysPending)?;
     let ciphertext = decode(
         &recipient.kem_ciphertext,
         KEM_CIPHERTEXT_BYTES + AGREEMENT_BYTES,

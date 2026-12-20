@@ -31,6 +31,8 @@ pub(crate) mod relay;
 #[cfg(feature = "host")]
 mod room;
 #[cfg(feature = "host")]
+mod rows;
+#[cfg(feature = "host")]
 mod state;
 #[cfg(all(test, feature = "host"))]
 mod tests;
@@ -134,6 +136,8 @@ pub struct ChatSnapshot {
     pub facts: ChatFacts,
     pub items: Vec<ChatItem>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<ChatLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<ChatAsk>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<ChatQueued>,
@@ -154,6 +158,54 @@ pub struct ChatSnapshot {
 pub struct ChatUpdate {
     pub revision: u64,
     pub changes: Vec<ChatChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<ChatOutline>,
+}
+
+/// Replace the row suffix starting at `from` after applying this revision's item changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatOutline {
+    pub from: u32,
+    pub rows: Vec<ChatLine>,
+}
+
+/// Positions refer to items in the same revision. The first item supplies the stable row ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatLine {
+    pub item: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rest: Vec<ChatSpan>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<ChatTrail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<ChatEnd>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatSpan {
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatEnd {
+    pub how: TurnEnd,
+    pub ms: u64,
+    pub separate: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ChatTrail {
+    pub steps: u32,
+    pub decisions: u32,
+    pub helpers: u32,
+    pub failed: u32,
+    pub asking: bool,
+    pub ms: u64,
+    /// Half-open ranges in this trail, not in the whole conversation.
+    pub batches: Vec<ChatSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -387,11 +439,6 @@ pub enum ToolDetail {
         background: bool,
     },
     Change {
-        path: String,
-        added: u32,
-        removed: u32,
-        lines: Vec<ChangeLine>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<FileChange>,
     },
     Output {
@@ -431,6 +478,8 @@ pub enum ToolDetail {
 #[serde(rename_all = "camelCase")]
 pub struct FileChange {
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
     pub added: u32,
     pub removed: u32,
     pub lines: Vec<ChangeLine>,

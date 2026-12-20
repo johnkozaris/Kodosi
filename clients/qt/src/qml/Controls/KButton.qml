@@ -59,7 +59,7 @@ Button {
         ShimmerText {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            Layout.maximumWidth: implicitWidth
+            Layout.maximumWidth: Math.ceil(implicitWidth)
             elide: Text.ElideMiddle
             text: root.text
             visible: root.text.length > 0

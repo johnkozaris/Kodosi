@@ -22,6 +22,7 @@ data class ChatSnapshot(
     val now: ChatNow? = null,
     val facts: ChatFacts,
     val items: List<ChatItem>,
+    val rows: List<ChatRowPlan> = emptyList(),
     val asks: List<ChatAsk> = emptyList(),
     val queued: List<ChatQueued> = emptyList(),
     val tasks: List<ChatTask> = emptyList(),
@@ -32,7 +33,36 @@ data class ChatSnapshot(
 )
 
 @Serializable
-data class ChatUpdate(val revision: Long, val changes: List<ChatChange>)
+data class ChatUpdate(val revision: Long, val changes: List<ChatChange>, val outline: ChatOutline? = null)
+
+@Serializable
+data class ChatOutline(val from: Int, val rows: List<ChatRowPlan>)
+
+@Serializable
+data class ChatSpan(val start: Int, val end: Int)
+
+@Serializable
+data class ChatEnd(val how: TurnEnd, val ms: Long, val separate: Boolean)
+
+@Serializable
+data class ChatTrail(
+    val steps: Int,
+    val decisions: Int,
+    val helpers: Int,
+    val failed: Int,
+    val asking: Boolean,
+    val ms: Long,
+    val batches: List<ChatSpan>
+)
+
+@Serializable
+data class ChatRowPlan(
+    val item: Int,
+    val rest: List<ChatSpan> = emptyList(),
+    val live: Boolean = false,
+    val work: ChatTrail? = null,
+    val end: ChatEnd? = null
+)
 
 @Serializable
 @JsonClassDiscriminator("change")
@@ -333,7 +363,13 @@ enum class ChatToolState {
 }
 
 @Serializable
-data class ChatFileChange(val path: String, val added: Int, val removed: Int, val lines: List<ChangeLine>)
+data class ChatFileChange(
+    val path: String,
+    val added: Int,
+    val removed: Int,
+    val lines: List<ChangeLine>,
+    val display: String? = null
+)
 
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -345,13 +381,7 @@ sealed interface ChatToolDetail {
 
     @Serializable
     @SerialName("change")
-    data class Change(
-        val path: String,
-        val added: Int,
-        val removed: Int,
-        val lines: List<ChangeLine>,
-        val files: List<ChatFileChange> = emptyList()
-    ) : ChatToolDetail
+    data class Change(val files: List<ChatFileChange>) : ChatToolDetail
 
     @Serializable
     @SerialName("output")

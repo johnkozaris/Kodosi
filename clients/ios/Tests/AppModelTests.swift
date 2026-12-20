@@ -73,7 +73,7 @@ struct AppModelTests {
             "state": "connecting", "shared": true, "last": mac, "workingHere": false,
             "setup": ["picks": []], "agents": [], "instructionsEdited": false,
             "memoryEdited": false, "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
-            "syncProblem": "Project keys are still arriving.",
+            "syncProblem": "Can't load this chat. Trying again…",
         ]
         try deliver("dosi.snapshot", ["dosi": snapshot])
         #expect(model.dosi.snapshot?.syncProblem != nil)

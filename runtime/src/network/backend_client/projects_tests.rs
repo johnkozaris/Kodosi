@@ -116,7 +116,7 @@ async fn a_device_with_new_keys_registers_its_own_project_key() {
     assert_eq!(fake.take_requests(), ["PUT /api/me/project-key"]);
     assert!(matches!(
         network.writing_key(&replaced, fake.project).await,
-        Err(Error::ProjectKeysPending(_))
+        Err(Error::ProjectKeysPending)
     ));
     assert!(matches!(
         network.register_project_key(&credentials).await,

@@ -197,7 +197,8 @@
         public func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: ComposerScrollView, context _: Context) -> CGSize? {
             let width = max(40, proposal.width ?? 260)
             let view = scroll.textView
-            let height = view.measuredHeight(forWidth: width)
+            let natural = view.measuredHeight(forWidth: width)
+            let height = min(natural, max(view.minimumHeight, proposal.height ?? natural))
             return CGSize(width: width, height: height)
         }
 
@@ -456,12 +457,12 @@
             needsDisplay = true
         }
 
-        var maxHeight: CGFloat {
-            ceil(lineHeight * CGFloat(maxLines)) + textContainerInset.height * 2
+        var minimumHeight: CGFloat {
+            lineHeight + textContainerInset.height * 2
         }
 
         override public func scrollToVisible(_ rect: NSRect) -> Bool {
-            guard frame.height > maxHeight else { return false }
+            guard let scroll = enclosingScrollView, frame.height > scroll.contentSize.height else { return false }
             return super.scrollToVisible(rect)
         }
 

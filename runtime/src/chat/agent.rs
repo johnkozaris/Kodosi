@@ -396,14 +396,30 @@ impl Places {
         }
     }
 
+    fn folder(&self) -> Option<Place<'_>> {
+        self.place(self.folder.as_deref()?, None)
+    }
+
+    pub(super) fn display_path(&self, path: &str) -> Option<String> {
+        let folder = self.folder();
+        if let Some(base) = &folder
+            && let Some(file) = self.place(path, None)
+            && file.is_in(base)
+            && file.names.len() > base.names.len()
+        {
+            return Some(file.names[base.names.len()..].join("/"));
+        }
+        let windows = rooted(path)
+            .map(|(root, _)| root != "/")
+            .unwrap_or_else(|| folder.is_some_and(|base| base.start != "/"));
+        (windows && path.contains('\\')).then(|| path.replace('\\', "/"))
+    }
+
     pub(super) fn file(&self, path: &str) -> String {
         if path.is_empty() {
             return String::new();
         }
-        let folder = self
-            .folder
-            .as_deref()
-            .and_then(|folder| self.place(folder, None));
+        let folder = self.folder();
         let Some(file) = self.place(path, folder.clone()) else {
             return path.to_owned();
         };

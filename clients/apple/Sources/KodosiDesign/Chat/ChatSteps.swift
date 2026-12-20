@@ -58,40 +58,23 @@ struct ChangedFileEntry: Identifiable, Equatable {
         HostPath.folderName(displayPath)
     }
 
-    static func relative(_ path: String, to folder: String?) -> String {
-        guard let folder, !folder.isEmpty else { return path }
-        let prefix = folder.hasSuffix("/") ? folder : "\(folder)/"
-        guard path.hasPrefix(prefix) else { return path }
-        return String(path.dropFirst(prefix.count))
-    }
-
     static let maxShownLines = 40
 
-    static func merged(_ entries: [ChangedFileEntry]) -> [ChangedFileEntry] {
+    static func files(in items: [ChatItem]) -> [ChangedFileEntry] {
         var order: [String] = []
         var byPath: [String: ChangedFileEntry] = [:]
-        for entry in entries {
-            if let existing = byPath[entry.path] {
-                let combined = existing.lines.count < maxShownLines
-                    ? existing.lines + entry.lines.prefix(maxShownLines - existing.lines.count)
-                    : existing.lines
-                byPath[entry.path] = ChangedFileEntry(
-                    id: existing.id,
-                    path: existing.path,
-                    displayPath: existing.displayPath,
-                    added: existing.added + entry.added,
-                    removed: existing.removed + entry.removed,
-                    lines: combined,
-                )
-            } else {
-                order.append(entry.path)
-                byPath[entry.path] = ChangedFileEntry(
-                    id: entry.id,
-                    path: entry.path,
-                    displayPath: entry.displayPath,
-                    added: entry.added,
-                    removed: entry.removed,
-                    lines: Array(entry.lines.prefix(maxShownLines)),
+        for item in items {
+            guard case let .tool(tool) = item.body, tool.state == .done, case let .change(files)? = tool.detail else { continue }
+            for (offset, file) in files.enumerated() {
+                let earlier = byPath[file.path]
+                if earlier == nil { order.append(file.path) }
+                let lines = earlier?.lines ?? []
+                byPath[file.path] = ChangedFileEntry(
+                    id: earlier?.id ?? (files.count == 1 ? item.id : "\(item.id).\(offset)"),
+                    path: file.path, displayPath: file.display ?? file.path,
+                    added: (earlier?.added ?? 0) + file.added,
+                    removed: (earlier?.removed ?? 0) + file.removed,
+                    lines: lines + file.lines.prefix(maxShownLines - lines.count),
                 )
             }
         }
@@ -120,50 +103,21 @@ private enum TrailRailEntry: Identifiable {
         return files.reduce(0) { $0 + $1.removed }
     }
 
-    private static let batchThreshold = 4
-
-    static func coalesce(_ items: [ChatItem], folder: String?) -> [TrailRailEntry] {
+    static func entries(_ items: [ChatItem], batches: [ChatSpan]) -> [TrailRailEntry] {
         var result: [TrailRailEntry] = []
-        var pendingItems: [ChatItem] = []
-        var pendingFiles: [ChangedFileEntry] = []
-        func flush() {
-            guard !pendingItems.isEmpty else { return }
-            if pendingFiles.count >= batchThreshold {
-                let firstId = pendingItems[0].id
-                let merged = ChangedFileEntry.merged(pendingFiles)
-                result.append(.fileBatch(id: "files.\(firstId)", items: pendingItems, files: merged))
-            } else {
-                for item in pendingItems {
-                    result.append(.item(item))
-                }
-            }
-            pendingItems = []
-            pendingFiles = []
-        }
-        for item in items {
-            if case let .tool(tool) = item.body,
-               tool.state == .done,
-               [.edit, .write].contains(tool.kind),
-               case let .change(path, added, removed, lines, files)? = tool.detail
-            {
-                pendingItems.append(item)
-                if files.isEmpty {
-                    let display = ChangedFileEntry.relative(path, to: folder)
-                    pendingFiles.append(ChangedFileEntry(id: item.id, path: path, displayPath: display, added: added, removed: removed, lines: lines))
-                } else {
-                    for (offset, file) in files.enumerated() {
-                        let display = ChangedFileEntry.relative(file.path, to: folder)
-                        pendingFiles.append(ChangedFileEntry(id: "\(item.id).\(offset)", path: file.path, displayPath: display, added: file.added, removed: file.removed, lines: file.lines))
-                    }
-                }
-            } else {
-                flush()
-                if case .tool = item.body {
-                    result.append(.item(item))
-                }
+        var start = 0
+        func steps(until end: Int) {
+            for item in items[start ..< end] {
+                if case .tool = item.body { result.append(.item(item)) }
             }
         }
-        flush()
+        for batch in batches where batch.start >= start && batch.end > batch.start && batch.end <= items.count {
+            steps(until: batch.start)
+            let group = Array(items[batch.start ..< batch.end])
+            result.append(.fileBatch(id: "files.\(group[0].id)", items: group, files: ChangedFileEntry.files(in: group)))
+            start = batch.end
+        }
+        steps(until: items.count)
         return result
     }
 }
@@ -171,9 +125,8 @@ private enum TrailRailEntry: Identifiable {
 struct ChatWork: View {
     @Environment(\.theme) private var theme
     @Environment(\.chatFindTarget) private var findTarget
-    @Environment(\.proseFolder) private var folder
     let items: [ChatItem]
-    var ms: UInt64 = 0
+    let trail: ChatTrail
     let hold: () -> Void
     @State private var open = false
     @State private var railOpen = false
@@ -183,25 +136,13 @@ struct ChatWork: View {
 
     var body: some View {
         let tools = items.tools
-        let reasoningTexts = items.compactMap { item -> String? in
-            if case let .reasoning(text, _) = item.body, !text.isEmpty {
-                return text
-            }
+        let reasoningTexts = open ? items.compactMap { item -> String? in
+            if case let .reasoning(text, _) = item.body { return text }
             return nil
-        }
-        let changedFiles = Self.changedFiles(in: items, folder: folder)
-        let failedCount = tools.count { WorkMark($0) == .failed }
-        let asking = tools.contains { WorkMark($0) == .asking }
-        let decisions = tools.count { tool in
-            if case let .question(_, answers)? = tool.detail {
-                return !answers.isEmpty
-            }
-            return false
-        }
-        let helpersCount = tools.count { $0.kind == .agent }
-        let railEntries = TrailRailEntry.coalesce(items, folder: folder)
-        let thoughtOnly = tools.isEmpty && !reasoningTexts.isEmpty
-        let hasChips = !thoughtOnly && (failedCount > 0 || !reasoningTexts.isEmpty || !changedFiles.isEmpty || helpersCount > 0)
+        } : []
+        let changedFiles = open ? ChangedFileEntry.files(in: items) : []
+        let thoughtOnly = trail.steps == 0
+        let hasChips = !thoughtOnly && (trail.failed > 0 || !reasoningTexts.isEmpty || !changedFiles.isEmpty || trail.helpers > 0)
         let showRail = !hasChips || railOpen
 
         VStack(alignment: .leading, spacing: 6) {
@@ -212,7 +153,7 @@ struct ChatWork: View {
                 HStack(alignment: .center, spacing: 6) {
                     Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
                         .rotationEffect(.degrees(open ? 90 : 0)).foregroundStyle(theme.colors.inkFaint)
-                    if asking {
+                    if trail.asking {
                         StatusSign(form: .question, size: 10).accessibilityHidden(true)
                         Text("Needs your answer", bundle: .module)
                             .appTextStyle(.footnote).foregroundStyle(theme.colors.accent)
@@ -222,18 +163,18 @@ struct ChatWork: View {
                             .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
                             .lineLimit(1)
                     } else {
-                        Text(verbatim: Self.headerSummary(steps: tools.count, decisions: decisions))
+                        Text(verbatim: Self.headerSummary(steps: trail.steps, decisions: trail.decisions))
                             .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
                             .lineLimit(1)
                     }
-                    if failedCount > 0 {
+                    if trail.failed > 0 {
                         Circle().fill(theme.colors.caution).frame(width: 6, height: 6).accessibilityHidden(true)
-                        Text("\(failedCount) failed", bundle: .module)
+                        Text("\(trail.failed) failed", bundle: .module)
                             .appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
                             .lineLimit(1).fixedSize()
                     }
-                    if ms >= 1000 {
-                        Text(verbatim: ChatWords.duration(ms))
+                    if trail.ms >= 1000 {
+                        Text(verbatim: ChatWords.duration(trail.ms))
                             .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
                             .lineLimit(1).fixedSize()
                     }
@@ -252,7 +193,7 @@ struct ChatWork: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if hasChips {
                         FlowLayout(spacing: 5) {
-                            if failedCount > 0 {
+                            if trail.failed > 0 {
                                 TrailChip(active: false, caution: true) {
                                     hold()
                                     attention = items.first {
@@ -264,7 +205,7 @@ struct ChatWork: View {
                                     railOpen = true
                                 } label: {
                                     Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
-                                    Text("\(failedCount) failed", bundle: .module)
+                                    Text("\(trail.failed) failed", bundle: .module)
                                 }
                             }
                             if !reasoningTexts.isEmpty {
@@ -291,7 +232,7 @@ struct ChatWork: View {
                                     Text(verbatim: "−\(removed)").foregroundStyle(theme.colors.danger)
                                 }
                             }
-                            if helpersCount > 0 {
+                            if trail.helpers > 0 {
                                 TrailChip(active: false) {
                                     hold()
                                     attention = items.first {
@@ -302,17 +243,17 @@ struct ChatWork: View {
                                     }?.id
                                     railOpen = true
                                 } label: {
-                                    Text("\(helpersCount) helpers", bundle: .module)
+                                    Text("\(trail.helpers) helpers", bundle: .module)
                                 }
                             }
-                            if !railEntries.isEmpty {
+                            if trail.steps > 0 {
                                 Button {
                                     hold()
                                     railOpen.toggle()
                                 } label: {
                                     HStack(spacing: 4) {
                                         Text(railOpen ? String(localized: "Hide steps", bundle: .module)
-                                            : String(localized: "All \(tools.count) steps", bundle: .module))
+                                            : String(localized: "All \(trail.steps) steps", bundle: .module))
                                             .appTextStyle(.caption)
                                         Image(icon: .disclosure).font(mac: 7.5, ios: .caption2, weight: .bold)
                                             .rotationEffect(.degrees(railOpen ? 90 : 0))
@@ -335,9 +276,9 @@ struct ChatWork: View {
                             .transition(.opacity)
                     }
 
-                    if showRail, !railEntries.isEmpty {
+                    if showRail, trail.steps > 0 {
                         VStack(alignment: .leading, spacing: 2) {
-                            ForEach(railEntries) { entry in
+                            ForEach(TrailRailEntry.entries(items, batches: trail.batches)) { entry in
                                 switch entry {
                                 case let .item(item):
                                     ChatStepLine(item: item, hold: hold, showAttention: item.id == attention)
@@ -388,24 +329,6 @@ struct ChatWork: View {
         let decWords = String(localized: "\(decisions) decisions", bundle: .module)
         return "\(stepsWords), \(decWords)"
     }
-
-    private static func changedFiles(in items: [ChatItem], folder: String?) -> [ChangedFileEntry] {
-        let entries = items.flatMap { item -> [ChangedFileEntry] in
-            guard case let .tool(tool) = item.body,
-                  tool.state == .done,
-                  case let .change(path, added, removed, lines, files)? = tool.detail
-            else { return [] }
-            if files.isEmpty {
-                let display = ChangedFileEntry.relative(path, to: folder)
-                return [ChangedFileEntry(id: item.id, path: path, displayPath: display, added: added, removed: removed, lines: lines)]
-            }
-            return files.enumerated().map { offset, file in
-                let display = ChangedFileEntry.relative(file.path, to: folder)
-                return ChangedFileEntry(id: "\(item.id).\(offset)", path: file.path, displayPath: display, added: file.added, removed: file.removed, lines: file.lines)
-            }
-        }
-        return ChangedFileEntry.merged(entries)
-    }
 }
 
 struct TrailChip<Label: View>: View {
@@ -443,9 +366,9 @@ private struct ChatFileBatchLine: View {
     private var matchedPath: String? {
         guard let item = matchedItem,
               case let .tool(tool) = item.body,
-              case let .change(path, _, _, _, _)? = tool.detail
+              case let .change(files)? = tool.detail
         else { return nil }
-        return path
+        return files.first?.path
     }
 
     var body: some View {
@@ -823,30 +746,18 @@ struct ChatStepDetail: View {
                         .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
                 }
             }
-        case let .change(path, added, removed, lines, files):
-            if files.count > 1 {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text(verbatim: HostPath.folderName(file.path)).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
-                                Text(verbatim: "+\(file.added)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.ready)
-                                Text(verbatim: "−\(file.removed)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.danger)
-                            }
-                            .help(file.path)
-                            ChangeLines(lines: file.lines, most: 40)
+        case let .change(files):
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(files.enumerated()), id: \.offset) { _, file in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: HostPath.folderName(file.path)).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
+                            Text(verbatim: "+\(file.added)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.ready)
+                            Text(verbatim: "−\(file.removed)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.danger)
                         }
+                        .help(file.path)
+                        ChangeLines(lines: file.lines, most: ChangedFileEntry.maxShownLines)
                     }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(verbatim: HostPath.folderName(path)).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
-                        Text(verbatim: "+\(added)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.ready)
-                        Text(verbatim: "−\(removed)").appTextStyle(.monoCaption).foregroundStyle(theme.colors.danger)
-                    }
-                    .help(path)
-                    ChangeLines(lines: lines, most: 40)
                 }
             }
         case let .output(text):

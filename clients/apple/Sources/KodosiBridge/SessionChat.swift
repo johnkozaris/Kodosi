@@ -30,14 +30,40 @@ public final class ChatWriting {
 @MainActor
 @Observable
 public final class SessionChat {
+    @Observable
+    fileprivate final class Reply {
+        enum State { case editing, sent, unconfirmed }
+
+        let ask: ChatAsk
+        var state = State.editing
+        var text = ""
+        var submitted = ""
+        var picks: [Int: [String]] = [:]
+
+        init(_ ask: ChatAsk) {
+            self.ask = ask
+        }
+    }
+
+    private struct Message: Equatable {
+        var text = ""
+        var literal = false
+        var quote: String?
+    }
+
+    private enum DraftRead {
+        case pending(UUID, fallback: String?)
+        case failed
+    }
+
     public private(set) var destination = ""
     public private(set) var loaded = false
     public private(set) var state = ChatState.away
     public private(set) var now: ChatNow?
     public private(set) var facts = ChatFacts()
+    public private(set) var rows: [ChatRowPlan] = []
     public private(set) var isEmpty = true
     public private(set) var workingHelpers: [ChatHelper] = []
-    public private(set) var asks: [ChatAsk] = []
     public private(set) var queued: [ChatQueued] = []
     public private(set) var tasks: [ChatTask] = []
     public private(set) var commands: [ChatCommand] = []
@@ -45,33 +71,42 @@ public final class SessionChat {
     public private(set) var peers: [ChatPeer] = []
     public private(set) var linked = false
     public private(set) var failure: String?
-    private var unconfirmed: [String: ChatAnswer] = [:]
-    private var choices: [String: [Int: [String]]] = [:]
-    @ObservationIgnored private var recoveredDraft: String?
+    private var replies: [Reply] = []
     @ObservationIgnored private var draftKey: String?
-    @ObservationIgnored private var readingDraft: UUID?
+    @ObservationIgnored private var readingDraft: DraftRead?
     public private(set) var draftRestored = false
-    public private(set) var answers: [String: ChatAnswer] = [:]
-    public var draft = "" {
+    private var message = Message() {
         didSet {
-            if draft != oldValue {
-                recoveredDraft = nil
-                draftMessage = nil
-                if literalDraft { literalDraft = false }
-                saveDraft()
+            guard message != oldValue else { return }
+            draftMessage = nil
+            saveDraft()
+        }
+    }
+
+    private var reply: Reply? {
+        replies.first { $0.state != .sent }
+    }
+
+    public var draft: String {
+        get {
+            guard let reply, reply.ask.body != .terminal else { return message.text }
+            return reply.text
+        }
+        set {
+            guard newValue != draft else { return }
+            if let reply, reply.ask.body != .terminal {
+                reply.text = newValue
+            } else {
+                message = Message(text: newValue, quote: quote)
             }
         }
     }
 
-    public private(set) var literalDraft = false
+    public var literalDraft: Bool { message.literal }
     public var drafted = 0
     public var quote: String? {
-        didSet {
-            if quote != oldValue {
-                draftMessage = nil
-                saveDraft()
-            }
-        }
+        get { message.quote }
+        set { message.quote = newValue }
     }
 
     public let attachments = DraftAttachments()
@@ -115,17 +150,12 @@ public final class SessionChat {
         return commands.first { $0.name == name }?.opens
     }
 
-    public var question: ChatAsk? {
-        asks.first { answers[$0.id] == nil }
-    }
-
-    public var displayedQuestion: ChatAsk? {
-        question ?? asks.last
-    }
+    public var question: ChatAsk? { reply?.ask }
+    public var pendingAnswers: Int { replies.count { $0.state == .sent } }
 
     public var unconfirmedAnswer: ChatAsk? {
-        guard let question, unconfirmed[question.id] != nil else { return nil }
-        return question
+        guard let reply, reply.state == .unconfirmed else { return nil }
+        return reply.ask
     }
 
     public var working: Bool {
@@ -138,6 +168,10 @@ public final class SessionChat {
 
     public var canCompose: Bool {
         canWrite && question?.body != .terminal
+    }
+
+    public var canWriteMessage: Bool {
+        canWrite && question == nil
     }
 
     public var canReopen: Bool {
@@ -180,7 +214,7 @@ public final class SessionChat {
         guard watchers == 0, loaded else { return }
         awaitsSnapshot = true
         loaded = false
-        asks.removeAll { answers[$0.id] == nil && unconfirmed[$0.id] == nil && choices[$0.id] == nil }
+        replies.removeAll { $0.state == .editing && $0.text.isEmpty && $0.picks.isEmpty }
         clearHistory()
     }
 
@@ -234,11 +268,11 @@ public final class SessionChat {
     @discardableResult
     public func submit() -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canCompose else { return false }
+        guard canCompose, !sending else { return false }
         if let question {
             return !text.isEmpty && answer(question, .deny(text))
         }
-        guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0, !sending, let link else { return false }
+        guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0, let link else { return false }
         let sentQuote = quote
         let words = if let sentQuote {
             sentQuote.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + (text.isEmpty ? "" : "\n\n" + text)
@@ -246,13 +280,13 @@ public final class SessionChat {
             text
         }
         let destination = destination
-        let typed = draft
+        let typed = message.text
         let sentPictures = attachments.pictures
         let sentFiles = attachments.files
         let ids = sentPictures.map(\.id) + sentFiles.map(\.id)
-        let message = draftMessage.flatMap { $0.attachments == ids ? $0.id : nil } ?? UUIDv7.generate()
+        let messageId = draftMessage.flatMap { $0.attachments == ids ? $0.id : nil } ?? UUIDv7.generate()
         let literal = literalDraft && words.hasPrefix("/")
-        draftMessage = (message, ids)
+        draftMessage = (messageId, ids)
         sending = true
         attach()
         attachments.refusal = nil
@@ -262,18 +296,19 @@ public final class SessionChat {
                 detach()
             }
             do {
-                try await link.sendMessage(message, words, destination: destination, pictures: sentPictures.map(\.data),
+                try await link.sendMessage(messageId, words, destination: destination, pictures: sentPictures.map(\.data),
                                            files: sentFiles.map(\.url), literal: literal)
-                if quote == sentQuote {
-                    quote = nil
-                }
-                if !typed.isEmpty, draft.hasPrefix(typed) {
-                    var remaining = draft.dropFirst(typed.count)
+                var next = message
+                if next.quote == sentQuote { next.quote = nil }
+                if !typed.isEmpty, next.text.hasPrefix(typed) {
+                    var remaining = next.text.dropFirst(typed.count)
                     if remaining.first == " ", remaining.dropFirst().first?.isWhitespace != true {
                         remaining = remaining.dropFirst()
                     }
-                    draft = String(remaining)
+                    next.text = String(remaining)
+                    next.literal = false
                 }
+                message = next
                 attachments.sent(sentPictures, sentFiles)
                 draftMessage = nil
             } catch {
@@ -306,15 +341,17 @@ public final class SessionChat {
         guard !text.isEmpty || !pictures.isEmpty || !files.isEmpty else { throw RuntimeError.unavailable }
         attach()
         defer { detach() }
-        let deadline = ContinuousClock.now + .seconds(8)
-        while !Task.isCancelled, link != nil, failure == nil {
-            let ready = linked && (promptFor == nil || facts.agent != nil)
-            if ready || ContinuousClock.now >= deadline {
-                break
+        if link != nil, !linked || (promptFor != nil && facts.agent == nil) {
+            let ready = Observations { self.failure != nil || (self.linked && (promptFor == nil || self.facts.agent != nil)) }
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { for await done in ready where done { return } }
+                group.addTask { try? await Task.sleep(for: .seconds(8)) }
+                _ = await group.next()
+                group.cancelAll()
             }
-            try? await Task.sleep(for: .milliseconds(30))
         }
-        guard linked, state != .away, question == nil, let link else {
+        try Task.checkCancellation()
+        guard canWriteMessage, let link else {
             throw failure.map(RuntimeError.operation) ?? RuntimeError.unavailable
         }
         if let promptFor, facts.agent != promptFor.agent {
@@ -326,51 +363,64 @@ public final class SessionChat {
 
     public func write(_ words: String, focus: Bool = true) {
         guard !words.isEmpty else { return }
-        draft = TalkWords.joined(draft, words)
-        literalDraft = draft.drop(while: \.isWhitespace).first == "/"
-        if literalDraft { saveDraft() }
-        if focus { drafted += 1 }
+        let text = TalkWords.joined(message.text, words)
+        message = Message(text: text, literal: text.drop(while: \.isWhitespace).first == "/", quote: quote)
+        if focus, question == nil { drafted += 1 }
     }
 
     private func saveDraft() {
         readingDraft = nil
         draftRestored = false
-        guard let draftKey, question == nil, let commands = store?.draftCommands(for: self) else { return }
-        var value: [String: JSONValue] = ["text": .string(draft), "literal": .bool(literalDraft)]
+        guard let draftKey, let commands = store?.draftCommands(for: self) else { return }
+        var value: [String: JSONValue] = ["text": .string(message.text), "literal": .bool(literalDraft)]
         if let quote { value["quote"] = .string(quote) }
         commands.send("chat.saveDraft", ["sessionId": .string(session), "key": .string(draftKey), "draft": .object(value)])
     }
 
-    private func followDraft() {
-        // A provider question temporarily uses the same field for a different reply.
-        guard let key = facts.draftKey,
-              key != draftKey || (!asks.isEmpty && (readingDraft != nil || draftRestored)) else { return }
+    private func followDraft(_ key: String?) {
+        guard let key, key != draftKey else { return }
         if draftKey != nil {
             readingDraft = nil
             draftKey = nil
-            draft = ""
-            quote = nil
+            message = Message()
         }
-        guard asks.isEmpty, let commands = store?.draftCommands(for: self) else { return }
+        guard let commands = store?.draftCommands(for: self) else { return }
         draftKey = key
-        guard draft.isEmpty, quote == nil else {
+        guard message.text.isEmpty, quote == nil else {
             saveDraft()
             return
         }
         let read = UUID()
-        readingDraft = read
+        readingDraft = .pending(read, fallback: nil)
         commands.request("chat.draft", ["sessionId": .string(session), "key": .string(key)]) { [weak self] result in
-            guard let self, readingDraft == read else { return }
+            guard let self, case let .pending(id, fallback) = readingDraft, id == read else { return }
             readingDraft = nil
-            guard draftKey == key, asks.isEmpty, !sending, draft.isEmpty, quote == nil, attachments.isEmpty,
-                  store?.draftCommands(for: self) != nil, case let .success(event) = result, case let .object(value) = event.payload["draft"],
-                  let text = value["text"]?.stringValue else { return }
-            draftKey = nil
-            draft = text
-            literalDraft = value["literal"] == .bool(true)
-            quote = value["quote"]?.stringValue
-            draftKey = key
-            draftRestored = true
+            guard draftKey == key, !sending, message.text.isEmpty, quote == nil, attachments.isEmpty,
+                  store?.draftCommands(for: self) != nil else { return }
+            if case let .success(event) = result, case let .object(value) = event.payload["draft"], let text = value["text"]?.stringValue {
+                restoreDraft(Message(text: text, literal: value["literal"] == .bool(true), quote: value["quote"]?.stringValue))
+            } else {
+                if case .failure = result { readingDraft = .failed }
+                if let fallback { recoverReply(fallback) }
+            }
+        }
+    }
+
+    private func restoreDraft(_ value: Message) {
+        let key = draftKey
+        draftKey = nil
+        message = value
+        draftKey = key
+        draftRestored = true
+    }
+
+    private func recoverReply(_ words: String) {
+        switch readingDraft {
+        case let .pending(id, _): readingDraft = .pending(id, fallback: words)
+        case .failed:
+            // Keep the words locally without overwriting a draft we couldn't read.
+            restoreDraft(Message(text: words, literal: words.drop(while: \.isWhitespace).first == "/"))
+        case nil: write(words, focus: false)
         }
     }
 
@@ -412,28 +462,22 @@ public final class SessionChat {
     }
 
     public func picks(for ask: ChatAsk) -> [Int: [String]] {
-        choices[ask.id] ?? [:]
+        replies.first { $0.ask == ask }?.picks ?? [:]
     }
 
     public func pick(_ values: [String], at index: Int, for ask: ChatAsk) {
-        guard question == ask, case let .question(fields) = ask.body, fields.indices.contains(index) else { return }
-        choices[ask.id, default: [:]][index] = values
+        guard let reply, reply.ask == ask, case let .question(fields) = ask.body, fields.indices.contains(index) else { return }
+        reply.picks[index] = values
     }
 
     @discardableResult
     public func answer(_ ask: ChatAsk, _ answer: ChatAnswer) -> Bool {
-        guard canCompose, question == ask else { return false }
-        guard request(.answer(ask: ask.id, answer)) else {
-            unconfirmed[ask.id] = answer
-            return false
-        }
-        if case .deny(.some) = answer {
-            draft = ""
-        }
-        unconfirmed[ask.id] = nil
-        answers[ask.id] = answer
-        recoverReply()
-        return true
+        guard canCompose, let reply, reply.ask == ask else { return false }
+        let sent = request(.answer(ask: ask.id, answer))
+        reply.submitted = if case let .deny(words?) = answer { words } else { "" }
+        if sent { reply.text = reply.submitted }
+        reply.state = sent ? .sent : .unconfirmed
+        return sent
     }
 
     public func unqueue(_ queued: ChatQueued) {
@@ -488,20 +532,22 @@ public final class SessionChat {
         switch decoded {
         case let .snapshot(snapshot):
             awaitsSnapshot = false
+            followDraft(snapshot.facts.draftKey)
             show(snapshot)
             linked = true
             failure = nil
         case let .answerRejected(id):
-            guard !awaitsSnapshot, let answer = answers.removeValue(forKey: id) else { return }
-            unconfirmed[id] = answer
-            if question?.id == id {
-                recoverReply()
-            }
+            guard !awaitsSnapshot, let reply = replies.first(where: { $0.ask.id == id }), reply.state == .sent else { return }
+            reply.state = .unconfirmed
         case let .update(update):
             guard !awaitsSnapshot, loaded, update.revision > revision else { return }
             guard update.revision == revision + 1 else {
                 renew()
                 return
+            }
+            // The key and the closing question can arrive in either order in one revision.
+            for case let .facts(facts) in update.changes {
+                followDraft(facts.draftKey)
             }
             for change in update.changes {
                 if case let .insert(index, _) = change, !(0 ... kept.count).contains(index) {
@@ -510,44 +556,29 @@ public final class SessionChat {
                 }
                 apply(change)
             }
+            if let outline = update.outline {
+                guard (0 ... rows.count).contains(outline.from) else { return renew() }
+                rows.replaceSubrange(outline.from..., with: outline.rows)
+            }
             revision = update.revision
             put(\.isEmpty, kept.isEmpty)
         }
-        followDraft()
     }
 
     private func updateQuestions(_ next: [ChatAsk], destination: String, snapshot: Bool) {
-        let previous = unconfirmedAnswer
-        if snapshot, !answers.isEmpty {
-            unconfirmed.merge(answers) { _, latest in latest }
-            answers.removeAll()
+        if self.destination != destination {
+            replies.removeAll()
+            if case let .pending(id, _) = readingDraft { readingDraft = .pending(id, fallback: nil) }
+        } else if next.isEmpty, let reply, reply.text != reply.submitted,
+                  message.text.isEmpty, quote == nil, attachments.isEmpty
+        {
+            recoverReply(reply.text)
         }
-        func remains(_ id: String) -> Bool {
-            self.destination == destination && next.contains { $0.id == id && asks.contains($0) }
+        replies = next.map { ask in
+            guard let kept = replies.first(where: { $0.ask == ask }) else { return Reply(ask) }
+            if snapshot, kept.state == .sent { kept.state = .unconfirmed }
+            return kept
         }
-        if !answers.isEmpty {
-            answers = answers.filter { remains($0.key) }
-        }
-        if !unconfirmed.isEmpty {
-            unconfirmed = unconfirmed.filter { remains($0.key) }
-        }
-        if !choices.isEmpty {
-            choices = choices.filter { remains($0.key) }
-        }
-        put(\.asks, next)
-        if previous != unconfirmedAnswer {
-            recoverReply()
-        }
-    }
-
-    private func recoverReply() {
-        if let recoveredDraft, draft == recoveredDraft {
-            draft = ""
-        }
-        recoveredDraft = nil
-        guard draft.isEmpty, let ask = unconfirmedAnswer, case let .deny(text?) = unconfirmed[ask.id] else { return }
-        draft = text
-        recoveredDraft = text
     }
 
     private func show(_ snapshot: ChatSnapshot) {
@@ -561,6 +592,7 @@ public final class SessionChat {
         put(\.state, snapshot.state)
         put(\.now, snapshot.now)
         put(\.facts, snapshot.facts)
+        put(\.rows, snapshot.rows)
         if kept != snapshot.items {
             withMutation(keyPath: \.items) { kept = snapshot.items }
         }
@@ -677,6 +709,7 @@ public final class SessionChat {
             withMutation(keyPath: \.items) { kept = [] }
         }
         writings = [:]
+        rows.removeAll()
         put(\.tasks, [])
         put(\.workingHelpers, [])
         put(\.isEmpty, true)

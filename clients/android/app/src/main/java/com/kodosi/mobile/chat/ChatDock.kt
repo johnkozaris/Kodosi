@@ -102,6 +102,7 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.MessageComposer
+import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
@@ -146,7 +147,7 @@ internal fun ChatDock(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     fun canOpen(control: ChatControl): Boolean {
-        if (!view.canCompose || view.question != null || chat.literalDraft ||
+        if (!view.canWriteMessage || chat.literalDraft ||
             chat.attachments.items.isNotEmpty() ||
             chat.attachments.preparing > 0 || chat.missingFiles.isNotEmpty()
         ) {
@@ -168,7 +169,7 @@ internal fun ChatDock(
         }
     }
     val choose: (ChatCommand) -> Unit = choose@{ command ->
-        if (!view.canCompose || view.question != null || chat.literalDraft || command !in view.commands) return@choose
+        if (!view.canWriteMessage || chat.literalDraft || command !in view.commands) return@choose
         val control = command.opens
         if (control != null && canOpen(control)) {
             draft.clearText()
@@ -220,6 +221,8 @@ internal fun ChatDock(
     }
     val startTalk = rememberTalkStart({ talk.permitted }, { talk.note = TalkNote.MICROPHONE }, talk::start)
     val attachments = rememberDockAttachments(chat.attachments, chat.scope)
+    val ask = view.question
+    val message = ask == null
     val refused = stringResource(R.string.did_not_work)
     val sendDraft = {
         val control = view.control(draft.text.toString())
@@ -227,17 +230,17 @@ internal fun ChatDock(
             draft.clearText()
             open(control)
         } else {
-            attachments.refusal = if (send()) null else refused
+            val sent = send()
+            if (message) attachments.refusal = if (sent) null else refused
         }
     }
-    val attachedSend = (attachments.attached.isNotEmpty() || attachments.preparing > 0) && view.question == null
+    val attachedSend = attachments.attached.isNotEmpty() || attachments.preparing > 0
     val sending by chat.sending.collectAsStateWithLifecycle()
     val unsent by chat.unsent.collectAsStateWithLifecycle()
-    val missing = chat.missingFiles
-    val ready = missing.isEmpty() && (attachments.preparing == 0 || view.question != null)
+    val missing = if (message) chat.missingFiles else emptyList()
+    val ready = missing.isEmpty() && attachments.preparing == 0
     val away = view.linked && view.state == ChatState.AWAY
     val compact = compactIme()
-    val ask = view.displayedQuestion
     val fading = fade<Float>()
     val exitFade = if (reducedMotion()) snap<Float>() else tween(120)
     val rising = snappy<IntOffset>()
@@ -275,19 +278,24 @@ internal fun ChatDock(
         },
         card = {
             AnimatedContent(
-                ask,
+                view.reply,
                 transitionSpec = {
                     (fadeIn(fading) + slideInVertically(rising) { it / 3 }) togetherWith
                         (fadeOut(exitFade) + slideOutVertically(rising) { drop }) using
                         SizeTransform(clip = false) { _, _ -> sizing }
                 },
-                contentKey = { it?.id },
+                contentKey = { it?.ask?.id },
                 label = "question"
             ) { shown ->
                 if (shown != null) {
                     Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
                         ChatAskCard(chat, view, shown, agent, showTerminal)
                     }
+                } else if (view.replies.isNotEmpty()) {
+                    ProgressCaption(
+                        stringResource(R.string.chat_waiting_for, agentLabel(agent)),
+                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
                 } else if (goOn != null && !view.working) {
                     KodosiButton(
                         stringResource(R.string.continue_task),
@@ -320,12 +328,13 @@ internal fun ChatDock(
                     )
                 }
             }
-            val unconfirmed = if (ask != null && ask.id in view.unconfirmed) {
+            val unconfirmed = if (view.reply?.state == ChatReply.State.UNCONFIRMED) {
                 stringResource(if (view.linked) R.string.chat_answer_unconfirmed else R.string.reconnecting)
             } else {
                 null
             }
-            Unfolding(view.failure ?: unconfirmed ?: attachments.refusal ?: unsent) { failure ->
+            val problem = if (message) attachments.refusal ?: unsent else null
+            Unfolding(view.failure ?: unconfirmed ?: problem) { failure ->
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -368,7 +377,7 @@ internal fun ChatDock(
                 }
                 TalkNoteLine(talk.note, startTalk) { talk.note = null }
                 TalkBubble(talk, if (talk.on) draft.text.toString() else "", type)
-                if (compact && !talk.on) attachments.Preview()
+                if (message && compact && !talk.on) attachments.Preview()
             }
         },
         below = {
@@ -392,9 +401,9 @@ internal fun ChatDock(
                     if (talking) {
                         TalkBar(
                             talk,
-                            asking = view.question != null,
+                            asking = ask != null,
                             canWrite = view.canCompose && missing.isEmpty(),
-                            typed = draft.text.isNotBlank() || attachedSend,
+                            typed = draft.text.isNotBlank() || (message && attachedSend),
                             stop = talk::end,
                             sendTyped = sendDraft
                         )
@@ -405,9 +414,9 @@ internal fun ChatDock(
                             send = sendDraft,
                             enabled = view.canCompose,
                             focusRequester = composer,
-                            placeholder = if (view.question?.body == AskBody.Terminal) {
+                            placeholder = if (ask?.body == AskBody.Terminal) {
                                 ""
-                            } else if (view.question != null) {
+                            } else if (ask != null) {
                                 stringResource(R.string.chat_say_instead)
                             } else {
                                 stringResource(R.string.chat_message_agent, agentLabel(agent))
@@ -423,7 +432,7 @@ internal fun ChatDock(
                                 attachedSend,
                                 ready,
                                 showPreview = !compact
-                            ),
+                            ).takeIf { message },
                             facts = {
                                 ChatFactKeys(
                                     view.facts,

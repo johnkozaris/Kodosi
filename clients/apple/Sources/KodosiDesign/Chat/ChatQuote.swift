@@ -3,7 +3,7 @@ import SwiftUI
 
 extension SessionChat {
     var messageDraft: ChatMessageDraft? {
-        canWrite && asks.isEmpty ? ChatMessageDraft(chat: self, id: destination) : nil
+        canWriteMessage ? ChatMessageDraft(chat: self, id: destination) : nil
     }
 }
 

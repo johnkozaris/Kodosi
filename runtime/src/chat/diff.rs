@@ -138,17 +138,18 @@ impl Change {
 
     pub(super) fn detail(self, path: String) -> ToolDetail {
         ToolDetail::Change {
-            path,
-            added: self.added,
-            removed: self.removed,
-            lines: self.lines,
-            files: Vec::new(),
+            files: vec![self.into_file(path)],
         }
     }
 
     pub(super) fn file(self, path: &str) -> FileChange {
+        self.into_file(start_of(path, MOST_TARGET).to_owned())
+    }
+
+    fn into_file(self, path: String) -> FileChange {
         FileChange {
-            path: start_of(path, MOST_TARGET).to_owned(),
+            path,
+            display: None,
             added: self.added,
             removed: self.removed,
             lines: self.lines,
@@ -166,33 +167,13 @@ impl Change {
 
 pub(super) fn detail_many(mut files: Vec<FileChange>) -> Option<ToolDetail> {
     let count = files.len();
-    if count <= 1 {
-        let first = files.pop()?;
-        return Some(ToolDetail::Change {
-            path: first.path,
-            added: first.added,
-            removed: first.removed,
-            lines: first.lines,
-            files: Vec::new(),
-        });
+    if count == 0 {
+        return None;
     }
     let mut budget = MOST_MULTI_LINES;
-    let mut added = 0_u32;
-    let mut removed = 0_u32;
-    let mut lines = Vec::new();
     for (index, file) in files.iter_mut().enumerate() {
-        added = added.saturating_add(file.added);
-        removed = removed.saturating_add(file.removed);
         file.lines.truncate(budget / (count - index));
         budget -= file.lines.len();
-        let room = MOST_LINES.saturating_sub(lines.len());
-        lines.extend(file.lines.iter().take(room).cloned());
     }
-    Some(ToolDetail::Change {
-        path: files[0].path.clone(),
-        added,
-        removed,
-        lines,
-        files,
-    })
+    Some(ToolDetail::Change { files })
 }

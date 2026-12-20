@@ -268,21 +268,27 @@ struct FollowsEnd: ViewModifier {
                 let visible = max(0, new.containerSize.height - new.contentInsets.top - new.contentInsets.bottom)
                 let end = max(0, new.contentSize.height - visible)
                 let offset = new.contentOffset.y + new.contentInsets.top
-                let nearEnd = offset >= end - 40
+                let fits = visible > 0 && new.contentSize.height <= visible
+                let nearEnd = fits || offset >= end - 40
                 if let atEnd, atEnd.wrappedValue != nearEnd {
                     atEnd.wrappedValue = nearEnd
+                }
+                if fits {
+                    if !following, !holding { following = true }
+                    return
                 }
                 let sizeChanged = new.contentSize != old.contentSize
                     || new.containerSize != old.containerSize
                     || new.contentInsets != old.contentInsets
                 let movedUp = old.contentOffset.y - new.contentOffset.y
                 let userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
-                if !sizeChanged, abs(movedUp) > Self.leaves(phase) { onScroll() }
-                if userScrolling || !sizeChanged, movedUp > Self.leaves(phase) {
+                let reading = userScrolling || (!sizeChanged && position.isPositionedByUser)
+                if reading, !sizeChanged, abs(movedUp) > Self.leaves(phase) { onScroll() }
+                if reading, movedUp > Self.leaves(phase) {
                     if following {
                         following = false
                     }
-                } else if sizeChanged {
+                } else if sizeChanged || (following && !reading) {
                     if following, !holding, phase == .idle, abs(offset - end) > 0.5 {
                         scheduleSnap()
                     }

@@ -2,14 +2,24 @@ use std::collections::{HashMap, HashSet};
 
 use super::{
     AskBody, ChatAnswer, ChatAsk, ChatBody, ChatChange, ChatChild, ChatClip, ChatCommand,
-    ChatFacts, ChatGiven, ChatHelper, ChatItem, ChatNow, ChatPeer, ChatPerson, ChatPicture,
-    ChatQueued, ChatSetting, ChatSnapshot, ChatSource, ChatState, ChatTask, ChatTool, ChatUpdate,
-    MOST_ASKS, MOST_COMMANDS, MOST_ITEMS, MOST_OUTPUT, MOST_QUEUED, MOST_SETTINGS, MOST_TARGET,
-    MOST_TASKS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
+    ChatFacts, ChatGiven, ChatHelper, ChatItem, ChatLine, ChatNow, ChatPeer, ChatPerson,
+    ChatPicture, ChatQueued, ChatSetting, ChatSnapshot, ChatSource, ChatState, ChatTask, ChatTool,
+    ChatUpdate, FileChange, MOST_ASKS, MOST_COMMANDS, MOST_ITEMS, MOST_OUTPUT, MOST_QUEUED,
+    MOST_SETTINGS, MOST_TARGET, MOST_TASKS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
+    agent::Places,
     mention::{Message, picture},
 };
 
 const MOST_SIZES: usize = 1024;
+const RECENT_ITEMS: usize = 40;
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Retention {
+    Step,
+    Preview,
+    Highlight,
+    Conversation,
+}
 
 // Providers can recycle a request number after a reconnect. Viewers only
 // answer the particular question they saw, by its own unique ID.
@@ -30,6 +40,27 @@ impl ChatCommand {
 }
 
 impl ChatBody {
+    fn retention(&self) -> Retention {
+        match self {
+            Self::Reasoning { live: false, .. } => Retention::Step,
+            Self::Reasoning { .. } => Retention::Highlight,
+            Self::Tool { tool } => match &tool.detail {
+                Some(ToolDetail::Plan { .. }) => Retention::Conversation,
+                Some(ToolDetail::Agent { children, .. })
+                    if children.iter().any(|child| child.state != ToolState::Done) =>
+                {
+                    Retention::Highlight
+                }
+                _ if tool.state != ToolState::Done || tool.kind == ToolKind::Question => {
+                    Retention::Highlight
+                }
+                _ if !tool.pictures.is_empty() => Retention::Preview,
+                _ => Retention::Step,
+            },
+            _ => Retention::Conversation,
+        }
+    }
+
     fn pictures_mut(&mut self) -> Option<&mut Vec<ChatPicture>> {
         match self {
             Self::Person { pictures, .. } | Self::Pictures { pictures, .. } => Some(pictures),
@@ -174,6 +205,10 @@ pub(super) struct Chat {
     published: (ChatState, Option<ChatNow>),
     facts: ChatFacts,
     items: Vec<ChatItem>,
+    published_rows: Vec<ChatLine>,
+    first_words: bool,
+    // Only used while projecting history: (position among retained rows, position in the live chat).
+    gaps: Vec<(usize, usize)>,
     activity: Activity,
     activity_dirty: bool,
     asks: Vec<OpenAsk>,
@@ -192,13 +227,12 @@ pub(super) struct Chat {
 pub(super) struct History<'a> {
     pub(super) chat: Chat,
     live: &'a [ChatItem],
-    gaps: Vec<(Option<String>, usize)>,
 }
 
 impl History<'_> {
     pub(super) fn before(&mut self, id: &str) {
         if let Some(index) = self.live.iter().position(|item| item.id == id) {
-            self.gaps.push((None, index));
+            self.chat.gaps.push((0, index));
         }
     }
 
@@ -211,9 +245,8 @@ impl History<'_> {
     }
 
     fn advance(&mut self, matches: impl Fn(&ChatItem) -> bool) -> Option<&ChatBody> {
-        let last = self.gaps.last().map_or(0, |(_, index)| *index);
+        let last = self.chat.gaps.last().map_or(0, |(_, index)| *index);
         let found = last + self.live[last..].iter().position(matches)?;
-        let boundary = self.chat.items.last().map(|item| item.id.clone());
         let mut index = found + 1;
         if self
             .live
@@ -222,7 +255,7 @@ impl History<'_> {
         {
             index += 1;
         }
-        self.gaps.push((boundary, index));
+        self.chat.gaps.push((self.chat.items.len(), index));
         Some(&self.live[found].body)
     }
 }
@@ -252,6 +285,7 @@ impl Chat {
             now: self.status().cloned(),
             facts: self.facts.clone(),
             items: self.items.clone(),
+            rows: super::rows::rows(&self.items, self.state),
             asks: self.shown_asks(),
             queued: self.queued.clone(),
             tasks: self.tasks.clone(),
@@ -274,6 +308,7 @@ impl Chat {
     }
 
     pub(super) fn take(&mut self) -> Option<ChatUpdate> {
+        let state_changed = self.state != self.published.0;
         let now = self.status();
         if self.state != self.published.0 || now != self.published.1.as_ref() {
             let now = now.cloned();
@@ -287,10 +322,23 @@ impl Chat {
             return None;
         }
         self.activity();
+        let reshape = std::mem::take(&mut self.first_words)
+            || state_changed
+            || self.changes.iter().any(|change| {
+                matches!(
+                    change,
+                    ChatChange::Item { .. } | ChatChange::Insert { .. } | ChatChange::Remove { .. }
+                )
+            });
         self.revision += 1;
         Some(ChatUpdate {
             revision: self.revision,
             changes: std::mem::take(&mut self.changes),
+            outline: if reshape {
+                super::rows::outline(&mut self.published_rows, &self.items, self.state)
+            } else {
+                None
+            },
         })
     }
 
@@ -327,50 +375,46 @@ impl Chat {
                 ..Self::default()
             },
             live: &self.items,
-            gaps: Vec::new(),
         };
         load(&mut history);
-        let History { chat, gaps, .. } = history;
+        let chat = history.chat;
         self.made = chat.made;
-        let mut rows = chat.items;
-        let mut cut = 0;
-        for (boundary, index) in gaps.into_iter().rev().chain([(None, 0)]) {
-            let newer = self.items.len() - index;
-            if rows.is_empty() || newer >= MOST_ITEMS {
-                break;
-            }
-            let start = boundary
-                .and_then(|id| rows.iter().rposition(|item| item.id == id))
-                .map_or(0, |i| i + 1);
-            if start == rows.len() {
-                continue;
-            }
-            let skip = Self::outside_window(&rows, MOST_ITEMS - newer);
-            if skip < rows.len() {
-                self.insert_rows(index, rows.split_off(start.max(skip)));
-            }
-            if skip > start {
-                cut = index;
-                break;
-            }
+        if chat.items.is_empty() {
+            return;
         }
-        self.trim_from(cut);
-    }
 
-    fn insert_rows(&mut self, index: usize, rows: Vec<ChatItem>) {
-        let items = rows
+        // Merge before publishing: the viewer should never receive recovered
+        // rows that the live conversation immediately pushes out of the window.
+        let mut incoming = HashSet::with_capacity(chat.items.len());
+        let mut rows = chat
+            .items
             .into_iter()
             .map(|mut item| {
+                incoming.insert(item.id.clone());
                 item.body = self.sized(item.body);
                 item
             })
             .collect::<Vec<_>>();
-        self.activity_dirty |= items.iter().any(|item| item.body.affects_activity());
-        self.items.splice(index..index, items.iter().cloned());
-        self.changes.push(ChatChange::Insert {
-            index: index as u32,
-            items,
-        });
+        for (start, index) in chat.gaps.into_iter().rev().chain([(0, 0)]) {
+            self.items.splice(index..index, rows.drain(start..));
+        }
+        self.activity_dirty = true;
+        self.trim();
+        self.changes
+            .retain(|change| !matches!(change, ChatChange::Remove { id } if incoming.contains(id)));
+        let mut index = 0;
+        for group in self
+            .items
+            .chunk_by(|a, b| incoming.contains(&a.id) == incoming.contains(&b.id))
+        {
+            if incoming.contains(&group[0].id) {
+                self.changes.push(ChatChange::Insert {
+                    index: index as u32,
+                    items: group.to_vec(),
+                });
+            }
+            index += group.len();
+        }
     }
 
     fn sources_id(parent: &str) -> String {
@@ -391,7 +435,17 @@ impl Chat {
         } else if self.items[index + 1].id == id {
             self.put(&id, body);
         } else if index > 0 || self.items.len() < MOST_ITEMS {
-            self.insert_rows(index + 1, vec![ChatItem { id, at, body }]);
+            for (start, _) in &mut self.gaps {
+                if *start > index {
+                    *start += 1;
+                }
+            }
+            let item = ChatItem { id, at, body };
+            self.items.insert(index + 1, item.clone());
+            self.changes.push(ChatChange::Insert {
+                index: (index + 1) as u32,
+                items: vec![item],
+            });
             self.trim();
         }
     }
@@ -411,29 +465,33 @@ impl Chat {
         self.trim();
     }
 
-    fn outside_window(items: &[ChatItem], room: usize) -> usize {
-        let skip = items.len().saturating_sub(room);
-        skip + usize::from(
-            items
-                .get(skip)
-                .is_some_and(|row| matches!(row.body, ChatBody::Sources { .. })),
-        )
-    }
-
     fn trim(&mut self) {
-        self.trim_from(0);
+        // Leave a short, uninterrupted trail of current work. Older tool previews
+        // can give way to failures and questions, then to the conversation.
+        while self.items.len() > MOST_ITEMS {
+            let older = &self.items[..self.items.len() - RECENT_ITEMS];
+            let index = older
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, item)| item.body.retention())
+                .map_or(0, |(index, _)| index);
+            self.remove_at(index);
+            if matches!(self.items[index].body, ChatBody::Sources { .. }) {
+                self.remove_at(index);
+            }
+        }
     }
 
-    fn trim_from(&mut self, floor: usize) {
-        let count = floor + Self::outside_window(&self.items[floor..], MOST_ITEMS);
-        if count == 0 {
-            return;
+    fn remove_at(&mut self, index: usize) {
+        for (start, _) in &mut self.gaps {
+            if *start > index {
+                *start -= 1;
+            }
         }
-        for oldest in self.items.drain(..count) {
-            self.activity_dirty |= oldest.body.affects_activity();
-            Self::forget(&mut self.changes, &oldest.id);
-            self.changes.push(ChatChange::Remove { id: oldest.id });
-        }
+        let item = self.items.remove(index);
+        self.activity_dirty |= item.body.affects_activity();
+        Self::forget(&mut self.changes, &item.id);
+        self.changes.push(ChatChange::Remove { id: item.id });
     }
 
     fn forget(changes: &mut Vec<ChatChange>, id: &str) {
@@ -560,6 +618,7 @@ impl Chat {
             if more.is_empty() {
                 return;
             }
+            self.first_words |= preview.is_empty();
             preview.push_str(more);
             (more, MOST_TEXT, None)
         } else {
@@ -636,6 +695,7 @@ impl Chat {
         if more.is_empty() {
             return;
         }
+        self.first_words |= text.is_empty();
         text.push_str(more);
         let pending = self
             .changes
@@ -706,12 +766,8 @@ impl Chat {
     }
 
     fn remove_row(&mut self, id: &str) {
-        let before = self.items.len();
-        self.items.retain(|item| item.id != id);
-        if self.items.len() != before {
-            self.activity_dirty = true;
-            Self::forget(&mut self.changes, id);
-            self.changes.push(ChatChange::Remove { id: id.to_owned() });
+        if let Some(index) = self.items.iter().position(|item| item.id == id) {
+            self.remove_at(index);
         }
     }
 
@@ -922,12 +978,16 @@ impl Chat {
 
     fn sized(&self, mut body: ChatBody) -> ChatBody {
         if let ChatBody::Tool { tool } = &mut body
-            && tool.state == ToolState::Done
-            && !tool.picture_target.is_empty()
-            && matches!(&tool.detail, Some(ToolDetail::Change { added: 0, removed: 0, lines, files, .. })
-                if lines.is_empty() && files.is_empty())
+            && let Some(ToolDetail::Change { files }) = &mut tool.detail
         {
-            tool.detail = None;
+            if tool.state == ToolState::Done
+                && !tool.picture_target.is_empty()
+                && matches!(files.as_slice(), [file] if file.added == 0 && file.removed == 0 && file.lines.is_empty())
+            {
+                tool.detail = None;
+            } else {
+                Self::label_files(files, &Places::of(self));
+            }
         }
         if let Some(pictures) = body.pictures_mut() {
             for picture in pictures {
@@ -935,6 +995,18 @@ impl Chat {
             }
         }
         body
+    }
+
+    fn label_files(files: &mut [FileChange], places: &Places) -> bool {
+        let mut changed = false;
+        for file in files {
+            let display = places.display_path(&file.path);
+            if file.display != display {
+                file.display = display;
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub(super) fn fill_picture(&mut self, id: &str, index: usize, picture: &ChatPicture) {
@@ -1136,7 +1208,21 @@ impl Chat {
         if facts == self.facts {
             return;
         }
+        let moved = facts.folder != self.facts.folder;
         self.facts = facts;
+        if moved {
+            let places = Places::of(self);
+            for index in 0..self.items.len() {
+                let item = &mut self.items[index];
+                if let ChatBody::Tool { tool } = &mut item.body
+                    && let Some(ToolDetail::Change { files }) = &mut tool.detail
+                    && Self::label_files(files, &places)
+                {
+                    let changed = item.clone();
+                    self.publish(changed);
+                }
+            }
+        }
         self.changes
             .retain(|change| !matches!(change, ChatChange::Facts { .. }));
         self.changes.push(ChatChange::Facts {
@@ -1170,7 +1256,10 @@ impl Chat {
         if self.state != ChatState::Working {
             return None;
         }
-        let now = self.now.as_ref();
+        let now = self.now.as_ref().filter(|activity| match activity {
+            ChatNow::Tool { item } => self.tool(item).is_some_and(|tool| tool.state.is_open()),
+            _ => true,
+        });
         if matches!(
             now,
             Some(ChatNow::Retrying | ChatNow::Waiting | ChatNow::Compacting)
@@ -1219,6 +1308,9 @@ impl Chat {
         self.activity = Activity::default();
         self.activity_dirty = false;
         self.items.clear();
+        self.published_rows.clear();
+        self.first_words = false;
+        self.gaps.clear();
         self.asks.clear();
         self.tasks.clear();
         self.changes.retain(|change| {

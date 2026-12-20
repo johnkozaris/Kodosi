@@ -44,9 +44,7 @@ struct DosiComposer: View {
                         if watching { deps.workbench.showDosiCanvas(on: session.hostDeviceId) }
                     }
             }
-            if dosi.state == .connecting {
-                DosiConnectionNote(dosi, account: deps.account, connecting: String(localized: "Connecting"))
-            }
+            DosiConnectionNote(dosi, account: deps.account, connecting: dosi.state == .connecting ? String(localized: "Connecting") : nil)
             DraftAttachmentError(dosi.attachments)
             if !dosi.attachments.isEmpty {
                 ChatDraftFiles(dosi.attachments, identifier: "dosi").disabled(dosi.sending)

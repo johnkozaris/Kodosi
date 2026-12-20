@@ -139,7 +139,7 @@ private fun entries(rows: List<ChatRow>, me: String?, working: Boolean, now: Boo
     var at: Long? = null
     for (row in rows) {
         if (row.at > 0) {
-            if (at?.let { ChatWords.sameDay(it, row.at) } != true) add(ThreadEntry.Day("day.${row.id}", row.at))
+            if (at != null && !ChatWords.sameDay(at, row.at)) add(ThreadEntry.Day("day.${row.id}", row.at))
             at = row.at
         }
         when (val kind = row.kind) {
@@ -200,7 +200,7 @@ internal fun ChatThread(
         return
     }
     val starting = remember(view.queued) { view.queued.firstOrNull { it.starting } }
-    val rows = remember(view.items, view.working, starting) { ChatRow.rows(view.items, view.working, starting) }
+    val rows = remember(view.items, view.chat.rows, starting) { ChatRow.rows(view.items, view.chat.rows, starting) }
     val working = view.state == ChatState.WORKING
     val now = view.now != null
     val entries = remember(rows, me, working, now) { entries(rows, me, working, now) }
@@ -373,7 +373,7 @@ private fun Entry(
 private fun AgentRow(row: ChatRow, latest: Boolean, findTarget: String?, openFile: (String) -> Unit, hold: () -> Unit) {
     val colors = KodosiTheme.colors
     when (val kind = row.kind) {
-        is ChatRow.Kind.Work -> ChatWork(kind.items, kind.ms, findTarget, hold)
+        is ChatRow.Kind.Work -> ChatWork(kind.items, kind.trail, findTarget, hold)
 
         is ChatRow.Kind.Reasoning -> Reasoning(
             row.id,
@@ -457,7 +457,7 @@ private fun AgentRow(row: ChatRow, latest: Boolean, findTarget: String?, openFil
 }
 
 @Composable
-private fun TurnFoot(end: ChatRow.End, words: String?) {
+private fun TurnFoot(end: ChatEnd, words: String?) {
     val colors = KodosiTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (words != null) MessageKeys(words)
@@ -471,7 +471,7 @@ private fun TurnFoot(end: ChatRow.End, words: String?) {
             Capsule(stringResource(it))
             Spacer(Modifier.width(8.dp))
         }
-        if (end.ms >= ChatRow.LONG_TURN_MS) {
+        if (end.ms > 0) {
             Text(
                 stringResource(R.string.chat_worked_for, ChatWords.duration(end.ms)),
                 style = KodosiType.caption,

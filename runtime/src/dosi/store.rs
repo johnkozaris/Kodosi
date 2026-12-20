@@ -342,8 +342,19 @@ impl Store {
     }
 
     pub(super) fn log(&self, book: Book) -> DosiLog {
-        let Ok(bytes) = log_tail(&self.path(book), MAX_LOG_BYTES) else {
-            return DosiLog::default();
+        let path = self.path(book);
+        let (bytes, reset) = match log_tail(&path, MAX_LOG_BYTES) {
+            Ok(bytes) => (bytes, false),
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound && matches!(book, Book::Shared(_)) =>
+            {
+                let Ok(previous) = log_tail(&path.with_extension("previous.jsonl"), MAX_LOG_BYTES)
+                else {
+                    return DosiLog::default();
+                };
+                (previous, true)
+            }
+            Err(_) => return DosiLog::default(),
         };
         let entries = bytes
             .split_inclusive(|byte| *byte == b'\n')
@@ -352,8 +363,41 @@ impl Store {
         DosiLog {
             sequence: entries.last().map_or(0, |entry| entry.sequence),
             entries,
+            reset,
             ..DosiLog::default()
         }
+    }
+
+    // A missing active file beside a previous one means the full read is still pending,
+    // even if the network already recorded the new destination before a restart.
+    pub(super) fn archive(&self, user: Uuid) -> io::Result<()> {
+        let path = self.path(Book::Shared(user));
+        match std::fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+            Ok(info) if !info.is_file() => Err(io::ErrorKind::InvalidData.into()),
+            Ok(info) if info.len() == 0 => Ok(()),
+            Ok(_) => std::fs::rename(&path, path.with_extension("previous.jsonl")),
+        }
+    }
+
+    pub(super) fn replace(&self, user: Uuid, entries: &[DosiEntry]) -> io::Result<()> {
+        let bytes = Self::encode(entries)?;
+        let kept = if bytes.len() as u64 > MAX_LOG_BYTES {
+            Self::compacted(&bytes)?
+        } else {
+            &bytes
+        };
+        kodosi_os::fs::write_private(&self.path(Book::Shared(user)), kept)
+    }
+
+    fn encode(entries: &[DosiEntry]) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        for entry in entries {
+            serde_json::to_writer(&mut bytes, entry)?;
+            bytes.push(b'\n');
+        }
+        Ok(bytes)
     }
 
     pub(super) fn append(&self, book: Book, entries: &[DosiEntry]) {
@@ -361,15 +405,8 @@ impl Store {
             return;
         }
         let path = self.path(book);
-        let mut bytes = Vec::new();
-        for entry in entries {
-            if let Err(error) = serde_json::to_writer(&mut bytes, entry) {
-                tracing::warn!(%error, "Dosi's conversation was not saved");
-                return;
-            }
-            bytes.push(b'\n');
-        }
-        let appended = kodosi_os::fs::append_private(&path).and_then(|mut file| {
+        let appended = Self::encode(entries).and_then(|bytes| {
+            let mut file = kodosi_os::fs::append_private(&path)?;
             file.write_all(&bytes)?;
             file.metadata()
         });
@@ -389,12 +426,19 @@ impl Store {
 
     fn compact(path: &Path) -> io::Result<()> {
         let bytes = log_tail(path, KEEP_LOG_BYTES)?;
+        kodosi_os::fs::write_private(path, Self::compacted(&bytes)?)
+    }
+
+    fn compacted(bytes: &[u8]) -> io::Result<&[u8]> {
         let mut kept = 0;
         for line in bytes
             .split_inclusive(|byte| *byte == b'\n')
             .rev()
             .take(conversation::MAX_ITEMS * 2)
         {
+            if (kept + line.len()) as u64 > KEEP_LOG_BYTES {
+                break;
+            }
             kept += line.len();
             if let Ok(entry) = serde_json::from_slice::<DosiEntry>(line)
                 && matches!(entry.record, DosiRecord::Begin { .. })
@@ -405,13 +449,7 @@ impl Store {
         if kept == 0 {
             return Err(io::Error::from(io::ErrorKind::InvalidData));
         }
-        kodosi_os::fs::write_private(path, &bytes[bytes.len() - kept..])
-    }
-
-    pub(super) fn clear(&self, book: Book) {
-        if let Err(error) = kodosi_os::fs::write_private(&self.path(book), &[]) {
-            tracing::warn!(%error, "Dosi's saved conversation was not cleared");
-        }
+        Ok(&bytes[bytes.len() - kept..])
     }
 
     #[cfg(feature = "host")]

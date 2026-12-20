@@ -72,8 +72,15 @@ import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.well
 
 @Composable
-internal fun ChatAskCard(chat: SessionChat, view: ChatView, ask: ChatAsk, agent: AgentKind, showTerminal: () -> Unit) {
+internal fun ChatAskCard(
+    chat: SessionChat,
+    view: ChatView,
+    reply: ChatReply,
+    agent: AgentKind,
+    showTerminal: () -> Unit
+) {
     val colors = KodosiTheme.colors
+    val ask = reply.ask
     val body = ask.body
     Box(
         Modifier.fillMaxWidth()
@@ -119,7 +126,7 @@ internal fun ChatAskCard(chat: SessionChat, view: ChatView, ask: ChatAsk, agent:
                 keys = { PlanKeys(chat, view, ask, body.choices) }
             )
 
-            is AskBody.Question -> Questions(chat, view, ask, body.questions, agent)
+            is AskBody.Question -> Questions(chat, view, ask, requireNotNull(reply.form), agent)
         }
     }
 }
@@ -169,8 +176,9 @@ private fun PermissionBody(tool: ChatTool, whole: String?) {
             CodeWell(Modifier.fillMaxWidth()) {
                 SelectionContainer { Text(whole, style = ChatType.mono, color = KodosiTheme.colors.ink) }
             }
-        } else if (change != null && change.lines.isNotEmpty()) {
-            ChangeLines(change.lines)
+        } else if (change != null) {
+            val lines = remember(change) { change.files.flatMap { it.lines } }
+            if (lines.isNotEmpty()) ChangeLines(lines)
         }
     }
 }
@@ -281,7 +289,6 @@ private fun AnswerKey(
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
-    val given = view.answers[ask.id]
     KodosiButton(
         onClick = {
             if (chat.answer(ask, answer)) {
@@ -290,27 +297,20 @@ private fun AnswerKey(
         },
         modifier = modifier,
         kind = kind,
-        enabled = view.canWrite && given == null,
-        down = given == answer
+        enabled = view.canWrite && view.question == ask
     ) {
         Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun Questions(
-    chat: SessionChat,
-    view: ChatView,
-    ask: ChatAsk,
-    questions: List<ChatQuestion>,
-    agent: AgentKind
-) {
+private fun Questions(chat: SessionChat, view: ChatView, ask: ChatAsk, draft: QuestionDraft, agent: AgentKind) {
     val colors = KodosiTheme.colors
     val haptics = LocalHapticFeedback.current
-    val draft = remember(chat, view.chat?.destination, ask) { chat.questions(ask) }
+    val questions = draft.questions
     val direct = draft.direct
     val markRequired = questions.any { it.optional }
-    val sent = (view.answers[ask.id] as? ChatAnswer.Answers)?.answers
+    val active = view.canWrite && view.question == ask
     val headers = questions.map { it.header }.filter { it.isNotEmpty() }.joinToString(" · ")
     val title = headers.ifEmpty { stringResource(R.string.sign_question) }
     Column(Modifier.heightIn(max = BodyMost + 80.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -335,7 +335,7 @@ private fun Questions(
                         KodosiField(
                             state = field,
                             label = label,
-                            enabled = sent == null,
+                            enabled = active,
                             lineLimits = TextFieldLineLimits.SingleLine
                         )
                     } else {
@@ -344,8 +344,7 @@ private fun Questions(
                         }
                     }
                     if (question.options.isNotEmpty()) {
-                        val chosen = sent?.getOrNull(index) ?: draft.picked[index].orEmpty()
-                        Options(question, chosen, view.canWrite && sent == null, direct) {
+                        Options(question, draft.picked[index].orEmpty(), active, direct) {
                             if (direct) {
                                 if (chat.answer(ask, ChatAnswer.Answers(listOf(listOf(it.label))))) {
                                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
@@ -371,8 +370,7 @@ private fun Questions(
                         haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                     }
                 },
-                enabled = view.canWrite && sent == null && draft.complete,
-                down = sent != null
+                enabled = active && draft.complete
             ) { Text(stringResource(R.string.send)) }
         }
     }

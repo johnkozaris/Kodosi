@@ -64,8 +64,32 @@ KPopover {
     radius: KodosiTheme.radiusSheet
     elevation: 3
     width: Math.min(380, parent ? parent.width - 32 : 380)
+    height: Math.min(implicitHeight, parent ? parent.height - 32 : implicitHeight)
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? (parent.height - height) / 2 : 0
+
+    component Choices: Flickable {
+        id: choices
+        default property alias buttons: grid.data
+
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumHeight: Math.min(implicitHeight, 72)
+        implicitHeight: Math.min(contentHeight, 220)
+        contentHeight: grid.implicitHeight
+        contentWidth: width
+        interactive: contentHeight > height
+        clip: true
+        layer.enabled: interactive && GraphicsInfo.api === GraphicsInfo.Software
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: KScrollBar { prominent: choices.interactive }
+
+        Flow {
+            id: grid
+            width: parent.width
+            spacing: 6
+        }
+    }
 
     Connections {
         function onModelReset() {
@@ -133,10 +157,8 @@ KPopover {
             spacing: 8
 
             PlainLabel { text: qsTr("A project"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-
+            Choices {
+                id: projectChoices
                 Repeater {
                     model: Models.Projects.projects
 
@@ -154,6 +176,7 @@ KPopover {
                         Accessible.name: modelData.name
                         Accessible.checkable: true
                         Accessible.checked: selected
+                        onVisualFocusChanged: if (visualFocus) projectChoices.positionViewAtChild(chip, Flickable.Contain)
                         contentItem: Item {
                             RowLayout {
                                 id: chipRow
@@ -200,10 +223,8 @@ KPopover {
                 text: qsTr("Add a friend")
                 onClicked: { root.close(); Models.DesktopState.activeView = Models.DesktopState.People; }
             }
-            Flow {
-                Layout.fillWidth: true
-                spacing: 6
-
+            Choices {
+                id: friendChoices
                 Repeater {
                     model: Models.People.friends
 
@@ -228,6 +249,7 @@ KPopover {
                         Accessible.description: blocked ? blockedNote : ""
                         Accessible.checkable: true
                         Accessible.checked: selected
+                        onVisualFocusChanged: if (visualFocus) friendChoices.positionViewAtChild(friend, Flickable.Contain)
                         ToolTip.visible: hovered
                         ToolTip.text: blocked ? blockedNote : label
                         ToolTip.delay: Tip.delay

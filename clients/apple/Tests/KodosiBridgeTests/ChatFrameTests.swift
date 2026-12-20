@@ -155,11 +155,13 @@ import Testing
     try next()
     #expect(chat.now == nil)
     let settled = chat.items
+    let rows = chat.rows
     #expect(settled.first { $0.id == "middle" }?.body == .text(writing, live: false))
     try next()
-    #expect(chat.items == settled)
+    #expect(chat.items == settled && chat.rows == rows)
     try next()
-    guard case .turn(.stopped, _) = chat.items.last?.body else { Issue.record("Missing interruption"); return }
+    #expect(chat.rows.last?.end?.how == .stopped)
+    #expect(chat.rows.contains { $0.work?.failed == 1 })
 }
 
 @Test func `relayed messages keep sender and project attribution`() throws {

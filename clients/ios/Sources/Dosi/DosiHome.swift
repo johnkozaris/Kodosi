@@ -84,7 +84,9 @@ private struct DosiScreen: View {
             .contentMargins(.horizontal, max(0, (width - 760) / 2), for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .scrollDismissesKeyboard(.interactively)
-            .safeAreaBar(edge: .bottom) { DosiComposer(focused: $composing) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DosiComposer(focused: $composing).background(theme.colors.ground)
+            }
             .background(theme.colors.ground)
             .tabPage("Dosi", inline: true)
             .toolbar {

@@ -19,7 +19,7 @@ use super::{
 };
 #[cfg(feature = "host")]
 use super::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
-use crate::{Error, Result};
+use crate::{Error, Result, network};
 
 const REMOTE_LIFE: i64 = 10 * 60 * 1000;
 const REMOTE_STOP: Duration = Duration::from_secs(8);
@@ -39,7 +39,7 @@ pub(crate) enum Message {
     },
     Synced {
         generation: u64,
-        result: std::result::Result<DosiLog, Failure>,
+        result: network::Result<DosiLog>,
     },
     Retry {
         generation: u64,
@@ -301,6 +301,12 @@ impl Chat {
             }
             chat.restore_requests(&mut out);
         });
+        if log.reset
+            && let Log::Shared(shared) = &mut self.log
+        {
+            shared.reset();
+            self.remote = None;
+        }
     }
 
     fn restore_requests(&mut self, out: &mut Output) {
@@ -487,21 +493,33 @@ impl Chat {
 
     #[cfg(feature = "host")]
     pub(super) fn current(&mut self, out: &mut Output) -> &mut Conversation {
-        if self.conversation.is_none() {
-            self.renew(out);
+        match self.conversation {
+            Some(ref mut current) => current,
+            None => self.begin(out),
         }
-        self.conversation
-            .get_or_insert_with(|| Conversation::begun(Uuid::now_v7().to_string()))
     }
 
-    pub(super) fn renew(&mut self, out: &mut Output) {
+    pub(super) fn renew(&mut self, out: &mut Output) -> Result<()> {
+        if !self.ready() {
+            return Err(Error::Busy);
+        }
+        self.begin(out);
+        Ok(())
+    }
+
+    fn begin(&mut self, out: &mut Output) -> &mut Conversation {
         let id = self.fresh_id();
         self.raise_floor(&id);
-        self.conversation = Some(Conversation::begun(id.clone()));
         self.remote = None;
         self.asks.clear();
-        self.append(DosiRecord::Begin { conversation: id }, out);
+        self.append(
+            DosiRecord::Begin {
+                conversation: id.clone(),
+            },
+            out,
+        );
         out.snapshot = true;
+        self.conversation.insert(Conversation::begun(id))
     }
 
     pub(super) fn remote(&self) -> Option<&Remote> {
@@ -742,6 +760,9 @@ impl Chat {
         choices: Vec<String>,
         out: &mut Output,
     ) -> Result<(DosiItem, bool)> {
+        if !self.ready() {
+            return Err(Error::Busy);
+        }
         let conversation = self
             .conversation
             .as_mut()
@@ -755,6 +776,9 @@ impl Chat {
 
     #[cfg(feature = "host")]
     pub(super) fn close_own_questions(&mut self, out: &mut Output) {
+        if !self.ready() {
+            return;
+        }
         let Some(conversation) = self.conversation.as_mut() else {
             return;
         };
@@ -862,18 +886,39 @@ impl Chat {
     }
 
     pub(super) fn request_sync(&mut self, out: &mut Output) {
-        if let Log::Shared(shared) = &mut self.log
-            && let Some(after) = shared.sync()
-        {
-            out.sync = Some(after);
+        if let Log::Shared(shared) = &mut self.log {
+            let after = shared.sync();
+            self.read(after, out);
         }
     }
 
     pub(super) fn nudge(&mut self, sequence: Option<u64>, out: &mut Output) {
-        if let Log::Shared(shared) = &mut self.log
-            && let Some(after) = shared.hear(sequence)
+        if let Log::Shared(shared) = &mut self.log {
+            let after = shared.hear(sequence);
+            self.read(after, out);
+        }
+    }
+
+    fn read(&mut self, after: Option<u64>, out: &mut Output) {
+        let Some(after) = after else {
+            return;
+        };
+        if let Log::Shared(shared) = &self.log
+            && shared.replacing
+            && let Err(error) = self.store.archive(shared.user)
         {
-            out.sync = Some(after);
+            self.storage_failed(&error, out);
+            return;
+        }
+        out.sync = Some(after);
+    }
+
+    fn storage_failed(&mut self, error: &std::io::Error, out: &mut Output) {
+        tracing::warn!(%error, "Dosi could not replace its saved conversation");
+        if let Log::Shared(shared) = &mut self.log {
+            out.snapshot |=
+                shared.sync_failed(text!("Can't save this chat on this device. Trying again…"));
+            self.retry_later();
         }
     }
 
@@ -914,9 +959,7 @@ impl Chat {
         };
         let again = shared.retry();
         self.send_or_retry(again.write, out);
-        if again.sync.is_some() {
-            out.sync = again.sync;
-        }
+        self.read(again.sync, out);
         #[cfg(feature = "host")]
         out.saves.extend(again.saves.into_iter().flatten());
     }
@@ -938,9 +981,7 @@ impl Chat {
                 let written = shared.written(sequence);
                 let book = Book::Shared(shared.user);
                 self.send_or_retry(written.write, out);
-                if written.sync.is_some() {
-                    out.sync = written.sync;
-                }
+                self.read(written.sync, out);
                 if let Some(DosiRecord::Stop { turn }) = &written.record {
                     self.settle_turn(turn);
                     self.withdrawn(turn, out);
@@ -1033,7 +1074,7 @@ impl Chat {
     pub(super) fn synced(
         &mut self,
         generation: u64,
-        result: std::result::Result<DosiLog, Failure>,
+        result: network::Result<DosiLog>,
         out: &mut Output,
     ) -> Option<Synced> {
         if generation != self.generation {
@@ -1042,26 +1083,29 @@ impl Chat {
         let Log::Shared(shared) = &mut self.log else {
             return None;
         };
-        let log = match result {
+        let mut log = match result {
             Ok(log) => log,
-            Err(failure) => {
-                tracing::debug!(
-                    message = %failure.message,
-                    "Dosi's conversation waits for the server"
-                );
-                out.snapshot |= shared.sync_failed(failure.message);
+            Err(error) => {
+                tracing::debug!(%error, "Dosi's conversation waits for the server");
+                let problem = if self
+                    .conversation
+                    .as_ref()
+                    .is_some_and(|chat| chat.items().next().is_some())
+                {
+                    text!("Can't load new messages. Trying again…")
+                } else {
+                    text!("Can't load this chat. Trying again…")
+                };
+                out.snapshot |= shared.sync_failed(error.dosi_text(problem));
                 self.retry_later();
                 return None;
             }
         };
-        let book = Book::Shared(shared.user);
         if log.reset {
+            self.generation += 1;
             shared.reset();
-            self.store.clear(book);
-            self.conversation = None;
+            self.devices = None;
             self.remote = None;
-            self.asks.clear();
-            self.restore_requests(out);
             out.snapshot = true;
             self.request_sync(out);
             return Some(Synced {
@@ -1072,16 +1116,43 @@ impl Chat {
         }
         let restoring = shared.synced().is_none();
         let known = shared.synced().unwrap_or_default();
-        let again = shared.synced_to(log.sequence);
-        #[cfg(feature = "host")]
-        let mut log = log;
+        let replacing = shared.replacing;
+        let devices = std::mem::take(&mut log.devices);
+        let devices = Some(devices).filter(|devices| devices.contains(&self.device));
+        log.entries.retain(|entry| {
+            entry.sequence > known
+                && (entry.mine
+                    || devices
+                        .as_ref()
+                        .is_some_and(|set| set.contains(&entry.device))
+                    || !matches!(
+                        entry.record,
+                        DosiRecord::Ask { .. } | DosiRecord::Item { .. }
+                    ))
+        });
+        if replacing {
+            if let Err(error) = self.store.replace(shared.user, &log.entries) {
+                self.storage_failed(&error, out);
+                return None;
+            }
+            self.conversation = None;
+            self.asks.clear();
+            self.last = None;
+        } else {
+            self.store.append(Book::Shared(shared.user), &log.entries);
+        }
         #[cfg(feature = "host")]
         let (uninstructed, unremembered) = shared.workspace(&mut log);
+        let again = shared.synced_to(log.sequence);
+        #[cfg(feature = "host")]
+        if replacing {
+            self.resume_workspace(out);
+        }
         #[cfg(feature = "host")]
         let (instructions, memory) = (log.instructions, log.memory);
         #[cfg(not(feature = "host"))]
         let (instructions, memory) = (None, None);
-        self.devices = Some(log.devices).filter(|devices| devices.contains(&self.device));
+        self.devices = devices;
         if self
             .last
             .as_ref()
@@ -1089,22 +1160,11 @@ impl Chat {
         {
             self.last = None;
         }
-        let entries = log
-            .entries
-            .into_iter()
-            .filter(|entry| {
-                entry.sequence > known
-                    && (entry.mine
-                        || self.current_device(&entry.device)
-                        || !matches!(
-                            entry.record,
-                            DosiRecord::Ask { .. } | DosiRecord::Item { .. }
-                        ))
-            })
-            .collect::<Vec<_>>();
-        self.store.append(book, &entries);
         let heard = self.hold(|chat| {
             let mut heard = Vec::new();
+            if replacing {
+                chat.restore_requests(out);
+            }
             #[cfg(feature = "host")]
             if uninstructed {
                 heard.push(Heard::Uninstructed);
@@ -1113,7 +1173,7 @@ impl Chat {
             if unremembered {
                 heard.push(Heard::Unremembered);
             }
-            for entry in entries {
+            for entry in log.entries {
                 heard.extend(chat.record(entry, restoring, out));
             }
             heard

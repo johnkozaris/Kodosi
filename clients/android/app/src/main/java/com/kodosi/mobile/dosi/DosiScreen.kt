@@ -232,11 +232,10 @@ fun DosiScreen(
     val deferredFooterIds = remember(rows) {
         rows.mapNotNull { if (it.kind == DosiRow.Kind.FOOTER) it.footerItemId else null }.toSet()
     }
-    val queued = state.snapshot?.queued.orEmpty()
     val pending = state.snapshot?.state == "working" && state.questions.isEmpty() &&
         state.items.asReversed().takeWhile { it.turn == state.items.last().turn }
             .none { it.body.flag("live") || it.body.string("status") == "running" }
-    val end = rows.size + queued.size + if (pending) 2 else 1
+    val end = rows.size + if (pending) 2 else 1
     val following = rememberEndFollowing(scroll, end)
     var finding by rememberSaveable { mutableStateOf(false) }
     val query = rememberTextFieldState()
@@ -484,14 +483,6 @@ fun DosiScreen(
                         )
                     }
                 }
-                items(queued, key = { it.string("id").orEmpty() }) { waiting ->
-                    Row(Modifier.animateItem(fade(), snappy(), fade())) {
-                        DosiMessage(waiting, KodosiTheme.colors.ground, Modifier.weight(1f))
-                        KodosiTextButton(onClick = {
-                            waiting.string("id")?.let(model.dosi::takeBack)
-                        }) { Text(stringResource(R.string.take_back)) }
-                    }
-                }
                 item(key = "tail") { Spacer(Modifier.height(1.dp)) }
             }
         }
@@ -541,14 +532,14 @@ fun DosiScreen(
         when {
             !account.online -> OfflineNote(model.account::retryConnection, connection)
 
-            problem != null -> ErrorNote(problem, connection) {
-                KodosiTextButton(onClick = model.account::retryConnection) { Text(stringResource(R.string.try_again)) }
-            }
+            problem != null -> Text(
+                problem,
+                modifier = connection.semantics { liveRegion = LiveRegionMode.Polite },
+                style = KodosiType.footnote,
+                color = KodosiTheme.colors.inkMuted
+            )
 
-            state.snapshot?.state == "connecting" -> Row(connection, verticalAlignment = Alignment.CenterVertically) {
-                ProgressCaption(stringResource(R.string.connecting), Modifier.weight(1f))
-                KodosiTextButton(onClick = model.account::retryConnection) { Text(stringResource(R.string.try_again)) }
-            }
+            state.snapshot?.state == "connecting" -> ProgressCaption(stringResource(R.string.connecting), connection)
         }
         Unfolding(attachments.refusal ?: draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
         TalkNoteLine(talk.note, startTalk) { talk.note = null }

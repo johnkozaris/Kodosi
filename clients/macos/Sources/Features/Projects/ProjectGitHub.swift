@@ -67,7 +67,8 @@ struct RepositoryPicker: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .frame(height: 260, alignment: .top)
+            .frame(maxHeight: 260, alignment: .top)
+            .fixedSize(horizontal: false, vertical: true)
             if let failure {
                 ErrorNote(message: failure)
             }

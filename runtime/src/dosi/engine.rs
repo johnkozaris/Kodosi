@@ -272,6 +272,7 @@ impl Engine {
             return;
         }
         self.transcript = None;
+        self.queue.clear();
         self.quiet();
         // The local book opens before sign-in is restored. Only migrate a genuinely local file.
         let joining = self.book_user().is_none()
@@ -314,7 +315,6 @@ impl Engine {
         self.end_process();
         self.phase = Phase::Idle;
         self.preparing = None;
-        self.queue.clear();
         self.notes.clear();
         self.wake = false;
         self.dirty.clear();
@@ -1836,9 +1836,11 @@ impl Engine {
         Ok(())
     }
 
-    pub(crate) fn renew(&mut self, out: &mut Output) {
+    pub(crate) fn renew(&mut self, out: &mut Output) -> Result<()> {
+        self.chat.renew(out)?;
+        self.queue.clear();
         self.quiet();
-        self.chat.renew(out);
+        Ok(())
     }
 
     pub(crate) fn turn(&mut self, on: bool, out: &mut Output) {

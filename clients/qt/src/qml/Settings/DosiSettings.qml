@@ -394,55 +394,14 @@ ColumnLayout {
             tint: KodosiTheme.tileOrange
 
             KButton {
-                id: renew
                 compact: true
-                text: qsTr("New chat")
-                enabled: !Models.Dosi.empty
+                text: newChat.actionText
+                enabled: newChat.available
                 objectName: "settings.dosi.renew"
                 Accessible.id: objectName
-                onClicked: confirm.open()
+                onClicked: newChat.open()
 
-                KPopover {
-                    id: confirm
-
-                    x: renew.width - width
-                    y: renew.height + 8
-                    transformOrigin: Popup.TopRight
-                    width: 280
-                    padding: 14
-
-                    contentItem: ColumnLayout {
-                        spacing: 10
-
-                        PlainLabel {
-                            text: qsTr("Start a new chat?")
-                            font.pixelSize: KodosiTheme.fontHeadline
-                            font.weight: Font.DemiBold
-                        }
-                        PlainLabel {
-                            Layout.fillWidth: true
-                            text: qsTr("Dosi forgets this chat, here and on your other computers.")
-                            color: KodosiTheme.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            wrapMode: Text.WordWrap
-                        }
-                        RowLayout {
-                            spacing: 6
-
-                            Item { Layout.fillWidth: true }
-                            KButton { compact: true; text: qsTr("Cancel"); onClicked: confirm.close() }
-                            KButton {
-                                compact: true
-                                variant: KButton.Danger
-                                text: qsTr("Start new chat")
-                                onClicked: {
-                                    confirm.close()
-                                    Models.Dosi.renew()
-                                }
-                            }
-                        }
-                    }
-                }
+                DosiNewChat { id: newChat }
             }
         }
         ListRow {

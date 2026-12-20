@@ -23,6 +23,42 @@ export function nextBatch(pending) {
   return pending.splice(0, count)
 }
 
+export function copilotHistory(events, limit) {
+  if (events.length <= limit) return events
+  // A single turn can fill the entire event window with calls and progress.
+  // Save places for earlier dialogue, leaving at least half for an unbroken tail.
+  const earlier = []
+  const room = Math.floor(limit / 2)
+  const discarded = new Set()
+  for (let i = events.length - 1; i >= 0 && earlier.length < room; i--) {
+    const event = events[i]
+    if (event.agentId) continue
+    if (event.type === 'assistant.service_tier_wait') {
+      const ids = event.data?.discardedMessageIds
+      if (Array.isArray(ids)) {
+        for (const id of ids) {
+          if (discarded.size >= limit) break
+          discarded.add(id)
+        }
+        if (discarded.size >= limit) break
+      }
+    }
+    if (i >= events.length - limit + room) continue
+    if (event.type === 'user.message' || event.type === 'session.error' || event.type === 'abort'
+        || event.type === 'assistant.idle' || event.type === 'session.idle'
+        || (event.type === 'assistant.message' && typeof event.data?.content === 'string'
+            && event.data.content.trim() && !discarded.has(event.data.messageId))) earlier.push(i)
+  }
+  let start = events.length - limit
+  const kept = []
+  for (const index of earlier.reverse()) {
+    if (index >= start) break
+    kept.push(events[index])
+    start++
+  }
+  return kept.concat(events.slice(start))
+}
+
 export function commandList(commands) {
   const shown = new Map()
   for (const command of commands) {

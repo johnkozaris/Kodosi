@@ -58,11 +58,7 @@ impl PendingSave {
         }
     }
 
-    fn save(
-        &mut self,
-        edit: WorkspaceEdit,
-        from_settings: bool,
-    ) -> std::io::Result<Option<WorkspaceWrite>> {
+    fn stage(&mut self, edit: WorkspaceEdit, from_settings: bool) -> std::io::Result<()> {
         // A newer edit may supersede an outstanding write whose answer never arrives.
         let conflict = matches!(self.problem, Some(SaveProblem::Conflict));
         let pending = self.latest.as_ref().filter(|_| !from_settings || !conflict);
@@ -82,7 +78,7 @@ impl PendingSave {
         if from_settings || !conflict {
             self.problem = None;
         }
-        Ok(self.next())
+        Ok(())
     }
 
     fn next(&mut self) -> Option<WorkspaceWrite> {
@@ -190,8 +186,7 @@ pub(super) struct Shared {
     instructions: PendingSave,
     #[cfg(feature = "host")]
     memory: PendingSave,
-    #[cfg(feature = "host")]
-    offer: bool,
+    pub replacing: bool,
     backoff: Backoff,
 }
 
@@ -223,8 +218,7 @@ impl Shared {
                 user,
                 WorkspaceEdit::Memory(store.memory(Book::Shared(user))),
             ),
-            #[cfg(feature = "host")]
-            offer: false,
+            replacing: false,
             backoff: Backoff::new(),
         }
     }
@@ -289,25 +283,30 @@ impl Shared {
         self.reading = Reading::Idle;
         self.backoff.worked();
         self.sync_problem = None;
+        self.replacing = false;
         self.synced = Some(self.synced.unwrap_or_default().max(sequence));
         again
     }
 
     pub(super) fn sync_failed(&mut self, problem: crate::text::Text) -> bool {
         self.reading = Reading::Wanted;
-        if self.synced.is_some() || self.sync_problem.as_ref() == Some(&problem) {
+        if self.sync_problem.as_ref() == Some(&problem) {
             return false;
         }
         self.sync_problem = Some(problem);
         true
     }
 
-    pub(super) const fn reset(&mut self) {
+    pub(super) fn reset(&mut self) {
         self.synced = None;
+        self.heard = 0;
+        self.replacing = true;
         self.reading = Reading::Idle;
+        self.outbox.reset();
         #[cfg(feature = "host")]
         {
-            self.offer = true;
+            self.instructions.sending = None;
+            self.memory.sending = None;
             self.instructions.confirmed = 0;
             self.memory.confirmed = 0;
         }
@@ -327,7 +326,10 @@ impl Shared {
         edit: WorkspaceEdit,
         from_settings: bool,
     ) -> std::io::Result<Option<WorkspaceWrite>> {
-        self.pending(&edit).save(edit, from_settings)
+        let replacing = self.replacing;
+        let pending = self.pending(&edit);
+        pending.stage(edit, from_settings)?;
+        Ok(if replacing { None } else { pending.next() })
     }
 
     #[cfg(feature = "host")]
@@ -341,6 +343,9 @@ impl Shared {
 
     #[cfg(feature = "host")]
     pub(super) fn workspace_saves(&mut self) -> [Option<WorkspaceWrite>; 2] {
+        if self.replacing {
+            return [None, None];
+        }
         [self.instructions.next(), self.memory.next()]
     }
 
@@ -362,9 +367,8 @@ impl Shared {
     #[cfg(feature = "host")]
     pub(super) fn workspace(&mut self, log: &mut super::DosiLog) -> (bool, bool) {
         let instructions =
-            self.offer && log.instructions.is_none() && self.instructions.latest.is_none();
-        let memory = self.offer && log.memory.is_none() && self.memory.latest.is_none();
-        self.offer = false;
+            self.replacing && log.instructions.is_none() && self.instructions.latest.is_none();
+        let memory = self.replacing && log.memory.is_none() && self.memory.latest.is_none();
         log.instructions = self
             .instructions
             .receive(log.instructions.take(), log.sequence);

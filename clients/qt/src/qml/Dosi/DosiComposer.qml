@@ -12,7 +12,6 @@ Item {
     readonly property bool typed: /\S/.test(Models.Dosi.draft) || Models.Dosi.attachmentNames.length > 0
     readonly property bool stops: Models.Dosi.busy && !typed
     readonly property bool focused: field.activeFocus
-    readonly property var queued: Models.Dosi.details.queued || []
     readonly property string fragment: focused && !Models.Dosi.asking ? Mentions.queryAt(field) : ""
     readonly property var mentions: {
         if (!fragment || fragment === dismissed)
@@ -93,55 +92,159 @@ Item {
             NumberAnimation { property: "y"; duration: KodosiTheme.motionSpring; easing.type: Easing.OutCubic }
         }
 
-        Repeater {
-            model: root.queued
+        Bezel {
+            id: tray
 
-            Item {
-                id: waiting
+            readonly property real rowHeight: Math.max(26, KodosiTheme.scaled(26))
+            readonly property bool grouped: queue.count > 1
 
-                required property var modelData
+            width: parent.width
+            height: queueKey.height + queue.height
+            visible: queue.count > 0
+            quiet: true
+            fill: KodosiTheme.raised
 
-                width: column.width
-                height: 26
+            KIcon {
+                x: 10
+                y: (tray.rowHeight - height) / 2
+                width: 10
+                height: 10
+                name: "clock"
+                color: KodosiTheme.inkFaint
+            }
+            AbstractButton {
+                id: queueKey
 
-                Bezel {
-                    anchors.fill: parent
-                    radius: height / 2
-                    quiet: true
-                    fill: KodosiTheme.raised
+                width: parent.width
+                height: tray.grouped ? tray.rowHeight : 0
+                visible: tray.grouped
+                leftPadding: 27
+                rightPadding: 10
+                checkable: true
+                activeFocusOnTab: true
+                hoverEnabled: true
+                objectName: "dosi.queue"
+                Accessible.id: objectName
+                text: qsTr("%n messages queued", "", queue.count)
+                Accessible.name: text
+                Accessible.description: checked ? qsTranslate("Sidebar", "Expanded") : qsTranslate("Sidebar", "Collapsed")
+                onVisibleChanged: if (!visible) checked = false
+
+                contentItem: RowLayout {
+                    spacing: 7
+                    PlainLabel {
+                        Layout.fillWidth: true
+                        text: queueKey.text
+                        color: queueKey.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
+                        font.pixelSize: KodosiTheme.fontFootnote
+                        elide: Text.ElideRight
+                    }
+                    KIcon {
+                        Layout.preferredWidth: 10
+                        Layout.preferredHeight: 10
+                        name: "disclosure"
+                        rotation: queueKey.checked ? 90 : 0
+                        color: KodosiTheme.inkFaint
+
+                        Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+                    }
                 }
-                KIcon {
-                    id: clock
-                    x: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 10
-                    height: 10
-                    name: "clock"
-                    color: KodosiTheme.inkFaint
+                KFocusIndicator { active: queueKey.visualFocus }
+            }
+            ListView {
+                id: queue
+
+                y: queueKey.height
+                width: parent.width
+                height: tray.grouped && !queueKey.checked ? 0 : Math.min(count, 3) * tray.rowHeight
+                visible: height > 0
+                clip: true
+                interactive: contentHeight > height
+                layer.enabled: interactive && GraphicsInfo.api === GraphicsInfo.Software
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: KScrollBar { prominent: queue.interactive }
+                model: Models.KeyedList { values: Models.Dosi.details.queued || [] }
+                onVisibleChanged: if (visible) Qt.callLater(positionViewAtBeginning)
+
+                delegate: Item {
+                    id: waiting
+
+                    required property int index
+                    required property var modelData
+
+                    width: queue.width
+                    height: tray.rowHeight
+
+                    PlainLabel {
+                        id: preview
+                        anchors.left: parent.left
+                        anchors.leftMargin: 27
+                        anchors.right: remove.left
+                        anchors.rightMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: [waiting.modelData.text || ""].concat((waiting.modelData.attachments || []).map(file => file.name)).filter(word => word.length > 0).join(" · ")
+                        font.pixelSize: KodosiTheme.fontFootnote
+                        elide: Text.ElideRight
+                        ToolTip.visible: hover.hovered && truncated
+                        ToolTip.text: text
+                        ToolTip.delay: Tip.delay
+                        HoverHandler { id: hover }
+                    }
+                    KIconButton {
+                        id: remove
+                        anchors.right: parent.right
+                        anchors.rightMargin: queue.interactive ? 10 : 3
+                        anchors.verticalCenter: parent.verticalCenter
+                        glyph: "close"
+                        size: 22
+                        objectName: "dosi.queued.remove"
+                        Accessible.id: objectName
+                        Accessible.name: qsTr("Do not send")
+                        Accessible.description: preview.text
+                        onVisualFocusChanged: if (visualFocus) queue.positionViewAtIndex(waiting.index, ListView.Contain)
+                        onClicked: Models.Dosi.unqueue(waiting.modelData.id)
+                    }
                 }
-                PlainLabel {
-                    anchors.left: clock.right
-                    anchors.leftMargin: 6
-                    anchors.right: remove.left
-                    anchors.rightMargin: 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: [waiting.modelData.text || ""].concat((waiting.modelData.attachments || []).map(file => file.name)).filter(word => word.length > 0).join(" · ")
-                    color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    elide: Text.ElideRight
-                }
-                KIconButton {
-                    id: remove
-                    anchors.right: parent.right
-                    anchors.rightMargin: 2
-                    anchors.verticalCenter: parent.verticalCenter
-                    glyph: "close"
-                    size: 20
-                    objectName: "dosi.queued.remove"
-                    Accessible.id: objectName
-                    Accessible.name: qsTr("Do not send")
-                    onClicked: Models.Dosi.unqueue(waiting.modelData.id)
-                }
+            }
+        }
+        RowLayout {
+            id: connection
+
+            readonly property bool offline: !Models.Account.online && Models.Dosi.details.shared
+            readonly property string problem: Models.Dosi.details.syncProblem || ""
+
+            width: parent.width
+            visible: offline || problem.length > 0 || Models.Dosi.state === "connecting"
+            spacing: 8
+            BreathingDot {
+                visible: !connection.offline && !connection.problem
+                Layout.leftMargin: 6
+                color: KodosiTheme.glowOrange
+            }
+            Rectangle {
+                visible: !connection.offline && connection.problem.length > 0
+                Layout.leftMargin: 6
+                Layout.preferredWidth: 6
+                Layout.preferredHeight: 6
+                radius: 3
+                color: KodosiTheme.caution
+            }
+            PlainLabel {
+                Layout.fillWidth: true
+                text: connection.offline ? qsTranslate("SessionTile", "Offline")
+                    : connection.problem || qsTranslate("SessionTile", "Connecting")
+                color: KodosiTheme.inkMuted
+                font.pixelSize: KodosiTheme.fontFootnote
+                wrapMode: Text.Wrap
+            }
+            KButton {
+                visible: connection.offline
+                text: qsTranslate("SessionTile", "Try again")
+                variant: KButton.Ghost
+                compact: true
+                objectName: "dosi.retry"
+                Accessible.id: objectName
+                onClicked: Models.Account.retryConnection()
             }
         }
         Flow {

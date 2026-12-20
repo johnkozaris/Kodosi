@@ -112,7 +112,7 @@ struct DosiSettingsView: View {
                     tint: TileTint.orange)
             {
                 Button("New chat") { renewing = true }
-                    .buttonStyle(.kodosi(.secondary, size: .small)).disabled(deps.dosi.items.isEmpty)
+                    .buttonStyle(.kodosi(.secondary, size: .small)).disabled(!deps.dosi.canSend || !deps.dosi.hasItems)
                     .accessibilityIdentifier("settings.dosi.renew")
             }
             ListRow(String(localized: "Full access"), subtitle: String(localized: "Dosi uses all its agent's tools without asking."),
