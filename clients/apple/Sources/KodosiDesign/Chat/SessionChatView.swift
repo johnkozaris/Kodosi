@@ -2,7 +2,7 @@ import KodosiBridge
 import KodosiLinks
 import SwiftUI
 
-public struct SessionChatView<ModelKey: View>: View {
+public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
     let chat: SessionChat
     let agent: AgentKind
@@ -17,6 +17,7 @@ public struct SessionChatView<ModelKey: View>: View {
     let goOn: (() -> Void)?
     let showTerminal: () -> Void
     let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
+    let barKey: (_ named: Bool) -> BarKey
     let findingBinding: Binding<Bool>?
     #if os(macOS)
         @Environment(\.chatTakesKeys) private var takesKeys
@@ -41,6 +42,7 @@ public struct SessionChatView<ModelKey: View>: View {
         finding: Binding<Bool>? = nil,
         showTerminal: @escaping () -> Void,
         @ContentBuilder modelKey: @escaping (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey,
+        @ContentBuilder barKey: @escaping (_ named: Bool) -> BarKey = { _ in EmptyView() },
     ) {
         self.chat = chat
         self.agent = agent
@@ -56,6 +58,7 @@ public struct SessionChatView<ModelKey: View>: View {
         findingBinding = finding
         self.showTerminal = showTerminal
         self.modelKey = modelKey
+        self.barKey = barKey
     }
 
     private var writer: AgentKind {
@@ -70,10 +73,10 @@ public struct SessionChatView<ModelKey: View>: View {
     private var dock: some View {
         #if os(macOS)
             ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, focusRequest: $focusRequest,
-                     modelKey: modelKey, goOn: goOn, showTerminal: showTerminal, sent: sent)
+                     modelKey: modelKey, barKey: barKey, goOn: goOn, showTerminal: showTerminal, sent: sent)
         #else
-            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, modelKey: modelKey, goOn: goOn,
-                     showTerminal: showTerminal, find: { finding.wrappedValue.toggle() }, sent: sent)
+            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, modelKey: modelKey,
+                     barKey: barKey, goOn: goOn, showTerminal: showTerminal, find: { finding.wrappedValue.toggle() }, sent: sent)
         #endif
     }
 

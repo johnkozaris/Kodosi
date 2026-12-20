@@ -82,7 +82,7 @@ struct KeyChord: Codable, Hashable {
 /// Every command of the app, in the order of the Shortcuts list. The menu bar, Go to and the keys all name a case here.
 enum AppShortcut: String, CaseIterable, Identifiable {
     case newTerminal, sameAgent, quickTerminal, resume, close, minimize, zoom, details, share
-    case findInChat, face, canvas, canvasFiles, canvasBrowser
+    case findInChat, recordMeeting, face, canvas, canvasFiles, canvasBrowser
     case previousTerminal, nextTerminal, leftTerminal, rightTerminal, upTerminal, downTerminal, numberedTerminal, layout
     case goTo, newProject, sidebar, dosi, stopDosi, notes, machines, friends, settings, fullScreen
 
@@ -112,7 +112,7 @@ enum AppShortcut: String, CaseIterable, Identifiable {
     var group: Group {
         switch self {
         case .newTerminal, .sameAgent, .quickTerminal, .resume, .close, .minimize, .zoom, .details, .share,
-             .findInChat, .face, .canvas, .canvasFiles, .canvasBrowser: .session
+             .findInChat, .recordMeeting, .face, .canvas, .canvasFiles, .canvasBrowser: .session
         case .previousTerminal, .nextTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal,
              .numberedTerminal, .layout: .moving
         case .goTo, .newProject, .sidebar, .dosi, .stopDosi, .notes, .machines, .friends, .settings, .fullScreen: .app
@@ -123,7 +123,7 @@ enum AppShortcut: String, CaseIterable, Identifiable {
     /// Find in chat is not one: where no chat takes it, Notes and other views keep their own ⌘F.
     var actsOnStage: Bool {
         switch self {
-        case .minimize, .zoom, .details, .share, .face, .canvas, .canvasFiles, .canvasBrowser,
+        case .minimize, .zoom, .details, .share, .recordMeeting, .face, .canvas, .canvasFiles, .canvasBrowser,
              .previousTerminal, .nextTerminal, .numberedTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal: true
         default: false
         }
@@ -141,6 +141,7 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         case .details: String(localized: "Details")
         case .share: String(localized: "Share")
         case .findInChat: String(localized: "Find in Chat")
+        case .recordMeeting: String(localized: "Record Meeting")
         case .face: String(localized: "Chat or Terminal")
         case .canvas: String(localized: "Show or Hide Canvas")
         case .canvasFiles: String(localized: "Files on the Canvas")
@@ -171,6 +172,7 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         switch self {
         case .resume: String(localized: "Resume a Conversation…")
         case .share: String(localized: "Share…")
+        case .recordMeeting: String(localized: "Record Meeting…")
         case .goTo: String(localized: "Go to…")
         case .newProject: String(localized: "New Project…")
         case .settings: String(localized: "Settings…")
@@ -222,7 +224,7 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         case .notes: [KeyChord("p")]
         case .settings: [KeyChord(",")]
         case .fullScreen: [KeyChord("f", [.control, .command]), KeyChord("↩")]
-        case .canvasFiles, .canvasBrowser, .newProject, .machines, .friends: []
+        case .recordMeeting, .canvasFiles, .canvasBrowser, .newProject, .machines, .friends: []
         }
     }
 

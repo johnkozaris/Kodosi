@@ -131,7 +131,8 @@ struct AppShell: View {
     }
 
     private enum Sheet: Equatable {
-        case signIn, recoveryKey, deviceOffer, report(ReportTarget), details(String), newProject, history, machines, launcher
+        case signIn, recoveryKey, deviceOffer, report(ReportTarget), details(String), meeting(MeetingTarget), newProject, history, machines
+        case launcher
     }
 
     private var sheet: Sheet? {
@@ -150,6 +151,9 @@ struct AppShell: View {
         }
         if let id = workbench.detailsSessionId, deps.session(id) != nil {
             return .details(id)
+        }
+        if let target = workbench.meetingTarget, deps.session(target.sessionId).flatMap(MeetingTarget.init) == target {
+            return .meeting(target)
         }
         if workbench.showsNewProject {
             return .newProject
@@ -180,6 +184,10 @@ struct AppShell: View {
                 if let session = deps.session(id) {
                     SessionDetailsView(session: session)
                 }
+            })
+        case let .meeting(target):
+            SheetLayer(close: { workbench.meetingTarget = nil }, content: {
+                MeetingStart(target: target, identifier: "meeting.start") { workbench.meetingTarget = nil }
             })
         case .newProject:
             SheetLayer(close: { workbench.showsNewProject = false }, content: { NewProjectSheet() })

@@ -79,6 +79,8 @@ final class WorkbenchState {
     private(set) var focusedSessionId: String?
     var detailsSessionId: String?
     var sharingSessionId: String?
+    /// The session's agent that Record Meeting… of the menu bar asks about, while its picker is open.
+    var meetingTarget: MeetingTarget?
     var showsHistory = false
     var historyProvider: Provider = .claude
     var showsMachines = false
@@ -284,6 +286,7 @@ final class WorkbenchState {
     func closeOverlays() {
         detailsSessionId = nil
         sharingSessionId = nil
+        meetingTarget = nil
         showsHistory = false
         showsMachines = false
         showsPalette = false

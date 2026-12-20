@@ -352,7 +352,8 @@ Dès que le canvas contient un élément, l'en-tête de la session ajoute les bo
 
 Dans n’importe quelle session d’agent sur votre Mac, essayez de dire : « Enregistre cet appel
 Zoom et prends des notes. Tout le monde est au courant de la transcription. » Vous pouvez aussi
-cliquer sur **Enregistrer la réunion** dans l’en-tête de la session ou à côté du micro de Dosi.
+cliquer sur **Enregistrer la réunion** dans la barre de message du chat de la session ou à côté du
+micro de Dosi, ou choisir **Session › Enregistrer la réunion…** dans la barre des menus.
 Choisissez l’app de l’appel, **Tout le son de ce Mac** ou **Personnes dans cette pièce**, puis
 confirmez que tout le monde est au courant. Si Soniox est activé, lancez l’enregistrement dans
 l’app Mac et confirmez que tout le monde accepte l’envoi du son à Soniox, ou choisissez de

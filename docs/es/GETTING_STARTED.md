@@ -337,7 +337,8 @@ En cuanto el lienzo tiene contenido, la cabecera de la sesión añade los botone
 
 En cualquier sesión de agente que se ejecute en tu Mac, prueba a decirle: «Graba esta llamada de
 Zoom y toma notas. Todos saben que se está transcribiendo». También puedes hacer clic en **Grabar
-reunión** en la cabecera de la sesión o junto al micrófono de Dosi. Elige la app de la llamada,
+reunión** en la barra de mensajes del chat de la sesión o junto al micrófono de Dosi, o elegir
+**Sesión › Grabar reunión…** en la barra de menús. Elige la app de la llamada,
 **Todo el sonido de este Mac** o **Personas en esta sala** y confirma que todos lo saben. Si usas
 Soniox, inicia la grabación en la app para Mac y confirma que todos aceptan enviar el audio a
 Soniox, o elige procesar la voz en el dispositivo para esta reunión. Para el procesamiento local,

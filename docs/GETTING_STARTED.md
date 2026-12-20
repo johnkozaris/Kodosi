@@ -304,11 +304,12 @@ copper dot whenever something is new:
 ### Record a meeting on a Mac
 
 In any agent session running on your Mac, try “Record this Zoom call and take notes. Everyone
-knows we're making a transcript.” Or click **Record meeting** in the session header or beside
-Dosi's mic. Choose the call app, **All sound of this Mac**, or **People in this room** and
-confirm everyone knows. With Soniox on, start in the Mac app and confirm everyone agrees to send
-audio to Soniox, or choose on-device speech for this meeting. For local speech, Kodosi downloads
-the speech models the first time you open the picker.
+knows we're making a transcript.” Or click **Record meeting** in the message bar of the session's
+chat or beside Dosi's mic, or choose **Session › Record Meeting…** in the menu bar. Choose the call
+app, **All sound of this Mac**, or **People in this room** and confirm everyone knows. With Soniox
+on, start in the Mac app and confirm everyone agrees to send audio to Soniox, or choose on-device
+speech for this meeting. For local speech, Kodosi downloads the speech models the first time you
+open the picker.
 On a hotspot or in Low Data Mode, it waits until you start.
 
 Follow the transcript on the canvas. On calls, **You** marks your microphone. In a room, every

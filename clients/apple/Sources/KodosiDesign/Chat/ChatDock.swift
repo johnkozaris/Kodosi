@@ -5,7 +5,7 @@ public extension EnvironmentValues {
     @Entry var meetingUsesMicrophone = false
 }
 
-struct ChatDock<ModelKey: View>: View {
+struct ChatDock<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.chatTakesKeys) private var takesKeys
     @Environment(\.meetingUsesMicrophone) private var meetingUsesMicrophone
@@ -27,6 +27,7 @@ struct ChatDock<ModelKey: View>: View {
         private static var questionMinimum: CGFloat { 0 }
     #endif
     let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
+    let barKey: (_ named: Bool) -> BarKey
     let goOn: (() -> Void)?
     let showTerminal: () -> Void
     #if os(iOS)
@@ -356,7 +357,7 @@ struct ChatDock<ModelKey: View>: View {
             #endif
             ChatAttachKey(chat.attachments, enabled: chat.canWriteMessage, identifier: "chat.attach")
                 .id(ObjectIdentifier(chat.attachments))
-            ChatFactKeys(facts: chat.facts, modelKey: modelKey, modelOpen: $modelOpen, usageOpen: $usageOpen,
+            ChatFactKeys(facts: chat.facts, modelKey: modelKey, barKey: barKey, modelOpen: $modelOpen, usageOpen: $usageOpen,
                          settings: chat.commands.contains { $0.opens == .settings } ? chat : nil,
                          settingsOpen: $settingsOpen)
                 .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
@@ -724,11 +725,18 @@ private struct ChatHelperLine: View {
     }
 }
 
-enum ChatFactsForm {
+/// How much the keys of the message bar say. A bar without room gives words up in this order: the name of the
+/// key beside the plus, the mode's name, the words of the usage readings, a long model name, the numbers.
+enum ChatFactsForm: Int, Comparable {
     case whole
+    case modeIcon
     case short
     case tight
     case least
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
 }
 
 private extension ChatFacts {
@@ -737,10 +745,13 @@ private extension ChatFacts {
     }
 }
 
-private struct ChatFactKeys<ModelKey: View>: View {
+/// The keys between the plus and the mic: an app's own key, the model with its mode, the usage readings and the
+/// settings. They share one row, and say less as it narrows.
+private struct ChatFactKeys<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
     let facts: ChatFacts
     let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
+    let barKey: (_ named: Bool) -> BarKey
     @Binding var modelOpen: Bool
     @Binding var usageOpen: Bool
     let settings: SessionChat?
@@ -748,7 +759,11 @@ private struct ChatFactKeys<ModelKey: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            keys(.whole).fixedSize()
+            keys(.whole, named: true).fixedSize()
+            #if os(macOS)
+                keys(.whole).fixedSize()
+                keys(.modeIcon).fixedSize()
+            #endif
             keys(.short).fixedSize()
             keys(.tight).fixedSize()
             keys(.least)
@@ -767,8 +782,9 @@ private struct ChatFactKeys<ModelKey: View>: View {
         #endif
     }
 
-    private func keys(_ form: ChatFactsForm) -> some View {
+    private func keys(_ form: ChatFactsForm, named: Bool = false) -> some View {
         HStack(spacing: 0) {
+            barKey(named)
             model(form)
             if facts.hasUsage {
                 ChatUsageKey(facts: facts, open: $usageOpen, form: form).fixedSize().layoutPriority(1)
@@ -919,7 +935,7 @@ private struct ChatUsageKey: View {
         if let context = facts.context {
             let percent = context.used
             meter(used: percent, level: context.level) {
-                form == .whole ? Text("\(percent)% context", bundle: .module) : Text(verbatim: "\(percent)%")
+                form <= .modeIcon ? Text("\(percent)% context", bundle: .module) : Text(verbatim: "\(percent)%")
             }
             .animation(theme.motion.snappy, value: percent)
             .accessibilityElement(children: .ignore)
@@ -927,7 +943,7 @@ private struct ChatUsageKey: View {
         }
         if let limit = UsageLimit.nearest(of: facts.limits) {
             meter(used: limit.used, level: limit.level) {
-                form == .whole ? Text("\(limit.window) \(limit.used)%", bundle: .module) : Text(verbatim: "\(limit.used)%")
+                form <= .modeIcon ? Text("\(limit.window) \(limit.used)%", bundle: .module) : Text(verbatim: "\(limit.used)%")
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: limit.spoken))

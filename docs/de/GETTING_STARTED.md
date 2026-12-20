@@ -347,8 +347,9 @@ und **Browser**, jeweils mit einem kupferfarbenen Punkt bei neuen Inhalten:
 ### Eine Besprechung auf dem Mac aufnehmen
 
 Sag einem Agenten in einer Session auf deinem Mac: „Nimm diesen Zoom-Anruf auf und mach Notizen.
-Alle wissen, dass mitgeschrieben wird.“ Oder klicke im Kopf der Session oder neben Dosis Mikrofon
-auf **Besprechung aufnehmen**. Wähle die App des Anrufs, **Der gesamte Ton dieses Mac** oder
+Alle wissen, dass mitgeschrieben wird.“ Oder klicke in der Nachrichtenleiste des Chats der Session
+oder neben Dosis Mikrofon auf **Besprechung aufnehmen**, oder wähle in der Menüleiste
+**Session › Besprechung aufnehmen…**. Wähle die App des Anrufs, **Der gesamte Ton dieses Mac** oder
 **Personen in diesem Raum** und bestätige, dass alle Bescheid wissen. Wenn Soniox aktiviert ist,
 starte die Aufnahme in der Mac-App und bestätige, dass alle mit der Übertragung des Tons an
 Soniox einverstanden sind. Du kannst für diese Besprechung auch die Verarbeitung auf dem Gerät

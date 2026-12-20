@@ -4,46 +4,83 @@ import KodosiDesign
 import KodosiListen
 import SwiftUI
 
+/// Starts a meeting's recording for a session's agent, or for Dosi when it has no target, and stops the one
+/// that runs. The picker opens upward: every place of the key is at the foot of the window.
 struct MeetingKey: View {
+    /// A square with the waveform, or a key of the chat's message bar that carries its name while the bar has
+    /// room.
+    enum Face: Equatable {
+        case square(CGFloat)
+        case bar(named: Bool)
+
+        /// The picker opens over the key: the bar's key stands at the bar's start, a square at an end.
+        var side: HorizontalAlignment {
+            if case .bar = self { .leading } else { .trailing }
+        }
+    }
+
     @Environment(AppDependencies.self) private var deps
+    @Environment(\.theme) private var theme
     @State private var choosing = false
-    @State private var epoch: UInt64 = 0
     var target: MeetingTarget?
+    var face = Face.square(28)
 
     var body: some View {
         let listener = deps.listener
         let recording = listener.busy && listener.target == target
         let identifier = target.map { "\(AccessibilityIdentifier.stageSession($0.sessionId)).meeting" } ?? "dosi.listen"
-        IconButton(
-            title: recording ? "Stop listening" : "Record meeting", symbol: recording ? .stop : .listen, identifier: identifier,
-            size: target == nil ? 28 : 26, active: recording, open: choosing,
-        ) {
+        let title: LocalizedStringKey = recording ? "Stop listening" : "Record meeting"
+        let press = {
             if recording {
                 listener.stop()
             } else {
-                epoch = deps.accountEpoch
                 choosing = true
             }
         }
-        .disabled(listener.phase == .stopping || (!recording && (listener.busy || listener.recordingOnHost)))
-        .kodosiPopover(isPresented: $choosing, arrowEdge: target == nil ? .top : .bottom, alignment: .trailing) {
-            MeetingStart(identifier: identifier) { source, speech in
-                choosing = false
-                guard deps.accountEpoch == epoch else { return }
-                deps.startMeeting(source, target: target, notes: listener.notes, speech: speech)
+        Group {
+            switch face {
+            case let .square(size):
+                IconButton(title: title, symbol: recording ? .stop : .listen, identifier: identifier, size: size, active: recording,
+                           open: choosing, action: press)
+            case let .bar(named):
+                // Without its name the key keeps the waveform while it records: a bare stop would read as the chat's own.
+                Button(action: press) {
+                    let words = HStack(spacing: 6) {
+                        Image(icon: recording && named ? .stop.fill : .listen).font(scaled: 12, weight: .semibold)
+                        if named {
+                            Text(title)
+                        }
+                    }
+                    .appTextStyle(.footnote).fontWeight(.medium)
+                    if recording {
+                        words.foregroundStyle(theme.colors.accentStrong)
+                    } else {
+                        words
+                    }
+                }
+                .buttonStyle(.factKey(open: choosing || recording))
+                .help(title)
+                .accessibilityLabel(Text(title))
+                .accessibilityIdentifier(identifier)
             }
         }
-        .onChange(of: deps.accountEpoch) { choosing = false }
+        .disabled(listener.phase == .stopping || (!recording && (listener.busy || listener.recordingOnHost)))
+        .kodosiPopover(isPresented: $choosing, arrowEdge: .top, alignment: face.side) {
+            MeetingStart(target: target, identifier: identifier) { choosing = false }
+        }
         .onChange(of: target) { choosing = false }
-        .onChange(of: listener.busy) { choosing = false }
     }
 }
 
+/// The picker of a meeting: what to listen to, and that everyone knows. It starts the recording itself.
 struct MeetingStart: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
+    let target: MeetingTarget?
     let identifier: String
-    let start: (ListenSource, UInt64?) -> Void
+    /// The picker is over: a recording started, or the account or the listener changed under it.
+    let done: () -> Void
+    @State private var epoch: UInt64?
     @State private var sources: [ListenSource] = []
     @State private var chosen: ListenSource.Kind?
     @State private var acknowledged: ListenSource.Kind?
@@ -122,7 +159,10 @@ struct MeetingStart: View {
                 Spacer()
                 Button("Start") {
                     if let selected, acknowledged == selected.kind {
-                        start(selected, speech)
+                        done()
+                        if deps.accountEpoch == epoch {
+                            deps.startMeeting(selected, target: target, notes: listener.notes, speech: speech)
+                        }
                     }
                 }
                 .buttonStyle(.kodosi(.primary, size: .small))
@@ -132,6 +172,9 @@ struct MeetingStart: View {
             }
         }
         .padding(14).frame(width: 300)
+        .onAppear { epoch = deps.accountEpoch }
+        .onChange(of: deps.accountEpoch) { done() }
+        .onChange(of: listener.busy) { done() }
         .onChange(of: selected?.kind) { acknowledged = nil }
         .onChange(of: speech) { acknowledged = nil }
         .task {

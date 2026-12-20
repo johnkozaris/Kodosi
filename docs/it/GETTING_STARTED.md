@@ -339,7 +339,8 @@ Quando il canvas contiene qualcosa, nell'intestazione della sessione compaiono i
 
 In qualsiasi sessione di un agente in esecuzione sul Mac, prova a dire: «Registra questa chiamata
 Zoom e prendi appunti. Tutti sanno che la chiamata viene trascritta». Puoi anche fare clic su
-**Registra riunione** nell’intestazione della sessione o accanto al microfono di Dosi. Scegli
+**Registra riunione** nella barra dei messaggi della chat della sessione o accanto al microfono di
+Dosi, oppure scegliere **Sessione › Registra riunione…** nella barra dei menu. Scegli
 l’app della chiamata, **Tutto l’audio di questo Mac** o **Persone in questa stanza** e conferma
 che tutti lo sanno. Se usi Soniox, avvia la registrazione nell’app per Mac e conferma che tutti
 accettano di inviare l’audio a Soniox, oppure scegli di elaborare la voce sul dispositivo per

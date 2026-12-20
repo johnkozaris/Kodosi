@@ -86,6 +86,9 @@ struct DosiComposer: View {
                 .arrive(delay: talk.phase == .off ? 0.12 : 0, rise: 0)
                 ChatAttachKey(dosi.attachments, enabled: deps.canAskDosi && !dosi.sending, identifier: "dosi.attach")
                     .id(ObjectIdentifier(dosi.attachments))
+                if deps.canAskDosi || (deps.listener.busy && deps.listener.target == nil) {
+                    MeetingKey(face: .square(30))
+                }
                 if let session = deps.dosiCanvas, session.kind == .local, session.hasPrivateDesktop, !deps.canvas.watchingWindow(session) {
                     TakeoverKey(DesktopTools(session, store: deps.canvas))
                 }

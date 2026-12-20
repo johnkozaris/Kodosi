@@ -203,6 +203,10 @@ struct SessionTileView: View, Equatable {
                         deps.pickFace(.terminal, for: session.id)
                     } modelKey: { name, effort, open in
                         ChatModelKey(session: session, name: name, effort: effort, open: open)
+                    } barKey: { named in
+                        if let target = MeetingTarget(session) {
+                            MeetingKey(target: target, face: .bar(named: named))
+                        }
                     }
                     .chatDrop(chat)
                     .transformEnvironment(\.onScreen) { $0 = $0 && tileVisible && stageVisible }

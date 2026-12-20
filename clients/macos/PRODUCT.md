@@ -109,7 +109,9 @@ The mic beside **Ask Dosi**, in the sidebar and in the conversation, dictates in
 Your words appear after any you typed. Stop keeps them to edit, Cancel discards only the dictation,
 and only Send or Return sends the message. Dosi does not answer aloud on the Mac.
 
-**Record meeting** sits beside the canvas key in a local agent's header and beside Dosi's mic.
+**Record meeting** sits in the message bar of a local agent's chat, beside the plus, and beside Dosi's
+mic. A session shown as a terminal has no key for it: **Session › Record Meeting…** in the menu bar
+starts one there.
 One meeting can run at a time. The picker lists apps playing audio first, then offers all Mac
 audio or the room. With Soniox, confirm everyone agrees to send the audio, or choose local speech
 for this meeting. Only local speech downloads language models, unless the Mac is on a hotspot or in

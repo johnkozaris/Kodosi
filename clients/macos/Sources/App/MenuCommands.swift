@@ -15,7 +15,7 @@ struct KodosiCommands: Commands {
             items([.close])
         }
         CommandMenu("Session") {
-            items([.details, .share, .zoom, .minimize], [.findInChat])
+            items([.details, .share, .zoom, .minimize], [.findInChat, .recordMeeting])
         }
         CommandGroup(after: .sidebar) {
             items([.sidebar, .dosi, .stopDosi, .notes, .machines, .friends], [.canvas, .canvasFiles, .canvasBrowser],

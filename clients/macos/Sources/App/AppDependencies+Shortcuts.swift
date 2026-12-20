@@ -42,6 +42,7 @@ extension AppDependencies {
         case .details, .zoom, .minimize: selected
         case .share: sessionInFront != nil
         case .findInChat: findTarget != nil
+        case .recordMeeting: meetingInFront != nil && !listener.busy && !listener.recordingOnHost
         case .face: sessionInFront?.canSwitchFace == true
         case .canvas, .canvasFiles: canvasInFront != nil
         case .canvasBrowser: canvasInFront?.session.canControl == true
@@ -82,6 +83,7 @@ extension AppDependencies {
         case .minimize, .zoom, .details: performOnSelected(action)
         case .share: share()
         case .findInChat: workbench.findRequest = findTarget
+        case .recordMeeting: workbench.meetingTarget = meetingInFront
         case .face: switchFace()
         case .canvas: showCanvas(at: nil)
         case .canvasFiles: showCanvas(at: .files)
@@ -117,6 +119,11 @@ extension AppDependencies {
     /// The session a command acts on: the one in front, unless a sheet or Dosi's canvas covers it.
     private var sessionInFront: RuntimeSession? {
         workbench.stageTakesKeys && !showsDosiCanvas ? frontSessionId.flatMap(session) : nil
+    }
+
+    /// What a meeting recorded from the menu bar is for: the agent of the session in front, on this Mac.
+    private var meetingInFront: MeetingTarget? {
+        sessionInFront.flatMap(MeetingTarget.init)
     }
 
     /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
