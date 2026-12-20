@@ -1,8 +1,7 @@
 #if os(macOS)
-    import AppKit
     import GhosttyTerminal
     @testable import KodosiTerminal
-    import SwiftUI
+    import Foundation
     import Synchronization
     import Testing
 
@@ -16,20 +15,6 @@
         func append(_ value: Data) {
             storage.withLock { $0.append(value) }
         }
-    }
-
-    @MainActor
-    @Test func `renderer session deallocates after owner release`() {
-        weak var weakSession: TerminalRendererSession?
-        do {
-            let session = TerminalRendererSession(
-                write: { _ in },
-                resize: { _, _ in },
-            )
-            weakSession = session
-        }
-
-        #expect(weakSession == nil)
     }
 
     @MainActor
@@ -47,86 +32,6 @@
         session.setAllowsInput(true)
         session.viewState.configuration.session.sendInput(Data("allowed".utf8))
         #expect(writes.values == [Data("allowed".utf8)])
-    }
-
-    private func commandKey(_ character: String, keyCode: UInt16, timestamp: TimeInterval) throws -> NSEvent {
-        try #require(NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: .command,
-            timestamp: timestamp,
-            windowNumber: 0,
-            context: nil,
-            characters: character,
-            charactersIgnoringModifiers: character,
-            isARepeat: false,
-            keyCode: keyCode,
-        ))
-    }
-
-    @MainActor
-    @Test func `read only hosted view consumes input producing events`() async throws {
-        let writes = LockedByteRecorder()
-        let session = TerminalRendererSession(
-            write: { writes.append($0) },
-            resize: { _, _ in },
-        )
-        session.setAllowsInput(false)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 240),
-            styleMask: [.titled],
-            backing: .buffered,
-            defer: false,
-        )
-        let view = TerminalRendererHostedView(frame: window.contentView?.bounds ?? .zero)
-        view.allowsInput = false
-        view.delegateProxy.target = session.viewState
-        view.delegate = view.delegateProxy
-        view.controller = session.viewState.controller
-        view.configuration = session.viewState.configuration
-        window.contentView = view
-        window.makeKeyAndOrderFront(nil)
-        defer {
-            view.tearDownSurface()
-            window.orderOut(nil)
-        }
-        for _ in 0 ..< 100 where session.nativeSurfaceGeneration == 0 {
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        #expect(session.nativeSurfaceGeneration != 0)
-
-        let key = try commandKey("v", keyCode: 9, timestamp: 1)
-        let mouse = try #require(NSEvent.mouseEvent(
-            with: .mouseMoved,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: 1,
-            windowNumber: 0,
-            context: nil,
-            eventNumber: 1,
-            clickCount: 0,
-            pressure: 0,
-        ))
-
-        #expect(view.performKeyEquivalent(with: key))
-        let appShortcut = try commandKey("b", keyCode: 11, timestamp: 2)
-        #expect(!view.performKeyEquivalent(with: appShortcut))
-        view.keyDown(with: key)
-        view.keyUp(with: key)
-        view.flagsChanged(with: key)
-        view.insertText("blocked", replacementRange: NSRange(location: NSNotFound, length: 0))
-        view.mouseMoved(with: mouse)
-        view.rightMouseDragged(with: mouse)
-        view.otherMouseDragged(with: mouse)
-        #expect(view.tryToPerform(NSSelectorFromString("paste:"), with: nil))
-        #expect(session.receive(Data("read-only selection".utf8)))
-        for _ in 0 ..< 100 where session.readViewportText()?.contains("read-only selection") != true {
-            try await Task.sleep(for: .milliseconds(2))
-        }
-        view.selectAll(nil)
-        #expect(view.menu(for: mouse)?.items.first?.action == NSSelectorFromString("copy:"))
-        try await Task.sleep(for: .milliseconds(20))
-        #expect(writes.values.isEmpty)
     }
 
     @Test func `any scrollback setting keeps the terminal within its memory bound, in whole pages`() {

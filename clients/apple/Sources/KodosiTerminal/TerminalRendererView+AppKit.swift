@@ -80,7 +80,7 @@
         private var accessibilityViewportText = ""
         private var isReadOnlySelectionDrag = false
         private var runtimeRejectedFocus = false
-        private var clipboardQuestions = TerminalClipboardQuestions()
+        var clipboardQuestions = TerminalClipboardQuestions()
         private var keyOfferedToMenu: NSEvent?
 
         override func viewDidMoveToWindow() {
@@ -100,19 +100,15 @@
             return super.becomeFirstResponder()
         }
 
-        func askToShareClipboard(
-            sessionName: String,
-            _ answer: @escaping @MainActor (Bool) -> Void,
-        ) {
-            guard allowsInput, clipboardQuestions.ask(answer) else { return }
-            guard let window else { return clipboardQuestions.answer(false) }
+        func presentClipboardQuestion(sessionName: String, questions: TerminalClipboardQuestions) {
+            guard let window else { return questions.answer(false) }
             let alert = NSAlert()
             alert.messageText = String(localized: "Let a program read your clipboard?", bundle: .module)
             alert.informativeText = String(localized: "A program in \(sessionName) asks for the text that you copied.", bundle: .module)
             alert.addButton(withTitle: String(localized: "Don't Allow", bundle: .module))
             alert.addButton(withTitle: String(localized: "Allow", bundle: .module))
-            alert.beginSheetModal(for: window) { [weak self] response in
-                self?.clipboardQuestions.answer(response == .alertSecondButtonReturn)
+            alert.beginSheetModal(for: window) { response in
+                questions.answer(response == .alertSecondButtonReturn)
             }
         }
 
@@ -378,7 +374,7 @@
             view.registeredFocusRevoker = nil
             view.delegateProxy.target = nil
             view.delegateProxy.viewportDidResize = nil
-            view.delegateProxy.clipboardReadRequested = nil
+            view.disconnectClipboard()
             view.delegateProxy.filesPasted = nil
             view.delegateProxy.picturePasted = nil
             view.takesDrops = false
@@ -414,11 +410,8 @@
             view.setSurfaceVisible(isSurfaceVisible)
             view.delegateProxy.target = session.viewState
             view.delegateProxy.viewportDidResize = { session.signalAccessibilityViewportChange() }
-            view.delegateProxy.asksBeforeClipboardRead = asksBeforeClipboardRead
+            view.configureClipboard(sessionName: sessionName, ask: asksBeforeClipboardRead)
             view.delegateProxy.otherComputer = otherComputer
-            view.delegateProxy.clipboardReadRequested = { [weak view] answer in
-                view?.askToShareClipboard(sessionName: sessionName, answer)
-            }
             view.delegateProxy.filesPasted = allowsInput ? session.pasteFiles : nil
             view.delegateProxy.picturePasted = allowsInput ? session.pastePicture : nil
             view.takesDrops = allowsInput

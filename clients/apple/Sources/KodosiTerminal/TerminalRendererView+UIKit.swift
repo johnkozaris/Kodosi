@@ -73,7 +73,7 @@
         var requestedFocus = false
         var onTap: (() -> Void)?
         private let alongside = TapAlongside()
-        private var clipboardQuestions = TerminalClipboardQuestions()
+        var clipboardQuestions = TerminalClipboardQuestions()
 
         func hearTaps() {
             let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -87,13 +87,9 @@
             onTap?()
         }
 
-        func askToShareClipboard(
-            sessionName: String,
-            _ answer: @escaping @MainActor (Bool) -> Void,
-        ) {
-            guard allowsInput, clipboardQuestions.ask(answer) else { return }
+        func presentClipboardQuestion(sessionName: String, questions: TerminalClipboardQuestions) {
             guard var presenter = window?.rootViewController else {
-                return clipboardQuestions.answer(false)
+                return questions.answer(false)
             }
             while let presented = presenter.presentedViewController {
                 presenter = presented
@@ -103,11 +99,11 @@
                 message: String(localized: "A program in \(sessionName) asks for the text that you copied.", bundle: .module),
                 preferredStyle: .alert,
             )
-            alert.addAction(UIAlertAction(title: String(localized: "Don't Allow", bundle: .module), style: .cancel) { [weak self] _ in
-                self?.clipboardQuestions.answer(false)
+            alert.addAction(UIAlertAction(title: String(localized: "Don't Allow", bundle: .module), style: .cancel) { _ in
+                questions.answer(false)
             })
-            alert.addAction(UIAlertAction(title: String(localized: "Allow", bundle: .module), style: .default) { [weak self] _ in
-                self?.clipboardQuestions.answer(true)
+            alert.addAction(UIAlertAction(title: String(localized: "Allow", bundle: .module), style: .default) { _ in
+                questions.answer(true)
             })
             presenter.present(alert, animated: true)
         }
@@ -172,7 +168,7 @@
             view.onScreenChange = nil
             view.delegateProxy.target = nil
             view.delegateProxy.viewportDidResize = nil
-            view.delegateProxy.clipboardReadRequested = nil
+            view.disconnectClipboard()
             view.delegateProxy.filesPasted = nil
             view.delegateProxy.picturePasted = nil
             view.takesDroppedFiles = false
@@ -199,11 +195,8 @@
             view.setSurfaceVisible(isSurfaceVisible)
             view.delegateProxy.target = session.viewState
             view.delegateProxy.viewportDidResize = nil
-            view.delegateProxy.asksBeforeClipboardRead = asksBeforeClipboardRead
+            view.configureClipboard(sessionName: sessionName, ask: asksBeforeClipboardRead)
             view.delegateProxy.otherComputer = otherComputer
-            view.delegateProxy.clipboardReadRequested = { [weak view] answer in
-                view?.askToShareClipboard(sessionName: sessionName, answer)
-            }
             view.delegateProxy.filesPasted = allowsInput ? session.pasteFiles : nil
             view.delegateProxy.picturePasted = allowsInput ? session.pastePicture : nil
             view.takesDroppedFiles = allowsInput

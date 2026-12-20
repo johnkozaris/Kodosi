@@ -18,7 +18,6 @@ final class TerminalRendererDelegateProxy:
     var clipboardReadRequested: ((@escaping @MainActor (Bool) -> Void) -> Void)?
     var filesPasted: ((TerminalFiles) -> Void)?
     var picturePasted: ((Data) -> Void)?
-    var asksBeforeClipboardRead = true
     var otherComputer: String?
     var linkReviewRequested: ((ClickedLink) -> Void)?
     var opensLink: (URL) -> Void = { url in
@@ -89,8 +88,8 @@ final class TerminalRendererDelegateProxy:
     }
 
     func terminalDidRequestClipboardRead(_ answer: @escaping @MainActor (Bool) -> Void) {
-        guard asksBeforeClipboardRead else { return answer(true) }
-        clipboardReadRequested?(answer)
+        guard let clipboardReadRequested else { return answer(false) }
+        clipboardReadRequested(answer)
     }
 
     private func forward(_ callback: @escaping @MainActor (TerminalViewState) -> Void) {

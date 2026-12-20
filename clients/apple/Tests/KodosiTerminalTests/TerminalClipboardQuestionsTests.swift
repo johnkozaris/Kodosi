@@ -1,3 +1,5 @@
+import CoreGraphics
+import Foundation
 @testable import KodosiTerminal
 import Testing
 
@@ -18,7 +20,7 @@ import Testing
 
 @MainActor
 @Test func `clipboard questions that come while one shows each take the person's answer in order`() {
-    var questions = TerminalClipboardQuestions()
+    let questions = TerminalClipboardQuestions()
     var answers: [String] = []
     #expect(questions.ask { answers.append("first \($0)") })
     #expect(!questions.ask { answers.append("second \($0)") })
@@ -28,3 +30,21 @@ import Testing
     questions.answer(true)
     #expect(answers == ["first false", "second false", "third true"])
 }
+
+#if os(macOS)
+    @MainActor
+    @Test func `read only view consumes paste and cannot request clipboard access`() {
+        let view = TerminalRendererHostedView(frame: .zero)
+        view.allowsInput = false
+        #expect(view.tryToPerform(NSSelectorFromString("paste:"), with: nil))
+        var answers: [Bool] = []
+        let earlier = view.clipboardQuestions
+        #expect(earlier.ask { answers.append($0) })
+        view.configureClipboard(sessionName: "Read only", ask: false)
+        view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
+        view.disconnectClipboard()
+        view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
+        earlier.answer(true)
+        #expect(answers == [false, false, false])
+    }
+#endif
