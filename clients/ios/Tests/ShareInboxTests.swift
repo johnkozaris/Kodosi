@@ -43,6 +43,67 @@ struct ShareInboxTests {
         #expect(!lock.locked && model.pendingShares == [saved] && model.shareRoute == nil)
     }
 
+    @Test func `one share sends once and only its receipt consumes the private copy`() async throws {
+        defer { try? FileManager.default.removeItem(at: inbox.root) }
+        let model = AppModel(shareInbox: inbox)
+        model.sessions.canvas.viewStep = { _, _ in nil }
+        try give(model, "auth.ready", "first", 1, ["userId": "first", "enrolled": true])
+        try give(model, "devices.list", "first", 1, [
+            "selfDeviceId": "phone", "localDeviceEnrolled": true,
+            "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
+        ])
+        try give(model, "dosi.snapshot", "first", 1, ["dosi": [
+            "state": "idle", "shared": true, "last": ["device": "mac", "name": "Mac"], "workingHere": false,
+            "setup": ["picks": []], "agents": [], "instructionsEdited": false, "memoryEdited": false,
+            "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
+        ]])
+        model.dosi.draft = "Unsent draft"
+        let owner = try #require(model.shareOwner)
+        let start = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
+        var previous = try inbox.begin(for: owner, now: start)
+        previous.text = "Keep this share"
+        try inbox.publish(previous, for: owner)
+        var item = try inbox.begin(for: owner, now: start.addingTimeInterval(0.1))
+        item.text = "Shared caption"
+        try inbox.publish(item, for: owner)
+        model.resolveShares(review: true)
+        #expect(previous.created < item.created && model.pendingShares == [previous, item])
+
+        var requests: [String] = []
+        model.commands.transport { data in
+            RuntimeContract.verify(data)
+            let command = try? JSONDecoder().decode([String: JSONValue].self, from: data)
+            if command?["type"] == .string("dosi.send"), let id = command?["requestId"]?.stringValue {
+                #expect(command?["text"] == .string("Shared caption"))
+                requests.append(id)
+            }
+            return 0
+        }
+        let target = try ShareTarget.dosi(#require(model.dosiComputer))
+        model.chooseShareTarget(target)
+        #expect(requests.isEmpty)
+        let action = model.shareAction(for: target, files: false)
+        func send() async throws {
+            try await model.sendShare(item, attachments: DraftAttachments(), to: target, action: action)
+        }
+
+        let first = Task.immediate { try await send() }
+        try #require(model.sendingShare == item.id)
+        await #expect(throws: RuntimeError.unavailable) { try await send() }
+        try #require(requests.count == 1)
+        try give(model, "dosi.error", "first", 1, ["requestId": requests[0], "operation": "dosi.send", "refused": true, "message": "Offline"])
+        await #expect(throws: RuntimeError.refused("Offline")) { try await first.value }
+        #expect(try inbox.items(for: owner) == [previous, item])
+
+        let retry = Task.immediate { try await send() }
+        try #require(requests.count == 2)
+        #expect(try inbox.items(for: owner).last?.attempted == target.title)
+        try give(model, "dosi.result", "first", 1, ["requestId": requests[1], "operation": "dosi.send"])
+        try await retry.value
+        #expect(try inbox.items(for: owner) == [previous])
+        #expect(model.dosi.draft == "Unsent draft" && !model.reviewingShares)
+    }
+
     @Test func `an open extension cannot publish into another sign-in`() throws {
         defer { try? FileManager.default.removeItem(at: inbox.root) }
         let first = try #require(try inbox.bind(to: "first"))

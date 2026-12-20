@@ -12,15 +12,19 @@ nonisolated struct ShareInbox: Sendable {
     struct Item: Codable, Equatable, Identifiable, Sendable {
         let id: UUID
         let generation: UUID
-        let created: Int
+        let created: TimeInterval
         var text = ""
         var names: [String] = []
         var attempted: String?
         var reviewed = false
         var damaged = false
 
+        var date: Date { Date(timeIntervalSince1970: created) }
+        var expires: Date { date.addingTimeInterval(TimeInterval(ShareInbox.lifetime)) }
+
+        /// Expiry only needs seconds. The inbox uses the full timestamp to order fast arrivals.
         fileprivate var directory: String {
-            "\(created)-\(id.uuidString)"
+            "\(Int(exactly: created.rounded(.down)) ?? 0)-\(id.uuidString)"
         }
     }
 
@@ -43,7 +47,7 @@ nonisolated struct ShareInbox: Sendable {
     static let maxBytes = Int(KODOSI_MESSAGE_MAX_BYTES)
     static let reminder = "com.kodosi.mobile.share.pending"
     private static let maxItems = 4
-    static let lifetime = 7 * 24 * 3600
+    private static let lifetime = 7 * 24 * 3600
     private static var permissions: [FileAttributeKey: Any] {
         [.posixPermissions: 0o700, .protectionKey: FileProtectionType.complete]
     }
@@ -97,7 +101,7 @@ nonisolated struct ShareInbox: Sendable {
         try locked {
             try verify(owner)
             guard try directories(for: owner, now: now).count < Self.maxItems else { throw Failure.full }
-            let item = Item(id: UUID(), generation: owner.generation, created: Int(now.timeIntervalSince1970))
+            let item = Item(id: UUID(), generation: owner.generation, created: now.timeIntervalSince1970)
             try manager.createDirectory(at: folder(item), withIntermediateDirectories: false, attributes: Self.permissions)
             return item
         }
@@ -125,7 +129,7 @@ nonisolated struct ShareInbox: Sendable {
                 // A damaged record must not hide the rest of the inbox or identify another directory.
                 let parts = folder.lastPathComponent.split(separator: "-", maxSplits: 1)
                 guard parts.count == 2, let created = Int(parts[0]), let id = UUID(uuidString: String(parts[1])) else { return nil }
-                let damaged = Item(id: id, generation: owner.generation, created: created, reviewed: true, damaged: true)
+                let damaged = Item(id: id, generation: owner.generation, created: TimeInterval(created), reviewed: true, damaged: true)
                 return damaged.directory == folder.lastPathComponent ? damaged : nil
             }.sorted { ($0.created, $0.id.uuidString) < ($1.created, $1.id.uuidString) }
         }

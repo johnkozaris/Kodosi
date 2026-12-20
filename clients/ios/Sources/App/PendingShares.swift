@@ -66,7 +66,7 @@ struct PendingShares: View {
                                             } icon: {
                                                 if current.id == item.id { Image(icon: .check) }
                                             }
-                                            Text(Date(timeIntervalSince1970: TimeInterval(item.created)), format: .dateTime.month().day().hour().minute())
+                                            Text(item.date, format: .dateTime.month().day().hour().minute())
                                         }
                                     }
                                 } label: {
@@ -149,8 +149,7 @@ private struct ShareReview: View {
                 } else if failure == nil {
                     Spinner(size: 18)
                 }
-                let expires = Date(timeIntervalSince1970: TimeInterval(item.created + ShareInbox.lifetime))
-                Text("Saved until \(expires.formatted(date: .abbreviated, time: .shortened))", tableName: "Share")
+                Text("Saved until \(item.expires.formatted(date: .abbreviated, time: .shortened))", tableName: "Share")
                     .appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
             }
             .frame(maxWidth: 560)
