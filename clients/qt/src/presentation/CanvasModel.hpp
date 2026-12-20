@@ -213,6 +213,7 @@ private:
     QHash<QString, Desktop> m_desktops;
     QHash<QString, QString> m_picks;
     QHash<QString, QString> m_lastFiles;
+    QHash<QString, QStringList> m_fileOrders;
     QHash<QString, QHash<QString, quint64>> m_closed;
     QHash<QString, quint64> m_opened;
     QHash<QString, quint64> m_noticed;
@@ -252,6 +253,7 @@ private:
     [[nodiscard]] QStringList present(const QString& sessionId) const;
     [[nodiscard]] quint64 changedOf(const QString& sessionId, const QString& section) const;
     [[nodiscard]] static QString sectionOf(const QString& key);
+    [[nodiscard]] QString fileBeside(const QString& sessionId, const QString& gone, const QStringList& left) const;
     [[nodiscard]] QVariantMap item(const QString& sessionId, const QString& key) const;
     [[nodiscard]] int publish(const QString& sessionId, const QString& key);
     void observe();

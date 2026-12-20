@@ -193,11 +193,26 @@ void CanvasModel::observe()
             m_picks.insert(id, section);
             moved = true;
         }
+        QStringList files;
+        for (const auto& entry : entries) {
+            if (sectionOf(entry.key) == QStringLiteral("files"))
+                files.append(entry.key);
+        }
         const auto pick = m_picks.value(id);
         if (!pick.isEmpty() && std::ranges::none_of(entries, [&](const Shown& entry) { return entry.key == pick; })) {
-            m_picks.remove(id);
+            const auto beside = fileBeside(id, pick, files);
+            if (beside.isEmpty()) {
+                m_picks.remove(id);
+            } else {
+                m_picks.insert(id, beside);
+                m_lastFiles.insert(id, beside);
+            }
             moved = true;
         }
+        if (files.isEmpty())
+            m_fileOrders.remove(id);
+        else
+            m_fileOrders.insert(id, files);
     }
     const auto gone = [&ids](const QString& id) { return !ids.contains(id); };
     m_firstSeen.removeIf([&](const auto& entry) { return gone(entry.key()); });
@@ -218,6 +233,7 @@ void CanvasModel::observe()
         moved = true;
     m_picks.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_lastFiles.removeIf([&](const auto& entry) { return gone(entry.key()); });
+    m_fileOrders.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_closed.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_opening.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_chosen.removeIf([&](const auto& entry) { return gone(entry.key()); });
@@ -233,6 +249,25 @@ void CanvasModel::observe()
     }
     if (moved)
         touch();
+}
+
+// The tab that takes the place of a file that left the canvas: the next one, or the one before the last.
+// Tabs run from the last item to the first.
+QString CanvasModel::fileBeside(const QString& sessionId, const QString& gone, const QStringList& left) const
+{
+    const auto before = m_fileOrders.value(sessionId);
+    const auto place = before.indexOf(gone);
+    if (place < 0)
+        return {};
+    for (auto next = place - 1; next >= 0; --next) {
+        if (left.contains(before.at(next)))
+            return before.at(next);
+    }
+    for (auto previous = place + 1; previous < before.size(); ++previous) {
+        if (left.contains(before.at(previous)))
+            return before.at(previous);
+    }
+    return {};
 }
 
 QString CanvasModel::sectionOf(const QString& key)
@@ -278,6 +313,11 @@ QString CanvasModel::current(const QString& sessionId) const
     const auto pick = m_picks.value(sessionId);
     if (!pick.isEmpty() && std::ranges::any_of(entries, [&](const Shown& entry) { return entry.key == pick; }))
         return pick;
+    QStringList left;
+    for (const auto& entry : entries)
+        left.append(entry.key);
+    if (const auto beside = fileBeside(sessionId, pick, left); !beside.isEmpty())
+        return beside;
     const auto newest = std::ranges::max_element(entries, {}, &Shown::changed);
     return newest == entries.end() ? QString {} : newest->key;
 }

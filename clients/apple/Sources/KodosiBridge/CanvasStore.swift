@@ -58,6 +58,7 @@ public final class CanvasStore {
     public private(set) var picks: [String: String] = [:]
     public private(set) var shelves: Set<String> = []
     private var lastFiles: [String: String] = [:]
+    @ObservationIgnored private var fileOrder: [String: [String]] = [:]
     public private(set) var reads: [String: Double] = [:]
     private var opening: [String: CanvasSection] = [:]
     private var closed: [String: [CanvasSection: UInt64]] = [:]
@@ -237,13 +238,19 @@ public final class CanvasStore {
                 use(session)
             }
             if let pick = picks[session.id], session.canvas?.shown(pick) == nil {
-                picks[session.id] = nil
+                let beside = fileBeside(pick, in: session)
+                picks[session.id] = beside
+                if let beside {
+                    lastFiles[session.id] = beside
+                }
             }
+            fileOrder[session.id] = session.canvas.flatMap { $0.items.isEmpty ? nil : $0.items.map(\.key) }
         }
         drop(\.opening, except: ids)
         drop(\.closed, except: ids)
         drop(\.picks, except: ids)
         drop(\.lastFiles, except: ids)
+        drop(\.fileOrder, except: ids)
         if !shut.isSubset(of: ids) {
             shut.formIntersection(ids)
         }
@@ -271,6 +278,16 @@ public final class CanvasStore {
         for key in stored.keys where !ids.contains(key.session) {
             forget(key)
         }
+    }
+
+    /// The tab that takes the place of a file that left the canvas: the next one, or the one before the last.
+    /// Tabs run from the last item to the first.
+    private func fileBeside(_ gone: String, in session: RuntimeSession) -> String? {
+        guard let before = fileOrder[session.id], let place = before.firstIndex(of: gone), let canvas = session.canvas else {
+            return nil
+        }
+        let left = Set(canvas.items.map(\.key))
+        return before[..<place].last(where: left.contains) ?? before[(place + 1)...].first(where: left.contains)
     }
 
     private func drop(_ map: ReferenceWritableKeyPath<CanvasStore, [String: some Any]>, except ids: Set<String>) {
