@@ -165,7 +165,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
 }
 
 @MainActor
-@Test func `a document whose frames break ignores delayed frames and close events from the old connection`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a document whose frames break ignores delayed frames and close events from the old connection`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         log.append(data)
@@ -202,7 +202,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
 }
 
 @MainActor
-@Test func `after the app falls behind, an open pipe and a pipe whose answer went missing both start again`() async throws {
+@Test(.timeLimit(.minutes(1))) func `after the app falls behind, an open pipe and a pipe whose answer went missing both start again`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         log.append(data)
@@ -244,7 +244,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
     #expect(log.take("document.send")?["pipe"] as? String == waiting.pipe)
 }
 
-@Test func `screen motion does not reset screen state and can hide the pointer`() throws {
+@Test(.timeLimit(.minutes(1))) func `screen motion does not reset screen state and can hide the pointer`() throws {
     let moving = Data(#"{"move":{"x":13.5,"y":84,"shape":9007199254740993}}"#.utf8)
     guard case let .motion(pointer?) = try JSONDecoder().decode(ScreenMessage.self, from: moving) else {
         Issue.record("Expected pointer motion")

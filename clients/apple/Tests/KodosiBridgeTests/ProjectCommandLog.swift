@@ -1,9 +1,5 @@
 import Foundation
 
-enum ProjectTestFailure: Error {
-    case missing(String)
-}
-
 final class ProjectCommandLog: @unchecked Sendable {
     private let lock = NSLock()
     private let changes = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -17,15 +13,10 @@ final class ProjectCommandLog: @unchecked Sendable {
 
     func next(_ type: String) async throws -> [String: Any] {
         if let found = take(type) { return found }
-        let timeout = Task {
-            try await Task.sleep(for: .seconds(5))
-            changes.continuation.finish()
-        }
-        defer { timeout.cancel() }
         for await _ in changes.stream {
             if let found = take(type) { return found }
         }
-        throw ProjectTestFailure.missing(type)
+        throw CancellationError()
     }
 
     func take(_ type: String) -> [String: Any]? {

@@ -109,16 +109,13 @@ class SessionNotifications(private val application: Context, private val prefere
 
     @Synchronized
     fun receive(pushed: List<PushedSession>) {
-        val current = cache
-        val user = current.user ?: return
+        if (!hasAccount) return
         val listed = pushed.mapTo(HashSet()) { it.session }
         val posts = if (foreground || !allowed) {
             emptyList()
         } else {
             pushed.filter { posted[it.session] != it.status }.mapNotNull { entry ->
-                val session = current.terminals.firstOrNull { it.id == entry.session }
-                if (session?.hidden == true) return@mapNotNull null
-                Post(entry.session, entry.status, notification(entry, user, session))
+                notification(entry)?.let { Post(entry.session, entry.status, it) }
             }
         }
         if (posts.isNotEmpty()) channels()
@@ -146,7 +143,11 @@ class SessionNotifications(private val application: Context, private val prefere
         }
     }
 
-    private fun notification(entry: PushedSession, user: String, session: NotifiedSession?): Notification {
+    internal fun notification(entry: PushedSession): Notification? {
+        val current = cache
+        val user = current.user ?: return null
+        val session = current.terminals.firstOrNull { it.id == entry.session }
+        if (session?.hidden == true) return null
         val context = application
         val waiting = entry.status.state == ProgramStatus.State.BLOCKED
         val label = when (entry.status.state) {

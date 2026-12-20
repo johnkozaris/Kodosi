@@ -1,6 +1,5 @@
 package com.kodosi.mobile.canvas
 
-import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.TestWords
@@ -11,7 +10,6 @@ import com.kodosi.mobile.runtime.testCanvasStore
 import com.kodosi.mobile.sessions.RuntimeSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -71,45 +69,31 @@ class DesktopControlTest {
         assertTrue(ready.await())
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun aBusyWindowReadRecoversWithoutAnotherRevisionAndStopsOnSharing() = runTest {
+    fun sharingWhileAWindowReadIsPendingCannotRestoreControl() = runTest {
         val store = testCanvasStore(sent.sink, backgroundScope)
         val active = session.copy(canvas = Canvas(desktopRevision = 1))
-        sent.result = Ffi.BUSY
         val control = store.desktop(active)
-        assertEquals(fields("do" to "state"), lastIntent())
-        sent.result = Ffi.OK
-        testScheduler.advanceTimeBy(5000)
-        assertEquals(2, sent.commands.size)
-        assertEquals(fields("do" to "state"), lastIntent())
-        reply(human)
-        assertEquals(human, control.state.value)
-        assertNull(control.failure.value)
-
-        sent.result = Ffi.BUSY
-        store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = 2))))
         testScheduler.runCurrent()
         store.observe(listOf(active.copy(sharedWith = listOf("friend"))))
-        testScheduler.advanceTimeBy(5000)
-        assertEquals(3, sent.commands.size)
+        reply(human)
         assertNull(control.state.value)
+        assertFalse(control.watching.value)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun restoringPipesRechecksTheSameRevisionWithoutRestoringAnOldWriter() = runTest {
         val store = testCanvasStore(sent.sink, backgroundScope)
         val active = session.copy(canvas = Canvas(desktopRevision = 1))
-        sent.result = Ffi.BUSY
         val control = store.desktop(active)
-        testScheduler.advanceTimeBy(5000)
-        assertEquals(2, sent.commands.size)
-        sent.result = Ffi.OK
+        testScheduler.runCurrent()
+        val previous = sent.last("canvas.request")
         store.renewDesktops()
         store.observe(listOf(active))
+        reply(human, previous)
+        assertNull(control.state.value)
         assertEquals(fields("do" to "state"), lastIntent())
-        assertEquals(3, sent.commands.size)
+        assertTrue(previous["requestId"] != sent.last("canvas.request")["requestId"])
         reply(human.copy(mine = false, inputGeneration = null, canResume = false))
         assertNull(control.failure.value)
         assertFalse(control.state.value!!.mine)

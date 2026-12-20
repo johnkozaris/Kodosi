@@ -1,7 +1,7 @@
 #if os(macOS)
+    import Foundation
     import GhosttyTerminal
     @testable import KodosiTerminal
-    import Foundation
     import Synchronization
     import Testing
 

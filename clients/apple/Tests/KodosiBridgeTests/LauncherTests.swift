@@ -3,7 +3,7 @@ import KodosiBridge
 import Testing
 
 @MainActor
-@Test func `a delayed task reply cannot erase newer work and a restarted host can report its first job`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a delayed task reply cannot erase newer work and a restarted host can report its first job`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         log.append(data)

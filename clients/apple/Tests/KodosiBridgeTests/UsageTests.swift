@@ -3,7 +3,7 @@ import Foundation
 import Testing
 
 @MainActor
-@Test func `a replacement sign-in cannot inherit usage under the same account name`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a replacement sign-in cannot inherit usage under the same account name`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         log.append(data)

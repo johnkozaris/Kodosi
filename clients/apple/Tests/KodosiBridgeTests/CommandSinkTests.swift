@@ -79,7 +79,7 @@ func `a refused project post keeps both the original and any newer draft`(_ next
 }
 
 @MainActor
-@Test func `dosi composer retains refused files and never attaches them to standalone messages`() async throws {
+@Test(.timeLimit(.minutes(1))) func `dosi composer retains refused files and never attaches them to standalone messages`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         RuntimeContract.verify(data)

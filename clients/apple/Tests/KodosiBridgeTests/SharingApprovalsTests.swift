@@ -4,6 +4,7 @@ import KodosiKit
 import Testing
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct SharingApprovalsTests {
     private let commands = CommandSink()
     private let approvals: SharingApprovals

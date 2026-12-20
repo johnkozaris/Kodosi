@@ -37,7 +37,7 @@ func opened(_ command: [String: Any], on commands: CommandSink, in links: Docume
 }
 
 @MainActor
-@Test func `a busy pointer move leaves the same pipe ready for button release`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a busy pointer move leaves the same pipe ready for button release`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         log.append(data)
@@ -106,7 +106,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
 }
 
 @MainActor
-@Test func `a delayed screen opening cannot close a replacement share`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a delayed screen opening cannot close a replacement share`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         log.append(data)
@@ -267,7 +267,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
 }
 
 @MainActor
-@Test func `closing a browser during a drag allows the next view to resize`() async throws {
+@Test(.timeLimit(.minutes(1))) func `closing a browser during a drag allows the next view to resize`() async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in
         log.append(data)
