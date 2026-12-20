@@ -18,7 +18,7 @@ data class ChatRow(val id: String, val at: Long, val kind: Kind) {
 
         data class Work(val items: List<ChatItem>, val trail: ChatTrail) : Kind
 
-        // / A thought while it is written. Afterwards it folds into the work around it.
+        /** A thought while it is written. Afterwards it folds into the work around it. */
         data class Reasoning(val text: String) : Kind
 
         data class CanvasFile(val key: String, val name: String) : Kind

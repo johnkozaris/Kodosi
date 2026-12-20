@@ -139,7 +139,12 @@ private fun entries(rows: List<ChatRow>, me: String?, working: Boolean, now: Boo
     var at: Long? = null
     for (row in rows) {
         if (row.at > 0) {
-            if (at != null && !ChatWords.sameDay(at, row.at)) add(ThreadEntry.Day("day.${row.id}", row.at))
+            if (at != null && !ChatWords.sameDay(at, row.at)) {
+                // A new day starts the agent's block again, under its header, as on the other apps.
+                add(ThreadEntry.Day("day.${row.id}", row.at))
+                grouped = false
+                anchor = "day.${row.id}"
+            }
             at = row.at
         }
         when (val kind = row.kind) {

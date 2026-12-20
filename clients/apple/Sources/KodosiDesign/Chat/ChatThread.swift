@@ -22,6 +22,16 @@ struct ChatLine: Identifiable, Equatable {
         case .day: false
         }
     }
+
+    /// The row that closes an answer. The last one keeps its copy and read keys in view.
+    var closesAnswer: Bool {
+        guard case let .row(row, _) = kind else { return false }
+        return switch row.kind {
+        case let .answer(_, _, end), let .plan(_, _, end): end != nil
+        case let .end(_, words): words != nil
+        default: false
+        }
+    }
 }
 
 private struct ChatTurn: Identifiable {
@@ -109,6 +119,7 @@ private struct ChatTranscript: View {
 
     var body: some View {
         let newest = turns.last?.lines.first?.person
+        let latest = turns.lazy.flatMap(\.lines).last(where: \.closesAnswer)?.id
         let working = chat.state == .working ? turns.last?.lines.last(where: \.lead)?.id : nil
         let hits = onScreen ? candidates.filter { $0.matches(query, in: chat) } : []
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
@@ -123,7 +134,7 @@ private struct ChatTranscript: View {
                             ForEach(turns) { turn in
                                 VStack(alignment: .leading, spacing: 0) {
                                     ForEach(turn.lines) { line in
-                                        lineView(line, working: line.id == working, waiting: line.id == starting, latest: turn.id == turns.last?.id)
+                                        lineView(line, working: line.id == working, waiting: line.id == starting, latest: line.id == latest)
                                             .environment(\.chatFindQuery, hit?.row == line.id ? query : nil)
                                             .overlay {
                                                 if hit?.row == line.id {
