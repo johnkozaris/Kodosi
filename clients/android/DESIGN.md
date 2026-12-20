@@ -75,10 +75,10 @@ and ergonomics:
   it removed.
 - Sign-in, file picking/saving, notification preferences, and biometric prompts delegate to native
   Android system UI. Error states show their explanation and recovery action inline.
-- Talking in a chat replaces the composer with a talk bar: bars that rise with your voice beside
-  what talking does, a stop key with a copper square in the place of the mic, and Send in its own
-  place, whose ring fills during the pause that sends. Words that did not go out yet wait above it
-  as your message.
+- The chat mic shows a live level, Cancel and Done. While listening, show the draft above
+  these controls and dim provisional words. Send returns when the mic stops.
+- Active work uses a copper spinner and matching semibold label. Keep the label and still ring when
+  motion is reduced. Completed steps return to the quieter text style.
 - Dosi's composer shows Dosi's face, which looks at you while you type. A talk with Dosi replaces
   the composer with a talk bar: Dosi's face, bars that rise with your voice while
   you can speak, the words of the one who speaks, and a stop key with a copper square. While the

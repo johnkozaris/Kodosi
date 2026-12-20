@@ -768,7 +768,7 @@
     <string name="talk_listening">Hört zu</string>
     <string name="talk_speaking">Spricht</string>
     <string name="talk_getting_ready">Wird vorbereitet</string>
-    <string name="talk_tap_send">Zum Antworten auf Senden tippen</string>
+    <string name="chat_dictate">Nachricht diktieren</string>
     <string name="talk_unsent">Deine Nachricht, noch nicht gesendet</string>
     <string name="talk_allow_microphone">Erlaube Kodosi das Mikrofon in den Einstellungen.</string>
     <string name="talk_microphone_rationale">Kodosi nutzt das Mikrofon, um dich zu hören.</string>

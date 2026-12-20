@@ -115,13 +115,11 @@ struct DosiComposer: View {
     }
 
     private func send() {
-        guard canSend else { return }
-        let talk = deps.dosiDictation
-        if talk.phase == .listening, talk.usingSoniox, !talk.words.isEmpty {
-            talk.send()
+        if deps.dosiDictation.phase != .off {
+            deps.dosiDictation.end()
             return
         }
-        talk.end()
+        guard canSend else { return }
         deps.sendToDosi()
     }
 
@@ -129,23 +127,12 @@ struct DosiComposer: View {
     private var action: some View {
         let talk = deps.dosiDictation
         if talk.phase != .off {
-            let heard = !talk.words.isEmpty
-            HStack(spacing: 4) {
-                StopKey(tint: theme.colors.accent, label: Text("Stop dictation")) {
-                    talk.end()
-                    focusRequest += 1
-                }
-                .tip("Stop dictation")
-                .accessibilityIdentifier("dosi.dictate.stop")
-                TalkSendKey(
-                    enabled: canSend,
-                    waiting: talk.sendAsked != nil,
-                    quietSince: canSend ? talk.quietSince : nil,
-                    identifier: "dosi.send",
-                    action: heard ? talk.send : send,
-                )
-                .tip("Send")
+            StopKey(tint: theme.colors.accent, label: Text("Stop dictation")) {
+                talk.end()
+                focusRequest += 1
             }
+            .tip("Stop dictation")
+            .accessibilityIdentifier("dosi.dictate.stop")
             .transition(AnyTransition.pop)
         } else {
             HStack(spacing: 4) {

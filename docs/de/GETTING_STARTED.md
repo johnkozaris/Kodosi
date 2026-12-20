@@ -280,12 +280,12 @@ es eine nicht übernimmt.
 Bei Copilot CLI zeigt die Nutzungsansicht des Chats außerdem die von der Unterhaltung verbrauchten
 KI-Credits und ihr Limit, wenn du in Copilot CLI eines festlegst.
 
-Auf dem Mac, iPhone, iPad und Android klickst oder tippst du auf das Mikrofon neben dem
-Nachrichtenfeld, um zu sprechen statt zu tippen. Deine Worte erscheinen beim Sprechen. Nach einer
-längeren Pause wird die Nachricht gesendet. Mit **Senden** kannst du sie früher abschicken. Beim
-Senden oder Verlassen des Chats schaltet sich das Mikrofon aus. Schalte es für die nächste
-Nachricht wieder ein. Standardmäßig wird die Sprache auf deinem Gerät in Text umgewandelt, und
-kein Ton verlässt es.
+Auf dem Mac, iPhone, iPad und Android startest du das Diktat mit dem Mikrofon neben dem
+Nachrichtenfeld. Mit ✓ übernimmst du den Text in deinen Entwurf. Mit × verwirfst du nur dieses
+Diktat. Bei einer längeren Pause oder wenn du den Chat verlässt, schaltet sich das Mikrofon aus
+und der angezeigte Text bleibt erhalten. Prüfe den Entwurf und wähle **Senden**. Das Diktat wird
+nie automatisch gesendet. Standardmäßig wandelt dein Gerät die Sprache in Text um und der Ton
+bleibt auf dem Gerät.
 
 Melde dich für mehrsprachige Gespräche an und aktiviere in den Einstellungen (auf dem Mac unter
 „Allgemein“) **Soniox für Sprache verwenden**. Gib deinen eigenen Soniox-Projektschlüssel und die

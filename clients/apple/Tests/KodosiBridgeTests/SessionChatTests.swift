@@ -5,6 +5,7 @@ import KodosiKit
 import Testing
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 final class SessionChatTests {
     private let log = ProjectCommandLog()
     private let commands = CommandSink()
@@ -90,6 +91,14 @@ final class SessionChatTests {
             #expect(saved["key"] as? String != String(repeating: "ad", count: 32))
         }
 
+        show(asking: false, key: "fa")
+        let missing = try #require(log.take("chat.draft"))
+        let unavailable = try documentEvent("chat.error", ["requestId": #require(missing["requestId"]), "operation": "chat.draft", "message": "Unavailable"])
+        #expect(commands.receive(unavailable) == .caller)
+        show(asking: false, key: "fa")
+        try restore("Before reconnect")
+        #expect(chat.draft == "Before reconnect")
+
         // Words that wait for the stored draft are kept when a message is typed before it comes.
         show(asking: true, key: "ba")
         chat.draft = "Unfinished answer"
@@ -121,6 +130,25 @@ final class SessionChatTests {
         #expect(chat.draft.isEmpty && log.take("document.send") == nil)
     }
 
+    @Test func `an attachment belongs to the original conversation, including a late picker result`() throws {
+        func show(_ destination: String, key: String) {
+            chat.receive(Data("""
+            {"snapshot":{"destination":"\(destination)","revision":1,"state":"idle","facts":{"draftKey":"\(key)"},"items":[]}}
+            """.utf8))
+        }
+        let first = String(repeating: "fa", count: 32)
+        show("initial", key: first)
+        let selected = chat.attachments
+        let photo = ChatDraftPicture(data: Data([1]), thumbnail: nil)
+        try #require(selected.add(photo))
+        show("renewed", key: first)
+        #expect(chat.attachments.pictures == [photo])
+        show("other", key: String(repeating: "ba", count: 32))
+        #expect(!selected.add(photo))
+        #expect(chat.attachments.isEmpty && !chat.sendable)
+        #expect(log.take("chat.send") == nil)
+    }
+
     @Test func `late dictation follows the original draft but never sends to a replacement destination`() throws {
         let first = String(repeating: "ab", count: 32)
         let second = String(repeating: "cd", count: 32)
@@ -134,7 +162,7 @@ final class SessionChatTests {
         let target = try #require(chat.replyTarget)
         let read = try #require(log.take("chat.draft"))
         show("reconnected", key: first)
-        #expect(!chat.finishDictation("more", for: target, sending: true))
+        chat.keepDictation("more", for: target)
         #expect(log.take("chat.saveDraft") == nil)
         show("resumed", key: first)
         let answer = try documentEvent("chat.result", [
@@ -146,28 +174,18 @@ final class SessionChatTests {
         let resumed = try #require(chat.replyTarget)
         show("two", key: second)
         chat.draft = "Different conversation"
-        #expect(!chat.finishDictation("Last words", for: resumed, sending: true))
+        chat.keepDictation("Last words", for: resumed)
         let append = try #require(log.take("chat.appendDraft"))
         #expect(append["key"] as? String == first)
         #expect(append["text"] as? String == "Last words")
         #expect(chat.draft == "Different conversation")
         chats.keep([])
-        #expect(!chat.finishDictation("After sign-out", for: resumed, sending: false))
+        chat.keepDictation("After sign-out", for: resumed)
         #expect(log.take("chat.appendDraft") == nil)
         #expect(log.take("chat.send") == nil)
     }
 
-    @Test func `cloud dictation keeps provisional words in the draft when confirmation is lost`() {
-        let now = Date(timeIntervalSince1970: 0)
-        var turn = TalkTurn(at: now, requireFinal: true)
-        let preview = TalkResult(words: "Ναι", final: false, start: 0, end: 0.5)
-        #expect(turn.hear(preview, at: now, holding: true) == .wait)
-        #expect(turn.askToSend(at: now, holding: true) == .wait)
-        #expect(turn.tick(at: now.addingTimeInterval(3), holding: true) == .end)
-        #expect(turn.takeUnsent() == "Ναι")
-    }
-
-    @Test(.timeLimit(.minutes(1))) func `reset cannot redirect an in-flight send`() async throws {
+    @Test func `reset cannot redirect an in-flight send`() async throws {
         try await open()
         let first = "01927cb7-97ae-727d-a720-751ee686bbc3"
         let second = "01927cb7-97ae-727d-a720-751ee686bbc4"
@@ -462,7 +480,7 @@ final class SessionChatTests {
         #expect(chat.settings.first?.value == "auto")
     }
 
-    @Test(.timeLimit(.minutes(1))) func `a failed settings change cannot reopen chat across accounts`() async throws {
+    @Test func `a failed settings change cannot reopen chat across accounts`() async throws {
         try await open()
         chat.receive(Data("""
         {"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"asking","facts":{},"items":[],

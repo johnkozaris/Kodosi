@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.speech.SpeechRecognizer
-import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -25,16 +24,11 @@ import com.kodosi.mobile.ui.rememberRuntimePermission
 import kotlinx.coroutines.delay
 
 private const val TICK_MILLIS = 100L
-
-private const val TAG = "Kodosi"
+private const val PAUSE_MILLIS = 6_000L
+private const val IDLE_MILLIS = 30_000L
 
 @Stable
-internal class ChatTalk(
-    private val context: Context,
-    private val submit: (String) -> Boolean,
-    private val keep: (String) -> Unit,
-    private val asking: Boolean
-) {
+internal class ChatTalk(private val context: Context, private val keep: (String) -> Unit) {
     var on by mutableStateOf(false)
         private set
 
@@ -42,12 +36,6 @@ internal class ChatTalk(
         private set
 
     var words by mutableStateOf(HeardWords())
-        private set
-
-    var quietSince by mutableStateOf<Long?>(null)
-        private set
-
-    var sendAsked by mutableStateOf<Long?>(null)
         private set
 
     var note by mutableStateOf<TalkNote?>(null)
@@ -67,7 +55,9 @@ internal class ChatTalk(
     val permitted: Boolean
         get() = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private var turn = TalkTurn(0L)
+    private var voice = TalkVoice()
+    private var lastSound = 0L
+    private var lastWord = 0L
     private val hearing = SpeechHearing(context, Heard())
     private var cloud: SonioxHearing? = null
     val usingSoniox: Boolean get() = cloud != null
@@ -78,8 +68,10 @@ internal class ChatTalk(
         on = true
         listening = false
         note = null
-        turn = TalkTurn(SystemClock.uptimeMillis())
-        publish()
+        voice = TalkVoice()
+        words = HeardWords()
+        lastWord = SystemClock.uptimeMillis()
+        lastSound = lastWord
         val speech = context.speechAccount
         val revision = speech.active
         if (revision == null) {
@@ -91,51 +83,31 @@ internal class ChatTalk(
         }
     }
 
-    fun end() {
-        if (on) finish(null, turn.takeUnsent())
-    }
+    fun end() = finish()
 
-    fun send() {
-        if (!listening || turn.sendAsked != null) return
-        val step = turn.askToSend(SystemClock.uptimeMillis(), asking)
-        apply(step)
-        if (step == TalkTurn.Step.Wait && turn.sendAsked != null) flush()
-    }
-
-    private fun flush() = cloud?.flush() ?: hearing.flush()
+    fun cancel() = finish(keepWords = false)
 
     fun tick() {
         if (!on) return
         val now = SystemClock.uptimeMillis()
         if (cloud == null) hearing.tick(now)
-        val askedBefore = turn.sendAsked
-        val step = turn.tick(now, asking)
-        apply(step)
-        if (step == TalkTurn.Step.Wait && askedBefore == null && turn.sendAsked != null) flush()
-    }
-
-    private fun apply(step: TalkTurn.Step) {
-        when (step) {
-            TalkTurn.Step.Wait -> publish()
-
-            is TalkTurn.Step.Send -> finish(null, step.message, send = true)
-
-            TalkTurn.Step.End -> if (listening) {
-                end()
-            } else {
-                Log.w(TAG, "Talk mode stopped, as speech recognition did not get ready in time.")
-                finish(TalkNote.FAILED, turn.takeUnsent())
-            }
+        if (!on) return
+        val paused = !words.isEmpty && now - lastSound >= PAUSE_MILLIS
+        if (paused || now - lastWord >= IDLE_MILLIS) {
+            finish(if (listening) null else TalkNote.FAILED)
         }
     }
 
-    private fun publish() {
-        words = turn.words
-        quietSince = turn.quietSince
-        sendAsked = turn.sendAsked
+    private fun heard(next: HeardWords) {
+        if (!on) return
+        if (next.spoken != words.spoken) {
+            lastWord = SystemClock.uptimeMillis()
+            lastSound = lastWord
+        }
+        words = next
     }
 
-    private fun finish(why: TalkNote?, words: String, send: Boolean = false) {
+    private fun finish(why: TalkNote? = null, keepWords: Boolean = true) {
         if (!on) return
         on = false
         listening = false
@@ -143,38 +115,36 @@ internal class ChatTalk(
         cloud = null
         level = 0f
         note = why
-        publish()
-        if (words.isNotEmpty() && !(send && submit(words))) keep(words)
+        val draft = words.message.trim()
+        words = HeardWords()
+        if (keepWords && draft.isNotEmpty()) keep(draft)
     }
 
     private inner class Heard : SpeechHearing.Hears {
         override fun listening(listens: Boolean) {
+            if (!on) return
             listening = listens
-            if (!listens) return
-            turn = TalkTurn(SystemClock.uptimeMillis(), requireFinal = cloud != null)
-            publish()
+            if (listens) lastWord = SystemClock.uptimeMillis()
         }
 
         override fun level(rmsdB: Float) {
+            if (!on) return
             level = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-            turn.sound(rmsdB.fullScaleDecibels(), SystemClock.uptimeMillis())
-            quietSince = turn.quietSince
+            val now = SystemClock.uptimeMillis()
+            if (voice.hears(rmsdB.fullScaleDecibels(), now)) lastSound = now
         }
 
         override fun quiet() {
             level = 0f
         }
 
-        override fun partial(words: String) = apply(turn.hearing(words, SystemClock.uptimeMillis(), asking))
+        override fun partial(words: String) = heard(this@ChatTalk.words.hearing(words))
 
-        override fun segment(words: String) = apply(turn.settling(words, SystemClock.uptimeMillis(), asking))
+        override fun segment(words: String) = heard(this@ChatTalk.words.settling(words, cloud != null))
 
-        override fun sessionEnded(words: String?) {
-            val now = SystemClock.uptimeMillis()
-            apply(if (words == null) turn.stopping(now, asking) else turn.settling(words, now, asking))
-        }
+        override fun sessionEnded(words: String?) = segment(words.orEmpty())
 
-        override fun stopped(note: TalkNote?) = finish(note, turn.takeUnsent())
+        override fun stopped(note: TalkNote?) = finish(note)
     }
 }
 
@@ -193,7 +163,7 @@ internal fun rememberChatTalk(chat: SessionChat, session: RuntimeSession, view: 
     val context = LocalContext.current
     val target = view.target
     val talk = remember(chat, target) {
-        ChatTalk(context, { chat.submit(target, it) }, { chat.keep(it, target) }, asking = target?.question != null)
+        ChatTalk(context) { chat.keep(it, target) }
     }
     val hints = talkHints(session, view.facts.folder)
     SideEffect { talk.hints = hints }

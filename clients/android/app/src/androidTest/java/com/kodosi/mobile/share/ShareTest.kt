@@ -149,6 +149,19 @@ class ShareTest {
                 assertTrue(picture.file.isFile)
                 chat.attachments.remove(picture)
                 assertFalse(picture.file.exists())
+
+                fun show(destination: String) {
+                    val snapshot = """{"destination":"$destination","revision":1,
+                        "state":"idle","facts":{},"items":[]}"""
+                    chat.receive("""{"snapshot":$snapshot}""".encodeToByteArray())
+                }
+                show("first")
+                assertTrue(share(target, false))
+                val old = chat.attachments
+                val prepared = old.items.single() as DraftPicture
+                show("replacement")
+                assertFalse(old.add(prepared))
+                assertTrue(chat.attachments.items.isEmpty())
             } finally {
                 model.chats.reset()
             }

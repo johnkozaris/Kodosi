@@ -11,7 +11,6 @@ struct ChatTalkArea<Composer: View>: View {
     let chat: SessionChat
     let stop: () -> Void
     let edit: () -> Void
-    let send: () -> Void
     @ContentBuilder let composer: Composer
 
     var body: some View {
@@ -26,7 +25,7 @@ struct ChatTalkArea<Composer: View>: View {
                 ChatTalkBubble(typed: chat.draft, words: talk.turn.words, edit: edit)
                     .transition(AnyTransition.rise)
             }
-            ChatTalkBar(talk: talk, chat: chat, stop: stop, send: send)
+            ChatTalkBar(talk: talk, stop: stop)
                 .transition(.opacity)
         }
     }
@@ -39,8 +38,8 @@ extension SessionChat {
 }
 
 extension View {
-    func talking(_ talk: ChatTalk, in chat: SessionChat, sent: @escaping () -> Void) -> some View {
-        modifier(ChatTalkLife(talk: talk, chat: chat, sent: sent))
+    func talking(_ talk: ChatTalk, in chat: SessionChat) -> some View {
+        modifier(ChatTalkLife(talk: talk, chat: chat))
     }
 }
 
@@ -52,7 +51,6 @@ private struct ChatTalkLife: ViewModifier {
     @Environment(\.meetingUsesMicrophone) private var meetingUsesMicrophone
     let talk: ChatTalk
     let chat: SessionChat
-    let sent: () -> Void
 
     private var shouldEnd: Bool {
         talk.phase != .off && (!onScreen || !takesKeys || meetingUsesMicrophone || scenePhase == .background
@@ -64,7 +62,6 @@ private struct ChatTalkLife: ViewModifier {
             .animation(theme.motion.snappy, value: talk.phase == .off)
             .animation(theme.motion.spring, value: talk.turn.words.isEmpty)
             .animation(theme.motion.fade, value: talk.trouble)
-            .onChange(of: talk.sent) { _, _ in sent() }
             .onChange(of: chat.replyTarget) { _, _ in talk.end() }
             .onChange(of: shouldEnd) { _, stop in
                 if stop { talk.end() }
@@ -76,11 +73,13 @@ private struct ChatTalkLife: ViewModifier {
 public struct TalkKey: View {
     @Environment(\.theme) private var theme
     let enabled: Bool
+    let title: Text
     let identifier: String
     let action: () -> Void
 
-    public init(enabled: Bool, identifier: String = "chat.talk", action: @escaping () -> Void) {
+    public init(enabled: Bool, title: Text? = nil, identifier: String = "chat.talk", action: @escaping () -> Void) {
         self.enabled = enabled
+        self.title = title ?? Text("Talk", bundle: .module)
         self.identifier = identifier
         self.action = action
     }
@@ -95,8 +94,8 @@ public struct TalkKey: View {
         }
         .buttonStyle(PressScaleStyle())
         .disabled(!enabled)
-        .tip(Text("Talk", bundle: .module))
-        .accessibilityLabel(Text("Talk", bundle: .module))
+        .tip(title)
+        .accessibilityLabel(title)
         .accessibilityAddTraits(.startsMediaSession)
         .accessibilityIdentifier(identifier)
     }
@@ -105,17 +104,13 @@ public struct TalkKey: View {
 private struct ChatTalkBar: View {
     @Environment(\.theme) private var theme
     let talk: ChatTalk
-    let chat: SessionChat
     let stop: () -> Void
-    let send: () -> Void
 
     var body: some View {
-        let heard = !talk.turn.words.isEmpty
-        let sendable = (heard || chat.unsent) && chat.canWrite
         HStack(spacing: 6) {
             HStack(spacing: 8) {
                 TalkLevel(level: talk.level, live: talk.phase == .listening)
-                status(answers: sendable && talk.holds)
+                Text(talk.phase == .listening ? "Listening" : "Getting ready", bundle: .module)
                     .appTextStyle(.body).foregroundStyle(theme.colors.inkMuted).lineLimit(1)
                     .contentTransition(.opacity)
             }
@@ -126,31 +121,16 @@ private struct ChatTalkBar: View {
             if talk.usingSoniox {
                 Text(verbatim: "Soniox").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
             }
-            StopKey(tint: theme.colors.accent, label: Text("Stop talking", bundle: .module), action: stop)
-                .tip(Text("Stop talking", bundle: .module))
-                .accessibilityIdentifier("chat.talk.stop")
-            TalkSendKey(enabled: sendable, waiting: talk.turn.sendAsked != nil,
-                        quietSince: talk.holds ? nil : talk.turn.quietSince, action: heard ? talk.send : send)
+            IconButton(title: "Cancel", bundle: .module, symbol: .close, identifier: "chat.talk.cancel", size: 30) {
+                talk.end(keepingWords: false)
+            }
+            .keyboardShortcut(.cancelAction)
+            IconButton(title: "Done", bundle: .module, symbol: .check, identifier: "chat.talk.done", size: 30, active: true, action: stop)
         }
         .composerField(focused: true)
-        .animation(theme.motion.fade, value: talk.holds)
         .animation(theme.motion.fade, value: talk.phase)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.talk.bar")
-    }
-
-    private func status(answers: Bool) -> Text {
-        if answers {
-            #if os(iOS)
-                Text("Tap Send to answer", bundle: .module)
-            #else
-                Text("Click Send to answer", bundle: .module)
-            #endif
-        } else if talk.phase == .listening {
-            Text("Listening", bundle: .module)
-        } else {
-            Text("Getting ready", bundle: .module)
-        }
     }
 }
 
@@ -219,62 +199,6 @@ public struct TalkLevel: View {
         .animation(theme.motion.snappy, value: level)
         .animation(theme.motion.fade, value: live)
         .accessibilityHidden(true)
-    }
-}
-
-public struct TalkSendKey: View {
-    @Environment(\.theme) private var theme
-    let enabled: Bool
-    let waiting: Bool
-    let quietSince: Date?
-    let identifier: String
-    let action: () -> Void
-    @State private var filled = 0.0
-    private static let ringDelay: TimeInterval = 0.8
-
-    public init(enabled: Bool, waiting: Bool, quietSince: Date?, identifier: String = "chat.talk.send", action: @escaping () -> Void) {
-        self.enabled = enabled
-        self.waiting = waiting
-        self.quietSince = quietSince
-        self.identifier = identifier
-        self.action = action
-    }
-
-    private var countingFrom: Date? {
-        enabled && !waiting ? quietSince : nil
-    }
-
-    public var body: some View {
-        SendKey(enabled: enabled, working: waiting, action: action)
-            .overlay {
-                Circle().trim(from: 0, to: filled)
-                    .rotation(.degrees(-90))
-                    .stroke(theme.colors.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                    .padding(-4)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .task(id: countingFrom) { await fill(from: countingFrom) }
-            .accessibilityLabel(Text("Send", bundle: .module))
-            .accessibilityIdentifier(identifier)
-    }
-
-    private func fill(from quietSince: Date?) async {
-        var instant = Transaction()
-        instant.disablesAnimations = true
-        withTransaction(instant) { filled = 0 }
-        guard let quietSince else { return }
-        let delay = quietSince.addingTimeInterval(Self.ringDelay).timeIntervalSinceNow
-        if delay > 0 {
-            try? await Task.sleep(for: .seconds(delay))
-        }
-        guard !Task.isCancelled else { return }
-        let left = quietSince.addingTimeInterval(TalkTurn.pause).timeIntervalSinceNow
-        if theme.motion.reduced || left <= 0 {
-            withTransaction(instant) { filled = 1 }
-        } else {
-            withAnimation(.linear(duration: left)) { filled = 1 }
-        }
     }
 }
 

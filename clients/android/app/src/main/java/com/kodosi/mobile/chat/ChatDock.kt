@@ -225,12 +225,12 @@ internal fun ChatDock(
             if (view.canCompose && !sending) talk.start()
         }
     }
-    val attachments = rememberDockAttachments(chat.attachments, chat.scope)
+    val attachments = key(chat.attachments) { rememberDockAttachments(chat.attachments, chat.scope) }
     val ask = view.question
     val message = ask == null
     val refused = stringResource(R.string.did_not_work)
-    val sendDraft = {
-        talk.end()
+    val sendDraft = send@{
+        if (talk.on || view.target != chat.view.value.target) return@send
         val control = view.control(draft.text.toString())
         if (control != null && canOpen(control)) {
             draft.clearText()
@@ -404,14 +404,7 @@ internal fun ChatDock(
                     label = "talk bar"
                 ) { talking ->
                     if (talking) {
-                        TalkBar(
-                            talk,
-                            asking = ask != null,
-                            canWrite = view.canCompose && missing.isEmpty(),
-                            typed = draft.text.isNotBlank() || (message && attachedSend),
-                            stop = talk::end,
-                            sendTyped = sendDraft
-                        )
+                        TalkBar(talk)
                     } else {
                         MessageComposer(
                             draft,
@@ -427,6 +420,7 @@ internal fun ChatDock(
                                 stringResource(R.string.chat_message_agent, agentLabel(agent))
                             },
                             stop = if (view.working) chat::stop else null,
+                            talkLabel = stringResource(R.string.chat_dictate),
                             talk = {
                                 focus.clearFocus()
                                 keyboard?.hide()

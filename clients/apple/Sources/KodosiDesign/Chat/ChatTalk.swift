@@ -4,31 +4,6 @@ import os
 import SwiftUI
 
 @MainActor
-private enum DictationTarget {
-    case session(SessionChat, ChatTarget)
-    case draft(append: (String) -> Void, send: ((String) -> Bool)?)
-
-    var manual: Bool {
-        switch self {
-        case let .session(_, target): target.question != nil
-        case let .draft(_, send): send == nil
-        }
-    }
-
-    func finish(_ words: String, sending: Bool) -> Bool {
-        guard !words.isEmpty else { return false }
-        switch self {
-        case let .session(chat, target):
-            return chat.finishDictation(words, for: target, sending: sending)
-        case let .draft(append, send):
-            if sending, send?(words) == true { return true }
-            append(words)
-            return false
-        }
-    }
-}
-
-@MainActor
 @Observable
 public final class ChatTalk {
     public enum Phase: Equatable {
@@ -36,20 +11,18 @@ public final class ChatTalk {
     }
 
     public private(set) var phase = Phase.off
-    private(set) var turn = TalkTurn(at: Date())
+    private(set) var turn = TalkTurn()
     public private(set) var level = 0.0
-    private(set) var sent = 0
     public var trouble: TalkTrouble?
     public var available: Bool { SpeechAccount.shared.enabled || localAvailable }
     private var localAvailable: Bool
     public private(set) var usingSoniox = false
 
-    @ObservationIgnored private var engineTurn = TalkTurn(at: Date())
-    @ObservationIgnored private var target: DictationTarget?
+    @ObservationIgnored private var keep: ((String) -> Void)?
     @ObservationIgnored private let input: any TalkInput.Type
     @ObservationIgnored private var listener: any TalkInput?
     @ObservationIgnored private var opening: Task<Void, Never>?
-    @ObservationIgnored private var pacing: Task<Void, Never>?
+    @ObservationIgnored private var silence: Task<Void, Never>?
     @ObservationIgnored private var attempt = 0
 
     @ObservationIgnored private let microphone = TalkMicrophone()
@@ -63,20 +36,8 @@ public final class ChatTalk {
         self.init(input: TalkListener.self)
     }
 
-    var holds: Bool {
-        target?.manual == true
-    }
-
     public var words: String {
         turn.words.text
-    }
-
-    public var quietSince: Date? {
-        holds ? nil : turn.quietSince
-    }
-
-    public var sendAsked: Date? {
-        turn.sendAsked
     }
 
     public func findAvailable() async {
@@ -85,21 +46,17 @@ public final class ChatTalk {
 
     func begin(in chat: SessionChat, names: [String]) {
         guard let target = chat.replyTarget else { return }
-        begin(.session(chat, target), names: names)
+        dictate(names: names) { words in chat.keepDictation(words, for: target) }
     }
 
-    public func dictate(names: [String], append: @escaping (String) -> Void, send: ((String) -> Bool)? = nil) {
-        begin(.draft(append: append, send: send), names: names)
-    }
-
-    private func begin(_ target: DictationTarget, names: [String]) {
+    public func dictate(names: [String], append: @escaping (String) -> Void) {
         guard phase == .off else { return }
-        self.target = target
+        keep = append
         let speech = SpeechAccount.shared.active
         usingSoniox = speech != nil
         let earlier = microphone.claim { [weak self] in self?.end() }
         trouble = nil
-        resetTurn()
+        turn = TalkTurn()
         phase = .starting
         attempt += 1
         let attempt = attempt
@@ -111,31 +68,15 @@ public final class ChatTalk {
         }
     }
 
-    public func send() {
-        guard phase == .listening, engineTurn.sendAsked == nil else { return }
-        let step = engineTurn.askToSend(at: Date(), holding: holds)
-        syncTurn()
-        apply(step)
-        if step == .wait, engineTurn.sendAsked != nil {
-            let listener = listener
-            Task { await listener?.settle() }
-        }
-    }
-
     public func end(keepingWords: Bool = true) {
-        guard phase != .off else { return }
-        let words = engineTurn.takeUnsent()
-        finish(keepingWords ? words : "", sending: false)
-    }
-
-    private func finish(_ words: String, sending: Bool) {
-        guard let target else { return }
-        self.target = nil
+        guard let keep else { return }
+        self.keep = nil
+        let draft = words.trimmingCharacters(in: .whitespacesAndNewlines)
         phase = .off
         usingSoniox = false
         opening?.cancel()
-        pacing?.cancel()
-        syncTurn()
+        silence?.cancel()
+        turn = TalkTurn()
         level = 0
         microphone.release { [opening, listener] in
             await opening?.value
@@ -143,8 +84,8 @@ public final class ChatTalk {
         }
         opening = nil
         listener = nil
-        pacing = nil
-        if target.finish(words, sending: sending) { sent += 1 }
+        silence = nil
+        if keepingWords, !draft.isEmpty { keep(draft) }
     }
 
     private func open(names: [String], attempt: Int) async {
@@ -160,9 +101,13 @@ public final class ChatTalk {
                 return
             }
             self.listener = listener
-            resetTurn()
+            turn = TalkTurn()
             phase = .listening
-            pacing = Task { await pace() }
+            silence = Task { [weak self, turn] in
+                await turn.waitForPause()
+                guard !Task.isCancelled, self?.attempt == attempt else { return }
+                self?.end()
+            }
         } catch is CancellationError {
             if opens(attempt) {
                 end()
@@ -181,22 +126,9 @@ public final class ChatTalk {
         self.attempt == attempt && phase == .starting
     }
 
-    private func resetTurn() {
-        engineTurn = TalkTurn(at: Date(), requireFinal: usingSoniox)
-        turn = engineTurn
-    }
-
-    private func syncTurn() {
-        if engineTurn.words != turn.words || engineTurn.quietSince != turn.quietSince || engineTurn.sendAsked != turn.sendAsked {
-            turn = engineTurn
-        }
-    }
-
     private func hear(_ result: TalkResult, attempt: Int) {
         guard self.attempt == attempt, phase == .listening else { return }
-        let step = engineTurn.hear(result, at: Date(), holding: holds)
-        syncTurn()
-        apply(step)
+        turn.hear(result)
     }
 
     private func hearSound(_ decibels: Double, attempt: Int) {
@@ -205,34 +137,7 @@ public final class ChatTalk {
         if abs(nextLevel - level) > 0.01 || (nextLevel == 0 && level != 0) {
             level = nextLevel
         }
-        engineTurn.sound(decibels, at: Date())
-        syncTurn()
-    }
-
-    private func pace() async {
-        while phase == .listening, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(100))
-            guard phase == .listening, !Task.isCancelled else { return }
-            let askedBefore = engineTurn.sendAsked
-            let step = engineTurn.tick(at: Date(), holding: holds)
-            syncTurn()
-            apply(step)
-            if step == .wait, askedBefore == nil, engineTurn.sendAsked != nil {
-                let listener = listener
-                Task { await listener?.settle() }
-            }
-        }
-    }
-
-    private func apply(_ step: TalkTurn.Step) {
-        switch step {
-        case .wait:
-            break
-        case let .send(message):
-            finish(message, sending: true)
-        case .end:
-            end()
-        }
+        turn.sound(decibels)
     }
 
     private func listenerEnded(_ error: any Error?, attempt: Int) {
@@ -266,7 +171,6 @@ protocol TalkInput: AnyObject {
         names: [String], heard: @escaping @MainActor (TalkResult) -> Void, loudness: @escaping @MainActor (Double) -> Void,
         ended: @escaping @MainActor (any Error?) -> Void,
     ) async throws -> Self
-    func settle() async
     func stop() async
 }
 

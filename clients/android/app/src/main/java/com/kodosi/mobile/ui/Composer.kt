@@ -71,6 +71,7 @@ fun MessageComposer(
     placeholder: String = stringResource(R.string.write_message),
     stop: (() -> Unit)? = null,
     talk: (() -> Unit)? = null,
+    talkLabel: String = stringResource(R.string.talk),
     attachments: ComposerAttachments? = null,
     interaction: MutableInteractionSource = remember { MutableInteractionSource() },
     facts: (@Composable () -> Unit)? = null,
@@ -122,7 +123,7 @@ fun MessageComposer(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             if (talk != null) {
-                KodosiQuietKey(AppSymbol.MIC, stringResource(R.string.talk), {
+                KodosiQuietKey(AppSymbol.MIC, talkLabel, {
                     talk.invoke()
                 }, enabled = enabled)
             }

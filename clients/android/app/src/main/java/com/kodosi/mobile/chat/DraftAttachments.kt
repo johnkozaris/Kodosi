@@ -23,9 +23,15 @@ internal class DraftAttachments(private val sending: () -> Boolean, private val 
     var refusal by mutableStateOf<String?>(null)
 
     private val readying = Mutex()
+    private var retired = false
+
+    suspend fun retire(inFlight: Boolean) {
+        retired = true
+        if (!inFlight) discard(items)
+    }
 
     suspend fun add(context: Context, uris: List<Uri>, side: Int, accepted: () -> Unit = {}) {
-        if (sending()) return
+        if (retired || sending()) return
         val most = ChatAttachments.MOST
         val limit = context.resources.getQuantityString(
             R.plurals.chat_files_too_many,
@@ -43,12 +49,14 @@ internal class DraftAttachments(private val sending: () -> Boolean, private val 
         try {
             readying.withLock {
                 for (uri in uris) {
+                    if (retired) return
                     val held = items + added
                     val next = ChatAttachments.ready(context, uri, side, limit)
                     added += next
                     currentCoroutineContext().ensureActive()
                     if (!ChatAttachments.fits(held, next)) throw RuntimeFailure(limit)
                 }
+                if (retired) return
                 accepted()
                 items = items + added
                 added.clear()
@@ -70,12 +78,12 @@ internal class DraftAttachments(private val sending: () -> Boolean, private val 
 
     suspend fun discard(sent: List<DraftAttachment>) {
         items = items - sent.toSet()
-        changed()
+        if (!retired) changed()
         withContext(NonCancellable) { sent.forEach { it.discard() } }
     }
 
     fun add(picture: DraftPicture): Boolean {
-        if (sending() || preparing > 0 || !ChatAttachments.fits(items, picture)) return false
+        if (retired || sending() || preparing > 0 || !ChatAttachments.fits(items, picture)) return false
         refusal = null
         items = items + picture
         changed()

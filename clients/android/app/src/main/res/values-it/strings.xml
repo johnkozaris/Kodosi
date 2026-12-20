@@ -789,7 +789,7 @@
     <string name="talk_listening">In ascolto</string>
     <string name="talk_speaking">Sta parlando</string>
     <string name="talk_getting_ready">Preparazione</string>
-    <string name="talk_tap_send">Tocca Invia per rispondere</string>
+    <string name="chat_dictate">Detta un messaggio</string>
     <string name="talk_unsent">Il tuo messaggio, non ancora inviato</string>
     <string name="talk_allow_microphone">Consenti il microfono a Kodosi in Impostazioni.</string>
     <string name="talk_microphone_rationale">Kodosi usa il microfono per ascoltarti.</string>

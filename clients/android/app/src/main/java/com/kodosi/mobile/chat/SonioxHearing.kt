@@ -50,10 +50,6 @@ internal class SonioxHearing(
         }
     }
 
-    fun flush() {
-        if (!stream.send(fields("kind" to "flush"))) hears.stopped(TalkNote.FAILED)
-    }
-
     fun stop() {
         stopped = true
         recording?.cancel()

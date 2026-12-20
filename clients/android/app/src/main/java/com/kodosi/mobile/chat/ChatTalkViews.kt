@@ -1,11 +1,9 @@
 package com.kodosi.mobile.chat
 
-import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,23 +17,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -51,34 +41,16 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.Elevation
-import com.kodosi.mobile.ui.KodosiSendKey
-import com.kodosi.mobile.ui.KodosiStopKey
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.snappy
-import kotlinx.coroutines.delay
-
-private const val RING_DELAY_MILLIS = 800L
-
-private const val RING_STEP_MILLIS = 33L
 
 @Composable
-internal fun TalkBar(
-    talk: ChatTalk,
-    asking: Boolean,
-    canWrite: Boolean,
-    typed: Boolean,
-    stop: () -> Unit,
-    sendTyped: () -> Unit
-) {
+internal fun TalkBar(talk: ChatTalk) {
     val colors = KodosiTheme.colors
-    val heard = !talk.words.isEmpty
-    val sendable = (heard || typed) && canWrite
-    val waiting = talk.sendAsked != null
     Row(
         Modifier.fillMaxWidth().padding(10.dp)
             .raised(colors, RoundedCornerShape(20.dp), fill = colors.lifted, elevation = Elevation.LIFTED)
@@ -92,13 +64,7 @@ internal fun TalkBar(
         ) {
             VoiceLevel(talk.listening, { talk.level })
             Text(
-                stringResource(
-                    when {
-                        asking && sendable -> R.string.talk_tap_send
-                        talk.listening -> R.string.talk_listening
-                        else -> R.string.talk_getting_ready
-                    }
-                ),
+                stringResource(if (talk.listening) R.string.talk_listening else R.string.talk_getting_ready),
                 style = KodosiType.body,
                 color = colors.inkMuted,
                 maxLines = 1,
@@ -109,11 +75,8 @@ internal fun TalkBar(
         if (talk.usingSoniox) {
             Text("Soniox", Modifier.padding(horizontal = 6.dp), style = KodosiType.footnote, color = colors.inkMuted)
         }
-        KodosiStopKey(stop, stringResource(R.string.talk_stop), colors.accent)
-        Box(contentAlignment = Alignment.Center) {
-            KodosiSendKey(sendable, working = waiting, onClick = if (heard) talk::send else sendTyped)
-            PauseRing(talk.takeIf { heard && canWrite && !waiting && !asking })
-        }
+        ActionIcon(AppSymbol.CLOSE, R.string.cancel, talk::cancel, face = 30.dp)
+        ActionIcon(AppSymbol.CHECK, R.string.sign_done, talk::end, face = 30.dp)
     }
 }
 
@@ -144,54 +107,6 @@ internal fun VoiceLevel(live: Boolean, level: () -> Float, modifier: Modifier = 
             )
         }
     }
-}
-
-@Composable
-private fun PauseRing(talk: ChatTalk?) {
-    val colors = KodosiTheme.colors
-    val reduced = reducedMotion()
-    val since = talk?.quietSince
-    var filled by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(since, reduced) {
-        filled = 0f
-        if (since == null) return@LaunchedEffect
-        while (filled < 1f) {
-            val quiet = SystemClock.uptimeMillis() - since - RING_DELAY_MILLIS
-            if (quiet < 0) {
-                delay(-quiet)
-                continue
-            }
-            filled = if (reduced) {
-                1f
-            } else {
-                (quiet.toFloat() / (TalkTurn.PAUSE_MILLIS - RING_DELAY_MILLIS)).coerceAtMost(1f)
-            }
-            delay(RING_STEP_MILLIS)
-        }
-    }
-    Box(
-        Modifier.size(38.dp).drawWithCache {
-            val line = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
-            val inset = line.width / 2
-            val radius = 13.dp.toPx()
-            val track = Path().apply {
-                addRoundRect(
-                    RoundRect(
-                        rect = Rect(Offset(inset, inset), Size(size.width - line.width, size.height - line.width)),
-                        cornerRadius = CornerRadius(radius, radius)
-                    )
-                )
-            }
-            val segment = Path()
-            val measure = PathMeasure().apply { setPath(track, false) }
-            onDrawBehind {
-                if (filled <= 0f) return@onDrawBehind
-                segment.reset()
-                measure.getSegment(0f, measure.length * filled.coerceIn(0f, 1f), segment, true)
-                drawPath(segment, color = colors.accent, style = line)
-            }
-        }
-    )
 }
 
 @Composable

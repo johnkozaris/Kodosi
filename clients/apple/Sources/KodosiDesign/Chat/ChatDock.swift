@@ -173,7 +173,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                         )
                         .transition(AnyTransition.rise.animation(theme.motion.snappy))
                     }
-                    ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit, send: send) { composer }
+                    ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit) { composer }
                         .layoutPriority(1)
                 }
                 .layoutPriority(1)
@@ -224,12 +224,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             }
         }
         #endif
-        .talking(talk, in: chat) {
-            didSend()
-            #if os(macOS)
-                requestFocus()
-            #endif
-        }
+        .talking(talk, in: chat)
         .task { await talk.findAvailable() }
         #if os(iOS)
             .sensoryFeedback(.impact(weight: .light), trigger: sends + chat.pendingAnswers) { before, after in after > before }
@@ -365,7 +360,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                          settingsOpen: $settingsOpen)
                 .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
             if talk.available {
-                TalkKey(enabled: chat.canCompose && !chat.sending && !meetingUsesMicrophone, action: startTalking)
+                TalkKey(enabled: chat.canCompose && !chat.sending && !meetingUsesMicrophone,
+                        title: Text("Dictate message", bundle: .module), action: startTalking)
                     .transition(AnyTransition.pop)
             }
             if stops {
@@ -441,8 +437,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     private var send: () -> Void {
         let target = chat.replyTarget
         return {
-            guard let target, target == chat.replyTarget, chat.sendable else { return }
-            talk.end()
+            guard talk.phase == .off, let target, target == chat.replyTarget, chat.sendable else { return }
             submit()
         }
     }

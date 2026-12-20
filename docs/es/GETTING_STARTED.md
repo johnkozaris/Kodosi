@@ -272,11 +272,11 @@ Claude Code. Claude Code revisa y guarda cada cambio, y explica por qué cuando 
 Con Copilot CLI, la vista de uso del chat también muestra los créditos de IA que ha consumido la
 conversación y su límite, si has fijado uno en Copilot CLI.
 
-En Mac, iPhone, iPad y Android, haz clic en el micrófono junto al campo de mensaje, o tócalo, para
-hablar en lugar de escribir. Tus palabras aparecen mientras hablas. El mensaje se envía tras una
-pausa larga. Para enviarlo antes, elige **Enviar**. El micrófono se apaga al enviar el mensaje o
-al salir del chat. Para dictar otro mensaje, vuelve a activarlo. De forma predeterminada, la voz
-se convierte en texto en tu dispositivo y el audio no sale de él.
+En Mac, iPhone, iPad y Android, selecciona el micrófono junto al campo de mensaje para dictar.
+Pulsa ✓ para guardar el texto en el borrador o × para descartar solo este dictado. Si haces una
+pausa larga o sales del chat, el micrófono se apaga y se conserva el texto que ves. Revisa el
+borrador y selecciona **Enviar**. El dictado nunca envía mensajes automáticamente. Por defecto,
+la voz se convierte en texto en tu dispositivo y el audio no sale de él.
 
 Para hablar en varios idiomas, inicia sesión y activa **Usar Soniox para la voz** en Ajustes
 (General en el Mac). Introduce tu propia clave de proyecto de Soniox y la región del proyecto.

@@ -40,6 +40,8 @@ answered decisions when unfolded, and keeping open choice prompts interactive an
 on their own rows above message actions.
 The loaded chat keeps recent activity in order. When it fills, earlier routine steps and
 finished thinking give way before messages, replies, questions, failures and pictures.
+Long sequences of tool calls leave room for earlier questions and replies. Older step details
+can drop out of the loaded view. Each provider keeps its own conversation record.
 You can find words in the loaded chat—unfolding matched thinking, steps or references—or quote
 part of an answer in your next message without sending it yet.
 Pictures and other files that you paste, drop or pick go with your message: pictures at the size
@@ -254,6 +256,9 @@ the queue. If the conversation changes, unsent messages stay visible with an exp
 the person can decide what to send again. The terminal stays visible until chat connects, so
 startup questions stay in sight. Agents without chat stay in the terminal. Each device remembers
 the view a person picks for a session.
+
+The mic in a session chat dictates a draft. Stopping, leaving the chat or pausing never sends a
+message. A file selected for one conversation cannot follow a switch to another conversation.
 
 Unsent chat text stays on the device where you wrote it. Reopening the same session and
 conversation brings the text back. It never goes to another device or the agent until you

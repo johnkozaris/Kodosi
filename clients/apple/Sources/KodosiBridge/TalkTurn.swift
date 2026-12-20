@@ -1,89 +1,36 @@
 import Foundation
+import Observation
 
-public struct TalkTurn: Sendable {
-    public enum Step: Equatable, Sendable {
-        case wait
-        case send(String)
-        case end
-    }
-
-    public static let pause: TimeInterval = 6
-    private static let settling: TimeInterval = 2
-    private static let idle: TimeInterval = 120
-
+/// One dictation. A pause finishes the draft. Only the composer can send it.
+@MainActor
+@Observable
+public final class TalkTurn {
     public private(set) var words = TalkWords()
-    public private(set) var quietSince: Date?
-    public private(set) var sendAsked: Date?
-    private var sendAnswers = false
-    private var voice = TalkVoice()
-    private var lastWord: Date
-    private var holding = false
-    private let requireFinal: Bool
+    @ObservationIgnored private var voice = TalkVoice()
+    @ObservationIgnored private var lastSound = ContinuousClock.now
+    @ObservationIgnored private var lastWord = ContinuousClock.now
 
-    public init(at time: Date, requireFinal: Bool = false) {
-        lastWord = time
-        self.requireFinal = requireFinal
-    }
+    public init() {}
 
-    public mutating func hear(_ result: TalkResult, at time: Date, holding: Bool) -> Step {
-        hold(holding, at: time)
+    public func hear(_ result: TalkResult) {
         if words.hear(result) {
-            quietSince = time
-            lastWord = time
-        }
-        return deliverIfSettled(at: time)
-    }
-
-    public mutating func sound(_ decibels: Double, at time: Date) {
-        if voice.hears(decibels, at: time), !words.isEmpty {
-            quietSince = time
+            lastWord = .now
+            lastSound = lastWord
         }
     }
 
-    public mutating func askToSend(at time: Date, holding: Bool) -> Step {
-        hold(holding, at: time)
-        guard !words.isEmpty, sendAsked == nil else { return .wait }
-        sendAsked = time
-        sendAnswers = holding
-        return deliverIfSettled(at: time)
+    public func sound(_ decibels: Double) {
+        if voice.hears(decibels, at: Date()) { lastSound = .now }
     }
 
-    public mutating func tick(at time: Date, holding: Bool) -> Step {
-        hold(holding, at: time)
-        if let quietSince, !holding, sendAsked == nil, !words.isEmpty, time.timeIntervalSince(quietSince) >= Self.pause {
-            sendAsked = time
-            sendAnswers = false
+    public func waitForPause() async {
+        while !Task.isCancelled {
+            // Background noise alone cannot keep the microphone open.
+            let idle = lastWord + .seconds(30)
+            let pause = (words.isEmpty ? ContinuousClock.now : lastSound) + .seconds(6)
+            let deadline = min(idle, pause)
+            guard deadline > .now else { return }
+            try? await Task.sleep(until: deadline, clock: .continuous)
         }
-        let step = deliverIfSettled(at: time)
-        if step == .wait, time.timeIntervalSince(lastWord) >= Self.idle {
-            return .end
-        }
-        return step
-    }
-
-    public mutating func takeUnsent() -> String {
-        quietSince = nil
-        sendAsked = nil
-        return words.take()
-    }
-
-    private mutating func hold(_ holding: Bool, at time: Date) {
-        if holding, sendAsked != nil, !sendAnswers {
-            sendAsked = nil
-        }
-        if self.holding, !holding, quietSince != nil {
-            quietSince = time
-        }
-        self.holding = holding
-    }
-
-    private mutating func deliverIfSettled(at time: Date) -> Step {
-        guard let asked = sendAsked, words.tentative.isEmpty || time.timeIntervalSince(asked) >= Self.settling else { return .wait }
-        if requireFinal, !words.confirmed { return .end }
-        sendAsked = nil
-        guard !words.isEmpty else { return .wait }
-        quietSince = nil
-        lastWord = time
-        return .send(words.take())
     }
 }

@@ -273,11 +273,12 @@ una.
 Con Copilot CLI, la vista di utilizzo della chat mostra anche i crediti IA usati dalla conversazione
 e il relativo limite, se ne hai impostato uno in Copilot CLI.
 
-Su Mac, iPhone, iPad e Android, fai clic sul microfono accanto al campo del messaggio, o toccalo,
-per parlare invece di scrivere. Le tue parole compaiono mentre parli. Il messaggio viene inviato
-dopo una lunga pausa. Per inviarlo prima, scegli **Invia**. Il microfono si spegne quando il
-messaggio viene inviato o quando esci dalla chat. Per dettare un altro messaggio, riattivalo.
-Di norma, la voce diventa testo sul tuo dispositivo e nessun audio lo lascia.
+Su Mac, iPhone, iPad e Android, seleziona il microfono accanto al campo del messaggio per
+dettare. Seleziona ✓ per conservare il testo nella bozza o × per annullare solo questa dettatura.
+Se fai una pausa lunga o esci dalla chat, il microfono si spegne e il testo che vedi rimane nella
+bozza. Controlla la bozza e scegli **Invia**. La dettatura non invia mai messaggi
+automaticamente. Per impostazione predefinita, la voce viene convertita in testo sul dispositivo
+e l’audio resta sul dispositivo.
 
 Per parlare in più lingue, accedi e attiva **Usa Soniox per la voce** in Impostazioni (Generali
 sul Mac). Inserisci la tua chiave di progetto Soniox e la regione del progetto. Consenti la

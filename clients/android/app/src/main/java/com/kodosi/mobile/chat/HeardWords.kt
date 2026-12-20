@@ -1,27 +1,18 @@
 package com.kodosi.mobile.chat
 
-internal data class HeardWords(
-    val settled: String = "",
-    val tentative: String = "",
-    private val segmentSent: Boolean = false
-) {
+internal data class HeardWords(val settled: String = "", val tentative: String = "") {
     val message: String get() = joinedWords(settled, tentative)
 
     val isEmpty: Boolean get() = message.isBlank()
 
     val spoken: String get() = spokenOf(message)
 
-    fun hearing(words: String): HeardWords = if (segmentSent) this else copy(tentative = opening(words))
+    fun hearing(words: String): HeardWords = copy(tentative = opening(words))
 
     fun settling(words: String, requireFinal: Boolean = false): HeardWords {
-        if (segmentSent) return copy(tentative = "", segmentSent = false)
         val heard = opening(words).takeIf { spokenOf(it).isNotEmpty() } ?: if (requireFinal) "" else tentative
         return copy(settled = joinedWords(settled, heard), tentative = "")
     }
-
-    fun stopping(): HeardWords = if (segmentSent) copy(segmentSent = false) else settling(tentative)
-
-    fun sent(): HeardWords = HeardWords(segmentSent = segmentSent || tentative.isNotEmpty())
 
     private fun opening(words: String): String {
         val trimmed = words.trim()

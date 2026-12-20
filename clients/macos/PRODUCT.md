@@ -74,13 +74,11 @@ closed. If the tool reported only a filename, you see the name instead. A click 
 large over the window, where the arrow keys go through all of the chat's pictures, a pinch, a
 double click or a scroll with Command zooms, and Copy and Save keep it.
 
-In the chat view, the mic key beside Send lets you talk instead of typing. Your words appear as your
-next message while you speak, after any words you typed. A long pause sends the message, or you
-can choose Send sooner. Either way the mic turns off. Leaving the chat stops dictation without
-sending. Use the mic again for the next message. While the agent asks a
-question, only Send answers it with your words. While you talk, the mic key turns into a stop key:
-stop, or click the words to change them, and words that did not go out stay in the composer. One
-chat listens at a time, so talking in another chat ends the first. By default speech turns into text
+The chat mic dictates into one draft. While you speak, a checkmark keeps the words and a cross
+discards just this dictation. Selecting the preview also returns to editing. A long pause, switching
+chats or leaving the app stops listening and keeps the visible words with the original draft.
+Only an explicit send delivers a message or answers a question. Use the mic again to start another
+dictation. One chat listens at a time. By default speech turns into text
 on this Mac and replies stay text. **Use Soniox for speech** in Settings > General enables cloud
 dictation, Read aloud and meeting transcription using your own synced key. The mic appears when
 the selected recognizer is available.
@@ -108,7 +106,7 @@ computers.
 Pick, paste or drop pictures and files in Dosi’s composer to send them with a message or on their own.
 The mic beside **Ask Dosi**, in the sidebar and in the conversation, dictates into your message.
 Your words appear after any you typed. Stop keeps them to edit, Cancel discards only the dictation,
-and only Send or Return sends the message. Dosi does not answer aloud on the Mac.
+and Send or Return sends the message after dictation ends. Dosi does not answer aloud on the Mac.
 
 **Record meeting** sits in the message bar of a local agent's chat, beside the plus, and beside Dosi's
 mic. A session shown as a terminal has no key for it: **Session › Record Meeting…** in the menu bar

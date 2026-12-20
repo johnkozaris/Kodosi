@@ -120,8 +120,9 @@ public final class SessionChat {
         set { editMessage(Message(text: message.text, literal: message.literal, quote: newValue)) }
     }
 
-    public let attachments = DraftAttachments()
-    public private(set) var sending = false
+    public private(set) var attachments = DraftAttachments()
+    private var sendingAttachments: DraftAttachments?
+    public var sending: Bool { sendingAttachments != nil }
 
     @ObservationIgnored private weak var store: ChatStore?
     @ObservationIgnored let session: String
@@ -317,12 +318,13 @@ public final class SessionChat {
         let messageId = draftMessage.flatMap { $0.attachments == ids ? $0.id : nil } ?? UUIDv7.generate()
         let literal = literalDraft && words.hasPrefix("/")
         draftMessage = (messageId, ids)
-        sending = true
+        sendingAttachments = attachments
         attach()
         attachments.refusal = nil
-        Task {
+        Task { [attachments] in
             defer {
-                sending = false
+                if attachments !== self.attachments { attachments.discard() }
+                sendingAttachments = nil
                 detach()
             }
             do {
@@ -379,9 +381,9 @@ public final class SessionChat {
     public func sendShared(_ text: String, attachments: DraftAttachments, to expected: String) async throws {
         guard messageDestination == expected, let link else { throw RuntimeError.unavailable }
         attach()
-        sending = true
+        sendingAttachments = attachments
         defer {
-            sending = false
+            sendingAttachments = nil
             detach()
         }
         try await link.sendMessage(UUIDv7.generate(), text, destination: expected, pictures: attachments.pictures.map(\.data),
@@ -394,19 +396,15 @@ public final class SessionChat {
         if focus, question == nil { drafted += 1 }
     }
 
-    public func finishDictation(_ words: String, for target: ChatTarget, sending: Bool) -> Bool {
-        guard !words.isEmpty, target.chat == ObjectIdentifier(self), store?.draftCommands(for: self) != nil else { return false }
-        let current = target == replyTarget
-        if current, target.question != nil {
+    public func keepDictation(_ words: String, for target: ChatTarget) {
+        guard !words.isEmpty, target.chat == ObjectIdentifier(self), store?.draftCommands(for: self) != nil else { return }
+        if target.question != nil, target == replyTarget {
             draft = TalkWords.joined(draft, words)
-        } else if current, sending {
-            write(words, focus: false)
         } else if sameDraft(as: target) {
             recoverWords(words)
         } else if let key = target.draftKey {
             appendDraft(words, to: key)
         }
-        return current && sending && submit()
     }
 
     private func appendDraft(_ words: String, to key: String) {
@@ -436,13 +434,26 @@ public final class SessionChat {
         commands.send("chat.saveDraft", ["sessionId": .string(session), "key": .string(draftKey), "draft": .object(value)])
     }
 
-    private func followDraft(_ key: String?) {
-        guard key != draftKey else { return }
-        if let previous = draftKey {
+    private func replaceAttachments() {
+        // Keep files in use by a send until its own receipt. A late picker
+        // belongs to the old collection and cannot add to the new message.
+        if sendingAttachments !== attachments { attachments.discard() }
+        attachments = DraftAttachments()
+        draftMessage = nil
+    }
+
+    private var messageBegun: Bool {
+        sending || quote != nil || !attachments.isEmpty
+    }
+
+    private func followDraft(_ key: String?, snapshot: Bool = false) {
+        if key == draftKey {
+            guard snapshot, case .failed = readingDraft, message.text.isEmpty, !messageBegun else { return }
+        } else if let previous = draftKey {
             if case let .pending(_, held?) = readingDraft { appendDraft(held, to: previous) }
             readingDraft = nil
             draftKey = nil
-            draftMessage = nil
+            replaceAttachments()
             draftRestored = false
             message = Message()
         }
@@ -457,9 +468,8 @@ public final class SessionChat {
         commands.request("chat.draft", ["sessionId": .string(session), "key": .string(key)]) { [weak self] result in
             guard let self, case let .pending(id, fallback) = readingDraft, id == read else { return }
             readingDraft = nil
-            let begun = sending || quote != nil || !attachments.isEmpty
             // The stored draft is shown when nothing was begun here, and also when words are about to be saved over it.
-            if draftKey == key, message.text.isEmpty, !begun || fallback != nil, store?.draftCommands(for: self) != nil {
+            if draftKey == key, message.text.isEmpty, !messageBegun || fallback != nil, store?.draftCommands(for: self) != nil {
                 if case let .success(event) = result, case let .object(value) = event.payload["draft"], let text = value["text"]?.stringValue {
                     restoreDraft(Message(text: text, literal: value["literal"] == .bool(true), quote: quote ?? value["quote"]?.stringValue))
                 } else if case .failure = result {
@@ -632,7 +642,12 @@ public final class SessionChat {
         guard destination != next else { return }
         // A provider can rebuild the same conversation. Retire questions against the old draft
         // before following the new key. Never transfer a decision to a replacement question.
-        if draftKey != nil { updateQuestions([]) } else { replies.removeAll() }
+        if draftKey != nil {
+            updateQuestions([])
+        } else {
+            replies.removeAll()
+            if !destination.isEmpty { replaceAttachments() }
+        }
         destination = next
         writings.removeAll()
     }
@@ -650,7 +665,7 @@ public final class SessionChat {
 
     private func show(_ snapshot: ChatSnapshot) {
         changeDestination(snapshot.destination)
-        followDraft(snapshot.facts.draftKey)
+        followDraft(snapshot.facts.draftKey, snapshot: true)
         updateQuestions(snapshot.asks, snapshot: true)
         revision = snapshot.revision
         put(\.loaded, true)

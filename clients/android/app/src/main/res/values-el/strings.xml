@@ -768,7 +768,7 @@
     <string name="talk_listening">Ακούει</string>
     <string name="talk_speaking">Μιλάει</string>
     <string name="talk_getting_ready">Προετοιμασία</string>
-    <string name="talk_tap_send">Πατήστε Αποστολή για απάντηση</string>
+    <string name="chat_dictate">Υπαγόρευση μηνύματος</string>
     <string name="talk_unsent">Το μήνυμά σας, δεν έχει σταλεί ακόμη</string>
     <string name="talk_allow_microphone">Επιτρέψτε στο Kodosi το μικρόφωνο στις Ρυθμίσεις.</string>
     <string name="talk_microphone_rationale">Το Kodosi χρησιμοποιεί το μικρόφωνο για να σας ακούει.</string>

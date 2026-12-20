@@ -67,12 +67,11 @@ steps are closed. If the tool reported only a filename, you see the name instead
 picture large over the chat: pinching or a double tap zooms, a swipe goes to the chat's other
 pictures, Share sends or saves it, and Back, the close key, or a swipe down closes it.
 
-In the chat view, the mic key beside Send lets you talk instead of typing. Your words appear as your
-next message while you speak, after any words you typed. A long pause sends the message, or you
-can choose Send sooner. Either way the mic turns off. Leaving the chat stops dictation without
-sending. Use the mic again for the next message. While the agent asks a
-question, only Send answers it with your words. While you talk, the mic key turns into a stop key:
-stop, or tap the words to change them, and words that did not go out stay in the composer. Speech
+The chat mic dictates into one draft. While you speak, a checkmark keeps the words and a cross
+discards just this dictation. Selecting the preview also returns to editing. A long pause, switching
+chats or leaving the app stops listening and keeps the visible words with the original draft.
+Only an explicit send delivers a message or answers a question. Use the mic again to start another
+dictation. Speech
 turns into text on the device by default, and replies stay text. **Use Soniox for speech** in
 Settings switches dictation, Read aloud and talking with Dosi to your own synced Soniox key.
 A device without an available recognizer shows no mic key.

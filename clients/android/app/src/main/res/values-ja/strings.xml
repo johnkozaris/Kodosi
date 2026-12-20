@@ -747,7 +747,7 @@
     <string name="talk_listening">傾聴中</string>
     <string name="talk_speaking">発話中</string>
     <string name="talk_getting_ready">準備中</string>
-    <string name="talk_tap_send">送信をタップして回答</string>
+    <string name="chat_dictate">メッセージを音声入力</string>
     <string name="talk_unsent">未送信のメッセージ</string>
     <string name="talk_allow_microphone">設定で Kodosi のマイクを許可してください。</string>
     <string name="talk_microphone_rationale">あなたの声を聞き取るために Kodosi がマイクを使用します。</string>

@@ -258,10 +258,23 @@ class SessionChat internal constructor(
         focusDraft = view.value.question == null
     }
 
-    internal val attachments = DraftAttachments({ sending.value }) {
+    internal var attachments by mutableStateOf(newAttachments())
+        private set
+    private var sendingDraft: DraftAttachments? = null
+
+    private fun newAttachments() = DraftAttachments({ sending.value }) {
         attempt.value = null
         unsent.value = null
         if (missingFiles.isEmpty()) expectedFiles = emptyList()
+    }
+
+    private fun replaceAttachments() {
+        val old = attachments
+        attachments = newAttachments()
+        expectedFiles = emptyList()
+        attempt.value = null
+        unsent.value = null
+        parent.launch(start = CoroutineStart.UNDISPATCHED) { old.retire(old === sendingDraft) }
     }
 
     val sending: StateFlow<Boolean>
@@ -284,8 +297,14 @@ class SessionChat internal constructor(
         }
     }
 
-    private fun followDraft(key: String?) {
-        if (key == draftKey) return
+    private val messageBegun: Boolean
+        get() = sending.value || attachments.items.isNotEmpty() || attachments.preparing > 0 || attempt.value != null
+
+    private fun followDraft(key: String?, snapshot: Boolean) {
+        if (key == draftKey) {
+            if (snapshot && key != null && draftReadFailed && draft.text.isEmpty() && !messageBegun) readDraft(key)
+            return
+        }
         readingDraft?.cancel()
         draftReadFailed = false
         val previous = draftKey
@@ -299,8 +318,7 @@ class SessionChat internal constructor(
             savedText = ""
             draft.clearText()
             literalText = null
-            attempt.value = null
-            unsent.value = null
+            replaceAttachments()
         }
         if (key == null) return
         draftKey = key
@@ -308,6 +326,11 @@ class SessionChat internal constructor(
             store.saveDraft(session, key, draft.text.toString(), literalDraft)
             return
         }
+        readDraft(key)
+    }
+
+    private fun readDraft(key: String) {
+        draftReadFailed = false
         readingDraft = scope.launch {
             val value = try {
                 store.draft(session, key)
@@ -319,10 +342,8 @@ class SessionChat internal constructor(
             draftFallback = null
             readingDraft = null
             val saved = value?.string("text")
-            val begun = sending.value || attachments.items.isNotEmpty() || attachments.preparing > 0 ||
-                attempt.value != null
             // The stored draft is shown when nothing was begun here, and also when words are about to be saved over it.
-            if (saved != null && draftKey == key && draft.text.isEmpty() && (!begun || fallback != null)) {
+            if (saved != null && draftKey == key && draft.text.isEmpty() && (!messageBegun || fallback != null)) {
                 savedText = saved
                 literalText = saved.trim().takeIf { value.flag("literal") }
                 draft.setTextAndPlaceCursorAtEnd(saved)
@@ -360,8 +381,7 @@ class SessionChat internal constructor(
         disconnect()
         draft.clearText()
         view.value = ChatView()
-        removeMissingFiles()
-        parent.launch(start = CoroutineStart.UNDISPATCHED) { attachments.discard(attachments.items) }
+        replaceAttachments()
     }
 
     private fun release() {
@@ -472,7 +492,7 @@ class SessionChat internal constructor(
         }
     }
 
-    internal fun submit(target: ChatTarget?, spoken: String = ""): Boolean {
+    internal fun submit(target: ChatTarget?): Boolean {
         val current = view.value
         if (!scope.isActive || sending.value || !current.canCompose ||
             target == null || target != current.target
@@ -481,20 +501,22 @@ class SessionChat internal constructor(
         }
         val destination = target.destination
         val typed = field(current).text.toString()
-        val words = joinedWords(typed.trim(), spoken).trim()
+        val words = typed.trim()
         val question = target.question
         if (question != null) {
             if (words.isEmpty() || !answer(question, ChatAnswer.Deny(words))) return false
             submitted.tryEmit(destination)
             return true
         }
-        val sent = attachments.items
+        val batch = attachments
+        val sent = batch.items
         val pipe = link?.pipe ?: return false
         if ((words.isEmpty() && sent.isEmpty()) || attachments.preparing > 0 || missingFiles.isNotEmpty()) return false
         val files = sent.map { it.name }
         val message = attempt.value?.takeIf { it.words == words && it.files == files }
-            ?: Attempt(UuidV7.generate(), words, files, (literalDraft || spoken.isNotEmpty()) && words.startsWith("/"))
+            ?: Attempt(UuidV7.generate(), words, files, literalDraft && words.startsWith("/"))
         attempt.value = message
+        sendingDraft = batch
         sending.value = true
         unsent.value = null
         watchers++
@@ -515,21 +537,13 @@ class SessionChat internal constructor(
                         currentText.getOrNull(typed.length + 1)?.isWhitespace() != true
                     draft.edit { replace(0, if (space) typed.length + 1 else typed.length, "") }
                 }
-                attachments.discard(sent)
+                batch.discard(sent)
                 submitted.tryEmit(destination)
             } catch (failure: RuntimeFailure) {
                 if (!sameDraft(target)) {
-                    keep(spoken, target)
                     attempt.value = null
                     if (target.draftKey == null) unsent.value = failure.message
                     return@launch
-                }
-                if (spoken.isNotEmpty() && draft.text.toString() == typed) {
-                    // A retry must contain exactly the words paired with the previous message ID.
-                    draft.setTextAndPlaceCursorAtEnd(words)
-                    literalText = words.takeIf { message.literal }
-                } else {
-                    appendWords(spoken)
                 }
                 if (draft.text.toString().trim() != message.words) {
                     attempt.value = null
@@ -538,6 +552,8 @@ class SessionChat internal constructor(
                 }
                 unsent.value = failure.message
             } finally {
+                if (batch !== attachments) batch.discard(batch.items)
+                sendingDraft = null
                 sending.value = false
                 release()
             }
@@ -666,7 +682,7 @@ class SessionChat internal constructor(
         frame.snapshot?.let { snapshot ->
             awaitsSnapshot = false
             revision = snapshot.revision
-            follow(snapshot)
+            follow(snapshot, snapshot = true)
             updateQuestions(ChatView(chat = snapshot, linked = true), snapshot = true)
             openings.update { it + 1 }
         }
@@ -728,14 +744,18 @@ class SessionChat internal constructor(
         return items?.let { chat.copy(items = it) } ?: chat
     }
 
-    private fun follow(chat: ChatSnapshot) {
+    private fun follow(chat: ChatSnapshot, snapshot: Boolean = false) {
         val previous = view.value
         if (previous.destination != chat.destination) {
             // A reset closes the old questions, even if it reopens the same saved conversation.
-            if (draftKey != null) previous.replies.forEach { it.unsent?.let(::recoverWords) }
+            if (draftKey != null) {
+                previous.replies.forEach { it.unsent?.let(::recoverWords) }
+            } else if (previous.destination != null) {
+                replaceAttachments()
+            }
             writings.clear()
         }
-        followDraft(chat.facts.draftKey)
+        followDraft(chat.facts.draftKey, snapshot)
         val live = HashMap<String, String>()
         for (item in chat.items) {
             val words = when (val body = item.body) {

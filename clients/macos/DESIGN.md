@@ -267,10 +267,11 @@ does, and sharpens in place once the whole picture comes, with its caption under
 on raised capsules: closing and keeping it at the top, and going through the chat's pictures at its
 sides, with a quiet count of where it is, only while the chat has more than one.
 
-Talking in a chat replaces the composer with a talk bar: bars that rise with your voice beside what
-talking does, a stop key with a copper square in the place of the mic, and Send in its own place,
-whose outline fills during the pause that sends. Words that did not go out yet wait above it as your
-own message, faint where the recognizer may still change them.
+The chat mic shows voice levels, Cancel and Done. The words appear above these controls,
+faint where the recognizer may still change them. Send returns when the mic stops.
+
+Active work uses a copper spinner and matching semibold label. Keep the label and still ring when
+motion is reduced. Completed steps return to the quieter text style.
 
 A file result in either chat uses the [copper K artwork](../../docs/brand/kodosi-mark.png) beside
 the filename, not a typeset initial.

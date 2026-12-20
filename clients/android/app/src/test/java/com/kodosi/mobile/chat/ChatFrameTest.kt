@@ -88,6 +88,15 @@ class ChatFrameTest {
         assertTrue(chat.literalDraft)
         assertEquals(before, sent.types)
 
+        show(false, key = "fa")
+        val missing = sent.last("chat.draft").string("requestId")
+        sent.sink.receive(answer("chat.error", missing, "chat.draft", """"message":"Unavailable""""))
+        testScheduler.runCurrent()
+        show(false, key = "fa")
+        sent.reply("chat.draft", saved)
+        testScheduler.runCurrent()
+        assertEquals("/plan\n  later", chat.draft.text.toString())
+
         // Words that wait for the stored draft are kept when a message is typed before it comes.
         show(true, key = "ba")
         chat.field().setTextAndPlaceCursorAtEnd("Unfinished answer")
@@ -134,7 +143,7 @@ class ChatFrameTest {
         show("one", first)
         val target = checkNotNull(chat.view.value.target)
         show("reconnected", first)
-        assertTrue(!chat.submit(target, "more"))
+        assertTrue(!chat.submit(target))
         chat.keep("more", target)
         assertTrue("chat.saveDraft" !in sent.types)
         show("resumed", first)
@@ -143,14 +152,9 @@ class ChatFrameTest {
         assertEquals("Write more", chat.draft.text.toString())
 
         val resumed = checkNotNull(chat.view.value.target)
-        assertTrue(chat.submit(resumed, "Last words"))
-        val request = sent.last("chat.send").string("requestId")
         show("two", second)
         chat.draft.setTextAndPlaceCursorAtEnd("Different conversation")
-        sent.sink.receive(
-            answer("chat.error", request, "chat.send", """"message":"Conversation changed","refused":true""")
-        )
-        testScheduler.runCurrent()
+        chat.keep("Last words", resumed)
         val append = sent.last("chat.appendDraft")
         assertEquals(first, append.string("key"))
         assertEquals("Last words", append.string("text"))
@@ -158,26 +162,14 @@ class ChatFrameTest {
         chat.close()
         chat.keep("After sign-out", resumed)
         assertEquals(1, sent.types.count { it == "chat.appendDraft" })
-        assertEquals(1, sent.types.count { it == "chat.send" })
-    }
-
-    @Test
-    fun lateSpeechConfirmationLeavesTheAnswerEditableInsteadOfSendingTheGuess() {
-        val turn = TalkTurn(0, requireFinal = true)
-        assertEquals(TalkTurn.Step.Wait, turn.hearing("Ναι", 20, true))
-        assertEquals(TalkTurn.Step.Wait, turn.askToSend(30, true))
-        assertEquals(TalkTurn.Step.End, turn.tick(3030, true))
-        assertEquals("Ναι", turn.takeUnsent())
+        assertTrue("chat.send" !in sent.types)
     }
 
     @Test
     fun discardedSpeechPreviewsCannotReplaceConfirmedWords() {
+        val words = HeardWords(settled = "Confirmed").hearing("guess")
         for (final in listOf("", "…")) {
-            val turn = TalkTurn(0, requireFinal = true)
-            turn.settling("Confirmed", 10, false)
-            turn.hearing("guess", 20, false)
-            assertEquals(TalkTurn.Step.Wait, turn.askToSend(30, false))
-            assertEquals(TalkTurn.Step.Send("Confirmed"), turn.settling(final, 40, false))
+            assertEquals("Confirmed", words.settling(final, requireFinal = true).message)
         }
     }
 
@@ -231,12 +223,8 @@ class ChatFrameTest {
         }
         question("first")
         val target = chat.view.value.target
-        val turn = TalkTurn(0)
-        turn.hearing("keep original", 1000, true)
-        assertEquals(TalkTurn.Step.Wait, turn.askToSend(1010, true))
         question("second")
-        val step = turn.settling("keep original", 1100, true) as TalkTurn.Step.Send
-        if (!chat.submit(target, step.message)) chat.keep(step.message, target)
+        chat.keep("keep original", target)
         assertTrue(!chat.submit(target))
         assertEquals("keep original", chat.draft.text.toString())
         assertEquals("second", chat.view.value.question?.id)
@@ -295,7 +283,7 @@ class ChatFrameTest {
         testScheduler.runCurrent()
         assertEquals("First", chat.draft.text.toString())
         assertEquals("Conversation changed", chat.unsent.value)
-        assertTrue(!chat.submit(ChatTarget(first), "Late dictation"))
+        assertTrue(!chat.submit(ChatTarget(first)))
         assertTrue(chat.submit(ChatTarget(second)))
         testScheduler.runCurrent()
         assertTrue(sent.last("chat.send").string("messageId") != request.string("messageId"))
@@ -352,12 +340,13 @@ class ChatFrameTest {
                     .encodeToByteArray()
             )
             assertEquals(words, chat.draft.text.toString())
-            assertTrue(!chat.submit(ChatTarget("one"), "More"))
+            chat.keep("More", ChatTarget("one"))
+            assertTrue(!chat.submit(ChatTarget("one")))
             assertEquals(listOf("document.open"), sent.types)
             assertEquals(listOf("photo.jpg", "report.pdf"), chat.missingFiles)
             chat.removeMissingFiles()
             assertNull(chat.attempt.value)
-            assertTrue(chat.submit(ChatTarget("one"), "More"))
+            assertTrue(chat.submit(ChatTarget("one")))
             assertTrue(sent.last("chat.send").string("messageId") != "original")
             sent.reply("chat.send")
             testScheduler.runCurrent()
@@ -373,7 +362,8 @@ class ChatFrameTest {
                 .encodeToByteArray()
         )
         chat.draft.setTextAndPlaceCursorAtEnd("/review   ")
-        assertTrue(chat.submit(ChatTarget("one"), "spoken"))
+        chat.keep("spoken", ChatTarget("one"))
+        assertTrue(chat.submit(ChatTarget("one")))
         val id = sent.last("chat.send").string("messageId")
         assertTrue(sent.last("chat.send").flag("literal"))
         sent.sink.abandonPending()
@@ -381,7 +371,7 @@ class ChatFrameTest {
         assertTrue(chat.submit(ChatTarget("one")))
         assertEquals(id, sent.last("chat.send").string("messageId"))
         assertTrue(sent.last("chat.send").flag("literal"))
-        assertEquals("/review spoken", chat.draft.text.toString())
+        assertEquals("/review   spoken", chat.draft.text.toString())
         chat.draft.setTextAndPlaceCursorAtEnd("new draft")
         sent.reply("chat.send")
         testScheduler.runCurrent()
