@@ -30,6 +30,7 @@ pub(super) struct Copilot {
     linked: bool,
     session: Option<String>,
     restoring: bool,
+    history_at: u64,
     senders: VecDeque<(String, ChatPerson)>,
     stopping: bool,
     turn: Option<Turn>,
@@ -189,18 +190,21 @@ impl Copilot {
                 .get("at")
                 .and_then(Value::as_u64)
                 .unwrap_or_default();
+            // The journal can omit idle events. A fresh request ends the
+            // previous turn at its last activity. A steer stays in that turn.
             if text(earlier, "type") == "user.message"
+                && text(&earlier["data"], "delivery") != "steering"
                 && text(earlier, "agent").is_empty()
                 && self.turn.is_some()
             {
-                self.end_turn(chat, at, false);
+                self.end_turn(chat, self.history_at, false);
             }
+            self.history_at = at;
             self.event(chat, earlier, at);
         }
         if event.get("more").and_then(Value::as_bool) != Some(true) {
             self.restoring = false;
-            let at = chat.items().last().map_or(0, |item| item.at);
-            self.end_turn(chat, at, false);
+            self.end_turn(chat, self.history_at, false);
         }
     }
 

@@ -2788,13 +2788,14 @@ pub(super) fn shell(config: &Config) -> PathBuf {
 async fn session_program(
     config: &Config,
     directory: &Path,
+    notes: &Path,
     resume: Option<&ConversationIdentity>,
 ) -> Result<(PathBuf, Vec<String>)> {
     let Some(resume) = resume else {
         return Ok((shell(config), Vec::new()));
     };
     let root = provider::state_root(&config.home, resume.provider).map_err(Error::Invalid)?;
-    provider::validate_resume(
+    let directory = provider::validate_resume(
         &root,
         resume.provider,
         directory
@@ -2807,11 +2808,20 @@ async fn session_program(
     let executable = crate::agents::executable(&shell(config), resume.provider.executable())
         .await
         .ok_or_else(|| Error::Refused(text!("The provider CLI is not installed.")))?;
-    let arguments = super::restore::resume_words(
+    let resume_words = super::restore::resume_words(
         resume.provider.agent(),
         Some(&resume.native_conversation_id),
     )
     .ok_or_else(|| Error::Invalid("This agent continues no conversation.".to_owned()))?;
+    // A direct resume skips the shell launcher, but still needs the provider chat link.
+    let mut arguments = Vec::new();
+    if resume.provider == provider::Provider::Copilot
+        && let Some(plugin) = crate::agents::copilot_arguments(notes)
+    {
+        allow_copilot_link(root, directory).await;
+        arguments.extend(plugin);
+    }
+    arguments.extend(resume_words);
     Ok((executable, arguments))
 }
 
@@ -2987,7 +2997,9 @@ async fn create_session(
         .await
     };
     let opened = Box::pin(async {
-        let (program, arguments) = session_program(&config, &directory, resume.as_ref()).await?;
+        let notes = crate::agents::notes_folder(&config.data_root);
+        let (program, arguments) =
+            session_program(&config, &directory, &notes, resume.as_ref()).await?;
         let worktree = match branch {
             Some(branch) => Some(
                 crate::worktree::create(&directory, branch, worktrees.as_deref().map(Path::new))
@@ -3013,7 +3025,7 @@ async fn create_session(
             arguments,
             directory.clone(),
             Some(config.data_root.join("shell")),
-            Some(crate::agents::notes_folder(&config.data_root)),
+            Some(notes),
             screen,
             grid,
             crate::canvas::CanvasHandle::spawn(id, &super::canvas_folder(&files), services),

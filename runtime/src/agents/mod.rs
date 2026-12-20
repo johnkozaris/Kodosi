@@ -451,9 +451,9 @@ impl Agent {
             )),
             Self::Cursor if notes.installed.cursor_plugins => cursor_plugin(&notes.folder)
                 .map(|plugin| format!("{command} --plugin-dir {}", as_shell_word(shell, &plugin))),
-            Self::Copilot => copilot_plugin(&notes.folder).map(|plugin| {
+            Self::Copilot => copilot_arguments(&notes.folder).map(|[option, plugin, mode]| {
                 format!(
-                    "{command} --plugin-dir {} --experimental",
+                    "{command} {option} {} {mode}",
                     as_shell_word(shell, &plugin)
                 )
             }),
@@ -860,12 +860,16 @@ fn plugin_dir(notes: &Path) -> Option<String> {
 }
 
 #[cfg(feature = "host")]
-fn copilot_plugin(notes: &Path) -> Option<String> {
+pub(crate) fn copilot_arguments(notes: &Path) -> Option<[String; 3]> {
     let plugin = notes.join(COPILOT_PLUGIN);
     if !plugin.join("plugin.json").is_file() {
         return None;
     }
-    plugin.to_str().map(str::to_owned)
+    Some([
+        "--plugin-dir".into(),
+        plugin.to_str()?.into(),
+        "--experimental".into(),
+    ])
 }
 
 #[cfg(feature = "host")]
