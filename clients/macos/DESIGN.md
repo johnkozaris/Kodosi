@@ -162,9 +162,10 @@ section; where the page is too narrow for that, only the chosen section keeps it
 
 ### Settings
 Settings has eight sections with the same names in the same order on every desktop: General,
-Terminal, Agents, Dosi, Browser, Documents, Account, Shortcuts. Each keeps its picture and its word
-in a place that does not move, in one bar under the title, so that a person reads the names instead
-of hovering over pictures. Where the words do not fit side by side, the bar takes two rows.
+Terminal, Agents, Dosi, Browser, Documents, Account, Shortcuts. They stand in one slim line under
+the title, each with its picture beside its word, so that a person reads the names instead of
+hovering over pictures. The line is no taller than any other switch: a taller bar outweighed the
+settings it led to. Where the line does not fit, the bar takes two rows.
 
 A row of Settings carries words: its name, a note under it when the setting needs one, and its
 control at the end. A small heading names each group of rows. A row leads with a mark only when the

@@ -1,34 +1,35 @@
 import KodosiDesign
 import SwiftUI
 
-/// The sections of Settings. Each keeps its picture and its word in a place that does not move, and the
-/// chosen one rises. Where the words do not fit side by side, the bar takes two rows.
+/// The sections of Settings in one line: each with its picture beside its word, the chosen one raised.
+/// Where the line does not fit, the bar takes two rows.
 struct SectionBar: View {
     @Environment(\.theme) private var theme
     @Namespace private var thumb
     @Binding var selection: WorkbenchState.SettingsSection
 
     var body: some View {
-        EqualCells {
+        SectionCells {
             ForEach(WorkbenchState.SettingsSection.allCases, id: \.self) { section in
                 let selected = section == selection
                 Button { selection = section } label: {
-                    VStack(spacing: 6) {
-                        Image(icon: selected ? section.symbol.fill : section.symbol).font(scaled: 15, weight: .semibold)
+                    HStack(spacing: 4) {
+                        Image(icon: selected ? section.symbol.fill : section.symbol).font(scaled: 11, weight: .semibold)
                             .foregroundStyle(selected ? theme.colors.accentStrong : theme.colors.inkMuted)
-                        Text(section.title).appTextStyle(.caption).fontWeight(.medium).lineLimit(1)
+                        Text(section.title).lineLimit(1)
                             .foregroundStyle(selected ? theme.colors.ink : theme.colors.inkMuted)
                     }
-                    .padding(.horizontal, 4)
-                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .appTextStyle(.caption).fontWeight(.medium)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: .infinity)
+                    .controlHeight(24)
                     .background {
                         if selected {
-                            RaisedBackground(shape: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous),
-                                             fill: theme.colors.raised, elevation: .resting)
+                            RaisedBackground(shape: Capsule(), fill: theme.colors.raised, elevation: .resting)
                                 .matchedGeometryEffect(id: "thumb", in: thumb)
                         }
                     }
-                    .touchTarget(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+                    .touchTarget(Capsule())
                 }
                 .buttonStyle(.plain)
                 .help(section.title)
@@ -36,42 +37,58 @@ struct SectionBar: View {
                 .accessibilityIdentifier("settings.\(section.rawValue)")
             }
         }
-        .padding(3)
-        .well(Radius.tile + 3)
+        .padding(2)
+        .well(14)
         .animation(theme.motion.snappy, value: selection)
     }
 }
 
-/// Lays its views out in cells of one size: side by side when they fit, else in two rows.
-private struct EqualCells: Layout {
+/// Lays the sections out in one line at the width of their words. Where that does not fit, in two rows of cells of one size.
+private struct SectionCells: Layout {
     private static let gap: CGFloat = 2
 
-    private func cell(_ subviews: Subviews) -> CGSize {
-        subviews.map { $0.sizeThatFits(.unspecified) }.reduce(.zero) { CGSize(width: max($0.width, $1.width), height: max($0.height, $1.height)) }
+    private struct Plan {
+        let sizes: [CGSize]
+        /// The cells of a row, or nil while all stand in one line.
+        let columns: Int?
+
+        var height: CGFloat {
+            sizes.map(\.height).max() ?? 0
+        }
     }
 
-    private func columns(_ subviews: Subviews, cell: CGSize, width: CGFloat?) -> Int {
-        let count = subviews.count
-        guard let width, CGFloat(count) * cell.width + CGFloat(count - 1) * Self.gap > width else { return max(1, count) }
-        return (count + 1) / 2
+    private func plan(_ subviews: Subviews, width: CGFloat?) -> Plan {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let line = sizes.reduce(0) { $0 + $1.width } + CGFloat(max(0, sizes.count - 1)) * Self.gap
+        guard let width, line > width else { return Plan(sizes: sizes, columns: nil) }
+        return Plan(sizes: sizes, columns: (sizes.count + 1) / 2)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        let cell = cell(subviews)
-        let columns = columns(subviews, cell: cell, width: proposal.width)
-        let rows = (subviews.count + columns - 1) / columns
-        return CGSize(width: proposal.width ?? CGFloat(columns) * cell.width + CGFloat(columns - 1) * Self.gap,
-                      height: CGFloat(rows) * cell.height + CGFloat(max(0, rows - 1)) * Self.gap)
+        let plan = plan(subviews, width: proposal.width)
+        guard let columns = plan.columns, let width = proposal.width else {
+            return CGSize(width: plan.sizes.reduce(0) { $0 + $1.width } + CGFloat(max(0, plan.sizes.count - 1)) * Self.gap,
+                          height: plan.height)
+        }
+        let rows = (plan.sizes.count + columns - 1) / columns
+        return CGSize(width: width, height: CGFloat(rows) * plan.height + CGFloat(rows - 1) * Self.gap)
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        let cell = cell(subviews)
-        let columns = columns(subviews, cell: cell, width: bounds.width)
+        let plan = plan(subviews, width: bounds.width)
+        guard let columns = plan.columns else {
+            var x = bounds.minX
+            for (subview, size) in zip(subviews, plan.sizes) {
+                subview.place(at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: size.width, height: plan.height))
+                x += size.width + Self.gap
+            }
+            return
+        }
         let width = (bounds.width - CGFloat(columns - 1) * Self.gap) / CGFloat(columns)
         for (index, subview) in subviews.enumerated() {
             subview.place(at: CGPoint(x: bounds.minX + CGFloat(index % columns) * (width + Self.gap),
-                                      y: bounds.minY + CGFloat(index / columns) * (cell.height + Self.gap)),
-                          proposal: ProposedViewSize(width: width, height: cell.height))
+                                      y: bounds.minY + CGFloat(index / columns) * (plan.height + Self.gap)),
+                          proposal: ProposedViewSize(width: width, height: plan.height))
         }
     }
 }
