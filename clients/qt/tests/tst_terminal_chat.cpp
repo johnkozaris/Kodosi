@@ -249,6 +249,22 @@ private slots:
         QCOMPARE(commands.of(QStringLiteral("document.close")).size(), 2);
     }
 
+    void reconnectingRestoresAnInterruptedChatOpenButDoesNotReplayInput()
+    {
+        OpenChat open;
+        open.chat->setDraft(QStringLiteral("Still editing"));
+        const auto first = open.commands.of(QStringLiteral("document.open")).last();
+        open.documents.apply({ { QStringLiteral("type"), QStringLiteral("document.error") },
+            { QStringLiteral("requestId"), first.value(QStringLiteral("requestId")) } });
+        open.chats.reopenWatched();
+        open.chats.reopenWatched();
+        const auto opens = open.commands.of(QStringLiteral("document.open"));
+        QCOMPARE(opens.size(), 2);
+        QVERIFY(opens.last().value(QStringLiteral("pipe")) != first.value(QStringLiteral("pipe")));
+        QCOMPARE(open.chat->draft(), QStringLiteral("Still editing"));
+        QVERIFY(open.commands.of(QStringLiteral("chat.send")).isEmpty());
+    }
+
     void aWaitAndARetryUseOnlyTheCurrentActivityLine()
     {
         OpenChat open;

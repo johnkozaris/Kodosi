@@ -80,6 +80,22 @@ QJsonObject accountEvent(const QString& userId, int epoch)
 class WorkspaceTest final : public QObject {
     Q_OBJECT
 private slots:
+    void onlyTheSameAccountCanRenewOpenSubscriptions()
+    {
+        Fixture f;
+        const auto user = test::id(50);
+        f.workspace.apply(accountEvent(user, 1), 1);
+        QSignalSpy ready(&f.workspace, &kodosi::Workspace::hostReady);
+        const auto welcome = [&](const QString& account, quint64 epoch) {
+            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("system.ready") },
+                { QStringLiteral("accountUserId"), account } }, epoch);
+            return ready.takeFirst().first().toBool();
+        };
+        QVERIFY(welcome(user, 1));
+        QVERIFY(!welcome(test::id(51), 1));
+        QVERIFY(!welcome(user, 2));
+    }
+
     void anUnconfirmedRestoreIsReissuedForTheNewAccountEpochOnly()
     {
         Fixture f;

@@ -61,7 +61,7 @@ public:
 
 signals:
     void errorChanged();
-    void hostReady();
+    void hostReady(bool sameAccount);
     void showRequested(const QString& sessionId);
     void accountDataCleared();
 

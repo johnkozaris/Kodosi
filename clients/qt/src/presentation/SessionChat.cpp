@@ -514,7 +514,12 @@ void SessionChat::watch(bool shown)
         else
             flushText();
     }
-    if (!m_pipe.isEmpty() || !m_documents)
+    openIfNeeded();
+}
+
+void SessionChat::openIfNeeded()
+{
+    if (!watched() || !m_pipe.isEmpty() || !m_documents)
         return;
     m_awaitsSnapshot = true;
     m_pipe = m_documents->open(m_sessionId, chatKey);
@@ -2142,6 +2147,12 @@ void SessionChats::abandonPending(const QString& reason)
         chat->abandonSend(reason);
     for (const auto& done : std::exchange(m_pictureRequests, {}))
         done({});
+}
+
+void SessionChats::reopenWatched()
+{
+    for (auto* chat : std::as_const(m_chats))
+        chat->openIfNeeded();
 }
 
 void SessionChats::pictureFile(const QString& sessionId, const QString& name, bool smallCopy, std::function<void(const QString&)> done)

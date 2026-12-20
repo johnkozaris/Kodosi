@@ -342,9 +342,6 @@ final class AppDependencies {
 
     private func catchUp() {
         commandSink.abandonPending()
-        links.renewAfterLoss()
-        notes.renewAfterLoss()
-        approvals.reset()
         commandSink.send("app.resync")
     }
 

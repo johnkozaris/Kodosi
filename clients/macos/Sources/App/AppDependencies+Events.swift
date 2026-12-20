@@ -224,14 +224,19 @@ extension AppDependencies {
             return
         }
         guard event.type == "system.ready" else { return }
-        SpeechAccount.shared.interruptStreams()
-        hostForeground = event.string("host") == "foreground"
         let version: UInt32 = try event.value("protocolVersion")
         guard version == RuntimeHandle.expectedProtocolVersion else {
             failRuntime(String(localized: "This copy of Kodosi is damaged. Install it again."))
             return
         }
         let awaySeconds: UInt64 = try event.value("awaySeconds")
+        // Both a new host connection and app.resync begin with this snapshot.
+        SpeechAccount.shared.interruptStreams()
+        links.renewAfterLoss()
+        chats.reopenWatched()
+        notes.renewAfterLoss()
+        approvals.reset()
+        hostForeground = event.string("host") == "foreground"
         presence.connected(awaySeconds: TimeInterval(awaySeconds))
         reportedLook = nil
         reportLook()

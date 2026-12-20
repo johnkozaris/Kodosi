@@ -397,7 +397,8 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         reportLook();
         m_reportedVisible.reset();
         reportVisible();
-        emit hostReady();
+        emit hostReady(accountEpoch == m_account.m_epoch
+            && event.value(QStringLiteral("accountUserId")).toString() == m_account.m_userId);
         return;
     }
     if (type == QStringLiteral("auth.restoring")) {

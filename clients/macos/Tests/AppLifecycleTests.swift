@@ -90,6 +90,69 @@ private func testApp(prefix: String) throws -> AppDependencies {
     #expect(app.workbench.stagedSessionIds.isEmpty)
 }
 
+@Test(.timeLimit(.minutes(1)), arguments: [false, true])
+func `a reconnected host gives a watched chat a new pipe without sending the draft`(interruptedOpen: Bool) async throws {
+    let app = try testApp(prefix: "ReconnectedChat")
+    defer { app.shutdownProcess() }
+    let (stream, commands) = AsyncStream<[String: JSONValue]>.makeStream()
+    var sent = stream.makeAsyncIterator()
+    app.commandSink.transport { data in
+        if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
+           command["type"] == .string("document.open") || command["type"] == .string("chat.send")
+        {
+            commands.yield(command)
+        }
+        return 0
+    }
+    func open(_ command: [String: JSONValue]) throws -> JSONValue {
+        try #require(command["type"] == .string("document.open"))
+        let pipe = try #require(command["pipe"])
+        try app.receive(runtimeEvent("document.result", fields: [
+            "requestId": #require(command["requestId"]), "operation": .string("document.open"),
+        ]))
+        try app.receive(runtimeEvent("document.opened", fields: ["pipe": pipe]))
+        let snapshot = Data(#"{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[]}}"#.utf8)
+        try app.receive(runtimeEvent("document.frame", fields: [
+            "pipe": pipe, "sequence": .uint(0), "more": .bool(false), "data": .string(snapshot.base64EncodedString()),
+        ]))
+        return pipe
+    }
+
+    try app.receive(runtimeReady())
+    let chat = app.chats.chat(UUIDv7.generate())
+    let watching = Task { await chat.watch() }
+    defer { watching.cancel() }
+    let opening = try #require(await sent.next())
+    let first = try #require(opening["pipe"])
+    if interruptedOpen {
+        try app.receive(runtimeEvent("document.error", fields: [
+            "requestId": #require(opening["requestId"]), "operation": .string("document.open"), "message": .string("Disconnected"),
+        ]))
+        for await failed in Observations({ chat.failure != nil }) where failed { break }
+    } else {
+        _ = try open(opening)
+        try #require(chat.canCompose)
+    }
+    chat.draft = "Not yet"
+
+    try app.receive(runtimeReady())
+    try app.receive(runtimeEvent("document.closed", fields: ["pipe": first]))
+    try #require(chat.failure == nil)
+    let next = try #require(await sent.next())
+    #expect(!chat.canCompose)
+    let replacement = try open(next)
+    #expect(replacement != first)
+    #expect(chat.draft == "Not yet")
+    try #require(chat.submit())
+    let message = try #require(await sent.next())
+    #expect(message["type"] == .string("chat.send"))
+    #expect(message["pipe"] == replacement)
+    #expect(message["text"] == .string("Not yet"))
+    try app.receive(runtimeEvent("chat.result", fields: [
+        "requestId": #require(message["requestId"]), "operation": .string("chat.send"),
+    ]))
+}
+
 @Test func `changed account drops old catalog and directory state`() throws {
     let app = try testApp(prefix: "AccountFence")
     app.commandSink.transport = { _ in 0 }

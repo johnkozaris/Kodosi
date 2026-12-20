@@ -41,6 +41,13 @@ public final class ChatStore {
         }
     }
 
+    /// An open interrupted before its answer left the view watching without a link to renew.
+    public func reopenWatched() {
+        for chat in chats.values {
+            chat.reopenIfNeeded()
+        }
+    }
+
     func link(of session: String) -> DocumentLink {
         links.link(to: "chat", of: session)
     }

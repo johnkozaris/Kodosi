@@ -296,9 +296,7 @@ int main(int argc, char* argv[])
         canvas.abandonPending(message);
         browserSettings.abandonPending(message);
         screenSharing.abandonPending(message);
-        documents.renewPipes();
         chats.abandonPending(message);
-        notes.renew();
         history.abandonPending(message);
         providerFiles.abandonPending(message);
         launcher.abandonPending(message);
@@ -328,7 +326,12 @@ int main(int argc, char* argv[])
         providerFiles.reset();
         launcher.reset();
     });
-    QObject::connect(&workspace, &kodosi::Workspace::hostReady, &launcher, [&] {
+    QObject::connect(&workspace, &kodosi::Workspace::hostReady, &app, [&](bool sameAccount) {
+        if (sameAccount) {
+            documents.renewPipes();
+            chats.reopenWatched();
+            notes.renew();
+        }
         launcher.refresh(true);
         launcher.resumeWatching();
     });
