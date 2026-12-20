@@ -23,37 +23,6 @@ export function nextBatch(pending) {
   return pending.splice(0, count)
 }
 
-export function copilotHistory(events, limit) {
-  if (events.length <= limit) return events
-  // Keep the event tail intact for calls in flight. Earlier dialogue has
-  // its own allowance so a long run of tools cannot erase the prompts.
-  const start = events.length - limit
-  const earlier = []
-  let messages = 0
-  const discarded = new Set()
-  for (let i = events.length - 1; i >= 0 && messages < limit; i--) {
-    const event = events[i]
-    if (event.agentId) continue
-    if (event.type === 'assistant.service_tier_wait') {
-      const ids = event.data?.discardedMessageIds
-      if (Array.isArray(ids)) {
-        for (const id of ids) {
-          if (discarded.size >= limit) break
-          discarded.add(id)
-        }
-      }
-    }
-    if (event.type === 'user.message' || event.type === 'session.error' || event.type === 'abort'
-        || event.type === 'assistant.idle' || event.type === 'session.idle'
-        || (event.type === 'assistant.message' && discarded.size < limit && typeof event.data?.content === 'string'
-            && event.data.content.trim() && !discarded.has(event.data.messageId))) {
-      messages++
-      if (i < start) earlier.push(event)
-    }
-  }
-  return earlier.reverse().concat(events.slice(start))
-}
-
 export function commandList(commands) {
   const shown = new Map()
   for (const command of commands) {

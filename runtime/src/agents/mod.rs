@@ -795,6 +795,10 @@ pub(crate) fn write_notes(folder: &Path) -> std::io::Result<()> {
             crate::chat::CHAT_MODULE.to_owned(),
         ),
         (
+            extension.join("copilot-history.mjs"),
+            crate::chat::COPILOT_HISTORY.to_owned(),
+        ),
+        (
             extension.join("extension.mjs"),
             crate::chat::COPILOT_EXTENSION.to_owned(),
         ),

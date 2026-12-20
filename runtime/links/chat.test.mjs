@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
-import { MOST_BATCH, brief, commandList, copilotHistory, display, nextBatch } from './chat.mjs'
+import { MOST_BATCH, brief, commandList, display, nextBatch } from './chat.mjs'
+import { copilotHistory, restorePictures } from './copilot-history.mjs'
 
 test('duplicate provider commands cannot displace a later plugin command or change its first definition', () => {
   const first = { name: 'plan', description: 'Plan' }
@@ -52,4 +57,26 @@ test('replaying earlier conversation does not surface discarded replies or helpe
   assert.deepEqual(copilotHistory([user, reply, discarded, helper, ...recent], 10), [user, ...recent.slice(-10)])
   const withdrawn = { ...discarded, data: { discardedMessageIds: Array.from({ length: 10 }, (_, n) => String(n)) } }
   assert.deepEqual(copilotHistory([user, withdrawn, ...recent], 10), [user, ...recent.slice(-10)])
+})
+
+test('Copilot reopens only a matching picture from the current conversation', async t => {
+  const folder = await mkdtemp(path.join(await realpath(tmpdir()), 'copilot-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const session = { workspacePath: folder, sessionId: path.basename(folder) }
+  const bytes = await readFile(new URL('../src/terminal/fixtures/screenshot.png', import.meta.url))
+  const digest = createHash('sha256').update(bytes).digest('hex')
+  const picture = 'picture-' + digest.slice(0, 16) + '.png'
+  const asset = { type: 'session.binary_asset', data: { assetId: digest, data: bytes.toString('base64') } }
+  const message = (id, name, assetId) => ({
+    id, type: 'user.message', data: { attachments: [{ type: 'file', path: path.join('old', name), assetId }] }
+  })
+  const other = 'picture-0000000000000000.png'
+  const journal = [asset, message('one', picture, digest), message('two', other, digest)]
+  await writeFile(path.join(folder, 'events.jsonl'), journal.map(e => JSON.stringify(e)).join('\n'))
+  const rows = [message('one', picture), message('two', other), message('unrelated', picture)]
+  const shown = () => rows.map(e => e.data.attachments[0].picture)
+  await restorePictures({ ...session, sessionId: 'other' }, 'new', rows)
+  assert.deepEqual(shown(), [undefined, undefined, undefined])
+  await restorePictures(session, 'new', rows)
+  assert.deepEqual(shown(), [asset.data.data, undefined, undefined])
 })

@@ -2,7 +2,8 @@ import { joinSession } from '@microsoft/copilot-sdk/extension'
 import fs from 'node:fs'
 import http from 'node:http'
 
-import { MOST_BATCH, brief, commandList, copilotHistory, display, mcpInput, nextBatch, optional } from './chat.mjs'
+import { MOST_BATCH, brief, commandList, display, mcpInput, nextBatch, optional } from './chat.mjs'
+import { KEPT_PICTURE, MOST_HISTORY_PICTURES, MOST_PICTURE, copilotHistory, restorePictures } from './copilot-history.mjs'
 
 const VERSION = 1
 const QUICK_MS = 200
@@ -10,11 +11,8 @@ const STOP_MS = 5000
 const FAILURES = 3
 const HISTORY = 2048
 const HISTORY_PART = 40
-const MOST_PICTURE = 4 * 1024 * 1024
 const MOST_EVENT_PICTURES = 6 * 1024 * 1024
-const MOST_HISTORY_PICTURES = 32 * 1024 * 1024
 const READABLE_PICTURE = /\.(png|jpe?g|gif|webp)$/i
-const KEPT_PICTURE = /(^|[\\/])picture-[0-9a-f]{16}\.(png|jpg|gif|webp)$/
 const MOST_RECENT_ASSETS = 32 * 1024 * 1024
 const MOST_MISSING = 400
 const recent = new Map()
@@ -168,13 +166,11 @@ function shaped(event, assets) {
     data.attachments = event.data.attachments.slice(0, 16).map(attached => {
       const { type, path, mimeType } = attached || {}
       const shown = { type: String(type), path: typeof path === 'string' ? path : undefined }
-      if (type === 'file' && !(KEPT_PICTURE.test(path) && fs.existsSync(path))) {
-        shown.picture = pictureFile(path) || bytesOf(attached, assets)
+      if (type === 'file' || (type === 'blob' && String(mimeType).startsWith('image/'))) {
+        shown.picture = bytesOf(attached, assets)
       }
-      if (type === 'blob' && String(mimeType).startsWith('image/')) shown.picture = bytesOf(attached, assets)
       return shown
     })
-    within(data.attachments, MOST_EVENT_PICTURES)
   }
   if (event.type === 'tool.execution_complete') {
     const protectedResult = raw.result?.sensitivityLabel?.isEncrypted === true
@@ -194,15 +190,16 @@ function shaped(event, assets) {
     }
     if (typeof raw.error?.message === 'string') data.error = { message: brief(raw.error.message) }
     data.pictures = picturesOf(result, assets)
-    within(data.pictures, MOST_EVENT_PICTURES)
+    within(data.pictures)
   }
   return { type: event.type, data, id: event.id, agent: event.agentId, at: Date.parse(event.timestamp) || undefined }
 }
 
-function pictureFile(path) {
+function pictureFile(path, left) {
   if (typeof path !== 'string' || !READABLE_PICTURE.test(path)) return undefined
   try {
-    if (Math.ceil(fs.statSync(path).size / 3) * 4 > MOST_PICTURE) return undefined
+    const stat = fs.statSync(path)
+    if (!stat.isFile() || Math.ceil(stat.size / 3) * 4 > Math.min(left, MOST_PICTURE)) return undefined
     return fs.readFileSync(path).toString('base64')
   } catch (error) {
     return undefined
@@ -236,9 +233,12 @@ function picturesOf(result, assets) {
   })
 }
 
-function within(items, most) {
-  let left = most
+function within(items, available = MOST_EVENT_PICTURES) {
+  const budget = Math.min(available, MOST_EVENT_PICTURES)
+  let left = budget
   for (const item of items) {
+    // Defer file reads until we know how much room later messages left.
+    if (item.type === 'file' && left && !KEPT_PICTURE.test(item.path)) item.picture ??= pictureFile(item.path, left)
     if (item.refs) {
       // Only one version can fill the slot. Reserve the largest that still fits.
       item.refs = item.refs.filter(ref => ref.size <= left)
@@ -247,7 +247,7 @@ function within(items, most) {
     } else if (item.picture?.length > left) delete item.picture
     else left -= item.picture?.length ?? 0
   }
-  return left
+  return available - budget + left
 }
 
 // Resolve what arrived during restore before committing the remaining slots to the late queue.
@@ -266,7 +266,7 @@ function trackPictures(event, assets, replay) {
     item.picture ??= replay?.[index]?.picture
     if (item.picture) delete item.refs
   })
-  if (replay) within(pictures, MOST_EVENT_PICTURES)
+  if (replay) within(pictures)
   pictures.forEach((item, index) => {
     const { refs } = item
     delete item.refs
@@ -402,10 +402,12 @@ async function restore(facts) {
   const earlier = copilotHistory(recorded, HISTORY)
     .map(event => shaped(event, assets))
     .filter(Boolean)
+  await optional(() => restorePictures(session, sessionId, earlier))
+  if (arriving !== early) return restore(facts)
   let left = MOST_HISTORY_PICTURES
   for (let at = earlier.length - 1; at >= 0; at -= 1) {
     const { attachments, pictures } = earlier[at].data
-    left = within([...(attachments || []), ...(pictures || [])], left)
+    if (attachments || pictures) left = within(attachments ?? pictures, left)
   }
   if (facts) tell('hello', facts)
   let part = []
@@ -659,6 +661,7 @@ if (socket && sessionId) {
     remember(event)
     const shown = shaped(event, recent)
     if (!shown) return
+    if (shown.data.attachments) within(shown.data.attachments)
     if (early) early.push(shown)
     else {
       trackPictures(shown)

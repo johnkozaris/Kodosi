@@ -44,7 +44,8 @@ pub(crate) use acp::{Choices as AcpChoices, run as run_acp};
 pub(crate) use claude::MODULE as CLAUDE_MODULE;
 #[cfg(feature = "host")]
 pub(crate) use copilot::{
-    EXTENSION as COPILOT_EXTENSION, tool_succeeded as copilot_tool_succeeded,
+    EXTENSION as COPILOT_EXTENSION, HISTORY as COPILOT_HISTORY,
+    tool_succeeded as copilot_tool_succeeded,
 };
 #[cfg(feature = "host")]
 pub(crate) use link::{Links, SessionChat, report_shown};
