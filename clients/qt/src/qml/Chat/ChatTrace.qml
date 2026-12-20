@@ -11,6 +11,7 @@ Column {
     required property Look look
     required property var line
     required property bool available
+    required property bool shown
     readonly property bool reasoning: line.kind === "reasoning"
     readonly property bool sourcesKind: line.kind === "sources"
     readonly property string rowId: line.id || ""
@@ -94,7 +95,7 @@ Column {
                 }
             }
             ShimmerText {
-                active: key.live
+                active: key.live && root.shown
                 visible: key.text.length > 0
                 Layout.fillWidth: true
                 text: key.text

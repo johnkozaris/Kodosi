@@ -791,13 +791,13 @@ private fun BrowserNavigation(feed: BrowserFeed, enabled: Boolean) {
         fun navigate(kind: String) = feed.input(fields("kind" to kind))
         if (maxWidth >= 500.dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                ActionIcon(AppSymbol.BACK, R.string.browser_back, { navigate("back") }, enabled)
-                ActionIcon(AppSymbol.FORWARD, R.string.browser_forward, { navigate("forward") }, enabled)
-                ActionIcon(AppSymbol.REFRESH, R.string.browser_reload, { navigate("reload") }, enabled)
+                ActionIcon(AppSymbol.BACK, R.string.browser_back, { navigate("back") }, enabled = enabled)
+                ActionIcon(AppSymbol.FORWARD, R.string.browser_forward, { navigate("forward") }, enabled = enabled)
+                ActionIcon(AppSymbol.REFRESH, R.string.browser_reload, { navigate("reload") }, enabled = enabled)
             }
         } else {
             var open by remember { mutableStateOf(false) }
-            ActionIcon(AppSymbol.MENU, R.string.more, { open = true }, enabled, open)
+            ActionIcon(AppSymbol.MENU, R.string.more, { open = true }, enabled = enabled, open = open)
             KodosiMenu(open, { open = false }) {
                 for ((label, kind) in listOf(
                     R.string.browser_back to "back",

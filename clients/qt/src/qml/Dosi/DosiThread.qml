@@ -415,6 +415,7 @@ Item {
             Component {
                 id: traceView
                 ChatTrace {
+                    shown: root.visible
                     line: entry.row
                     open: root.opened.includes(entry.row.id)
                     available: !!entry.row.canvasId && !!entry.row.key

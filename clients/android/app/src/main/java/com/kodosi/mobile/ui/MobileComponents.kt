@@ -126,11 +126,11 @@ fun ActionIcon(
     symbol: AppSymbol,
     @StringRes label: Int,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     open: Boolean = false,
     face: Dp = 32.dp,
-    solid: Boolean = false,
-    modifier: Modifier = Modifier
+    solid: Boolean = false
 ) {
     val colors = KodosiTheme.colors
     val interaction = remember { MutableInteractionSource() }

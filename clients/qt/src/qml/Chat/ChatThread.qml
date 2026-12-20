@@ -959,6 +959,7 @@ Item {
                 id: traceView
 
                 ChatTrace {
+                    shown: root.shown
                     open: root.chat.opened.includes(entry.line.id)
                     line: entry.line
                     look: root.look

@@ -580,7 +580,9 @@ private fun InterruptedInput(connection: TerminalConnection, held: InterruptedTy
                 enabled = live && !held.pasting,
                 kind = ButtonKind.SECONDARY
             )
-            ActionIcon(AppSymbol.TRASH, R.string.terminal_discard_text, { connection.resume(held) }, !held.pasting)
+            ActionIcon(AppSymbol.TRASH, R.string.terminal_discard_text, {
+                connection.resume(held)
+            }, enabled = !held.pasting)
         } else {
             KodosiButton(
                 stringResource(R.string.control_resume),
