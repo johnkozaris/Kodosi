@@ -218,7 +218,6 @@ pub(super) fn claude_conversation(file: &mut File, id: &str) -> Option<Conversat
             summary = Some(name);
         }
         if prompt.is_none()
-            && value["type"] == "user"
             && let Some(text) = decode::claude_user_text(&value)
         {
             prompt = claude_label(&text);

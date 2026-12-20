@@ -230,11 +230,16 @@ fn claude_history_names_the_conversation_not_local_command_output() {
 {"type":"user","message":{"content":"<command-name>/model</command-name>"}}
 {"type":"user","isMeta":true,"message":{"content":"Provider bookkeeping."}}
 {"type":"user","message":{"content":[{"type":"text","text":"Count the yellow pears."}]}}
+{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":"Also count green ones."}}
+{"type":"attachment","attachment":{"type":"queued_command","commandMode":"task-notification","origin":{"kind":"task-notification"},"prompt":"Task output"}}
+{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"plugin"},"prompt":"Internal prompt"}}
 "#,
     );
     let rows = decode::conversation(Provider::Claude, &fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].content, "Count the yellow pears.");
+    assert_eq!(rows[1].role, "user");
+    assert_eq!(rows[1].content, "Also count green ones.");
     let title = || {
         let mut file = fs::File::open(&path).unwrap();
         storage::claude_conversation(&mut file, &id(1))

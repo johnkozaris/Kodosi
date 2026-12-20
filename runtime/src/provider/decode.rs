@@ -46,7 +46,7 @@ fn claude_record(value: &Value, kind: &str, preview: &mut Preview) -> Result<(),
         .get("message")
         .and_then(|message| message.get("content"));
     match kind {
-        "user" => {
+        "user" | "attachment" => {
             if let Some(text) = claude_user_text(value) {
                 push(preview, "user", text, None)?;
             }
@@ -77,7 +77,23 @@ pub(super) fn claude_user_text(value: &Value) -> Option<String> {
     if value["isMeta"] == true || value["isCompactSummary"] == true {
         return None;
     }
-    let text = text_content(value.pointer("/message/content"));
+    let content = match value["type"].as_str()? {
+        "user" => value.pointer("/message/content"),
+        // Claude stores mid-turn prompts alongside task notifications and other attachments.
+        "attachment" => {
+            let item = &value["attachment"];
+            if item["type"] != "queued_command"
+                || item["commandMode"] != "prompt"
+                || item["origin"]["kind"] != "human"
+                || value["isSidechain"] == true
+            {
+                return None;
+            }
+            item.get("prompt")
+        }
+        _ => return None,
+    };
+    let text = text_content(content);
     claude_prompt(&text).then_some(text)
 }
 
