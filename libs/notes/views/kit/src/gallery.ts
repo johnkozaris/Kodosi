@@ -34,20 +34,21 @@ export class Gallery {
   private updateChats: (() => void) | undefined;
   private surface: string | undefined;
   private replace = false;
+  private readonly name = say("AI agents");
   private waiting: ReturnType<typeof setTimeout> | undefined;
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
-    label(this.trigger, say("AI agents"));
+    label(this.trigger, this.name);
     const mark = make("span", "agent-mark");
     const badge = icon("agent");
     badge.setAttribute("viewBox", "4 4 16 16");
     mark.append(icon("brand"), badge);
-    this.trigger.append(mark, make("span", "gallery-label", this.trigger.title));
+    this.trigger.append(mark, make("span", "gallery-label", this.name));
     this.root.id = "notes-gallery";
     this.root.popover = "auto";
     this.root.setAttribute("role", "dialog");
-    this.root.setAttribute("aria-label", this.trigger.title);
+    this.root.setAttribute("aria-label", this.name);
     this.trigger.setAttribute("popovertarget", this.root.id);
     this.trigger.setAttribute("aria-haspopup", "dialog");
     this.trigger.addEventListener("pointerdown", (event) => {
@@ -78,7 +79,7 @@ export class Gallery {
 
   private browse(): void {
     this.updateChats = undefined;
-    this.root.setAttribute("aria-label", this.trigger.title);
+    this.root.setAttribute("aria-label", this.name);
     this.root.replaceChildren(pickerHeading(this.root));
     if (this.hooks.draft) {
       const selection = this.hooks.selectedText();
@@ -113,7 +114,7 @@ export class Gallery {
     this.root.removeAttribute("aria-busy");
     this.root.setAttribute("aria-label", title);
     const heading = pickerHeading(this.root);
-    const back = iconButton("tool", "before", this.trigger.title);
+    const back = iconButton("tool", "before", this.name);
     back.addEventListener("click", () => this.browse());
     heading.prepend(back);
     const words = document.createElement("textarea");

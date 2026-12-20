@@ -177,6 +177,66 @@ export function moveFocus(
 }
 
 export function label(element: HTMLElement, text: string): void {
-  if (element.title !== text) element.title = text;
+  hint(element, text);
   if (element.getAttribute("aria-label") !== text) element.setAttribute("aria-label", text);
+}
+
+/**
+ * Words that show beside an element while the pointer rests on it. The view draws them itself, in its own
+ * look: a browser's own hint is a white box on a dark page.
+ */
+export function hint(element: HTMLElement, text: string | undefined): void {
+  if (!text) delete element.dataset.hint;
+  else if (element.dataset.hint !== text) element.dataset.hint = text;
+  watchHints();
+}
+
+const hints: {
+  box: HTMLElement | undefined;
+  over: HTMLElement | undefined;
+  timer: ReturnType<typeof setTimeout> | undefined;
+} = { box: undefined, over: undefined, timer: undefined };
+
+function watchHints(): void {
+  if (hints.box) return;
+  const box = make("div", "hint");
+  box.popover = "manual";
+  box.setAttribute("role", "tooltip");
+  document.body.append(box);
+  hints.box = box;
+  const hide = () => {
+    clearTimeout(hints.timer);
+    hints.over = undefined;
+    if (box.matches(":popover-open")) box.hidePopover();
+  };
+  const show = (target: HTMLElement) => {
+    const text = target.dataset.hint;
+    if (!text || !target.isConnected) return;
+    box.textContent = text;
+    // Shown last, it lies above any open menu in the top layer.
+    box.showPopover();
+    const at = target.getBoundingClientRect();
+    const size = box.getBoundingClientRect();
+    const left = Math.max(
+      6,
+      Math.min(innerWidth - size.width - 6, at.left + at.width / 2 - size.width / 2),
+    );
+    const below = at.bottom + 6;
+    box.style.left = `${left}px`;
+    box.style.top = `${below + size.height > innerHeight - 6 ? at.top - size.height - 6 : below}px`;
+  };
+  document.addEventListener("pointerover", (event) => {
+    const target =
+      event.pointerType === "mouse" && event.target instanceof Element
+        ? (event.target.closest<HTMLElement>("[data-hint]") ?? undefined)
+        : undefined;
+    if (target === hints.over) return;
+    hide();
+    if (!target) return;
+    hints.over = target;
+    hints.timer = setTimeout(() => show(target), 600);
+  });
+  for (const type of ["pointerdown", "keydown", "wheel"])
+    document.addEventListener(type, hide, true);
+  addEventListener("blur", hide);
 }

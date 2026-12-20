@@ -259,10 +259,6 @@ export class Sheet {
           if (page) this.togglePin(page.id);
         },
         togglePromptMode: () => this.togglePromptMode(),
-        importMarkdown: () => void this.book.transfer(this.triggerImportMarkdown()),
-        exportMarkdown: () => this.exportPayload(this.buildPayload("note")),
-        inkOnly: () => this.inkOnly,
-        saveInk: () => void this.saveInk(this.editor.writing.ink.strokes),
         deleteNote: () => {
           const page = this.activePage();
           if (page) void this.removePage(page.id);

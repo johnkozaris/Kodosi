@@ -1,6 +1,6 @@
 import { language, say } from "@notes/words";
 import { dateOf, later, mondayOf } from "./dates";
-import { button, iconButton, make } from "./dom";
+import { button, hint, iconButton, make } from "./dom";
 
 interface Hooks {
   picked(day: string): void;
@@ -64,8 +64,7 @@ export class Week {
       key.classList.toggle("written", line !== undefined);
       if (day === picked) key.setAttribute("aria-current", "date");
       else key.removeAttribute("aria-current");
-      if (day !== picked && line) key.title = line;
-      else key.removeAttribute("title");
+      hint(key, day !== picked ? line : undefined);
     });
   }
 }

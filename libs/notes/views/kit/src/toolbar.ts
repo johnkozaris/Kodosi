@@ -28,10 +28,6 @@ interface TopBarHooks {
   attachFile(): void;
   togglePin(): void;
   togglePromptMode(): void;
-  importMarkdown(): void;
-  exportMarkdown(): void;
-  inkOnly(): boolean;
-  saveInk(): void;
   deleteNote(): void;
 }
 
@@ -239,6 +235,7 @@ export class EditorChrome {
     this.formatBar.hidden = !open;
     this.formatBtn.setAttribute("aria-pressed", String(open));
     this.mobileFmtBtn.setAttribute("aria-pressed", String(open));
+    this.showMoreKey();
     if (open) this.wake();
   }
 
@@ -264,6 +261,7 @@ export class EditorChrome {
     this.meta = meta;
     this.stampBtn.textContent = meta.stamp;
     this.stampBtn.hidden = !meta.stamp;
+    this.showMoreKey();
     if (this.infoPopover.matches(":popover-open")) this.renderInfoPopover();
     if (this.morePopover.matches(":popover-open")) this.renderMorePopover();
   }
@@ -329,12 +327,6 @@ export class EditorChrome {
         ),
       );
     }
-    items.push(
-      item("file", say("Import Markdown (.md)"), () => this.hooks.importMarkdown()),
-      this.hooks.inkOnly()
-        ? item("save", say("Save ink as PNG"), this.hooks.saveInk)
-        : item("save", say("Export Markdown (.md)"), this.hooks.exportMarkdown),
-    );
     if (!this.meta.isDay) {
       items.push(
         make("hr", "rule"),
@@ -342,6 +334,11 @@ export class EditorChrome {
       );
     }
     this.morePopover.replaceChildren(...items);
+  }
+
+  /** A calendar day has nothing of its own in the menu, so its key leaves unless the tools can move. */
+  private showMoreKey(): void {
+    this.moreBtn.hidden = this.meta.isDay && this.hooks.toolsAtBottom() === undefined;
   }
 }
 

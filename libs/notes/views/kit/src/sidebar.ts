@@ -196,7 +196,6 @@ export class Sidebar {
   private readonly list = make("div", "note-list");
   private readonly countEl = make("span", "rail-count");
   private readonly footFilterBtn = iconButton("rail-foot-btn", "filter", say("Filter notes"));
-  private readonly importBtn = button("rail-import-btn");
   private readonly mobileNewBtn = button("mobile-new-btn mobile-only");
 
   private readonly calPane = make("div", "rail-pane");
@@ -319,15 +318,11 @@ export class Sidebar {
     const notesFoot = make("div", "rail-foot");
     const footLeft = make("div", "rail-foot-left");
     footLeft.append(this.countEl, this.footFilterBtn);
-    this.importBtn.append(icon("file"), make("span", "", say("Import .md")));
-    label(this.importBtn, say("Import Markdown (.md)"));
-    this.importBtn.addEventListener("click", () => this.hooks.importMarkdown());
-
     this.mobileNewBtn.append(icon("plus"), make("span", "", say("New note")));
     this.mobileNewBtn.addEventListener("click", () => this.hooks.created(this.activeCategory));
 
     const footRight = make("div", "rail-foot-right");
-    footRight.append(this.importBtn, this.mobileNewBtn);
+    footRight.append(this.importKey(), this.mobileNewBtn);
     notesFoot.append(footLeft, footRight);
 
     this.notesPane.append(this.actionRow, this.searchRow, this.activeChips, this.list, notesFoot);
@@ -335,7 +330,7 @@ export class Sidebar {
     const calTop = make("div", "cal-pane-top");
     calTop.append(this.todayBanner, this.calCard);
     const calFoot = make("div", "rail-foot");
-    calFoot.append(this.calCountEl);
+    calFoot.append(this.calCountEl, this.importKey());
     this.calPane.append(calTop, this.calList, calFoot);
 
     this.root.append(this.headRow, this.notesPane, this.calPane);
@@ -426,6 +421,15 @@ export class Sidebar {
       const row = event.target instanceof HTMLElement ? event.target.closest(".note-row") : null;
       moveFocus(event, this.list, ".note-row-main", row?.querySelector(".note-row-main") ?? null);
     });
+  }
+
+  /** Import makes a new note, so it stands at the foot of the list in both tabs, and nowhere else. */
+  private importKey(): HTMLButtonElement {
+    const key = button("rail-import-btn");
+    key.append(icon("file"), make("span", "", say("Import .md")));
+    label(key, say("Import Markdown (.md)"));
+    key.addEventListener("click", () => this.hooks.importMarkdown());
+    return key;
   }
 
   get activeCategory(): string {

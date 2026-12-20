@@ -1,4 +1,4 @@
-import { button } from "./dom";
+import { button, hint } from "./dom";
 
 interface InlineHooks {
   onLink(url: string): void;
@@ -65,7 +65,7 @@ export function renderInline(text: string, hooks: InlineHooks, query = ""): Docu
       const url = raw.slice(splitAt + 2, -1);
       const link = button("md-link");
       appendHighlighted(link, label, query);
-      link.title = url;
+      hint(link, url);
       link.addEventListener("mousedown", (e) => e.preventDefault());
       link.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -75,7 +75,7 @@ export function renderInline(text: string, hooks: InlineHooks, query = ""): Docu
     } else if (raw.startsWith("http://") || raw.startsWith("https://")) {
       const link = button("md-link");
       appendHighlighted(link, raw, query);
-      link.title = raw;
+      hint(link, raw);
       link.addEventListener("mousedown", (e) => e.preventDefault());
       link.addEventListener("click", (e) => {
         e.stopPropagation();
