@@ -3,6 +3,7 @@
 #include "terminal/TerminalSettings.hpp"
 #include <QDir>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QList>
 #include <algorithm>
 #include <cmath>
@@ -245,6 +246,15 @@ void DesktopSettings::setBranchFolder(const QString& path)
     m_branchFolder = path.isEmpty() ? QString {} : info.canonicalFilePath();
     persist();
     emit settingsChanged();
+}
+QStringList DesktopSettings::fixedFonts()
+{
+    QStringList fixed;
+    for (const auto& family : QFontDatabase::families()) {
+        if (!QFontDatabase::isPrivateFamily(family) && QFontDatabase::isFixedPitch(family))
+            fixed.append(family);
+    }
+    return fixed;
 }
 void DesktopSettings::resetTerminal()
 {

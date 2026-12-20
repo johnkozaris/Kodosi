@@ -524,8 +524,8 @@ Dosis Stimme entsteht dort, sodass kein Audio das Gerät verlässt.
 
 Die Statuszeile neben Dosis Gesicht zeigt, ob Dosi arbeitet, geantwortet hat oder auf eine Antwort
 wartet. Ist auf dem Computer noch kein Agent installiert, steht dort **Dosi einrichten**, und ein
-Klick öffnet **Einstellungen › Dosi**. Um Dosi auf einem Computer zu deaktivieren, schalte **Dosi
-verwenden** unter **Einstellungen › Dosi** aus.
+Klick öffnet **Einstellungen › Dosi**, wo **Installieren** einen hinzufügt. Um Dosi auf einem
+Computer zu deaktivieren, schalte **Dosi verwenden** unter **Einstellungen › Dosi** aus.
 
 ## 6. Weitere Computer und Smartphones hinzufügen
 

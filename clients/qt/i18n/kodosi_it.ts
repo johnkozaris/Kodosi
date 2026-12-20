@@ -190,6 +190,17 @@
     </message>
 </context>
 <context>
+    <name>AgentInstallKey</name>
+    <message>
+        <source>Installing…</source>
+        <translation>Installazione…</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Installa</translation>
+    </message>
+</context>
+<context>
     <name>AgentLauncher</name>
     <message>
         <source>This computer</source>
@@ -234,10 +245,6 @@
     <message>
         <source>%1 is not on this computer</source>
         <translation>%1 non è su questo computer</translation>
-    </message>
-    <message>
-        <source>More agents</source>
-        <translation>Altri agenti</translation>
     </message>
     <message>
         <source>Hide agents that are not on this computer</source>
@@ -2155,20 +2162,20 @@
         <translation>Salvato</translation>
     </message>
     <message>
-        <source>Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back.</source>
-        <translation>Dosi funziona con Claude Code, Codex o Copilot CLI. Installane uno, poi torna qui.</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>Copia</translation>
-    </message>
-    <message>
         <source>Saved in SOUL.md and synced across your computers.</source>
         <translation>Salvato in SOUL.md e sincronizzato su tutti i tuoi computer.</translation>
     </message>
     <message>
         <source>Instructions</source>
         <translation>Istruzioni</translation>
+    </message>
+    <message>
+        <source>Dosi runs on Claude Code, Codex, or Copilot CLI.</source>
+        <translation>Dosi funziona con Claude Code, Codex o Copilot CLI.</translation>
+    </message>
+    <message>
+        <source>Copy the command</source>
+        <translation>Copia il comando</translation>
     </message>
     <message>
         <source>Yours</source>
@@ -3247,16 +3254,8 @@
         <translation>Aggiorna</translation>
     </message>
     <message>
-        <source>Install</source>
-        <translation>Installa</translation>
-    </message>
-    <message>
         <source>Not installed</source>
         <translation>Non installato</translation>
-    </message>
-    <message>
-        <source>Installing…</source>
-        <translation>Installazione…</translation>
     </message>
     <message>
         <source>Updating…</source>

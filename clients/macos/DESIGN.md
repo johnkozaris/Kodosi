@@ -185,7 +185,13 @@ the same tile body. The header shows where the session runs as a single plain li
 than badges or form fields. Dosi's keys on a header never shorten their labels: as the header
 narrows, the activity line shortens and then gives way, then the keys become one Answer key, and
 then Dosi's face alone. The launcher is styled as the session about to open, using this Mac's
-theme.
+theme. Its agents come first, then a hairline, then Terminal. Agents that are not on the computer
+fold away behind a key that says what it holds: "+2" while two are folded, an arrow back when they
+show. The only × of the launcher closes it.
+
+Settings and Friends take the window, and give it back: Escape, or the key that opened the page,
+returns to the sessions or the project that were in front. Escape goes first to whatever is open
+on the page, a list or a field being written in.
 
 ### Canvas and drag-and-drop
 A session and its open canvas form two lobes of one body, with a soft waist at the seam between

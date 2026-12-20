@@ -190,6 +190,17 @@
     </message>
 </context>
 <context>
+    <name>AgentInstallKey</name>
+    <message>
+        <source>Installing…</source>
+        <translation>インストール中…</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>インストール</translation>
+    </message>
+</context>
+<context>
     <name>AgentLauncher</name>
     <message>
         <source>This computer</source>
@@ -234,10 +245,6 @@
     <message>
         <source>%1 is not on this computer</source>
         <translation>%1 はこのコンピュータにありません</translation>
-    </message>
-    <message>
-        <source>More agents</source>
-        <translation>その他のエージェント</translation>
     </message>
     <message>
         <source>Hide agents that are not on this computer</source>
@@ -2142,20 +2149,20 @@
         <translation>保存済み</translation>
     </message>
     <message>
-        <source>Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back.</source>
-        <translation>Dosi は Claude Code、Codex、または Copilot CLI で動きます。いずれかをインストールしてから戻ってきてください。</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>コピー</translation>
-    </message>
-    <message>
         <source>Saved in SOUL.md and synced across your computers.</source>
         <translation>SOUL.md に保存され、すべてのコンピュータ間で同期されます。</translation>
     </message>
     <message>
         <source>Instructions</source>
         <translation>指示</translation>
+    </message>
+    <message>
+        <source>Dosi runs on Claude Code, Codex, or Copilot CLI.</source>
+        <translation>Dosi は Claude Code、Codex、または Copilot CLI で動きます。</translation>
+    </message>
+    <message>
+        <source>Copy the command</source>
+        <translation>コマンドをコピー</translation>
     </message>
     <message>
         <source>Yours</source>
@@ -3233,16 +3240,8 @@
         <translation>アップデート</translation>
     </message>
     <message>
-        <source>Install</source>
-        <translation>インストール</translation>
-    </message>
-    <message>
         <source>Not installed</source>
         <translation>未インストール</translation>
-    </message>
-    <message>
-        <source>Installing…</source>
-        <translation>インストール中…</translation>
     </message>
     <message>
         <source>Updating…</source>

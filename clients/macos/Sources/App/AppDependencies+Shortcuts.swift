@@ -15,6 +15,10 @@ extension AppDependencies {
         if let recorder = shortcutRecorder {
             return recorder(event)
         }
+        if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty, leavesPage(in: event.window) {
+            workbench.leavePage()
+            return true
+        }
         guard let chord = KeyChord(event: event), chord.canBeShortcut, let (action, number) = settings.shortcuts.match(chord),
               let window = event.window, let place = AppWindow(window)
         else { return false }
@@ -25,6 +29,13 @@ extension AppDependencies {
         }
         DispatchQueue.main.async { self.perform(action, number: number) }
         return true
+    }
+
+    /// Escape leaves Settings and Friends where nothing else takes it: no sheet, palette or popover is open, and
+    /// no field is being written in.
+    private func leavesPage(in window: NSWindow?) -> Bool {
+        guard let window, AppWindow(window) == .main, workbench.section == .settings || workbench.section == .people else { return false }
+        return workbench.stageTakesKeys && !KodosiPopoverState.shown && !(window.firstResponder is NSText)
     }
 
     func canPerform(_ action: AppShortcut) -> Bool {
@@ -73,12 +84,12 @@ extension AppDependencies {
         case .goTo: workbench.showsPalette.toggle()
         case .newProject: workbench.showsNewProject = true
         case .machines: workbench.showMachines()
-        case .friends: workbench.section = .people
+        case .friends: workbench.togglePage(.people)
         case .sidebar: workbench.sidebarCollapsed.toggle()
         case .dosi: toggleDosi()
         case .stopDosi: dosi.stop()
         case .notes: toggleNotes()
-        case .settings: workbench.section = .settings
+        case .settings: workbench.togglePage(.settings)
         case .fullScreen: AppWindow.main.window?.toggleFullScreen(nil)
         case .minimize, .zoom, .details: performOnSelected(action)
         case .share: share()

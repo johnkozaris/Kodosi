@@ -504,8 +504,8 @@ en texto en tu dispositivo y la voz de Dosi se genera allí, así que ningún au
 
 La línea de estado junto a la cara de Dosi muestra cuándo está trabajando, cuándo ha respondido o
 cuándo espera respuesta a una pregunta. Si todavía no hay ningún agente instalado en ese ordenador,
-muestra **Configurar Dosi** y abre **Ajustes › Dosi**. Para desactivar Dosi en un ordenador,
-desactiva **Usar Dosi** en **Ajustes › Dosi**.
+muestra **Configurar Dosi** y abre **Ajustes › Dosi**, donde **Instalar** añade uno. Para desactivar
+Dosi en un ordenador, desactiva **Usar Dosi** en **Ajustes › Dosi**.
 
 ## 6. Añade tus otros ordenadores y teléfonos
 

@@ -190,6 +190,17 @@
     </message>
 </context>
 <context>
+    <name>AgentInstallKey</name>
+    <message>
+        <source>Installing…</source>
+        <translation>설치 중…</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>설치</translation>
+    </message>
+</context>
+<context>
     <name>AgentLauncher</name>
     <message>
         <source>This computer</source>
@@ -234,10 +245,6 @@
     <message>
         <source>%1 is not on this computer</source>
         <translation>이 컴퓨터에 %1 없음</translation>
-    </message>
-    <message>
-        <source>More agents</source>
-        <translation>에이전트 더 보기</translation>
     </message>
     <message>
         <source>Hide agents that are not on this computer</source>
@@ -2142,20 +2149,20 @@
         <translation>저장됨</translation>
     </message>
     <message>
-        <source>Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back.</source>
-        <translation>Dosi는 Claude Code, Codex 또는 Copilot CLI로 동작해요. 하나를 설치한 뒤 다시 와 주세요.</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>복사</translation>
-    </message>
-    <message>
         <source>Saved in SOUL.md and synced across your computers.</source>
         <translation>SOUL.md에 저장되어 모든 컴퓨터에 동기화됩니다.</translation>
     </message>
     <message>
         <source>Instructions</source>
         <translation>지침</translation>
+    </message>
+    <message>
+        <source>Dosi runs on Claude Code, Codex, or Copilot CLI.</source>
+        <translation>Dosi는 Claude Code, Codex 또는 Copilot CLI로 동작해요.</translation>
+    </message>
+    <message>
+        <source>Copy the command</source>
+        <translation>명령 복사</translation>
     </message>
     <message>
         <source>Yours</source>
@@ -3233,16 +3240,8 @@
         <translation>업데이트</translation>
     </message>
     <message>
-        <source>Install</source>
-        <translation>설치</translation>
-    </message>
-    <message>
         <source>Not installed</source>
         <translation>설치되지 않음</translation>
-    </message>
-    <message>
-        <source>Installing…</source>
-        <translation>설치 중…</translation>
     </message>
     <message>
         <source>Updating…</source>

@@ -60,8 +60,16 @@ final class WorkbenchState {
     static let sidebarWidths: ClosedRange<CGFloat> = 220 ... 380
     static let dosiWidths: ClosedRange<CGFloat> = 340 ... 640
     var section: Section = .sessions {
-        didSet { dosiCanvasShown = false }
+        didSet {
+            dosiCanvasShown = false
+            if oldValue == .sessions || oldValue == .projects {
+                workSection = oldValue
+            }
+        }
     }
+
+    /// Where the work was before Settings or Friends took the window.
+    private var workSection = Section.sessions
 
     var settingsSection: SettingsSection = .general
     private(set) var selectedSessionId: String?
@@ -224,6 +232,22 @@ final class WorkbenchState {
     func showMachines(_ computer: String? = nil) {
         shownMachine = computer
         showsMachines = true
+    }
+
+    /// Opens Settings or Friends, or leaves it when it is already in front: the key that opened a page closes it.
+    func togglePage(_ page: Section) {
+        if section == page {
+            leavePage()
+        } else {
+            section = page
+        }
+    }
+
+    /// Settings and Friends give the window back to the sessions or the project that had it.
+    func leavePage() {
+        if section == .settings || section == .people {
+            section = workSection
+        }
     }
 
     func showAccount(focusingCode: Bool = false) {

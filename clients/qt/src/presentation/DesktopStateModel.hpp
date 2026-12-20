@@ -90,6 +90,10 @@ public:
     StageLayoutMode stageLayoutMode() const { return m_mode; }
     QString lastError() const { return m_error; }
     void setActiveView(ActiveView value);
+    /// Opens Settings or Friends, or leaves it when it is already in front: the key that opened a page closes it.
+    Q_INVOKABLE void togglePage(ActiveView page);
+    /// Settings and Friends give the window back to the sessions or the project that had it.
+    Q_INVOKABLE void leavePage();
     void setSettingsSection(SettingsSection value);
     void setFocusesDeviceCode(bool value);
     /// Opens Settings at a section. To approve a device, the Account section puts the keyboard in its code field.
@@ -215,6 +219,7 @@ private:
     QString m_launcherFolder;
     QVariantMap m_launcherRemoteFolders;
     ActiveView m_activeView = Sessions;
+    ActiveView m_workView = Sessions;
     SettingsSection m_settingsSection = General;
     bool m_focusesDeviceCode = false;
     bool m_sidebarOpen = true;

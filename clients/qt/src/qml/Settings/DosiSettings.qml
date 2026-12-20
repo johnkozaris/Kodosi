@@ -189,7 +189,7 @@ ColumnLayout {
     ListGroup {
         Layout.fillWidth: true
         visible: Models.DesktopState.dosiOn && root.agent.length === 0
-        footer: qsTr("Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back.")
+        footer: qsTr("Dosi runs on Claude Code, Codex, or Copilot CLI.")
 
         Repeater {
             model: Models.Launcher.agents.filter(entry => entry.dosi === true)
@@ -203,12 +203,37 @@ ColumnLayout {
                 subtitle: modelData.install || ""
                 leading: AgentMark { program: offer.modelData.agent; size: 28; asleep: true }
 
-                KButton {
-                    compact: true
-                    text: qsTr("Copy")
+                KIconButton {
+                    glyph: "copy"
+                    size: 26
+                    Accessible.name: qsTr("Copy the command")
+                    objectName: "settings.dosi." + offer.modelData.agent + ".copy"
                     onClicked: Models.DesktopFiles.copyText(offer.modelData.install)
                 }
+                AgentInstallKey {
+                    launcher: Models.Launcher
+                    agent: offer.modelData.agent
+                    identifier: "settings.dosi." + offer.modelData.agent
+                }
             }
+        }
+    }
+    Repeater {
+        model: Models.DesktopState.dosiOn && root.agent.length === 0
+            ? Models.Launcher.agents.filter(entry => entry.dosi === true).map(entry => (Models.Launcher.tasks || ({}))[entry.agent])
+                .filter(task => task && task.status === "failed" && (task.message || "").length > 0)
+            : []
+
+        PlainLabel {
+            required property var modelData
+
+            Layout.fillWidth: true
+            text: modelData.message
+            wrapMode: Text.WordWrap
+            padding: 10
+            leftPadding: 12
+            font.pixelSize: KodosiTheme.fontFootnote
+            background: Raised { radius: KodosiTheme.radiusMd }
         }
     }
     component FileEditor: ColumnLayout {

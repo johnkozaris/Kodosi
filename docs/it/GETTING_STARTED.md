@@ -507,8 +507,8 @@ dispositivo e la voce di Dosi viene generata lì, quindi nessun audio lo lascia.
 
 La riga di stato accanto al volto di Dosi indica quando sta lavorando, quando ha risposto o quando
 attende una tua risposta. Se su quel computer non è ancora installato alcun agente, mostra
-**Configura Dosi** e apre **Impostazioni › Dosi**. Per disattivare Dosi su un computer, disattiva
-**Usa Dosi** in **Impostazioni › Dosi**.
+**Configura Dosi** e apre **Impostazioni › Dosi**, dove **Installa** ne aggiunge uno. Per
+disattivare Dosi su un computer, disattiva **Usa Dosi** in **Impostazioni › Dosi**.
 
 ## 6. Aggiungi gli altri tuoi computer e telefoni
 

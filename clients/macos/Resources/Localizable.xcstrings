@@ -9287,6 +9287,58 @@
         }
       }
     },
+    "Copy the command" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Befehl kopieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Αντιγραφή της εντολής"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiar el comando"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copier la commande"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia il comando"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コマンドをコピー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "명령 복사"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制命令"
+          }
+        }
+      }
+    },
     "Copying just mail.example.com excludes sign-ins for example.com." : {
       "localizations" : {
         "de" : {
@@ -11159,54 +11211,54 @@
         }
       }
     },
-    "Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back." : {
+    "Dosi runs on Claude Code, Codex, or Copilot CLI." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dosi läuft mit Claude Code, Codex oder Copilot CLI. Installiere eins davon und komm dann zurück."
+            "value" : "Dosi läuft mit Claude Code, Codex oder Copilot CLI."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Το Dosi λειτουργεί με το Claude Code, το Codex ή το Copilot CLI. Εγκαταστήστε ένα από αυτά και επιστρέψτε."
+            "value" : "Το Dosi λειτουργεί με το Claude Code, το Codex ή το Copilot CLI."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dosi funciona con Claude Code, Codex o Copilot CLI. Instala uno y vuelve."
+            "value" : "Dosi funciona con Claude Code, Codex o Copilot CLI."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dosi fonctionne avec Claude Code, Codex ou Copilot CLI. Installez-en un, puis revenez."
+            "value" : "Dosi fonctionne avec Claude Code, Codex ou Copilot CLI."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dosi funziona con Claude Code, Codex o Copilot CLI. Installane uno, poi torna qui."
+            "value" : "Dosi funziona con Claude Code, Codex o Copilot CLI."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dosi は Claude Code、Codex、または Copilot CLI で動きます。いずれかをインストールしてから戻ってきてください。"
+            "value" : "Dosi は Claude Code、Codex、または Copilot CLI で動きます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dosi는 Claude Code, Codex 또는 Copilot CLI로 동작해요. 하나를 설치한 뒤 다시 와 주세요."
+            "value" : "Dosi는 Claude Code, Codex 또는 Copilot CLI로 동작해요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dosi 运行在 Claude Code、Codex 或 Copilot CLI 上。请先安装其中一个，再回到这里。"
+            "value" : "Dosi 运行在 Claude Code、Codex 或 Copilot CLI 上。"
           }
         }
       }
@@ -19345,58 +19397,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "模型默认窗口"
-          }
-        }
-      }
-    },
-    "More agents" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Weitere Agents"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Περισσότεροι agents"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Más agentes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus d'agents"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Altri agenti"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "その他のエージェント"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트 더 보기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更多 Agent"
           }
         }
       }

@@ -529,9 +529,9 @@ quand vous touchez la touche d'arrêt, quand vous ouvrez une autre page de Kodos
 texte sur votre appareil et la voix de Dosi y est produite : aucun son ne le quitte.
 
 La ligne d'état à côté du visage de Dosi indique s'il travaille, s'il a répondu ou s'il attend une
-réponse. Si aucun agent n'est encore installé sur cet ordinateur, elle affiche **Configurer Dosi** et
-ouvre **Réglages › Dosi**. Pour désactiver Dosi sur un ordinateur, désactivez **Utiliser Dosi**
-dans **Réglages › Dosi**.
+réponse. Si aucun agent n'est encore installé sur cet ordinateur, elle affiche **Configurer Dosi**
+et ouvre **Réglages › Dosi**, où **Installer** en ajoute un. Pour désactiver Dosi sur un ordinateur,
+désactivez **Utiliser Dosi** dans **Réglages › Dosi**.
 
 ## 6. Ajouter vos autres ordinateurs et téléphones
 

@@ -324,8 +324,8 @@ ColumnLayout {
             Shape {
                 id: tab
 
-                readonly property Item current: tabs.count > 0
-                    ? tabs.itemAt(Math.max(0, tabsRow.items.findIndex(entry => entry.id === root.agentId))) : null
+                readonly property Item current: root.agentId.length === 0 ? shellMark
+                    : tabs.itemAt(tabsRow.agents.findIndex(entry => entry.id === root.agentId))
 
                 visible: current !== null
                 x: current ? tabsRow.x + current.x : 0
@@ -354,9 +354,8 @@ ColumnLayout {
             Row {
                 id: tabsRow
 
-                readonly property var items: [{ id: "", kind: "shell", installed: true }]
-                    .concat(root.agents.filter(entry => entry.installed || root.showsAll || entry.agent === root.agentId)
-                        .map(entry => ({ id: entry.agent, kind: entry.agent, installed: entry.installed })))
+                readonly property var agents: root.agents.filter(entry => entry.installed || root.showsAll || entry.agent === root.agentId)
+                    .map(entry => ({ id: entry.agent, kind: entry.agent, installed: entry.installed }))
                 readonly property int hidden: root.agents.filter(entry => !entry.installed && entry.agent !== root.agentId).length
 
                 x: 10
@@ -367,86 +366,89 @@ ColumnLayout {
                 Accessible.role: Accessible.PageTabList
                 Accessible.name: qsTr("Agents")
 
-                Repeater {
-                    id: tabs
-                    model: tabsRow.items
+                component Mark: AbstractButton {
+                    id: mark
 
-                    AbstractButton {
-                        id: mark
+                    required property var modelData
+                    readonly property bool selected: modelData.id === root.agentId
+                    readonly property string title: modelData.kind === "shell" ? qsTr("Terminal") : Models.DesktopSettings.agentLabel(modelData.kind)
 
-                        required property var modelData
-                        readonly property bool selected: modelData.id === root.agentId
-                        readonly property string title: modelData.kind === "shell" ? qsTr("Terminal") : Models.DesktopSettings.agentLabel(modelData.kind)
+                    objectName: "launcher.agent." + (modelData.id || "shell")
+                    Accessible.id: objectName
+                    Accessible.name: title
+                    Accessible.role: Accessible.PageTab
+                    Accessible.selected: selected
+                    ToolTip.visible: hovered && !selected
+                    ToolTip.delay: Tip.delay
+                    ToolTip.text: modelData.installed ? title : qsTr("%1 is not on this computer").arg(title)
+                    activeFocusOnTab: true
+                    hoverEnabled: true
+                    height: tabsRow.height
+                    width: markRow.implicitWidth + (selected ? 24 : 16)
+                    scale: pressed ? 0.96 : 1
+                    clip: true
 
-                        objectName: "launcher.agent." + (modelData.id || "shell")
-                        Accessible.id: objectName
-                        Accessible.name: title
-                        Accessible.role: Accessible.PageTab
-                        Accessible.selected: selected
-                        ToolTip.visible: hovered && !selected
-                        ToolTip.delay: Tip.delay
-                        ToolTip.text: modelData.installed ? title : qsTr("%1 is not on this computer").arg(title)
-                        activeFocusOnTab: true
-                        hoverEnabled: true
-                        height: tabsRow.height
-                        width: markRow.implicitWidth + (selected ? 24 : 16)
-                        scale: pressed ? 0.96 : 1
-                        clip: true
+                    Behavior on width { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+                    onSelectedChanged: {
+                        if (selected && !KodosiTheme.reduceMotion)
+                            squash.restart()
+                    }
+                    Squash {
+                        id: squash
+                        shape: markShape
+                    }
 
-                        Behavior on width { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
-                        onSelectedChanged: {
-                            if (selected && !KodosiTheme.reduceMotion)
-                                squash.restart()
-                        }
-                        Squash {
-                            id: squash
-                            shape: markShape
-                        }
+                    contentItem: Item {
+                        Row {
+                            id: markRow
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: 1
+                            x: mark.selected ? 12 : 8
+                            spacing: 7
 
-                        contentItem: Item {
-                            Row {
-                                id: markRow
+                            AgentMark {
                                 anchors.verticalCenter: parent.verticalCenter
-                                anchors.verticalCenterOffset: 1
-                                x: mark.selected ? 12 : 8
-                                spacing: 7
-
-                                AgentMark {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    program: mark.modelData.kind === "shell" ? "" : mark.modelData.kind
-                                    asleep: !mark.modelData.installed
-                                    size: 18
-                                    transform: Scale { id: markShape; origin.x: 9; origin.y: 9 }
-                                }
-                                PlainLabel {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: mark.selected
-                                    text: mark.title
-                                    color: mark.modelData.installed ? root.look.ink : root.look.inkMuted
-                                    font.pixelSize: KodosiTheme.fontBody
-                                    font.weight: Font.DemiBold
-                                }
+                                program: mark.modelData.kind === "shell" ? "" : mark.modelData.kind
+                                asleep: !mark.modelData.installed
+                                size: 18
+                                transform: Scale { id: markShape; origin.x: 9; origin.y: 9 }
                             }
-                        }
-                        background: Item {
-                            Rectangle {
-                                x: 0
-                                y: 2
-                                width: parent.width
-                                height: parent.height - 4
-                                radius: KodosiTheme.radiusSm
-                                color: mark.hovered && !mark.selected ? root.look.bandHover : "transparent"
-                                border.width: mark.visualFocus ? 1.5 : 0
-                                border.color: root.look.accent
-
-                                Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
+                            PlainLabel {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: mark.selected
+                                text: mark.title
+                                color: mark.modelData.installed ? root.look.ink : root.look.inkMuted
+                                font.pixelSize: KodosiTheme.fontBody
+                                font.weight: Font.DemiBold
                             }
-                        }
-                        onClicked: {
-                            root.launcher.chooseAgent(modelData.id)
-                            root.focusPrompt()
                         }
                     }
+                    background: Item {
+                        Rectangle {
+                            x: 0
+                            y: 2
+                            width: parent.width
+                            height: parent.height - 4
+                            radius: KodosiTheme.radiusSm
+                            color: mark.hovered && !mark.selected ? root.look.bandHover : "transparent"
+                            border.width: mark.visualFocus ? 1.5 : 0
+                            border.color: root.look.accent
+
+                            Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
+                        }
+                    }
+                    onClicked: {
+                        root.launcher.chooseAgent(modelData.id)
+                        root.focusPrompt()
+                    }
+                }
+
+                Repeater {
+                    id: tabs
+
+                    model: tabsRow.agents
+
+                    Mark {}
                 }
                 AbstractButton {
                     id: more
@@ -454,26 +456,35 @@ ColumnLayout {
                     visible: tabsRow.hidden > 0
                     objectName: "launcher.more"
                     Accessible.id: objectName
-                    Accessible.name: qsTr("More agents")
+                    Accessible.name: root.showsAll ? qsTr("Hide agents that are not on this computer") : qsTr("Show %1 more agents").arg(tabsRow.hidden)
                     ToolTip.visible: hovered
                     ToolTip.delay: Tip.delay
-                    ToolTip.text: root.showsAll ? qsTr("Hide agents that are not on this computer") : qsTr("Show %1 more agents").arg(tabsRow.hidden)
+                    ToolTip.text: Accessible.name
                     activeFocusOnTab: true
                     hoverEnabled: true
-                    width: 30
+                    width: Math.max(30, folded.implicitWidth + 14)
                     height: tabsRow.height
                     onClicked: root.showsAll = !root.showsAll
 
+                    // The key says what it holds: how many agents are folded away, or the way back.
                     contentItem: Item {
                         KIcon {
                             anchors.centerIn: parent
+                            visible: root.showsAll
                             width: 13
                             height: 13
-                            name: "add"
+                            name: "chevron-left"
                             color: more.hovered ? root.look.ink : root.look.inkMuted
-                            rotation: root.showsAll ? 45 : 0
+                        }
+                        PlainLabel {
+                            id: folded
 
-                            Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
+                            anchors.centerIn: parent
+                            visible: !root.showsAll
+                            text: "+" + tabsRow.hidden
+                            color: more.hovered ? root.look.ink : root.look.inkMuted
+                            font.pixelSize: KodosiTheme.fontFootnote
+                            font.weight: Font.DemiBold
                         }
                     }
                     background: Rectangle {
@@ -484,6 +495,24 @@ ColumnLayout {
                         border.width: more.visualFocus ? 1.5 : 0
                         border.color: root.look.accent
                     }
+                }
+                Item {
+                    visible: tabsRow.agents.length > 0 || tabsRow.hidden > 0
+                    width: 9
+                    height: tabsRow.height
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        anchors.verticalCenterOffset: 1
+                        width: 1
+                        height: 16
+                        color: root.look.hairline
+                    }
+                }
+                Mark {
+                    id: shellMark
+
+                    modelData: ({ id: "", kind: "shell", installed: true })
                 }
             }
             Row {

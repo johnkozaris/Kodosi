@@ -7,15 +7,20 @@ import Kodosi.Models 1.0 as Models
 ColumnLayout {
     id: root
 
-    readonly property bool changed: family.text !== Models.DesktopSettings.fontFamily || size.value !== Models.DesktopSettings.fontSize
+    readonly property bool changed: fontFamily !== Models.DesktopSettings.fontFamily || size.value !== Models.DesktopSettings.fontSize
         || cursorStyle !== Models.DesktopSettings.cursorStyle || scrollback.value !== Models.DesktopSettings.scrollbackLines
         || cursorBlink !== Models.DesktopSettings.cursorBlink || lineHeight.value !== storedLineHeight
     readonly property int storedLineHeight: Math.round(Models.DesktopSettings.lineHeight * 100)
+    property string fontFamily: Models.DesktopSettings.fontFamily
+    /// The fixed-width fonts of this machine, with the font in use and the default one, which may be neither.
+    readonly property var machineFonts: Models.DesktopSettings.fixedFonts()
+    readonly property var fonts: Array.from(new Set(machineFonts.concat([fontFamily, Models.DesktopSettings.fontFamily, "monospace"])))
+        .sort((one, other) => one.localeCompare(other))
     property int cursorStyle: Models.DesktopSettings.cursorStyle
     property bool cursorBlink: Models.DesktopSettings.cursorBlink
 
     function revert(): void {
-        family.text = Models.DesktopSettings.fontFamily;
+        fontFamily = Models.DesktopSettings.fontFamily;
         size.value = Models.DesktopSettings.fontSize;
         lineHeight.value = storedLineHeight;
         cursorStyle = Models.DesktopSettings.cursorStyle;
@@ -44,13 +49,13 @@ ColumnLayout {
 
             Row {
                 spacing: size.value * 0.6
-                Text { text: "~/kodosi ❯"; color: KodosiTheme.terminalLook.inkFaint; font.family: family.text; font.pixelSize: size.value }
-                Text { text: "claude"; color: KodosiTheme.terminalLook.ink; font.family: family.text; font.pixelSize: size.value }
+                Text { text: "~/kodosi ❯"; color: KodosiTheme.terminalLook.inkFaint; font.family: root.fontFamily; font.pixelSize: size.value }
+                Text { text: "claude"; color: KodosiTheme.terminalLook.ink; font.family: root.fontFamily; font.pixelSize: size.value }
             }
-            Text { text: "✻ " + qsTr("Welcome back. What are we building?"); color: KodosiTheme.terminalLook.accent; font.family: family.text; font.pixelSize: size.value }
+            Text { text: "✻ " + qsTr("Welcome back. What are we building?"); color: KodosiTheme.terminalLook.accent; font.family: root.fontFamily; font.pixelSize: size.value }
             Row {
                 spacing: size.value * 0.6
-                Text { text: "~/kodosi ❯"; color: KodosiTheme.terminalLook.inkFaint; font.family: family.text; font.pixelSize: size.value }
+                Text { text: "~/kodosi ❯"; color: KodosiTheme.terminalLook.inkFaint; font.family: root.fontFamily; font.pixelSize: size.value }
                 CursorBlock {
                     anchors.bottom: parent.bottom
                     width: root.cursorStyle === 1 ? 2 : size.value * 0.6
@@ -68,15 +73,43 @@ ColumnLayout {
         ListRow {
             title: qsTr("Font")
 
-            KTextField {
-                id: family
+            KButton {
+                id: fontKey
 
+                compact: true
+                iconName: "chevrons"
+                iconTrailing: true
+                text: root.fontFamily
+                objectName: "panel.settingsView.family"
                 Accessible.id: objectName
                 Accessible.name: qsTr("Terminal font")
-                Layout.preferredWidth: 220
-                Layout.preferredHeight: 30
-                objectName: "panel.settingsView.family"
-                text: Models.DesktopSettings.fontFamily
+                Accessible.description: root.fontFamily
+                onClicked: {
+                    if (fontPopover.visible)
+                        fontPopover.close();
+                    else
+                        fontPopover.open();
+                }
+
+                LauncherDropdown {
+                    id: fontPopover
+
+                    x: fontKey.width - width
+                    onOpened: fontList.reset()
+                    contentItem: PickerList {
+                        id: fontList
+
+                        rows: root.fonts.map(name => ({ id: name, title: name, current: name === root.fontFamily }))
+                        listWidth: 280
+                        objectName: "panel.settingsView.family.list"
+                        Accessible.id: objectName
+                        onPicked: id => {
+                            root.fontFamily = id;
+                            fontPopover.close();
+                        }
+                        onClosed: fontPopover.close()
+                    }
+                }
             }
         }
         ListRow {
@@ -186,7 +219,7 @@ ColumnLayout {
             visible: root.changed
             text: qsTr("Apply")
 
-            onClicked: Models.DesktopSettings.apply(family.text, size.value, root.cursorStyle, lineHeight.value / 100, scrollback.value, root.cursorBlink)
+            onClicked: Models.DesktopSettings.apply(root.fontFamily, size.value, root.cursorStyle, lineHeight.value / 100, scrollback.value, root.cursorBlink)
         }
     }
     ListGroup {

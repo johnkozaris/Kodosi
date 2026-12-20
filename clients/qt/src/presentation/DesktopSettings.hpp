@@ -79,6 +79,8 @@ public:
     Q_INVOKABLE void setBranchFolder(const QString& path);
     Q_INVOKABLE void setViewer(const QString& name, bool on);
     Q_INVOKABLE void resetTerminal();
+    /// The fixed-width font families on this machine, for the terminal's Font list.
+    Q_INVOKABLE [[nodiscard]] static QStringList fixedFonts();
     Q_INVOKABLE [[nodiscard]] static QString agentOf(const QString& program);
     Q_INVOKABLE [[nodiscard]] static QString agentNamed(const QString& name);
     Q_INVOKABLE [[nodiscard]] static QString agentLabel(const QString& agent);

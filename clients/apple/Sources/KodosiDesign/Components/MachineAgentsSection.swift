@@ -138,10 +138,8 @@ public struct MachineAgentsSection: View {
 
     @ContentBuilder
     private func trailingControl(info: AgentInfo, update: AgentUpdateInfo?, task: AgentTask?) -> some View {
-        if let task, task.status == .running {
-            ProgressCaption(text: task.kind == .install
-                ? String(localized: "Installing…", bundle: .module)
-                : String(localized: "Updating…", bundle: .module))
+        if let task, task.status == .running, task.kind == .update {
+            ProgressCaption(text: String(localized: "Updating…", bundle: .module))
                 .accessibilityIdentifier("machines.agent.\(info.agent).busy")
         } else if info.installed {
             if update?.updateAvailable == true, update?.canUpdate == true {
@@ -168,13 +166,7 @@ public struct MachineAgentsSection: View {
                 .accessibilityIdentifier("machines.agent.\(info.agent).update")
             }
         } else {
-            Button {
-                Task { await launcher.installAgent(info.agent) }
-            } label: {
-                Text("Install", bundle: .module)
-            }
-            .buttonStyle(.kodosi(.secondary, size: .small))
-            .accessibilityIdentifier("machines.agent.\(info.agent).install")
+            AgentInstallKey(launcher: launcher, agent: info.agent, identifier: "machines.agent.\(info.agent)")
         }
     }
 
@@ -192,6 +184,34 @@ public struct MachineAgentsSection: View {
             case .install: await launcher.installAgent(task.agent)
             case .update: await launcher.updateAgent(task.agent)
             }
+        }
+    }
+}
+
+/// Installs an agent on a computer, and says so while it does. Machines and Dosi's settings share it.
+public struct AgentInstallKey: View {
+    let launcher: LauncherState
+    let agent: String
+    let identifier: String
+
+    public init(launcher: LauncherState, agent: String, identifier: String) {
+        self.launcher = launcher
+        self.agent = agent
+        self.identifier = identifier
+    }
+
+    public var body: some View {
+        if let task = launcher.task(for: agent), task.status == .running, task.kind == .install {
+            ProgressCaption(text: String(localized: "Installing…", bundle: .module))
+                .accessibilityIdentifier("\(identifier).busy")
+        } else {
+            Button {
+                Task { await launcher.installAgent(agent) }
+            } label: {
+                Text("Install", bundle: .module)
+            }
+            .buttonStyle(.kodosi(.secondary, size: .small))
+            .accessibilityIdentifier("\(identifier).install")
         }
     }
 }

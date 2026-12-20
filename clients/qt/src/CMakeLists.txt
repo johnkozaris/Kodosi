@@ -409,6 +409,7 @@ qt_add_qml_module(kodosi-ui
         qml/Dosi/Fold.qml
         qml/Dosi/FoldSpot.qml
         qml/Controls/ActivityLine.qml
+        qml/Controls/AgentInstallKey.qml
         qml/Controls/AgentMark.qml
         qml/Controls/AvatarStack.qml
         qml/Controls/Bezel.qml

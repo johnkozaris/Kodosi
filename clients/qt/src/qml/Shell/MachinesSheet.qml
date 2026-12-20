@@ -429,6 +429,7 @@ KPopover {
                                     readonly property var updateInfo: (root.launcher.updates || ({}))[agentId] || ({})
                                     readonly property var taskInfo: (root.launcher.tasks || ({}))[agentId] || ({})
                                     readonly property bool running: taskInfo.status === "running"
+                                    readonly property bool updating: running && taskInfo.kind !== "install"
                                     readonly property bool hasUpdate: installed && updateInfo.updateAvailable === true && updateInfo.canUpdate === true
                                     readonly property bool upToDate: installed && updateInfo.updateAvailable !== true && root.launcher.updatesChecked === true && !!(updateInfo.installedVersion || "") && !!(updateInfo.latestVersion || "")
 
@@ -460,12 +461,12 @@ KPopover {
                                         working: agentRow.running
                                     }
                                     BreathingDot {
-                                        visible: agentRow.running
+                                        visible: agentRow.updating
                                         color: KodosiTheme.glowOrange
                                     }
                                     PlainLabel {
-                                        visible: agentRow.running
-                                        text: agentRow.taskInfo.kind === "install" ? qsTr("Installing…") : qsTr("Updating…")
+                                        visible: agentRow.updating
+                                        text: qsTr("Updating…")
                                         color: KodosiTheme.inkMuted
                                         font.pixelSize: KodosiTheme.fontFootnote
                                         objectName: "machines.agent." + agentRow.agentId + ".busy"
@@ -484,15 +485,11 @@ KPopover {
 
                                         onClicked: root.launcher.updateAgent(agentRow.agentId)
                                     }
-                                    KButton {
-                                        Accessible.id: objectName
-                                        objectName: "machines.agent." + agentRow.agentId + ".install"
-                                        compact: true
-                                        variant: KButton.Secondary
-                                        text: qsTr("Install")
-                                        visible: !agentRow.running && !agentRow.installed
-
-                                        onClicked: root.launcher.installAgent(agentRow.agentId)
+                                    AgentInstallKey {
+                                        visible: !agentRow.installed && !agentRow.updating
+                                        launcher: root.launcher
+                                        agent: agentRow.agentId
+                                        identifier: "machines.agent." + agentRow.agentId
                                     }
                                 }
                             }

@@ -53,21 +53,27 @@ struct AgentTabs: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
             if hidden > 0 {
+                // The key says what it holds: how many agents are folded away, or the way back.
+                let title = showsAll ? String(localized: "Hide agents that are not on this Mac")
+                    : String(localized: "Show \(hidden) more agents")
                 Button {
                     withAnimation(theme.motion.spring) { showsAll.toggle() }
                 } label: {
-                    Image(icon: .add)
-                        .font(.system(size: 11, weight: .bold))
-                        .rotationEffect(.degrees(showsAll ? 45 : 0))
-                        .foregroundStyle(theme.colors.inkMuted)
-                        .frame(width: 30, height: 30)
-                        .hoverRow(radius: Radius.sm)
-                        .padding(.bottom, 2)
+                    Group {
+                        if showsAll {
+                            Image(icon: .chevronLeft).font(.system(size: 11, weight: .bold))
+                        } else {
+                            Text(verbatim: "+\(hidden)").appTextStyle(.footnote).fontWeight(.semibold).monospacedDigit()
+                        }
+                    }
+                    .foregroundStyle(theme.colors.inkMuted)
+                    .frame(minWidth: 30, minHeight: 30)
+                    .hoverRow(radius: Radius.sm)
+                    .padding(.bottom, 2)
                 }
                 .buttonStyle(PressScaleStyle())
-                .help(showsAll ? String(localized: "Hide agents that are not on this Mac")
-                    : String(localized: "Show \(hidden) more agents"))
-                .accessibilityLabel(Text("More agents"))
+                .help(title)
+                .accessibilityLabel(Text(title))
                 .accessibilityIdentifier("launcher.more")
             }
             if let shell {

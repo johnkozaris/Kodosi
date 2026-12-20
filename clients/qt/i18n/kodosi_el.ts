@@ -190,6 +190,17 @@
     </message>
 </context>
 <context>
+    <name>AgentInstallKey</name>
+    <message>
+        <source>Installing…</source>
+        <translation>Γίνεται εγκατάσταση…</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Εγκατάσταση</translation>
+    </message>
+</context>
+<context>
     <name>AgentLauncher</name>
     <message>
         <source>This computer</source>
@@ -234,10 +245,6 @@
     <message>
         <source>%1 is not on this computer</source>
         <translation>Το %1 δεν υπάρχει σε αυτόν τον υπολογιστή</translation>
-    </message>
-    <message>
-        <source>More agents</source>
-        <translation>Περισσότεροι agents</translation>
     </message>
     <message>
         <source>Hide agents that are not on this computer</source>
@@ -2155,20 +2162,20 @@
         <translation>Αποθηκεύτηκε</translation>
     </message>
     <message>
-        <source>Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back.</source>
-        <translation>Το Dosi λειτουργεί με το Claude Code, το Codex ή το Copilot CLI. Εγκαταστήστε ένα από αυτά και επιστρέψτε.</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>Αντιγραφή</translation>
-    </message>
-    <message>
         <source>Saved in SOUL.md and synced across your computers.</source>
         <translation>Αποθηκεύεται στο SOUL.md και συγχρονίζεται σε όλους τους υπολογιστές σου.</translation>
     </message>
     <message>
         <source>Instructions</source>
         <translation>Οδηγίες</translation>
+    </message>
+    <message>
+        <source>Dosi runs on Claude Code, Codex, or Copilot CLI.</source>
+        <translation>Το Dosi λειτουργεί με το Claude Code, το Codex ή το Copilot CLI.</translation>
+    </message>
+    <message>
+        <source>Copy the command</source>
+        <translation>Αντιγραφή της εντολής</translation>
     </message>
     <message>
         <source>Yours</source>
@@ -3247,16 +3254,8 @@
         <translation>Ενημέρωση</translation>
     </message>
     <message>
-        <source>Install</source>
-        <translation>Εγκατάσταση</translation>
-    </message>
-    <message>
         <source>Not installed</source>
         <translation>Δεν έχει εγκατασταθεί</translation>
-    </message>
-    <message>
-        <source>Installing…</source>
-        <translation>Γίνεται εγκατάσταση…</translation>
     </message>
     <message>
         <source>Updating…</source>

@@ -77,13 +77,24 @@ struct DosiSettingsView: View {
         if let agent {
             picks(agent)
         } else {
-            ListGroup(footer: "Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back.") {
-                ForEach(deps.launcher.catalog?.agents.filter(\.dosi) ?? []) { info in
+            let offered = deps.launcher.catalog?.agents.filter(\.dosi) ?? []
+            ListGroup(footer: "Dosi runs on Claude Code, Codex, or Copilot CLI.") {
+                ForEach(offered) { info in
                     ListRow(title: info.kind.label, subtitle: info.install, monoSubtitle: true) {
                         AgentMark(kind: info.kind, size: 28, activity: .asleep)
                     } trailing: {
-                        Button("Copy") { deps.copyText(info.install) }.buttonStyle(.kodosi(.secondary, size: .small))
+                        HStack(spacing: 6) {
+                            IconButton(title: "Copy the command", symbol: .copy, identifier: "settings.dosi.\(info.agent).copy", size: 26) {
+                                deps.copyText(info.install)
+                            }
+                            AgentInstallKey(launcher: deps.launcher, agent: info.agent, identifier: "settings.dosi.\(info.agent)")
+                        }
                     }
+                }
+            }
+            ForEach(offered.compactMap { deps.launcher.task(for: $0.agent) }.filter { $0.status == .failed }) { task in
+                if let message = task.message {
+                    ErrorNote(message: message)
                 }
             }
         }

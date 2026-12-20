@@ -97,9 +97,23 @@ void DesktopStateModel::setActiveView(ActiveView value)
 {
     if (m_activeView == value)
         return;
+    if (m_activeView == Sessions || m_activeView == Projects)
+        m_workView = m_activeView;
     m_activeView = value;
     setDosiCanvasShown(false);
     emit activeViewChanged();
+}
+void DesktopStateModel::togglePage(ActiveView page)
+{
+    if (m_activeView == page)
+        leavePage();
+    else
+        setActiveView(page);
+}
+void DesktopStateModel::leavePage()
+{
+    if (m_activeView == Settings || m_activeView == People)
+        setActiveView(m_workView);
 }
 void DesktopStateModel::setSettingsSection(SettingsSection value)
 {

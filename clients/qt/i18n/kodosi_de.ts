@@ -190,6 +190,17 @@
     </message>
 </context>
 <context>
+    <name>AgentInstallKey</name>
+    <message>
+        <source>Installing…</source>
+        <translation>Wird installiert…</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Installieren</translation>
+    </message>
+</context>
+<context>
     <name>AgentLauncher</name>
     <message>
         <source>This computer</source>
@@ -234,10 +245,6 @@
     <message>
         <source>%1 is not on this computer</source>
         <translation>%1 ist nicht auf diesem Computer</translation>
-    </message>
-    <message>
-        <source>More agents</source>
-        <translation>Weitere Agents</translation>
     </message>
     <message>
         <source>Hide agents that are not on this computer</source>
@@ -2155,20 +2162,20 @@
         <translation>Gespeichert</translation>
     </message>
     <message>
-        <source>Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back.</source>
-        <translation>Dosi läuft mit Claude Code, Codex oder Copilot CLI. Installiere eins davon und komm dann zurück.</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>Kopieren</translation>
-    </message>
-    <message>
         <source>Saved in SOUL.md and synced across your computers.</source>
         <translation>In SOUL.md gespeichert und auf allen deinen Computern synchronisiert.</translation>
     </message>
     <message>
         <source>Instructions</source>
         <translation>Anweisungen</translation>
+    </message>
+    <message>
+        <source>Dosi runs on Claude Code, Codex, or Copilot CLI.</source>
+        <translation>Dosi läuft mit Claude Code, Codex oder Copilot CLI.</translation>
+    </message>
+    <message>
+        <source>Copy the command</source>
+        <translation>Befehl kopieren</translation>
     </message>
     <message>
         <source>Yours</source>
@@ -3247,16 +3254,8 @@
         <translation>Aktualisieren</translation>
     </message>
     <message>
-        <source>Install</source>
-        <translation>Installieren</translation>
-    </message>
-    <message>
         <source>Not installed</source>
         <translation>Nicht installiert</translation>
-    </message>
-    <message>
-        <source>Installing…</source>
-        <translation>Wird installiert…</translation>
     </message>
     <message>
         <source>Updating…</source>

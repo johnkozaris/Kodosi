@@ -190,6 +190,17 @@
     </message>
 </context>
 <context>
+    <name>AgentInstallKey</name>
+    <message>
+        <source>Installing…</source>
+        <translation>Installation…</translation>
+    </message>
+    <message>
+        <source>Install</source>
+        <translation>Installer</translation>
+    </message>
+</context>
+<context>
     <name>AgentLauncher</name>
     <message>
         <source>This computer</source>
@@ -234,10 +245,6 @@
     <message>
         <source>%1 is not on this computer</source>
         <translation>%1 n&apos;est pas sur cet ordinateur</translation>
-    </message>
-    <message>
-        <source>More agents</source>
-        <translation>Plus d&apos;agents</translation>
     </message>
     <message>
         <source>Hide agents that are not on this computer</source>
@@ -2155,20 +2162,20 @@
         <translation>Enregistré</translation>
     </message>
     <message>
-        <source>Dosi runs on Claude Code, Codex, or Copilot CLI. Install one, then come back.</source>
-        <translation>Dosi fonctionne avec Claude Code, Codex ou Copilot CLI. Installez-en un, puis revenez.</translation>
-    </message>
-    <message>
-        <source>Copy</source>
-        <translation>Copier</translation>
-    </message>
-    <message>
         <source>Saved in SOUL.md and synced across your computers.</source>
         <translation>Enregistré dans SOUL.md et synchronisé sur tous vos ordinateurs.</translation>
     </message>
     <message>
         <source>Instructions</source>
         <translation>Instructions</translation>
+    </message>
+    <message>
+        <source>Dosi runs on Claude Code, Codex, or Copilot CLI.</source>
+        <translation>Dosi fonctionne avec Claude Code, Codex ou Copilot CLI.</translation>
+    </message>
+    <message>
+        <source>Copy the command</source>
+        <translation>Copier la commande</translation>
     </message>
     <message>
         <source>Yours</source>
@@ -3247,16 +3254,8 @@
         <translation>Mettre à jour</translation>
     </message>
     <message>
-        <source>Install</source>
-        <translation>Installer</translation>
-    </message>
-    <message>
         <source>Not installed</source>
         <translation>Non installé</translation>
-    </message>
-    <message>
-        <source>Installing…</source>
-        <translation>Installation…</translation>
     </message>
     <message>
         <source>Updating…</source>

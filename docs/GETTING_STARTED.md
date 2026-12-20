@@ -457,7 +457,7 @@ leaves it.
 
 The status line next to Dosi's face shows when it's working, replied, or waiting on a question. If
 no agent is installed on that computer yet, it displays **Set up Dosi** and opens **Settings ›
-Dosi**. To disable Dosi on a computer, turn off **Use Dosi** in **Settings › Dosi**.
+Dosi**, where **Install** adds one. To disable Dosi on a computer, turn off **Use Dosi** in **Settings › Dosi**.
 
 ## 6. Add your other computers and phones
 

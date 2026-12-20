@@ -268,10 +268,10 @@ ApplicationWindow {
             window.machinesSheet().openAt("");
             break;
         case "friends":
-            desktop.activeView = Models.DesktopState.People;
+            desktop.togglePage(Models.DesktopState.People);
             break;
         case "settings":
-            desktop.activeView = Models.DesktopState.Settings;
+            desktop.togglePage(Models.DesktopState.Settings);
             break;
         case "fullScreen":
             window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen;
@@ -739,6 +739,13 @@ ApplicationWindow {
                 window.perform(modelData.action, modelData.number);
             }
         }
+    }
+    // Escape leaves Settings and Friends for the work that was in front.
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        enabled: !window.modalOpen && (Models.DesktopState.activeView === Models.DesktopState.Settings
+            || Models.DesktopState.activeView === Models.DesktopState.People)
+        onActivated: Models.DesktopState.leavePage()
     }
     CloseSessionDialog {
         id: closeConfirmation
