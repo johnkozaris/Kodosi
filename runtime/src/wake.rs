@@ -202,10 +202,12 @@ impl OwnNetwork {
                 Ok(()) => outcome = WakeSignal::Sent,
                 Err(error) => {
                     tracing::warn!(%error, "the wake signal did not leave this device");
-                    if kodosi_os::network::refused_on_local_network(&error)
-                        && outcome == WakeSignal::Elsewhere
+                    if outcome != WakeSignal::Sent
+                        && kodosi_os::network::refused_on_local_network(&error)
                     {
                         outcome = WakeSignal::Refused;
+                    } else if outcome == WakeSignal::Elsewhere {
+                        outcome = WakeSignal::Failed;
                     }
                 }
             }
@@ -282,6 +284,7 @@ pub(crate) struct Roused {
     pub(crate) woke: bool,
     pub(crate) signaled: bool,
     pub(crate) refused: Option<String>,
+    pub(crate) failed: bool,
 }
 
 pub(crate) enum Tested {
@@ -335,6 +338,7 @@ impl Rouse {
                 Ok(WakeSignal::Refused) => {
                     roused.refused.get_or_insert_with(|| own_device.clone());
                 }
+                Ok(WakeSignal::Failed) => roused.failed = true,
                 Ok(WakeSignal::Elsewhere) | Err(_) => {}
             }
             let mut asks = helpers
@@ -355,6 +359,7 @@ impl Rouse {
                         Some(WakeSignal::Refused) => {
                             roused.refused.get_or_insert(helper);
                         }
+                        Some(WakeSignal::Failed) => roused.failed = true,
                         Some(WakeSignal::Elsewhere) => {
                             elsewhere.insert(helper);
                         }

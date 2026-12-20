@@ -25868,6 +25868,9 @@
                   },
                   {
                     "const": "refused"
+                  },
+                  {
+                    "const": "failed"
                   }
                 ]
               },

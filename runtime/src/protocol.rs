@@ -2543,6 +2543,7 @@ pub enum WakeSignal {
     Sent,
     Elsewhere,
     Refused,
+    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

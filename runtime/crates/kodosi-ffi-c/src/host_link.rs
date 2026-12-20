@@ -204,7 +204,6 @@ impl Runner {
         loop {
             serve(client, queue, &link.pending, state).await;
             link.pending.fail_all(state, &json!(lost()));
-            tracing::warn!("the Kodosi host stopped, so Kodosi starts it again");
             client = reconnect(&link.root).await;
             let (sender, receiver) = mpsc::channel(COMMAND_QUEUE);
             *lock(&link.queue) = sender;
@@ -228,7 +227,7 @@ async fn serve(
             match events.next().await {
                 Ok(frame) => receive(frame, pending, state),
                 Err(error) => {
-                    tracing::info!(%error, "the connection to the Kodosi host closed");
+                    tracing::warn!(%error, "the connection to the Kodosi host closed; reconnecting");
                     return;
                 }
             }
@@ -246,7 +245,7 @@ async fn serve(
                     pending.fail(state, &request, &json!(Text::plain(message)));
                 }
                 Err(error) => {
-                    tracing::info!(%error, "a command did not reach the Kodosi host");
+                    tracing::warn!(%error, "could not write to the Kodosi host; reconnecting");
                     return;
                 }
             }
@@ -286,9 +285,12 @@ async fn reconnect(root: &Path) -> local_host::Client {
     let mut delay = RECONNECT_FIRST;
     loop {
         match local_host::connect_or_start(root, ClientKind::App).await {
-            Ok(client) => return client,
+            Ok(client) => {
+                tracing::info!("reconnected to the Kodosi host");
+                return client;
+            }
             Err(error) => {
-                tracing::warn!(%error, "could not start the Kodosi host again");
+                tracing::warn!(%error, "could not reconnect to the Kodosi host");
             }
         }
         tokio::time::sleep(delay).await;

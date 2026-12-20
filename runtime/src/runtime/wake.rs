@@ -202,6 +202,8 @@ fn did_not_wake(roused: &Roused, details: &WakeDetails, helper: Option<&str>) ->
             "It did not wake. Kodosi on {helper} cannot use the local network.",
             helper = helper
         )
+    } else if roused.failed {
+        text!("It did not wake.")
     } else {
         nobody_there()
     }

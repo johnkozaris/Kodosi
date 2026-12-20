@@ -278,6 +278,7 @@ async fn connect_or_spawn(root: &Path, kind: ClientKind) -> Result<Client> {
             .envs(host_environment(session, std::env::vars_os()));
     }
     kodosi_os::process::detach(&mut command);
+    tracing::info!("starting the Kodosi host");
     let mut child = command.spawn()?;
     let mut exited = None;
     let deadline = tokio::time::Instant::now() + START_WAIT;

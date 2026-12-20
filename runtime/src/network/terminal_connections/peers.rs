@@ -1343,7 +1343,7 @@ struct Demux {
     bound_notify: Notify,
     broken: AtomicBool,
     resets: AtomicU32,
-    refusal_told: AtomicBool,
+    send_error_told: AtomicBool,
 }
 
 impl Demux {
@@ -1357,7 +1357,7 @@ impl Demux {
             bound_notify: Notify::new(),
             broken: AtomicBool::new(false),
             resets: AtomicU32::new(0),
-            refusal_told: AtomicBool::new(false),
+            send_error_told: AtomicBool::new(false),
         }))
     }
 
@@ -1460,12 +1460,20 @@ impl Demux {
     fn try_send(&self, transmit: &Transmit<'_>) -> io::Result<()> {
         let sent = self.send_as_routed(transmit);
         if let Err(error) = &sent
-            && kodosi_os::network::refused_on_local_network(error)
-            && !self.refusal_told.swap(true, Ordering::Relaxed)
+            && matches!(
+                error.kind(),
+                io::ErrorKind::HostUnreachable | io::ErrorKind::PermissionDenied
+            )
+            && !self.send_error_told.swap(true, Ordering::Relaxed)
         {
-            tracing::warn!(
-                "macOS does not let Kodosi send to a device on this network before that device sends to it. Turn on Kodosi in System Settings, Privacy & Security, Local Network."
-            );
+            if cfg!(target_os = "macos")
+                && !relay::is_stand_in(transmit.destination)
+                && is_lan(transmit.destination.ip(), &own_networks())
+            {
+                tracing::warn!(%error, "local packet send failed; check the route and macOS Local Network access");
+            } else {
+                tracing::warn!(%error, "packet send failed");
+            }
         }
         sent
     }
