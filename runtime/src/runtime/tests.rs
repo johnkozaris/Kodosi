@@ -2711,6 +2711,7 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
     let incarnation = terminal.incarnation_id;
     let generation = runtime.network.generation();
     let scope = runtime.scope.clone();
+    let shared = terminal.canvas.desktop.sharing();
     for project_id in [None, Some(project)] {
         let joins = project_id.is_some();
         let command = Command::AttachSession {
@@ -2732,11 +2733,11 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
         };
         runtime.network_completed(&scope, &command, true, generation, Ok(reply));
         assert_eq!(runtime.local[&id].entry.project_id, project_id);
-        assert_eq!(terminal.canvas.is_shared(), joins);
+        assert_eq!(*shared.borrow(), joins);
     }
     let refused = Err(Error::Invalid("gone".to_owned()));
     runtime.published(id, incarnation, true, refused, true);
-    assert!(!terminal.canvas.is_shared());
+    assert!(!*shared.borrow());
     terminal.close().await.unwrap();
 }
 
