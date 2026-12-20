@@ -911,7 +911,7 @@
     <string name="share_text_too_long">Ce texte est trop long pour un seul message. Raccourcissez-le et partagez à nouveau.</string>
     <string name="share_answer_first">Répondez d’abord à la demande dans la session.</string>
     <string name="share_add_message">Ajouter un message</string>
-    <string name="share_choose_computer">Choisir un ordinateur</string>
+    <string name="choose_computer">Choisir un ordinateur</string>
     <string name="share_session_unavailable">Cette session n’est plus disponible.</string>
     <plurals name="share_items_count">
         <item quantity="one">%d fichier</item>

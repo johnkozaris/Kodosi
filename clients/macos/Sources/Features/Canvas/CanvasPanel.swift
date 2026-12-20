@@ -229,7 +229,7 @@ struct CanvasPanel: View {
                     Text(session.name).appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
                         .lineLimit(1).frame(maxWidth: 160, alignment: .leading).fixedSize()
                 }
-                CanvasSwitch(session: session, chosen: deps.canvas.current(session)?.section, named: true,
+                CanvasSwitch(session: session, store: deps.canvas, chosen: deps.canvas.current(session)?.section, named: true,
                              identifier: session.isDosi ? "canvas.key" : "\(AccessibilityIdentifier.stageSession(session.id)).canvas")
                 {
                     show($0)

@@ -340,7 +340,7 @@ private slots:
         open.chat->write(QStringLiteral("from Notes"));
         QVERIFY(open.chat->draft().isEmpty());
         show(false);
-        QCOMPARE(open.chat->draft(), QStringLiteral("/plan from Notes"));
+        QCOMPARE(open.chat->draft(), QStringLiteral("/plan Unfinished answer from Notes"));
         QVERIFY(open.chat->literalDraft());
         show(true, u'b');
         open.chat->setDraft(QStringLiteral("Keep these words"));
@@ -620,6 +620,33 @@ private slots:
         QVERIFY(open.chat->asking());
         QCOMPARE(open.chat->draft(), QStringLiteral("Wait for review"));
         QVERIFY(!open.chat->canWrite());
+    }
+
+    void wordsUnderAQuestionBecomeTheMessageWhenTheyWereNotSent()
+    {
+        OpenChat open;
+        const auto closed = QJsonDocument::fromJson(snapshot(1, QStringLiteral("asking"), {}, {})).object();
+        open.plan(QStringLiteral("Publish the report"));
+        open.chat->setDraft(QStringLiteral("Use the staging database"));
+        open.chat->answer(open.chat->ask().value(QStringLiteral("version")).toUInt(),
+            { { QStringLiteral("kind"), QStringLiteral("plan") }, { QStringLiteral("choice"), QStringLiteral("go") } });
+        QCOMPARE(open.sent().value(QStringLiteral("answer")).toObject().value(QStringLiteral("kind")).toString(), QStringLiteral("plan"));
+        open.frame(closed);
+        QCOMPARE(open.chat->draft(), QStringLiteral("Use the staging database"));
+
+        open.plan(QStringLiteral("Publish the report"));
+        open.chat->setDraft(QStringLiteral("Run the linter first"));
+        open.frame(closed);
+        QCOMPARE(open.chat->draft(), QStringLiteral("Use the staging database Run the linter first"));
+
+        open.chat->setDraft({});
+        open.plan(QStringLiteral("Publish the report"));
+        open.chat->setDraft(QStringLiteral("Never sent"));
+        open.commands.reject = true;
+        QVERIFY(!open.chat->submit());
+        open.commands.reject = false;
+        open.frame(closed);
+        QCOMPARE(open.chat->draft(), QStringLiteral("Never sent"));
     }
 
     void publicRepliesRemainVisibleBetweenCommands()

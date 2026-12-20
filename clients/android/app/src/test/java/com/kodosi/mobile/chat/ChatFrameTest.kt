@@ -1,6 +1,8 @@
 package com.kodosi.mobile.chat
 
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
@@ -60,7 +62,7 @@ class ChatFrameTest {
         chat.write("from Notes")
         assertTrue(chat.field().text.isEmpty())
         show(false)
-        assertEquals("/plan\n  later from Notes", chat.field().text.toString())
+        assertEquals("/plan\n  later Unfinished answer from Notes", chat.field().text.toString())
         assertTrue(chat.literalDraft)
         show(true, key = "cd")
         chat.field().setTextAndPlaceCursorAtEnd("Keep these words")
@@ -483,6 +485,38 @@ class ChatFrameTest {
         assertEquals(11, sent.types.count { it == "document.send" })
         assertTrue(chat.submit(chat.view.value.target))
         assertNull(chat.view.value.question)
+    }
+
+    @Test
+    fun wordsUnderAQuestionBecomeTheMessageWhenTheyWereNotSent() = runTest {
+        val sent = SentCommands()
+        val chat = openChat(sent)
+        fun show(asking: Boolean) {
+            val ask = if (asking) """{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}""" else ""
+            chat.receive(
+                """{"snapshot":{"destination":"one","revision":1,"state":"asking","facts":{},"items":[],"asks":[$ask]}}"""
+                    .encodeToByteArray()
+            )
+        }
+        show(true)
+        chat.field().setTextAndPlaceCursorAtEnd("Use the staging database")
+        assertTrue(chat.answer(requireNotNull(chat.view.value.question), ChatAnswer.Plan(PlanChoice.GO)))
+        show(false)
+        assertEquals("Use the staging database", chat.draft.text.toString())
+
+        show(true)
+        chat.field().setTextAndPlaceCursorAtEnd("Run the linter first")
+        show(false)
+        assertEquals("Use the staging database Run the linter first", chat.draft.text.toString())
+
+        chat.draft.clearText()
+        show(true)
+        chat.field().setTextAndPlaceCursorAtEnd("Never sent")
+        sent.result = Ffi.BUSY
+        assertTrue(!chat.submit(chat.view.value.target))
+        sent.result = Ffi.OK
+        show(false)
+        assertEquals("Never sent", chat.draft.text.toString())
     }
 
     @Test

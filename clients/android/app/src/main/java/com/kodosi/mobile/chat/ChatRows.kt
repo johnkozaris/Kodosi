@@ -18,7 +18,8 @@ data class ChatRow(val id: String, val at: Long, val kind: Kind) {
 
         data class Work(val items: List<ChatItem>, val trail: ChatTrail) : Kind
 
-        data class Reasoning(val text: String, val live: Boolean) : Kind
+        // / A thought while it is written. Afterwards it folds into the work around it.
+        data class Reasoning(val text: String) : Kind
 
         data class CanvasFile(val key: String, val name: String) : Kind
 
@@ -61,7 +62,7 @@ data class ChatRow(val id: String, val at: Long, val kind: Kind) {
                     Kind.Plan(plan.text, line.live, end)
                 }
 
-                is ChatBody.Reasoning -> Kind.Reasoning(body.text, true)
+                is ChatBody.Reasoning -> Kind.Reasoning(body.text)
 
                 is ChatBody.CanvasFile -> Kind.CanvasFile(body.key, body.name)
 

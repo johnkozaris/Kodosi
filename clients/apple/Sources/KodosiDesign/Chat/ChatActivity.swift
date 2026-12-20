@@ -172,8 +172,9 @@ extension ChatRow {
         case let .person(said, _):
             let relayWords = said.relay.map { [$0.person, $0.agentLabel, $0.session, $0.project] } ?? []
             return contains(said.text) || said.files.contains { contains($0.name) } || relayWords.contains(where: contains) ? one : []
-        case let .answer(text, live, _), let .plan(text, live, _), let .reasoning(text, live):
+        case let .answer(text, live, _), let .plan(text, live, _):
             return live || contains(text) ? one : []
+        case .reasoning: return one
         case let .pictures(_, text): return contains(text) ? one : []
         case let .work(items, _): return trailHits(items)
         case let .canvasFile(_, name): return contains(name) ? one : []

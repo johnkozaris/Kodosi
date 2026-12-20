@@ -334,7 +334,7 @@ fun DosiScreen(
                                     AppSymbol.DOSI
                                 )
                             } else if (computer == null) {
-                                Text(stringResource(R.string.share_choose_computer), style = KodosiType.body)
+                                Text(stringResource(R.string.choose_computer), style = KodosiType.body)
                             } else {
                                 DosiWelcome(state.mood(listening = composing), model.dosi.canSubmit(account)) { ask ->
                                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -504,7 +504,7 @@ fun DosiScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         when {
-                            computer == null -> stringResource(R.string.share_choose_computer)
+                            computer == null -> stringResource(R.string.choose_computer)
                             reachable -> computer.name
                             else -> "${computer.name} · ${stringResource(R.string.not_connected)}"
                         },

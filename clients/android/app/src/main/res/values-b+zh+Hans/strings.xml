@@ -867,7 +867,7 @@
     <string name="share_text_too_long">这段文字太长，无法作为一条消息发送。请缩短后再分享。</string>
     <string name="share_answer_first">请先在会话中回应请求。</string>
     <string name="share_add_message">添加留言</string>
-    <string name="share_choose_computer">选择电脑</string>
+    <string name="choose_computer">选择电脑</string>
     <string name="share_session_unavailable">此会话已不可用。</string>
     <plurals name="share_items_count">
         <item quantity="other">%d 个文件</item>

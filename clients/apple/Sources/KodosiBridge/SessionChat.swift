@@ -37,11 +37,16 @@ public final class SessionChat {
         let ask: ChatAsk
         var state = State.editing
         var text = ""
+        /// The words that went out with the answer. Any other words in the field were never sent.
         var submitted = ""
         var picks: [Int: [String]] = [:]
 
         init(_ ask: ChatAsk) {
             self.ask = ask
+        }
+
+        var unsent: String? {
+            text == submitted || text.allSatisfy(\.isWhitespace) ? nil : text
         }
     }
 
@@ -395,14 +400,14 @@ public final class SessionChat {
         commands.request("chat.draft", ["sessionId": .string(session), "key": .string(key)]) { [weak self] result in
             guard let self, case let .pending(id, fallback) = readingDraft, id == read else { return }
             readingDraft = nil
-            guard draftKey == key, !sending, message.text.isEmpty, quote == nil, attachments.isEmpty,
-                  store?.draftCommands(for: self) != nil else { return }
-            if case let .success(event) = result, case let .object(value) = event.payload["draft"], let text = value["text"]?.stringValue {
-                restoreDraft(Message(text: text, literal: value["literal"] == .bool(true), quote: value["quote"]?.stringValue))
-            } else {
-                if case .failure = result { readingDraft = .failed }
-                if let fallback { recoverReply(fallback) }
+            if draftKey == key, !sending, message.text.isEmpty, quote == nil, attachments.isEmpty, store?.draftCommands(for: self) != nil {
+                if case let .success(event) = result, case let .object(value) = event.payload["draft"], let text = value["text"]?.stringValue {
+                    restoreDraft(Message(text: text, literal: value["literal"] == .bool(true), quote: value["quote"]?.stringValue))
+                } else if case .failure = result {
+                    readingDraft = .failed
+                }
             }
+            if let fallback { recoverReply(fallback) }
         }
     }
 
@@ -416,10 +421,11 @@ public final class SessionChat {
 
     private func recoverReply(_ words: String) {
         switch readingDraft {
-        case let .pending(id, _): readingDraft = .pending(id, fallback: words)
+        case let .pending(id, fallback): readingDraft = .pending(id, fallback: TalkWords.joined(fallback ?? "", words))
         case .failed:
             // Keep the words locally without overwriting a draft we couldn't read.
-            restoreDraft(Message(text: words, literal: words.drop(while: \.isWhitespace).first == "/"))
+            let text = TalkWords.joined(message.text, words)
+            restoreDraft(Message(text: text, literal: text.drop(while: \.isWhitespace).first == "/", quote: quote))
         case nil: write(words, focus: false)
         }
     }
@@ -474,8 +480,11 @@ public final class SessionChat {
     public func answer(_ ask: ChatAsk, _ answer: ChatAnswer) -> Bool {
         guard canCompose, let reply, reply.ask == ask else { return false }
         let sent = request(.answer(ask: ask.id, answer))
-        reply.submitted = if case let .deny(words?) = answer { words } else { "" }
-        if sent { reply.text = reply.submitted }
+        if sent {
+            // Only a denial carries the typed words. With any other answer they stay, for the message.
+            reply.submitted = if case let .deny(words?) = answer { words } else { "" }
+            if !reply.submitted.isEmpty { reply.text = reply.submitted }
+        }
         reply.state = sent ? .sent : .unconfirmed
         return sent
     }
@@ -569,10 +578,11 @@ public final class SessionChat {
         if self.destination != destination {
             replies.removeAll()
             if case let .pending(id, _) = readingDraft { readingDraft = .pending(id, fallback: nil) }
-        } else if next.isEmpty, let reply, reply.text != reply.submitted,
-                  message.text.isEmpty, quote == nil, attachments.isEmpty
-        {
-            recoverReply(reply.text)
+        } else {
+            // Words under a question that closed were never sent. They become the message.
+            for reply in replies where !next.contains(reply.ask) {
+                if let words = reply.unsent { recoverReply(words) }
+            }
         }
         replies = next.map { ask in
             guard let kept = replies.first(where: { $0.ask == ask }) else { return Reply(ask) }

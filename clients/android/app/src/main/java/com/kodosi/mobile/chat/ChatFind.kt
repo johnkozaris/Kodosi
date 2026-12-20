@@ -158,7 +158,7 @@ internal fun ChatRow.findCandidates(index: Int, query: String): List<ChatFindHit
 
         is ChatRow.Kind.Pictures -> if (row.text.has()) one() else emptyList()
 
-        is ChatRow.Kind.Reasoning -> if (row.text.has(row.live)) one() else emptyList()
+        is ChatRow.Kind.Reasoning -> one()
 
         is ChatRow.Kind.CanvasFile -> if (row.name.has()) one() else emptyList()
 

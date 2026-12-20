@@ -381,9 +381,8 @@ struct ChatRowView: View, Equatable {
             }
             .padding(.top, 8)
             .onHover { hovered = $0 }
-        case let .reasoning(text, live):
-            ThinkingDisclosure(text: text, live: live, writing: live ? chat?.writing(row.id) : nil, reveal: findTarget == row.id,
-                               hold: hold)
+        case let .reasoning(text):
+            ThinkingDisclosure(text: text, live: true, writing: chat?.writing(row.id), reveal: findTarget == row.id, hold: hold)
                 .padding(.top, 5).accessibilityIdentifier("chat.reasoning")
         case let .canvasFile(key, name):
             ChatCanvasResult(key: key, name: name).padding(.top, 5)

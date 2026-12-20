@@ -4,7 +4,8 @@ struct ChatRow: Identifiable, Equatable {
     enum Kind: Equatable {
         case person(ChatSaid, by: ChatPerson?)
         case answer(text: String, live: Bool, end: ChatEnd?)
-        case reasoning(text: String, live: Bool)
+        /// A thought while it is written. Afterwards it folds into the work around it.
+        case reasoning(text: String)
         case canvasFile(key: String, name: String)
         case sources([ChatSource])
         case plan(text: String, live: Bool, end: ChatEnd?)
@@ -43,7 +44,7 @@ struct ChatRow: Identifiable, Equatable {
         switch item.body {
         case let .person(said, by): kind = .person(said, by: by)
         case let .note(note): kind = .note(note)
-        case let .reasoning(text, _): kind = .reasoning(text: text, live: true)
+        case let .reasoning(text, _): kind = .reasoning(text: text)
         case let .canvasFile(key, name): kind = .canvasFile(key: key, name: name)
         case let .pictures(pictures, text): kind = .pictures(pictures, text: text)
         case .sources:

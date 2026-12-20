@@ -186,6 +186,7 @@ struct SessionTileHeader: View {
 /// The end of a session's header and of its open canvas's header: the canvas key, and the session's menu and
 /// Close. Beside a closed canvas the short switch says what the canvas holds.
 struct SessionTileTrailingControls: View {
+    @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @Environment(\.canvasPlace) private var canvasPlace
     let session: RuntimeSession
@@ -216,7 +217,7 @@ struct SessionTileTrailingControls: View {
     var body: some View {
         HStack(spacing: 6) {
             if hasCanvas, !canvasOpen, !compact {
-                CanvasSwitch(session: session, chosen: nil, identifier: "\(stageId).canvas") { section in
+                CanvasSwitch(session: session, store: deps.canvas, chosen: nil, identifier: "\(stageId).canvas") { section in
                     canvasPlace.show(session, section)
                 }
                 .transition(AnyTransition.pop)

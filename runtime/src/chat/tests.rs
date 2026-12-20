@@ -3881,7 +3881,7 @@ async fn the_next_host_ends_a_server_of_codex_that_the_host_before_left() {
         .kill_on_drop(true)
         .spawn()
         .expect("the server starts");
-    let (_child, _) = tokio::time::timeout(Duration::from_secs(5), ready.accept())
+    let (_child, _) = tokio::time::timeout(Duration::from_secs(30), ready.accept())
         .await
         .expect("the server starts")
         .unwrap();

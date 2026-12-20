@@ -772,38 +772,6 @@
 <context>
     <name>CanvasFile</name>
     <message>
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
-    </message>
-    <message>
-        <source>%1 KB</source>
-        <translation>%1 KB</translation>
-    </message>
-    <message>
-        <source>%1 bytes</source>
-        <translation>%1 バイト</translation>
-    </message>
-    <message>
-        <source>Page</source>
-        <translation>ページ</translation>
-    </message>
-    <message>
-        <source>PDF</source>
-        <translation>PDF</translation>
-    </message>
-    <message>
-        <source>Sheet</source>
-        <translation>シート</translation>
-    </message>
-    <message>
-        <source>Presentation</source>
-        <translation>プレゼンテーション</translation>
-    </message>
-    <message>
-        <source>Document</source>
-        <translation>ドキュメント</translation>
-    </message>
-    <message>
         <source>This computer does not let Kodosi show pages in a sandbox.</source>
         <translation>このコンピュータでは、Kodosi がサンドボックスでページを表示できません。</translation>
     </message>
@@ -817,47 +785,22 @@
     </message>
 </context>
 <context>
+    <name>CanvasFilesRow</name>
+    <message>
+        <source>All files</source>
+        <translation>すべてのファイル</translation>
+    </message>
+    <message>
+        <source>%1 is missing</source>
+        <translation>%1 が見つかりません</translation>
+    </message>
+    <message>
+        <source>Add a file…</source>
+        <translation>ファイルを追加…</translation>
+    </message>
+</context>
+<context>
     <name>CanvasPanel</name>
-    <message>
-        <source>Text</source>
-        <translation>テキスト</translation>
-    </message>
-    <message>
-        <source>Picture</source>
-        <translation>画像</translation>
-    </message>
-    <message>
-        <source>PDF</source>
-        <translation>PDF</translation>
-    </message>
-    <message>
-        <source>Document</source>
-        <translation>ドキュメント</translation>
-    </message>
-    <message>
-        <source>Sheet</source>
-        <translation>シート</translation>
-    </message>
-    <message>
-        <source>Presentation</source>
-        <translation>プレゼンテーション</translation>
-    </message>
-    <message>
-        <source>Page</source>
-        <translation>ページ</translation>
-    </message>
-    <message>
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
-    </message>
-    <message>
-        <source>%1 KB</source>
-        <translation>%1 KB</translation>
-    </message>
-    <message>
-        <source>%1 bytes</source>
-        <translation>%1 バイト</translation>
-    </message>
     <message>
         <source>Canvas of %1</source>
         <translation>%1 のキャンバス</translation>
@@ -885,18 +828,6 @@
     <message>
         <source>Hide canvas</source>
         <translation>キャンバスを非表示</translation>
-    </message>
-    <message>
-        <source>All files</source>
-        <translation>すべてのファイル</translation>
-    </message>
-    <message>
-        <source>%1 is missing</source>
-        <translation>%1 が見つかりません</translation>
-    </message>
-    <message>
-        <source>Missing</source>
-        <translation>見つかりません</translation>
     </message>
     <message>
         <source>The canvas shows nothing.</source>
@@ -1008,6 +939,13 @@
     <message>
         <source>Copied</source>
         <translation>コピーしました</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasShelf</name>
+    <message>
+        <source>Missing</source>
+        <translation>見つかりません</translation>
     </message>
 </context>
 <context>
@@ -2747,6 +2685,49 @@
     <message>
         <source>Effort</source>
         <translation>推論レベル</translation>
+    </message>
+</context>
+<context>
+    <name>FileKinds</name>
+    <message>
+        <source>Text</source>
+        <translation>テキスト</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>画像</translation>
+    </message>
+    <message>
+        <source>PDF</source>
+        <translation>PDF</translation>
+    </message>
+    <message>
+        <source>Document</source>
+        <translation>ドキュメント</translation>
+    </message>
+    <message>
+        <source>Sheet</source>
+        <translation>シート</translation>
+    </message>
+    <message>
+        <source>Presentation</source>
+        <translation>プレゼンテーション</translation>
+    </message>
+    <message>
+        <source>Page</source>
+        <translation>ページ</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 MB</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <translation>%1 KB</translation>
+    </message>
+    <message>
+        <source>%1 bytes</source>
+        <translation>%1 バイト</translation>
     </message>
 </context>
 <context>

@@ -4,7 +4,6 @@ import Kodosi 1.0
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
-import QtQuick.Templates as T
 import Kodosi.Models 1.0 as Models
 
 Item {
@@ -58,17 +57,6 @@ Item {
     function markSeen(): void {
         if (visible && currentKey.length > 0)
             Models.Canvas.saw(sessionId, currentKey);
-    }
-    function documentKind(kind: string): bool {
-        return kind === "document" || kind === "sheet" || kind === "presentation";
-    }
-    function kindName(kind: string, view: string): string {
-        return view === "text" ? qsTr("Text") : kind === "picture" ? qsTr("Picture") : kind === "pdf" ? qsTr("PDF")
-            : kind === "document" ? qsTr("Document") : kind === "sheet" ? qsTr("Sheet")
-            : kind === "presentation" ? qsTr("Presentation") : qsTr("Page");
-    }
-    function glyph(kind: string): string {
-        return kind === "document" ? "live-doc" : kind === "picture" || root.documentKind(kind) ? kind : "doc";
     }
     function load(): void {
         failure = "";
@@ -124,10 +112,6 @@ Item {
         else if (!Models.SessionActions.input(root.sessionId, question))
             return;
         root.asked();
-    }
-    function size(bytes: real): string {
-        return bytes >= 1048576 ? qsTr("%1 MB").arg((bytes / 1048576).toFixed(1))
-            : bytes >= 1024 ? qsTr("%1 KB").arg(Math.round(bytes / 1024)) : qsTr("%1 bytes").arg(bytes);
     }
     function openFileMenu(file: var, source: Item, position: point): void {
         fileMenu.item = file;
@@ -327,165 +311,18 @@ Item {
                 anchors.fill: parent
                 spacing: 0
 
-                RowLayout {
+                CanvasFilesRow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 32
                     Layout.leftMargin: 6
                     Layout.rightMargin: 6
                     visible: root.section === "files"
-                    spacing: 4
-
-                    AbstractButton {
-                        id: all
-
-                        Layout.preferredHeight: 24
-                        implicitWidth: 26
-                        hoverEnabled: true
-                        objectName: "canvas.files.all"
-                        Accessible.id: objectName
-                        Accessible.name: qsTr("All files")
-                        Accessible.selected: root.shelf
-                        ToolTip.text: Accessible.name
-                        ToolTip.visible: hovered
-                        ToolTip.delay: Tip.delay
-                        contentItem: Item {
-                            KIcon {
-                                anchors.centerIn: parent
-                                width: KodosiTheme.scaled(12)
-                                height: KodosiTheme.scaled(12)
-                                name: "grid"
-                                color: root.shelf || all.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                            }
-                        }
-                        background: Raised { radius: KodosiTheme.radiusXs; visible: root.shelf }
-                        onClicked: Models.Canvas.showShelf(root.sessionId, !root.shelf)
-                    }
-                    Flickable {
-                        id: tabsArea
-
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        Layout.preferredWidth: contentWidth
-                        Layout.maximumWidth: contentWidth
-                        Layout.preferredHeight: 26
-                        contentWidth: tabs.implicitWidth
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-
-                        WheelHandler {
-                            onWheel: event => {
-                                const step = event.pixelDelta.x || event.pixelDelta.y || (event.angleDelta.x || event.angleDelta.y) / 2;
-                                tabsArea.contentX = Math.max(0, Math.min(tabsArea.contentWidth - tabsArea.width, tabsArea.contentX - step));
-                            }
-                        }
-                        Row {
-                            id: tabs
-
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
-
-                            Repeater {
-                                model: root.files.slice().reverse()
-
-                                AbstractButton {
-                                    id: tab
-
-                                    required property var modelData
-                                    readonly property bool selected: !root.shelf && modelData.key === root.currentKey
-                                    readonly property bool fresh: !selected && Models.Canvas.revision >= 0
-                                        && Models.Canvas.isNew(root.sessionId, modelData.key)
-                                    readonly property bool closing: selected || hovered || activeFocus || removeKey.activeFocus
-
-                                    function keepInView(): void {
-                                        if (selected || activeFocus)
-                                            Qt.callLater(() => {
-                                                tabs.forceLayout();
-                                                tabsArea.positionViewAtChild(tab, Flickable.Contain);
-                                            });
-                                    }
-
-                                    height: 24
-                                    implicitWidth: Math.min(220, tabRow.implicitWidth + 34)
-                                    hoverEnabled: true
-                                    objectName: "canvas.file." + modelData.key
-                                    Accessible.id: objectName
-                                    Accessible.name: modelData.name
-                                    Accessible.role: Accessible.PageTab
-                                    Accessible.selected: selected
-                                    ToolTip.text: modelData.missing === true ? qsTr("%1 is missing").arg(modelData.key) : modelData.key
-                                    ToolTip.visible: hovered
-                                    ToolTip.delay: Tip.delay
-
-                                    contentItem: Item {
-                                        RowLayout {
-                                            id: tabRow
-
-                                            x: 7
-                                            width: Math.min(implicitWidth, tab.width - 34)
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            spacing: 5
-
-                                            KIcon {
-                                                Layout.preferredWidth: KodosiTheme.scaled(12)
-                                                Layout.preferredHeight: KodosiTheme.scaled(12)
-                                                name: root.glyph(tab.modelData.kind)
-                                                solid: tab.selected
-                                                color: tab.selected ? KodosiTheme.accentStrong : KodosiTheme.inkFaint
-                                            }
-                                            PlainLabel {
-                                                Layout.fillWidth: true
-                                                text: tab.modelData.name
-                                                color: tab.modelData.missing === true ? KodosiTheme.inkFaint
-                                                    : tab.selected || tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                                font.pixelSize: KodosiTheme.fontFootnote
-                                                font.weight: Font.Medium
-                                                elide: Text.ElideMiddle
-                                            }
-                                        }
-                                    }
-                                    background: Item {
-                                        Raised { anchors.fill: parent; radius: KodosiTheme.radiusXs; visible: tab.selected }
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            radius: KodosiTheme.radiusXs
-                                            color: "transparent"
-                                            border.width: tab.visualFocus ? 1.5 : 0
-                                            border.color: KodosiTheme.accentStrong
-                                        }
-                                        BreathingDot { x: 2; y: 2; size: 6; color: KodosiTheme.glowOrange; visible: tab.fresh }
-                                    }
-                                    onClicked: Models.Canvas.pick(root.sessionId, modelData.key)
-                                    T.ContextMenu.onRequested: position => root.openFileMenu(tab.modelData, tab, position)
-                                    onSelectedChanged: keepInView()
-                                    onActiveFocusChanged: keepInView()
-                                    Component.onCompleted: keepInView()
-
-                                    RemoveKey {
-                                        id: removeKey
-
-                                        z: 2
-                                        anchors.right: parent.right
-                                        anchors.rightMargin: 5
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        size: 16
-                                        visible: tab.closing
-                                        objectName: "canvas.remove." + tab.modelData.key
-                                        onClicked: Models.Canvas.remove(root.sessionId, tab.modelData.key)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    KIconButton {
-                        visible: root.session.canControl === true
-                        glyph: "add"
-                        size: 26
-                        objectName: "canvas.files.add"
-                        Accessible.id: objectName
-                        Accessible.name: qsTr("Add a file…")
-                        onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
-                    }
-                    Item { Layout.fillWidth: true }
+                    sessionId: root.sessionId
+                    files: root.files
+                    currentKey: root.currentKey
+                    shelf: root.shelf
+                    canControl: root.session.canControl === true
+                    onMenuRequested: (file, source, position) => root.openFileMenu(file, source, position)
                 }
                 Rectangle {
                     Layout.fillWidth: true
@@ -497,115 +334,12 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
-                    KScrollView {
-                        id: shelfView
-
+                    CanvasShelf {
                         anchors.fill: parent
                         visible: root.shelf
-                        contentWidth: availableWidth
-                        objectName: "canvas.shelf"
-                        Accessible.id: objectName
-
-                        Flow {
-                            x: 16
-                            y: 18
-                            width: shelfView.availableWidth - 32
-                            spacing: 14
-
-                            Repeater {
-                                model: root.files
-
-                                AbstractButton {
-                                    id: card
-
-                                    required property var modelData
-                                    readonly property bool fresh: Models.Canvas.revision >= 0 && Models.Canvas.isNew(root.sessionId, modelData.key)
-
-                                    width: 104
-                                    height: 122
-                                    hoverEnabled: true
-                                    objectName: "canvas.card." + modelData.key
-                                    Accessible.id: objectName
-                                    Accessible.name: modelData.name
-                                    contentItem: Column {
-                                        spacing: 8
-
-                                        Item {
-                                            id: sheet
-
-                                            width: card.width
-                                            height: 76
-                                            transform: [
-                                                Rotation {
-                                                    origin.x: sheet.width / 2
-                                                    origin.y: sheet.height
-                                                    angle: card.hovered ? -1.2 : 0
-
-                                                    Behavior on angle { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
-                                                },
-                                                Translate {
-                                                    y: card.hovered ? -2 : 0
-
-                                                    Behavior on y { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
-                                                }
-                                            ]
-
-                                            Raised {
-                                                anchors.fill: parent
-                                                radius: KodosiTheme.radiusMd
-                                                fill: KodosiTheme.lifted
-                                                elevation: card.hovered ? 2 : 1
-                                                visible: card.modelData.missing !== true
-                                            }
-                                            DashedSlot {
-                                                anchors.fill: parent
-                                                radius: KodosiTheme.radiusMd
-                                                visible: card.modelData.missing === true
-                                            }
-                                            IconTile {
-                                                anchors.centerIn: parent
-                                                iconName: root.glyph(card.modelData.kind)
-                                                tint: card.modelData.missing === true ? KodosiTheme.inkFaint : KodosiTheme.tileAmber
-                                                size: 28
-                                            }
-                                            BreathingDot { x: parent.width - 4; y: -3; size: 7; color: KodosiTheme.glowOrange; visible: card.fresh }
-                                        }
-                                        PlainLabel {
-                                            width: card.width
-                                            text: card.modelData.name
-                                            color: card.modelData.missing === true ? KodosiTheme.inkFaint : KodosiTheme.ink
-                                            font.pixelSize: KodosiTheme.fontFootnote
-                                            font.weight: Font.Medium
-                                            horizontalAlignment: Text.AlignHCenter
-                                            elide: Text.ElideMiddle
-                                        }
-                                        PlainLabel {
-                                            width: card.width
-                                            text: card.modelData.missing === true ? qsTr("Missing")
-                                                : root.kindName(card.modelData.kind, card.modelData.view) + " · " + root.size(card.modelData.bytes || 0)
-                                            color: KodosiTheme.inkFaint
-                                            font.pixelSize: KodosiTheme.fontCaption
-                                            horizontalAlignment: Text.AlignHCenter
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-                                    background: Item {}
-                                    onClicked: Models.Canvas.pick(root.sessionId, modelData.key)
-                                    T.ContextMenu.onRequested: position => root.openFileMenu(card.modelData, card, position)
-
-                                    RemoveKey {
-                                        x: -6
-                                        y: -6
-                                        z: 2
-                                        size: 18
-                                        visible: card.hovered
-                                        backed: true
-                                        objectName: "canvas.card.remove." + card.modelData.key
-                                        onClicked: Models.Canvas.remove(root.sessionId, card.modelData.key)
-                                    }
-                                }
-                            }
-                        }
+                        sessionId: root.sessionId
+                        files: root.files
+                        onMenuRequested: (file, source, position) => root.openFileMenu(file, source, position)
                     }
                     Item {
                         id: documentPlace
@@ -626,7 +360,7 @@ Item {
                             : root.current.missing ? missingView
                             : root.readyKey !== root.current.key ? (root.failure.length > 0 ? failureView : loadingView)
                             : root.current.kind === "picture" ? pictureView
-                            : root.documentKind(root.current.kind) || !Models.CanvasWeb.available ? fileView
+                            : FileKinds.isDocument(root.current.kind) || !Models.CanvasWeb.available ? fileView
                             : pageView
                         onLoaded: key = root.currentKey
                     }

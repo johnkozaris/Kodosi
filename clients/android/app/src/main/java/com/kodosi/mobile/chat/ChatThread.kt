@@ -378,10 +378,10 @@ private fun AgentRow(row: ChatRow, latest: Boolean, findTarget: String?, openFil
         is ChatRow.Kind.Reasoning -> Reasoning(
             row.id,
             kind.text,
-            kind.live,
+            live = true,
             hold,
             reveal = findTarget == row.id,
-            writing = writing(row.id, kind.live)
+            writing = writing(row.id, live = true)
         )
 
         is ChatRow.Kind.CanvasFile -> CanvasResult(kind.name, kind.key in LocalProseShown.current) {

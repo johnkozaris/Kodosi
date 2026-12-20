@@ -66,6 +66,12 @@ QString thumbnail(const QImage& picture)
     return QStringLiteral("data:image/png;base64,") + QString::fromLatin1(pngBytes(square).toBase64());
 }
 
+/// Two pieces of a draft as one, with a space between them where neither brings one.
+QString joined(const QString& before, const QString& after)
+{
+    return before.isEmpty() ? after : after.isEmpty() || before.back().isSpace() ? before + after : before + u' ' + after;
+}
+
 QString text(const QJsonObject& object, const char* key)
 {
     return object.value(QLatin1StringView(key)).toString();
@@ -465,27 +471,30 @@ void SessionChat::followDraft()
 void SessionChat::finishDraft(const QJsonObject& event)
 {
     const auto pending = std::exchange(m_readingDraft, {});
-    if (!m_draft.isEmpty() || sending() || attached())
-        return;
-    m_readingDraft.failed = event.value(QStringLiteral("type")) != QStringLiteral("chat.result");
-    const auto draft = event.value(QStringLiteral("draft")).toObject();
-    if (!m_readingDraft.failed && !draft.isEmpty())
-        changeDraft(text(draft, "text"), draft.value(QStringLiteral("literal")).toBool(), false);
-    else if (!pending.fallback.isEmpty())
+    if (m_draft.isEmpty() && !sending() && !attached()) {
+        m_readingDraft.failed = event.value(QStringLiteral("type")) != QStringLiteral("chat.result");
+        const auto draft = event.value(QStringLiteral("draft")).toObject();
+        if (!m_readingDraft.failed && !draft.isEmpty())
+            changeDraft(text(draft, "text"), draft.value(QStringLiteral("literal")).toBool(), false);
+    }
+    if (!pending.fallback.isEmpty())
         recoverReply(pending.fallback);
 }
 
 void SessionChat::recoverReply(const QString& words)
 {
-    if (!m_readingDraft.request.isEmpty())
-        m_readingDraft.fallback = words;
-    else
-        changeDraft(words, words.trimmed().startsWith(u'/'), !m_readingDraft.failed);
+    if (!m_readingDraft.request.isEmpty()) {
+        m_readingDraft.fallback = joined(m_readingDraft.fallback, words);
+        return;
+    }
+    // A draft that could not be read is not overwritten, so these words are kept without saving.
+    const auto next = joined(m_draft, words);
+    changeDraft(next, next.trimmed().startsWith(u'/'), !m_readingDraft.failed);
 }
 
 void SessionChat::write(const QString& words, bool replace)
 {
-    const auto next = replace || m_draft.isEmpty() ? words : m_draft.back().isSpace() ? m_draft + words : m_draft + u' ' + words;
+    const auto next = replace ? words : joined(m_draft, words);
     changeDraft(next, next.trimmed().startsWith(u'/'));
 }
 
@@ -889,9 +898,12 @@ bool SessionChat::sendAnswer(const QVariantMap& answer)
         return false;
     const bool sent = request({ { QStringLiteral("do"), QStringLiteral("answer") }, { QStringLiteral("ask"), ask }, { QStringLiteral("answer"), given } });
     reply.state = sent ? Reply::State::Sent : Reply::State::Unconfirmed;
-    reply.submitted = text(given, "text");
-    if (sent)
-        reply.words = reply.submitted;
+    if (sent) {
+        // Only a denial carries the typed words. With any other answer they stay, for the message.
+        reply.submitted = text(given, "text");
+        if (!reply.submitted.isEmpty())
+            reply.words = reply.submitted;
+    }
     refreshQuestion();
     return sent;
 }
@@ -912,12 +924,13 @@ void SessionChat::reconcileReplies(bool snapshot)
     if (m_destination != m_chat->destination) {
         m_replies.clear();
         m_readingDraft.fallback.clear();
-    } else if (m_chat->asks.isEmpty() && asking() && m_draft.isEmpty() && !attached()) {
-        const auto& reply = m_replies.at(m_current);
-        if (reply.words != reply.submitted)
-            recoverReply(reply.words);
     }
     const auto previous = std::exchange(m_replies, {});
+    // Words under a question that closed were never sent. They become the message.
+    for (const auto& reply : previous) {
+        if (reply.words != reply.submitted && !reply.words.trimmed().isEmpty() && !m_chat->asks.contains(reply.question))
+            recoverReply(reply.words);
+    }
     for (const auto& value : std::as_const(m_chat->asks)) {
         const auto ask = value.toObject();
         const auto kept = std::ranges::find(previous, ask, &Reply::question);
@@ -1000,6 +1013,7 @@ bool SessionChat::request(const QJsonObject& request)
         return false;
     if (m_documents->send(m_pipe, QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())))
         return true;
+    m_awaitsSnapshot = true;
     setLinked(false);
     return false;
 }
@@ -1889,7 +1903,6 @@ void SessionChat::shape()
             line.insert({
                 { QStringLiteral("summary"), summary },
                 { QStringLiteral("stepsCount"), stepCount },
-                { QStringLiteral("decisionsCount"), decisionsCount },
                 { QStringLiteral("failedCount"), failedCount },
                 { QStringLiteral("helpersCount"), helpersCount },
                 { QStringLiteral("duration"), duration >= 1000 ? ChatWords::duration(duration) : QString {} },

@@ -867,7 +867,7 @@
     <string name="share_text_too_long">텍스트가 한 메시지에 담기에는 너무 깁니다. 줄인 다음 다시 공유하세요.</string>
     <string name="share_answer_first">먼저 세션에서 요청에 답하세요.</string>
     <string name="share_add_message">메시지 추가</string>
-    <string name="share_choose_computer">컴퓨터 선택</string>
+    <string name="choose_computer">컴퓨터 선택</string>
     <string name="share_session_unavailable">이 세션은 더 이상 사용할 수 없습니다.</string>
     <plurals name="share_items_count">
         <item quantity="other">파일 %d개</item>

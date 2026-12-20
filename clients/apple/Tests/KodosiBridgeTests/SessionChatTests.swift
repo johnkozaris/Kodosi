@@ -65,7 +65,7 @@ final class SessionChatTests {
         chat.write("from Notes")
         #expect(chat.draft.isEmpty)
         show(asking: false)
-        #expect(chat.draft == "/plan\n  later from Notes" && chat.literalDraft && chat.quote == "original")
+        #expect(chat.draft == "/plan\n  later Unfinished answer from Notes" && chat.literalDraft && chat.quote == "original")
         show(asking: true, key: "cd")
         chat.draft = "Keep these words"
         show(asking: false, key: "cd")
@@ -264,6 +264,36 @@ final class SessionChatTests {
         #expect(log.take("document.send") == nil)
         reply("Edit")
         #expect(chat.question == nil)
+    }
+
+    @Test func `words under a question become the message when they were not sent`() async throws {
+        try await open()
+        func show(asking: Bool) {
+            let ask = asking ? #"{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}"# : ""
+            chat.receive(Data("""
+            {"snapshot":{"destination":"one","revision":1,"state":"asking","facts":{},"items":[],"asks":[\(ask)]}}
+            """.utf8))
+        }
+        show(asking: true)
+        chat.draft = "Use the staging database"
+        #expect(try chat.answer(#require(chat.question), .plan(.go)))
+        show(asking: false)
+        #expect(chat.draft == "Use the staging database")
+
+        show(asking: true)
+        chat.draft = "Run the linter first"
+        show(asking: false)
+        #expect(chat.draft == "Use the staging database Run the linter first")
+
+        chat.draft = ""
+        show(asking: true)
+        chat.draft = "Never sent"
+        let transport = commands.transport
+        commands.transport = { _ in Int32(KODOSI_FFI_BUSY) }
+        #expect(!chat.submit())
+        commands.transport = transport
+        show(asking: false)
+        #expect(chat.draft == "Never sent")
     }
 
     @Test func `stale text actions cannot change another draft`() throws {

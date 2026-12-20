@@ -774,38 +774,6 @@
 <context>
     <name>CanvasFile</name>
     <message>
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
-    </message>
-    <message>
-        <source>%1 KB</source>
-        <translation>%1 KB</translation>
-    </message>
-    <message>
-        <source>%1 bytes</source>
-        <translation>%1 byte</translation>
-    </message>
-    <message>
-        <source>Page</source>
-        <translation>Σελίδα</translation>
-    </message>
-    <message>
-        <source>PDF</source>
-        <translation>PDF</translation>
-    </message>
-    <message>
-        <source>Sheet</source>
-        <translation>Φύλλο</translation>
-    </message>
-    <message>
-        <source>Presentation</source>
-        <translation>Παρουσίαση</translation>
-    </message>
-    <message>
-        <source>Document</source>
-        <translation>Έγγραφο</translation>
-    </message>
-    <message>
         <source>This computer does not let Kodosi show pages in a sandbox.</source>
         <translation>Αυτός ο υπολογιστής δεν επιτρέπει στο Kodosi να εμφανίζει σελίδες σε sandbox.</translation>
     </message>
@@ -819,47 +787,22 @@
     </message>
 </context>
 <context>
+    <name>CanvasFilesRow</name>
+    <message>
+        <source>All files</source>
+        <translation>Όλα τα αρχεία</translation>
+    </message>
+    <message>
+        <source>%1 is missing</source>
+        <translation>%1: λείπει</translation>
+    </message>
+    <message>
+        <source>Add a file…</source>
+        <translation>Προσθήκη αρχείου…</translation>
+    </message>
+</context>
+<context>
     <name>CanvasPanel</name>
-    <message>
-        <source>Text</source>
-        <translation>Κείμενο</translation>
-    </message>
-    <message>
-        <source>Picture</source>
-        <translation>Εικόνα</translation>
-    </message>
-    <message>
-        <source>PDF</source>
-        <translation>PDF</translation>
-    </message>
-    <message>
-        <source>Document</source>
-        <translation>Έγγραφο</translation>
-    </message>
-    <message>
-        <source>Sheet</source>
-        <translation>Φύλλο</translation>
-    </message>
-    <message>
-        <source>Presentation</source>
-        <translation>Παρουσίαση</translation>
-    </message>
-    <message>
-        <source>Page</source>
-        <translation>Σελίδα</translation>
-    </message>
-    <message>
-        <source>%1 MB</source>
-        <translation>%1 MB</translation>
-    </message>
-    <message>
-        <source>%1 KB</source>
-        <translation>%1 KB</translation>
-    </message>
-    <message>
-        <source>%1 bytes</source>
-        <translation>%1 byte</translation>
-    </message>
     <message>
         <source>Canvas of %1</source>
         <translation>Canvas της συνεδρίας %1</translation>
@@ -887,18 +830,6 @@
     <message>
         <source>Hide canvas</source>
         <translation>Απόκρυψη canvas</translation>
-    </message>
-    <message>
-        <source>All files</source>
-        <translation>Όλα τα αρχεία</translation>
-    </message>
-    <message>
-        <source>%1 is missing</source>
-        <translation>%1: λείπει</translation>
-    </message>
-    <message>
-        <source>Missing</source>
-        <translation>Λείπει</translation>
     </message>
     <message>
         <source>The canvas shows nothing.</source>
@@ -1010,6 +941,13 @@
     <message>
         <source>Copied</source>
         <translation>Αντιγράφηκε</translation>
+    </message>
+</context>
+<context>
+    <name>CanvasShelf</name>
+    <message>
+        <source>Missing</source>
+        <translation>Λείπει</translation>
     </message>
 </context>
 <context>
@@ -2760,6 +2698,49 @@
     <message>
         <source>Effort</source>
         <translation>Ένταση σκέψης</translation>
+    </message>
+</context>
+<context>
+    <name>FileKinds</name>
+    <message>
+        <source>Text</source>
+        <translation>Κείμενο</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>Εικόνα</translation>
+    </message>
+    <message>
+        <source>PDF</source>
+        <translation>PDF</translation>
+    </message>
+    <message>
+        <source>Document</source>
+        <translation>Έγγραφο</translation>
+    </message>
+    <message>
+        <source>Sheet</source>
+        <translation>Φύλλο</translation>
+    </message>
+    <message>
+        <source>Presentation</source>
+        <translation>Παρουσίαση</translation>
+    </message>
+    <message>
+        <source>Page</source>
+        <translation>Σελίδα</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 MB</translation>
+    </message>
+    <message>
+        <source>%1 KB</source>
+        <translation>%1 KB</translation>
+    </message>
+    <message>
+        <source>%1 bytes</source>
+        <translation>%1 byte</translation>
     </message>
 </context>
 <context>

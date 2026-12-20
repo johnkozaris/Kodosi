@@ -1,21 +1,32 @@
 import KodosiBridge
-import KodosiDesign
 import SwiftUI
 
 /// What a canvas holds and the way to each: Files with its count, Browser, and Screen where the session's
 /// computer can show one. A kind with nothing yet is fainter, and a press opens it. Each kind carries its
 /// word while there is room; where there is not, only the chosen one does.
-struct CanvasSwitch: View {
-    @Environment(AppDependencies.self) private var deps
+public struct CanvasSwitch: View {
     @Environment(\.theme) private var theme
     let session: RuntimeSession
+    let store: CanvasStore
     /// The kind the open canvas shows. Nil beside a closed canvas.
     let chosen: CanvasSection?
     /// The kinds carry their words, and the kinds with nothing yet are offered. Off for the short form
     /// beside a closed canvas, which lists only what the canvas holds.
-    var named = false
+    let named: Bool
     let identifier: String
     let press: (CanvasSection) -> Void
+
+    public init(session: RuntimeSession, store: CanvasStore, chosen: CanvasSection?, named: Bool = false, identifier: String,
+                press: @escaping (CanvasSection) -> Void)
+    {
+        self.session = session
+        self.store = store
+        self.chosen = chosen
+        self.named = named
+        self.identifier = identifier
+        self.press = press
+    }
+
     @State private var told: CanvasKeys.Told?
     @State private var tellings = 0
 
@@ -31,7 +42,7 @@ struct CanvasSwitch: View {
         }
     }
 
-    var body: some View {
+    public var body: some View {
         let kinds = kinds
         let canvas = session.canvas
         let newest = canvas?.items.max { $0.changed < $1.changed }
@@ -52,7 +63,7 @@ struct CanvasSwitch: View {
                 }
             }
             .onAppear {
-                if let newest, deps.canvas.isNew(.item(newest), in: session.id) {
+                if let newest, store.isNew(.item(newest), in: session.id) {
                     tell(.files, newest.name)
                 }
             }
@@ -71,7 +82,7 @@ struct CanvasSwitch: View {
     }
 
     private func keys(_ kinds: [CanvasSection], wordy: Bool) -> some View {
-        CanvasKeys(session: session, store: deps.canvas, kinds: kinds, chosen: chosen, named: named, wordy: wordy,
+        CanvasKeys(session: session, store: store, kinds: kinds, chosen: chosen, named: named, wordy: wordy,
                    told: told, identifier: identifier, press: press)
     }
 
@@ -165,7 +176,7 @@ private struct CanvasKeys: View {
                         .allowsHitTesting(false).transition(AnyTransition.pop)
                 }
             }
-            .contentShape(Capsule())
+            .touchTarget(Capsule())
         }
         .buttonStyle(.plain)
         .opacity(there ? 1 : 0.5)
@@ -181,9 +192,9 @@ private extension CanvasSection {
     /// What a press does to a kind the canvas does not hold yet.
     var opening: String {
         switch self {
-        case .files: String(localized: "Add a file…")
-        case .browser: String(localized: "Open Browser")
-        case .screen: String(localized: "Open Screen")
+        case .files: String(localized: "Add a file…", bundle: .module)
+        case .browser: String(localized: "Open Browser", bundle: .module)
+        case .screen: String(localized: "Open Screen", bundle: .module)
         }
     }
 }

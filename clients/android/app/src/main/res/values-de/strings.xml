@@ -889,7 +889,7 @@
     <string name="share_text_too_long">Dieser Text ist zu lang für eine Nachricht. Kürze ihn und teile erneut.</string>
     <string name="share_answer_first">Beantworte zuerst die Anfrage in der Sitzung.</string>
     <string name="share_add_message">Nachricht hinzufügen</string>
-    <string name="share_choose_computer">Computer auswählen</string>
+    <string name="choose_computer">Computer auswählen</string>
     <string name="share_session_unavailable">Diese Sitzung ist nicht mehr verfügbar.</string>
     <plurals name="share_items_count">
         <item quantity="one">%d Datei</item>

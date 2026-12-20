@@ -8,6 +8,7 @@ set_source_files_properties(
     qml/Controls/KIconPaths.qml
     qml/Workbench/AgentOptions.qml
     qml/Workbench/DocumentViews.qml
+    qml/Workbench/FileKinds.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE
 )
 set_source_files_properties(
@@ -510,7 +511,10 @@ qt_add_qml_module(kodosi-ui
         qml/Workbench/CanvasDocument.qml
         qml/Workbench/CanvasFile.qml
         qml/Workbench/CanvasPage.qml
+        qml/Workbench/CanvasFilesRow.qml
         qml/Workbench/CanvasPanel.qml
+        qml/Workbench/CanvasShelf.qml
+        qml/Workbench/FileKinds.qml
         qml/Workbench/CanvasPointer.qml
         qml/Workbench/CanvasScreen.qml
         qml/Workbench/DocumentViews.qml

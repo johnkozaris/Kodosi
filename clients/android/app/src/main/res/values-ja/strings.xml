@@ -867,7 +867,7 @@
     <string name="share_text_too_long">テキストが1件のメッセージに対して長すぎます。短くしてからもう一度共有してください。</string>
     <string name="share_answer_first">先にセッション内のリクエストに回答してください。</string>
     <string name="share_add_message">メッセージを追加</string>
-    <string name="share_choose_computer">コンピュータを選択</string>
+    <string name="choose_computer">コンピュータを選択</string>
     <string name="share_session_unavailable">このセッションはもう利用できません。</string>
     <plurals name="share_items_count">
         <item quantity="other">%d件のファイル</item>

@@ -114,8 +114,6 @@ LocalWebView {
         WebChannel.id: "page"
     }
     AbstractButton {
-        id: askKey
-
         readonly property bool offered: root.askTitle.length > 0 && root.selectedWords.length > 0
         readonly property real middle: (root.selectedPlace.x + root.selectedPlace.width / 2) * root.zoomFactor
 

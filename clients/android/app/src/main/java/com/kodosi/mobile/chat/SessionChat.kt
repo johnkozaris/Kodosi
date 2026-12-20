@@ -57,7 +57,9 @@ internal data class ChatView(
     val linked: Boolean = false,
     val failure: String? = null,
     val canReopen: Boolean = false,
-    val replies: List<ChatReply> = emptyList()
+    val replies: List<ChatReply> = emptyList(),
+    /** The conversation of the replies. It outlives the history, which an idle chat lets go. */
+    val destination: String? = chat?.destination
 ) {
     val state: ChatState get() = chat?.state ?: ChatState.AWAY
     val items: List<ChatItem> get() = chat?.items.orEmpty()
@@ -288,28 +290,25 @@ class SessionChat internal constructor(
             val fallback = draftFallback
             draftFallback = null
             readingDraft = null
-            if (draftKey != key || draft.text.isNotEmpty() || sending.value ||
-                attachments.items.isNotEmpty() || attachments.preparing > 0 || attempt.value != null
+            val saved = value?.string("text")
+            if (saved != null && draftKey == key && draft.text.isEmpty() && !sending.value &&
+                attachments.items.isEmpty() && attachments.preparing == 0 && attempt.value == null
             ) {
-                return@launch
+                savedText = saved
+                literalText = saved.trim().takeIf { value.flag("literal") }
+                draft.setTextAndPlaceCursorAtEnd(saved)
             }
-            if (value == null) {
-                if (fallback != null) recoverReply(fallback)
-                return@launch
-            }
-            savedText = value.string("text") ?: return@launch
-            literalText = savedText.trim().takeIf { value.flag("literal") }
-            draft.setTextAndPlaceCursorAtEnd(savedText)
+            if (fallback != null) recoverReply(fallback)
         }
     }
 
     private fun recoverReply(words: String) {
         if (readingDraft?.isActive == true) {
-            draftFallback = words
+            draftFallback = joinedWords(draftFallback.orEmpty(), words)
         } else {
-            // Do not let the text observer overwrite a draft we couldn't read.
-            if (draftReadFailed) savedText = words
             keep(words)
+            // Do not let the text observer overwrite a draft we couldn't read.
+            if (draftReadFailed) savedText = draft.text.toString()
         }
     }
 
@@ -344,22 +343,10 @@ class SessionChat internal constructor(
     internal fun releaseIdleHistory() {
         if (watchers != 0) return
         val previous = view.value
-        val chat = previous.chat ?: return
+        if (previous.chat == null) return
         awaitsSnapshot = true
         writings.clear()
-        val retained = if (previous.replies.isEmpty()) {
-            null
-        } else {
-            ChatSnapshot(
-                chat.destination,
-                revision,
-                ChatState.AWAY,
-                facts = ChatFacts(),
-                items = emptyList(),
-                asks = chat.asks
-            )
-        }
-        view.value = previous.copy(chat = retained, linked = false)
+        view.value = previous.copy(chat = null, linked = false)
     }
 
     private fun disconnect() {
@@ -429,7 +416,8 @@ class SessionChat internal constructor(
             val current = view.value
             val pipe = link?.pipe ?: return false
             val destination = current.messageDestination ?: return false
-            if (current.facts.agent != promptFor.first) return false
+            // A message on its way goes first, as on the Mac.
+            if (current.facts.agent != promptFor.first || sending.value) return false
             store.sendMessage(pipe, destination, UuidV7.generate(), words, emptyList(), emptyList(), promptFor)
             return true
         } catch (_: RuntimeFailure) {
@@ -552,12 +540,16 @@ class SessionChat internal constructor(
         val sent = request(ChatRequest.Answer(ask.id, answer))
         val words = (answer as? ChatAnswer.Deny)?.text.orEmpty()
         val replies = current.replies.map { reply ->
-            if (reply !== current.reply) return@map reply
-            reply.copy(
-                field = if (sent) TextFieldState(words) else reply.field,
-                submitted = words,
-                state = if (sent) ChatReply.State.SENT else ChatReply.State.UNCONFIRMED
-            )
+            when {
+                reply !== current.reply -> reply
+
+                !sent -> reply.copy(state = ChatReply.State.UNCONFIRMED)
+
+                // Only a denial carries the typed words. With any other answer they stay, for the message.
+                words.isEmpty() -> reply.copy(submitted = "", state = ChatReply.State.SENT)
+
+                else -> reply.copy(field = TextFieldState(words), submitted = words, state = ChatReply.State.SENT)
+            }
         }
         view.update { it.copy(replies = replies) }
         return sent
@@ -726,7 +718,7 @@ class SessionChat internal constructor(
     }
 
     private fun updateQuestions(next: ChatView, snapshot: Boolean = false) {
-        val previous = view.value.takeIf { it.chat?.destination == next.chat?.destination }
+        val previous = view.value.takeIf { it.destination == next.chat?.destination }
         if (previous == null) draftFallback = null
         val replies = next.chat?.asks.orEmpty().map { ask ->
             val kept = previous?.replies?.firstOrNull { it.ask == ask }
@@ -736,14 +728,16 @@ class SessionChat internal constructor(
                 else -> kept
             }
         }
-        val reply = previous?.reply
-        if (replies.isEmpty() && reply != null && draft.text.isEmpty() && attempt.value == null &&
-            attachments.items.isEmpty() && attachments.preparing == 0
-        ) {
+        // Words under a question that closed were never sent. They become the message.
+        previous?.replies?.forEach { reply ->
             val words = reply.field.text.toString()
-            if (words != reply.submitted) recoverReply(words)
+            if (replies.none { it.ask == reply.ask } && words.isNotBlank() &&
+                words != reply.submitted
+            ) {
+                recoverReply(words)
+            }
         }
-        view.value = next.copy(replies = replies)
+        view.value = next.copy(replies = replies, destination = next.chat?.destination)
     }
 
     private companion object {
