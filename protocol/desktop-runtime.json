@@ -25707,6 +25707,9 @@
                 "canWake": {
                   "type": "boolean"
                 },
+                "checkLocalNetwork": {
+                  "type": "boolean"
+                },
                 "deviceId": {
                   "type": "string"
                 },
@@ -25722,9 +25725,6 @@
                       "const": "never"
                     }
                   ]
-                },
-                "localNetworkRefused": {
-                  "type": "boolean"
                 },
                 "note": {
                   "anyOf": [
@@ -25867,7 +25867,7 @@
                     "const": "elsewhere"
                   },
                   {
-                    "const": "refused"
+                    "const": "checkLocalNetwork"
                   },
                   {
                     "const": "failed"

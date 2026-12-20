@@ -162,7 +162,7 @@ private struct MachinePage: View {
             if let problem = machine.power?.problem {
                 VStack(alignment: .leading, spacing: 8) {
                     ErrorNote(message: problem)
-                    if machine.power?.localNetworkRefused == true {
+                    if machine.power?.checkLocalNetwork == true {
                         Button("Open System Settings") { Privacy.open(.localNetwork) }
                             .buttonStyle(.kodosi(.secondary, size: .small))
                             .accessibilityIdentifier("panel.machines.localNetwork")

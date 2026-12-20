@@ -203,9 +203,9 @@ impl OwnNetwork {
                 Err(error) => {
                     tracing::warn!(%error, "the wake signal did not leave this device");
                     if outcome != WakeSignal::Sent
-                        && kodosi_os::network::refused_on_local_network(&error)
+                        && kodosi_os::network::check_local_network(&error)
                     {
-                        outcome = WakeSignal::Refused;
+                        outcome = WakeSignal::CheckLocalNetwork;
                     } else if outcome == WakeSignal::Elsewhere {
                         outcome = WakeSignal::Failed;
                     }
@@ -283,7 +283,7 @@ pub(crate) fn tested_card(details: &WakeDetails) -> Option<&str> {
 pub(crate) struct Roused {
     pub(crate) woke: bool,
     pub(crate) signaled: bool,
-    pub(crate) refused: Option<String>,
+    pub(crate) check_network_on: Option<String>,
     pub(crate) failed: bool,
 }
 
@@ -335,8 +335,10 @@ impl Rouse {
             };
             match here {
                 Ok(WakeSignal::Sent) => roused.signaled = true,
-                Ok(WakeSignal::Refused) => {
-                    roused.refused.get_or_insert_with(|| own_device.clone());
+                Ok(WakeSignal::CheckLocalNetwork) => {
+                    roused
+                        .check_network_on
+                        .get_or_insert_with(|| own_device.clone());
                 }
                 Ok(WakeSignal::Failed) => roused.failed = true,
                 Ok(WakeSignal::Elsewhere) | Err(_) => {}
@@ -356,8 +358,8 @@ impl Rouse {
                     }
                     Some((helper, signal)) = asks.next() => match signal {
                         Some(WakeSignal::Sent) => roused.signaled = true,
-                        Some(WakeSignal::Refused) => {
-                            roused.refused.get_or_insert(helper);
+                        Some(WakeSignal::CheckLocalNetwork) => {
+                            roused.check_network_on.get_or_insert(helper);
                         }
                         Some(WakeSignal::Failed) => roused.failed = true,
                         Some(WakeSignal::Elsewhere) => {

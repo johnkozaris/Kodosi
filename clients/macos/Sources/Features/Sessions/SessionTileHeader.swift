@@ -162,7 +162,7 @@ struct SessionTileHeader: View {
                 Text(power?.problem ?? session.statusLabel).appTextStyle(.caption).foregroundStyle(theme.colors.caution).lineLimit(1)
                     .help(power?.problem ?? "")
                     .accessibilityIdentifier("\(stageId).offline")
-                if power?.localNetworkRefused == true {
+                if power?.checkLocalNetwork == true {
                     IconButton(title: "Open System Settings", symbol: .settings, identifier: "\(stageId).offline.localNetwork", size: 24) {
                         Privacy.open(.localNetwork)
                     }

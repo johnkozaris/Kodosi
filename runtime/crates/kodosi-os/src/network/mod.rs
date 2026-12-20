@@ -112,9 +112,13 @@ pub fn wake(from: &Link, sleepers: &[Hardware]) -> io::Result<()> {
     Ok(())
 }
 
-pub fn refused_on_local_network(error: &io::Error) -> bool {
-    cfg!(any(target_os = "macos", target_os = "android"))
-        && error.kind() == io::ErrorKind::PermissionDenied
+pub fn check_local_network(error: &io::Error) -> bool {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => cfg!(any(target_os = "macos", target_os = "android")),
+        // On macOS a blocked local broadcast can look like a missing route.
+        io::ErrorKind::HostUnreachable => cfg!(target_os = "macos"),
+        _ => false,
+    }
 }
 
 const PLAIN: usize = 6 + 16 * 6;

@@ -2542,7 +2542,7 @@ impl WakeDetails {
 pub enum WakeSignal {
     Sent,
     Elsewhere,
-    Refused,
+    CheckLocalNetwork,
     Failed,
 }
 
@@ -2582,7 +2582,7 @@ pub struct ComputerPower {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<Text>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub local_network_refused: bool,
+    pub check_local_network: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sleep_warning: Option<Text>,
     pub can_wake: bool,

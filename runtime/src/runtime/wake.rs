@@ -45,14 +45,14 @@ struct Ask {
 
 struct FailedWake {
     message: Text,
-    local_network_refused: bool,
+    check_local_network: bool,
 }
 
 impl FailedWake {
     const fn text(message: Text) -> Self {
         Self {
             message,
-            local_network_refused: false,
+            check_local_network: false,
         }
     }
 }
@@ -199,10 +199,10 @@ fn did_not_wake(roused: &Roused, details: &WakeDetails, helper: Option<&str>) ->
         }
     } else if let Some(helper) = helper {
         text!(
-            "It did not wake. Kodosi on {helper} cannot use the local network.",
+            "It did not wake. Check the network connection and Kodosi's Local Network access on {helper}.",
             helper = helper
         )
-    } else if roused.failed {
+    } else if roused.failed || roused.check_network_on.is_some() {
         text!("It did not wake.")
     } else {
         nobody_there()
@@ -316,7 +316,7 @@ impl Runtime {
                 wakes: sign(ability, false),
                 note: expectation(ability),
                 problem: None,
-                local_network_refused: false,
+                check_local_network: false,
                 sleep_warning: None,
                 can_wake: false,
                 can_test: false,
@@ -342,7 +342,7 @@ impl Runtime {
             let problem = failed
                 .map(|failed| failed.message.clone())
                 .or_else(|| (usable && connected && !online && !sender).then(nobody_there));
-            let local_network_refused = failed.is_some_and(|failed| failed.local_network_refused);
+            let check_local_network = failed.is_some_and(|failed| failed.check_local_network);
             let sleep_warning = if online {
                 sleep_warning(ability, !sender)
             } else {
@@ -357,7 +357,7 @@ impl Runtime {
                 wakes: sign(ability, can_test),
                 note: expectation(ability),
                 problem,
-                local_network_refused,
+                check_local_network,
                 sleep_warning,
                 can_wake,
                 can_test,
@@ -736,14 +736,17 @@ impl Runtime {
         let labels = self.device_labels();
         if !roused.woke && !self.wakes.is_online(device) && labels.contains_key(device) {
             let helper = roused
-                .refused
+                .check_network_on
                 .as_ref()
                 .and_then(|helper| labels.get(helper));
             let own_device = self.network.identity().map(|identity| identity.device_id);
-            let local_network_refused =
-                !roused.signaled && roused.refused.is_some() && roused.refused == own_device;
-            let message = if local_network_refused {
-                text!("It did not wake. Kodosi cannot use the local network on this device.")
+            let check_local_network = !roused.signaled
+                && roused.check_network_on.is_some()
+                && roused.check_network_on == own_device;
+            let message = if check_local_network {
+                text!(
+                    "It did not wake. Check the network connection and Kodosi's Local Network access on this device."
+                )
             } else {
                 did_not_wake(roused, details, helper.map(String::as_str))
             };
@@ -751,7 +754,7 @@ impl Runtime {
                 device.to_owned(),
                 FailedWake {
                     message,
-                    local_network_refused,
+                    check_local_network,
                 },
             );
         }
@@ -921,6 +924,28 @@ mod tests {
         );
         runtime.hosts_heard(&json!(["helper"]));
         (runtime, root)
+    }
+
+    #[tokio::test]
+    async fn wake_only_offers_local_settings_for_a_problem_on_this_device() {
+        let (mut runtime, _root) = computers();
+        let details = runtime.known("desk").unwrap().details.clone();
+        let mut offers_settings = |sender: &str, signaled| {
+            let result = Roused {
+                signaled,
+                check_network_on: Some(sender.into()),
+                ..Roused::default()
+            };
+            runtime.roused("desk", &details, &result);
+            runtime.power_event()["computers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|power| power["deviceId"] == "desk" && power["checkLocalNetwork"] == true)
+        };
+        assert!(offers_settings("this-device", false));
+        assert!(!offers_settings("helper", false));
+        assert!(!offers_settings("this-device", true));
     }
 
     #[tokio::test]

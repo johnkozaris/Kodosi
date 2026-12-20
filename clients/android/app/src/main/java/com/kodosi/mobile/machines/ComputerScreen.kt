@@ -172,7 +172,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
             power?.problem?.let { problem ->
                 item {
                     val action: (@Composable () -> Unit)? = if (
-                        power.localNetworkRefused &&
+                        power.checkLocalNetwork &&
                         localNetwork != null &&
                         !localNetwork.granted
                     ) {
