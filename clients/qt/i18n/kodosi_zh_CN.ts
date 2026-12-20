@@ -1549,36 +1549,12 @@
         <translation>操作</translation>
     </message>
     <message>
-        <source>New session</source>
-        <translation>新建会话</translation>
-    </message>
-    <message>
-        <source>Quick terminal</source>
-        <translation>快速终端</translation>
-    </message>
-    <message>
-        <source>Resume a conversation</source>
-        <translation>继续对话</translation>
-    </message>
-    <message>
-        <source>New project</source>
-        <translation>新建项目</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>设置</translation>
-    </message>
-    <message>
         <source>Go to a session, a project or a person</source>
         <translation>前往会话、项目或某人</translation>
     </message>
     <message>
         <source>Nothing matches.</source>
         <translation>没有匹配项。</translation>
-    </message>
-    <message>
-        <source>Notes</source>
-        <translation>笔记</translation>
     </message>
 </context>
 <context>
@@ -6248,6 +6224,26 @@
         <translation>共享</translation>
     </message>
     <message>
+        <source>Find in chat</source>
+        <translation>在聊天中查找</translation>
+    </message>
+    <message>
+        <source>Chat or terminal</source>
+        <translation>聊天或终端</translation>
+    </message>
+    <message>
+        <source>Show or hide the canvas</source>
+        <translation>显示或隐藏画布</translation>
+    </message>
+    <message>
+        <source>Files on the canvas</source>
+        <translation>画布上的文件</translation>
+    </message>
+    <message>
+        <source>Browser on the canvas</source>
+        <translation>画布上的浏览器</translation>
+    </message>
+    <message>
         <source>Previous session</source>
         <translation>上一个会话</translation>
     </message>
@@ -6276,8 +6272,16 @@
         <translation>会话 1 到 9</translation>
     </message>
     <message>
+        <source>Single or grid view</source>
+        <translation>单一视图或网格视图</translation>
+    </message>
+    <message>
         <source>Go to</source>
         <translation>前往</translation>
+    </message>
+    <message>
+        <source>New project</source>
+        <translation>新建项目</translation>
     </message>
     <message>
         <source>Show or hide the sidebar</source>
@@ -6294,6 +6298,14 @@
     <message>
         <source>Notes</source>
         <translation>笔记</translation>
+    </message>
+    <message>
+        <source>Machines</source>
+        <translation>电脑</translation>
+    </message>
+    <message>
+        <source>Friends</source>
+        <translation>好友</translation>
     </message>
     <message>
         <source>Settings</source>

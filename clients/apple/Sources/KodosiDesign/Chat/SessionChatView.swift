@@ -70,7 +70,7 @@ public struct SessionChatView<ModelKey: View>: View {
     private var dock: some View {
         #if os(macOS)
             ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, focusRequest: $focusRequest,
-                     modelKey: modelKey, goOn: goOn, showTerminal: showTerminal, find: { finding.wrappedValue.toggle() }, sent: sent)
+                     modelKey: modelKey, goOn: goOn, showTerminal: showTerminal, sent: sent)
         #else
             ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, modelKey: modelKey, goOn: goOn,
                      showTerminal: showTerminal, find: { finding.wrappedValue.toggle() }, sent: sent)

@@ -1561,36 +1561,12 @@
         <translation>Aktionen</translation>
     </message>
     <message>
-        <source>New session</source>
-        <translation>Neue Session</translation>
-    </message>
-    <message>
-        <source>Quick terminal</source>
-        <translation>Schnelles Terminal</translation>
-    </message>
-    <message>
-        <source>Resume a conversation</source>
-        <translation>Unterhaltung fortsetzen</translation>
-    </message>
-    <message>
-        <source>New project</source>
-        <translation>Neues Projekt</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>Einstellungen</translation>
-    </message>
-    <message>
         <source>Go to a session, a project or a person</source>
         <translation>Zu einer Session, einem Projekt oder einer Person</translation>
     </message>
     <message>
         <source>Nothing matches.</source>
         <translation>Keine Treffer.</translation>
-    </message>
-    <message>
-        <source>Notes</source>
-        <translation>Notizen</translation>
     </message>
 </context>
 <context>
@@ -6281,6 +6257,26 @@
         <translation>Teilen</translation>
     </message>
     <message>
+        <source>Find in chat</source>
+        <translation>Im Chat suchen</translation>
+    </message>
+    <message>
+        <source>Chat or terminal</source>
+        <translation>Chat oder Terminal</translation>
+    </message>
+    <message>
+        <source>Show or hide the canvas</source>
+        <translation>Canvas ein-/ausblenden</translation>
+    </message>
+    <message>
+        <source>Files on the canvas</source>
+        <translation>Dateien im Canvas</translation>
+    </message>
+    <message>
+        <source>Browser on the canvas</source>
+        <translation>Browser im Canvas</translation>
+    </message>
+    <message>
         <source>Previous session</source>
         <translation>Vorherige Session</translation>
     </message>
@@ -6309,8 +6305,16 @@
         <translation>Session 1 bis 9</translation>
     </message>
     <message>
+        <source>Single or grid view</source>
+        <translation>Einzel- oder Rasteransicht</translation>
+    </message>
+    <message>
         <source>Go to</source>
         <translation>Gehe zu</translation>
+    </message>
+    <message>
+        <source>New project</source>
+        <translation>Neues Projekt</translation>
     </message>
     <message>
         <source>Show or hide the sidebar</source>
@@ -6327,6 +6331,14 @@
     <message>
         <source>Notes</source>
         <translation>Notizen</translation>
+    </message>
+    <message>
+        <source>Machines</source>
+        <translation>Rechner</translation>
+    </message>
+    <message>
+        <source>Friends</source>
+        <translation>Freunde</translation>
     </message>
     <message>
         <source>Settings</source>

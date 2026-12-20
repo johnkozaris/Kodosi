@@ -19,9 +19,6 @@ ApplicationWindow {
         : qsTr("Kodosi was updated. Restart it to use the new version.")
     readonly property bool drawsTitleBar: Qt.platform.os === "windows"
     readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
-    readonly property string sessionInFront: Models.DesktopState.activeView === Models.DesktopState.Sessions
-        ? Models.DesktopState.selectedSessionId
-        : Models.DesktopState.activeView === Models.DesktopState.Projects ? (projectsLoader.item as ProjectsView)?.shownTerminal ?? "" : ""
     readonly property string deviceNotice: {
         if (!Models.Account.signedIn
             || (Models.DesktopState.activeView === Models.DesktopState.Settings && (settingsLoader.item as SettingsView)?.section === 3))
@@ -115,8 +112,7 @@ ApplicationWindow {
     }
     function openNumberedTerminal(number: int): void {
         const staged = Models.DesktopState.stagedSessionIds;
-        if (staged.length > 0)
-            Models.SessionActions.activate(staged[number === 9 ? staged.length - 1 : Math.min(number, staged.length) - 1]);
+        Models.SessionActions.activate(staged[number === 9 ? staged.length - 1 : Math.min(number, staged.length) - 1]);
     }
     function selectAdjacentSession(offset: int): void {
         Models.DesktopState.selectAdjacentSession(offset);
@@ -125,6 +121,170 @@ ApplicationWindow {
     function comeToFront(): void {
         if (!window.active)
             Models.DesktopState.bringToFront();
+    }
+    /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
+    function findsInDosi(): bool {
+        const desktop = Models.DesktopState;
+        return desktop.dosiOpen && desktop.sidebarOpen && Models.Dosi.rows.length > 0
+            && (desktop.dosiTakesKeys || Models.AppState.frontSessionId().length === 0);
+    }
+    /// Whether a command of Models.Shortcuts can run now.
+    function canPerform(command: string): bool {
+        const desktop = Models.DesktopState;
+        const stage = desktop.activeView === Models.DesktopState.Sessions && !views.dosiCanvas;
+        const selected = stage && desktop.selectedSessionId.length > 0;
+        const front = Models.AppState.frontSessionId();
+        switch (command) {
+        case "close":
+            return selected || views.dosiCanvas;
+        case "minimize":
+        case "zoom":
+        case "details":
+        case "leftTerminal":
+        case "rightTerminal":
+        case "upTerminal":
+        case "downTerminal":
+            return selected;
+        case "previousTerminal":
+        case "nextTerminal":
+        case "numberedTerminal":
+            return stage && desktop.stagedSessionIds.length > 0;
+        case "layout":
+            return stage;
+        case "share":
+        case "canvas":
+        case "canvasFiles":
+            return front.length > 0;
+        case "canvasBrowser":
+            return Models.Sessions.presentationForSession(front).canControl === true;
+        case "face":
+            return Models.Sessions.presentationForSession(front).canSwitchFace === true;
+        case "findInChat":
+            return front.length > 0 || window.findsInDosi();
+        case "newProject":
+            return window.accountReady;
+        case "dosi":
+            return desktop.dosiOn;
+        case "stopDosi":
+            return Models.Dosi.busy && desktop.dosiOpen && desktop.sidebarOpen;
+        case "notes":
+            return notes.offered;
+        default:
+            return true;
+        }
+    }
+    /// Runs a command of Models.Shortcuts. The digit is for "Session 1 to 9".
+    function perform(command: string, number: int): void {
+        const desktop = Models.DesktopState;
+        const front = Models.AppState.frontSessionId();
+        switch (command) {
+        case "newTerminal":
+            window.openLauncher("");
+            break;
+        case "sameAgent":
+            Models.SessionActions.createSameAgent();
+            break;
+        case "quickTerminal":
+            Models.SessionActions.createQuick();
+            break;
+        case "resume":
+            window.historyView().openModal();
+            break;
+        case "close":
+            if (views.dosiCanvas)
+                desktop.dosiCanvasShown = false;
+            else
+                closeConfirmation.ask(desktop.selectedSessionId, Models.Sessions.presentationForSession(desktop.selectedSessionId).name || "");
+            break;
+        case "minimize":
+            Models.SessionActions.minimize(desktop.selectedSessionId);
+            break;
+        case "zoom":
+            desktop.toggleFocusForSelectedSession();
+            break;
+        case "details":
+            window.sessionDetails().openSession(desktop.selectedSessionId);
+            break;
+        case "share":
+            if (Models.Sessions.presentationForSession(front).isOwner === true)
+                window.shareSheet().openSession(front);
+            else
+                window.sessionDetails().openSession(front);
+            break;
+        case "findInChat":
+            if (window.findsInDosi())
+                desktop.dosiFindRequested();
+            else
+                desktop.findRequested(front);
+            break;
+        case "face":
+            Models.SessionActions.pickFace(front, Models.Sessions.presentationForSession(front).shownFace === "chat" ? "terminal" : "chat");
+            break;
+        case "canvas":
+            if (Models.AppState.canvasOpen(front))
+                Models.AppState.closeCanvas(front);
+            else
+                Models.AppState.openCanvas(front);
+            break;
+        case "canvasFiles":
+            Models.AppState.openCanvas(front, "files");
+            break;
+        case "canvasBrowser":
+            Models.Canvas.openBrowser(front);
+            Models.AppState.openCanvas(front, "browser");
+            break;
+        case "previousTerminal":
+            window.selectAdjacentSession(-1);
+            break;
+        case "nextTerminal":
+            window.selectAdjacentSession(1);
+            break;
+        case "leftTerminal":
+        case "rightTerminal":
+        case "upTerminal":
+        case "downTerminal":
+            window.openTerminalBeside(command.slice(0, -"Terminal".length));
+            break;
+        case "numberedTerminal":
+            window.openNumberedTerminal(number);
+            break;
+        case "layout":
+            desktop.setStageLayoutMode(desktop.stageLayoutMode === Models.DesktopState.Focus ? Models.DesktopState.Grid : Models.DesktopState.Focus);
+            break;
+        case "goTo":
+            window.commandPalette().open();
+            break;
+        case "newProject":
+            window.openNewProject();
+            break;
+        case "sidebar":
+            desktop.sidebarOpen = !desktop.sidebarOpen;
+            break;
+        case "dosi":
+            if (Models.Dosi.state === "unavailable")
+                window.showDosiSettings();
+            else
+                desktop.toggleDosi();
+            break;
+        case "stopDosi":
+            Models.Dosi.stop();
+            break;
+        case "notes":
+            notes.open();
+            break;
+        case "machines":
+            window.machinesSheet().openAt("");
+            break;
+        case "friends":
+            desktop.activeView = Models.DesktopState.People;
+            break;
+        case "settings":
+            desktop.activeView = Models.DesktopState.Settings;
+            break;
+        case "fullScreen":
+            window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen;
+            break;
+        }
     }
 
     color: KodosiTheme.ground
@@ -548,11 +708,8 @@ ApplicationWindow {
         id: paletteLoader
         active: false
         sourceComponent: CommandPalette {
-            notesOffered: notes.offered
-            onNewTerminalRequested: window.openLauncher("")
-            onNewProjectRequested: window.openNewProject()
-            onNotesRequested: notes.open()
-            onResumeRequested: window.historyView().openModal()
+            offers: command => window.canPerform(command)
+            onCommandRequested: command => window.perform(command, 0)
         }
     }
     Loader {
@@ -570,174 +727,25 @@ ApplicationWindow {
                 window.openLauncher("");
         }
     }
-    Shortcut {
-        context: Qt.ApplicationShortcut
-        enabled: !window.modalOpen
-        sequences: Models.Shortcuts.keys.newTerminal
-
-        onActivated: {
-            window.comeToFront();
-            window.openLauncher("");
-        }
-    }
-    Shortcut {
-        autoRepeat: false
-        context: Qt.ApplicationShortcut
-        enabled: !window.modalOpen
-        sequences: Models.Shortcuts.keys.sameAgent
-
-        onActivated: {
-            window.comeToFront();
-            Models.SessionActions.createSameAgent();
-        }
-    }
-    Shortcut {
-        autoRepeat: false
-        context: Qt.ApplicationShortcut
-        enabled: !window.modalOpen
-        sequences: Models.Shortcuts.keys.quickTerminal
-
-        onActivated: {
-            window.comeToFront();
-            Models.SessionActions.createQuick();
-        }
-    }
-    Shortcut {
-        context: Qt.ApplicationShortcut
-        enabled: !window.modalOpen
-        sequences: Models.Shortcuts.keys.goTo.concat(["Ctrl+K"])
-
-        onActivated: {
-            window.comeToFront();
-            window.commandPalette().open();
-        }
-    }
-    Shortcut {
-        context: Qt.ApplicationShortcut
-        enabled: !window.modalOpen
-        sequences: Models.Shortcuts.keys.resume
-
-        onActivated: {
-            window.comeToFront();
-            window.historyView().openModal();
-        }
-    }
-    Shortcut {
-        context: Qt.ApplicationShortcut
-        enabled: !window.modalOpen
-        sequences: Models.Shortcuts.keys.settings.concat(["Ctrl+,"])
-
-        onActivated: {
-            window.comeToFront();
-            Models.DesktopState.activeView = Models.DesktopState.Settings;
-        }
-    }
-    Shortcut {
-        enabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions
-            && Models.DesktopState.selectedSessionId.length > 0
-        sequences: Models.Shortcuts.keys.details
-
-        onActivated: window.sessionDetails().openSession(Models.DesktopState.selectedSessionId)
-    }
-    Shortcut {
-        enabled: !window.modalOpen && window.sessionInFront.length > 0
-        sequences: Models.Shortcuts.keys.share
-
-        onActivated: {
-            const id = window.sessionInFront;
-            if (Models.Sessions.presentationForSession(id).isOwner === true)
-                window.shareSheet().openSession(id);
-            else
-                window.sessionDetails().openSession(id);
-        }
-    }
-    Shortcut {
-        enabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions
-        sequences: Models.Shortcuts.keys.previousTerminal
-
-        onActivated: window.selectAdjacentSession(-1)
-    }
-    Shortcut {
-        enabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions
-        sequences: Models.Shortcuts.keys.nextTerminal
-
-        onActivated: window.selectAdjacentSession(1)
-    }
     Instantiator {
-        model: ["left", "right", "up", "down"]
+        model: Models.Shortcuts.bindings
 
         Shortcut {
-            required property string modelData
+            required property var modelData
 
-            enabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions
-            sequences: Models.Shortcuts.keys[modelData + "Terminal"]
+            autoRepeat: modelData.repeats
+            context: modelData.everywhere ? Qt.ApplicationShortcut : Qt.WindowShortcut
+            enabled: !window.modalOpen
+            sequences: modelData.sequences
 
-            onActivated: window.openTerminalBeside(modelData)
+            onActivated: {
+                if (!window.canPerform(modelData.action))
+                    return;
+                if (modelData.everywhere)
+                    window.comeToFront();
+                window.perform(modelData.action, modelData.number);
+            }
         }
-    }
-    Instantiator {
-        model: 9
-
-        Shortcut {
-            required property int index
-
-            enabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions
-            sequences: Models.Shortcuts.keys.numberedTerminal.map(key => key.slice(0, -1) + (index + 1))
-
-            onActivated: window.openNumberedTerminal(index + 1)
-        }
-    }
-    Shortcut {
-        enabled: !window.modalOpen && Models.DesktopState.dosiOn
-        sequences: Models.Shortcuts.keys.dosi
-
-        onActivated: Models.Dosi.state === "unavailable" ? window.showDosiSettings() : Models.DesktopState.toggleDosi()
-    }
-    Shortcut {
-        enabled: !window.modalOpen && Models.Dosi.busy && Models.DesktopState.dosiOpen && Models.DesktopState.sidebarOpen
-        sequences: Models.Shortcuts.keys.stopDosi
-
-        onActivated: Models.Dosi.stop()
-    }
-    Shortcut {
-        enabled: !window.modalOpen && notes.offered
-        sequences: Models.Shortcuts.keys.notes
-
-        onActivated: notes.open()
-    }
-    Shortcut {
-        enabled: !window.modalOpen
-        sequences: Models.Shortcuts.keys.sidebar
-
-        onActivated: Models.DesktopState.sidebarOpen = !Models.DesktopState.sidebarOpen
-    }
-    Shortcut {
-        enabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions
-        sequences: Models.Shortcuts.keys.zoom
-
-        onActivated: Models.DesktopState.toggleFocusForSelectedSession()
-    }
-    Shortcut {
-        enabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions
-        sequences: Models.Shortcuts.keys.minimize
-
-        onActivated: Models.SessionActions.minimize(Models.DesktopState.selectedSessionId)
-    }
-    Shortcut {
-        enabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions
-            && Models.DesktopState.selectedSessionId.length > 0
-        sequences: Models.Shortcuts.keys.close
-
-        onActivated: {
-            const id = Models.DesktopState.selectedSessionId;
-            closeConfirmation.ask(id, Models.Sessions.presentationForSession(id).name || "");
-        }
-    }
-    Shortcut {
-        enabled: !window.modalOpen
-        sequences: Models.Shortcuts.keys.fullScreen
-
-        onActivated: window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
     }
     CloseSessionDialog {
         id: closeConfirmation

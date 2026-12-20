@@ -42,6 +42,9 @@ Los atajos siguen los predeterminados de Ghostty y se pueden personalizar en **A
 - De ⌘1 a ⌘9 (de Alt+1 a Alt+9 en Linux y Windows): cambia a una sesión por su posición.
 - ⌥⌘ y teclas de flecha (Ctrl+Alt y teclas de flecha): muévete a una sesión contigua.
 - ⌘W: cierra la sesión seleccionada.
+- ⌘F: busca palabras en el chat en el que trabajas.
+- ⌥⌘C, ⌥⌘B y ⌥⌘G (Ctrl+Alt+C, B y G): cambia una sesión entre chat y terminal, muestra u oculta
+  su lienzo y cambia entre la vista única y la de cuadrícula.
 - ⌘↑ y ⌘↓: salta entre prompts de la shell en zsh y en versiones modernas de bash (no en el bash
   3.2 incluido en macOS).
 

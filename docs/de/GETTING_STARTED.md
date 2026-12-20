@@ -43,6 +43,9 @@ Kurzbefehle** anpassen:
 - ⌘1 bis ⌘9 (Alt+1 bis Alt+9 unter Linux und Windows): nach Position zu einer Session wechseln.
 - ⌥⌘ + Pfeiltasten (Strg+Alt + Pfeiltasten): zur benachbarten Session wechseln.
 - ⌘W: die ausgewählte Session schließen.
+- ⌘F: Wörter im Chat suchen, in dem du arbeitest.
+- ⌥⌘C, ⌥⌘B und ⌥⌘G (Strg+Alt+C, B und G): eine Session zwischen Chat und Terminal umschalten, ihr
+  Canvas ein- oder ausblenden und zwischen Einzel- und Rasteransicht wechseln.
 - ⌘↑ und ⌘↓: in zsh und aktuellem bash zwischen Shell-Prompts springen (nicht in der mit macOS
   gelieferten bash 3.2).
 

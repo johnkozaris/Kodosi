@@ -26,7 +26,6 @@ Item {
     readonly property real side: (width - column) / 2
     property bool following: true
     property bool settled: false
-    required property bool acceptsFindShortcut
 
     function rowHits(line: var, needle: string): var {
         const has = text => !!text && String(text).toLowerCase().includes(needle)
@@ -162,11 +161,6 @@ Item {
         }
     }
 
-    Shortcut {
-        sequence: "Ctrl+Shift+F"
-        enabled: root.visible && root.acceptsFindShortcut
-        onActivated: root.find()
-    }
     ChatFindBar {
         id: findBar
 

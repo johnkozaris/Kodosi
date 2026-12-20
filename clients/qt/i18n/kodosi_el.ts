@@ -1561,36 +1561,12 @@
         <translation>Ενέργειες</translation>
     </message>
     <message>
-        <source>New session</source>
-        <translation>Νέα συνεδρία</translation>
-    </message>
-    <message>
-        <source>Quick terminal</source>
-        <translation>Γρήγορο τερματικό</translation>
-    </message>
-    <message>
-        <source>Resume a conversation</source>
-        <translation>Συνέχιση συζήτησης</translation>
-    </message>
-    <message>
-        <source>New project</source>
-        <translation>Νέο έργο</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>Ρυθμίσεις</translation>
-    </message>
-    <message>
         <source>Go to a session, a project or a person</source>
         <translation>Μετάβαση σε συνεδρία, έργο ή άτομο</translation>
     </message>
     <message>
         <source>Nothing matches.</source>
         <translation>Δεν βρέθηκε τίποτα.</translation>
-    </message>
-    <message>
-        <source>Notes</source>
-        <translation>Σημειώσεις</translation>
     </message>
 </context>
 <context>
@@ -6281,6 +6257,26 @@
         <translation>Κοινή χρήση</translation>
     </message>
     <message>
+        <source>Find in chat</source>
+        <translation>Αναζήτηση στη συνομιλία</translation>
+    </message>
+    <message>
+        <source>Chat or terminal</source>
+        <translation>Συνομιλία ή τερματικό</translation>
+    </message>
+    <message>
+        <source>Show or hide the canvas</source>
+        <translation>Εμφάνιση ή απόκρυψη canvas</translation>
+    </message>
+    <message>
+        <source>Files on the canvas</source>
+        <translation>Αρχεία στο canvas</translation>
+    </message>
+    <message>
+        <source>Browser on the canvas</source>
+        <translation>Browser στο canvas</translation>
+    </message>
+    <message>
         <source>Previous session</source>
         <translation>Προηγούμενη συνεδρία</translation>
     </message>
@@ -6309,8 +6305,16 @@
         <translation>Συνεδρία 1 έως 9</translation>
     </message>
     <message>
+        <source>Single or grid view</source>
+        <translation>Μονή προβολή ή πλέγμα</translation>
+    </message>
+    <message>
         <source>Go to</source>
         <translation>Μετάβαση</translation>
+    </message>
+    <message>
+        <source>New project</source>
+        <translation>Νέο έργο</translation>
     </message>
     <message>
         <source>Show or hide the sidebar</source>
@@ -6327,6 +6331,14 @@
     <message>
         <source>Notes</source>
         <translation>Σημειώσεις</translation>
+    </message>
+    <message>
+        <source>Machines</source>
+        <translation>Υπολογιστές</translation>
+    </message>
+    <message>
+        <source>Friends</source>
+        <translation>Φίλοι</translation>
     </message>
     <message>
         <source>Settings</source>

@@ -42,6 +42,9 @@ Le scorciatoie riprendono quelle predefinite di Ghostty e si possono personalizz
 - Da ⌘1 a ⌘9 (da Alt+1 ad Alt+9 su Linux e Windows): passa a una sessione in base alla posizione.
 - ⌥⌘ + tasti freccia (Ctrl+Alt + tasti freccia): spostati su una sessione adiacente.
 - ⌘W: chiudi la sessione selezionata.
+- ⌘F: trova parole nella chat in cui lavori.
+- ⌥⌘C, ⌥⌘B e ⌥⌘G (Ctrl+Alt+C, B e G): passa una sessione da chat a terminale, mostra o nascondi
+  il suo canvas e passa dalla vista singola a quella a griglia.
 - ⌘↑ e ⌘↓: salta da un prompt della shell all'altro in zsh e nelle versioni recenti di bash (non
   in bash 3.2 integrato in macOS).
 

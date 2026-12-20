@@ -162,12 +162,12 @@ void DesktopStateModel::setDosiCanvasComputer(const QString& value)
     m_dosiCanvasComputer = value;
     emit dosiCanvasChanged();
 }
-void DesktopStateModel::setDosiComposing(bool value)
+void DesktopStateModel::setDosiTakesKeys(bool value)
 {
-    if (m_dosiComposing == value)
+    if (m_dosiTakesKeys == value)
         return;
-    m_dosiComposing = value;
-    emit dosiComposingChanged();
+    m_dosiTakesKeys = value;
+    emit dosiTakesKeysChanged();
 }
 void DesktopStateModel::setDosiOn(bool value)
 {

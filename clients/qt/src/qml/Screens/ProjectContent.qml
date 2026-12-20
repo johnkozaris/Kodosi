@@ -637,11 +637,7 @@ Item {
                                 canvasSession: root.terminalShown && root.presentation.showsCanvas === true ? tile?.session : null
                                 wide: root.presentation.canvasWide === true
                                 chosenWidth: root.presentation.canvasWidth || 0
-                                onHideRequested: {
-                                    Models.Canvas.closeCanvas(root.shownTerminal);
-                                    Models.Projects.setPresentation("showsCanvas", false);
-                                    Models.Projects.setPresentation("canvasWide", false);
-                                }
+                                onHideRequested: Models.AppState.closeCanvas(root.shownTerminal)
                                 onWideChosen: chosen => Models.Projects.setPresentation("canvasWide", chosen)
                                 onWidthChosen: chosen => Models.Projects.setPresentation("canvasWidth", chosen)
                                 onAsked: tile?.forceTerminalFocus()
@@ -665,10 +661,7 @@ Item {
                                         onInspectSessionRequested: id => root.inspectSessionRequested(id)
                                         onShareSessionRequested: id => root.shareSessionRequested(id)
                                         onDevicesRequested: root.devicesRequested()
-                                        onCanvasRequested: section => {
-                                            Models.Canvas.open(root.shownTerminal, section);
-                                            Models.Projects.setPresentation("showsCanvas", true);
-                                        }
+                                        onCanvasRequested: section => Models.AppState.openCanvas(root.shownTerminal, section)
                                         Component.onCompleted: Qt.callLater(forceTerminalFocus)
                                     }
                                 }

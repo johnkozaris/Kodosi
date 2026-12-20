@@ -21,7 +21,7 @@ extension AppDependencies {
         let inNotes = place == .notes
         guard chord.key != "↩" || !(inNotes || window.firstResponder is NSText) else { return false }
         guard canPerform(action) else {
-            return action.actsOnStage && (inNotes || workbench.stageTakesKeys && workbench.section != .sessions)
+            return action.actsOnStage && (inNotes || workbench.stageTakesKeys && (workbench.section != .sessions || showsDosiCanvas))
         }
         DispatchQueue.main.async { self.perform(action, number: number) }
         return true
@@ -35,15 +35,21 @@ extension AppDependencies {
             default: false
             }
         }
-        let shown = workbench.stageTakesKeys && workbench.section == .sessions
+        let shown = workbench.stageTakesKeys && workbench.section == .sessions && !showsDosiCanvas
         let selected = shown && workbench.selectedSessionId != nil
         let staged = shown && !workbench.stagedSessionIds.isEmpty
         return switch action {
         case .details, .zoom, .minimize: selected
-        case .share: workbench.stageTakesKeys && sessionInFront != nil
+        case .share: sessionInFront != nil
+        case .findInChat: findTarget != nil
+        case .face: sessionInFront?.canSwitchFace == true
+        case .canvas, .canvasFiles: canvasInFront != nil
+        case .canvasBrowser: canvasInFront?.session.canControl == true
         case .previousTerminal, .nextTerminal, .numberedTerminal: staged
         case .leftTerminal, .rightTerminal, .upTerminal, .downTerminal: selected
+        case .layout: shown
         case .close: workbench.stageTakesKeys
+        case .newProject: account.isReady
         case .dosi: workbench.dosiOn
         case .stopDosi: dosi.busy && workbench.dosiOpen
         case .notes: notes.notebook != nil
@@ -61,8 +67,12 @@ extension AppDependencies {
         case .quickTerminal: openQuickTerminal()
         case .resume: workbench.showsHistory = true
         case .close where notesFront: closeNotesWindow()
+        case .close where showsDosiCanvas: workbench.dosiCanvasShown = false
         case .close: closeSelected()
         case .goTo: workbench.showsPalette.toggle()
+        case .newProject: workbench.showsNewProject = true
+        case .machines: workbench.showMachines()
+        case .friends: workbench.section = .people
         case .sidebar: workbench.sidebarCollapsed.toggle()
         case .dosi: toggleDosi()
         case .stopDosi: dosi.stop()
@@ -71,6 +81,12 @@ extension AppDependencies {
         case .fullScreen: AppWindow.main.window?.toggleFullScreen(nil)
         case .minimize, .zoom, .details: performOnSelected(action)
         case .share: share()
+        case .findInChat: workbench.findRequest = findTarget
+        case .face: switchFace()
+        case .canvas: showCanvas(at: nil)
+        case .canvasFiles: showCanvas(at: .files)
+        case .canvasBrowser: showCanvas(at: .browser)
+        case .layout: workbench.setStageLayout(workbench.stageLayout == .single ? .grid : .single)
         default: move(action, number: number)
         }
     }
@@ -98,13 +114,45 @@ extension AppDependencies {
         }
     }
 
+    /// The session a command acts on: the one in front, unless a sheet or Dosi's canvas covers it.
     private var sessionInFront: RuntimeSession? {
-        let id: String? = switch workbench.section {
-        case .sessions: workbench.selectedSessionId
-        case .projects: workbench.selectedProjectId.flatMap { projectWorkspaces[$0]?.selectedTerminal }
-        case .people, .settings: nil
+        workbench.stageTakesKeys && !showsDosiCanvas ? frontSessionId.flatMap(session) : nil
+    }
+
+    /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
+    private var findTarget: WorkbenchState.FindTarget? {
+        let session = sessionInFront
+        if workbench.dosiOpen, !workbench.sidebarCollapsed, !dosi.items.isEmpty, workbench.dosiTakesKeys || session == nil {
+            return .dosi
         }
-        return id.flatMap { isShown($0) ? session($0) : nil }
+        guard let session, workbench.showsChat(session), !session.showsChatProgress else { return nil }
+        return .session(session.id)
+    }
+
+    private var canvasInFront: (session: RuntimeSession, place: CanvasPlace)? {
+        guard let session = sessionInFront else { return nil }
+        if workbench.section == .projects, let project = workbench.selectedProjectId {
+            return (session, canvasPlace(in: projectWorkspace(project), showing: session))
+        }
+        return (session, stageCanvasPlace)
+    }
+
+    private func switchFace() {
+        guard let session = sessionInFront, session.canSwitchFace else { return }
+        pickFace(session.shownFace == .chat ? .terminal : .chat, for: session.id)
+    }
+
+    /// Opens the canvas of the session in front at a kind, or opens and hides it when no kind is named.
+    private func showCanvas(at section: CanvasSection?) {
+        guard let (session, place) = canvasInFront else { return }
+        if section == nil, place.open == session.id {
+            place.hide()
+            return
+        }
+        if section == .browser {
+            openBrowser(of: session)
+        }
+        place.show(session, section)
     }
 
     private func share() {

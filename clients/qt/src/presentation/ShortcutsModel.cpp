@@ -10,11 +10,17 @@
 namespace kodosi {
 namespace {
 
+enum Group { Session, Moving, App };
+
 struct Action {
     QString id;
-    int group = 0;
+    Group group = Session;
     const char* title = nullptr;
     QStringList keys;
+    /// Works from every window of Kodosi and brings the main one forward.
+    bool everywhere = false;
+    /// Keys that run it too, where no terminal has the keyboard. Settings does not list them.
+    QStringList also = {};
 };
 
 const auto numbered = QStringLiteral("numberedTerminal");
@@ -23,33 +29,41 @@ const QList<Action>& actions()
 {
     using namespace Qt::StringLiterals;
     static const QList<Action> list {
-        { u"newTerminal"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "New session"), { u"Ctrl+Shift+N"_s } },
-        { u"sameAgent"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Same agent"), { u"Ctrl+Shift+T"_s } },
-        { u"quickTerminal"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Quick terminal"),
-            { u"Ctrl+Shift+O"_s, u"Ctrl+Shift+E"_s } },
-        { u"resume"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Resume a conversation"), { u"Ctrl+Shift+R"_s } },
-        { u"close"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Close session"), { u"Ctrl+Shift+W"_s } },
-        { u"minimize"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Minimize"), { u"Ctrl+Shift+M"_s } },
-        { u"zoom"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Zoom"),
-            { u"Ctrl+Shift+F"_s, u"Ctrl+Shift+Return"_s } },
-        { u"details"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Details"), { u"Ctrl+Shift+I"_s } },
-        { u"share"_s, 0, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Share"), { u"Ctrl+Shift+S"_s } },
-        { u"previousTerminal"_s, 1, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Previous session"),
+        { u"newTerminal"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "New session"), { u"Ctrl+Shift+N"_s }, true },
+        { u"sameAgent"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Same agent"), { u"Ctrl+Shift+T"_s }, true },
+        { u"quickTerminal"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Quick terminal"),
+            { u"Ctrl+Shift+O"_s, u"Ctrl+Shift+E"_s }, true },
+        { u"resume"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Resume a conversation"), { u"Ctrl+Shift+R"_s }, true },
+        { u"close"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Close session"), { u"Ctrl+Shift+W"_s } },
+        { u"minimize"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Minimize"), { u"Ctrl+Shift+M"_s } },
+        { u"zoom"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Zoom"), { u"Ctrl+Shift+Return"_s } },
+        { u"details"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Details"), { u"Ctrl+Shift+I"_s } },
+        { u"share"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Share"), { u"Ctrl+Shift+S"_s } },
+        { u"findInChat"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Find in chat"), { u"Ctrl+Shift+F"_s } },
+        { u"face"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Chat or terminal"), { u"Ctrl+Alt+C"_s } },
+        { u"canvas"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Show or hide the canvas"), { u"Ctrl+Alt+B"_s } },
+        { u"canvasFiles"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Files on the canvas"), {} },
+        { u"canvasBrowser"_s, Session, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Browser on the canvas"), {} },
+        { u"previousTerminal"_s, Moving, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Previous session"),
             { u"Ctrl+Shift+["_s, u"Ctrl+Shift+Left"_s, u"Ctrl+PgUp"_s, u"Ctrl+Shift+Tab"_s } },
-        { u"nextTerminal"_s, 1, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Next session"),
+        { u"nextTerminal"_s, Moving, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Next session"),
             { u"Ctrl+Shift+]"_s, u"Ctrl+Shift+Right"_s, u"Ctrl+PgDown"_s, u"Ctrl+Tab"_s } },
-        { u"leftTerminal"_s, 1, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session on the left"), { u"Ctrl+Alt+Left"_s } },
-        { u"rightTerminal"_s, 1, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session on the right"), { u"Ctrl+Alt+Right"_s } },
-        { u"upTerminal"_s, 1, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session above"), { u"Ctrl+Alt+Up"_s } },
-        { u"downTerminal"_s, 1, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session below"), { u"Ctrl+Alt+Down"_s } },
-        { numbered, 1, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session 1 to 9"), { u"Alt+1"_s } },
-        { u"goTo"_s, 2, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Go to"), { u"Ctrl+Shift+K"_s } },
-        { u"sidebar"_s, 2, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Show or hide the sidebar"), { u"Ctrl+Shift+B"_s } },
-        { u"dosi"_s, 2, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Dosi"), { u"Ctrl+Shift+J"_s } },
-        { u"stopDosi"_s, 2, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Stop Dosi"), { u"Ctrl+Shift+."_s } },
-        { u"notes"_s, 2, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Notes"), { u"Ctrl+Shift+P"_s } },
-        { u"settings"_s, 2, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Settings"), { u"Ctrl+Shift+,"_s } },
-        { u"fullScreen"_s, 2, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Full screen"), { u"Ctrl+Shift+F11"_s } },
+        { u"leftTerminal"_s, Moving, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session on the left"), { u"Ctrl+Alt+Left"_s } },
+        { u"rightTerminal"_s, Moving, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session on the right"), { u"Ctrl+Alt+Right"_s } },
+        { u"upTerminal"_s, Moving, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session above"), { u"Ctrl+Alt+Up"_s } },
+        { u"downTerminal"_s, Moving, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session below"), { u"Ctrl+Alt+Down"_s } },
+        { numbered, Moving, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Session 1 to 9"), { u"Alt+1"_s } },
+        { u"layout"_s, Moving, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Single or grid view"), { u"Ctrl+Alt+G"_s } },
+        { u"goTo"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Go to"), { u"Ctrl+Shift+K"_s }, true, { u"Ctrl+K"_s } },
+        { u"newProject"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "New project"), {} },
+        { u"sidebar"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Show or hide the sidebar"), { u"Ctrl+Shift+B"_s } },
+        { u"dosi"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Dosi"), { u"Ctrl+Shift+J"_s } },
+        { u"stopDosi"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Stop Dosi"), { u"Ctrl+Shift+."_s } },
+        { u"notes"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Notes"), { u"Ctrl+Shift+P"_s } },
+        { u"machines"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Machines"), {} },
+        { u"friends"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Friends"), {} },
+        { u"settings"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Settings"), { u"Ctrl+Shift+,"_s }, true, { u"Ctrl+,"_s } },
+        { u"fullScreen"_s, App, QT_TRANSLATE_NOOP("kodosi::ShortcutsModel", "Full screen"), { u"Ctrl+Shift+F11"_s } },
     };
     return list;
 }
@@ -72,6 +86,12 @@ QString nativeText(const QString& sequence)
 
 }
 
+struct ShortcutsModel::Binding {
+    const Action* action = nullptr;
+    int number = 0;
+    QStringList keys;
+};
+
 ShortcutsModel::ShortcutsModel(std::unique_ptr<QSettings> settings, QObject* parent)
     : QObject(parent)
     , m_settings(std::move(settings))
@@ -84,7 +104,19 @@ QStringList ShortcutsModel::keysOf(const QString& action) const
     if (m_settings->contains(key))
         return m_settings->value(key).toStringList();
     const auto* known = find(action);
-    return known == nullptr ? QStringList() : known->keys;
+    if (known == nullptr)
+        return {};
+    // A key the person gave to another command is no longer a default of this one.
+    auto keys = known->keys;
+    for (const auto& other : actions()) {
+        if (keys.isEmpty())
+            break;
+        if (const auto chosen = settingsKey(other.id); m_settings->contains(chosen)) {
+            for (const auto& taken : m_settings->value(chosen).toStringList())
+                keys.removeAll(taken);
+        }
+    }
+    return keys;
 }
 
 void ShortcutsModel::store(const QString& action, const QStringList& keys)
@@ -94,6 +126,33 @@ void ShortcutsModel::store(const QString& action, const QStringList& keys)
         m_settings->remove(settingsKey(action));
     else
         m_settings->setValue(settingsKey(action), keys);
+}
+
+QList<ShortcutsModel::Binding> ShortcutsModel::bound() const
+{
+    QList<Binding> list;
+    for (const auto& action : actions()) {
+        const auto keys = keysOf(action.id);
+        if (action.id != numbered) {
+            list.append({ &action, 0, keys });
+            continue;
+        }
+        for (auto digit = 1; digit <= 9; ++digit) {
+            QStringList digits;
+            for (const auto& key : keys)
+                digits.append(key.chopped(1) + QString::number(digit));
+            list.append({ &action, digit, digits });
+        }
+    }
+    return list;
+}
+
+QVariantMap ShortcutsModel::titles() const
+{
+    QVariantMap map;
+    for (const auto& action : actions())
+        map.insert(action.id, tr(action.title));
+    return map;
 }
 
 QVariantMap ShortcutsModel::keys() const
@@ -123,10 +182,30 @@ QVariantList ShortcutsModel::rows() const
             const auto label = action.id == numbered ? nativeText(key) + QStringLiteral("–9") : nativeText(key);
             keys.append(QVariantMap { { QStringLiteral("sequence"), key }, { QStringLiteral("label"), label } });
         }
-        rows.append(QVariantMap { { QStringLiteral("action"), action.id }, { QStringLiteral("group"), action.group },
+        rows.append(QVariantMap { { QStringLiteral("action"), action.id }, { QStringLiteral("group"), int { action.group } },
             { QStringLiteral("title"), tr(action.title) }, { QStringLiteral("keys"), keys } });
     }
     return rows;
+}
+
+QVariantList ShortcutsModel::bindings() const
+{
+    const auto all = bound();
+    QStringList held;
+    for (const auto& binding : all)
+        held.append(binding.keys);
+    QVariantList list;
+    for (const auto& [action, number, keys] : all) {
+        auto sequences = keys;
+        for (const auto& key : action->also) {
+            if (!held.contains(key))
+                sequences.append(key);
+        }
+        list.append(QVariantMap { { QStringLiteral("action"), action->id }, { QStringLiteral("number"), number },
+            { QStringLiteral("sequences"), sequences }, { QStringLiteral("everywhere"), action->everywhere },
+            { QStringLiteral("repeats"), action->group == Moving } });
+    }
+    return list;
 }
 
 bool ShortcutsModel::changed() const
@@ -137,15 +216,9 @@ bool ShortcutsModel::changed() const
 QList<QKeySequence> ShortcutsModel::taken() const
 {
     QList<QKeySequence> taken;
-    for (const auto& action : actions()) {
-        for (const auto& key : keysOf(action.id)) {
-            if (action.id != numbered) {
-                taken.append(QKeySequence(key));
-                continue;
-            }
-            for (auto digit = 1; digit <= 9; ++digit)
-                taken.append(QKeySequence(key.chopped(1) + QString::number(digit)));
-        }
+    for (const auto& binding : bound()) {
+        for (const auto& key : binding.keys)
+            taken.append(QKeySequence(key));
     }
     return taken;
 }

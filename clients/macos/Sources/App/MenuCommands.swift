@@ -9,43 +9,37 @@ struct KodosiCommands: Commands {
                 .disabled(!dependencies.updater.canAct)
         }
         CommandGroup(replacing: .newItem) {
-            item("New Session", .newTerminal)
-            item("Same Agent", .sameAgent)
-            item("Quick Terminal", .quickTerminal)
-            item("Resume a Conversation…", .resume)
-            item("Go to…", .goTo)
+            items([.newTerminal, .sameAgent, .quickTerminal, .resume, .newProject], [.goTo])
         }
         CommandGroup(replacing: .saveItem) {
-            item("Close Session", .close)
+            items([.close])
         }
         CommandMenu("Session") {
-            item("Details", .details)
-            item("Share…", .share)
-            item("Zoom", .zoom)
-            item("Minimize", .minimize)
+            items([.details, .share, .zoom, .minimize], [.findInChat])
         }
         CommandGroup(after: .sidebar) {
-            item("Show or Hide Sidebar", .sidebar)
-            item("Dosi", .dosi)
-            item("Stop Dosi", .stopDosi)
-            item("Notes", .notes)
+            items([.sidebar, .dosi, .stopDosi, .notes, .machines, .friends], [.canvas, .canvasFiles, .canvasBrowser],
+                  [.face, .layout])
         }
         CommandMenu("Navigate") {
-            item("Previous Session", .previousTerminal)
-            item("Next Session", .nextTerminal)
-            item("Session on the Left", .leftTerminal)
-            item("Session on the Right", .rightTerminal)
-            item("Session Above", .upTerminal)
-            item("Session Below", .downTerminal)
+            items([.previousTerminal, .nextTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal])
         }
         CommandGroup(replacing: .appSettings) {
-            item("Settings…", .settings)
+            items([.settings])
         }
     }
 
-    private func item(_ title: LocalizedStringKey, _ action: AppShortcut) -> some View {
-        Button(title) { dependencies.perform(action) }
-            .keyboardShortcut(dependencies.settings.shortcuts.keys(for: action).first?.keyboardShortcut)
-            .disabled(!dependencies.canPerform(action))
+    /// The commands of one menu. Each list after the first starts below a divider.
+    private func items(_ groups: [AppShortcut]...) -> some View {
+        ForEach(groups.indices, id: \.self) { index in
+            if index > 0 {
+                Divider()
+            }
+            ForEach(groups[index]) { action in
+                Button(action.menuTitle) { dependencies.perform(action) }
+                    .keyboardShortcut(dependencies.settings.shortcuts.keys(for: action).first?.keyboardShortcut)
+                    .disabled(!dependencies.canPerform(action))
+            }
+        }
     }
 }

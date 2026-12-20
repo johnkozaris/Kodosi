@@ -13,11 +13,20 @@ FocusScope {
     objectName: "dosi.panel"
     Accessible.role: Accessible.Pane
     Accessible.name: "Dosi"
+    onActiveFocusChanged: Models.DesktopState.dosiTakesKeys = activeFocus
     onVisibleChanged: {
         if (!visible)
             return
         arrive.play()
         Qt.callLater(composer.focusField)
+    }
+
+    Connections {
+        function onDosiFindRequested() {
+            thread.find()
+        }
+
+        target: Models.DesktopState
     }
 
     ColumnLayout {
@@ -36,11 +45,6 @@ FocusScope {
                 composer.focusField()
                 composer.toEnd()
             }
-        }
-        Shortcut {
-            sequence: "Ctrl+Shift+F"
-            enabled: root.visible && root.activeFocus
-            onActivated: thread.find()
         }
         Loader {
             Layout.fillWidth: true

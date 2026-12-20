@@ -120,7 +120,9 @@ also offers Stop. Sleep and quitting end the recording.
 
 ## Shortcuts, permissions, and trust
 
-App shortcuts match Ghostty's defaults for shared actions and are customizable in Settings. All
+App shortcuts match Ghostty's defaults for shared actions and are customizable in Settings. The
+menu bar lists every command, and **Settings › Shortcuts** lists each with its keys. A key the
+person gives to a command stays that command's when a later version makes it another's default. All
 other keystrokes go directly to the program running in the terminal. Text dropped on a terminal is
 pasted there and never presses Return: text with line breaks goes in only when the program takes
 it as one paste (bracketed paste), and is refused otherwise.

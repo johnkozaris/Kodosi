@@ -106,7 +106,6 @@ FocusScope {
             agent: root.agent
             program: root.writer
             canvasFiles: root.shownFiles
-            acceptsFindShortcut: root.activeFocus
 
             onTapped: root.focused()
             onLinkActivated: link => root.open(link)

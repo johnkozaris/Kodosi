@@ -1549,36 +1549,12 @@
         <translation>동작</translation>
     </message>
     <message>
-        <source>New session</source>
-        <translation>새 세션</translation>
-    </message>
-    <message>
-        <source>Quick terminal</source>
-        <translation>빠른 터미널</translation>
-    </message>
-    <message>
-        <source>Resume a conversation</source>
-        <translation>대화 이어가기</translation>
-    </message>
-    <message>
-        <source>New project</source>
-        <translation>새 프로젝트</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>설정</translation>
-    </message>
-    <message>
         <source>Go to a session, a project or a person</source>
         <translation>세션, 프로젝트 또는 사람으로 이동</translation>
     </message>
     <message>
         <source>Nothing matches.</source>
         <translation>일치하는 항목이 없어요.</translation>
-    </message>
-    <message>
-        <source>Notes</source>
-        <translation>노트</translation>
     </message>
 </context>
 <context>
@@ -6248,6 +6224,26 @@
         <translation>공유</translation>
     </message>
     <message>
+        <source>Find in chat</source>
+        <translation>채팅에서 찾기</translation>
+    </message>
+    <message>
+        <source>Chat or terminal</source>
+        <translation>채팅 또는 터미널</translation>
+    </message>
+    <message>
+        <source>Show or hide the canvas</source>
+        <translation>캔버스 보기/가리기</translation>
+    </message>
+    <message>
+        <source>Files on the canvas</source>
+        <translation>캔버스의 파일</translation>
+    </message>
+    <message>
+        <source>Browser on the canvas</source>
+        <translation>캔버스의 브라우저</translation>
+    </message>
+    <message>
         <source>Previous session</source>
         <translation>이전 세션</translation>
     </message>
@@ -6276,8 +6272,16 @@
         <translation>세션 1~9</translation>
     </message>
     <message>
+        <source>Single or grid view</source>
+        <translation>단일 보기 또는 격자 보기</translation>
+    </message>
+    <message>
         <source>Go to</source>
         <translation>이동</translation>
+    </message>
+    <message>
+        <source>New project</source>
+        <translation>새 프로젝트</translation>
     </message>
     <message>
         <source>Show or hide the sidebar</source>
@@ -6294,6 +6298,14 @@
     <message>
         <source>Notes</source>
         <translation>노트</translation>
+    </message>
+    <message>
+        <source>Machines</source>
+        <translation>컴퓨터</translation>
+    </message>
+    <message>
+        <source>Friends</source>
+        <translation>친구</translation>
     </message>
     <message>
         <source>Settings</source>

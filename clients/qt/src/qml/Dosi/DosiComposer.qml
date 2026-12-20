@@ -52,7 +52,6 @@ Item {
 
     implicitHeight: column.implicitHeight + 16
     objectName: "dosi.composer"
-    onFocusedChanged: Models.DesktopState.dosiComposing = focused
     DropArea {
         anchors.fill: parent
         keys: ["text/uri-list"]

@@ -60,7 +60,7 @@ struct SessionTileHeader: View {
                     .frame(maxHeight: .infinity)
                     .contentShape(Rectangle()).onTapGesture(perform: select)
                     .layoutPriority(1)
-                if session.face != nil || face.wrappedValue == .chat {
+                if session.canSwitchFace {
                     SessionFaceSwitch(face: face, identifier: "\(stageId).face").transition(AnyTransition.pop)
                 }
                 if !compact, session.activity != nil || session.progress != nil {
@@ -75,7 +75,7 @@ struct SessionTileHeader: View {
                 }
                 .sessionHeaderHandle(session, draggable: draggable, select: select)
                 .layoutPriority(3)
-                if session.face != nil || face.wrappedValue == .chat {
+                if session.canSwitchFace {
                     SessionFaceSwitch(face: face, identifier: "\(stageId).face").transition(AnyTransition.pop)
                 }
                 if !compact, session.activity != nil || session.progress != nil {

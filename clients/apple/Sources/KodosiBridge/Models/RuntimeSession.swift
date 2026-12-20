@@ -172,6 +172,11 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
         shownFace == .chat && (startingChat == true || status == .closing)
     }
 
+    /// Whether there is a chat and a terminal to switch between. A chat that is shown can always be left.
+    public var canSwitchFace: Bool {
+        face != nil || shownFace == .chat
+    }
+
     public var canControl: Bool {
         isConnected && status == .running
     }

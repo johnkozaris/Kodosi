@@ -1549,36 +1549,12 @@
         <translation>アクション</translation>
     </message>
     <message>
-        <source>New session</source>
-        <translation>新しいセッション</translation>
-    </message>
-    <message>
-        <source>Quick terminal</source>
-        <translation>クイックターミナル</translation>
-    </message>
-    <message>
-        <source>Resume a conversation</source>
-        <translation>会話を再開</translation>
-    </message>
-    <message>
-        <source>New project</source>
-        <translation>新しいプロジェクト</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>設定</translation>
-    </message>
-    <message>
         <source>Go to a session, a project or a person</source>
         <translation>セッション、プロジェクト、人に移動</translation>
     </message>
     <message>
         <source>Nothing matches.</source>
         <translation>一致するものがありません。</translation>
-    </message>
-    <message>
-        <source>Notes</source>
-        <translation>ノート</translation>
     </message>
 </context>
 <context>
@@ -6248,6 +6224,26 @@
         <translation>共有</translation>
     </message>
     <message>
+        <source>Find in chat</source>
+        <translation>チャット内を検索</translation>
+    </message>
+    <message>
+        <source>Chat or terminal</source>
+        <translation>チャットまたはターミナル</translation>
+    </message>
+    <message>
+        <source>Show or hide the canvas</source>
+        <translation>キャンバスを表示／非表示</translation>
+    </message>
+    <message>
+        <source>Files on the canvas</source>
+        <translation>キャンバスのファイル</translation>
+    </message>
+    <message>
+        <source>Browser on the canvas</source>
+        <translation>キャンバスのブラウザ</translation>
+    </message>
+    <message>
         <source>Previous session</source>
         <translation>前のセッション</translation>
     </message>
@@ -6276,8 +6272,16 @@
         <translation>セッション 1〜9</translation>
     </message>
     <message>
+        <source>Single or grid view</source>
+        <translation>単一表示またはグリッド表示</translation>
+    </message>
+    <message>
         <source>Go to</source>
         <translation>移動</translation>
+    </message>
+    <message>
+        <source>New project</source>
+        <translation>新しいプロジェクト</translation>
     </message>
     <message>
         <source>Show or hide the sidebar</source>
@@ -6294,6 +6298,14 @@
     <message>
         <source>Notes</source>
         <translation>ノート</translation>
+    </message>
+    <message>
+        <source>Machines</source>
+        <translation>マシン</translation>
+    </message>
+    <message>
+        <source>Friends</source>
+        <translation>フレンド</translation>
     </message>
     <message>
         <source>Settings</source>

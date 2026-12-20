@@ -8,21 +8,21 @@ struct DosiPanel: View {
     @State private var composing = false
     @State private var focusRequest = 0
     @State private var finding = false
+    @FocusedValue(\.inDosiThread) private var inThread
 
     var body: some View {
         VStack(spacing: 0) {
             DosiThread(listening: composing, finding: $finding).arrive(delay: 0.12, rise: 8)
+                .focusedValue(\.inDosiThread, true)
             if deps.listener.target == nil {
                 MeetingStatus().transition(AnyTransition.rise)
             }
             DosiComposer(focused: $composing, focusRequest: $focusRequest)
         }
-        .background {
-            if !deps.dosi.items.isEmpty, composing || deps.workbench.selectedSessionId == nil {
-                Button { finding.toggle() } label: { EmptyView() }
-                    .keyboardShortcut("f", modifiers: .command)
-                    .hidden()
-            }
+        .onChange(of: deps.workbench.findRequest) { _, target in
+            guard target == .dosi else { return }
+            deps.workbench.findRequest = nil
+            finding.toggle()
         }
         .animation(theme.motion.spring, value: deps.listener.busy)
         .animation(theme.motion.spring, value: deps.listener.audioIssue)
@@ -30,8 +30,13 @@ struct DosiPanel: View {
         .onAppear { deps.dosi.see() }
         .onChange(of: deps.dosi.items.last?.id) { _, _ in deps.dosi.see() }
         .onChange(of: deps.workbench.dosiAsked) { _, _ in focusRequest += 1 }
-        .onChange(of: composing, initial: true) { _, composing in deps.workbench.dosiComposing = composing }
+        .onChange(of: composing || inThread == true, initial: true) { _, takes in deps.workbench.dosiTakesKeys = takes }
     }
+}
+
+private extension FocusedValues {
+    /// Set while the keyboard is in Dosi's thread, as it is in the thread's find field.
+    @Entry var inDosiThread: Bool?
 }
 
 extension DosiStore {

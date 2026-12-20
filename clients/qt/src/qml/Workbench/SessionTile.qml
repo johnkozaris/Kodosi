@@ -174,6 +174,14 @@ Item {
 
         target: Models.TerminalSurfaces
     }
+    Connections {
+        function onFindRequested(sessionId: string) {
+            if (sessionId === root.sessionId && root.shown)
+                root.findInChat();
+        }
+
+        target: Models.DesktopState
+    }
     HoverHandler { id: tileHover }
     Raised {
         anchors.fill: parent
@@ -290,7 +298,7 @@ Item {
                     }
                 }
                 Loader {
-                    active: !root.projectEmbedded && ((root.session.face || "").length > 0 || root.shownFace === "chat")
+                    active: !root.projectEmbedded && root.session.canSwitchFace === true
                     visible: active
                     sourceComponent: faceSwitchComponent
                 }
@@ -354,7 +362,7 @@ Item {
                     }
                 }
                 Loader {
-                    active: root.projectEmbedded && ((root.session.face || "").length > 0 || root.shownFace === "chat")
+                    active: root.projectEmbedded && root.session.canSwitchFace === true
                     visible: active
                     sourceComponent: faceSwitchComponent
                 }

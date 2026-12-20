@@ -52,7 +52,12 @@ public:
     void setTerminalLook(QString look);
     void attachCanvas(CanvasModel& canvas);
     Q_INVOKABLE void addFiles(const QString& sessionId, const QList<QUrl>& files);
-    [[nodiscard]] QString frontSessionId() const;
+    /// The session the person works in: the one a command acts on.
+    Q_INVOKABLE [[nodiscard]] QString frontSessionId() const;
+    /// Opens the canvas beside a session where that session is shown: in its project's page or on the stage.
+    Q_INVOKABLE void openCanvas(const QString& sessionId, const QString& section = {});
+    Q_INVOKABLE void closeCanvas(const QString& sessionId);
+    Q_INVOKABLE [[nodiscard]] bool canvasOpen(const QString& sessionId) const;
 
 signals:
     void errorChanged();
@@ -109,8 +114,7 @@ private:
     void notifyBusy();
     void reportVisible();
     void reportLook();
-    void openCanvas(const QString& sessionId, const QString& section);
-    [[nodiscard]] bool canvasOpen(const QString& sessionId) const;
+    [[nodiscard]] bool shownInProject(const QString& sessionId) const;
     void followCanvas();
     void viewDosiCanvas();
     void followDosiCanvas();

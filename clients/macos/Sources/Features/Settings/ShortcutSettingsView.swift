@@ -7,12 +7,6 @@ struct ShortcutSettingsView: View {
         let old: KeyChord?
     }
 
-    private static let groups: [[AppShortcut]] = [
-        [.newTerminal, .sameAgent, .quickTerminal, .resume, .close, .minimize, .zoom, .details, .share],
-        [.previousTerminal, .nextTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal, .numberedTerminal],
-        [.goTo, .sidebar, .dosi, .stopDosi, .notes, .settings, .fullScreen],
-    ]
-
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @State private var recording: Recording?
@@ -33,9 +27,9 @@ struct ShortcutSettingsView: View {
                 .disabled(!deps.settings.shortcuts.isChanged)
                 .accessibilityIdentifier("settings.shortcuts.reset")
             }
-            ForEach(Self.groups, id: \.self) { group in
+            ForEach(AppShortcut.Group.allCases, id: \.self) { group in
                 ListGroup {
-                    ForEach(group) { action in
+                    ForEach(AppShortcut.allCases.filter { $0.group == group }) { action in
                         row(action)
                     }
                 }

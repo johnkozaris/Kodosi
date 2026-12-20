@@ -15,12 +15,21 @@ KPopover {
         return needle.length === 0 ? all : all.filter(item => item.title.toLowerCase().indexOf(needle) >= 0 || (item.detail || "").toLowerCase().indexOf(needle) >= 0)
     }
     property int index: 0
-    property bool notesOffered: false
+    /// Says whether a command of Models.Shortcuts can run now.
+    required property var offers
+    /// The commands listed under Actions, by their names in Models.Shortcuts.
+    readonly property var commands: [
+        { action: "newTerminal", icon: "add", tint: KodosiTheme.tileOrange },
+        { action: "quickTerminal", icon: "terminal", tint: KodosiTheme.tileOrange },
+        { action: "resume", icon: "history", tint: KodosiTheme.tileAmber },
+        { action: "newProject", icon: "add", tint: KodosiTheme.tilePurple },
+        { action: "notes", icon: "notes", tint: KodosiTheme.tileAmber },
+        { action: "machines", icon: "machines", tint: KodosiTheme.tileTeal },
+        { action: "friends", icon: "friends", tint: KodosiTheme.tileBlue },
+        { action: "settings", icon: "settings", tint: KodosiTheme.tileGraphite }
+    ]
 
-    signal newTerminalRequested
-    signal newProjectRequested
-    signal notesRequested
-    signal resumeRequested
+    signal commandRequested(string command)
 
     function terminals(): var {
         return Models.Sessions.listedSessions.map(session => ({
@@ -39,19 +48,10 @@ KPopover {
         }))
     }
     function actions(): var {
-        const group = qsTr("Actions")
-        const list = [
-            { id: "action.terminal", group: group, title: qsTr("New session"), kind: "action", icon: "add", tint: KodosiTheme.tileOrange },
-            { id: "action.quickTerminal", group: group, title: qsTr("Quick terminal"), kind: "action", icon: "terminal", tint: KodosiTheme.tileOrange },
-            { id: "action.resume", group: group, title: qsTr("Resume a conversation"), kind: "action", icon: "history", tint: KodosiTheme.tileAmber }
-        ]
-        if (Models.Account.signedIn && Models.Devices.localDeviceEnrolled)
-            list.push({ id: "action.project", group: group, title: qsTr("New project"), kind: "action", icon: "add", tint: KodosiTheme.tilePurple })
-        if (root.notesOffered)
-            list.push({ id: "action.notes", group: group, title: qsTr("Notes"), kind: "action", icon: "notes", tint: KodosiTheme.tileAmber })
-        list.push({ id: "action.people", group: group, title: qsTr("Friends"), kind: "action", icon: "friends", tint: KodosiTheme.tileBlue })
-        list.push({ id: "action.settings", group: group, title: qsTr("Settings"), kind: "action", icon: "settings", tint: KodosiTheme.tileGraphite })
-        return list
+        return commands.filter(command => root.offers(command.action)).map(command => ({
+            id: "action." + command.action, group: qsTr("Actions"), title: Models.Shortcuts.titles[command.action],
+            kind: "action", key: command.action, icon: command.icon, tint: command.tint
+        }))
     }
     function run(item: var): void {
         if (!item)
@@ -69,13 +69,7 @@ KPopover {
             Models.DesktopState.activeView = Models.DesktopState.People
             break
         default:
-            if (item.id === "action.terminal") root.newTerminalRequested()
-            else if (item.id === "action.quickTerminal") Models.SessionActions.createQuick()
-            else if (item.id === "action.resume") root.resumeRequested()
-            else if (item.id === "action.project") root.newProjectRequested()
-            else if (item.id === "action.notes") root.notesRequested()
-            else if (item.id === "action.people") Models.DesktopState.activeView = Models.DesktopState.People
-            else Models.DesktopState.activeView = Models.DesktopState.Settings
+            root.commandRequested(item.key)
         }
     }
     function move(offset: int): void {

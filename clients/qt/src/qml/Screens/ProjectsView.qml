@@ -10,7 +10,6 @@ Item {
 
     readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
     readonly property bool selected: Models.Projects.selectedProjectId.length > 0
-    readonly property string shownTerminal: project.terminalShown ? project.shownTerminal : ""
 
     signal inspectSessionRequested(string sessionId)
     signal shareSessionRequested(string sessionId)

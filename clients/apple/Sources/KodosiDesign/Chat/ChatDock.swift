@@ -29,7 +29,9 @@ struct ChatDock<ModelKey: View>: View {
     let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
     let goOn: (() -> Void)?
     let showTerminal: () -> Void
-    let find: () -> Void
+    #if os(iOS)
+        let find: () -> Void
+    #endif
     let sent: () -> Void
     @State private var sends = 0
     @State private var selection: TextSelection?
@@ -378,13 +380,16 @@ struct ChatDock<ModelKey: View>: View {
         }
         .animation(theme.motion.snappy, value: stops)
         .animation(theme.motion.snappy, value: chat.unsent)
-        .background {
-            if !chat.isEmpty, takesKeys {
-                Button(action: find) { EmptyView() }
-                    .keyboardShortcut("f", modifiers: .command)
-                    .hidden()
+        #if os(iOS)
+            // On the Mac, Find in chat is a command of the app with a key the person can change.
+            .background {
+                if !chat.isEmpty, takesKeys {
+                    Button(action: find) { EmptyView() }
+                        .keyboardShortcut("f", modifiers: .command)
+                        .hidden()
+                }
             }
-        }
+        #endif
     }
 
     private func startTalking() {

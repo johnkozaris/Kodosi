@@ -23,22 +23,17 @@ struct TilingStage: View {
             let canvasSession = workbench.canvasSessionId.flatMap(presented)
             let activeSession = canvasSession ?? workbench.focusedSessionId.flatMap(presented)
                 ?? workbench.selectedSessionId.flatMap(presented) ?? ids.first.flatMap(deps.session)
-            let hide: @MainActor () -> Void = {
-                workbench.canvasSessionId.map(deps.canvas.closeCanvas)
-                workbench.hideCanvas()
-            }
+            let place = deps.stageCanvasPlace
             CanvasStage(canvas: canvasSession, look: activeSession?.terminalLook ?? .dark, wide: $workbench.canvasWide,
                         width: $workbench.canvasWidth, always: alone,
                         chat: activeSession.map(workbench.showsChat) ?? false,
                         isFocused: canvasSession.map { workbench.focusedSessionId == $0.id } ?? false,
-                        hide: hide)
+                        hide: place.hide)
             {
                 tiles(ids, alone: alone).onGeometryChange(for: CGSize.self, of: \.size) { workbench.tileRoom = $0 }
             }
             .padding(Self.edge)
-            .environment(\.canvasPlace, CanvasPlace(open: canvasSession?.id, show: { session, section in
-                workbench.openCanvas(session.id, at: section)
-            }, hide: hide))
+            .environment(\.canvasPlace, CanvasPlace(open: canvasSession?.id, show: place.show, hide: place.hide))
             .animation(theme.motion.snappy, value: dropTarget)
         }
     }

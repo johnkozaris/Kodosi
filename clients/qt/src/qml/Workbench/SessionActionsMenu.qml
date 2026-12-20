@@ -30,8 +30,8 @@ KMenu {
     KMenuItem {
         visible: root.chatting && root.session.startingChat !== true && root.session.status !== "closing"
         iconName: "search"
-        text: qsTranslate("ChatThread", "Find in chat")
-        hint: "Ctrl+Shift+F"
+        text: Models.Shortcuts.titles.findInChat
+        hint: Models.Shortcuts.hints.findInChat
         onTriggered: root.findRequested()
     }
     PlainLabel {

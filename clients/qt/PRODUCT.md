@@ -12,8 +12,12 @@ control is keyboard-accessible, works with screen readers, and shows visible foc
   A phone can still use Soniox when talking with Dosi on a Linux or Windows computer.
 - Plain `Ctrl` keystrokes always pass through to programs inside the terminal, so app shortcuts
   use `Ctrl+Shift` paired with the corresponding macOS shortcut key.
-- In a session's chat or Dosi, `Ctrl+Shift+F` finds words in the focused conversation. A message's context
-  menu quotes it in a reply or uses it as a new draft when the composer is empty.
+- **Find in chat** (`Ctrl+Shift+F`) finds words in Dosi's conversation while the keyboard is in
+  Dosi's panel or no session is in front, and otherwise in the chat of the session in front. A
+  message's context menu quotes it in a reply or uses it as a new draft when the composer is empty.
+- A key that names a command belongs to the app wherever no dialog is open: it runs the command when
+  the command can run and never reaches the program in a terminal. `Ctrl+K` and `Ctrl+,` also open
+  **Go to** and Settings where no terminal has the keyboard.
   When Dosi offers session names after `@`, Tab inserts the selected name without sending.
 - Updates are handled natively by the system package manager on Linux and App Installer on
   Windows.

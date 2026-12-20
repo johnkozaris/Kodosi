@@ -137,15 +137,10 @@ private struct ProjectSessions: View {
 
     @ContentBuilder
     private func pair(_ current: RuntimeSession) -> some View {
-        let open = workspace.showsCanvas
-        let hide: @MainActor () -> Void = {
-            deps.canvas.closeCanvas(current.id)
-            workspace.showsCanvas = false
-            workspace.canvasWide = false
-        }
-        CanvasStage(canvas: open ? current : nil, look: current.terminalLook, wide: $workspace.canvasWide,
+        let place = deps.canvasPlace(in: workspace, showing: current)
+        CanvasStage(canvas: place.open == nil ? nil : current, look: current.terminalLook, wide: $workspace.canvasWide,
                     width: $workspace.canvasWidth, tab: tabFrame?.offsetBy(dx: -stageFrame.minX, dy: -stageFrame.minY), always: true,
-                    chat: deps.workbench.showsChat(current), projectEmbedded: true, hide: hide)
+                    chat: deps.workbench.showsChat(current), projectEmbedded: true, hide: place.hide)
         {
             SessionTileView(session: current, isFocused: false, projectEmbedded: true)
                 .environment(\.terminalStageVisible, deps.workbench.section == .projects)
@@ -157,15 +152,7 @@ private struct ProjectSessions: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stageFrame = $0 }
         .padding([.horizontal, .bottom], 6)
         .environment(\.tileRadius, Radius.xl)
-        .environment(\.canvasPlace, CanvasPlace(open: open ? current.id : nil, show: { session, section in
-            if let section {
-                deps.canvas.show(section, in: session)
-            } else {
-                deps.canvas.open(session)
-            }
-            workspace.selectedTerminal = session.id
-            workspace.showsCanvas = true
-        }, hide: hide))
+        .environment(\.canvasPlace, place)
     }
 
     private var interactive: Bool {

@@ -415,6 +415,7 @@ QVariantMap SessionCatalogModel::fields(const Session& session) const
         { QStringLiteral("connectionState"), s->connectionState }, { QStringLiteral("stalled"), !local && s->stalled },
         { QStringLiteral("direct"), !local && s->direct }, { QStringLiteral("look"), s->look },
         { QStringLiteral("face"), s->face }, { QStringLiteral("shownFace"), s->shownFace },
+        { QStringLiteral("canSwitchFace"), !s->face.isEmpty() || s->shownFace == QLatin1StringView("chat") },
         { QStringLiteral("startingChat"), s->startingChat }, { QStringLiteral("helpers"), s->helpers },
         { QStringLiteral("stopped"), s->stopped }, { QStringLiteral("offersContinue"), s->stopped && p.canType && !s->working },
         { QStringLiteral("added"), s->added }, { QStringLiteral("removed"), s->removed },

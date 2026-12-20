@@ -1,4 +1,5 @@
 import AppKit
+import KodosiDesign
 import SwiftUI
 
 struct KeyChord: Codable, Hashable {
@@ -78,20 +79,43 @@ struct KeyChord: Codable, Hashable {
     }
 }
 
+/// Every command of the app, in the order of the Shortcuts list. The menu bar, Go to and the keys all name a case here.
 enum AppShortcut: String, CaseIterable, Identifiable {
-    case newTerminal, sameAgent, quickTerminal, resume, close, minimize, zoom, details
-    case previousTerminal, nextTerminal, leftTerminal, rightTerminal, upTerminal, downTerminal, numberedTerminal
-    case goTo, sidebar, dosi, stopDosi, notes, settings, fullScreen
-    case share
+    case newTerminal, sameAgent, quickTerminal, resume, close, minimize, zoom, details, share
+    case findInChat, face, canvas, canvasFiles, canvasBrowser
+    case previousTerminal, nextTerminal, leftTerminal, rightTerminal, upTerminal, downTerminal, numberedTerminal, layout
+    case goTo, newProject, sidebar, dosi, stopDosi, notes, machines, friends, settings, fullScreen
+
+    enum Group: CaseIterable {
+        case session, moving, app
+    }
+
+    struct PaletteRow {
+        let title: String
+        let symbol: KodosiIcon
+        let tint: Color
+    }
 
     var id: String {
         rawValue
     }
 
+    var group: Group {
+        switch self {
+        case .newTerminal, .sameAgent, .quickTerminal, .resume, .close, .minimize, .zoom, .details, .share,
+             .findInChat, .face, .canvas, .canvasFiles, .canvasBrowser: .session
+        case .previousTerminal, .nextTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal,
+             .numberedTerminal, .layout: .moving
+        case .goTo, .newProject, .sidebar, .dosi, .stopDosi, .notes, .machines, .friends, .settings, .fullScreen: .app
+        }
+    }
+
+    /// A command of the sessions on the stage. Its key does nothing where the stage is not in front.
+    /// Find in chat is not one: where no chat takes it, Notes and other views keep their own ⌘F.
     var actsOnStage: Bool {
         switch self {
-        case .minimize, .zoom, .details, .share, .previousTerminal, .nextTerminal, .numberedTerminal,
-             .leftTerminal, .rightTerminal, .upTerminal, .downTerminal: true
+        case .minimize, .zoom, .details, .share, .face, .canvas, .canvasFiles, .canvasBrowser,
+             .previousTerminal, .nextTerminal, .numberedTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal: true
         default: false
         }
     }
@@ -107,6 +131,11 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         case .zoom: String(localized: "Zoom")
         case .details: String(localized: "Details")
         case .share: String(localized: "Share")
+        case .findInChat: String(localized: "Find in Chat")
+        case .face: String(localized: "Chat or Terminal")
+        case .canvas: String(localized: "Show or Hide Canvas")
+        case .canvasFiles: String(localized: "Files on the Canvas")
+        case .canvasBrowser: String(localized: "Browser on the Canvas")
         case .previousTerminal: String(localized: "Previous Session")
         case .nextTerminal: String(localized: "Next Session")
         case .leftTerminal: String(localized: "Session on the Left")
@@ -114,13 +143,44 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         case .upTerminal: String(localized: "Session Above")
         case .downTerminal: String(localized: "Session Below")
         case .numberedTerminal: String(localized: "Session 1 to 9")
+        case .layout: String(localized: "Single or Grid View")
         case .goTo: String(localized: "Go to")
+        case .newProject: String(localized: "New Project")
         case .sidebar: String(localized: "Show or Hide Sidebar")
         case .dosi: String(localized: "Dosi")
         case .stopDosi: String(localized: "Stop Dosi")
         case .notes: String(localized: "Notes")
+        case .machines: String(localized: "Machines")
+        case .friends: String(localized: "Friends")
         case .settings: String(localized: "Settings")
         case .fullScreen: String(localized: "Full Screen")
+        }
+    }
+
+    /// The title in the menu bar, where a command that asks for more before it acts ends in an ellipsis.
+    var menuTitle: String {
+        switch self {
+        case .resume: String(localized: "Resume a Conversation…")
+        case .share: String(localized: "Share…")
+        case .goTo: String(localized: "Go to…")
+        case .newProject: String(localized: "New Project…")
+        case .settings: String(localized: "Settings…")
+        default: title
+        }
+    }
+
+    /// The row of a command that Go to offers under Actions.
+    var palette: PaletteRow? {
+        switch self {
+        case .newTerminal: PaletteRow(title: String(localized: "New session"), symbol: .add, tint: TileTint.orange)
+        case .quickTerminal: PaletteRow(title: String(localized: "Quick terminal"), symbol: .terminal, tint: TileTint.orange)
+        case .resume: PaletteRow(title: String(localized: "Resume a conversation"), symbol: .history, tint: TileTint.amber)
+        case .newProject: PaletteRow(title: String(localized: "New project"), symbol: .add, tint: TileTint.purple)
+        case .notes: PaletteRow(title: String(localized: "Notes"), symbol: .notes, tint: TileTint.amber)
+        case .machines: PaletteRow(title: String(localized: "Machines"), symbol: .machines, tint: TileTint.teal)
+        case .friends: PaletteRow(title: String(localized: "Friends"), symbol: .friends, tint: TileTint.blue)
+        case .settings: PaletteRow(title: String(localized: "Settings"), symbol: .settings, tint: TileTint.graphite)
+        default: nil
         }
     }
 
@@ -135,6 +195,9 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         case .zoom: [KeyChord("f", [.shift, .command]), KeyChord("↩", [.shift, .command])]
         case .details: [KeyChord("i")]
         case .share: [KeyChord("s", [.shift, .command])]
+        case .findInChat: [KeyChord("f")]
+        case .face: [KeyChord("c", [.option, .command])]
+        case .canvas: [KeyChord("b", [.option, .command])]
         case .previousTerminal: [KeyChord("[", [.shift, .command]), KeyChord("["), KeyChord("⇥", [.control, .shift])]
         case .nextTerminal: [KeyChord("]", [.shift, .command]), KeyChord("]"), KeyChord("⇥", .control)]
         case .leftTerminal: [KeyChord("←", [.option, .command])]
@@ -142,6 +205,7 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         case .upTerminal: [KeyChord("↑", [.option, .command])]
         case .downTerminal: [KeyChord("↓", [.option, .command])]
         case .numberedTerminal: [KeyChord("1")]
+        case .layout: [KeyChord("g", [.option, .command])]
         case .goTo: [KeyChord("k")]
         case .sidebar: [KeyChord("b")]
         case .dosi: [KeyChord("j")]
@@ -149,6 +213,7 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         case .notes: [KeyChord("p")]
         case .settings: [KeyChord(",")]
         case .fullScreen: [KeyChord("f", [.control, .command]), KeyChord("↩")]
+        case .canvasFiles, .canvasBrowser, .newProject, .machines, .friends: []
         }
     }
 
@@ -164,8 +229,13 @@ struct ShortcutTable: Codable, Equatable {
         !changed.isEmpty
     }
 
+    /// The keys of a command. A key the person gave to another command is no longer a default of this one.
     func keys(for action: AppShortcut) -> [KeyChord] {
-        changed[action.rawValue] ?? action.defaults
+        if let chosen = changed[action.rawValue] {
+            return chosen
+        }
+        let taken = Set(changed.values.joined())
+        return action.defaults.filter { !taken.contains($0) }
     }
 
     func match(_ chord: KeyChord) -> (action: AppShortcut, number: Int?)? {

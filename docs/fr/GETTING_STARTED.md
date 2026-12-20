@@ -43,6 +43,9 @@ Raccourcis** :
 - ⌘1 à ⌘9 (Alt+1 à Alt+9 sous Linux et Windows) : passer à une session selon sa position.
 - ⌥⌘ + touches fléchées (Ctrl+Alt + touches fléchées) : passer à une session voisine.
 - ⌘W : fermer la session sélectionnée.
+- ⌘F : rechercher des mots dans le chat où vous travaillez.
+- ⌥⌘C, ⌥⌘B et ⌥⌘G (Ctrl+Alt+C, B et G) : basculer une session entre chat et terminal, afficher ou
+  masquer son canvas, et passer de la vue unique à la vue en grille.
 - ⌘↑ et ⌘↓ : sauter d'une invite de commande à l'autre dans zsh et dans les versions récentes de
   bash (mais pas dans bash 3.2 fourni avec macOS).
 

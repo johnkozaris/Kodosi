@@ -175,40 +175,12 @@ struct CommandPalette: View {
 
     private var actionItems: [Item] {
         let group = String(localized: "Actions")
-        var actions = [
-            Item(id: "action.terminal", group: group, title: String(localized: "New session"), icon: .symbol(.add, TileTint.orange)) {
-                deps.openLauncher()
-            },
-            Item(id: "action.quickTerminal", group: group, title: String(localized: "Quick terminal"), icon: .symbol(.terminal, TileTint.orange)) {
-                deps.openQuickTerminal()
-            },
-            Item(
-                id: "action.resume", group: group, title: String(localized: "Resume a conversation"),
-                icon: .symbol(.history, TileTint.amber),
-            ) {
-                deps.workbench.showsHistory = true
-            },
-        ]
-        if deps.account.isReady {
-            actions.append(Item(id: "action.project", group: group, title: String(localized: "New project"), icon: .symbol(.add, TileTint.purple)) {
-                deps.workbench.showsNewProject = true
-            })
+        return AppShortcut.allCases.compactMap { action in
+            guard let row = action.palette, deps.canPerform(action) else { return nil }
+            return Item(id: "action.\(action.rawValue)", group: group, title: row.title, icon: .symbol(row.symbol, row.tint)) {
+                deps.perform(action)
+            }
         }
-        if deps.notes.notebook != nil {
-            actions.append(Item(id: "action.notes", group: group, title: String(localized: "Notes"), icon: .symbol(.notes, TileTint.amber)) {
-                deps.openNotes()
-            })
-        }
-        actions.append(Item(id: "action.machines", group: group, title: String(localized: "Machines"), icon: .symbol(.machines, TileTint.teal)) {
-            deps.workbench.showMachines()
-        })
-        actions.append(Item(id: "action.people", group: group, title: String(localized: "Friends"), icon: .symbol(.friends, TileTint.blue)) {
-            deps.workbench.section = .people
-        })
-        actions.append(Item(id: "action.settings", group: group, title: String(localized: "Settings"), icon: .symbol(.settings, TileTint.graphite)) {
-            deps.workbench.section = .settings
-        })
-        return actions
     }
 }
 

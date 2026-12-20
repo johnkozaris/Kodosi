@@ -48,6 +48,12 @@ final class WorkbenchState {
         case single, grid
     }
 
+    /// The conversation that Find in chat opens its field in.
+    enum FindTarget: Equatable {
+        case session(String)
+        case dosi
+    }
+
     enum SettingsSection: String, CaseIterable { case terminal, agents, dosi, browser, documents, devices, general, shortcuts }
 
     static let sidebarWidths: ClosedRange<CGFloat> = 220 ... 380
@@ -63,7 +69,7 @@ final class WorkbenchState {
     private(set) var stagedSessionIds: [String] = []
     @ObservationIgnored var tileRoom: CGSize?
     var closeRequest: String?
-    var findRequest: String?
+    var findRequest: FindTarget?
     var stageTakesKeys = true
     private(set) var canvasSessionId: String?
     var canvasWide = false
@@ -128,7 +134,7 @@ final class WorkbenchState {
 
     var dosiCanvasShown = false
     var dosiCanvasComputer: String?
-    var dosiComposing = false
+    var dosiTakesKeys = false
     private(set) var dosiAsked = 0
 
     var dosiOn = true {

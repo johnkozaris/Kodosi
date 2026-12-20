@@ -40,6 +40,9 @@ Shortcuts match Ghostty defaults and can be customized in **Settings › Shortcu
 - ⌘1 through ⌘9 (Alt+1 through Alt+9 on Linux and Windows): switch to a session by position.
 - ⌥⌘ + arrow keys (Ctrl+Alt + arrow keys): move to an adjacent session.
 - ⌘W: close the selected session.
+- ⌘F: find words in the chat you work in.
+- ⌥⌘C, ⌥⌘B and ⌥⌘G (Ctrl+Alt+C, B and G): switch a session between chat and terminal, show or
+  hide its canvas, and switch between single and grid view.
 - ⌘↑ and ⌘↓: jump between shell prompts in zsh and modern bash (not macOS's built-in bash 3.2).
 
 ### Permissions, verbosity, and fast mode

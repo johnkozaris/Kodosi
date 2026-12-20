@@ -108,8 +108,8 @@ struct SessionTileView: View, Equatable {
             deps.workbench.closeRequest = nil
             askToClose()
         }
-        .onChange(of: deps.workbench.findRequest) { _, id in
-            guard id == session.id,
+        .onChange(of: deps.workbench.findRequest) { _, target in
+            guard target == .session(session.id),
                   projectEmbedded ? deps.workbench.section == .projects : deps.workbench.section == .sessions
             else { return }
             deps.workbench.findRequest = nil
@@ -206,7 +206,7 @@ struct SessionTileView: View, Equatable {
                     }
                     .chatDrop(chat)
                     .transformEnvironment(\.onScreen) { $0 = $0 && tileVisible && stageVisible }
-                    .environment(\.chatTakesKeys, (projectEmbedded || isSelected) && interactionEnabled && stageVisible && tileVisible && !deps.workbench.dosiComposing)
+                    .environment(\.chatTakesKeys, (projectEmbedded || isSelected) && interactionEnabled && stageVisible && tileVisible && !deps.workbench.dosiTakesKeys)
                 }
             }
         }

@@ -156,7 +156,7 @@ void Workspace::attachCanvas(CanvasModel& canvas)
     connect(&m_projects, &ProjectsModel::selectionChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
     connect(&m_projects, &ProjectsModel::presentationChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
     connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
-    connect(&m_desktop, &DesktopStateModel::dosiComposingChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
+    connect(&m_desktop, &DesktopStateModel::dosiTakesKeysChanged, this, &Workspace::followDosiCanvas, Qt::QueuedConnection);
 }
 
 QString Workspace::frontSessionId() const
@@ -179,10 +179,15 @@ QString Workspace::frontSessionId() const
     return m_sessions.visible().contains(front) ? front : QString {};
 }
 
+bool Workspace::shownInProject(const QString& sessionId) const
+{
+    return m_desktop.activeView() == DesktopStateModel::Projects
+        && m_projects.presentation().value(QStringLiteral("terminal")).toString() == sessionId;
+}
+
 void Workspace::openCanvas(const QString& sessionId, const QString& section)
 {
-    if (m_desktop.activeView() == DesktopStateModel::Projects
-        && m_projects.presentation().value(QStringLiteral("terminal")).toString() == sessionId) {
+    if (shownInProject(sessionId)) {
         m_canvas->open(sessionId, section);
         m_projects.setPresentation(QStringLiteral("showsCanvas"), true);
     } else {
@@ -190,12 +195,21 @@ void Workspace::openCanvas(const QString& sessionId, const QString& section)
     }
 }
 
+void Workspace::closeCanvas(const QString& sessionId)
+{
+    if (shownInProject(sessionId)) {
+        m_canvas->closeCanvas(sessionId);
+        m_projects.setPresentation(QStringLiteral("showsCanvas"), false);
+        m_projects.setPresentation(QStringLiteral("canvasWide"), false);
+    } else {
+        m_desktop.closeCanvas();
+    }
+}
+
 bool Workspace::canvasOpen(const QString& sessionId) const
 {
-    if (m_desktop.activeView() == DesktopStateModel::Projects) {
-        const auto view = m_projects.presentation();
-        return view.value(QStringLiteral("showsCanvas")).toBool() && view.value(QStringLiteral("terminal")).toString() == sessionId;
-    }
+    if (m_desktop.activeView() == DesktopStateModel::Projects)
+        return shownInProject(sessionId) && m_projects.presentation().value(QStringLiteral("showsCanvas")).toBool();
     return m_desktop.canvasSessionId() == sessionId;
 }
 
@@ -240,7 +254,7 @@ void Workspace::followDosiCanvas()
     if (id.isEmpty() || !m_canvas || !m_desktop.dosiOpen() || !m_desktop.sidebarOpen() || !m_desktop.onScreen())
         return;
     bool open = m_desktop.dosiCanvasShown();
-    const bool wanted = m_settings.opensCanvas() && m_desktop.dosiComposing();
+    const bool wanted = m_settings.opensCanvas() && m_desktop.dosiTakesKeys();
     for (const auto& news : m_canvas->news(id)) {
         const bool opens = news.shown ? open || wanted : !open && wanted && !m_canvas->isShut(id);
         if (!opens)

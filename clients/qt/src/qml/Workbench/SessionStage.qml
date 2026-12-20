@@ -270,7 +270,7 @@ Item {
                                             ? terminalTile.session : null
                                         wide: Models.DesktopState.canvasWide
                                         chosenWidth: Models.DesktopState.canvasWidth
-                                        onHideRequested: Models.DesktopState.closeCanvas()
+                                        onHideRequested: Models.AppState.closeCanvas(cell.sessionId)
                                         onWideChosen: chosen => Models.DesktopState.canvasWide = chosen
                                         onWidthChosen: chosen => Models.DesktopState.canvasWidth = chosen
                                         onAsked: terminalTile.forceTerminalFocus()
@@ -297,7 +297,7 @@ Item {
                                             onInspectSessionRequested: sessionId => root.inspectSessionRequested(sessionId)
                                             onShareSessionRequested: sessionId => root.shareSessionRequested(sessionId)
                                             onDevicesRequested: root.devicesRequested()
-                                            onCanvasRequested: section => Models.DesktopState.openCanvas(cell.sessionId, section)
+                                            onCanvasRequested: section => Models.AppState.openCanvas(cell.sessionId, section)
                                         }
                                     }
                                 }
