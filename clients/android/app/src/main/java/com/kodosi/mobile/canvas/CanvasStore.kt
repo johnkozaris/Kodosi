@@ -127,6 +127,11 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         news.value -= session
     }
 
+    /** The notice of what arrived has been up long enough. What arrived stays new until the person looks. */
+    fun told(session: String) {
+        news.value -= session
+    }
+
     /** The person leaves the canvas or sends its notice away. Only a show brings it back, not a change. */
     fun shut(session: String) {
         if (onScreen == session) onScreen = null
@@ -144,10 +149,6 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
 
     fun show(session: String, kind: String) {
         step(session, fields("type" to "show", "kind" to kind))
-    }
-
-    fun close(session: String, kind: String) {
-        step(session, fields("type" to "close", "kind" to kind))
     }
 
     fun saw(session: String, key: String) {

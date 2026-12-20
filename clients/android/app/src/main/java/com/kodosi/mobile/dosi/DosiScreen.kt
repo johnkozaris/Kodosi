@@ -64,7 +64,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.canvas.CanvasNotice
+import com.kodosi.mobile.canvas.CanvasArrival
+import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.WindowControls
 import com.kodosi.mobile.chat.CanvasResult
 import com.kodosi.mobile.chat.ChatFile
@@ -147,7 +148,6 @@ fun DosiScreen(
     val talk = model.dosiTalk
     val computer = talk.computer ?: state.computer(account)
     val shown = state.canvas(account, talk.computer)
-    val news by model.canvas.news.collectAsStateWithLifecycle()
     var choosing by remember { mutableStateOf(false) }
     var renewing by remember { mutableStateOf(false) }
     val draft = model.dosi.draft
@@ -282,7 +282,7 @@ fun DosiScreen(
         if (!compactIme()) {
             PageHeader(stringResource(R.string.dosi), back, actions = {
                 if (shown?.canvas?.isEmpty == false) {
-                    ActionIcon(AppSymbol.CANVAS, R.string.canvas, { canvas(shown, null) })
+                    CanvasKey(model.canvas, shown.id) { canvas(shown, null) }
                 }
                 ActionIcon(AppSymbol.COMPOSE, R.string.new_chat, { renewing = true }, enabled = state.connected)
                 if (rows.isNotEmpty()) {
@@ -305,12 +305,8 @@ fun DosiScreen(
                 keyboard?.hide()
             })
         }
-        shown?.let { session ->
-            news[session.id]?.let { key ->
-                CanvasNotice(session, key, open = { canvas(session, key) }, dismiss = { model.canvas.shut(session.id) })
-            }
-        }
         Box(Modifier.weight(1f)) {
+            shown?.let { session -> CanvasArrival(model.canvas, session) { canvas(session, it) } }
             LazyColumn(
                 state = scroll,
                 modifier = Modifier.fillMaxSize().nestedScroll(following),

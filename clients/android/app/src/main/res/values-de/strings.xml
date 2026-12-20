@@ -527,8 +527,6 @@
     <string name="document_reopened">Die Dokumentansicht wurde beendet. Sie wurde mit den zuletzt gespeicherten Änderungen wieder geöffnet.</string>
     <string name="cards">Karten</string>
     <string name="tabs">Tabs</string>
-    <string name="add_to_canvas">Zur Arbeitsfläche hinzufügen</string>
-    <string name="close_part">Diesen Bereich schließen</string>
     <string name="document_stopped">Die Dokumentansicht wurde beendet. Versuche es erneut.</string>
     <string name="local_network">Lokales Netzwerk</string>
     <string name="local_network_message">Verbindet sich direkt mit deinen Computern im selben WLAN, und das ist schneller.</string>

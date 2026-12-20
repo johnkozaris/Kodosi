@@ -520,8 +520,6 @@
     <string name="document_reopened">文档视图已停止。已从最后保存的更改重新打开。</string>
     <string name="cards">卡片</string>
     <string name="tabs">标签页</string>
-    <string name="add_to_canvas">添加到画布</string>
-    <string name="close_part">关闭此部分</string>
     <string name="document_stopped">文档视图已停止。请重试。</string>
     <string name="local_network">本地网络</string>
     <string name="local_network_message">直接连接同一 Wi-Fi 下的电脑，速度更快。</string>

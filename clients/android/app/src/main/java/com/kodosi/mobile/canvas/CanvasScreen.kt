@@ -86,20 +86,10 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val item = shownFile?.takeIf { !shelf }
     var opening by rememberSaveable(sessionId) { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
-    var adding by remember { mutableStateOf(false) }
     var actionItem by remember { mutableStateOf<CanvasItem?>(null) }
     val menuItem = actionItem ?: item
     val links = LocalLinkOpener.current
 
-    // Shows a kind. A browser or a screen that is not there yet is asked for first.
-    val show: (String) -> Unit = { kind ->
-        if (kind != "files") model.video.choose(sessionId, kind)
-        if (kind == "files" || canvas?.holds(kind) == true) {
-            model.canvas.show(sessionId, kind)
-        } else {
-            scope.launch { model.runAction { model.canvas.start(sessionId, kind) } }
-        }
-    }
     val choose: (CanvasItem) -> Unit = { model.canvas.pick(sessionId, it.key) }
     val actions: (CanvasItem) -> Unit = {
         actionItem = it
@@ -161,6 +151,15 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
             }
         }
     }
+    // Shows a kind. One the canvas does not hold yet starts first: a file to pick, the browser, or the screen.
+    val show: (String) -> Unit = { kind ->
+        if (kind != "files") model.video.choose(sessionId, kind)
+        when {
+            canvas?.has(kind) == true -> model.canvas.show(sessionId, kind)
+            kind == "files" -> add.launch(arrayOf("*/*"))
+            else -> scope.launch { model.runAction { model.canvas.start(sessionId, kind) } }
+        }
+    }
     LaunchedEffect(sessionId, initialKey) {
         if (opening && part != null && part != "files") model.video.choose(sessionId, part)
         opening = false
@@ -177,13 +176,27 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }
     }
     LaunchedEffect(drawn.current) { drawn.current?.let { model.canvas.saw(sessionId, it) } }
-    val parts = drawn.kinds.map { kind ->
+    // The kinds the canvas holds, and the ones this person can start there, which are faint until then.
+    val parts = listOf("files", "browser", "screen").mapNotNull { kind ->
+        val held = canvas?.has(kind) == true
+        val offered = if (kind == "screen") session?.showsScreen == true else session?.canControl == true
+        if (!held && !offered) return@mapNotNull null
+        val news = kind != part && drawn.fresh.any { canvasPart(it) == kind }
         kind to when (kind) {
-            "files" -> DockItem(stringResource(R.string.files), AppSymbol.STACK, canvas?.items.orEmpty().size)
-            "browser" -> DockItem(stringResource(R.string.browser), AppSymbol.BROWSER)
-            else -> DockItem(stringResource(R.string.screen), AppSymbol.DISPLAY)
+            "files" -> DockItem(
+                stringResource(if (held) R.string.files else R.string.add_file),
+                AppSymbol.STACK,
+                canvas?.items.orEmpty().size,
+                !held,
+                news
+            )
+
+            "browser" -> DockItem(stringResource(R.string.browser), AppSymbol.BROWSER, faint = !held, news = news)
+
+            else -> DockItem(stringResource(R.string.screen), AppSymbol.DISPLAY, faint = !held, news = news)
         }
     }
+    val asks = session?.asks == true && (menuItem != null || (part == "browser" && canvas?.browser != null))
     Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
         PageHeader(stringResource(R.string.canvas), back, titleContent = {
             if (parts.isEmpty()) {
@@ -192,94 +205,50 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                 SectionDock(parts.map { it.second }, parts.indexOfFirst { it.first == part }) { show(parts[it].first) }
             }
         }, actions = {
-            Box {
-                ActionIcon(AppSymbol.DOC_ADD, R.string.add_to_canvas, {
-                    adding = true
-                }, enabled = !working, open = adding)
-                KodosiMenu(adding, onDismissRequest = { adding = false }) {
-                    if (!canvas?.items.isNullOrEmpty() && "files" !in drawn.kinds) {
-                        KodosiMenuItem(text = { Text(stringResource(R.string.files)) }, onClick = {
-                            adding = false
-                            show("files")
-                        })
-                    }
-                    if ("browser" !in drawn.kinds) {
-                        KodosiMenuItem(
-                            text = { Text(stringResource(R.string.browser)) },
-                            enabled = !drawn.opening && (canvas?.browser != null || session?.canControl == true),
-                            onClick = {
-                                adding = false
-                                show("browser")
-                            }
-                        )
-                    }
-                    if (session?.showsScreen == true && "screen" !in drawn.kinds) {
-                        KodosiMenuItem(
-                            text = { Text(stringResource(R.string.screen)) },
-                            enabled = canvas?.screen != null || session.canControl,
-                            onClick = {
-                                adding = false
-                                show("screen")
-                            }
-                        )
-                    }
-                    KodosiMenuItem(
-                        text = { Text(stringResource(R.string.add_file)) },
-                        enabled = session?.canControl == true,
-                        onClick = {
-                            adding = false
-                            add.launch(arrayOf("*/*"))
-                        }
-                    )
-                }
-            }
-            Box {
-                ActionIcon(AppSymbol.MORE, R.string.more, {
-                    actionItem = null
-                    menu = true
-                }, open = menu)
-                KodosiMenu(menu, onDismissRequest = {
-                    menu = false
-                    actionItem = null
-                }) {
-                    if (menuItem != null && !menuItem.missing) {
-                        KodosiMenuItem(text = { Text(stringResource(R.string.save_copy)) }, onClick = {
-                            menu = false
-                            saving = menuItem
-                            export.launch(menuItem.name)
-                        })
-                    }
-                    if (session?.asks == true && (menuItem != null || (part == "browser" && canvas?.browser != null))) {
-                        KodosiMenuItem(text = { Text(stringResource(R.string.ask_about_this)) }, onClick = {
-                            menu = false
-                            val words = if (menuItem == item) selection else ({ null })
-                            askAbout(menuItem?.key, words)
-                        })
-                    }
-                    if (menuItem != null) {
-                        KodosiMenuItem(text = { Text(stringResource(R.string.remove_from_canvas)) }, onClick = {
-                            menu = false
-                            scope.launch { model.runAction { model.canvas.remove(sessionId, menuItem.key) } }
-                        })
-                        if ((canvas?.items?.size ?: 0) > 1) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.remove_all_from_canvas)) }, onClick = {
+            if (menuItem != null || asks) {
+                Box {
+                    ActionIcon(AppSymbol.MORE, R.string.more, {
+                        actionItem = null
+                        menu = true
+                    }, open = menu)
+                    KodosiMenu(menu, onDismissRequest = {
+                        menu = false
+                        actionItem = null
+                    }) {
+                        if (menuItem != null && !menuItem.missing) {
+                            KodosiMenuItem(text = { Text(stringResource(R.string.save_copy)) }, onClick = {
                                 menu = false
-                                scope.launch { model.runAction { model.canvas.removeAll(sessionId) } }
+                                saving = menuItem
+                                export.launch(menuItem.name)
                             })
                         }
-                        if (!menuItem.missing) {
-                            KodosiMenuItem(text = { Text(stringResource(R.string.move_to_trash)) }, onClick = {
+                        if (asks) {
+                            KodosiMenuItem(text = { Text(stringResource(R.string.ask_about_this)) }, onClick = {
                                 menu = false
-                                scope.launch { model.runAction { model.canvas.trash(sessionId, menuItem.key) } }
+                                val words = if (menuItem == item) selection else ({ null })
+                                askAbout(menuItem?.key, words)
                             })
                         }
-                    }
-                    if (part != null) {
-                        KodosiMenuItem(text = { Text(stringResource(R.string.close_part)) }, onClick = {
-                            menu = false
-                            model.canvas.close(sessionId, part)
-                            if (model.canvas.drawn.value[sessionId]?.kinds.isNullOrEmpty()) back()
-                        })
+                        if (menuItem != null) {
+                            KodosiMenuItem(text = { Text(stringResource(R.string.remove_from_canvas)) }, onClick = {
+                                menu = false
+                                scope.launch { model.runAction { model.canvas.remove(sessionId, menuItem.key) } }
+                            })
+                            if ((canvas?.items?.size ?: 0) > 1) {
+                                KodosiMenuItem(text = {
+                                    Text(stringResource(R.string.remove_all_from_canvas))
+                                }, onClick = {
+                                    menu = false
+                                    scope.launch { model.runAction { model.canvas.removeAll(sessionId) } }
+                                })
+                            }
+                            if (!menuItem.missing) {
+                                KodosiMenuItem(text = { Text(stringResource(R.string.move_to_trash)) }, onClick = {
+                                    menu = false
+                                    scope.launch { model.runAction { model.canvas.trash(sessionId, menuItem.key) } }
+                                })
+                            }
+                        }
                     }
                 }
             }
@@ -292,7 +261,8 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                 { model.canvas.shelf(sessionId, !shelf) },
                 choose,
                 remove = { file -> scope.launch { model.runAction { model.canvas.remove(sessionId, file.key) } } },
-                actions = actions
+                actions = actions,
+                add = if (session.canControl && !working) ({ add.launch(arrayOf("*/*")) }) else null
             )
         }
         Unfolding(working) { ProgressCaption(stringResource(R.string.uploading)) }
@@ -356,9 +326,9 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
 
                     else -> EmptyState(stringResource(R.string.canvas_empty), symbol = AppSymbol.CANVAS) {
                         if (session?.canControl == true) {
-                            KodosiTextButton(onClick = {
-                                adding = true
-                            }) { Text(stringResource(R.string.add_to_canvas)) }
+                            KodosiTextButton(onClick = { add.launch(arrayOf("*/*")) }) {
+                                Text(stringResource(R.string.add_file))
+                            }
                         }
                     }
                 }

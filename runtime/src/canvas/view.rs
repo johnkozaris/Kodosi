@@ -1,8 +1,8 @@
 //! One device's view of one canvas.
 //!
 //! The host says what a canvas holds. A view keeps what one person chose there and what they
-//! have seen, and answers what to draw: the thing in front, the kinds that are open and what
-//! is new. An app keeps one view for each session and takes every press through [`step`].
+//! have seen, and answers what to draw: the thing in front and what is new. An app keeps one
+//! view for each session and takes every press through [`step`].
 //!
 //! Tabs run from the last file to the first.
 
@@ -27,8 +27,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    const ALL: [Self; 3] = [Self::Files, Self::Browser, Self::Screen];
-
     fn of(key: &str) -> Self {
         match key {
             BROWSER_PIPE => Self::Browser,
@@ -90,10 +88,10 @@ impl Held {
             .chain(self.screen.then_some((SCREEN_PIPE, 0)))
     }
 
-    /// The thing of these kinds that changed last. The first one wins a tie.
-    fn newest(&self, kinds: &[Kind]) -> Option<&str> {
+    /// The thing that changed last, of one kind or of all. The first one wins a tie.
+    fn newest(&self, kind: Option<Kind>) -> Option<&str> {
         self.things()
-            .filter(|(key, _)| kinds.contains(&Kind::of(key)))
+            .filter(|(key, _)| kind.is_none_or(|kind| kind == Kind::of(key)))
             .reduce(|newest, next| if next.1 > newest.1 { next } else { newest })
             .map(|(key, _)| key)
     }
@@ -114,8 +112,6 @@ pub struct View {
     held: Held,
     picked: Option<String>,
     last_file: Option<String>,
-    /// The kinds the person closed, each with when it had last changed. A change opens it again.
-    closed: BTreeMap<Kind, u64>,
     /// When each thing had last changed as the person saw it.
     seen: BTreeMap<String, u64>,
     /// Set once the host's side is known: nothing that had changed by then is new.
@@ -154,12 +150,9 @@ pub enum Action {
     },
     /// The person opens the canvas. It shows what it showed, or the newest thing.
     Open,
-    /// Brings one thing to the front, whatever was closed.
+    /// Brings one thing to the front.
     Reveal {
         key: String,
-    },
-    Close {
-        kind: Kind,
     },
     /// The person closes the canvas.
     Shut,
@@ -185,7 +178,6 @@ pub enum Action {
 #[serde(rename_all = "camelCase")]
 pub struct Drawn {
     pub current: Option<String>,
-    pub kinds: Vec<Kind>,
     pub new: Vec<String>,
     pub shelf: bool,
     pub opening: bool,
@@ -212,9 +204,8 @@ pub fn step(mut view: View, action: Action) -> Step {
         } => view.observe(canvas, started, connected),
         Action::Pick { key } => view.pick(key),
         Action::Show { kind } => view.show(kind),
-        Action::Open => view.open(),
+        Action::Open => view.shut = false,
         Action::Reveal { key } => view.reveal(key),
-        Action::Close { kind } => view.close(kind),
         Action::Shut => view.shut = true,
         Action::Saw { key } => view.saw(key),
         Action::Shelf { shown } => view.shelf = shown,
@@ -231,35 +222,21 @@ pub fn step(mut view: View, action: Action) -> Step {
 
 impl View {
     fn drawn(&self) -> Drawn {
-        let kinds = self.kinds();
         let picked = self
             .picked
             .as_deref()
-            .filter(|key| self.held.changed(key).is_some() && kinds.contains(&Kind::of(key)));
+            .filter(|key| self.held.changed(key).is_some());
         Drawn {
-            current: picked
-                .or_else(|| self.held.newest(&kinds))
-                .map(str::to_owned),
+            current: picked.or_else(|| self.held.newest(None)).map(str::to_owned),
             new: self
                 .held
                 .things()
                 .filter(|(key, changed)| self.is_new(key, *changed))
                 .map(|(key, _)| key.to_owned())
                 .collect(),
-            kinds,
             shelf: self.shelf,
             opening: self.opening.is_some(),
         }
-    }
-
-    /// The kinds the canvas has that the person did not close, or that changed since.
-    fn kinds(&self) -> Vec<Kind> {
-        let open = |kind: &Kind| {
-            self.held
-                .kind_changed(*kind)
-                .is_some_and(|changed| self.closed.get(kind).is_none_or(|closed| changed > *closed))
-        };
-        Kind::ALL.into_iter().filter(open).collect()
     }
 
     fn is_new(&self, key: &str, changed: u64) -> bool {
@@ -302,7 +279,6 @@ impl View {
     fn show(&mut self, kind: Kind) {
         self.settle();
         self.shut = false;
-        self.closed.remove(&kind);
         self.picked = match kind {
             Kind::Browser => Some(BROWSER_PIPE.to_owned()),
             Kind::Screen => Some(SCREEN_PIPE.to_owned()),
@@ -310,37 +286,15 @@ impl View {
                 .last_file
                 .as_deref()
                 .filter(|key| self.held.changed(key).is_some())
-                .or_else(|| self.held.newest(&[Kind::Files]))
+                .or_else(|| self.held.newest(Some(Kind::Files)))
                 .map(str::to_owned),
         };
-    }
-
-    fn open(&mut self) {
-        self.shut = false;
-        if self.kinds().is_empty()
-            && let Some(kind) = self.held.newest(&Kind::ALL).map(Kind::of)
-        {
-            self.show(kind);
-        }
     }
 
     fn reveal(&mut self, key: String) {
         self.settle();
         self.shut = false;
-        self.closed.remove(&Kind::of(&key));
         self.pick(key);
-    }
-
-    fn close(&mut self, kind: Kind) {
-        let Some(changed) = self.held.kind_changed(kind) else {
-            return;
-        };
-        self.settle();
-        self.closed.insert(kind, changed);
-        self.picked.take_if(|key| Kind::of(key) == kind);
-        if kind == Kind::Files {
-            self.shelf = false;
-        }
     }
 
     fn saw(&mut self, key: String) {
@@ -357,9 +311,8 @@ impl View {
 
     fn expect(&mut self, kind: Option<Kind>) {
         self.opening = kind;
-        if let Some(kind) = kind {
+        if kind.is_some() {
             self.shut = false;
-            self.closed.remove(&kind);
         }
     }
 

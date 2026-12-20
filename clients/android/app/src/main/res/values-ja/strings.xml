@@ -520,8 +520,6 @@
     <string name="document_reopened">ドキュメント表示が停止しました。最後に保存した変更から再度開きました。</string>
     <string name="cards">カード</string>
     <string name="tabs">タブ</string>
-    <string name="add_to_canvas">キャンバスに追加</string>
-    <string name="close_part">この部分を閉じる</string>
     <string name="document_stopped">ドキュメント表示が停止しました。もう一度お試しください。</string>
     <string name="local_network">ローカルネットワーク</string>
     <string name="local_network_message">同じ Wi-Fi 上のコンピュータに直接つながり、より速くなります。</string>

@@ -327,7 +327,6 @@ private struct SessionScreenContent: View {
                         } dismiss: {
                             dismissArrival(in: session)
                         }
-                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
                 .padding(8)

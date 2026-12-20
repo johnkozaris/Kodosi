@@ -534,8 +534,6 @@
     <string name="document_reopened">La vista del documento se detuvo. Se ha vuelto a abrir con los últimos cambios guardados.</string>
     <string name="cards">Tarjetas</string>
     <string name="tabs">Pestañas</string>
-    <string name="add_to_canvas">Añadir al lienzo</string>
-    <string name="close_part">Cerrar esta sección</string>
     <string name="document_stopped">La vista del documento se detuvo. Inténtalo de nuevo.</string>
     <string name="local_network">Red local</string>
     <string name="local_network_message">Se conecta directamente a tus ordenadores en la misma red Wi-Fi, y es más rápido.</string>

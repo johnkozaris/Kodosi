@@ -5,6 +5,7 @@ import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.text.Html
+import android.view.accessibility.AccessibilityManager
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -14,18 +15,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -59,12 +61,15 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -72,24 +77,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.graphics.createBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.BreathingDot
 import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.FileIcon
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
-import com.kodosi.mobile.ui.ListButton
-import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.reducedMotion
 import java.io.File
 import java.nio.ByteBuffer
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -192,7 +201,8 @@ internal fun CanvasFilesBar(
     showShelf: () -> Unit,
     choose: (CanvasItem) -> Unit,
     remove: (CanvasItem) -> Unit,
-    actions: (CanvasItem) -> Unit
+    actions: (CanvasItem) -> Unit,
+    add: (() -> Unit)?
 ) {
     val colors = KodosiTheme.colors
     val list = rememberLazyListState()
@@ -218,22 +228,16 @@ internal fun CanvasFilesBar(
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center
         ) {
-            Row(
-                Modifier.heightIn(min = 38.dp)
-                    .then(if (shelf) Modifier.raised(colors, RoundedCornerShape(Radius.xs)) else Modifier)
-                    .padding(horizontal = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                Modifier.size(
+                    38.dp
+                ).then(if (shelf) Modifier.raised(colors, RoundedCornerShape(Radius.xs)) else Modifier),
+                contentAlignment = Alignment.Center
             ) {
-                AppIcon(AppSymbol.STACK, Modifier.size(12.dp))
-                Text(
-                    files.size.toString(),
-                    style = KodosiType.footnote,
-                    color = if (shelf) colors.ink else colors.inkMuted
-                )
+                AppIcon(AppSymbol.GRID, Modifier.size(13.dp), tint = if (shelf) colors.ink else colors.inkMuted)
             }
         }
-        LazyRow(Modifier.weight(1f), state = list, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        LazyRow(Modifier.weight(1f, fill = false), state = list, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             itemsIndexed(files, key = { _, file -> file.key }) { _, file ->
                 CanvasTab(
                     file.name,
@@ -246,6 +250,7 @@ internal fun CanvasFilesBar(
                 )
             }
         }
+        add?.let { ActionIcon(AppSymbol.ADD, R.string.add_file, it) }
     }
 }
 
@@ -448,35 +453,86 @@ private fun shelfPreview(content: ByteArray, kind: String, directory: File): She
     }
 }.getOrNull()
 
+/** The key that opens a session's canvas. A dot marks something there that the person has not seen. */
 @Composable
-fun CanvasNotice(session: RuntimeSession, key: String, open: () -> Unit, dismiss: () -> Unit) {
-    val colors = KodosiTheme.colors
-    val item = session.canvas?.items?.firstOrNull { it.key == key }
-    val browser = session.canvas?.browser?.tabs?.firstOrNull { it.active }
-    val title = when {
-        key == "screen" -> stringResource(R.string.screen)
-        item != null -> item.name
-        else -> browser?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.browser)
-    }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
-            .raised(colors, RoundedCornerShape(Radius.lg))
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ListButton(open, Modifier.weight(1f)) {
-            ListLine(title, subtitle = stringResource(R.string.canvas), leading = {
-                if (item != null) {
-                    FileIcon(item.name, item.kind, 26.dp)
-                } else {
-                    AppIcon(
-                        if (key == "screen") AppSymbol.DISPLAY else AppSymbol.BROWSER,
-                        Modifier.size(24.dp),
-                        tint = colors.accent
-                    )
-                }
-            })
+fun CanvasKey(store: CanvasStore, session: String, open: () -> Unit) {
+    val drawn by store.drawn.collectAsStateWithLifecycle()
+    Box {
+        ActionIcon(AppSymbol.CANVAS, R.string.canvas, open)
+        if (drawn[session]?.fresh?.isNotEmpty() == true) {
+            BreathingDot(KodosiTheme.colors.glowOrange, Modifier.align(Alignment.TopEnd).padding(9.dp))
         }
-        ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss)
+    }
+}
+
+private val ARRIVAL_STAYS = 6.seconds
+
+/**
+ * What just arrived on a canvas that is not in view, as itself: its sheet and its name on a lifted capsule, under the
+ * canvas key it came from. A press opens the canvas on it and a swipe sends it away. It leaves by itself after six
+ * seconds, and stays while a screen reader is on.
+ */
+@Composable
+fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (String) -> Unit) {
+    val news by store.news.collectAsStateWithLifecycle()
+    val arrived = news[session.id]
+    val reader =
+        LocalContext.current.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+    LaunchedEffect(arrived, reader) {
+        if (arrived != null && !reader) {
+            delay(ARRIVAL_STAYS)
+            store.told(session.id)
+        }
+    }
+    Unfolding(arrived, Modifier.align(Alignment.TopEnd).zIndex(1f)) { key ->
+        val colors = KodosiTheme.colors
+        val item = session.canvas?.items?.firstOrNull { it.key == key }
+        val title = when {
+            item != null -> item.name
+
+            key == "screen" -> stringResource(R.string.screen)
+
+            else -> session.canvas?.browser?.tabs?.firstOrNull { it.active }?.title?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.browser)
+        }
+        val close = stringResource(R.string.close)
+        val dismiss = { store.shut(session.id) }
+        Box(
+            Modifier.padding(horizontal = 8.dp).defaultMinSize(minHeight = 48.dp)
+                .pointerInput(session.id) { detectDragGestures(onDragEnd = dismiss) { change, _ -> change.consume() } }
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) { open(key) }
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    customActions = listOf(
+                        CustomAccessibilityAction(close) {
+                            dismiss()
+                            true
+                        }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                Modifier.height(34.dp).raised(colors, CircleShape, colors.lifted, Elevation.FLOATING)
+                    .padding(start = 11.dp, end = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (item != null) {
+                    FileIcon(item.name, item.kind, 20.dp, item.missing)
+                } else {
+                    val symbol = if (key == "screen") AppSymbol.DISPLAY else AppSymbol.BROWSER
+                    AppIcon(symbol, Modifier.size(14.dp), tint = colors.inkMuted)
+                }
+                Text(
+                    title,
+                    Modifier.widthIn(max = 220.dp),
+                    style = KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
+                    color = colors.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis
+                )
+            }
+        }
     }
 }

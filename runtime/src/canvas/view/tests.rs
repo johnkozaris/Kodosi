@@ -29,7 +29,6 @@ fn closing_the_shown_file_keeps_the_person_in_files_on_the_tab_beside_it() {
     stepped(&mut view, observe(held.clone()));
     let drawn = stepped(&mut view, json!({"type": "pick", "key": "b"}))["drawn"].take();
     assert_eq!(drawn["current"], "b");
-    assert_eq!(drawn["kinds"], json!(["files", "browser"]));
 
     held["files"] = files(&["a", "c"])["files"].take();
     assert_eq!(

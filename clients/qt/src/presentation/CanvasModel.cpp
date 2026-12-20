@@ -204,19 +204,13 @@ QJsonObject CanvasModel::step(const QString& sessionId, const QJsonObject& actio
     const auto step = QJsonDocument::fromJson(*answer).object();
     const auto shown = step[QStringLiteral("drawn")].toObject();
     m_views.insert(sessionId, QJsonDocument(step[QStringLiteral("view")].toObject()).toJson(QJsonDocument::Compact));
-    const Drawn drawn { shown[QStringLiteral("current")].toString(),
-        shown[QStringLiteral("kinds")].toVariant().toStringList(), shown[QStringLiteral("new")].toVariant().toStringList(),
+    const Drawn drawn { shown[QStringLiteral("current")].toString(), shown[QStringLiteral("new")].toVariant().toStringList(),
         shown[QStringLiteral("shelf")].toBool(), shown[QStringLiteral("opening")].toBool() };
     if (m_drawn.value(sessionId) != drawn) {
         m_drawn.insert(sessionId, drawn);
         touch();
     }
     return step;
-}
-
-QStringList CanvasModel::sections(const QString& sessionId) const
-{
-    return m_drawn.value(sessionId).kinds;
 }
 
 QString CanvasModel::current(const QString& sessionId) const
@@ -231,7 +225,10 @@ void CanvasModel::pick(const QString& sessionId, const QString& key)
 
 bool CanvasModel::showsSomething(const QString& sessionId) const
 {
-    return !sections(sessionId).isEmpty();
+    const auto session = m_sessions.session(sessionId);
+    return session
+        && (!session->canvas.value(QStringLiteral("items")).toList().isEmpty() || holds(sessionId, browserItem)
+            || holds(sessionId, screenItem));
 }
 
 void CanvasModel::show(const QString& sessionId, const QString& section)
@@ -241,7 +238,7 @@ void CanvasModel::show(const QString& sessionId, const QString& section)
         m_chosen.remove(sessionId);
     } else {
         choose(sessionId, section);
-        if (!sections(sessionId).contains(section)) {
+        if (!holds(sessionId, section)) {
             step(sessionId, viewAction(QLatin1StringView("expect"), kind, section));
             if (section == browserItem)
                 wake(sessionId);

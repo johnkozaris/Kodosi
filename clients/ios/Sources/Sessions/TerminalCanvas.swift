@@ -33,36 +33,40 @@ struct CanvasKey: View {
     }
 }
 
+/// What just arrived on a canvas that is not in view, as itself: its sheet and its name on a lifted capsule,
+/// under the canvas key it came from. A press opens the canvas on it and a swipe sends it away.
 struct CanvasBanner: View {
     static let stay = Duration.seconds(6)
 
     @Environment(\.theme) private var theme
-    @ScaledMetric(relativeTo: .footnote) private var glyph: CGFloat = 12
     let shown: CanvasShown
     let open: () -> Void
     let dismiss: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(icon: shown.symbol)
-                .font(.system(size: glyph, weight: .semibold))
-                .foregroundStyle(theme.colors.accentStrong)
-            Text(shown.title)
-                .appTextStyle(.footnote)
-                .foregroundStyle(theme.colors.ink)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Button("Open", action: open)
-                .buttonStyle(.kodosi(.tinted, size: .small))
-                .accessibilityIdentifier("terminal.canvasBanner.open")
-            IconButton(title: "Close", symbol: .close, identifier: "terminal.canvasBanner.close", size: 28, action: dismiss)
+        Button(action: open) {
+            HStack(spacing: 8) {
+                if case let .item(item) = shown {
+                    FileIcon(name: item.name, kind: item.kind, size: 20, missing: item.missing)
+                } else {
+                    Image(icon: shown.symbol).font(scaled: 12, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
+                }
+                Text(shown.title)
+                    .appTextStyle(.footnote)
+                    .foregroundStyle(theme.colors.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.leading, 11).padding(.trailing, 14).controlHeight(34)
+            .raisedCapsule(fill: theme.colors.lifted, elevation: .floating)
+            .touchTarget(Capsule())
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
-        .raisedCapsule(fill: theme.colors.lifted, elevation: .floating)
-        .accessibilityElement(children: .contain)
+        .buttonStyle(PressScaleStyle())
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { _ in dismiss() })
+        .accessibilityAction(named: Text("Close"), dismiss)
         .accessibilityIdentifier("terminal.canvasBanner")
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .transition(.scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity))
     }
 }
 
@@ -114,7 +118,9 @@ struct CanvasScreen: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if let session, current?.section == .files {
-                    CanvasFilesBar(session: session, store: store, chosen: current?.key) { key in
+                    CanvasFilesBar(session: session, store: store, chosen: current?.key,
+                                   add: session.canControl ? { addingFile = true } : nil)
+                    { key in
                         store.pick(key, in: session.id)
                     } remove: { item in
                         remove([item.key], from: session)
@@ -164,20 +170,10 @@ struct CanvasScreen: View {
                     }
                 }
                 .sharedBackgroundVisibility(.hidden)
-                if let session, session.canvas != nil {
+                if let session {
                     ToolbarItem(placement: .principal) {
-                        CanvasDock(session: session, store: store, chosen: current?.section, identifier: "canvas.key") { section in
-                            store.show(section, in: session)
-                        } close: { section in
-                            store.close(section, in: session)
-                        } open: { section in
-                            switch section {
-                            case .browser: openBrowser(of: session)
-                            case .screen: openScreen(of: session)
-                            case .files: store.show(section, in: session)
-                            }
-                        } add: {
-                            addingFile = true
+                        CanvasSwitch(session: session, store: store, chosen: current?.section, named: true, identifier: "canvas.key") {
+                            show($0, in: session)
                         }
                         .frame(minHeight: 44)
                     }
@@ -286,19 +282,15 @@ struct CanvasScreen: View {
         }
     }
 
-    private func openBrowser(of session: RuntimeSession) {
-        Task {
-            do {
-                try await store.openBrowser(of: session)
-            } catch { model.notices.show(error) }
-        }
-    }
-
-    private func openScreen(of session: RuntimeSession) {
-        Task {
-            do {
-                try await store.openScreen(of: session)
-            } catch { model.notices.show(error) }
+    /// Shows a kind of the canvas. One the canvas does not hold yet starts first: a file to pick, the shared
+    /// browser, or the computer's screen.
+    private func show(_ section: CanvasSection, in session: RuntimeSession) {
+        let held = session.canvas?.sections.contains(section) == true
+        switch section {
+        case .files where !held: addingFile = true
+        case .browser where !held: perform { try await store.openBrowser(of: session) }
+        case .screen where !held: perform { try await store.openScreen(of: session) }
+        default: store.show(section, in: session)
         }
     }
 

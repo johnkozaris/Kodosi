@@ -100,7 +100,8 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.account.ComputerPower
-import com.kodosi.mobile.canvas.CanvasNotice
+import com.kodosi.mobile.canvas.CanvasArrival
+import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
 import com.kodosi.mobile.machines.computerSymbol
@@ -220,7 +221,6 @@ fun SessionScreen(
     val chatting = session.shownFace == SessionFace.CHAT
     val chatShown = chatting && session.isConnected
     var finding by rememberSaveable(sessionId, chatShown) { mutableStateOf(false) }
-    val news by model.canvas.news.collectAsStateWithLifecycle()
     var composerOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
     val composing = composerOpen && held == null
     var submitting by remember(sessionId) { mutableStateOf(false) }
@@ -312,7 +312,7 @@ fun SessionScreen(
                     }
                 }
                 if (session.canvas?.isEmpty == false) {
-                    ActionIcon(AppSymbol.CANVAS, R.string.canvas, { canvas(null) })
+                    CanvasKey(model.canvas, sessionId) { canvas(null) }
                 }
                 SessionActions(
                     model,
@@ -333,17 +333,15 @@ fun SessionScreen(
                 )
             }
         }
-        news[sessionId]?.let { key ->
-            CanvasNotice(session, key, open = { canvas(key) }, dismiss = { model.canvas.shut(session.id) })
-        }
         if (closingChat || (chatting && session.status == RuntimeSession.Status.CLOSING)) {
             ProgressCaption(stringResource(R.string.closing), Modifier.weight(1f).fillMaxWidth())
         } else if (chatShown && session.startingChat) {
             ProgressCaption(stringResource(R.string.loading), Modifier.weight(1f).fillMaxWidth())
         } else if (chatShown) {
-            SessionChatView(model, session, terminal, canvas, finding, {
-                finding = false
-            }, Modifier.weight(1f).fillMaxWidth())
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                CanvasArrival(model.canvas, session) { canvas(it) }
+                SessionChatView(model, session, terminal, canvas, finding, { finding = false }, Modifier.fillMaxSize())
+            }
         } else {
             Box(
                 Modifier
@@ -353,6 +351,7 @@ fun SessionScreen(
                     .terminalTile(colors, look = look.colors)
                     .clip(RoundedCornerShape(Radius.tile))
             ) {
+                CanvasArrival(model.canvas, session) { canvas(it) }
                 key(connection) {
                     AndroidView(
                         factory = { context ->

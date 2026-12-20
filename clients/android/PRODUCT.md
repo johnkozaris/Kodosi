@@ -83,10 +83,15 @@ one question at a time; when the owner says no, the change ends without a messag
 ## Canvas
 
 The canvas opens full screen only when requested. Items already there when the phone first sees the session's canvas
-stay quiet; new or updated items display a banner with the item name and open on tap, without
-interrupting your view. After you leave the canvas or dismiss a banner, file edits stay quiet until
-the agent shows something again. While open, the canvas follows explicit agent `show` events rather
-than background file edits, and a closed panel stays hidden until it is updated.
+stay quiet; a new or updated item shows for six seconds as a capsule under the canvas key, with its
+name, and opens on tap, without interrupting your view. A dot then stays on the key until you look.
+After you leave the canvas or swipe the capsule away, file edits stay quiet until the agent shows
+something again. While open, the canvas follows explicit agent `show` events rather than background
+file edits.
+
+The canvas's switch says what the canvas holds: Files with their count, Browser, and Screen where
+the computer can show one. A kind with nothing yet is fainter, and a tap starts it. The plus after
+the file tabs adds a file, and the key before them shows every file as a card.
 
 Files open as tabs or cards, with support for adding files via the system file picker, saving a
 copy, removing items, or asking the agent about selected content. Tabs run from the last file
@@ -131,7 +136,7 @@ message or **Paste** the paths and text into the terminal without Return. The li
 the action. A failed share stays in the sheet for retry until you dismiss it; it never replaces
 your draft or answers a provider question.
 While Dosi's screen is in front, it follows the canvas of that computer's Dosi: a key in its header
-opens the canvas once it shows something, and a notice names what Dosi just showed. A file in
+opens the canvas once it shows something, and a capsule under that key names what Dosi just showed. A file in
 the conversation opens only on the Dosi canvas that showed it. Find in chat, in Dosi's menu, finds words in
 the loaded conversation, and a long press on a message offers the same draft actions as session chat.
 Typing `@` in Dosi lists visible running agents; tapping one inserts its session name without sending.

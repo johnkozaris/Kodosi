@@ -47,8 +47,13 @@ A device without an available recognizer shows no mic key.
 
 ### Full-screen canvas
 The canvas opens full screen on demand and never interrupts you automatically. When an agent shows
-or updates something, a banner names the item so you can tap to open it. After you close the canvas
-or the banner, an update stays quiet until the agent shows something again.
+or updates something, the item shows for six seconds as a capsule under the canvas key, with its
+name, so you can tap to open it. A dot then stays on the key until you look. After you close the
+canvas or swipe the capsule away, an update stays quiet until the agent shows something again.
+
+The canvas's switch says what the canvas holds: Files with their count, Browser, and Screen where
+the computer can show one. A kind with nothing yet is fainter, and a tap starts it. The plus after
+the file tabs adds a file, and the key before them shows every file as a card.
 
 On a narrow screen the browser shows the site name. Tap it to edit the full address.
 
@@ -72,8 +77,8 @@ composer that shows only when you have more than one computer or the chosen one 
 attach photos or files to the message. If the selected computer is offline while sending files,
 the attachments stay in the composer for retry. Dosi's page
 also follows the canvas of the selected computer's Dosi while it is in front:
-a key at the top opens it over the page once it shows something, a banner names what Dosi just
-showed, and a step that showed something opens it there.
+a key at the top opens it over the page once it shows something, a capsule under that key names
+what Dosi just showed, and a step that showed something opens it there.
 
 ### Sharing from another app
 Share text, links, photos or files to Kodosi. The share sheet saves a private copy on this

@@ -8,14 +8,12 @@ public final class CanvasStore {
     /// What the runtime's canvas view says to draw for one session.
     private struct Drawn: Equatable {
         let current: String?
-        let kinds: [CanvasSection]
         let new: Set<String>
         let shelf: Bool
         let opening: Bool
 
         init(_ drawn: [String: Any]) {
             current = drawn["current"] as? String
-            kinds = (drawn["kinds"] as? [String] ?? []).compactMap(CanvasSection.init)
             new = Set(drawn["new"] as? [String] ?? [])
             shelf = drawn["shelf"] as? Bool ?? false
             opening = drawn["opening"] as? Bool ?? false
@@ -259,32 +257,12 @@ public final class CanvasStore {
         return drawn[session.id]?.current.flatMap(canvas.shown)
     }
 
-    public func sections(_ session: RuntimeSession) -> [CanvasSection] {
-        drawn[session.id]?.kinds ?? []
-    }
-
     public func showsSomething(_ session: RuntimeSession) -> Bool {
-        watchingWindow(session) || !sections(session).isEmpty
+        watchingWindow(session) || session.canvas?.sections.isEmpty == false
     }
 
     public func watchingWindow(_ session: RuntimeSession) -> Bool {
         session.hasDesktopRun && desktop(session).watching
-    }
-
-    public func closedSections(_ session: RuntimeSession) -> [CanvasSection] {
-        let open = sections(session)
-        return [CanvasSection.files, .browser, .screen].filter { section in
-            guard !open.contains(section) else { return false }
-            return switch section {
-            case .files: session.canvas?.sections.contains(.files) == true
-            case .browser: true
-            case .screen: session.canvas?.screen != nil || session.showsScreen == true
-            }
-        }
-    }
-
-    public func close(_ section: CanvasSection, in session: RuntimeSession) {
-        step(session.id, ["type": "close", "kind": section.rawValue])
     }
 
     public func open(_ session: RuntimeSession, at section: CanvasSection? = nil) {

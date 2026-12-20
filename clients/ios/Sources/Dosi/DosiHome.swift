@@ -124,7 +124,6 @@ private struct DosiScreen: View {
                         self.arrival = nil
                     }
                     .padding(8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
             .animation(theme.motion.spring, value: arrival)

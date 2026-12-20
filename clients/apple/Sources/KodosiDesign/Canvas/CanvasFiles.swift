@@ -54,10 +54,9 @@ public struct CanvasFilesBar<Actions: View>: View {
             Button {
                 withAnimation(theme.motion.snappy) { store.showShelf(!shelf, in: session.id) }
             } label: {
-                shelfFace(count: files.count)
-                    .appTextStyle(.footnote).fontWeight(.medium)
+                Image(icon: .grid).font(scaled: 11, weight: .semibold)
                     .foregroundStyle(shelf ? theme.colors.ink : theme.colors.inkMuted)
-                    .frame(height: row - 2)
+                    .frame(width: row, height: row - 2)
                     .background {
                         if shelf {
                             RaisedBackground(shape: tabShape, fill: theme.colors.raised, elevation: .resting)
@@ -90,19 +89,6 @@ public struct CanvasFilesBar<Actions: View>: View {
             }
         }
         .padding(.horizontal, 6).frame(height: row + 6)
-    }
-
-    /// The iPhone's key carries the count of the files. On the Mac the canvas's switch does.
-    private func shelfFace(count: Int) -> some View {
-        #if os(iOS)
-            HStack(spacing: 5) {
-                Image(icon: .stack).font(scaled: 11, weight: .semibold)
-                Text(count, format: .number).monospacedDigit()
-            }
-            .padding(.horizontal, 9)
-        #else
-            Image(icon: .grid).font(scaled: 11, weight: .semibold).frame(width: row)
-        #endif
     }
 
     private func scrollingTabs(_ files: [CanvasItem], shelf: Bool) -> some View {

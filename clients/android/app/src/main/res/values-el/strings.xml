@@ -527,8 +527,6 @@
     <string name="document_reopened">Η προβολή του εγγράφου σταμάτησε. Άνοιξε ξανά με τις τελευταίες αποθηκευμένες αλλαγές.</string>
     <string name="cards">Κάρτες</string>
     <string name="tabs">Καρτέλες</string>
-    <string name="add_to_canvas">Προσθήκη στον καμβά</string>
-    <string name="close_part">Κλείσιμο αυτού του τμήματος</string>
     <string name="document_stopped">Η προβολή του εγγράφου σταμάτησε. Δοκιμάστε ξανά.</string>
     <string name="local_network">Τοπικό δίκτυο</string>
     <string name="local_network_message">Συνδέεται απευθείας με τους υπολογιστές σας στο ίδιο Wi-Fi, και είναι πιο γρήγορο.</string>

@@ -14,6 +14,10 @@ navigation:
 - Terminal keys stay on one row without scrolling. The small raised caps have touch targets at
   least 44 pt across. Control C, the arrows and Hide keyboard stay in reach. More holds Write a
   message and any other keys that don't fit.
+- What an agent just showed on a canvas that is not in view appears as itself: the file's sheet and
+  its name on one lifted capsule under the canvas key. The capsule is the key that opens it, so it
+  has no Open key and no close key; a swipe sends it away, and it goes back into the canvas key by
+  itself, which keeps a dot.
 - In chat, tasks, helpers and queued messages take only the space they need above the composer.
   Long lists scroll in place, with a shorter limit while a question needs an answer. Long
   questions scroll too and leave room for the draft. In landscape, typing an alternative

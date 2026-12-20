@@ -22,6 +22,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -37,7 +38,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
-data class DockItem(val title: String, val symbol: AppSymbol, val count: Int = 0)
+/** One section of a dock. A [faint] one holds nothing yet and a press starts it. [news] marks something unseen there. */
+data class DockItem(
+    val title: String,
+    val symbol: AppSymbol,
+    val count: Int = 0,
+    val faint: Boolean = false,
+    val news: Boolean = false
+)
 
 @Composable
 fun SectionDock(items: List<DockItem>, selection: Int, select: (Int) -> Unit) {
@@ -73,8 +81,15 @@ fun SectionDock(items: List<DockItem>, selection: Int, select: (Int) -> Unit) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (selected) thumb(Modifier.matchParentSize())
+                    if (item.news && !selected) {
+                        BreathingDot(
+                            colors.glowOrange,
+                            Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 7.dp)
+                        )
+                    }
                     Row(
-                        Modifier.defaultMinSize(minHeight = 34.dp).padding(horizontal = 14.dp),
+                        Modifier.defaultMinSize(minHeight = 34.dp).padding(horizontal = 14.dp)
+                            .alpha(if (item.faint) 0.5f else 1f),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

@@ -535,8 +535,6 @@
     <string name="document_reopened">The document view stopped. It has reopened from its last saved changes.</string>
     <string name="cards">Cards</string>
     <string name="tabs">Tabs</string>
-    <string name="add_to_canvas">Add to canvas</string>
-    <string name="close_part">Close this part</string>
     <string name="document_stopped">The document view stopped. Try again.</string>
     <string name="local_network">Local network</string>
     <string name="local_network_message">Connects straight to your computers on the same Wi-Fi, which is faster.</string>

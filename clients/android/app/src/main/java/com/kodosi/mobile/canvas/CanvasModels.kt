@@ -3,6 +3,7 @@ package com.kodosi.mobile.canvas
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
@@ -36,6 +37,9 @@ data class Canvas(
         "screen" -> screen != null
         else -> items.any { it.key == key }
     }
+
+    /** Whether the canvas has something of a kind: files, the browser, the screen. */
+    fun has(kind: String): Boolean = if (kind == "files") items.isNotEmpty() else holds(kind)
 
     fun shownAt(link: String): String? = NativeRuntime.canvasLink(
         link.encodeToByteArray(),
@@ -84,7 +88,8 @@ data class Canvas(
 @Serializable
 data class CanvasDrawn(
     val current: String? = null,
-    val kinds: List<String> = emptyList(),
+    /** The keys of what changed since the person last looked. */
+    @SerialName("new") val fresh: List<String> = emptyList(),
     val shelf: Boolean = false,
     val opening: Boolean = false
 )

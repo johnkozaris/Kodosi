@@ -33,8 +33,6 @@ public:
     [[nodiscard]] int revision() const { return m_revision; }
     Q_INVOKABLE [[nodiscard]] QString current(const QString& sessionId) const;
     Q_INVOKABLE void pick(const QString& sessionId, const QString& key);
-    /// The kinds that have something to show: files, the browser, the screen.
-    Q_INVOKABLE [[nodiscard]] QStringList sections(const QString& sessionId) const;
     Q_INVOKABLE [[nodiscard]] bool showsSomething(const QString& sessionId) const;
     /// Shows a kind. A browser or a screen that is not there yet is asked for first.
     Q_INVOKABLE void show(const QString& sessionId, const QString& section);
@@ -97,7 +95,6 @@ private:
     /// What the runtime's canvas view says to draw for one session.
     struct Drawn {
         QString current;
-        QStringList kinds;
         QStringList fresh;
         bool shelf = false;
         bool opening = false;
