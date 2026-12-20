@@ -144,7 +144,6 @@ pub(crate) enum RemoteRequest {
     File {
         file: crate::terminal::SentFile,
         to: wire::FileUse,
-        following: bool,
         reply: oneshot::Sender<Result<Option<String>>>,
     },
     Delivered {

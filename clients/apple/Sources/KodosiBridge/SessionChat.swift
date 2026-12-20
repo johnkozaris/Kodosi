@@ -174,6 +174,10 @@ public final class SessionChat {
         canWrite && question == nil
     }
 
+    public var messageDestination: String? {
+        canWriteMessage && !sending ? destination : nil
+    }
+
     public var canReopen: Bool {
         watchers > 0 && link == nil && openTask == nil
     }
@@ -272,14 +276,14 @@ public final class SessionChat {
         if let question {
             return !text.isEmpty && answer(question, .deny(text))
         }
-        guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0, let link else { return false }
+        guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
+              let destination = messageDestination, let link else { return false }
         let sentQuote = quote
         let words = if let sentQuote {
             sentQuote.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + (text.isEmpty ? "" : "\n\n" + text)
         } else {
             text
         }
-        let destination = destination
         let typed = message.text
         let sentPictures = attachments.pictures
         let sentFiles = attachments.files
@@ -323,26 +327,12 @@ public final class SessionChat {
         _ words: String,
         promptFor: (agent: String, incarnation: String),
     ) async -> Bool {
-        do {
-            try await sendDirect(words, promptFor: promptFor)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    public func sendDirect(
-        _ words: String,
-        pictures: [Data] = [],
-        files: [URL] = [],
-        promptFor: (agent: String, incarnation: String)? = nil,
-    ) async throws {
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !pictures.isEmpty || !files.isEmpty else { throw RuntimeError.unavailable }
+        guard !text.isEmpty else { return false }
         attach()
         defer { detach() }
-        if link != nil, !linked || (promptFor != nil && facts.agent == nil) {
-            let ready = Observations { self.failure != nil || (self.linked && (promptFor == nil || self.facts.agent != nil)) }
+        if link != nil, !linked || facts.agent == nil {
+            let ready = Observations { self.failure != nil || (self.linked && self.facts.agent != nil) }
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { for await done in ready where done { return } }
                 group.addTask { try? await Task.sleep(for: .seconds(8)) }
@@ -350,15 +340,25 @@ public final class SessionChat {
                 group.cancelAll()
             }
         }
-        try Task.checkCancellation()
-        guard canWriteMessage, let link else {
-            throw failure.map(RuntimeError.operation) ?? RuntimeError.unavailable
+        guard !Task.isCancelled, facts.agent == promptFor.agent, let destination = messageDestination, let link else { return false }
+        do {
+            try await link.sendMessage(UUIDv7.generate(), text, destination: destination, pictures: [], files: [], promptFor: promptFor)
+            return true
+        } catch {
+            return false
         }
-        if let promptFor, facts.agent != promptFor.agent {
-            throw RuntimeError.unavailable
+    }
+
+    public func sendShared(_ text: String, attachments: DraftAttachments, to expected: String) async throws {
+        guard messageDestination == expected, let link else { throw RuntimeError.unavailable }
+        attach()
+        sending = true
+        defer {
+            sending = false
+            detach()
         }
-        try await link.sendMessage(UUIDv7.generate(), text, destination: destination, pictures: pictures, files: files,
-                                   literal: promptFor == nil && text.hasPrefix("/"), promptFor: promptFor)
+        try await link.sendMessage(UUIDv7.generate(), text, destination: expected, pictures: attachments.pictures.map(\.data),
+                                   files: attachments.files.map(\.url), literal: true)
     }
 
     public func write(_ words: String, focus: Bool = true) {

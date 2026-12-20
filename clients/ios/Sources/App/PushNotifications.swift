@@ -33,6 +33,11 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     var opened: Opening?
+    var openedShare = false
+
+    var shareReminders: Bool {
+        enabled && permission == .allowed
+    }
 
     @ObservationIgnored private let commands: CommandSink
     @ObservationIgnored private var ready = false
@@ -82,6 +87,7 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func forgetDelivered() {
+        openedShare = false
         lastSettled = nil
         let center = UNUserNotificationCenter.current()
         center.removeAllDeliveredNotifications()
@@ -176,7 +182,13 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func userNotificationCenter(_: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.notification.request.identifier == ShareInbox.reminder {
+            opened = nil
+            openedShare = true
+            return
+        }
         guard let session = SessionAlert(response.notification.request.content.userInfo)?.session else { return }
+        openedShare = false
         opened = Opening(session: session)
     }
 

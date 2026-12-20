@@ -1198,11 +1198,13 @@ async fn a_pasted_picture_leaves_without_where_it_was_taken_and_with_its_pixels(
     for (name, picture) in [("photo.jpg", PHOTO), ("located.png", LOCATED)] {
         let path = root.path().join(name);
         std::fs::write(&path, picture).unwrap();
-        let paste = Command::Picture {
+        let paste = Command::Paste {
             request_id: Uuid::now_v7().to_string(),
             session_id: remote.id.to_string(),
             expected_runtime_incarnation_id: remote.incarnation_id.to_string(),
-            path: path.to_string_lossy().into_owned(),
+            pictures: vec![path.to_string_lossy().into_owned()],
+            files: vec![],
+            text: String::new(),
         };
         runtime.command(
             &as_client(&runtime, paste),
@@ -1221,7 +1223,16 @@ async fn a_pasted_picture_leaves_without_where_it_was_taken_and_with_its_pixels(
             picture,
             &crate::terminal::Picture::new(sent.bytes).expect("a picture"),
         );
-        reply.send(Ok(None)).unwrap();
+        reply.send(Ok(Some(sent.name.clone()))).unwrap();
+        let Some(crate::network::TestRemoteRequest::Control {
+            control: TerminalControl::Paste { names, .. },
+            reply,
+        }) = requests.recv().await
+        else {
+            panic!("expected the paste after storing the picture")
+        };
+        assert_eq!(names, [sent.name]);
+        reply.send(Ok(json!({"accepted":true}))).unwrap();
         complete_next_job(&mut runtime).await;
     }
 }
@@ -1301,10 +1312,12 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
             if let crate::EventBody::DosiError {
                 request_id,
                 message,
+                refused,
                 ..
             } = event.event
                 && request_id == send.request_id()
             {
+                assert!(refused, "uploads alone do not submit a message");
                 break message;
             }
         }
@@ -1332,11 +1345,13 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
             path.to_string_lossy().into_owned()
         })
         .collect();
-    let paste = Command::Files {
+    let paste = Command::Paste {
         request_id: Uuid::now_v7().to_string(),
         session_id: remote.id.to_string(),
         expected_runtime_incarnation_id: remote.incarnation_id.to_string(),
-        paths,
+        files: paths,
+        pictures: vec![],
+        text: "Read these".into(),
     };
     runtime.command(
         &as_client(&runtime, paste),
@@ -1344,21 +1359,17 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
         CancellationToken::new(),
         Origin::App,
     );
-    for (index, (name, bytes)) in files.into_iter().enumerate() {
-        let (file, to, following, reply) = loop {
-            if let crate::network::TestRemoteRequest::File {
-                file,
-                to,
-                following,
-                reply,
-            } = requests.recv().await.expect("the file")
+    for (name, bytes) in files {
+        let (file, to, reply) = loop {
+            if let crate::network::TestRemoteRequest::File { file, to, reply } =
+                requests.recv().await.expect("the file")
             {
-                break (file, to, following, reply);
+                break (file, to, reply);
             }
         };
         assert_eq!(
-            (file.name.as_str(), to, following),
-            (name, crate::network::FileUse::Paste, index > 0)
+            (file.name.as_str(), to),
+            (name, crate::network::FileUse::Paste)
         );
         if name == "photo.jpg" {
             crate::terminal::picture_fixtures::assert_bare(
@@ -1368,8 +1379,19 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
         } else {
             assert_eq!(&file.bytes[..], bytes);
         }
-        reply.send(Ok(None)).unwrap();
+        reply.send(Ok(Some(name.to_owned()))).unwrap();
     }
+    let Some(crate::network::TestRemoteRequest::Control {
+        control: TerminalControl::Paste { names, text },
+        reply,
+    }) = requests.recv().await
+    else {
+        panic!("expected one paste after both files")
+    };
+    assert_eq!(names, ["A plan.md", "photo.jpg"]);
+    assert_eq!(text, "Read these");
+    reply.send(Ok(json!({"accepted":true}))).unwrap();
+    complete_next_job(&mut runtime).await;
 }
 
 #[tokio::test]

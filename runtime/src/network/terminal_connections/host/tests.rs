@@ -154,11 +154,11 @@ async fn terminal(snapshot_bytes: usize) -> Terminal {
                         (HostFile::Known { digest, .. }, _) if !saved.contains(&digest) => {
                             json!({"missing": true})
                         }
-                        (HostFile::Known { .. }, _) => json!({"accepted": true}),
+                        (HostFile::Known { name, .. }, _) => json!({"key": name}),
                         (HostFile::Whole(file), FileUse::Paste) => {
                             saved.insert(file.digest);
                             drop(pasted.send(file.bytes));
-                            json!({"accepted": true})
+                            json!({"key": file.name})
                         }
                         (HostFile::Whole(file), _) => {
                             drop(pasted.send(file.bytes));
@@ -736,7 +736,6 @@ impl Terminal {
                 sha256,
                 name: file.name.clone(),
                 to,
-                following: false,
             }))
             .await
             .unwrap();
@@ -854,7 +853,7 @@ async fn a_viewer_can_disconnect_while_the_host_has_no_outgoing_capacity() {
 }
 
 #[tokio::test]
-async fn a_file_is_pasted_once_all_its_parts_arrive_and_later_again_from_its_file() {
+async fn a_file_returns_its_stored_name_after_all_parts_arrive_and_on_reuse() {
     let mut terminal = terminal(100).await;
     terminal.keyframe().await;
     let first = file("notes.txt", 1);
@@ -868,11 +867,14 @@ async fn a_file_is_pasted_once_all_its_parts_arrive_and_later_again_from_its_fil
     let asked = terminal.offer(&first, first.sha256(), FileUse::Paste).await;
     assert_eq!((asked.step, asked.received), (FileStep::Receiving, 0));
     let done = terminal.send_parts(asked.id, &first.bytes).await;
-    assert_eq!((done.step, done.key), (FileStep::Done, None));
+    assert_eq!(
+        (done.step, done.key.as_deref()),
+        (FileStep::Done, Some("notes.txt"))
+    );
     assert_eq!(terminal.files.recv().await.unwrap(), first.bytes);
 
     let again = terminal.offer(&first, first.sha256(), FileUse::Paste).await;
-    assert_eq!(again.step, FileStep::Done);
+    assert_eq!((again.step, again.key), (FileStep::Done, done.key));
     assert!(terminal.files.try_recv().is_err());
 
     let damaged = file("notes.txt", 2);
@@ -1579,7 +1581,6 @@ async fn only_the_owner_can_stage_an_attachment_on_dosis_channel() {
                 sha256: file.sha256(),
                 name: file.name.clone(),
                 to: FileUse::Dosi,
-                following: false,
             }))
             .await
             .unwrap();

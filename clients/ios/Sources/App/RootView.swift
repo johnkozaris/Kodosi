@@ -14,6 +14,7 @@ struct RootView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.wideLayout) private var wide
     @AppStorage(BarLayout.storageKey) private var layout = BarLayout()
+    @State private var notesPresented = false
 
     private var screen: Screen {
         switch model.phase {
@@ -36,6 +37,24 @@ struct RootView: View {
         screen != .main || (!wide && !layout.keyed.contains(.notes))
     }
 
+    private enum Sheet: Identifiable {
+        case notes, shares
+        var id: Self { self }
+    }
+
+    private var sheet: Binding<Sheet?> {
+        Binding(
+            get: {
+                if model.reviewingShares { return .shares }
+                return notesPresented && model.notes.raised ? .notes : nil
+            },
+            set: { shown in
+                guard shown == nil else { return }
+                if model.reviewingShares { model.reviewingShares = false } else { model.notes.lower() }
+            },
+        )
+    }
+
     var body: some View {
         ZStack {
             GroundBackdrop()
@@ -51,11 +70,15 @@ struct RootView: View {
             case .main:
                 MainTabView()
                     .environment(\.onScreen, onScreen && !model.lock.locked)
+                    .disabled(model.reviewingShares)
+                    .environment(\.chatTakesKeys, !model.reviewingShares)
                     .transition(.opacity)
             }
         }
         .animation(theme.motion.fade, value: screen)
-        .myNotes(sheet: notesInSheet)
+        .onChange(of: model.notes.raised, initial: true) { _, raised in
+            notesPresented = raised && notesInSheet
+        }
         .overlay(alignment: .top) {
             if screen == .main || screen == .onboarding, model.updateRequired, !model.updateNoticeDismissed {
                 NoticePill(message: String(localized: "Update Kodosi to connect."), identifier: "notice.update",
@@ -66,6 +89,18 @@ struct RootView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             } else {
                 NoticeBanner()
+            }
+        }
+        .sheet(item: sheet) { presented in
+            switch presented {
+            case .notes:
+                NotesHostView(inSheet: true)
+                    .presentationSizing(.page)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+                    .kodosiSheet(fill: theme.colors.surface)
+            case .shares:
+                PendingShares()
             }
         }
         .background {
@@ -80,12 +115,15 @@ struct RootView: View {
         }
         .onChange(of: model.lock.locked) { _, locked in
             model.resolveShares()
-            if !locked {
+            if locked {
+                model.reviewingShares = false
+            } else {
                 model.projects.markShownRead()
             }
         }
-        .onChange(of: model.lock.enabled) { _, _ in
-            model.syncShareTargets()
+        .onChange(of: model.push.shareReminders) { model.resolveShares() }
+        .onChange(of: model.push.openedShare, initial: true) { _, opened in
+            if opened { model.resolveShares() }
         }
     }
 

@@ -9,6 +9,7 @@ use crate::{Error, Result, hex::hex, text::Text};
 pub const MOST_FILE_BYTES: usize = 32 * 1024 * 1024;
 pub const MOST_PASTED_FILES: usize = 8;
 pub const MOST_PASTED_PATHS: usize = 1024;
+pub(crate) const MOST_PASTED_TEXT: usize = 24 * 1024;
 pub const MOST_MESSAGE_FILES: usize = 8;
 pub const MOST_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 const MOST_NAME_BYTES: usize = 255;
@@ -112,11 +113,6 @@ pub(crate) async fn all_there(paths: Vec<PathBuf>) -> Result<()> {
     })
     .await
     .map_err(|error| Error::Other(format!("The files could not be found: {error}")))?
-}
-
-pub(crate) enum Paste {
-    Picture(Picture),
-    Files(Vec<PathBuf>),
 }
 
 #[derive(Clone, Default)]

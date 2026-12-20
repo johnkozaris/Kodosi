@@ -886,10 +886,10 @@
     <string name="dosi_act_other_doing_about">verwendet %1$s</string>
     <string name="share_sign_in">Melde dich bei Kodosi an und teile dann erneut.</string>
     <string name="share_pending">Schließe das bereits in Kodosi geöffnete Teilen ab und teile dann erneut.</string>
-    <string name="share_draft_full">Diese Dateien passen nicht in den Entwurf. Versuche es erneut oder wähle ein anderes Ziel.</string>
+    <string name="share_not_ready">Dieses Ziel ist noch nicht bereit. Warte oder wähle ein anderes.</string>
     <string name="share_unreadable">Kodosi kann diese geteilten Elemente nicht öffnen. Teile weniger Elemente oder wähle sie direkt in Kodosi aus.</string>
     <string name="share_text_too_long">Dieser Text ist zu lang für eine Nachricht. Kürze ihn und teile erneut.</string>
-    <string name="share_send_title">An Kodosi senden</string>
+    <string name="share_answer_first">Beantworte zuerst die Anfrage in der Sitzung.</string>
     <string name="share_add_message">Nachricht hinzufügen</string>
     <string name="share_choose_computer">Computer auswählen</string>
     <string name="share_session_unavailable">Diese Sitzung ist nicht mehr verfügbar.</string>

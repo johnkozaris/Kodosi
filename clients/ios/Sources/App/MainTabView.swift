@@ -131,7 +131,7 @@ struct MainTabView: View {
         .onChange(of: model.inFront ? model.shareRoute : nil, initial: true) { _, route in
             guard let route else { return }
             model.shareRoute = nil
-            screens.close()
+            if !model.reviewingShares { screens.close() }
             switch route {
             case .dosi:
                 show(.dosi)

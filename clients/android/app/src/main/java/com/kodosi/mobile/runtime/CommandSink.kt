@@ -11,7 +11,9 @@ open class RuntimeFailure(message: String) : Exception(message)
 
 class LostAnswer(message: String) : RuntimeFailure(message)
 
-class Refused(message: String) : RuntimeFailure(message)
+open class NotSent(message: String) : RuntimeFailure(message)
+
+class Refused(message: String) : NotSent(message)
 
 class CommandSink(private val words: Words) {
     enum class Delivery { CALLER, APP }
@@ -63,7 +65,7 @@ class CommandSink(private val words: Words) {
         val requestId = (fields["requestId"] as? JsonPrimitive)?.content ?: UuidV7.generate()
         val answer = CompletableDeferred<RuntimeEvent>()
         synchronized(pending) {
-            if (pending.size >= MAX_PENDING) throw RuntimeFailure(words.rejected(Ffi.BUSY))
+            if (pending.size >= MAX_PENDING) throw NotSent(words.rejected(Ffi.BUSY))
             pending[requestId] = Pending(type, answer)
         }
         try {
@@ -128,13 +130,13 @@ class CommandSink(private val words: Words) {
         }
     }
 
-    private fun failure(result: Int?) = RuntimeFailure(result?.let(words::rejected) ?: words.unavailable)
+    private fun failure(result: Int?) = NotSent(result?.let(words::rejected) ?: words.unavailable)
 
     private companion object {
         const val MAX_PENDING = 64
         const val ANSWER_TIME = 60_000L
 
-        val UNTIMED = setOf("chat.send", "canvas.attach", "chat.picture")
+        val UNTIMED = setOf("chat.send", "canvas.attach", "chat.picture", "session.paste")
 
         const val OWNER_ANSWER_TIME = 5 * 60_000L
         val MAY_ASK_OWNER = setOf(

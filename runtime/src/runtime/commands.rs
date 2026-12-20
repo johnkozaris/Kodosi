@@ -197,7 +197,7 @@ impl Runtime {
             Command::RenameSession { .. } => self.rename(command)?,
             Command::Input { .. } => self.send_input(command)?,
             Command::ChangeAgent { .. } => self.change_agent(command)?,
-            Command::Picture { .. } | Command::Files { .. } => self.paste(command)?,
+            Command::Paste { .. } => self.paste(command)?,
             #[cfg(feature = "host")]
             Command::Message { .. } => self.send_message(command)?,
             #[cfg(not(feature = "host"))]
@@ -1108,16 +1108,11 @@ impl Runtime {
     }
 
     fn paste(&mut self, command: &Command) -> Result<()> {
-        let (Command::Picture {
+        let Command::Paste {
             session_id,
             expected_runtime_incarnation_id,
             ..
-        }
-        | Command::Files {
-            session_id,
-            expected_runtime_incarnation_id,
-            ..
-        }) = command
+        } = command
         else {
             return Err(Error::Invalid("expected a paste".to_owned()));
         };
@@ -1128,18 +1123,14 @@ impl Runtime {
         let target = self.target(id)?;
         let command = command.clone();
         self.spawn(async move {
-            let paste = match &command {
-                Command::Picture { path, .. } => crate::terminal::Picture::read(path.clone())
-                    .await
-                    .map(crate::terminal::Paste::Picture),
-                Command::Files { paths, .. } => Ok(crate::terminal::Paste::Files(
-                    paths.iter().map(PathBuf::from).collect(),
-                )),
+            let result = match &command {
+                Command::Paste {
+                    text,
+                    pictures,
+                    files,
+                    ..
+                } => target.paste(text, pictures, files).await,
                 _ => Err(Error::Invalid("expected a paste".to_owned())),
-            };
-            let result = match paste {
-                Ok(paste) => target.paste(paste).await,
-                Err(error) => Err(error),
             };
             Completion::Terminal { command, result }
         });
@@ -2294,7 +2285,9 @@ impl Runtime {
             } if current => {
                 self.dosi_files_ready(&command, canvas, conversation.as_deref(), result);
             }
-            Completion::DosiAttachments { command, .. } => self.error(&command, &Error::Stale),
+            Completion::DosiAttachments { command, .. } => {
+                self.error(&command, &Error::Stale.before_send())
+            }
             Completion::Checkpoint { reply, result } => {
                 drop(reply.send(if current { result } else { Err(Error::Stale) }));
             }
@@ -2338,9 +2331,11 @@ impl Runtime {
                 frame,
             } if current => match frame {
                 Ok(frame) => self.deliver_message(command, pipe, frame),
-                Err(error) => self.error(&command, &error),
+                Err(error) => self.error(&command, &error.before_send()),
             },
-            Completion::ChatMessage { command, .. } => self.error(&command, &Error::Stale),
+            Completion::ChatMessage { command, .. } => {
+                self.error(&command, &Error::Stale.before_send())
+            }
             Completion::ChatPicture { commands, file } if current => {
                 self.picture_answered(commands, &file);
             }

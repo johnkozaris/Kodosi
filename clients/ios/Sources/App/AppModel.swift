@@ -1,6 +1,7 @@
 import Foundation
 import KodosiBridge
 import KodosiDesign
+import notify
 import Observation
 import SwiftUI
 import UIKit
@@ -30,21 +31,16 @@ final class AppModel {
     let notes: MyNotes
     let push: PushNotifications
     let shareInbox: ShareInbox?
+    @ObservationIgnored private var shareSignal: Int32 = -1
     var shareOwner: ShareInbox.Owner?
     var sendingShare: UUID?
-    var requestedShare: UUID?
+    var pendingShares: [ShareInbox.Item] = []
+    var reviewingShares = false
     var shareRoute: ShareRoute? {
         didSet { if shareRoute != nil { push.opened = nil } }
     }
 
-    @ObservationIgnored var lastShareTargets: ShareTargets?
-    var dosiDevice: String? {
-        didSet {
-            if dosiDevice != oldValue {
-                syncShareTargets()
-            }
-        }
-    }
+    var dosiDevice: String?
 
     var openedInvite: String? {
         didSet { if openedInvite != nil { push.opened = nil } }
@@ -92,6 +88,12 @@ final class AppModel {
         approvals = SharingApprovals(commands: commands)
         notes = MyNotes(commands: commands)
         push = PushNotifications(commands: commands)
+        // On iPad the app can stay active beside the sender, even with notifications turned off.
+        notify_register_dispatch(ShareInbox.reminder, &shareSignal, .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if self?.inFront == true { self?.resolveShares() }
+            }
+        }
         commands.onFailure = { [notices] message in notices.show(message) }
         account.notify = { [notices] message in notices.show(message) }
         projects.notify = { [notices] message in notices.show(message) }
@@ -100,6 +102,10 @@ final class AppModel {
         dosiTalk.notify = { [notices] message in notices.show(message) }
         dosiTalk.changed = { [weak self] in self?.reportLifecycle() }
         network = NetworkWatch { [weak self] in self?.networkChanged() }
+    }
+
+    isolated deinit {
+        if shareSignal >= 0 { notify_cancel(shareSignal) }
     }
 
     func start() {
@@ -292,7 +298,7 @@ final class AppModel {
         sessions.releaseAll()
         approvals.reset()
         notes.release()
-        commands.cancelPending()
+        commands.cancelPending(RuntimeError.timedOut)
         commands.transport = nil
         inbox.close()
         runtime.stop(completion: completion)
@@ -308,10 +314,7 @@ final class AppModel {
         projects.reset(userId: userId)
         people.reset(userId: userId)
         dosi.reset()
-        shareOwner = nil
-        sendingShare = nil
-        shareRoute = nil
-        lastShareTargets = nil
+        resetShares()
         MessageReader.shared.stop()
         approvals.reset()
         dosiDevice = nil
@@ -365,10 +368,11 @@ final class AppModel {
     }
 
     var talkGranted: Bool {
-        talkWanted && inFront && dosiTalk.available && dosiTalkComputer != nil
+        talkWanted && !reviewingShares && sendingShare == nil && inFront && dosiTalk.available && dosiTalkComputer != nil
     }
 
     func wantTalk() {
+        guard !reviewingShares, sendingShare == nil else { return }
         push.opened = nil
         talkWish?.cancel()
         talkWanted = true
@@ -411,8 +415,6 @@ final class AppModel {
             try account.receiveDevices(event)
             if event.type == "devices.list" || event.type == "devices.hosts" {
                 checkDosiTalkAccess()
-                syncShareTargets()
-                dispatchPendingShares()
             }
         case "connection" where event.type == "connection.state": try account.receiveConnection(event)
         case "power": try power.receive(event)
@@ -424,12 +426,8 @@ final class AppModel {
             if event.type == "dosi.canvases" {
                 sessions.observe(dosiCanvases: dosi.canvases)
             }
-            if event.type == "dosi.snapshot" {
-                if !dosiConnected {
-                    dosiTalk.end()
-                }
-                syncShareTargets()
-                dispatchPendingShares()
+            if event.type == "dosi.snapshot", !dosiConnected {
+                dosiTalk.end()
             }
         case "talk": try dosiTalk.receive(event)
         case "speech": SpeechAccount.shared.receive(event)
@@ -442,10 +440,6 @@ final class AppModel {
         try sessions.receive(event)
         if sessions.fresh, ["sessions.snapshot", "session.result"].contains(event.type) {
             push.settle(sessions.entries)
-        }
-        if event.type == "sessions.snapshot" {
-            syncShareTargets()
-            dispatchPendingShares()
         }
     }
 
@@ -474,7 +468,7 @@ final class AppModel {
         switch event.type {
         case "auth.ready":
             checkDosiTalkAccess()
-            bindShares(to: account.isReady ? account.userId : nil)
+            resolveShares()
             sessions.list()
             commands.perform("friends.refresh")
             commands.perform("devices.refresh")
@@ -482,7 +476,7 @@ final class AppModel {
         case "auth.required":
             push.opened = nil
             endDosiTalk()
-            bindShares(to: nil)
+            resolveShares()
             sessions.list()
         case "auth.restoring", "auth.finalizing":
             break

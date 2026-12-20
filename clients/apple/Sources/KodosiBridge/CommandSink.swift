@@ -167,6 +167,22 @@ public final class CommandSink {
         _ = try await request(operation, fields)
     }
 
+    public func paste(into sessionId: String, incarnation: String, text: String = "", pictures: [Data] = [], files: [URL] = []) async throws {
+        let owner = account
+        @MainActor func paste(_ written: [URL]) async throws {
+            guard account == owner else { throw RuntimeError.accountChanged }
+            _ = try await request("session.paste", [
+                "sessionId": .string(sessionId), "expectedRuntimeIncarnationId": .string(incarnation), "text": .string(text),
+                "pictures": .array(written.map { .string($0.path) }), "files": .array(files.map { .string($0.path) }),
+            ])
+        }
+        if pictures.isEmpty {
+            try await paste([])
+        } else {
+            try await AgentPicture.withFiles(pictures, paste)
+        }
+    }
+
     @discardableResult
     public func receive(_ event: RuntimeEvent) -> Delivery {
         guard let requestId = event.string("requestId"), let operation = event.string("operation") else { return .app }

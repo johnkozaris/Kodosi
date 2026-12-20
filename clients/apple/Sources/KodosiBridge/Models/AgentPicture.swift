@@ -30,7 +30,11 @@ public enum AgentPicture {
             try Task.checkCancellation()
             let file = FileManager.default.temporaryDirectory.appending(path: "kodosi-picture-\(UUID().uuidString)")
             files.append(file)
-            try picture.write(to: file, options: [.atomic, .completeFileProtection])
+            do {
+                try picture.write(to: file, options: [.atomic, .completeFileProtection])
+            } catch {
+                throw RuntimeError.refused(error.localizedDescription)
+            }
         }
         try await send(files)
     }

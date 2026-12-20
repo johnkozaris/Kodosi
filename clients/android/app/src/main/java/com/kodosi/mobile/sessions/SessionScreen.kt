@@ -238,12 +238,10 @@ fun SessionScreen(
     // Only the committed destination takes keys, without waiting for the navigation animation.
     if (foreground != null) {
         LifecycleResumeEffect(connection, lifecycleOwner = foreground) {
-            model.notifications.showing(sessionId)
-            connection.show(true)
+            model.showing(connection, true)
             onPauseOrDispose {
                 clipboardAnswer = null
-                model.notifications.showing(null)
-                connection.show(false)
+                model.showing(connection, false)
             }
         }
         // Keying this to the view would clear and reclaim focus when the factory publishes it.
@@ -674,7 +672,7 @@ private suspend fun pasteFiles(model: AppModel, context: Context, session: Runti
         val file = AgentPictures.file(context)
         try {
             AgentPictures.ready(context, picture, file)
-            model.sessions.act("session.picture", session, fields("path" to file.absolutePath))
+            model.sessions.act("session.paste", session, fields("pictures" to listOf(file.absolutePath)))
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { file.delete() }
         }
@@ -687,7 +685,7 @@ private suspend fun pasteFiles(model: AppModel, context: Context, session: Runti
     val files = mutableListOf<File>()
     try {
         for (item in items) files += SentFiles.copy(context, item)
-        model.sessions.act("session.files", session, fields("paths" to files.map(File::getAbsolutePath)))
+        model.sessions.act("session.paste", session, fields("files" to files.map(File::getAbsolutePath)))
     } finally {
         files.forEach { SentFiles.discard(it) }
     }

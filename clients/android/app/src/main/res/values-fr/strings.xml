@@ -908,10 +908,10 @@
     <string name="dosi_act_other_doing_about">utilise %1$s</string>
     <string name="share_sign_in">Connectez-vous à Kodosi, puis partagez à nouveau.</string>
     <string name="share_pending">Terminez le partage déjà ouvert dans Kodosi, puis partagez à nouveau.</string>
-    <string name="share_draft_full">Il n’y a pas assez de place dans le brouillon pour ces fichiers. Réessayez ou choisissez une autre destination.</string>
+    <string name="share_not_ready">Cette destination n’est pas prête. Patientez ou choisissez-en une autre.</string>
     <string name="share_unreadable">Kodosi ne peut pas ouvrir ces éléments partagés. Essayez d’en partager moins ou de les choisir dans Kodosi.</string>
     <string name="share_text_too_long">Ce texte est trop long pour un seul message. Raccourcissez-le et partagez à nouveau.</string>
-    <string name="share_send_title">Envoyer à Kodosi</string>
+    <string name="share_answer_first">Répondez d’abord à la demande dans la session.</string>
     <string name="share_add_message">Ajouter un message</string>
     <string name="share_choose_computer">Choisir un ordinateur</string>
     <string name="share_session_unavailable">Cette session n’est plus disponible.</string>

@@ -230,6 +230,7 @@
 "The browsers of a computer are in the app on that computer.": "Οι browsers ενός υπολογιστή βρίσκονται στην εφαρμογή σε εκείνον τον υπολογιστή.",
 "The canvas could not read the file.": "Το canvas δεν μπόρεσε να διαβάσει το αρχείο.",
 "The canvas did not take the file.": "Το canvas δεν δέχτηκε το αρχείο.",
+"This terminal cannot safely paste these line breaks or control characters.": "Αυτό το τερματικό δεν μπορεί να επικολλήσει με ασφάλεια αυτές τις αλλαγές γραμμής ή τους χαρακτήρες ελέγχου.",
 "The canvas is busy. Try again in a moment.": "Το canvas είναι απασχολημένο. Δοκιμάστε ξανά σε λίγο.",
 "The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "Το canvas εμφανίζει σελίδες (HTML, Markdown, κείμενο), εικόνες, έγγραφα, φύλλα, παρουσιάσεις και PDF.",
 "The connection closed before the session's computer confirmed the operation, and Kodosi did not send it again.": "Η σύνδεση έκλεισε πριν ο υπολογιστής της συνεδρίας επιβεβαιώσει την ενέργεια και το Kodosi δεν την έστειλε ξανά.",

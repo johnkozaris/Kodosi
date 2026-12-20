@@ -27,13 +27,13 @@ pub(crate) fn agent_asks() -> crate::text::Text {
 pub(crate) const NO_AGENT: &str = "No agent in this session reports its state, so it gets no messages. Type into it with kodosi session input.";
 
 pub use context::{ContextPlace, PlaceKind, TerminalContext};
-pub(crate) use files::{Attached, Paste, too_many_files};
+pub(crate) use files::{Attached, MOST_PASTED_TEXT, is_file_name, too_many_files};
 pub use files::{
     MOST_FILE_BYTES, MOST_MESSAGE_BYTES, MOST_MESSAGE_FILES, MOST_PASTED_FILES, MOST_PASTED_PATHS,
     SentFile,
 };
 #[cfg(feature = "host")]
-pub(crate) use files::{all_there, is_file_name, name_of, numbered, numbers};
+pub(crate) use files::{all_there, name_of, numbered, numbers};
 #[cfg(feature = "host")]
 pub(crate) use files::{files_root, keep as keep_file, kept as kept_file, paste_text};
 #[cfg(test)]

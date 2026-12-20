@@ -462,6 +462,10 @@ pub(crate) enum TerminalControl {
     Message {
         bytes: Vec<u8>,
     },
+    Paste {
+        names: Vec<String>,
+        text: String,
+    },
     Resize {
         rows: u16,
         cols: u16,
@@ -529,7 +533,6 @@ pub(crate) enum HostRequest {
         authorization: tokio_util::sync::CancellationToken,
         file: HostFile,
         to: FileUse,
-        following: bool,
         reply: oneshot::Sender<std::result::Result<Value, Text>>,
     },
 }
@@ -688,7 +691,6 @@ impl RemoteControl {
         &self,
         file: crate::terminal::SentFile,
         to: FileUse,
-        following: bool,
     ) -> impl Future<Output = Result<Option<String>>> + Send + use<> {
         const LOST: &str = "The connection to the other computer was lost, so the file did not arrive. Send it again.";
         let (reply, response) = oneshot::channel();
@@ -696,12 +698,7 @@ impl RemoteControl {
             Err(invalid(LOST))
         } else {
             self.commands
-                .try_send(terminal_connections::RemoteRequest::File {
-                    file,
-                    to,
-                    following,
-                    reply,
-                })
+                .try_send(terminal_connections::RemoteRequest::File { file, to, reply })
                 .map_err(|error| match error {
                     mpsc::error::TrySendError::Full(_) => Error::Busy,
                     mpsc::error::TrySendError::Closed(_) => invalid(LOST),

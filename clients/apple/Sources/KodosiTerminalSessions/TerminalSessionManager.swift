@@ -375,10 +375,12 @@ public final class TerminalSessionManager {
 
     #if os(macOS)
         public func pasteFiles(_ files: [URL], sessionId: String) {
-            Task { await paste(files.map(\.path), sessionId: sessionId) }
+            guard let incarnation = runtimeIncarnationsBySession[sessionId] else { return }
+            Task { await paste(files, sessionId: sessionId, incarnation: incarnation) }
         }
     #else
         public func pasteFiles(_ items: [NSItemProvider], sessionId: String) {
+            guard let incarnation = runtimeIncarnationsBySession[sessionId] else { return }
             let files = items.filter { $0.pictureType != nil || $0.fileType != nil }
             let most = Int(KODOSI_PASTE_MAX_FILES)
             guard files.count <= most else {
@@ -396,16 +398,16 @@ public final class TerminalSessionManager {
                         said.append(text)
                     }
                 }
-                if !said.isEmpty {
-                    sessions[sessionId]?.renderer.pasteText(said.joined(separator: " "))
-                }
                 var pictures: [Data] = []
                 var copies: [URL] = []
                 defer { FileCopy.remove(copies) }
                 do {
                     for item in files {
                         if item.pictureType != nil {
-                            try await pictures.append(FileCopy.picture(of: item))
+                            guard let ready = try await AgentPicture.ready(FileCopy.picture(of: item)) else {
+                                throw RuntimeError.operation(String(localized: "Kodosi cannot read this picture.", bundle: .module))
+                            }
+                            pictures.append(ready)
                         } else {
                             try await copies.append(FileCopy.make(of: item))
                         }
@@ -414,24 +416,16 @@ public final class TerminalSessionManager {
                     inputErrorsBySession[sessionId] = error.localizedDescription
                     return
                 }
-                for picture in pictures {
-                    pastePicture(picture, sessionId: sessionId)
-                }
-                if !copies.isEmpty {
-                    await paste(copies.map(\.path), sessionId: sessionId)
-                }
+                let text = said.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+                await paste(copies, sessionId: sessionId, incarnation: incarnation, pictures: pictures, text: text)
             }
         }
     #endif
 
-    private func paste(_ paths: [String], sessionId: String) async {
-        guard let incarnation = runtimeIncarnationsBySession[sessionId] else { return }
+    private func paste(_ files: [URL], sessionId: String, incarnation: String, pictures: [Data] = [], text: String = "") async {
+        guard !files.isEmpty || !pictures.isEmpty || !text.isEmpty, runtimeIncarnationsBySession[sessionId] == incarnation else { return }
         do {
-            _ = try await commandSink.request("session.files", [
-                "sessionId": .string(sessionId),
-                "expectedRuntimeIncarnationId": .string(incarnation),
-                "paths": .array(paths.map(JSONValue.string)),
-            ])
+            try await commandSink.paste(into: sessionId, incarnation: incarnation, text: text, pictures: pictures, files: files)
         } catch {
             inputErrorsBySession[sessionId] = error.localizedDescription
         }
@@ -444,17 +438,7 @@ public final class TerminalSessionManager {
                 inputErrorsBySession[sessionId] = String(localized: "Kodosi cannot read this picture.", bundle: .module)
                 return
             }
-            do {
-                try await AgentPicture.withFiles([ready]) { [commandSink] files in
-                    _ = try await commandSink.request("session.picture", [
-                        "sessionId": .string(sessionId),
-                        "expectedRuntimeIncarnationId": .string(incarnation),
-                        "path": .string(files[0].path),
-                    ])
-                }
-            } catch {
-                inputErrorsBySession[sessionId] = error.localizedDescription
-            }
+            await paste([], sessionId: sessionId, incarnation: incarnation, pictures: [ready])
         }
     }
 

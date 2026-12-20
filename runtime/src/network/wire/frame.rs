@@ -25,6 +25,7 @@ pub(crate) const FILE_PART: usize = 32 * 1024 - HEADER - 24;
 const CALL_REQUEST: usize = 64 * 1024;
 pub(crate) const CALL_ANSWER: usize = 512 * 1024;
 const CONTROL_LIMIT: usize = 32 * 1024;
+const PASTE_LIMIT: usize = 64 * 1024;
 const HEADER: usize = 7;
 const OUTPUT_HEADER: usize = HEADER + 9;
 #[cfg(feature = "host")]
@@ -72,8 +73,6 @@ pub(crate) struct FileOffer {
     pub name: String,
     #[serde(rename = "use")]
     pub to: FileUse,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub following: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -272,7 +271,13 @@ impl Frame {
                     return Err(invalid("Terminal input uses its own frame."));
                 }
                 let body = encode_control(control)?;
-                if body.len() > CONTROL_LIMIT {
+                if body.len()
+                    > if matches!(control, TerminalControl::Paste { .. }) {
+                        PASTE_LIMIT
+                    } else {
+                        CONTROL_LIMIT
+                    }
+                {
                     return Err(invalid("Terminal control exceeds its bound."));
                 }
                 framed(12, &[request_id.as_bytes(), &body])
@@ -407,12 +412,17 @@ impl Frame {
                 }
             }
             12 => {
-                if body.len() < 16 || body.len() > 16 + CONTROL_LIMIT {
+                if body.len() < 16 || body.len() > 16 + PASTE_LIMIT {
                     return Err(invalid("Terminal control frame is invalid."));
                 }
                 let request_id = Uuid::from_slice(&body[..16])
                     .map_err(|_| invalid("Terminal control frame is invalid."))?;
                 let control = decode_control(&body[16..])?;
+                if body.len() > 16 + CONTROL_LIMIT
+                    && !matches!(control, TerminalControl::Paste { .. })
+                {
+                    return Err(invalid("Terminal control exceeds its bound."));
+                }
                 if matches!(control, TerminalControl::Input { .. }) {
                     return Err(invalid("Terminal input uses its own frame."));
                 }

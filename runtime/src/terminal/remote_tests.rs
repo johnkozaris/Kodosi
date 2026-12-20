@@ -287,13 +287,10 @@ async fn reconnect(
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_remote_paste_cannot_type_the_rest_of_a_batch_after_a_long_outage() {
+async fn a_remote_paste_cannot_complete_after_a_lost_upload() {
     let (terminal, _view, mut requests, updates, mut changes) = start().await;
     let file = |name: &str| SentFile::new(Bytes::from_static(b"example"), name.to_owned()).unwrap();
-    terminal
-        .paste_files(vec![file("one.txt"), file("two.txt")])
-        .await
-        .unwrap();
+    let pending = tokio::spawn(terminal.attach(file("one.txt"), FileUse::Paste));
     let TestRemoteRequest::File {
         file: first,
         reply: _pending,
@@ -308,23 +305,23 @@ async fn a_remote_paste_cannot_type_the_rest_of_a_batch_after_a_long_outage() {
         changes.recv().await.unwrap(),
         SessionChange::RemoteInterrupted { .. }
     ) {}
+    assert!(pending.await.unwrap().is_err());
     tokio::time::advance(RECONNECT_WAIT + Duration::from_secs(1)).await;
 
     let (mut requests, _updates) = reconnect(&terminal).await;
-    terminal.paste_files(vec![file("fresh.txt")]).await.unwrap();
+    let fresh = tokio::spawn(terminal.attach(file("fresh.txt"), FileUse::Paste));
     loop {
         match next_request(&mut requests).await {
-            TestRemoteRequest::File {
-                file, following, ..
-            } => {
+            TestRemoteRequest::File { file, reply, .. } => {
                 assert_eq!(file.name, "fresh.txt");
-                assert!(!following);
+                reply.send(Ok(Some(file.name))).unwrap();
                 break;
             }
             TestRemoteRequest::Checkpoint => {}
             _ => panic!("unexpected request"),
         }
     }
+    assert_eq!(fresh.await.unwrap().unwrap(), "fresh.txt");
     terminal.disconnect();
 }
 
@@ -340,7 +337,7 @@ async fn an_attachment_waiting_for_reconnection_expires_even_without_other_input
         .expect("the attachment must finish")
         .unwrap_err();
     assert_eq!(failed.to_string(), reconnecting().to_string());
-    assert!(terminal.paste_files(vec![file]).await.is_err());
+    assert!(terminal.attach(file, FileUse::Paste).await.is_err());
     terminal.disconnect();
 }
 

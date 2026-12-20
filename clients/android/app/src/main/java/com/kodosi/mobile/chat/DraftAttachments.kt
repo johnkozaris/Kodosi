@@ -81,17 +81,4 @@ internal class DraftAttachments(private val sending: () -> Boolean, private val 
         changed()
         return true
     }
-
-    fun adopt(added: List<DraftAttachment>): Boolean {
-        if (added.isEmpty()) return true
-        if (sending() || preparing > 0) return false
-        val combined = items + added
-        if (combined.size > ChatAttachments.MOST || combined.sumOf { it.bytes } > ChatAttachments.MOST_BYTES) {
-            return false
-        }
-        items = combined
-        refusal = null
-        changed()
-        return true
-    }
 }

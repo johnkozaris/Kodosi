@@ -761,7 +761,10 @@ fn answer(command: &Command, outcome: std::result::Result<(), &Error>) -> Value 
             if matches!(error, Error::NotAllowed(_))
                 || matches!(
                     (command, error),
-                    (Command::ChatSend { .. }, Error::Refused(_))
+                    (
+                        Command::ChatSend { .. } | Command::DosiSend { .. } | Command::Paste { .. },
+                        Error::Refused(_)
+                    )
                 )
             {
                 value["refused"] = json!(true);
@@ -1201,43 +1204,70 @@ impl TerminalTarget {
         }
     }
 
-    fn paste(
-        &self,
-        paste: crate::terminal::Paste,
-    ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
+    async fn paste(&self, text: &str, pictures: &[String], files: &[String]) -> Result<()> {
+        if matches!(self, Self::Remote(_))
+            && pictures.len() + files.len() > crate::terminal::MOST_PASTED_FILES
+        {
+            return Err(Error::Refused(text!(
+                "Kodosi sends up to {most} files at a time to a session of another computer.",
+                most = crate::terminal::MOST_PASTED_FILES
+            )));
+        }
+        let mut images = Vec::with_capacity(pictures.len());
+        for path in pictures {
+            images.push(
+                crate::terminal::Picture::read(path.clone())
+                    .await
+                    .map_err(Error::before_send)?
+                    .into_file(),
+            );
+        }
         match self {
             #[cfg(feature = "host")]
             Self::Local(terminal) => {
-                let terminal = terminal.clone();
-                Box::pin(async move {
-                    if let crate::terminal::Paste::Files(paths) = &paste {
-                        crate::terminal::all_there(paths.clone()).await?;
-                    }
-                    terminal.paste(paste).await
-                })
+                let paths: Vec<_> = files.iter().map(PathBuf::from).collect();
+                crate::terminal::all_there(paths.clone())
+                    .await
+                    .map_err(Error::before_send)?;
+                terminal.paste(images, paths, text.to_owned()).await
             }
             Self::Remote(terminal) => {
-                let terminal = terminal.clone();
-                Box::pin(async move {
-                    match paste {
-                        crate::terminal::Paste::Picture(picture) => {
-                            terminal.paste_picture(picture).await
-                        }
-                        crate::terminal::Paste::Files(paths) => {
-                            if paths.len() > crate::terminal::MOST_PASTED_FILES {
-                                return Err(Error::Refused(text!(
-                                    "Kodosi sends up to {most} files at a time to a session of another computer.",
-                                    most = crate::terminal::MOST_PASTED_FILES
-                                )));
-                            }
-                            let mut files = Vec::with_capacity(paths.len());
-                            for path in paths {
-                                files.push(crate::terminal::SentFile::read(path, true).await?);
-                            }
-                            terminal.paste_files(files).await
-                        }
-                    }
-                })
+                let mut names = Vec::with_capacity(images.len() + files.len());
+                for image in images {
+                    names.push(
+                        terminal
+                            .attach(image, crate::network::FileUse::Paste)
+                            .await
+                            .map_err(Error::before_send)?,
+                    );
+                }
+                for path in files {
+                    let file = crate::terminal::SentFile::read(path.into(), true)
+                        .await
+                        .map_err(Error::before_send)?;
+                    names.push(
+                        terminal
+                            .attach(file, crate::network::FileUse::Paste)
+                            .await
+                            .map_err(Error::before_send)?,
+                    );
+                }
+                let result = terminal
+                    .control(
+                        None,
+                        TerminalControl::Paste {
+                            names,
+                            text: text.to_owned(),
+                        },
+                    )
+                    .await?;
+                if result["accepted"] == true {
+                    Ok(())
+                } else if let Some(message) = result.get("refused") {
+                    Err(Error::Refused(serde_json::from_value(message.clone())?))
+                } else {
+                    Err(Error::Text(crate::protocol::other_version()))
+                }
             }
         }
     }
@@ -1970,9 +2000,15 @@ impl Runtime {
     ) {
         let command = self.named(&envelope.command);
         let command = command.as_ref();
+        let rejected = |error: Error| match command {
+            Command::ChatSend { .. } | Command::DosiSend { .. } | Command::Paste { .. } => {
+                error.before_send()
+            }
+            _ => error,
+        };
         let answered = crate::protocol::answers(command.operation());
         if answered && let Err(error) = self.expect_answer(command, consumer, lifetime.clone()) {
-            self.refuse(command, consumer, &error);
+            self.refuse(command, consumer, &rejected(error));
             return;
         }
         let stale = envelope.account_epoch != self.scope.epoch
@@ -2024,7 +2060,7 @@ impl Runtime {
         };
         if let Err(error) = outcome {
             if answered {
-                self.error(command, &error);
+                self.error(command, &rejected(error));
             } else {
                 tracing::debug!(%error, operation = command.operation(), "a message that gets no answer went nowhere");
             }

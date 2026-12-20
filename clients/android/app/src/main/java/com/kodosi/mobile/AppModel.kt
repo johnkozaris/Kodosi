@@ -15,6 +15,7 @@ import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.canvas.DocumentPages
 import com.kodosi.mobile.canvas.StreamingWifi
 import com.kodosi.mobile.canvas.VideoPipes
+import com.kodosi.mobile.chat.DraftThumbnailSide
 import com.kodosi.mobile.chat.MessageReader
 import com.kodosi.mobile.chat.SpeechAccount
 import com.kodosi.mobile.dosi.DosiStore
@@ -46,8 +47,11 @@ import com.kodosi.mobile.sessions.SessionNotifications
 import com.kodosi.mobile.sessions.SessionStore
 import com.kodosi.mobile.sessions.TerminalConnection
 import com.kodosi.mobile.share.IncomingShare
+import com.kodosi.mobile.share.ShareAction
 import com.kodosi.mobile.share.ShareShortcuts
+import com.kodosi.mobile.share.deliverShare
 import com.kodosi.mobile.sharing.SharingApprovals
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -157,6 +161,7 @@ class AppModel(
     private var talkWish: Job? = null
 
     fun wantTalk() {
+        if (incomingShare != null) return
         talkWish?.cancel()
         talkWanted.value = true
         talkWish = scope.launch {
@@ -178,33 +183,52 @@ class AppModel(
     internal var incomingShare by mutableStateOf<IncomingShare?>(null)
         private set
 
-    internal fun receiveShare(intent: Intent, grantedByCaller: (Uri) -> Boolean): Int? {
+    internal suspend fun receiveShare(intent: Intent, grantedByCaller: (Uri) -> Boolean): String? {
         val current = account.state.value
         val owner = when {
             current.isReady -> current.userId
             !current.authResolved -> current.userId ?: preferences.lastAccount
             else -> null
         }
-        if (owner == null) return R.string.share_sign_in
-        if (incomingShare != null) return R.string.share_pending
-        incomingShare = try {
+        if (owner == null) return application.getString(R.string.share_sign_in)
+        if (incomingShare != null) return application.getString(R.string.share_pending)
+        val share = try {
             IncomingShare.read(application, intent, owner, grantedByCaller)
         } catch (_: IncomingShare.TextTooLong) {
-            return R.string.share_text_too_long
+            return application.getString(R.string.share_text_too_long)
         } catch (_: RuntimeException) {
-            return R.string.share_unreadable
+            return application.getString(R.string.share_unreadable)
         }
-        return null
+        cancelTalkWish()
+        incomingShare = share
+        try {
+            val side = (DraftThumbnailSide.value * application.resources.displayMetrics.density).roundToInt()
+            share.attachments.add(application, share.streams, side) {
+                if (incomingShare !== share) throw RuntimeFailure(words.accountChanged)
+            }
+            share.attachments.refusal?.let { return it }
+            if (incomingShare !== share) return words.accountChanged
+            share.ready = true
+            return null
+        } finally {
+            if (!share.ready) dismissShare(share)
+        }
     }
 
-    internal fun consumeShare(share: IncomingShare) {
-        if (incomingShare === share) {
-            incomingShare = null
-            share.released.complete(Unit)
+    internal fun dismissShare(share: IncomingShare) {
+        if (incomingShare !== share) return
+        incomingShare = null
+        if (!share.sending) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { share.attachments.discard(share.attachments.items) }
         }
     }
 
-    internal fun dismissShare(share: IncomingShare) = consumeShare(share)
+    internal fun sendShare(share: IncomingShare, action: ShareAction) {
+        if (incomingShare !== share || !share.ready || share.sending || !inFront || lock.locked.value) return
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            deliverShare(this@AppModel, application, share, action)
+        }
+    }
 
     internal fun closeDosiDraft() {
         incomingShare?.let(::dismissShare)
@@ -225,7 +249,7 @@ class AppModel(
     internal val dosiTalk = DosiTalk(application, commands, scope, ::notify).also { it.changed = ::talkChanged }
 
     internal fun startDosiTalk(device: String) {
-        if (!inFront || lock.locked.value || !dosiTalk.available || !dosiTalk.permitted) return
+        if (!inFront || lock.locked.value || incomingShare != null || !dosiTalk.available || !dosiTalk.permitted) return
         val computer = dosi.state.value.talkComputer(account.state.value) ?: return
         if (computer.device != device) return
         val names = listOf("Dosi", "Kodosi") +
@@ -249,6 +273,8 @@ class AppModel(
 
     private val terminals = HashSet<TerminalConnection>()
     private val keptTerminals = LinkedHashMap<String, TerminalConnection>()
+    internal var visibleTerminal by mutableStateOf<TerminalConnection?>(null)
+        private set
     internal val documents = DocumentPages(application, canvas, scope, ::notify)
     internal val notes = NotesPages(application, commands, scope)
     val lock = AppLock(preferences)
@@ -412,6 +438,13 @@ class AppModel(
         return connection
     }
 
+    internal fun showing(connection: TerminalConnection, visible: Boolean) {
+        connection.show(visible)
+        if (!visible && visibleTerminal !== connection) return
+        visibleTerminal = connection.takeIf { visible }
+        notifications.showing(visibleTerminal?.sessionId)
+    }
+
     fun keep(connection: TerminalConnection) {
         if (connection !in terminals) {
             connection.close()
@@ -436,7 +469,7 @@ class AppModel(
 
     private fun resetTerminals() {
         releaseKeptTerminals()
-        terminals.forEach { it.show(false) }
+        terminals.forEach { showing(it, false) }
         terminals.clear()
     }
 

@@ -644,12 +644,7 @@ impl<T: Transport> Viewer<T> {
                     drop(reply.send(Ok(Value::Null)));
                 }
             }
-            RemoteRequest::File {
-                file,
-                to,
-                following,
-                reply,
-            } => self.offer(file, to, following, reply).await?,
+            RemoteRequest::File { file, to, reply } => self.offer(file, to, reply).await?,
             RemoteRequest::Delivered { reply } => {
                 self.deliveries.push_back((self.input_sent, reply));
                 self.confirm_deliveries();
@@ -911,7 +906,6 @@ impl<T: Transport> Viewer<T> {
         &mut self,
         file: crate::terminal::SentFile,
         to: FileUse,
-        following: bool,
         reply: oneshot::Sender<Result<Option<String>>>,
     ) -> Result<()> {
         if !self.started {
@@ -932,7 +926,6 @@ impl<T: Transport> Viewer<T> {
                 sha256: file.sha256(),
                 name: file.name.clone(),
                 to,
-                following,
             }))
             .await?;
         self.upload = Some(Upload::new(id, file, reply, tokio::time::Instant::now()));

@@ -1,7 +1,7 @@
 {
   "terminalConnectionProtocolVersion": 29,
   "oldestTerminalConnectionProtocolVersion": 29,
-  "channelProtocolVersion": 29,
+  "channelProtocolVersion": 30,
   "compatibilityPolicy": {
     "deviceConnection": "the server admits each device whose hello protocolVersion is from oldestTerminalConnectionProtocolVersion to terminalConnectionProtocolVersion; it refuses others with refused, reason version",
     "channel": "each side offers the ALPN protocols kodosi-channel/ with each version from its channelProtocolVersion down to 1, and the host selects the newest that both have; a side whose own version is not the selected one, or that has no selected protocol, closes the channel and shows that the other computer must update Kodosi. The accept frame carries the host's channelProtocolVersion; a host that selected an older version sends only the accept frame and closes, and a viewer whose version differs from it closes the channel and shows which side must update Kodosi"
@@ -150,7 +150,8 @@
       "control": {
         "type": 12,
         "direction": "viewer",
-        "body": "requestId:16 bytes, JSON control (resize, focus, message, interrupt, close, canvas, agent, seen); at most 32768 bytes of JSON",
+        "body": "requestId:16 bytes, JSON control (resize, focus, message, paste, interrupt, close, canvas, agent, seen); at most 32768 bytes of JSON, or 65536 for paste",
+        "paste": "names (up to eight file names returned by the host for this terminal), text (up to 24576 bytes). The host escapes the paths for its shell and writes them and the text in a single paste, without Return. Line breaks and tabs require bracketed paste. Other controls are refused. Only the completed terminal write confirms this request.",
         "agent": "a change of the agent in front: change, with the model, effort, fast mode, permissions or output to change; the host accepts it at once and types the agent's own commands when the agent waits for its next prompt",
         "canvas": "the host answers a file read with canvasPart frames, other canvas controls with controlValue and refusals with controlResult; a file for the canvas goes as a file",
         "seen": "the person of the viewer looks at the terminal: an app in the state kodosi shows it; the viewer sends it when the status of the terminal has attention, and the host ends the attention only for a device of the terminal's owner"
@@ -183,12 +184,12 @@
       "controlValue": {
         "type": 18,
         "direction": "host",
-        "body": "requestId:16 bytes, the JSON answer of a canvas control other than a file read; at most 524288 bytes"
+        "body": "requestId:16 bytes, the JSON answer of a canvas control other than a file read, or a paste receipt (accepted: true after the write or refused: message before any input); at most 524288 bytes"
       },
       "file": {
         "type": 19,
         "direction": "viewer",
-        "body": "JSON: id, size, sha256 (64 lowercase hexadecimal characters), name (the file's name, which every system that Kodosi runs on takes), use (paste, canvas, page, dosi), following (true for a file after the first of one paste); at most 1024 bytes. Use dosi is accepted only from an approved device of the owner on that owner's Dosi canvas. Its done key is the stored content digest, not a local path."
+        "body": "JSON: id, size, sha256 (64 lowercase hexadecimal characters), name (the file's name, which every system that Kodosi runs on takes), use (paste, canvas, page, dosi); at most 1024 bytes. Use dosi is accepted only from an approved device of the owner on that owner's Dosi canvas. Its done key is the stored content digest, not a local path."
       },
       "filePart": {
         "type": 20,
@@ -198,7 +199,7 @@
       "fileArrival": {
         "type": 21,
         "direction": "host",
-        "body": "JSON: id, received (bytes), at (when the host had them: microseconds since it asked for the parts; 0 with done and refused), step (receiving, done, refused), message (with refused), key (with done for use canvas and page: the path of the file that the session's folder took)"
+        "body": "JSON: id, received (bytes), at (when the host had them: microseconds since it asked for the parts; 0 with done and refused), step (receiving, done, refused), message (with refused), key (with done: the saved file name for paste, path for canvas and page, content digest for dosi)"
       },
       "pipeOpen": {
         "type": 22,
@@ -242,9 +243,9 @@
   },
   "files": {
     "purpose": "a person pastes a picture or files into a terminal of another computer, or adds a file to its canvas or to a page of its browser that asked for one",
-    "start": "the viewer sends file and waits; for use paste, a host that keeps a file of that name and those bytes pastes its path and answers done, and otherwise answers receiving with received 0, or refused; for use canvas and page it answers receiving at once",
+    "start": "the viewer sends file and waits; for use paste, a host that keeps a file of that name and those bytes answers done with its saved name, and otherwise answers receiving with received 0, or refused; for use canvas and page it answers receiving at once",
     "parts": "after receiving, the viewer sends the parts in order; in transit are twice the bytes that the link carries in the shortest round trip of a part, at the fastest speed at which parts arrived in a round trip on the host's clock, and at most half a second of them; the host answers each part with receiving and the bytes it has",
-    "paste": "when all bytes arrived, the host checks the size and sha256; for use paste it keeps the file in a private folder of the session, under its name or, when another file has that name, under the first of name 2, name 3 and on that is free, pastes the path of its file as input of the viewer, after a space when following, in bracketed paste marks when the program asked for them, and answers done; for use canvas and page it adds the file to the session's folder under the first such name that is free, the canvas shows it for use canvas, and it answers done with its key; it answers refused when the file is damaged or the session did not take it",
+    "paste": "when all bytes arrive, the host checks the size and sha256. For use paste it keeps the file in a private folder of the session under its name or the first free numbered name and returns that name. No file transfer types input. Only after all files arrive does the viewer issue one paste control. For canvas and page the host adds the file to the session's folder, shows it for canvas, and answers done with its key. It answers refused when the file is damaged or the session did not take it",
     "keeping": "the session keeps the files of pastes and of chat messages until it closes, also when the host or the computer starts again and the session comes back, so that its agent finds them where it read them",
     "limits": "a file has at most 33554432 bytes; a viewer sends one file at a time; the host holds at most 134217728 bytes of files for all viewers and refuses more",
     "timeoutSeconds": 12,
@@ -301,12 +302,13 @@
       "resize",
       "focus",
       "message",
+      "paste",
       "interrupt",
       "close",
       "canvas",
       "seen"
     ],
-    "result": "controlResult for each requestId, or controlValue or canvasPart for a canvas request that the host answers; a refused control closes no channel",
+    "result": "controlResult for each requestId, or controlValue or canvasPart for a canvas or paste request that the host answers; a refused control closes no channel",
     "timeoutSeconds": 12
   },
   "freshness": {

@@ -370,13 +370,13 @@ impl Runtime {
         else {
             self.error(
                 &command,
-                &Error::Text(text!("The message did not go out. Send it again.")),
+                &Error::Refused(text!("The message did not go out. Send it again.")),
             );
             return;
         };
         let until = Instant::now() + crate::protocol::message_wait(frame.len());
         if sender.try_send(frame).is_err() {
-            self.error(&command, &Error::Busy);
+            self.error(&command, &Error::Busy.before_send());
             return;
         }
         let attempt = *attempt;

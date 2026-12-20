@@ -32,7 +32,7 @@ fn validate_participants(users: &[String]) -> Result<()> {
     Ok(())
 }
 
-pub const VERSION: u32 = 154;
+pub const VERSION: u32 = 155;
 include!(concat!(env!("OUT_DIR"), "/protocol_contract.rs"));
 pub const MAX_COMMAND_BYTES: usize = 2 * 1024 * 1024;
 const MOST_WINDOW_WORDS: usize = 512;
@@ -461,25 +461,20 @@ pub enum Command {
         #[serde(default)]
         enter: bool,
     },
-    #[serde(rename = "session.picture")]
-    Picture {
+    #[serde(rename = "session.paste")]
+    Paste {
         #[serde(rename = "requestId")]
         request_id: String,
         #[serde(rename = "sessionId")]
         session_id: String,
         #[serde(rename = "expectedRuntimeIncarnationId")]
         expected_runtime_incarnation_id: String,
-        path: String,
-    },
-    #[serde(rename = "session.files")]
-    Files {
-        #[serde(rename = "requestId")]
-        request_id: String,
-        #[serde(rename = "sessionId")]
-        session_id: String,
-        #[serde(rename = "expectedRuntimeIncarnationId")]
-        expected_runtime_incarnation_id: String,
-        paths: Vec<String>,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        pictures: Vec<String>,
+        #[serde(default)]
+        files: Vec<String>,
     },
     #[serde(rename = "session.message")]
     Message {
@@ -2131,6 +2126,8 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         message: Text,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        refused: bool,
     },
     #[serde(rename = "meeting.request")]
     MeetingRequest {
@@ -2996,8 +2993,7 @@ impl Command {
             Self::ShowChanges { .. } => "session.changes",
             Self::RunInSession { .. } => "session.run",
             Self::Input { .. } => "session.input",
-            Self::Picture { .. } => "session.picture",
-            Self::Files { .. } => "session.files",
+            Self::Paste { .. } => "session.paste",
             Self::Message { .. } => "session.message",
             Self::ChangeAgent { .. } => "session.agent",
             Self::Visible { .. } => "session.visible",
@@ -3226,8 +3222,7 @@ impl Command {
             | Self::ShowChanges { request_id, .. }
             | Self::RunInSession { request_id, .. }
             | Self::Input { request_id, .. }
-            | Self::Picture { request_id, .. }
-            | Self::Files { request_id, .. }
+            | Self::Paste { request_id, .. }
             | Self::Message { request_id, .. }
             | Self::ChangeAgent { request_id, .. }
             | Self::Visible { request_id, .. }
@@ -3345,8 +3340,7 @@ impl Command {
             | Self::ShowChanges { session_id, .. }
             | Self::RunInSession { session_id, .. }
             | Self::Input { session_id, .. }
-            | Self::Picture { session_id, .. }
-            | Self::Files { session_id, .. }
+            | Self::Paste { session_id, .. }
             | Self::Message { session_id, .. }
             | Self::ChangeAgent { session_id, .. }
             | Self::Read { session_id, .. }
@@ -3402,11 +3396,7 @@ impl Command {
                 expected_runtime_incarnation_id,
                 ..
             }
-            | Self::Picture {
-                expected_runtime_incarnation_id,
-                ..
-            }
-            | Self::Files {
+            | Self::Paste {
                 expected_runtime_incarnation_id,
                 ..
             }
@@ -3924,24 +3914,29 @@ impl Command {
                     "Input must contain 1 byte to 1 MiB.".to_owned(),
                 ));
             }
-            Self::Picture { path, .. } | Self::CanvasAttach { path, .. }
-                if !std::path::Path::new(path).is_absolute() =>
-            {
+            Self::CanvasAttach { path, .. } if !std::path::Path::new(path).is_absolute() => {
                 return Err(Error::Invalid(
                     "Name the file by its absolute path.".to_owned(),
                 ));
             }
-            Self::Files { paths, .. }
-                if paths.is_empty()
-                    || paths.len() > crate::terminal::MOST_PASTED_PATHS
-                    || paths
+            Self::Paste {
+                text,
+                pictures,
+                files,
+                ..
+            } => {
+                if !text.is_empty() || pictures.is_empty() && files.is_empty() {
+                    writing(text, "paste", crate::terminal::MOST_PASTED_TEXT)?;
+                }
+                if pictures.len() > crate::terminal::MOST_PASTED_FILES
+                    || pictures.len() + files.len() > crate::terminal::MOST_PASTED_PATHS
+                    || pictures
                         .iter()
-                        .any(|path| !std::path::Path::new(path).is_absolute()) =>
-            {
-                return Err(Error::Invalid(format!(
-                    "A paste takes 1 to {} files, each named by its absolute path.",
-                    crate::terminal::MOST_PASTED_PATHS
-                )));
+                        .chain(files)
+                        .any(|file| !std::path::Path::new(file).is_absolute())
+                {
+                    return Err(Error::Invalid("Invalid file list for a paste.".into()));
+                }
             }
             Self::Message { text, .. }
                 if text.trim().is_empty() || text.len() > MESSAGE_MAX_BYTES =>
@@ -4365,8 +4360,12 @@ pub fn answer_time(operation: &str) -> std::time::Duration {
         "canvas.browser" | "canvas.document" | "canvas.desktop" => {
             std::time::Duration::from_mins(3)
         }
-        "canvas.attach" => {
+        "canvas.attach" | "dosi.send" => {
             message_wait(crate::terminal::MOST_FILE_BYTES) + std::time::Duration::from_mins(1)
+        }
+        "session.paste" => {
+            message_wait(crate::terminal::MOST_PASTED_FILES * crate::terminal::MOST_FILE_BYTES)
+                + std::time::Duration::from_mins(1)
         }
         "chat.send" => {
             message_wait(2 * crate::terminal::MOST_MESSAGE_BYTES)

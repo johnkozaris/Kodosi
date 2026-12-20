@@ -129,14 +129,17 @@ impl Terminal {
     }
 
     pub fn encode_paste(&mut self, text: &str) -> Result<Vec<u8>, Error> {
-        let text = text
+        let bracketed = self.raw.mode(2004, false)?;
+        if text
             .chars()
-            .filter(|character| !character.is_control())
-            .collect::<String>();
-        Ok(if self.raw.mode(2004, false)? {
+            .any(|c| c.is_control() && !(bracketed && matches!(c, '\n' | '\r' | '\t')))
+        {
+            return Err(Error::InvalidValue);
+        }
+        Ok(if bracketed {
             [b"\x1b[200~".as_slice(), text.as_bytes(), b"\x1b[201~"].concat()
         } else {
-            text.into_bytes()
+            text.as_bytes().to_vec()
         })
     }
 

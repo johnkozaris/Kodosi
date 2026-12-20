@@ -90,6 +90,13 @@ pub enum Error {
 }
 
 impl Error {
+    pub(crate) fn before_send(self) -> Self {
+        match self {
+            Self::Stopped => Self::Refused(Self::NotFound.text()),
+            error => Self::Refused(error.text()),
+        }
+    }
+
     pub fn text(&self) -> text::Text {
         match self {
             Self::Busy => text!("Kodosi is busy. Try again."),

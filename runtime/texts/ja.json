@@ -230,6 +230,7 @@
 "The browsers of a computer are in the app on that computer.": "コンピュータのブラウザは、そのコンピュータのアプリにあります。",
 "The canvas could not read the file.": "キャンバスはファイルを読み込めませんでした。",
 "The canvas did not take the file.": "キャンバスはファイルを受け取りませんでした。",
+"This terminal cannot safely paste these line breaks or control characters.": "このターミナルでは、これらの改行や制御文字を安全にペーストできません。",
 "The canvas is busy. Try again in a moment.": "キャンバスは処理中です。少ししてからもう一度お試しください。",
 "The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "キャンバスには、ページ（HTML、Markdown、テキスト）、画像、ドキュメント、シート、プレゼンテーション、PDF を表示できます。",
 "The connection closed before the session's computer confirmed the operation, and Kodosi did not send it again.": "セッションのコンピュータが操作を確認する前に接続が閉じたため、Kodosi は再送信しませんでした。",

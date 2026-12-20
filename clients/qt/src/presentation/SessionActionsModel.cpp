@@ -410,14 +410,14 @@ bool SessionActionsModel::input(const QString& id, const QString& text)
 
 bool SessionActionsModel::pastePicture(const QString& id, const QString& path)
 {
-    return !path.isEmpty() && command(QStringLiteral("session.picture"), id, { { QStringLiteral("path"), path } });
+    return !path.isEmpty() && command(QStringLiteral("session.paste"), id, { { QStringLiteral("pictures"), QJsonArray { path } } });
 }
 
 bool SessionActionsModel::pasteFiles(const QString& id, const QStringList& paths)
 {
     return !paths.isEmpty()
-        && command(QStringLiteral("session.files"), id,
-            { { QStringLiteral("paths"), QJsonArray::fromStringList(paths) } });
+        && command(QStringLiteral("session.paste"), id,
+            { { QStringLiteral("files"), QJsonArray::fromStringList(paths) } });
 }
 
 bool SessionActionsModel::share(

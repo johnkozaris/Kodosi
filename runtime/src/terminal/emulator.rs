@@ -594,7 +594,12 @@ async fn terminal_actor_main(
                         drop(reply_tx.send(terminal.terminal.encode_focus(focused).map_err(terminal_error)));
                     }
                     TerminalCommand::Paste { text, reply_tx } => {
-                        drop(reply_tx.send(terminal.terminal.encode_paste(&text).map_err(terminal_error)));
+                        drop(reply_tx.send(terminal.terminal.encode_paste(&text).map_err(|error| match error {
+                            ghostty_vt::Error::InvalidValue => Error::Refused(text!(
+                                "This terminal cannot safely paste these line breaks or control characters."
+                            )),
+                            other => terminal_error(other),
+                        })));
                     }
                     TerminalCommand::CursorAtPrompt { reply_tx } => {
                         let state = terminal.terminal.state().map_err(terminal_error);

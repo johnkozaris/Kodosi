@@ -13,6 +13,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::SentFile;
 use super::context::{Contexts, LocalMachine, TerminalContext};
 use super::emulator::{SessionTerminalHandle, TerminalEffect};
 use super::status::ProgramStatusRecords;
@@ -23,7 +24,6 @@ use super::{
     SessionChange, Subscription, TYPING, TerminalFace, TerminalLook, TerminalPixelGeometry,
     TerminalSize, agent_asks, someone_typing,
 };
-use super::{Paste, SentFile};
 use crate::{
     Error, Result,
     canvas::{Canvas, CanvasHandle, CanvasView},
@@ -73,7 +73,8 @@ enum Request {
         write: PendingWrite,
     },
     Paste {
-        paste: Paste,
+        paths: Vec<PathBuf>,
+        text: String,
         reply: oneshot::Sender<Result<()>>,
     },
     Send {
@@ -148,6 +149,7 @@ pub(crate) struct TerminalSession {
     cancellation: CancellationToken,
     completion: watch::Receiver<Completion>,
     input_budget: Arc<Semaphore>,
+    files: PathBuf,
 }
 
 impl TerminalSession {
@@ -223,6 +225,7 @@ impl TerminalSession {
             cancellation: cancellation.clone(),
             completion,
             input_budget: Arc::clone(&input_budget),
+            files: files.clone(),
         };
         let actor = LocalActor {
             id,
@@ -352,9 +355,33 @@ impl TerminalSession {
         await_reply(admission, response)
     }
 
-    pub(crate) fn paste(&self, paste: Paste) -> impl Future<Output = Result<()>> + Send + use<> {
+    pub(crate) async fn paste(
+        &self,
+        pictures: Vec<SentFile>,
+        mut paths: Vec<PathBuf>,
+        text: String,
+    ) -> Result<()> {
+        if !pictures.is_empty() {
+            let folder = self.files.clone();
+            let mut kept = tokio::task::spawn_blocking(move || {
+                pictures
+                    .iter()
+                    .map(|file| super::keep_file(&folder, file))
+                    .collect::<Result<Vec<_>>>()
+            })
+            .await
+            .unwrap_or_else(|error| {
+                Err(Error::Other(format!("The pictures were not kept: {error}")))
+            })
+            .map_err(Error::before_send)?;
+            kept.append(&mut paths);
+            paths = kept;
+        }
         let (reply, response) = oneshot::channel();
-        await_reply(self.send(Request::Paste { paste, reply }), response)
+        let admission = self
+            .send(Request::Paste { paths, text, reply })
+            .map_err(Error::before_send);
+        await_reply(admission, response).await
     }
 
     pub(crate) fn send_input(
@@ -834,20 +861,13 @@ struct LocalActor {
     host_look: watch::Receiver<TerminalLook>,
     look: TerminalLook,
     files: PathBuf,
-    saving: JoinSet<SavedFile>,
+    saving: JoinSet<()>,
     stopped: bool,
     rested: bool,
     branch_changes: Option<crate::worktree::WorktreeChanges>,
     metadata_dirty: bool,
     next_program_check: tokio::time::Instant,
     next_refresh: tokio::time::Instant,
-}
-
-struct SavedFile {
-    authorization: Option<CancellationToken>,
-    path: Result<Option<PathBuf>>,
-    following: bool,
-    completion: InputCompletion,
 }
 
 impl LocalActor {
@@ -1819,23 +1839,8 @@ impl LocalActor {
             Request::Input { connection, write } => {
                 return self.accept_input(connection, write).await;
             }
-            Request::Paste {
-                paste: Paste::Picture(picture),
-                reply,
-            } => {
-                self.save_file(
-                    None,
-                    picture.into_file(),
-                    false,
-                    InputCompletion::Local(reply),
-                );
-            }
-            Request::Paste {
-                paste: Paste::Files(paths),
-                reply,
-            } => {
-                let text = super::paste_text(&self.shell, paths.iter().map(PathBuf::as_path));
-                self.paste_text(None, &text, InputCompletion::Local(reply))
+            Request::Paste { paths, text, reply } => {
+                self.paste(None, paths, text, InputCompletion::Local(reply))
                     .await;
             }
             Request::Send { write, kind } => self.accept_command_input(write, kind).await,
@@ -2110,10 +2115,9 @@ impl LocalActor {
                 authorization,
                 file,
                 to,
-                following,
                 reply,
                 ..
-            } => self.host_file(authorization, file, to, following, reply),
+            } => self.host_file(authorization, file, to, reply),
         }
         None
     }
@@ -2123,7 +2127,6 @@ impl LocalActor {
         authorization: CancellationToken,
         file: HostFile,
         to: FileUse,
-        following: bool,
         reply: oneshot::Sender<std::result::Result<serde_json::Value, Text>>,
     ) {
         if authorization.is_cancelled() {
@@ -2133,28 +2136,29 @@ impl LocalActor {
             return;
         }
         match (file, to) {
-            (HostFile::Whole(file), FileUse::Paste) => {
-                self.save_file(
-                    Some(authorization),
-                    file,
-                    following,
-                    InputCompletion::Remote(reply),
-                );
-            }
-            (HostFile::Known { name, size, digest }, FileUse::Paste) => {
+            (file, FileUse::Paste) => {
                 let folder = self.files.clone();
-                self.saving.spawn(async move {
-                    let path = tokio::task::spawn_blocking(move || {
-                        super::kept_file(&folder, &name, size, &digest)
-                    })
-                    .await
-                    .map_err(|error| Error::Other(format!("The file was not found: {error}")));
-                    SavedFile {
-                        authorization: Some(authorization),
-                        path,
-                        following,
-                        completion: InputCompletion::Remote(reply),
+                // An upload never types. Only the final paste control can touch the PTY.
+                self.saving.spawn_blocking(move || {
+                    if authorization.is_cancelled() || reply.is_closed() {
+                        return;
                     }
+                    let saved = match file {
+                        HostFile::Whole(file) => super::keep_file(&folder, &file).map(Some),
+                        HostFile::Known { name, size, digest } => {
+                            Ok(super::kept_file(&folder, &name, size, &digest))
+                        }
+                    };
+                    drop(
+                        reply.send(
+                            saved
+                                .map(|path| match path {
+                                    Some(path) => serde_json::json!({"key": super::name_of(&path)}),
+                                    None => serde_json::json!({"missing": true}),
+                                })
+                                .map_err(|error| error.text()),
+                        ),
+                    );
                 });
             }
             (HostFile::Whole(file), FileUse::Canvas | FileUse::Page) => {
@@ -2186,76 +2190,42 @@ impl LocalActor {
         });
     }
 
-    fn save_file(
+    async fn paste(
         &mut self,
         authorization: Option<CancellationToken>,
-        file: SentFile,
-        following: bool,
+        paths: Vec<PathBuf>,
+        text: String,
         completion: InputCompletion,
     ) {
-        let folder = self.files.clone();
-        self.saving.spawn(async move {
-            let path = tokio::task::spawn_blocking(move || super::keep_file(&folder, &file))
-                .await
-                .map_err(|error| Error::Other(format!("The file was not kept: {error}")))
-                .and_then(|kept| kept.map(Some));
-            SavedFile {
-                authorization,
-                path,
-                following,
-                completion,
-            }
-        });
-    }
-
-    async fn paste_saved(&mut self, saved: SavedFile) {
-        let SavedFile {
-            authorization,
-            path,
-            following,
-            completion,
-        } = saved;
-        match path {
-            Ok(Some(path)) => {
-                let text = super::paste_text(&self.shell, [path.as_path()]);
-                let text = if following { format!(" {text}") } else { text };
-                self.paste_text(authorization, &text, completion).await;
-            }
-            Ok(None) => match completion {
-                InputCompletion::Remote(reply) => {
-                    drop(reply.send(Ok(serde_json::json!({"missing": true}))));
-                }
-                InputCompletion::Local(reply) => drop(reply.send(Err(Error::NotFound))),
-            },
-            Err(error) => completion.send(Err(error)),
+        let mut paste = super::paste_text(&self.shell, paths.iter().map(PathBuf::as_path));
+        if !paste.is_empty() && !text.is_empty() {
+            paste.push(' ');
         }
-    }
-
-    async fn paste_text(
-        &mut self,
-        authorization: Option<CancellationToken>,
-        text: &str,
-        completion: InputCompletion,
-    ) {
+        paste.push_str(&text);
         let write = if authorization
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled)
         {
             Err(Error::Stale)
         } else {
-            self.emulator
-                .paste(text.to_owned())
-                .await
-                .and_then(|bytes| {
-                    PendingWrite::new(Bytes::from(bytes), &self.input_budget, authorization)
-                })
+            self.emulator.paste(paste).await.and_then(|bytes| {
+                PendingWrite::new(Bytes::from(bytes), &self.input_budget, authorization)
+            })
         };
         match write {
             Ok(mut write) => {
                 write.completion = Some(completion);
                 self.type_keys(write);
             }
-            Err(error) => completion.send(Err(error)),
+            // Only a failure before enqueue proves that no input reached the terminal.
+            Err(error) => match completion {
+                InputCompletion::Remote(reply) => {
+                    drop(reply.send(Ok(serde_json::json!({"refused": error.text()}))));
+                }
+                InputCompletion::Local(reply) => {
+                    drop(reply.send(Err(Error::Refused(error.text()))))
+                }
+            },
         }
     }
 
@@ -2275,6 +2245,20 @@ impl LocalActor {
         let mut fatal = false;
         let message = matches!(control, TerminalControl::Message { .. });
         let result = match control {
+            TerminalControl::Paste { names, text } => {
+                let paths = names
+                    .into_iter()
+                    .map(|name| self.files.join(name))
+                    .collect();
+                self.paste(
+                    Some(authorization),
+                    paths,
+                    text,
+                    InputCompletion::Remote(reply),
+                )
+                .await;
+                return None;
+            }
             TerminalControl::Input { bytes } | TerminalControl::Message { bytes } => {
                 match PendingWrite::new(Bytes::from(bytes), &self.input_budget, Some(authorization))
                 {
@@ -2440,7 +2424,7 @@ impl LocalActor {
                     }
                     false
                 },
-                Some(saved) = self.saving.join_next(), if !self.saving.is_empty() => { if let Ok(saved) = saved { self.paste_saved(saved).await; } false }
+                Some(_) = self.saving.join_next(), if !self.saving.is_empty() => false,
                 changed = self.canvas_state.changed(), if canvas_open => {
                     canvas_open = changed.is_ok();
                     if canvas_open {

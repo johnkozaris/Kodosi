@@ -281,6 +281,9 @@ class TerminalConnection(
         return false
     }
 
+    internal val canPaste: Boolean get() = state.value == State.Rendered && interrupted.value == null &&
+        inputLink() != null
+
     private fun inputLink(): Link? {
         val current = link ?: return null
         val status = state.value

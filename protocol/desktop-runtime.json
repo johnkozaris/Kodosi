@@ -9393,61 +9393,13 @@
           "expectedRuntimeIncarnationId": {
             "type": "string"
           },
-          "path": {
-            "type": "string"
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
-          "requestId": {
-            "type": "string"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "type": {
-            "const": "session.picture"
-          }
-        },
-        "required": [
-          "accountUserId",
-          "accountEpoch",
-          "type",
-          "requestId",
-          "sessionId",
-          "expectedRuntimeIncarnationId",
-          "path"
-        ],
-        "type": "object"
-      },
-      {
-        "additionalProperties": false,
-        "properties": {
-          "accountEpoch": {
-            "format": "u64",
-            "type": "integer"
-          },
-          "accountUserId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "computer": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "expectedRuntimeIncarnationId": {
-            "type": "string"
-          },
-          "paths": {
+          "pictures": {
             "items": {
               "type": "string"
             },
@@ -9459,8 +9411,11 @@
           "sessionId": {
             "type": "string"
           },
+          "text": {
+            "type": "string"
+          },
           "type": {
-            "const": "session.files"
+            "const": "session.paste"
           }
         },
         "required": [
@@ -9469,8 +9424,7 @@
           "type",
           "requestId",
           "sessionId",
-          "expectedRuntimeIncarnationId",
-          "paths"
+          "expectedRuntimeIncarnationId"
         ],
         "type": "object"
       },
@@ -29889,6 +29843,9 @@
           "operation": {
             "type": "string"
           },
+          "refused": {
+            "type": "boolean"
+          },
           "requestId": {
             "type": "string"
           },
@@ -30964,7 +30921,7 @@
     ]
   },
   "ffiAbiVersion": 19,
-  "protocolVersion": 154,
+  "protocolVersion": 155,
   "terminal": {
     "checkpointMaxBytes": 281018368,
     "checkpointSchema": 6,

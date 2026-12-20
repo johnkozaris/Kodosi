@@ -51,7 +51,7 @@ private struct SessionScreenContent: View {
     }
 
     private var keyboardAllowed: Bool {
-        controller.allowsKeyboard && !canvasOpen
+        controller.allowsKeyboard && !canvasOpen && !model.reviewingShares
     }
 
     private var input: TerminalInput {
