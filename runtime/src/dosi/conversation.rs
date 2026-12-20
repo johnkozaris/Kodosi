@@ -170,7 +170,6 @@ impl Conversation {
             .filter(|entry| !self.withdrawn.contains(&entry.item.turn) && !blank_reply(&entry.item))
     }
 
-    #[cfg(feature = "host")]
     pub(super) fn items(&self) -> impl DoubleEndedIterator<Item = &DosiItem> {
         self.shown()
             .filter(|entry| !entry.unsent)

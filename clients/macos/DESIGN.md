@@ -207,6 +207,14 @@ reply grows. The latest answer has its copy and quote keys underneath; older key
 words until the pointer or keyboard reaches them. A stopped or failed turn keeps its status in
 sight. No key of a message covers its words.
 
+Tasks, helpers, queued messages and suggestions use only the height they need. Long lists and
+questions scroll within their panels. In a short tile the dock can scroll too, so the newest
+reply and the composer stay within reach. An answered question gives way to a waiting line
+until the agent confirms it. A smaller viewport is not a request to stop following the reply.
+
+Dosi shows one waiting message with its cancel key. Several share a single count so they
+don't crowd out the conversation. Open the count to review or cancel them in sending order.
+
 A picture in the conversation keeps its room from its size before it comes, on a quiet well, and
 fades in; one that the chat cannot show keeps the sign of a picture there. A message shows one
 picture whole and several as square tiles. Under the folded steps, two small thumbnails and a count

@@ -81,7 +81,7 @@ struct ChatThread: View {
 
     var body: some View {
         let starting = chat.queued.first(where: \.starting)
-        let rows = ChatRow.rows(chat.items, live: chat.working, starting: starting)
+        let rows = ChatRow.rows(chat.rows, items: chat.items, starting: starting)
         let candidates = finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query) } : []
         ChatTranscript(chat: chat, agent: agent, me: me,
                        turns: ChatTurn.turns(rows, now: chat.now != nil), starting: starting?.id,
@@ -118,29 +118,32 @@ private struct ChatTranscript: View {
             }
             ScrollViewReader { reader in
                 SteadyScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(turns) { turn in
-                            VStack(alignment: .leading, spacing: 0) {
-                                ForEach(turn.lines) { line in
-                                    lineView(line, working: line.id == working, waiting: line.id == starting, latest: turn.id == turns.last?.id)
-                                        .environment(\.chatFindQuery, hit?.row == line.id ? query : nil)
-                                        .overlay {
-                                            if hit?.row == line.id {
-                                                RoundedRectangle(cornerRadius: Radius.sm).strokeBorder(theme.colors.accent, lineWidth: 1)
-                                                    .anchorPreference(key: ChatFindLine.self, value: .center) { $0 }
-                                                    .allowsHitTesting(false)
+                    VStack(spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(turns) { turn in
+                                VStack(alignment: .leading, spacing: 0) {
+                                    ForEach(turn.lines) { line in
+                                        lineView(line, working: line.id == working, waiting: line.id == starting, latest: turn.id == turns.last?.id)
+                                            .environment(\.chatFindQuery, hit?.row == line.id ? query : nil)
+                                            .overlay {
+                                                if hit?.row == line.id {
+                                                    RoundedRectangle(cornerRadius: Radius.sm).strokeBorder(theme.colors.accent, lineWidth: 1)
+                                                        .anchorPreference(key: ChatFindLine.self, value: .center) { $0 }
+                                                        .allowsHitTesting(false)
+                                                }
                                             }
-                                        }
+                                    }
                                 }
+                                .id(turn.id)
                             }
-                            .id(turn.id)
                         }
+                        .environment(\.measuresProseBlocks, true)
+                        .padding(.horizontal, 14).padding(.top, 6)
+                        .chatColumn()
+                        .scrollToChatLine($position, token: hit.map { "\($0.row):\($0.target):\(query)" })
+                        // A lazy end marker can land beyond the last turn as its estimated height changes.
                         Color.clear.frame(height: 16).id("latest")
                     }
-                    .environment(\.measuresProseBlocks, true)
-                    .padding(.horizontal, 14).padding(.top, 6)
-                    .chatColumn()
-                    .scrollToChatLine($position, token: hit.map { "\($0.row):\($0.target):\(query)" })
                 }
                 .followsEnd($following, position: $position, atEnd: $endShown, holding: $finding)
                 .defaultScrollAnchor(following && !finding ? .bottomLeading : nil, for: .sizeChanges)
@@ -196,6 +199,11 @@ private struct ChatTranscript: View {
                         wantsNextTurn = false
                     }
                 }
+                #if os(macOS)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { before, height in
+                    if height < before, following, !finding { snapToEnd(reader) }
+                }
+                #endif
             }
             ZStack {
                 if !following, !endShown {
@@ -381,8 +389,8 @@ struct ChatRowView: View, Equatable {
             ChatCanvasResult(key: key, name: name).padding(.top, 5)
         case let .sources(values):
             ChatSources(rowId: row.id, sources: values, hold: hold).padding(.top, 4)
-        case let .work(items, ms):
-            ChatWork(items: items, ms: ms, hold: hold).padding(.top, 4)
+        case let .work(items, trail):
+            ChatWork(items: items, trail: trail, hold: hold).padding(.top, 4)
         case let .pictures(pictures, text):
             ChatShownPictures(pictures: pictures, text: text).padding(.top, 8).padding(.bottom, 4)
         case let .end(end, words):
@@ -596,7 +604,7 @@ struct ChatNowLine: View {
 
 struct ChatTurnFoot: View {
     @Environment(\.theme) private var theme
-    let end: ChatRow.End
+    let end: ChatEnd
     let row: String
     var words: String?
     var showKeys = true
@@ -614,7 +622,7 @@ struct ChatTurnFoot: View {
             case .refused: tag(Text("Refused", bundle: .module))
             case .done: EmptyView()
             }
-            if end.ms >= ChatRow.longTurn {
+            if end.ms > 0 {
                 Text("worked for \(ChatWords.duration(end.ms))", bundle: .module)
                     .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
             }

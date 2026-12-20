@@ -293,7 +293,7 @@ impl ProjectCache {
                 let key = cached.keys.get(&state.state.epoch)?.clone();
                 Some((state.state.version, state.state.epoch, key))
             })
-            .ok_or_else(|| Error::ProjectKeysPending(text!("Project keys are still arriving.")))
+            .ok_or(Error::ProjectKeysPending)
     }
 }
 
@@ -993,29 +993,23 @@ impl BackendClient {
                 return Err(invalid("Project key history is incomplete."));
             }
             for signed in history.states {
-                let verified = match project_crypto::verify_state(
+                let verified = project_crypto::verify_state(
                     &signed,
                     project,
                     &history.owner_user_id,
                     &anchor,
                     cached.states.last_key_value().map(|(_, state)| state),
-                ) {
-                    Err(Error::Trust(reason))
-                        if cached.states.is_empty()
-                            && history.owner_user_id == credentials.user_id =>
-                    {
-                        return Err(match self.inner.projects.lock().await.hides(project) {
-                            Some(Hidden::Dosi) => Error::Trust(text!(
-                                "Kodosi could not verify your conversation with Dosi."
-                            )),
-                            Some(_) => Error::Trust(reason),
-                            None => invalid(
-                                "You made this project before you started fresh. Delete it and make a new project.",
-                            ),
-                        });
-                    }
-                    result => result?,
-                };
+                );
+                if matches!(verified, Err(Error::Trust(_)))
+                    && cached.states.is_empty()
+                    && history.owner_user_id == credentials.user_id
+                    && self.inner.projects.lock().await.hides(project).is_none()
+                {
+                    return Err(invalid(
+                        "You made this project before you started fresh. Delete it and make a new project.",
+                    ));
+                }
+                let verified = verified?;
                 if let Ok(key) =
                     project_crypto::unwrap(&verified.state, &credentials.user_id, &credentials.keys)
                 {
@@ -1192,9 +1186,10 @@ impl BackendClient {
             .last_key_value()
             .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?
             .1;
-        let prior_key = cached.keys.get(&previous.state.epoch).ok_or_else(|| {
-            Error::ProjectKeysPending(text!("Project keys are still arriving on this device."))
-        })?;
+        let prior_key = cached
+            .keys
+            .get(&previous.state.epoch)
+            .ok_or(Error::ProjectKeysPending)?;
         let created = identity::now_ms().max(previous.state.created_at_ms);
         let mut standing = self
             .project_standing(credentials, previous, created, lookups)
@@ -1536,9 +1531,10 @@ impl BackendClient {
         limit: usize,
     ) -> Result<Payload> {
         let (_, content, len) = Self::verify_project_content(cached, project, item, limit)?;
-        let key = cached.keys.get(&content.epoch).ok_or_else(|| {
-            Error::ProjectKeysPending(text!("Project history keys are still arriving."))
-        })?;
+        let key = cached
+            .keys
+            .get(&content.epoch)
+            .ok_or(Error::ProjectKeysPending)?;
         Ok(serde_json::from_slice(&content.decrypt(key, len)?)?)
     }
 

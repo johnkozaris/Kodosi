@@ -101,8 +101,18 @@
     <message numerus="yes">
         <source>All %n steps</source>
         <translation>
-            <numerusform>All %n step</numerusform>
+            <numerusform>%n step</numerusform>
             <numerusform>All %n steps</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
+    <name>DosiComposer</name>
+    <message numerus="yes">
+        <source>%n messages queued</source>
+        <translation>
+            <numerusform>%n message queued</numerusform>
+            <numerusform>%n messages queued</numerusform>
         </translation>
     </message>
 </context>

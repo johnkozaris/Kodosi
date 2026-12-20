@@ -135,50 +135,7 @@ struct SessionMenu: View {
     let addFile: () -> Void
 
     var body: some View {
-        Menu {
-            if let find {
-                Button("Find in chat", icon: .search, action: find)
-                    .accessibilityIdentifier("terminal.menu.find")
-            }
-            if session.canControl {
-                Section {
-                    Button("Open Browser", icon: .browserA, action: openBrowser)
-                        .accessibilityIdentifier("terminal.menu.browser")
-                    if session.showsScreen == true {
-                        Button("Open Screen", icon: CanvasSymbol.screen, action: openScreen)
-                            .accessibilityIdentifier("terminal.menu.screen")
-                    }
-                    Button("Add a File…", icon: CanvasSymbol.addFile, action: addFile)
-                        .accessibilityIdentifier("terminal.menu.addFile")
-                }
-            }
-            Section {
-                if session.isOwner {
-                    Button("Rename", icon: .edit) { prompt = .rename(session) }
-                        .accessibilityIdentifier("terminal.menu.rename")
-                    Button("Share…", icon: .share) { showsSharing = true }
-                        .accessibilityIdentifier("terminal.menu.sharing")
-                } else {
-                    Button("Sharing", icon: .shared) { showsSharing = true }
-                        .accessibilityIdentifier("terminal.menu.sharing")
-                }
-                if session.canControl {
-                    Button("Interrupt", icon: .stop.fill, action: interrupt)
-                        .accessibilityIdentifier("terminal.menu.interrupt")
-                }
-            }
-            if session.canLeave || session.canClose {
-                Divider()
-            }
-            if session.canLeave {
-                Button("Leave", icon: .leave, role: .destructive) { prompt = .leave(session) }
-                    .accessibilityIdentifier("terminal.menu.leave")
-            }
-            if session.canClose {
-                Button("Close session", icon: .close, role: .destructive) { prompt = .closing(session) }
-                    .accessibilityIdentifier("terminal.menu.close")
-            }
-        } label: {
+        Menu { actions } label: {
             if capped {
                 Image(icon: .menu)
                     .font(.system(size: 14, weight: .semibold))
@@ -192,5 +149,48 @@ struct SessionMenu: View {
         .buttonStyle(PressScaleStyle(scale: 0.9))
         .accessibilityLabel(Text("Session actions"))
         .accessibilityIdentifier("terminal.menu")
+    }
+
+    @ContentBuilder var actions: some View {
+        if let find {
+            Button("Find in chat", icon: .search, action: find)
+                .accessibilityIdentifier("terminal.menu.find")
+        }
+        if session.canControl {
+            Section {
+                Button("Open Browser", icon: .browserA, action: openBrowser)
+                    .accessibilityIdentifier("terminal.menu.browser")
+                if session.showsScreen == true {
+                    Button("Open Screen", icon: CanvasSymbol.screen, action: openScreen)
+                        .accessibilityIdentifier("terminal.menu.screen")
+                }
+                Button("Add a File…", icon: CanvasSymbol.addFile, action: addFile)
+                    .accessibilityIdentifier("terminal.menu.addFile")
+            }
+        }
+        Section {
+            if session.isOwner {
+                Button("Rename", icon: .edit) { prompt = .rename(session) }
+                    .accessibilityIdentifier("terminal.menu.rename")
+                Button("Share…", icon: .share) { showsSharing = true }
+                    .accessibilityIdentifier("terminal.menu.sharing")
+            } else {
+                Button("Sharing", icon: .shared) { showsSharing = true }
+                    .accessibilityIdentifier("terminal.menu.sharing")
+            }
+            if session.canControl {
+                Button("Interrupt", icon: .stop.fill, action: interrupt)
+                    .accessibilityIdentifier("terminal.menu.interrupt")
+            }
+        }
+        if session.canLeave || session.canClose { Divider() }
+        if session.canLeave {
+            Button("Leave", icon: .leave, role: .destructive) { prompt = .leave(session) }
+                .accessibilityIdentifier("terminal.menu.leave")
+        }
+        if session.canClose {
+            Button("Close session", icon: .close, role: .destructive) { prompt = .closing(session) }
+                .accessibilityIdentifier("terminal.menu.close")
+        }
     }
 }

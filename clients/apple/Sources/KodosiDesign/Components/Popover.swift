@@ -220,8 +220,7 @@ public extension View {
                     .contentShape(Rectangle())
                     .onTapGesture(perform: item.dismiss)
                     .accessibilityHidden(true)
-                item.content
-                    .fixedSize()
+                Self.panel(item.content, in: bounds)
                     .clipShape(shape)
                     .background { RaisedBackground(shape: shape, fill: theme.colors.raised, elevation: .lifted) }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
@@ -263,6 +262,13 @@ public extension View {
             .onDisappear(perform: release)
         }
 
+        private static func panel(_ content: AnyView, in bounds: CGSize) -> some View {
+            SteadyScrollView([.horizontal, .vertical]) { content.fixedSize() }
+                .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+                .frame(maxWidth: max(0, bounds.width - 2 * margin), maxHeight: max(0, bounds.height - 2 * margin))
+                .fixedSize()
+        }
+
         private func acquire() {
             guard monitor == nil else { return }
             KodosiPopoverState.add(1)
@@ -294,8 +300,7 @@ public extension View {
             var body: some View {
                 let shape = RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
                 let place = place
-                content
-                    .fixedSize()
+                KodosiPopoverSurface.panel(content, in: bounds)
                     .clipShape(shape)
                     .background { RaisedBackground(shape: shape, fill: theme.colors.raised, elevation: .lifted) }
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
@@ -319,7 +324,7 @@ public extension View {
                     return (x, y, CGSize(width: 0, height: fits ? -6 : 6))
                 }
                 let trailing = popover.maxX + gap + size.width <= bounds.width - margin
-                let x = trailing ? popover.maxX + gap : popover.minX - gap - size.width
+                let x = trailing ? popover.maxX + gap : max(margin, popover.minX - gap - size.width)
                 let y = max(min(row.minY - 6, bounds.height - margin - size.height), margin)
                 return (x, y, CGSize(width: trailing ? -8 : 8, height: 0))
             }

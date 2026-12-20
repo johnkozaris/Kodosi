@@ -1990,6 +1990,13 @@
         <source>Stop (%1)</source>
         <translation>Interrompi (%1)</translation>
     </message>
+    <message numerus="yes">
+        <source>%n messages queued</source>
+        <translation>
+            <numerusform>%n messaggio in coda</numerusform>
+            <numerusform>%n messaggi in coda</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>DosiIsland</name>
@@ -2159,26 +2166,6 @@
     <message>
         <source>Chat</source>
         <translation>Chat</translation>
-    </message>
-    <message>
-        <source>New chat</source>
-        <translation>Nuova chat</translation>
-    </message>
-    <message>
-        <source>Start a new chat?</source>
-        <translation>Iniziare una nuova chat?</translation>
-    </message>
-    <message>
-        <source>Dosi forgets this chat, here and on your other computers.</source>
-        <translation>Dosi dimentica questa chat, qui e sugli altri tuoi computer.</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Annulla</translation>
-    </message>
-    <message>
-        <source>Start new chat</source>
-        <translation>Inizia una nuova chat</translation>
     </message>
     <message>
         <source>Full access</source>

@@ -844,7 +844,7 @@ async fn a_new_conversation_supersedes_undispatched_requests() {
     let mut studio = Rig::shared(&server, user, "Studio");
     let mut phone = Phone::new(&server, user);
     let pending = phone.submit("old request", &studio, None);
-    phone.act(Viewer::renew);
+    phone.act_result(Viewer::renew).unwrap();
     phone.apply(pending);
     phone.ask("new request", studio.computer("Studio"));
     let log = server.lock().unwrap().read(phone.device, 0);
@@ -932,6 +932,150 @@ async fn a_failed_request_is_visible_here_but_never_part_of_another_agents_conte
 }
 
 #[tokio::test]
+async fn an_archived_question_cannot_be_replaced_or_written_to_the_next_chat() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut host = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    let question = host.question("Which folder?").await;
+    let mut out = Output::default();
+    host.engine.handle(
+        Message::Synced {
+            generation: host.engine.generation(),
+            result: Ok(DosiLog {
+                reset: true,
+                ..DosiLog::default()
+            }),
+        },
+        &mut out,
+    );
+    host.engine
+        .send("Later", vec![], None, None, None, &mut out)
+        .unwrap();
+    assert!(host.engine.renew(&mut out).is_err());
+    assert_eq!(host.snapshot()["queued"][0]["text"], "Later");
+    assert!(host.items().contains(&question));
+    host.engine.turn(false, &mut out);
+    assert!(out.write.is_none());
+    assert!(host.items().contains(&question));
+}
+
+#[tokio::test]
+async fn withdrawals_during_replacement_are_local_until_the_request_is_reconciled() {
+    for delivered in [false, true] {
+        let server = Arc::new(Mutex::new(Server::default()));
+        let user = Uuid::now_v7();
+        let studio = Rig::shared(&server, user, "Studio");
+        let mut phone = Phone::new(&server, user);
+        let send = phone.submit("Cancel me", &studio, None);
+        if delivered {
+            phone.apply(send);
+        }
+        let id = phone.items()[0].id.clone();
+        let mut reload = Output::default();
+        phone.viewer.handle(
+            Message::Synced {
+                generation: phone.viewer.generation(),
+                result: Ok(DosiLog {
+                    reset: true,
+                    ..DosiLog::default()
+                }),
+            },
+            &mut reload,
+        );
+        let mut cancel = Output::default();
+        phone.viewer.unqueue(&id, &mut cancel).unwrap();
+        phone.viewer.retry_now(&mut cancel);
+        assert!(cancel.write.is_none());
+        assert_eq!(phone.items().is_empty(), !delivered);
+        phone.apply(reload);
+        assert!(phone.waiting().is_empty());
+        assert!(phone.items().is_empty());
+        let records = &server.lock().unwrap().records;
+        if delivered {
+            assert!(matches!(records.last(), Some((_, DosiRecord::Stop { .. }))));
+        } else {
+            assert!(records.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_replacement_waits_for_storage_and_never_resends_an_uncertain_request() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let studio = Rig::shared(&server, user, "Studio");
+    let mut phone = Phone::new(&server, user);
+    phone.ask("Old", studio.computer("Studio"));
+    assert!(phone.submit("Uncertain", &studio, None).write.is_some());
+    assert!(phone.submit("Next", &studio, None).write.is_none());
+    let previous = phone.viewer.generation();
+    server.lock().unwrap().records.clear();
+    let mut reset = Output::default();
+    phone.viewer.handle(
+        Message::Synced {
+            generation: previous,
+            result: Ok(server.lock().unwrap().read(phone.device, 2)),
+        },
+        &mut reset,
+    );
+    assert_eq!(reset.sync, Some(0));
+    phone.without_storage(|phone| phone.apply(reset));
+    assert_eq!(people(&phone.items()), ["Old", "Uncertain", "Next"]);
+    assert_eq!(phone.snapshot()["state"], "connecting");
+    assert!(phone.snapshot()["syncProblem"].is_object());
+    let mut late = Output::default();
+    phone.viewer.handle(
+        Message::Written {
+            generation: previous,
+            result: Ok(3),
+        },
+        &mut late,
+    );
+    assert!(late.write.is_none());
+    phone.act(Viewer::retry_now);
+    assert_eq!(people(&phone.items()), ["Uncertain", "Next"]);
+    assert!(phone.items().iter().any(failed));
+    assert!(phone.snapshot()["syncProblem"].is_null());
+    let read = server.lock().unwrap().read(phone.device, 0);
+    assert!(matches!(
+        read.entries.as_slice(),
+        [_, DosiEntry { record: DosiRecord::Ask { item, .. }, .. }]
+            if people(std::slice::from_ref(item)) == ["Next"]
+    ));
+}
+
+#[tokio::test]
+async fn a_cached_phone_reports_a_failed_read_without_blocking_or_replaying_a_request() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let studio = Rig::shared(&server, user, "Studio");
+    let mut phone = Phone::new(&server, user);
+    phone.ask("First", studio.computer("Studio"));
+    (phone.viewer, _) = Viewer::load(phone._root.path());
+    let mut opening = Output::default();
+    phone
+        .viewer
+        .share(Some((user, phone.device.to_string())), &mut opening);
+    assert_eq!(opening.sync, Some(2));
+    let mut failed = Output::default();
+    phone.viewer.handle(
+        Message::Synced {
+            generation: phone.viewer.generation(),
+            result: Err(crate::network::Error::ProjectKeysPending),
+        },
+        &mut failed,
+    );
+    assert!(failed.snapshot);
+    assert!(phone.snapshot()["syncProblem"].is_object());
+    assert_eq!(people(&phone.items()), ["First"]);
+    phone.ask("Next", studio.computer("Studio"));
+    assert!(phone.snapshot()["syncProblem"].is_object());
+    phone.act(Viewer::retry_now);
+    assert!(phone.snapshot()["syncProblem"].is_null());
+    assert_eq!(people(&phone.items()), ["First", "Next"]);
+    assert_eq!(server.lock().unwrap().records.len(), 3);
+}
+
+#[tokio::test]
 async fn a_change_during_initial_sync_releases_a_queued_message_once() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
@@ -951,10 +1095,7 @@ async fn a_change_during_initial_sync_releases_a_queued_message_once() {
     rig.engine.handle(
         Message::Synced {
             generation,
-            result: Err(Failure {
-                message: text!("Project keys are still arriving."),
-                retry: true,
-            }),
+            result: Err(crate::network::Error::ProjectKeysPending),
         },
         &mut failed,
     );
@@ -1222,7 +1363,7 @@ async fn two_computers_share_one_conversation_and_tell_each_other_what_they_miss
     assert_eq!(studio.items(), items);
 
     let mut out = Output::default();
-    laptop.engine.renew(&mut out);
+    laptop.engine.renew(&mut out).unwrap();
     laptop.apply(out);
     studio.nudge();
     assert_eq!(studio.items(), Vec::new());

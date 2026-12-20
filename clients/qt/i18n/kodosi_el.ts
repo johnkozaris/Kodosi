@@ -1990,6 +1990,13 @@
         <source>Stop (%1)</source>
         <translation>Διακοπή (%1)</translation>
     </message>
+    <message numerus="yes">
+        <source>%n messages queued</source>
+        <translation>
+            <numerusform>%n μήνυμα σε αναμονή</numerusform>
+            <numerusform>%n μηνύματα σε αναμονή</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>DosiIsland</name>
@@ -2159,26 +2166,6 @@
     <message>
         <source>Chat</source>
         <translation>Συνομιλία</translation>
-    </message>
-    <message>
-        <source>New chat</source>
-        <translation>Νέα συνομιλία</translation>
-    </message>
-    <message>
-        <source>Start a new chat?</source>
-        <translation>Έναρξη νέας συνομιλίας;</translation>
-    </message>
-    <message>
-        <source>Dosi forgets this chat, here and on your other computers.</source>
-        <translation>Το Dosi ξεχνά αυτή τη συνομιλία, εδώ και στους άλλους υπολογιστές σας.</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Ακύρωση</translation>
-    </message>
-    <message>
-        <source>Start new chat</source>
-        <translation>Έναρξη νέας συνομιλίας</translation>
     </message>
     <message>
         <source>Full access</source>

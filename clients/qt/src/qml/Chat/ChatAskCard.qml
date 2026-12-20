@@ -14,7 +14,6 @@ Item {
     required property var session
     required property Look look
     property real room: 600
-    readonly property string given: (chat.answers[ask.id] || {}).key || ""
 
     signal linkActivated(string link)
     signal terminalRequested()
@@ -80,7 +79,7 @@ Item {
 
         AgentMark {
             size: 20
-            program: header.session.program || ""
+            program: root.chat.facts.agent || header.session.program || ""
             account: header.session.programAccount ?? -1
             working: false
         }
@@ -99,19 +98,11 @@ Item {
     component AnswerKey: KButton {
         id: key
 
-        property string answer: ""
-        property var payload: ({ kind: answer })
-        readonly property bool chosen: root.given.length > 0 && root.given === answer
+        required property var payload
 
         compact: true
-        enabled: root.given.length === 0 || chosen
-        scale: chosen || pressed ? 0.97 : 1
-        Accessible.checked: chosen
         onVisualFocusChanged: if (visualFocus) viewport.positionViewAtChild(key, Flickable.Contain)
-        onClicked: {
-            if (root.given.length === 0)
-                root.chat.answer(root.ask.version, payload)
-        }
+        onClicked: root.chat.answer(root.ask.version, payload)
     }
 
     Component {
@@ -219,7 +210,7 @@ Item {
                     id: allow
 
                     terminalLook: root.look
-                    answer: "allow"
+                    payload: ({ kind: "allow" })
                     variant: KButton.Primary
                     text: qsTr("Allow once")
                     objectName: "chat.ask.allow"
@@ -229,7 +220,7 @@ Item {
 
                     x: allow.width + 6
                     terminalLook: root.look
-                    answer: "deny"
+                    payload: ({ kind: "deny" })
                     text: qsTr("Deny")
                     objectName: "chat.ask.deny"
                 }
@@ -245,7 +236,7 @@ Item {
                     implicitWidth: offerBox.implicitWidth + leftPadding + rightPadding
                     visible: (root.ask.always || "").length > 0
                     terminalLook: root.look
-                    answer: "always"
+                    payload: ({ kind: "always" })
                     text: label.arg(root.ask.always || "")
                     objectName: "chat.ask.always"
                     ToolTip.visible: hovered
@@ -325,7 +316,6 @@ Item {
             id: card
 
             readonly property var picked: root.chat.picks
-            readonly property var sent: (root.chat.answers[root.ask.id] || {}).answers || null
             readonly property var questions: root.ask.questions || []
             readonly property bool markRequired: questions.some(entry => entry.optional)
             readonly property bool complete: questions.every((entry, index) => entry.optional || (picked[index] || []).some(value => value.trim().length > 0))
@@ -389,7 +379,7 @@ Item {
 
                             required property var modelData
                             required property int index
-                            readonly property var chosen: card.sent ? card.sent[index] || [] : card.picked[index] || []
+                            readonly property var chosen: card.picked[index] || []
                             readonly property string label: modelData.question + (card.markRequired && !modelData.optional ? " *" : "")
 
                             width: list.width
@@ -416,7 +406,6 @@ Item {
                                         }
                                     }
 
-                                    enabled: !card.sent
                                     objectName: "chat.ask.field." + asked.index
                                     text: asked.chosen[0] || ""
                                     Accessible.name: asked.label
@@ -467,7 +456,6 @@ Item {
                                             implicitHeight: Math.max(28, optionText.implicitHeight + 14)
                                             hoverEnabled: true
                                             activeFocusOnTab: true
-                                            enabled: !card.sent || on
                                             scale: pressed ? 0.98 : 1
                                             objectName: "chat.ask.option." + modelData.label
                                             Accessible.role: asked.modelData.multiple ? Accessible.CheckBox : Accessible.RadioButton
@@ -480,10 +468,7 @@ Item {
                                                     viewport.positionViewAtChild(option, Flickable.Contain)
                                                 }
                                             }
-                                            onClicked: {
-                                                if (!card.sent)
-                                                    card.choose(modelData.label, asked.index)
-                                            }
+                                            onClicked: card.choose(modelData.label, asked.index)
 
                                             Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 
@@ -501,7 +486,7 @@ Item {
                                                 Rectangle {
                                                     anchors.fill: parent
                                                     radius: KodosiTheme.radiusMd - 3
-                                                    color: KodosiTheme.alpha(root.look.ink, option.hovered && !option.on && !card.sent ? 0.05 : 0)
+                                                    color: KodosiTheme.alpha(root.look.ink, option.hovered && !option.on ? 0.05 : 0)
                                                     border.width: option.visualFocus ? 1.5 : 0
                                                     border.color: root.look.accentStrong
                                                 }
@@ -559,7 +544,7 @@ Item {
                 variant: KButton.Primary
                 terminalLook: root.look
                 text: qsTr("Send")
-                enabled: !card.sent && card.complete
+                enabled: card.complete
                 objectName: "chat.ask.send"
                 onVisualFocusChanged: if (visualFocus) viewport.positionViewAtChild(this, Flickable.Contain)
                 onClicked: root.chat.answer(root.ask.version, { kind: "answers", answers: card.questions.map((entry, index) => card.picked[index] || []) })
@@ -635,7 +620,6 @@ Item {
                         required property int index
 
                         terminalLook: root.look
-                        answer: "plan." + modelData.choice
                         payload: ({ kind: "plan", choice: modelData.choice })
                         variant: index === 0 ? KButton.Primary : KButton.Secondary
                         text: modelData.label
@@ -644,7 +628,7 @@ Item {
                 }
                 AnswerKey {
                     terminalLook: root.look
-                    answer: "deny"
+                    payload: ({ kind: "deny" })
                     text: qsTr("Keep planning")
                     objectName: "chat.ask.deny"
                 }

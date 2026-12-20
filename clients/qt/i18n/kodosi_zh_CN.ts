@@ -1978,6 +1978,12 @@
         <source>Stop (%1)</source>
         <translation>停止（%1）</translation>
     </message>
+    <message numerus="yes">
+        <source>%n messages queued</source>
+        <translation>
+            <numerusform>%n 条消息待发送</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>DosiIsland</name>
@@ -2147,26 +2153,6 @@
     <message>
         <source>Chat</source>
         <translation>聊天</translation>
-    </message>
-    <message>
-        <source>New chat</source>
-        <translation>新建聊天</translation>
-    </message>
-    <message>
-        <source>Start a new chat?</source>
-        <translation>开始新聊天？</translation>
-    </message>
-    <message>
-        <source>Dosi forgets this chat, here and on your other computers.</source>
-        <translation>Dosi 会忘记这段聊天，包括你其他电脑上的。</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Start new chat</source>
-        <translation>开始新聊天</translation>
     </message>
     <message>
         <source>Full access</source>

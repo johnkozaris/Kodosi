@@ -192,7 +192,7 @@ internal fun rememberChatTalk(chat: SessionChat, session: RuntimeSession, view: 
     val context = LocalContext.current
     val target = view.target
     val talk = remember(chat, target) {
-        ChatTalk(context, { chat.submit(target, it) }, chat::keep, asking = target?.question != null)
+        ChatTalk(context, { chat.submit(target, it) }, { chat.keep(it, target) }, asking = target?.question != null)
     }
     val hints = talkHints(session, view.facts.folder)
     SideEffect { talk.hints = hints }

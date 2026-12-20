@@ -628,7 +628,7 @@
     <string name="chat_hide">Hide</string>
     <string name="chat_all_files">All %1$d</string>
     <plurals name="chat_all_steps">
-        <item quantity="one">All %d step</item>
+        <item quantity="one">%d step</item>
         <item quantity="other">All %d steps</item>
     </plurals>
     <plurals name="chat_decisions">

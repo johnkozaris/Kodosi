@@ -56,16 +56,8 @@ private struct AnswerKey: View {
     var wide = false
 
     var body: some View {
-        let given = chat.answers[ask.id]
         Button { chat.answer(ask, answer) } label: { label.truncationMode(.middle).frame(maxWidth: wide ? .infinity : nil) }
             .buttonStyle(.kodosi(kind, size: .small))
-            .disabled(given != nil && given != answer)
-            .allowsHitTesting(given == nil)
-            .scaleEffect(given == answer ? 0.97 : 1)
-            .accessibilityAddTraits(given == answer ? .isSelected : [])
-        #if os(iOS)
-            .sensoryFeedback(.impact(weight: .light), trigger: given == answer)
-        #endif
     }
 }
 
@@ -111,8 +103,9 @@ private struct ChatPermission: View {
             }
             if let whole {
                 CodeTile(text: whole, most: command)
-            } else if case let .change(_, _, _, lines, _)? = tool.detail, !lines.isEmpty {
-                ChangeLines(lines: lines, most: most)
+            } else if case let .change(files)? = tool.detail {
+                let lines = files.flatMap(\.lines)
+                if !lines.isEmpty { ChangeLines(lines: lines, most: most) }
             }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
@@ -172,13 +165,6 @@ private struct ChatQuestions: View {
         questions.count == 1 && !questions[0].multiple && !questions[0].optional
     }
 
-    private var sent: [[String]]? {
-        if case let .answers(answers)? = chat.answers[ask.id] {
-            return answers
-        }
-        return nil
-    }
-
     var body: some View {
         ViewThatFits(in: .vertical) {
             complete
@@ -209,9 +195,7 @@ private struct ChatQuestions: View {
         }
     }
 
-    @ContentBuilder
     private var list: some View {
-        let sent = sent
         ForEach(questions.indices, id: \.self) { index in
             let question = questions[index]
             let label = !question.optional && questions.contains(where: \.optional) ? question.question + " *" : question.question
@@ -219,15 +203,13 @@ private struct ChatQuestions: View {
                 Text(verbatim: label).appTextStyle(.body).foregroundStyle(theme.colors.ink).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if !question.options.isEmpty {
-                    ChatOptions(question: question, chosen: sent.map { index < $0.count ? $0[index] : [] } ?? picked[index] ?? [],
-                                sent: sent != nil) { choose($0, in: index) }
+                    ChatOptions(question: question, chosen: picked[index] ?? []) { choose($0, in: index) }
                 } else if !direct {
                     TextField(text: Binding(
                         get: { picked[index]?.first ?? "" },
                         set: { chat.pick([$0], at: index, for: ask) },
                     )) { EmptyView() }
                         .textFieldStyle(WellTextFieldStyle())
-                        .disabled(sent != nil)
                         .accessibilityLabel(Text(verbatim: label))
                         .accessibilityIdentifier("chat.ask.field.\(index)")
                 }
@@ -240,7 +222,7 @@ private struct ChatQuestions: View {
         if !direct {
             Button { send() } label: { Text("Send", bundle: .module) }
                 .buttonStyle(.kodosi(.primary, size: .small))
-                .disabled(!chat.canWrite || sent != nil || questions.indices.contains { index in
+                .disabled(questions.indices.contains { index in
                     !questions[index].optional && (picked[index] ?? []).allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 })
                 .accessibilityIdentifier("chat.ask.send")
@@ -274,7 +256,6 @@ private struct ChatOptions: View {
     @Environment(\.theme) private var theme
     let question: ChatQuestion
     let chosen: [String]
-    let sent: Bool
     let choose: (String) -> Void
     @Namespace private var thumb
 
@@ -310,11 +291,9 @@ private struct ChatOptions: View {
                                 .matchedGeometryEffect(id: question.multiple ? option.label : "thumb", in: thumb)
                         }
                     }
-                    .hoverRow(radius: Radius.md - 3, selected: on || sent)
+                    .hoverRow(radius: Radius.md - 3, selected: on)
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.98))
-                .disabled(sent && !on)
-                .allowsHitTesting(!sent)
                 .accessibilityAddTraits(on ? .isSelected : [])
                 .accessibilityIdentifier("chat.ask.option.\(AccessibilityIdentifier.token(option.label))")
             }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MOST_BATCH, brief, commandList, display, nextBatch } from './chat.mjs'
+import { MOST_BATCH, brief, commandList, copilotHistory, display, nextBatch } from './chat.mjs'
 
 test('duplicate provider commands cannot displace a later plugin command or change its first definition', () => {
   const first = { name: 'plan', description: 'Plan' }
@@ -28,4 +28,23 @@ test('a stalled link drains both small events and large history rows in order', 
     delivered.push(...batch)
   }
   assert.deepEqual(delivered, events)
+})
+
+test('a tool-heavy Copilot replay keeps public messages in order and an intact recent tail', () => {
+  const user = { type: 'user.message', data: { content: 'Review' } }
+  const reply = { type: 'assistant.message', data: { content: 'Checking.' } }
+  const work = Array.from({ length: 2000 }, (_, id) => ({ type: 'tool.execution_start', id }))
+  const events = [user, ...work.slice(0, 100), reply, ...work.slice(100)]
+  assert.deepEqual(copilotHistory(events, 1000), [user, reply, ...work.slice(-998)])
+  const questions = Array.from({ length: 1200 }, (_, id) => ({ ...user, id }))
+  assert.deepEqual(copilotHistory(questions, 1000), questions.slice(-1000))
+})
+
+test('replaying earlier conversation does not surface discarded replies or helper messages', () => {
+  const user = { type: 'user.message', data: { content: 'Review' } }
+  const reply = { type: 'assistant.message', data: { content: 'Hidden', messageId: 'a' } }
+  const discarded = { type: 'assistant.service_tier_wait', data: { discardedMessageIds: ['a'] } }
+  const helper = { ...reply, agentId: 'helper', data: { content: 'Other' } }
+  const recent = Array.from({ length: 12 }, (_, id) => ({ type: 'tool.execution_start', id }))
+  assert.deepEqual(copilotHistory([user, reply, discarded, helper, ...recent], 10), [user, ...recent.slice(-9)])
 })

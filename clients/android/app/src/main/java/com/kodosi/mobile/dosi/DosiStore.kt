@@ -253,7 +253,6 @@ data class DosiSnapshot(
     val syncProblem: String? = null,
     val items: List<DosiItem> = emptyList(),
     val earlier: Boolean = false,
-    val queued: List<JsonObject> = emptyList(),
     val asks: List<JsonObject> = emptyList(),
     val last: DosiComputer? = null,
     val conversation: JsonObject? = null

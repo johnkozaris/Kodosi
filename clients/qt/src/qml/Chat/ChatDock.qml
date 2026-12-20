@@ -15,7 +15,8 @@ Item {
     required property Look look
     required property string agent
     property real room: 600
-    readonly property real aboveComposer: room - 16 - composerArea.implicitHeight - dock.spacing
+    readonly property real dockLimit: Math.max(0, room - 72)
+    readonly property real aboveComposer: Math.max(0, dockLimit - 12 - composerArea.implicitHeight - dock.spacing)
     readonly property real askRoom: aboveComposer - (activity.visible ? activity.implicitHeight + dock.spacing : 0)
     readonly property bool typed: /\S/.test(chat.draft)
     readonly property bool inTerminal: chat.ask.kind === "terminal"
@@ -167,7 +168,7 @@ Item {
         }
     }
 
-    implicitHeight: Math.min(room, dock.implicitHeight + 12)
+    implicitHeight: Math.min(room, Math.max(dockLimit, dock.Layout.minimumHeight + 12), dock.implicitHeight + 12)
     objectName: "chat.dock"
     onMentionQueryChanged: root.highlighted = 0
     onChatChanged: field.show(root.chat.draft)
@@ -187,7 +188,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: Math.min(implicitHeight, 56)
-            visible: activity.hasContent || questions.count > 0 || notices.count > 0 || root.away
+            visible: activity.hasContent || questions.count > 0 || root.chat.waitingForAgent || notices.count > 0 || root.away
                 || root.offersCommands || root.offersMentions
             implicitHeight: stack.implicitHeight
             contentHeight: stack.height
@@ -221,7 +222,7 @@ Item {
                     session: root.session
                     look: root.look
                     agent: root.agent
-                    room: Math.max(48, Math.min(KodosiTheme.scaled(220), root.aboveComposer * (root.chat.ask.id ? 0.22 : 0.4)))
+                    room: Math.max(48, Math.min(KodosiTheme.scaled(220), root.aboveComposer * (root.chat.asking ? 0.22 : 0.4)))
                     onTerminalRequested: root.terminalRequested()
                     onLinkActivated: link => root.linkActivated(link)
                     onPictureOpened: name => root.pictureOpened(name)
@@ -244,12 +245,20 @@ Item {
                         onLinkActivated: link => root.linkActivated(link)
                     }
                 }
+                PlainLabel {
+                    visible: root.chat.waitingForAgent
+                    Layout.fillWidth: true
+                    text: qsTr("Waiting for %1").arg(root.agent)
+                    color: root.look.inkMuted
+                    font.pixelSize: KodosiTheme.fontFootnote
+                    elide: Text.ElideRight
+                }
                 Repeater {
                     id: notices
                     readonly property string warning: !root.chat.unconfirmed ? ""
                         : root.chat.canWrite ? qsTr("Your answer was not confirmed. Check before sending again.")
                         : qsTranslate("ReconnectingNotice", "Reconnecting")
-                    model: [root.chat.failure || warning, root.chat.refusal].filter(words => words.length > 0)
+                    model: [root.chat.failure || warning, root.chat.asking ? "" : root.chat.refusal].filter(words => words.length > 0)
 
                     RowLayout {
                         id: failure
@@ -451,7 +460,7 @@ Item {
                 x: 11
                 y: 7
                 width: parent.width - 22
-                visible: root.chat.pictures.length > 0 || root.chat.files.length > 0 || root.chat.preparing > 0
+                visible: !root.chat.asking && (root.chat.pictures.length > 0 || root.chat.files.length > 0 || root.chat.preparing > 0)
                 implicitHeight: Math.min(contentHeight, 112)
                 height: Math.max(0, Math.min(implicitHeight, parent.height - composerArea.keysHeight - composerArea.minimumText - 14))
                 contentWidth: width
@@ -664,7 +673,7 @@ Item {
                     Component.onCompleted: text = root.chat.draft
                     onTextChanged: root.chat.draft = text
                     Keys.onPressed: event => {
-                        if (event.matches(StandardKey.Paste))
+                        if (!root.chat.asking && event.matches(StandardKey.Paste))
                             event.accepted = root.chat.pasteFiles()
                     }
                     onSubmitted: {

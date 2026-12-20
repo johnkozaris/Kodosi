@@ -2,7 +2,7 @@ import { joinSession } from '@microsoft/copilot-sdk/extension'
 import fs from 'node:fs'
 import http from 'node:http'
 
-import { MOST_BATCH, brief, commandList, display, mcpInput, nextBatch, optional } from './chat.mjs'
+import { MOST_BATCH, brief, commandList, copilotHistory, display, mcpInput, nextBatch, optional } from './chat.mjs'
 
 const VERSION = 1
 const QUICK_MS = 200
@@ -397,9 +397,9 @@ async function restore(facts) {
     if (event.type === 'session.binary_asset' && event.data) assets.set(event.data.assetId, event.data.data)
     if (event.type === 'tool.execution_complete' && live.has(event.id)) replay.set(event.id, event)
   }
-  const earlier = events
+  const recorded = events
     .filter(event => !live.has(event.id) && READ[event.type] && event.type !== 'assistant.message_delta' && event.type !== 'assistant.reasoning_delta')
-    .slice(-HISTORY)
+  const earlier = copilotHistory(recorded, HISTORY)
     .map(event => shaped(event, assets))
     .filter(Boolean)
   let left = MOST_HISTORY_PICTURES

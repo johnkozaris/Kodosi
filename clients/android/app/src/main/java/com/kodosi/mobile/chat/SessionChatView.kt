@@ -72,7 +72,7 @@ fun SessionChatView(
         val watching = scope.launch { chat.watch() }
         onPauseOrDispose { watching.cancel() }
     }
-    val draft = chat.draft
+    val draft = chat.field(view)
     var unsentMessage by rememberSaveable(session.id) { mutableStateOf(chat.attempt.value?.saved()) }
     var savedMissingFiles by rememberSaveable(session.id) { mutableStateOf(chat.missingFiles) }
     LaunchedEffect(chat) {
@@ -103,7 +103,7 @@ fun SessionChatView(
             viewing = picture.name
         }
     }
-    val ask = view.displayedQuestion?.id
+    val ask = view.question?.id
     var seen by remember { mutableStateOf(ask) }
     LaunchedEffect(ask) {
         if (ask != null && ask != seen) {
@@ -140,7 +140,7 @@ fun SessionChatView(
                 if (sentTo == destination && chat.view.value.chat?.destination == sentTo) {
                     sent++
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    if (compact && draft.text.isEmpty()) hideKeyboard()
+                    if (compact && chat.field().text.isEmpty()) hideKeyboard()
                 }
             }
         }
@@ -153,7 +153,7 @@ fun SessionChatView(
         LocalProseShown provides shownFiles,
         LocalDraftActions provides remember(chat, destination, talk) {
             destination?.let { chat.messageActions(it) { talk.on } }
-        }.takeIf { view.canWrite && view.asks.isEmpty() && !talk.on },
+        }.takeIf { view.canWriteMessage && !talk.on },
         LocalChatPictures provides pictureSource,
         LocalChatWritings provides remember(chat) { { id: String -> chat.writing(id) } }
     ) {
@@ -192,7 +192,7 @@ fun SessionChatView(
                 ChatDock(
                     chat,
                     view,
-                    session.agent,
+                    writer,
                     draft,
                     talk,
                     known,
@@ -227,7 +227,7 @@ fun SessionChatView(
 
 internal fun SessionChat.messageActions(destination: String, talking: () -> Boolean) = DraftActions(draft) { words ->
     val current = view.value
-    if (current.canWrite && current.asks.isEmpty() && current.chat?.destination == destination &&
+    if (current.canWriteMessage && current.chat?.destination == destination &&
         !talking()
     ) {
         write(words)

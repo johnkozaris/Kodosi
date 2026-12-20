@@ -188,7 +188,7 @@ struct DosiNewChatButton: View {
 
     var body: some View {
         IconButton(title: "New chat", symbol: .compose, identifier: "dosi.new", open: asking) { asking = true }
-            .disabled(deps.dosi.state == .unavailable)
+            .disabled(!deps.dosi.canSend)
             .kodosiPopover(isPresented: $asking, arrowEdge: .bottom, alignment: .trailing) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Start a new chat?").appTextStyle(.headline).foregroundStyle(theme.colors.ink)
@@ -204,6 +204,7 @@ struct DosiNewChatButton: View {
                             deps.dosi.renew()
                         }
                         .buttonStyle(.kodosi(.danger, size: .small))
+                        .disabled(!deps.dosi.canSend)
                         .accessibilityIdentifier("dosi.new.start")
                     }
                 }

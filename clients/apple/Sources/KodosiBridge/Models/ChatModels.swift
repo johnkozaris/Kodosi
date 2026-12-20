@@ -30,6 +30,7 @@ public struct ChatSnapshot: Decodable, Equatable, Sendable {
     public var now: ChatNow?
     public var facts: ChatFacts
     public var items: [ChatItem]
+    public var rows: [ChatRowPlan]
     public var asks: [ChatAsk]
     public var queued: [ChatQueued]
     public var tasks: [ChatTask]
@@ -39,7 +40,7 @@ public struct ChatSnapshot: Decodable, Equatable, Sendable {
     public var peers: [ChatPeer]
 
     private enum Key: String, CodingKey {
-        case destination, revision, state, now, facts, items, asks, queued, tasks, helpers, commands, settings, peers
+        case destination, revision, state, now, facts, items, rows, asks, queued, tasks, helpers, commands, settings, peers
     }
 
     public init(from decoder: any Decoder) throws {
@@ -50,6 +51,7 @@ public struct ChatSnapshot: Decodable, Equatable, Sendable {
         now = try fields.decodeIfPresent(ChatNow.self, forKey: .now)
         facts = try fields.decode(ChatFacts.self, forKey: .facts)
         items = try fields.decode([ChatItem].self, forKey: .items)
+        rows = try fields.decodeIfPresent([ChatRowPlan].self, forKey: .rows) ?? []
         asks = try fields.decodeIfPresent([ChatAsk].self, forKey: .asks) ?? []
         queued = try fields.decodeIfPresent([ChatQueued].self, forKey: .queued) ?? []
         tasks = try fields.decodeIfPresent([ChatTask].self, forKey: .tasks) ?? []
@@ -63,6 +65,41 @@ public struct ChatSnapshot: Decodable, Equatable, Sendable {
 public struct ChatUpdate: Decodable, Equatable, Sendable {
     public let revision: UInt64
     public let changes: [ChatChange]
+    let outline: ChatOutline?
+}
+
+struct ChatOutline: Decodable, Equatable, Sendable {
+    let from: Int
+    let rows: [ChatRowPlan]
+}
+
+public struct ChatSpan: Decodable, Equatable, Sendable {
+    public let start: Int
+    public let end: Int
+}
+
+public struct ChatEnd: Decodable, Equatable, Sendable {
+    public let how: TurnEnd
+    public let ms: UInt64
+    public let separate: Bool
+}
+
+public struct ChatTrail: Decodable, Equatable, Sendable {
+    public let steps: Int
+    public let decisions: Int
+    public let helpers: Int
+    public let failed: Int
+    public let asking: Bool
+    public let ms: UInt64
+    public let batches: [ChatSpan]
+}
+
+public struct ChatRowPlan: Decodable, Equatable, Sendable {
+    public let item: Int
+    public let rest: [ChatSpan]?
+    public let live: Bool?
+    public let work: ChatTrail?
+    public let end: ChatEnd?
 }
 
 public struct ChatClip: Decodable, Equatable, Sendable {
@@ -291,6 +328,7 @@ public enum ChatToolState: String, Decodable, Sendable {
 
 public struct ChatFileChange: Decodable, Equatable, Sendable {
     public let path: String
+    public let display: String?
     public let added: Int
     public let removed: Int
     public let lines: [ChangeLine]
@@ -298,7 +336,7 @@ public struct ChatFileChange: Decodable, Equatable, Sendable {
 
 public enum ChatToolDetail: Decodable, Equatable, Sendable {
     case command(command: String, output: String, background: Bool)
-    case change(path: String, added: Int, removed: Int, lines: [ChangeLine], files: [ChatFileChange] = [])
+    case change(files: [ChatFileChange])
     case output(String)
     case mcp(ChatMCP)
     case question([ChatQuestion], answers: [String])
@@ -306,7 +344,7 @@ public enum ChatToolDetail: Decodable, Equatable, Sendable {
     case agent(name: String, steps: Int, doing: ChatStep?, said: String, children: [ChatChild])
 
     private enum Key: String, CodingKey {
-        case kind, command, output, background, path, added, removed, lines, files, text, questions, answers, name, steps, doing, said, children
+        case kind, command, output, background, files, text, questions, answers, name, steps, doing, said, children
     }
 
     public init(from decoder: any Decoder) throws {
@@ -317,9 +355,7 @@ public enum ChatToolDetail: Decodable, Equatable, Sendable {
             self = try .command(command: fields.decode(String.self, forKey: .command), output: text(.output),
                                 background: fields.decodeIfPresent(Bool.self, forKey: .background) ?? false)
         case "change":
-            self = try .change(path: fields.decode(String.self, forKey: .path), added: fields.decode(Int.self, forKey: .added),
-                               removed: fields.decode(Int.self, forKey: .removed), lines: fields.decode([ChangeLine].self, forKey: .lines),
-                               files: fields.decodeIfPresent([ChatFileChange].self, forKey: .files) ?? [])
+            self = try .change(files: fields.decode([ChatFileChange].self, forKey: .files))
         case "output": self = try .output(fields.decode(String.self, forKey: .text))
         case "mcp": self = try .mcp(ChatMCP(from: decoder))
         case "question":

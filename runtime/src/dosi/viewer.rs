@@ -160,8 +160,8 @@ impl Viewer {
         self.chat.answer(item, choices, out).map(drop)
     }
 
-    pub(crate) fn renew(&mut self, out: &mut Output) {
-        self.chat.renew(out);
+    pub(crate) fn renew(&mut self, out: &mut Output) -> Result<()> {
+        self.chat.renew(out)
     }
 
     #[cfg_attr(

@@ -40,8 +40,8 @@ class SessionChat final : public QObject {
     Q_PROPERTY(QString failure READ failure NOTIFY stateChanged FINAL)
     Q_PROPERTY(QVariantMap ask READ ask NOTIFY asksChanged FINAL)
     Q_PROPERTY(bool asking READ asking NOTIFY asksChanged FINAL)
+    Q_PROPERTY(bool waitingForAgent READ waitingForAgent NOTIFY asksChanged FINAL)
     Q_PROPERTY(bool unconfirmed READ unconfirmed NOTIFY asksChanged FINAL)
-    Q_PROPERTY(QVariantMap answers READ answers NOTIFY asksChanged FINAL)
     Q_PROPERTY(QVariantMap picks READ picks NOTIFY picksChanged FINAL)
     Q_PROPERTY(QVariantList queued READ queued NOTIFY queuedChanged FINAL)
     Q_PROPERTY(QVariantList album READ album NOTIFY albumChanged FINAL)
@@ -79,8 +79,8 @@ public:
     [[nodiscard]] QString failure() const { return m_failure; }
     [[nodiscard]] QVariantMap ask() const { return m_ask; }
     [[nodiscard]] bool asking() const;
+    [[nodiscard]] bool waitingForAgent() const;
     [[nodiscard]] bool unconfirmed() const;
-    [[nodiscard]] QVariantMap answers() const;
     [[nodiscard]] QVariantMap picks() const;
     [[nodiscard]] QVariantList queued() const { return m_queued; }
     [[nodiscard]] QVariantList album() const { return m_album; }
@@ -90,7 +90,7 @@ public:
     [[nodiscard]] QVariantList commands() const { return m_commands; }
     [[nodiscard]] QVariantList settings() const { return m_settings; }
     [[nodiscard]] QVariantList peers() const { return m_peers; }
-    [[nodiscard]] QString draft() const { return m_draft; }
+    [[nodiscard]] QString draft() const;
     [[nodiscard]] bool literalDraft() const { return m_literalDraft; }
     void setDraft(const QString& draft);
     Q_INVOKABLE void write(const QString& words, bool replace = false);
@@ -162,6 +162,7 @@ private:
         QJsonObject now;
         QJsonObject facts;
         QList<QJsonObject> items;
+        QJsonArray rows;
         QJsonArray asks;
         QJsonArray queued;
         QJsonArray tasks;
@@ -200,16 +201,19 @@ private:
         std::function<std::unique_ptr<QIODevice>()> open;
         QString file;
     };
-    struct FormDraft {
-        QString destination;
+    struct Reply {
+        enum class State { Editing, Sent, Unconfirmed };
+
         QJsonObject question;
         QVariantMap picks;
+        QString words;
+        QString submitted;
+        State state = State::Editing;
     };
-    struct Reply {
-        QString destination;
-        QJsonObject question;
-        QJsonObject answer;
-        bool unconfirmed;
+    struct DraftRead {
+        QString request;
+        QString fallback;
+        bool failed = false;
     };
     struct Sent {
         QString request;
@@ -229,8 +233,10 @@ private:
     [[nodiscard]] static bool apply(Snapshot& chat, const QJsonObject& change);
     [[nodiscard]] bool grows(const QJsonArray& changes) const;
     void flushText();
-    void changeDraft(const QString& draft, bool literal);
+    void changeDraft(const QString& draft, bool literal, bool save = true);
     void followDraft();
+    void finishDraft(const QJsonObject& event);
+    void recoverReply(const QString& words);
     void saveDraft();
     [[nodiscard]] bool addFilesOf(const QMimeData& mime);
     void prepare(Waiting waiting);
@@ -242,9 +248,10 @@ private:
     [[nodiscard]] QByteArray inkForDraft(const QString& encoded) const;
     [[nodiscard]] static std::optional<Picture> ready(QIODevice& source, const QString& file);
     bool request(const QJsonObject& request);
-    bool sendAnswer(const QString& ask, const QVariantMap& answer);
+    bool acceptsWords() const;
+    bool sendAnswer(const QVariantMap& answer);
     void reconcileReplies(bool snapshot);
-    void recoverReply();
+    void refreshQuestion();
     void closeIfIdle();
     void renew();
     void shape();
@@ -259,7 +266,6 @@ private:
     [[nodiscard]] QVariantMap shapedFacts() const;
     [[nodiscard]] QVariantMap step(const QJsonObject& item);
     [[nodiscard]] QString nowWords() const;
-    [[nodiscard]] QJsonObject question() const;
 
     QPointer<CanvasDocuments> m_documents;
     QString m_sessionId;
@@ -267,19 +273,16 @@ private:
     int m_watchers = 0;
     int m_visible = 0;
     bool m_needsShape = false;
-    QString m_readingDestination;
+    QString m_destination;
     QVariantMap m_reading;
     std::optional<Snapshot> m_chat;
     bool m_awaitsSnapshot = true;
     bool m_linked = false;
     QString m_failure;
-    QHash<QString, Reply> m_replies;
-    QHash<QString, FormDraft> m_forms;
-    QString m_reviewing;
-    QString m_recoveredDraft;
+    QList<Reply> m_replies;
+    qsizetype m_current = 0;
     QString m_draftKey;
-    QString m_readingDraft;
-    bool m_draftRestored = false;
+    DraftRead m_readingDraft;
     QString m_draft;
     bool m_literalDraft = false;
     QString m_message;

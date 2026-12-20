@@ -204,7 +204,9 @@ fn step(text: &mut String, tool: &ChatTool) {
         "{verb} {}",
         &target[..target.floor_char_boundary(MOST_TARGET)]
     );
-    if let Some(ToolDetail::Change { added, removed, .. }) = &tool.detail {
+    if let Some(ToolDetail::Change { files }) = &tool.detail {
+        let added: u64 = files.iter().map(|file| u64::from(file.added)).sum();
+        let removed: u64 = files.iter().map(|file| u64::from(file.removed)).sum();
         let _ = write!(line, " (+{added} -{removed})");
     }
     match tool.state {

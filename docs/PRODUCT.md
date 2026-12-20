@@ -38,6 +38,8 @@ steps; external references fold behind a quiet line when the provider reports th
 touched sessions and projects, surfacing clickable session/project targets, memory updates, and
 answered decisions when unfolded, and keeping open choice prompts interactive and Dosi canvas files
 on their own rows above message actions.
+The loaded chat keeps recent activity in order. When it fills, earlier routine steps and
+finished thinking give way before messages, replies, questions, failures and pictures.
 You can find words in the loaded chat—unfolding matched thinking, steps or references—or quote
 part of an answer in your next message without sending it yet.
 Pictures and other files that you paste, drop or pick go with your message: pictures at the size
@@ -255,7 +257,9 @@ the view a person picks for a session.
 
 Unsent chat text stays on the device where you wrote it. Reopening the same session and
 conversation brings the text back. It never goes to another device or the agent until you
-send it. Reopening a draft does not reopen files or answer a provider's question.
+send it. A provider question has its own reply field. Answering it leaves the message you were
+writing, its quote and its attachments together. Reopening a draft does not reopen files or
+answer a provider's question.
 
 ### People and agents are equals in a project
 Both humans and agents read and write the same project chat and tasks, and decide what to pick up

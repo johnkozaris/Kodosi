@@ -20,8 +20,8 @@ FocusScope {
     property Models.SessionChat watched: null
     property bool presenting: false
     readonly property Models.SessionChat chat: Models.Chats.chat(sessionId)
-    readonly property string agent: Models.DesktopSettings.agentLabel(session.program || "")
     readonly property string writer: chat.facts.agent || session.program || ""
+    readonly property string agent: Models.DesktopSettings.agentLabel(writer)
     readonly property var shownFiles: ((session.canvas || {}).items || []).filter(file => !file.missing
         && !!file.key && file.key !== "browser" && file.key !== "screen").map(file => file.key)
 
@@ -32,13 +32,14 @@ FocusScope {
         thread.find()
     }
     function follow(): void {
-        if (watched === chat && presenting === shown)
+        const next = sessionId ? chat : null
+        if (watched === next && presenting === shown)
             return
-        if (chat)
-            chat.watch(shown)
+        if (next)
+            next.watch(shown)
         if (watched)
             watched.unwatch(presenting)
-        watched = chat
+        watched = next
         presenting = shown
     }
     function open(link: string): void {
@@ -102,7 +103,7 @@ FocusScope {
             shown: root.shown
             session: root.session
             look: root.look
-            agent: Models.DesktopSettings.agentLabel(root.writer)
+            agent: root.agent
             program: root.writer
             canvasFiles: root.shownFiles
             acceptsFindShortcut: root.activeFocus
@@ -116,7 +117,7 @@ FocusScope {
             onPictureOpened: name => viewer.show(name)
             onFinishedFinding: dock.focusComposer()
             onDraftRequested: words => {
-                if (!root.shown || !root.chat.canWrite || root.chat.ask.id)
+                if (!root.shown || !root.chat.canWrite || root.chat.asking)
                     return
                 root.chat.write(words, true)
                 dock.focusComposer()
@@ -144,7 +145,7 @@ FocusScope {
 
         anchors.fill: parent
         anchors.margins: 6
-        enabled: root.chat.canWrite
+        enabled: root.chat.canWrite && !root.chat.asking
         keys: ["text/uri-list"]
         objectName: root.objectName + ".files"
 

@@ -68,7 +68,11 @@ struct SessionSharingPopover: View {
                     deps.beginSignIn()
                 }.buttonStyle(.kodosi(.primary)).frame(maxWidth: .infinity).disabled(deps.account.signingIn)
             } else {
-                choices
+                SteadyScrollView {
+                    VStack(alignment: .leading, spacing: 18) { choices }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
                 if let error {
                     ErrorNote(message: error).transition(AnyTransition.rise)
                 }
@@ -127,13 +131,10 @@ struct SessionSharingPopover: View {
                     Button { dismiss(); deps.workbench.section = .people } label: { Label("Add a friend", icon: .personAdd) }
                         .buttonStyle(.kodosi(.secondary))
                 } else {
-                    ScrollView {
-                        FlowLayout(spacing: 10) {
-                            ForEach(deps.people.friends) { friend in friendChip(friend) }
-                        }
-                        .padding(3)
+                    FlowLayout(spacing: 10) {
+                        ForEach(deps.people.friends) { friend in friendChip(friend) }
                     }
-                    .frame(maxHeight: 170)
+                    .padding(3)
                 }
             }
             .transition(.opacity)

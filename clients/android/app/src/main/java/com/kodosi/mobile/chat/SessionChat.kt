@@ -43,17 +43,25 @@ import kotlinx.serialization.json.JsonObject
 
 internal data class ChatTarget(val destination: String, val question: ChatAsk? = null)
 
-data class ChatView(
+internal data class ChatReply(
+    val ask: ChatAsk,
+    val field: TextFieldState = TextFieldState(),
+    val form: QuestionDraft? = (ask.body as? AskBody.Question)?.let { QuestionDraft(it.questions) },
+    val submitted: String = "",
+    val state: State = State.EDITING
+) {
+    enum class State { EDITING, SENT, UNCONFIRMED }
+}
+
+internal data class ChatView(
     val chat: ChatSnapshot? = null,
     val linked: Boolean = false,
     val failure: String? = null,
     val canReopen: Boolean = false,
-    val answers: Map<String, ChatAnswer> = emptyMap(),
-    val unconfirmed: Map<String, ChatAnswer> = emptyMap()
+    val replies: List<ChatReply> = emptyList()
 ) {
     val state: ChatState get() = chat?.state ?: ChatState.AWAY
     val items: List<ChatItem> get() = chat?.items.orEmpty()
-    val asks: List<ChatAsk> get() = chat?.asks.orEmpty()
     val queued: List<ChatQueued> get() = chat?.queued.orEmpty()
     val tasks: List<ChatTask> get() = chat?.tasks.orEmpty()
     val helpers: List<ChatHelper> get() = chat?.helpers.orEmpty()
@@ -63,12 +71,13 @@ data class ChatView(
     val facts: ChatFacts get() = chat?.facts ?: ChatFacts()
     val now: ChatNow? get() = chat?.now
 
-    val question: ChatAsk? get() = asks.firstOrNull { it.id !in answers }
-    internal val target: ChatTarget? get() = chat?.let { ChatTarget(it.destination, question) }
-    val displayedQuestion: ChatAsk? get() = question ?: asks.lastOrNull()
+    val reply: ChatReply? = replies.firstOrNull { it.state != ChatReply.State.SENT }
+    val question: ChatAsk? get() = reply?.ask
+    val target: ChatTarget? get() = chat?.let { ChatTarget(it.destination, question) }
     val working: Boolean get() = state == ChatState.WORKING || state == ChatState.ASKING
     val canWrite: Boolean get() = linked && state != ChatState.AWAY
     val canCompose: Boolean get() = canWrite && question?.body != AskBody.Terminal
+    val canWriteMessage: Boolean get() = canWrite && question == null
 
     fun item(id: String): ChatItem? = chat?.items?.lastOrNull { it.id == id }
 
@@ -101,7 +110,7 @@ class ChatWriting internal constructor(text: String) {
 }
 
 @Stable
-internal class QuestionDraft(private val questions: List<ChatQuestion>) {
+internal class QuestionDraft(val questions: List<ChatQuestion>) {
     val picked = mutableStateMapOf<Int, List<String>>()
     val direct = questions.size == 1 && !questions[0].multiple && !questions[0].optional
     val fields = questions.map { if (!direct && it.options.isEmpty()) TextFieldState() else null }
@@ -124,21 +133,20 @@ class SessionChat internal constructor(
     private val parent: CoroutineScope,
     private val unreadable: (String) -> Unit
 ) {
-    val view: StateFlow<ChatView>
+    internal val view: StateFlow<ChatView>
         field = MutableStateFlow(ChatView())
 
     private var revision = 0L
     private val writings = HashMap<String, ChatWriting>()
-    private val forms = mutableMapOf<ChatAsk, QuestionDraft>()
-
-    internal fun questions(ask: ChatAsk): QuestionDraft = forms.getOrPut(ask) {
-        QuestionDraft((ask.body as AskBody.Question).questions)
-    }
 
     fun writing(id: String): ChatWriting? = writings[id]
 
     internal val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     internal val draft = TextFieldState()
+
+    internal fun field(current: ChatView = view.value): TextFieldState =
+        current.reply?.takeUnless { it.ask.body == AskBody.Terminal }?.field ?: draft
+
     internal val submitted: SharedFlow<String>
         field = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
@@ -157,7 +165,8 @@ class SessionChat internal constructor(
     private var restored = false
     private var draftKey: String? = null
     private var readingDraft: Job? = null
-    private var draftRestored = false
+    private var draftFallback: String? = null
+    private var draftReadFailed = false
     private var savedText = ""
     private var expectedFiles by mutableStateOf(emptyList<String>())
     private var literalText by mutableStateOf<String?>(null)
@@ -181,9 +190,10 @@ class SessionChat internal constructor(
         if (literalText != null && text.trim() != literalText) literalText = null
         if (text != savedText) {
             readingDraft?.cancel()
-            draftRestored = false
+            draftFallback = null
+            draftReadFailed = false
             savedText = text
-            if (view.value.question == null) draftKey?.let { store.saveDraft(session, it, text, literalDraft) }
+            draftKey?.let { store.saveDraft(session, it, text, literalDraft) }
         }
         val previous = attempt.value ?: return
         if (!sending.value && text.trim() != previous.words) {
@@ -209,11 +219,12 @@ class SessionChat internal constructor(
         }
     }
 
-    internal fun keep(words: String) {
+    internal fun keep(words: String, target: ChatTarget? = null) {
         if (words.isNotEmpty() && scope.isActive) {
-            val next = joinedWords(draft.text.toString(), words)
-            draft.setTextAndPlaceCursorAtEnd(next)
-            literalText = next.trim().takeIf { it.startsWith("/") }
+            val input = if (target != null && target == view.value.target) field() else draft
+            val next = joinedWords(input.text.toString(), words)
+            input.setTextAndPlaceCursorAtEnd(next)
+            if (input === draft) literalText = next.trim().takeIf { it.startsWith("/") }
         }
     }
 
@@ -222,7 +233,7 @@ class SessionChat internal constructor(
     fun write(words: String) {
         if (words.isEmpty() || !scope.isActive) return
         keep(words)
-        focusDraft = true
+        focusDraft = view.value.question == null
     }
 
     internal val attachments = DraftAttachments({ sending.value }) {
@@ -251,19 +262,17 @@ class SessionChat internal constructor(
         }
     }
 
-    private fun followDraft() {
-        val key = view.value.facts.draftKey ?: return
-        val asking = view.value.asks.isNotEmpty()
-        if (key == draftKey && !(asking && (readingDraft?.isActive == true || draftRestored))) return
+    private fun followDraft(key: String?) {
+        if (key == null || key == draftKey) return
         readingDraft?.cancel()
+        draftFallback = null
+        draftReadFailed = false
         if (draftKey != null) {
             draftKey = null
-            draftRestored = false
             savedText = ""
             draft.clearText()
             literalText = null
         }
-        if (asking) return
         draftKey = key
         if (draft.text.isNotEmpty()) {
             store.saveDraft(session, key, draft.text.toString(), literalDraft)
@@ -273,17 +282,34 @@ class SessionChat internal constructor(
             val value = try {
                 store.draft(session, key)
             } catch (_: RuntimeFailure) {
+                draftReadFailed = true
                 null
-            } ?: return@launch
-            if (draftKey != key || draft.text.isNotEmpty() || view.value.asks.isNotEmpty() || sending.value ||
-                attachments.items.isNotEmpty() || attempt.value != null
+            }
+            val fallback = draftFallback
+            draftFallback = null
+            readingDraft = null
+            if (draftKey != key || draft.text.isNotEmpty() || sending.value ||
+                attachments.items.isNotEmpty() || attachments.preparing > 0 || attempt.value != null
             ) {
+                return@launch
+            }
+            if (value == null) {
+                if (fallback != null) recoverReply(fallback)
                 return@launch
             }
             savedText = value.string("text") ?: return@launch
             literalText = savedText.trim().takeIf { value.flag("literal") }
-            draftRestored = true
             draft.setTextAndPlaceCursorAtEnd(savedText)
+        }
+    }
+
+    private fun recoverReply(words: String) {
+        if (readingDraft?.isActive == true) {
+            draftFallback = words
+        } else {
+            // Do not let the text observer overwrite a draft we couldn't read.
+            if (draftReadFailed) savedText = words
+            keep(words)
         }
     }
 
@@ -305,7 +331,7 @@ class SessionChat internal constructor(
         scope.cancel()
         disconnect()
         draft.clearText()
-        forms.clear()
+        view.value = ChatView()
         removeMissingFiles()
         parent.launch(start = CoroutineStart.UNDISPATCHED) { attachments.discard(attachments.items) }
     }
@@ -321,9 +347,7 @@ class SessionChat internal constructor(
         val chat = previous.chat ?: return
         awaitsSnapshot = true
         writings.clear()
-        // Only a matching question on the next snapshot may recover an unfinished answer.
-        val asks = chat.asks.filter { it in forms || it.id in previous.answers || it.id in previous.unconfirmed }
-        val retained = if (asks.isEmpty()) {
+        val retained = if (previous.replies.isEmpty()) {
             null
         } else {
             ChatSnapshot(
@@ -332,7 +356,7 @@ class SessionChat internal constructor(
                 ChatState.AWAY,
                 facts = ChatFacts(),
                 items = emptyList(),
-                asks = asks
+                asks = chat.asks
             )
         }
         view.value = previous.copy(chat = retained, linked = false)
@@ -421,7 +445,7 @@ class SessionChat internal constructor(
             val current = view.value
             val pipe = link?.pipe
             val destination = current.chat?.destination ?: throw RuntimeFailure(current.failure.orEmpty())
-            if (!current.canWrite || current.question != null || pipe == null ||
+            if (!current.canWriteMessage || pipe == null ||
                 (promptFor != null && current.facts.agent != promptFor.first)
             ) {
                 throw RuntimeFailure(current.failure.orEmpty())
@@ -443,13 +467,13 @@ class SessionChat internal constructor(
 
     internal fun submit(target: ChatTarget?, spoken: String = ""): Boolean {
         val current = view.value
-        if (!scope.isActive || sending.value || !current.canCompose || missingFiles.isNotEmpty() ||
+        if (!scope.isActive || sending.value || !current.canCompose ||
             target == null || target != current.target
         ) {
             return false
         }
         val destination = target.destination
-        val typed = draft.text.toString()
+        val typed = field(current).text.toString()
         val words = joinedWords(typed.trim(), spoken).trim()
         val question = target.question
         if (question != null) {
@@ -459,7 +483,7 @@ class SessionChat internal constructor(
         }
         val sent = attachments.items
         val pipe = link?.pipe ?: return false
-        if ((words.isEmpty() && sent.isEmpty()) || attachments.preparing > 0) return false
+        if ((words.isEmpty() && sent.isEmpty()) || attachments.preparing > 0 || missingFiles.isNotEmpty()) return false
         val files = sent.map { it.name }
         val message = attempt.value?.takeIf { it.words == words && it.files == files }
             ?: Attempt(UuidV7.generate(), words, files, (literalDraft || spoken.isNotEmpty()) && words.startsWith("/"))
@@ -535,18 +559,18 @@ class SessionChat internal constructor(
     fun answer(ask: ChatAsk, answer: ChatAnswer): Boolean {
         val current = view.value
         if (!current.canCompose || current.question != ask) return false
-        if (!request(ChatRequest.Answer(ask.id, answer))) {
-            view.update { it.copy(unconfirmed = it.unconfirmed + (ask.id to answer)) }
-            return false
-        }
-        if (answer is ChatAnswer.Deny && answer.text != null) draft.clearText()
-        updateQuestions(
-            current.copy(
-                answers = current.answers + (ask.id to answer),
-                unconfirmed = current.unconfirmed - ask.id
+        val sent = request(ChatRequest.Answer(ask.id, answer))
+        val words = (answer as? ChatAnswer.Deny)?.text.orEmpty()
+        val replies = current.replies.map { reply ->
+            if (reply !== current.reply) return@map reply
+            reply.copy(
+                field = if (sent) TextFieldState(words) else reply.field,
+                submitted = words,
+                state = if (sent) ChatReply.State.SENT else ChatReply.State.UNCONFIRMED
             )
-        )
-        return true
+        }
+        view.update { it.copy(replies = replies) }
+        return sent
     }
 
     fun handOff(peer: ChatPeer): Boolean {
@@ -611,29 +635,23 @@ class SessionChat internal constructor(
         }
         frame.answerRejected?.let { id ->
             if (awaitsSnapshot) return
-            val previous = view.value
-            val answer = previous.answers[id] ?: return
-            updateQuestions(
-                previous.copy(
-                    answers = previous.answers - id,
-                    unconfirmed = previous.unconfirmed + (id to answer)
-                )
-            )
+            val current = view.value
+            val replies = current.replies.map {
+                if (it.ask.id == id && it.state == ChatReply.State.SENT) {
+                    it.copy(state = ChatReply.State.UNCONFIRMED)
+                } else {
+                    it
+                }
+            }
+            view.value = current.copy(replies = replies)
             return
         }
         frame.snapshot?.let { snapshot ->
             awaitsSnapshot = false
             revision = snapshot.revision
-            val previous = view.value
-            follow(snapshot, previous.chat)
-            val pending = if (previous.answers.isEmpty()) {
-                previous.unconfirmed
-            } else {
-                previous.unconfirmed + previous.answers
-            }
-            updateQuestions(
-                ChatView(chat = snapshot, linked = true, unconfirmed = previous.matching(pending, snapshot))
-            )
+            follow(snapshot, view.value.chat)
+            followDraft(snapshot.facts.draftKey)
+            updateQuestions(ChatView(chat = snapshot, linked = true), snapshot = true)
             openings.update { it + 1 }
         }
         frame.update?.let { update ->
@@ -650,23 +668,18 @@ class SessionChat internal constructor(
             val next = written(shown).applying(update) ?: return renew()
             revision = update.revision
             follow(next, shown)
+            followDraft(next.facts.draftKey)
             val previous = view.value
             if (shown.asks === next.asks && shown.destination == next.destination) {
                 view.value = previous.copy(chat = next)
             } else {
-                updateQuestions(
-                    previous.copy(
-                        chat = next,
-                        answers = previous.matching(previous.answers, next),
-                        unconfirmed = previous.matching(previous.unconfirmed, next)
-                    )
-                )
+                updateQuestions(previous.copy(chat = next))
             }
         }
-        followDraft()
     }
 
     private fun grows(update: ChatUpdate): Boolean {
+        if (update.outline != null) return false
         for (change in update.changes) {
             if (change !is ChatChange.Writing || writings[change.id]?.text.isNullOrEmpty()) return false
         }
@@ -722,33 +735,25 @@ class SessionChat internal constructor(
         link?.renewAfterLoss()
     }
 
-    private fun ChatView.matching(replies: Map<String, ChatAnswer>, next: ChatSnapshot): Map<String, ChatAnswer> {
-        if (replies.isEmpty() || chat?.destination != next.destination) return emptyMap()
-        return replies.filterKeys { id -> next.asks.any { it.id == id && it in asks } }
-    }
-
-    private var recoveredDraft: String? = null
-
-    private fun updateQuestions(next: ChatView) {
-        val previous = view.value
-        if (previous.chat?.destination != next.chat?.destination) {
-            forms.clear()
-        } else if (forms.isNotEmpty()) {
-            forms.keys.retainAll(next.asks)
+    private fun updateQuestions(next: ChatView, snapshot: Boolean = false) {
+        val previous = view.value.takeIf { it.chat?.destination == next.chat?.destination }
+        if (previous == null) draftFallback = null
+        val replies = next.chat?.asks.orEmpty().map { ask ->
+            val kept = previous?.replies?.firstOrNull { it.ask == ask }
+            when {
+                kept == null -> ChatReply(ask)
+                snapshot && kept.state == ChatReply.State.SENT -> kept.copy(state = ChatReply.State.UNCONFIRMED)
+                else -> kept
+            }
         }
-        view.value = next
-        val ask = next.question
-        if (previous.question == ask && previous.chat?.destination == next.chat?.destination &&
-            (ask == null || previous.unconfirmed[ask.id] == next.unconfirmed[ask.id])
+        val reply = previous?.reply
+        if (replies.isEmpty() && reply != null && draft.text.isEmpty() && attempt.value == null &&
+            attachments.items.isEmpty() && attachments.preparing == 0
         ) {
-            return
+            val words = reply.field.text.toString()
+            if (words != reply.submitted) recoverReply(words)
         }
-        if (recoveredDraft != null && draft.text.toString() == recoveredDraft) draft.clearText()
-        recoveredDraft = null
-        if (ask == null || draft.text.isNotEmpty()) return
-        val words = (next.unconfirmed[ask.id] as? ChatAnswer.Deny)?.text ?: return
-        recoveredDraft = words
-        draft.setTextAndPlaceCursorAtEnd(words)
+        view.value = next.copy(replies = replies)
     }
 
     private companion object {
@@ -774,6 +779,7 @@ private fun ChatChange.Writing.appendTo(previous: String): String {
 
 internal fun ChatSnapshot.applying(update: ChatUpdate): ChatSnapshot? {
     val items = items.toMutableList()
+    var rows = rows
     var destination = destination
     var asks = asks
     var queued = queued
@@ -841,11 +847,16 @@ internal fun ChatSnapshot.applying(update: ChatUpdate): ChatSnapshot? {
             is ChatChange.Reset -> {
                 destination = change.destination
                 items.clear()
+                rows = emptyList()
                 asks = emptyList()
                 tasks = emptyList()
                 helpers = emptyList()
             }
         }
+    }
+    update.outline?.let {
+        if (it.from !in 0..rows.size) return null
+        rows = rows.take(it.from) + it.rows
     }
     return copy(
         destination = destination,
@@ -854,6 +865,7 @@ internal fun ChatSnapshot.applying(update: ChatUpdate): ChatSnapshot? {
         now = now,
         facts = facts,
         items = items,
+        rows = rows,
         asks = asks,
         queued = queued,
         tasks = tasks,

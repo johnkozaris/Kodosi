@@ -242,7 +242,7 @@ public final class ChatTalk {
             return
         }
         chat.draft = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        chat.write(message, focus: false)
+        keep(message)
         if chat.submit() {
             sent += 1
         }
@@ -253,7 +253,11 @@ public final class ChatTalk {
         if let append {
             append(words)
         } else if let chat {
-            chat.write(words, focus: false)
+            if let target, target.question != nil, target == chat.replyTarget {
+                chat.draft = TalkWords.joined(chat.draft, words)
+            } else {
+                chat.write(words, focus: false)
+            }
         }
     }
 

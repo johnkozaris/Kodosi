@@ -689,8 +689,17 @@ Item {
                     visible: dosiCanvas.news
                 }
             }
-            DosiNewChat {
+            KIconButton {
                 visible: root.dosi && !Models.Dosi.empty
+                glyph: "compose"
+                open: newChat.visible
+                enabled: newChat.available
+                objectName: "dosi.new"
+                Accessible.id: objectName
+                Accessible.name: newChat.actionText
+                onClicked: newChat.open()
+
+                DosiNewChat { id: newChat }
             }
             KIconButton {
                 glyph: "search"

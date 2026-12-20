@@ -58,33 +58,58 @@ public struct SessionChatView<ModelKey: View>: View {
         self.modelKey = modelKey
     }
 
+    private var writer: AgentKind {
+        chat.facts.agent.flatMap(AgentKind.init(rawValue:)) ?? agent
+    }
+
+    private var thread: some View {
+        ChatThread(chat: chat, agent: writer, me: me, wantsNextTurn: $wantsNextTurn, finding: finding)
+            .id(chat.destination)
+    }
+
+    private var dock: some View {
+        #if os(macOS)
+            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, focusRequest: $focusRequest,
+                     modelKey: modelKey, goOn: goOn, showTerminal: showTerminal, find: { finding.wrappedValue.toggle() }, sent: sent)
+        #else
+            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, modelKey: modelKey, goOn: goOn,
+                     showTerminal: showTerminal, find: { finding.wrappedValue.toggle() }, sent: sent)
+        #endif
+    }
+
+    private func sent() {
+        if !chat.working, chat.queued.isEmpty {
+            wantsNextTurn = true
+        }
+    }
+
     public var body: some View {
-        VStack(spacing: 0) {
-            ChatThread(chat: chat, agent: chat.facts.agent.flatMap(AgentKind.init(rawValue:)) ?? agent, me: me,
-                       wantsNextTurn: $wantsNextTurn, finding: finding)
-                .id(chat.destination)
+        Group {
             #if os(macOS)
-                ChatDock(chat: chat, agent: agent, names: names, canChangeModel: canChangeModel, focused: $focused, focusRequest: $focusRequest,
-                         modelKey: modelKey, goOn: goOn, showTerminal: showTerminal, find: { finding.wrappedValue.toggle() })
-                {
-                    if !chat.working, chat.queued.isEmpty {
-                        wantsNextTurn = true
+                GeometryReader { tile in
+                    let room = tile.size.height - min(72, tile.size.height / 4)
+                    VStack(spacing: 0) {
+                        thread
+                        // In a stacked tile even the smallest question and draft can exceed the available height.
+                        SteadyScrollView {
+                            HeightLimit(room) { dock }
+                        }
+                        .defaultScrollAnchor(.bottom)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(maxHeight: room)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                     }
                 }
-                .layoutPriority(1)
             #else
-                ChatDock(chat: chat, agent: agent, names: names, canChangeModel: canChangeModel, focused: $focused, modelKey: modelKey, goOn: goOn,
-                         showTerminal: showTerminal, find: { finding.wrappedValue.toggle() })
-                {
-                    if !chat.working, chat.queued.isEmpty {
-                        wantsNextTurn = true
-                    }
+                VStack(spacing: 0) {
+                    thread
+                    dock.layoutPriority(1)
                 }
-                .layoutPriority(1)
             #endif
         }
         .background(theme.colors.chat)
-        .takesFiles(chat.attachments, enabled: chat.canWrite)
+        .takesFiles(chat.attachments, enabled: chat.canWriteMessage)
         .environment(\.chatPictures, ChatPictureShow(chat: chat, open: openPicture))
         .environment(\.chatCanvas, ChatCanvas(canvas: canvas, open: openCanvas))
         .environment(\.chatDraft, chat)

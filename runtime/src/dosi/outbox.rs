@@ -119,6 +119,16 @@ impl Outbox {
         self.recovering
     }
 
+    pub(super) fn reset(&mut self) {
+        if self.head == Head::Retired {
+            self.pending.pop_front();
+        }
+        self.pending.retain(durable);
+        self.head = Head::Ready;
+        // Even an empty outbox can receive a withdrawal while the old chat is on screen.
+        self.recovering = true;
+    }
+
     pub(super) fn writing(&self) -> bool {
         matches!(self.head, Head::Writing | Head::Retired)
     }

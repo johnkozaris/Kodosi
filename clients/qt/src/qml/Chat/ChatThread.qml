@@ -48,12 +48,10 @@ Item {
                     }
                 } else if (entry.kind === "step") {
                     const detail = entry.detail || {}
-                    const words = [entry.words, entry.name, entry.target, detail.command, detail.text, detail.path,
+                    const words = [entry.words, entry.name, entry.target, detail.command, detail.text,
                         detail.server, detail.tool, detail.input, detail.output, detail.error]
                     for (const child of detail.children || [])
                         words.push(child.name, child.model, child.text)
-                    for (const diff of detail.lines || [])
-                        words.push(diff.text)
                     for (const f of detail.files || []) {
                         words.push(f.path)
                         for (const diff of f.lines || [])
@@ -192,7 +190,7 @@ Item {
     }
     ChatMessageMenu {
         id: actions
-        draftable: root.shown && root.chat.canWrite && !root.chat.ask.id
+        draftable: root.shown && root.chat.canWrite && !root.chat.asking
         draft: root.chat.draft
         onWriteDraft: words => root.draftRequested(words)
         onFindRequested: root.find()

@@ -18,9 +18,13 @@ struct ChatDock<ModelKey: View>: View {
     #if os(macOS)
         @Binding var focused: Bool
         @Binding var focusRequest: ComposerTextField.FocusRequest
+        private static var activityMinimum: CGFloat { 48 }
+        private static var questionMinimum: CGFloat { 112 }
     #else
         var focused: FocusState<Bool>.Binding
         @State private var editingReply: ChatTarget?
+        private static var activityMinimum: CGFloat { 0 }
+        private static var questionMinimum: CGFloat { 0 }
     #endif
     let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
     let goOn: (() -> Void)?
@@ -71,6 +75,13 @@ struct ChatDock<ModelKey: View>: View {
         height == .compact && isFieldFocused
     }
 
+    private var questionLimit: CGFloat {
+        #if os(iOS)
+            if height == .compact || isFieldFocused { return 176 }
+        #endif
+        return 320
+    }
+
     private var mentionQuery: String? {
         #if os(macOS)
             mentioning.query(in: chat.draft, utf16Caret: caretUTF16 ?? chat.draft.utf16.count, focused: focused)
@@ -93,7 +104,7 @@ struct ChatDock<ModelKey: View>: View {
     }
 
     var body: some View {
-        let ask = chat.displayedQuestion
+        let ask = chat.question
         let away = chat.loaded && chat.state == .away
         let tasks = chat.tasks.contains { $0.state != .done } ? chat.tasks : []
         let helpers = chat.workingHelpers
@@ -103,14 +114,21 @@ struct ChatDock<ModelKey: View>: View {
         let mentions = mentions(for: query)
         VStack(alignment: .leading, spacing: 8) {
             if !tasks.isEmpty || !helpers.isEmpty || !waiting.isEmpty {
-                ChatDockActivity(chat: chat, agent: agent, tasks: tasks, helpers: helpers, waiting: waiting, showTerminal: showTerminal)
-                    .frame(maxHeight: ask == nil ? 220 : 88)
-                    .id(ObjectIdentifier(chat))
+                HeightLimit(ask == nil ? 220 : 88, minimum: Self.activityMinimum) {
+                    ChatDockActivity(chat: chat, agent: agent, tasks: tasks, helpers: helpers, waiting: waiting, showTerminal: showTerminal)
+                        .id(ObjectIdentifier(chat))
+                }
             }
             if let ask {
-                ChatAskCard(chat: chat, ask: ask, agent: agent, showTerminal: showTerminal).id(ask.id).transition(AnyTransition.rise)
-                    .disabled(!chat.canWrite)
-                    .layoutPriority(1)
+                if !inline {
+                    HeightLimit(questionLimit, minimum: Self.questionMinimum) {
+                        ChatAskCard(chat: chat, ask: ask, agent: agent, showTerminal: showTerminal)
+                            .id(ask.id).transition(AnyTransition.rise)
+                            .disabled(!chat.canWrite)
+                    }
+                }
+            } else if chat.pendingAnswers > 0 {
+                ProgressCaption(text: String(localized: "Waiting for \(agent.label)", bundle: .module))
             } else if let goOn, !chat.working {
                 Button(action: goOn) { Text("Continue", bundle: .module) }
                     .buttonStyle(.kodosi(.secondary, size: .small))
@@ -125,12 +143,14 @@ struct ChatDock<ModelKey: View>: View {
                             .buttonStyle(.kodosi(.secondary, size: .small))
                     }
                 }
-            } else if let ask, chat.unconfirmedAnswer == ask {
+            } else if chat.unconfirmedAnswer != nil {
                 ChatDockFailure(text: chat.linked
                     ? Text("Your answer was not confirmed. Check before sending again.", bundle: .module)
                     : Text("Reconnecting", bundle: .module))
             }
-            DraftAttachmentError(chat.attachments).accessibilityIdentifier("chat.refusal")
+            if ask == nil {
+                DraftAttachmentError(chat.attachments).accessibilityIdentifier("chat.refusal")
+            }
             if away {
                 Text("No agent runs in this session", bundle: .module)
                     .appTextStyle(.footnote).foregroundStyle(theme.colors.inkFaint)
@@ -150,7 +170,9 @@ struct ChatDock<ModelKey: View>: View {
                         .transition(AnyTransition.rise.animation(theme.motion.snappy))
                     }
                     ChatTalkArea(talk: talk, chat: chat, stop: stopTalking, edit: edit, send: send) { composer }
+                        .layoutPriority(1)
                 }
+                .layoutPriority(1)
             }
         }
         .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
@@ -185,7 +207,7 @@ struct ChatDock<ModelKey: View>: View {
         }
         #if !os(macOS)
         .onChange(of: chat.draftRestored) { _, restored in
-            if restored { selection = TextSelection(insertionPoint: chat.draft.endIndex) }
+            if restored, chat.question == nil { selection = TextSelection(insertionPoint: chat.draft.endIndex) }
         }
         .onChange(of: focused.wrappedValue) { _, active in
             guard active, continues else { return }
@@ -201,9 +223,10 @@ struct ChatDock<ModelKey: View>: View {
         }
         .task { await talk.findAvailable() }
         #if os(iOS)
-            .sensoryFeedback(.impact(weight: .light), trigger: sends)
+            .sensoryFeedback(.impact(weight: .light), trigger: sends + chat.pendingAnswers) { before, after in after > before }
             .onChange(of: ask?.id) { _, id in
-                if id != nil, !chat.typed {
+                selection = nil
+                if id != nil, !chat.typed || inline {
                     focused.wrappedValue = false
                 }
             }
@@ -212,7 +235,7 @@ struct ChatDock<ModelKey: View>: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let quote = chat.quote {
+            if chat.question == nil, let quote = chat.quote {
                 HStack(alignment: .top, spacing: 8) {
                     Image(icon: .quote).font(mac: 10, ios: .caption).foregroundStyle(theme.colors.accent)
                         .padding(.top, 2).accessibilityHidden(true)
@@ -230,7 +253,7 @@ struct ChatDock<ModelKey: View>: View {
                 }
                 .padding(.horizontal, 8).padding(.top, 7)
             }
-            if !chat.attachments.isEmpty {
+            if chat.question == nil, !chat.attachments.isEmpty {
                 ChatDraftFiles(chat.attachments, identifier: "chat").transition(AnyTransition.rise)
             }
             #if os(iOS)
@@ -247,8 +270,8 @@ struct ChatDock<ModelKey: View>: View {
         .composerField(focused: isFieldFocused)
         .animation(theme.motion.hover, value: isFieldFocused)
         #if os(macOS)
-            .dropDestination(for: String.self, isEnabled: chat.canCompose && !focused) { words, _ in
-                guard chat.canCompose, words.count == 1, let text = words.first, !text.isEmpty else { return }
+            .dropDestination(for: String.self, isEnabled: chat.canWriteMessage && !focused) { words, _ in
+                guard chat.canWriteMessage, words.count == 1, let text = words.first, !text.isEmpty else { return }
                 chat.write(text)
             }
         #endif
@@ -281,7 +304,7 @@ struct ChatDock<ModelKey: View>: View {
                 onEscape: { mentioning.dismiss(query: mentionQuery) },
             )
             .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 4)
-            .pastesFiles(chat.attachments, focused: focused && chat.canCompose)
+            .pastesFiles(chat.attachments, focused: focused && chat.canWriteMessage)
         #else
             TextField(placeholder, text: $chat.draft, selection: $selection, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -319,34 +342,35 @@ struct ChatDock<ModelKey: View>: View {
 
     private var keys: some View {
         HStack(spacing: 4) {
-            ChatAttachKey(chat.attachments, enabled: chat.canCompose, identifier: "chat.attach")
+            #if os(iOS)
+                if inline, chat.question != nil {
+                    IconButton(title: "Answer", bundle: .module, symbol: .ask, identifier: "chat.ask.show", size: 30) {
+                        focused.wrappedValue = false
+                    }
+                }
+            #endif
+            ChatAttachKey(chat.attachments, enabled: chat.canWriteMessage, identifier: "chat.attach")
                 .id(ObjectIdentifier(chat.attachments))
             ChatFactKeys(facts: chat.facts, modelKey: modelKey, modelOpen: $modelOpen, usageOpen: $usageOpen,
                          settings: chat.commands.contains { $0.opens == .settings } ? chat : nil,
                          settingsOpen: $settingsOpen)
                 .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
+            if talk.available {
+                TalkKey(enabled: chat.canCompose && !meetingUsesMicrophone, action: startTalking)
+                    .transition(AnyTransition.pop)
+            }
             if stops {
-                if talk.available {
-                    TalkKey(enabled: chat.canCompose && !meetingUsesMicrophone, action: startTalking)
-                        .transition(AnyTransition.pop)
-                }
                 StopKey { chat.stop() }
                     .disabled(!chat.canWrite)
                     .tip(Text("Stop", bundle: .module))
                     .accessibilityIdentifier("chat.stop")
                     .transition(AnyTransition.pop)
-            } else {
-                if talk.available {
-                    TalkKey(enabled: chat.canCompose && !meetingUsesMicrophone, action: startTalking)
-                        .transition(AnyTransition.pop)
-                }
-                if chat.unsent || !talk.available {
-                    SendKey(enabled: chat.sendable, action: send)
-                        .tip(Text("Send", bundle: .module))
-                        .accessibilityLabel(Text("Send", bundle: .module))
-                        .accessibilityIdentifier("chat.send")
-                        .transition(AnyTransition.pop)
-                }
+            } else if chat.unsent || !talk.available {
+                SendKey(enabled: chat.sendable, action: send)
+                    .tip(Text("Send", bundle: .module))
+                    .accessibilityLabel(Text("Send", bundle: .module))
+                    .accessibilityIdentifier("chat.send")
+                    .transition(AnyTransition.pop)
             }
         }
         .animation(theme.motion.snappy, value: stops)
@@ -495,7 +519,7 @@ struct ChatDock<ModelKey: View>: View {
     }
 
     private func choose(_ command: ChatCommand) {
-        guard chat.canCompose, chat.question == nil, chat.quote == nil, !chat.literalDraft, chat.commands.contains(command) else { return }
+        guard chat.canWriteMessage, chat.quote == nil, !chat.literalDraft, chat.commands.contains(command) else { return }
         picked = nil
         if let control = command.opens, chat.attachments.isEmpty, open(control) {
             chat.draft = ""

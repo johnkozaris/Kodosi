@@ -52,13 +52,6 @@ pub(super) struct Watch {
     failures: u32,
 }
 
-fn failure(error: &network::Error) -> Failure {
-    Failure {
-        retry: !error.never_taken(),
-        message: error.text(),
-    }
-}
-
 impl Runtime {
     fn dosi_file_target(&self, device: Option<&str>) -> Result<(Uuid, FileTarget)> {
         #[cfg(feature = "host")]
@@ -247,7 +240,7 @@ impl Runtime {
             #[cfg(feature = "host")]
             Command::DosiRead { item_id, .. } => Some(json!({"found":self.dosi.read(item_id)?})),
             Command::DosiNew { .. } => {
-                self.dosi.renew(&mut out);
+                self.dosi.renew(&mut out)?;
                 None
             }
             #[cfg(feature = "host")]
@@ -523,7 +516,10 @@ impl Runtime {
             let result = network
                 .dosi_write(user, record)
                 .await
-                .map_err(|error| failure(&error));
+                .map_err(|error| Failure {
+                    retry: !error.never_taken(),
+                    message: error.dosi_text(text!("Dosi couldn't save this message.")),
+                });
             drop(messages.send(Message::Written { generation, result }).await);
         });
     }
@@ -535,10 +531,7 @@ impl Runtime {
             self.dosi.generation(),
         );
         tokio::spawn(async move {
-            let result = network
-                .dosi_read(user, after)
-                .await
-                .map_err(|error| failure(&error));
+            let result = network.dosi_read(user, after).await;
             drop(messages.send(Message::Synced { generation, result }).await);
         });
     }
@@ -556,7 +549,7 @@ impl Runtime {
                 .await
                 .map_err(|error| Failure {
                     retry: error.retry_dosi_save(),
-                    message: error.text(),
+                    message: error.dosi_text(text!("Dosi couldn't update your other devices.")),
                 });
             let saved = Message::Saved {
                 generation,

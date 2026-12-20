@@ -14,7 +14,7 @@ Item {
     required property Look look
     property Models.SessionChat chat: null
     readonly property bool offersSettings: chat !== null && chat.commands.some(command => command.opens === "settings")
-    readonly property string agent: session.program || ""
+    readonly property string agent: facts.agent || session.program || ""
     readonly property var launcher: actions.launcher
     readonly property var models: launcher ? launcher.models[agent] || null : null
     readonly property string model: facts.model || ""

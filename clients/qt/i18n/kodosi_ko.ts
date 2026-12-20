@@ -1978,6 +1978,12 @@
         <source>Stop (%1)</source>
         <translation>중지(%1)</translation>
     </message>
+    <message numerus="yes">
+        <source>%n messages queued</source>
+        <translation>
+            <numerusform>메시지 %n개 전송 대기 중</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>DosiIsland</name>
@@ -2147,26 +2153,6 @@
     <message>
         <source>Chat</source>
         <translation>채팅</translation>
-    </message>
-    <message>
-        <source>New chat</source>
-        <translation>새 채팅</translation>
-    </message>
-    <message>
-        <source>Start a new chat?</source>
-        <translation>새 채팅을 시작할까요?</translation>
-    </message>
-    <message>
-        <source>Dosi forgets this chat, here and on your other computers.</source>
-        <translation>Dosi가 이 채팅을 잊어요. 여기와 다른 컴퓨터 모두에서요.</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>취소</translation>
-    </message>
-    <message>
-        <source>Start new chat</source>
-        <translation>새 채팅 시작</translation>
     </message>
     <message>
         <source>Full access</source>

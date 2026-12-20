@@ -85,6 +85,16 @@ keystrokes for the chat, and keeps no copy of a conversation: when a chat links 
 interface reads the agent's own record back. Pictures and files travel with messages and stay on the
 session's computer, and pictures lose their metadata before they leave a device.
 
+Each provider reads its own history and live events. The host turns both into the same bounded
+sequence of chat items. It decides which items belong together, where each answer ends and which
+steps need attention. The layout refers to items in the same revision. As a reply grows, the
+host sends just the new words, not the steps that came before it. A gap requires a fresh snapshot.
+
+Each client owns its scroll position, expanded details and editor. A provider question has a
+separate reply, not a replacement for the message draft. If the question is still open after
+reconnecting, the person checks the answer before sending again. The client never retries it
+on its own.
+
 Words from agents and people can come from anyone, so the runtime reads them into the blocks and
 runs that clients draw, finds links, paths, and mentions in them, and bounds what a client gets.
 
@@ -184,6 +194,15 @@ Dosi's conversation, `SOUL.md` and `MEMORY.md` sync through an encrypted, owner-
 The backend cannot read them. The runtime rejects memory from devices that have left the
 account and limits memory to 200 lines and 12 KB. It supplies both files and the skill index
 to the agent at startup.
+
+Only the server retires a Dosi project left by a previous identity. A failed verification
+on a client never authorizes replacing it. When the server reports that a pinned project
+is gone, the device looks up the current destination once more and verifies it as usual.
+
+When the destination changes or its history moves backwards, the device keeps one previous
+private log for that account. It remains readable while the new history loads, even across
+a restart. Only the new log can supply context to a new turn. A cached conversation doesn't
+hide a sync failure or prevent the person from queuing a message offline.
 
 Each host starts a fresh provider conversation on the next turn after eight hours without
 provider work or after 4 a.m. local time. It carries over memory and recent messages. An

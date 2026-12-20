@@ -23,10 +23,11 @@ struct ComposerChoices<Content: View>: View {
     @ContentBuilder let content: Content
 
     var body: some View {
-        SteadyScrollView { content }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxWidth: height == .compact ? 228 : nil, maxHeight: height == .compact ? 64 : 195)
-            .fixedSize(horizontal: false, vertical: true)
+        HeightLimit(height == .compact ? 64 : 195) {
+            SteadyScrollView { content }
+                .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(maxWidth: height == .compact ? 228 : nil)
     }
 }
 

@@ -357,7 +357,7 @@ Flickable {
 
                                 AgentMark {
                                     size: 18
-                                    program: root.session.program || ""
+                                    program: root.chat.facts.agent || root.session.program || ""
                                     account: root.session.programAccount ?? -1
                                     working: true
                                 }

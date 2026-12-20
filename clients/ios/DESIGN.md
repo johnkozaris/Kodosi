@@ -11,8 +11,15 @@ navigation:
   in JetBrains Mono at a user-selected font size in Settings (independent of Dynamic Type). The
   accessory key row above the keyboard adopts the terminal's theme, while the chat view follows
   the app's appearance.
-- Accessory keys divide the available width evenly without scrolling. When one row would shrink
-  a key below 44 pt, the arrows move to a second row so the keys stay easy to hit.
+- Terminal keys stay on one row without scrolling. The small raised caps have touch targets at
+  least 44 pt across. Control C, the arrows and Hide keyboard stay in reach. More holds Write a
+  message and any other keys that don't fit.
+- In chat, tasks, helpers and queued messages take only the space they need above the composer.
+  Long lists scroll in place, with a shorter limit while a question needs an answer. Long
+  questions scroll too and leave room for the draft. In landscape, typing an alternative
+  replaces the question with a key to show it again. An answered question gives way to a
+  waiting line until the agent confirms the answer. The chat follows new replies unless the
+  reader scrolls back or searches; Latest returns to the end.
 - In landscape on iPhone, actions and suggestions sit beside the draft so the keyboard leaves
   room for two lines. Longer drafts scroll inside the field. A first prompt keeps its line
   breaks; only Start launches the agent.

@@ -277,6 +277,8 @@ QVariantMap DosiModel::details() const
         { QStringLiteral("earlier"), m_earlier },
         { QStringLiteral("loadingEarlier"), m_loadingEarlier },
         { QStringLiteral("queued"), m_snapshot.value(QStringLiteral("queued")).toArray().toVariantList() },
+        { QStringLiteral("shared"), shared },
+        { QStringLiteral("syncProblem"), m_snapshot.value(QStringLiteral("syncProblem")).toString() },
         { QStringLiteral("folder"), m_snapshot.value(QStringLiteral("folder")).toString() },
         { QStringLiteral("conversation"), conversation },
         { QStringLiteral("setup"), m_snapshot.value(QStringLiteral("setup")).toObject().toVariantMap() },

@@ -109,9 +109,10 @@ impl BackendClient {
                     // After losing every enrolled device the owner has to enter a new key.
                     Settings::default()
                 } else {
-                    let key = cached.keys.get(&content.epoch).ok_or_else(|| {
-                        Error::Text(crate::text!("Project history keys are still arriving."))
-                    })?;
+                    let key = cached
+                        .keys
+                        .get(&content.epoch)
+                        .ok_or(Error::ProjectKeysPending)?;
                     let Payload::Speech { settings } =
                         serde_json::from_slice(&content.decrypt(key, len)?)?
                     else {

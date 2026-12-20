@@ -191,26 +191,6 @@ private struct ChatTalkBubble: View {
     }
 }
 
-private struct HeightLimit: Layout {
-    let limit: CGFloat
-
-    init(_ limit: CGFloat) {
-        self.limit = limit
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(limited(proposal)) ?? .zero
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: limited(proposal))
-    }
-
-    private func limited(_ proposal: ProposedViewSize) -> ProposedViewSize {
-        ProposedViewSize(width: proposal.width, height: min(proposal.height ?? limit, limit))
-    }
-}
-
 public struct TalkLevel: View {
     @Environment(\.theme) private var theme
     let level: Double
