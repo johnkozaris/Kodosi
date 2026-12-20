@@ -127,7 +127,7 @@ pub struct ListenWord {
     pub speaker: Option<u8>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChatDraft {
     pub text: String,
@@ -834,6 +834,13 @@ pub enum Command {
         session_id: String,
         key: String,
         draft: ChatDraft,
+    },
+    #[serde(rename = "chat.appendDraft", rename_all = "camelCase")]
+    AppendDraft {
+        request_id: String,
+        session_id: String,
+        key: String,
+        text: String,
     },
     #[serde(rename = "notes.send")]
     NotesSend {
@@ -2933,7 +2940,10 @@ fn validated_command<'de, D: Deserializer<'de>>(
 
 impl Command {
     pub(crate) fn is_draft(&self) -> bool {
-        matches!(self, Self::ReadDraft { .. } | Self::SaveDraft { .. })
+        matches!(
+            self,
+            Self::ReadDraft { .. } | Self::SaveDraft { .. } | Self::AppendDraft { .. }
+        )
     }
 
     pub(crate) fn desktop_owner_only(&self) -> bool {
@@ -3037,6 +3047,7 @@ impl Command {
             Self::ChatPicture { .. } => "chat.picture",
             Self::ReadDraft { .. } => "chat.draft",
             Self::SaveDraft { .. } => "chat.saveDraft",
+            Self::AppendDraft { .. } => "chat.appendDraft",
             Self::NotesSend { .. } => "notes.send",
             Self::ShowProject { .. } => "project.show",
             Self::ListProjects { .. } => "project.list",
@@ -3266,6 +3277,7 @@ impl Command {
             | Self::ChatPicture { request_id, .. }
             | Self::ReadDraft { request_id, .. }
             | Self::SaveDraft { request_id, .. }
+            | Self::AppendDraft { request_id, .. }
             | Self::NotesSend { request_id, .. }
             | Self::ListProjects { request_id }
             | Self::ShowProject { request_id, .. }
@@ -3647,6 +3659,9 @@ impl Command {
                 session_id, key, ..
             }
             | Self::SaveDraft {
+                session_id, key, ..
+            }
+            | Self::AppendDraft {
                 session_id, key, ..
             } => {
                 parse_id(session_id)?;
@@ -4386,7 +4401,12 @@ pub fn message_wait(bytes: usize) -> std::time::Duration {
 pub fn answers(operation: &str) -> bool {
     !matches!(
         operation,
-        "document.send" | "document.close" | "notes.send" | "speech.feed" | "chat.saveDraft"
+        "document.send"
+            | "document.close"
+            | "notes.send"
+            | "speech.feed"
+            | "chat.saveDraft"
+            | "chat.appendDraft"
     )
 }
 

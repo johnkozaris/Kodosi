@@ -100,6 +100,42 @@ final class SessionChatTests {
         #expect(chat.draft == "Stored Second answer")
     }
 
+    @Test func `late dictation follows the original draft but never sends to a replacement destination`() throws {
+        let first = String(repeating: "ab", count: 32)
+        let second = String(repeating: "cd", count: 32)
+        func show(_ destination: String, key: String) {
+            chat.receive(Data("""
+            {"snapshot":{"destination":"\(destination)","revision":1,"state":"idle","facts":{"draftKey":"\(key)"},"items":[]}}
+            """.utf8))
+        }
+
+        show("one", key: first)
+        let target = try #require(chat.replyTarget)
+        let read = try #require(log.take("chat.draft"))
+        show("reconnected", key: first)
+        #expect(!chat.finishDictation("more", for: target, sending: true))
+        #expect(log.take("chat.saveDraft") == nil)
+        show("resumed", key: first)
+        let answer = try documentEvent("chat.result", [
+            "requestId": #require(read["requestId"]), "operation": "chat.draft", "draft": ["text": "Write"],
+        ])
+        #expect(commands.receive(answer) == .caller)
+        #expect(chat.draft == "Write more")
+
+        let resumed = try #require(chat.replyTarget)
+        show("two", key: second)
+        chat.draft = "Different conversation"
+        #expect(!chat.finishDictation("Last words", for: resumed, sending: true))
+        let append = try #require(log.take("chat.appendDraft"))
+        #expect(append["key"] as? String == first)
+        #expect(append["text"] as? String == "Last words")
+        #expect(chat.draft == "Different conversation")
+        chats.keep([])
+        #expect(!chat.finishDictation("After sign-out", for: resumed, sending: false))
+        #expect(log.take("chat.appendDraft") == nil)
+        #expect(log.take("chat.send") == nil)
+    }
+
     @Test func `cloud dictation keeps provisional words in the draft when confirmation is lost`() {
         let now = Date(timeIntervalSince1970: 0)
         var turn = TalkTurn(at: now, requireFinal: true)

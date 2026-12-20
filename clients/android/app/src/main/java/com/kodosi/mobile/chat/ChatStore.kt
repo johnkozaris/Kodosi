@@ -57,6 +57,10 @@ class ChatStore(
         )
     }
 
+    internal fun appendDraft(session: String, key: String, words: String) {
+        commands.send("chat.appendDraft", fields("sessionId" to session, "key" to key, "text" to words))
+    }
+
     suspend fun sendMessage(
         pipe: String,
         destination: String,

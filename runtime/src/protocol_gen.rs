@@ -519,7 +519,10 @@ mod tests {
             if object["type"] == "chat.picture" {
                 object["name"] = json!("picture-0123456789abcdef.png");
             }
-            if object["type"] == "chat.draft" || object["type"] == "chat.saveDraft" {
+            if matches!(
+                object["type"].as_str(),
+                Some("chat.draft" | "chat.saveDraft" | "chat.appendDraft")
+            ) {
                 object["key"] = json!("ab".repeat(32));
             }
             let command: protocol::CommandEnvelope = serde_json::from_value(value.clone())

@@ -103,6 +103,49 @@ class ChatFrameTest {
     }
 
     @Test
+    fun lateSpeechFollowsTheOriginalDraftAndNeverSendsToAReplacementConversation() = runTest {
+        val sent = SentCommands()
+        val chat = openChat(sent)
+        val first = "ab".repeat(32)
+        val second = "cd".repeat(32)
+        fun show(destination: String, key: String) {
+            chat.receive(
+                """{"snapshot":{"destination":"$destination","revision":1,"state":"idle",
+                    "facts":{"draftKey":"$key"},"items":[]}}""".encodeToByteArray()
+            )
+            testScheduler.runCurrent()
+        }
+        show("one", first)
+        val target = checkNotNull(chat.view.value.target)
+        show("reconnected", first)
+        assertTrue(!chat.submit(target, "more"))
+        chat.keep("more", target)
+        assertTrue("chat.saveDraft" !in sent.types)
+        show("resumed", first)
+        sent.reply("chat.draft", """"draft":{"text":"Write"}""")
+        testScheduler.runCurrent()
+        assertEquals("Write more", chat.draft.text.toString())
+
+        val resumed = checkNotNull(chat.view.value.target)
+        assertTrue(chat.submit(resumed, "Last words"))
+        val request = sent.last("chat.send").string("requestId")
+        show("two", second)
+        chat.draft.setTextAndPlaceCursorAtEnd("Different conversation")
+        sent.sink.receive(
+            answer("chat.error", request, "chat.send", """"message":"Conversation changed","refused":true""")
+        )
+        testScheduler.runCurrent()
+        val append = sent.last("chat.appendDraft")
+        assertEquals(first, append.string("key"))
+        assertEquals("Last words", append.string("text"))
+        assertEquals("Different conversation", chat.draft.text.toString())
+        chat.close()
+        chat.keep("After sign-out", resumed)
+        assertEquals(1, sent.types.count { it == "chat.appendDraft" })
+        assertEquals(1, sent.types.count { it == "chat.send" })
+    }
+
+    @Test
     fun lateSpeechConfirmationLeavesTheAnswerEditableInsteadOfSendingTheGuess() {
         val turn = TalkTurn(0, requireFinal = true)
         assertEquals(TalkTurn.Step.Wait, turn.hearing("Ναι", 20, true))

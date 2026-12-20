@@ -3,6 +3,13 @@ import Foundation
 import Observation
 import os
 
+public struct ChatTarget: Equatable {
+    fileprivate let chat: ObjectIdentifier
+    fileprivate let destination: String
+    fileprivate let draftKey: String?
+    public let question: ChatAsk?
+}
+
 @MainActor
 @Observable
 public final class ChatWriting {
@@ -180,6 +187,16 @@ public final class SessionChat {
         canWrite && question?.body != .terminal
     }
 
+    public var replyTarget: ChatTarget? {
+        guard canCompose else { return nil }
+        return ChatTarget(chat: ObjectIdentifier(self), destination: destination, draftKey: facts.draftKey, question: question)
+    }
+
+    private func sameDraft(as target: ChatTarget) -> Bool {
+        if let key = target.draftKey { return key == draftKey }
+        return target.destination == destination
+    }
+
     public var canWriteMessage: Bool {
         canWrite && question == nil
     }
@@ -282,12 +299,12 @@ public final class SessionChat {
     @discardableResult
     public func submit() -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canCompose, !sending else { return false }
-        if let question {
+        guard let target = replyTarget, !sending else { return false }
+        if let question = target.question {
             return !text.isEmpty && answer(question, .deny(text))
         }
         guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
-              let destination = messageDestination, let link else { return false }
+              let link else { return false }
         let sentQuote = quote
         let words = if let sentQuote {
             sentQuote.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + (text.isEmpty ? "" : "\n\n" + text)
@@ -310,8 +327,11 @@ public final class SessionChat {
                 detach()
             }
             do {
-                try await link.sendMessage(messageId, words, destination: destination, pictures: sentPictures.map(\.data),
+                try await link.sendMessage(messageId, words, destination: target.destination, pictures: sentPictures.map(\.data),
                                            files: sentFiles.map(\.url), literal: literal)
+                attachments.sent(sentPictures, sentFiles)
+                draftMessage = nil
+                guard sameDraft(as: target) else { return }
                 var next = message
                 if next.quote == sentQuote { next.quote = nil }
                 if !typed.isEmpty, next.text.hasPrefix(typed) {
@@ -323,8 +343,6 @@ public final class SessionChat {
                     next.literal = false
                 }
                 message = next
-                attachments.sent(sentPictures, sentFiles)
-                draftMessage = nil
             } catch {
                 if case RuntimeError.refused = error { draftMessage = nil }
                 attachments.refusal = .said(error.localizedDescription)
@@ -378,6 +396,25 @@ public final class SessionChat {
         if focus, question == nil { drafted += 1 }
     }
 
+    public func finishDictation(_ words: String, for target: ChatTarget, sending: Bool) -> Bool {
+        guard !words.isEmpty, target.chat == ObjectIdentifier(self), store?.draftCommands(for: self) != nil else { return false }
+        let current = target == replyTarget
+        if current, target.question != nil {
+            draft = TalkWords.joined(draft, words)
+        } else if current, sending {
+            write(words, focus: false)
+        } else if sameDraft(as: target) {
+            recoverWords(words)
+        } else if let key = target.draftKey {
+            appendDraft(words, to: key)
+        }
+        return current && sending && submit()
+    }
+
+    private func appendDraft(_ words: String, to key: String) {
+        store?.draftCommands(for: self)?.send("chat.appendDraft", ["sessionId": .string(session), "key": .string(key), "text": .string(words)])
+    }
+
     private func saveDraft() {
         let waiting = readingDraft
         readingDraft = nil
@@ -395,13 +432,14 @@ public final class SessionChat {
     }
 
     private func followDraft(_ key: String?) {
-        guard let key, key != draftKey else { return }
-        if draftKey != nil {
+        guard key != draftKey else { return }
+        if let previous = draftKey {
+            if case let .pending(_, held?) = readingDraft { appendDraft(held, to: previous) }
             readingDraft = nil
             draftKey = nil
             message = Message()
         }
-        guard let commands = store?.draftCommands(for: self) else { return }
+        guard let key, let commands = store?.draftCommands(for: self) else { return }
         draftKey = key
         guard message.text.isEmpty, quote == nil else {
             saveDraft()
@@ -421,7 +459,7 @@ public final class SessionChat {
                     readingDraft = .failed
                 }
             }
-            if let fallback { recoverReply(fallback) }
+            if let fallback { recoverWords(fallback) }
         }
     }
 
@@ -433,7 +471,7 @@ public final class SessionChat {
         draftRestored = true
     }
 
-    private func recoverReply(_ words: String) {
+    private func recoverWords(_ words: String) {
         switch readingDraft {
         case let .pending(id, fallback): readingDraft = .pending(id, fallback: TalkWords.joined(fallback ?? "", words))
         case .failed:
@@ -591,11 +629,10 @@ public final class SessionChat {
     private func updateQuestions(_ next: [ChatAsk], destination: String, snapshot: Bool) {
         if self.destination != destination {
             replies.removeAll()
-            if case let .pending(id, _) = readingDraft { readingDraft = .pending(id, fallback: nil) }
         } else {
             // Words under a question that closed were never sent. They become the message.
             for reply in replies where !next.contains(reply.ask) {
-                if let words = reply.unsent { recoverReply(words) }
+                if let words = reply.unsent { recoverWords(words) }
             }
         }
         replies = next.map { ask in

@@ -3,18 +3,6 @@ import KodosiBridge
 import os
 import SwiftUI
 
-struct ChatTarget: Equatable {
-    let chat: ObjectIdentifier
-    let destination: String
-    let question: ChatAsk?
-}
-
-extension SessionChat {
-    var replyTarget: ChatTarget? {
-        canCompose ? ChatTarget(chat: ObjectIdentifier(self), destination: destination, question: question) : nil
-    }
-}
-
 @MainActor
 private enum DictationTarget {
     case session(SessionChat, ChatTarget)
@@ -31,14 +19,7 @@ private enum DictationTarget {
         guard !words.isEmpty else { return false }
         switch self {
         case let .session(chat, target):
-            guard chat.destination == target.destination else { return false }
-            let current = chat.replyTarget == target
-            if current, target.question != nil {
-                chat.draft = TalkWords.joined(chat.draft, words)
-            } else {
-                chat.write(words, focus: false)
-            }
-            return sending && current && chat.submit()
+            return chat.finishDictation(words, for: target, sending: sending)
         case let .draft(append, send):
             if sending, send?(words) == true { return true }
             append(words)

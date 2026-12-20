@@ -2391,8 +2391,14 @@ async fn only_the_app_that_asks_for_its_chat_draft_can_read_it() {
         draft: crate::protocol::ChatDraft {
             text: text.to_owned(),
             literal: true,
-            quote: None,
+            quote: Some("Original".into()),
         },
+    };
+    let append = |text: &str| Command::AppendDraft {
+        request_id: Uuid::now_v7().to_string(),
+        session_id: session_id.clone(),
+        key: key.clone(),
+        text: text.to_owned(),
     };
     let read = || Command::ReadDraft {
         request_id: Uuid::now_v7().to_string(),
@@ -2405,11 +2411,23 @@ async fn only_the_app_that_asks_for_its_chat_draft_can_read_it() {
         lifetime.clone(),
         Origin::App,
     );
+    runtime.command(
+        &as_client(&runtime, append("Last words")),
+        app,
+        lifetime.clone(),
+        Origin::App,
+    );
     assert!(heard_by(&mut events).is_empty());
     for origin in [Origin::Command, Origin::Device] {
         let (other, live) = joined(&mut runtime, origin);
         runtime.command(
             &as_client(&runtime, save("changed")),
+            other,
+            live.clone(),
+            origin,
+        );
+        runtime.command(
+            &as_client(&runtime, append("from outside")),
             other,
             live.clone(),
             origin,
@@ -2431,7 +2449,7 @@ async fn only_the_app_that_asks_for_its_chat_draft_can_read_it() {
     assert_eq!(heard[0].0, Some(app));
     assert_eq!(
         heard[0].1["draft"],
-        json!({"text":"/review\n  later","literal":true})
+        json!({"text":"/review\n  later\nLast words","literal":true,"quote":"Original"})
     );
 }
 

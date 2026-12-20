@@ -95,6 +95,24 @@ impl Drafts {
             .map(|saved| &saved.draft)
     }
 
+    // Dictation can finish after the editor has moved on. Only this store still has the
+    // latest text and quote of the old conversation.
+    pub(super) fn append(&mut self, key: Key, words: &str) {
+        if words.is_empty() {
+            return;
+        }
+        let mut draft = self.get(&key).cloned().unwrap_or_default();
+        if !draft.text.is_empty() && !draft.text.ends_with('\n') {
+            draft.text.push('\n');
+        }
+        if size(&draft) + words.len() > crate::chat::MOST_MESSAGE {
+            return;
+        }
+        draft.text.push_str(words);
+        draft.literal |= draft.text.trim_start().starts_with('/');
+        self.put(key, &draft);
+    }
+
     pub(super) fn put(&mut self, key: Key, draft: &ChatDraft) {
         if self.get(&key) == Some(draft) {
             return;

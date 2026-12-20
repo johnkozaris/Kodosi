@@ -259,6 +259,15 @@ impl Runtime {
                 let key = self.draft_key(session_id, key)?;
                 self.drafts.put(key, draft);
             }
+            Command::AppendDraft {
+                session_id,
+                key,
+                text,
+                ..
+            } => {
+                let key = self.draft_key(session_id, key)?;
+                self.drafts.append(key, text);
+            }
             Command::NotesSend {
                 notebook, frame, ..
             } => self.notes_send(*notebook, frame),

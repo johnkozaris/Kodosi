@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
-internal data class ChatTarget(val destination: String, val question: ChatAsk? = null)
+internal data class ChatTarget(val destination: String, val question: ChatAsk? = null, val draftKey: String? = null)
 
 internal data class ChatReply(
     val ask: ChatAsk,
@@ -74,7 +74,7 @@ internal data class ChatView(
 
     val reply: ChatReply? = replies.firstOrNull { it.state != ChatReply.State.SENT }
     val question: ChatAsk? get() = reply?.ask
-    val target: ChatTarget? get() = chat?.let { ChatTarget(it.destination, question) }
+    val target: ChatTarget? get() = chat?.let { ChatTarget(it.destination, question, it.facts.draftKey) }
     val working: Boolean get() = state == ChatState.WORKING || state == ChatState.ASKING
     val canWrite: Boolean get() = linked && state != ChatState.AWAY
     val canCompose: Boolean get() = canWrite && question?.body != AskBody.Terminal
@@ -198,7 +198,7 @@ class SessionChat internal constructor(
             savedText = text
             draftKey?.let { store.saveDraft(session, it, text, literalDraft) }
             // The message changed before its stored draft came. The words that waited for it join now.
-            held?.let(::keep)
+            held?.let(::appendWords)
         }
         val previous = attempt.value ?: return
         if (!sending.value && text.trim() != previous.words) {
@@ -224,21 +224,35 @@ class SessionChat internal constructor(
         }
     }
 
-    internal fun keep(words: String, target: ChatTarget? = null) {
-        if (target != null && target.destination != view.value.destination) return
-        if (words.isNotEmpty() && scope.isActive) {
-            val input = if (target != null && target == view.value.target) field() else draft
-            val next = joinedWords(input.text.toString(), words)
-            input.setTextAndPlaceCursorAtEnd(next)
-            if (input === draft) literalText = next.trim().takeIf { it.startsWith("/") }
+    private fun sameDraft(target: ChatTarget): Boolean =
+        if (target.draftKey != null) target.draftKey == draftKey else target.destination == view.value.destination
+
+    internal fun keep(words: String, target: ChatTarget?) {
+        if (target == null || words.isEmpty() || !scope.isActive) return
+        when {
+            !sameDraft(target) -> target.draftKey?.let { store.appendDraft(session, it, words) }
+
+            target.question != null && target == view.value.target -> {
+                val input = field()
+                input.setTextAndPlaceCursorAtEnd(joinedWords(input.text.toString(), words))
+            }
+
+            else -> recoverWords(words)
         }
+    }
+
+    private fun appendWords(words: String) {
+        if (words.isEmpty()) return
+        val next = joinedWords(draft.text.toString(), words)
+        draft.setTextAndPlaceCursorAtEnd(next)
+        literalText = next.trim().takeIf { it.startsWith("/") }
     }
 
     internal var focusDraft by mutableStateOf(false)
 
     fun write(words: String) {
         if (words.isEmpty() || !scope.isActive) return
-        keep(words)
+        appendWords(words)
         focusDraft = view.value.question == null
     }
 
@@ -269,16 +283,24 @@ class SessionChat internal constructor(
     }
 
     private fun followDraft(key: String?) {
-        if (key == null || key == draftKey) return
+        if (key == draftKey) return
         readingDraft?.cancel()
-        draftFallback = null
         draftReadFailed = false
-        if (draftKey != null) {
+        val previous = draftKey
+        if (previous != null) {
+            // The text observer may not have run before the conversation changed.
+            val text = draft.text.toString()
+            if (text != savedText) store.saveDraft(session, previous, text, literalDraft)
+            draftFallback?.let { store.appendDraft(session, previous, it) }
+            draftFallback = null
             draftKey = null
             savedText = ""
             draft.clearText()
             literalText = null
+            attempt.value = null
+            unsent.value = null
         }
+        if (key == null) return
         draftKey = key
         if (draft.text.isNotEmpty()) {
             store.saveDraft(session, key, draft.text.toString(), literalDraft)
@@ -303,15 +325,15 @@ class SessionChat internal constructor(
                 literalText = saved.trim().takeIf { value.flag("literal") }
                 draft.setTextAndPlaceCursorAtEnd(saved)
             }
-            if (fallback != null) recoverReply(fallback)
+            if (fallback != null) recoverWords(fallback)
         }
     }
 
-    private fun recoverReply(words: String) {
+    private fun recoverWords(words: String) {
         if (readingDraft?.isActive == true) {
             draftFallback = joinedWords(draftFallback.orEmpty(), words)
         } else {
-            keep(words)
+            appendWords(words)
             // Do not let the text observer overwrite a draft we couldn't read.
             if (draftReadFailed) savedText = draft.text.toString()
         }
@@ -486,7 +508,7 @@ class SessionChat internal constructor(
                     literal = message.literal
                 )
                 val currentText = draft.text
-                if (typed.isNotEmpty() && currentText.startsWith(typed)) {
+                if (sameDraft(target) && typed.isNotEmpty() && currentText.startsWith(typed)) {
                     val space = currentText.getOrNull(typed.length) == ' ' &&
                         currentText.getOrNull(typed.length + 1)?.isWhitespace() != true
                     draft.edit { replace(0, if (space) typed.length + 1 else typed.length, "") }
@@ -494,12 +516,18 @@ class SessionChat internal constructor(
                 attachments.discard(sent)
                 submitted.tryEmit(destination)
             } catch (failure: RuntimeFailure) {
+                if (!sameDraft(target)) {
+                    keep(spoken, target)
+                    attempt.value = null
+                    if (target.draftKey == null) unsent.value = failure.message
+                    return@launch
+                }
                 if (spoken.isNotEmpty() && draft.text.toString() == typed) {
                     // A retry must contain exactly the words paired with the previous message ID.
                     draft.setTextAndPlaceCursorAtEnd(words)
                     literalText = words.takeIf { message.literal }
                 } else {
-                    keep(spoken)
+                    appendWords(spoken)
                 }
                 if (draft.text.toString().trim() != message.words) {
                     attempt.value = null
@@ -724,7 +752,6 @@ class SessionChat internal constructor(
 
     private fun updateQuestions(next: ChatView, snapshot: Boolean = false) {
         val previous = view.value.takeIf { it.destination == next.chat?.destination }
-        if (previous == null) draftFallback = null
         val replies = next.chat?.asks.orEmpty().map { ask ->
             val kept = previous?.replies?.firstOrNull { it.ask == ask }
             when {
@@ -739,7 +766,7 @@ class SessionChat internal constructor(
             if (replies.none { it.ask == reply.ask } && words.isNotBlank() &&
                 words != reply.submitted
             ) {
-                recoverReply(words)
+                recoverWords(words)
             }
         }
         view.value = next.copy(replies = replies, destination = next.chat?.destination)
