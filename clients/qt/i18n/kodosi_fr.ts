@@ -546,6 +546,10 @@
         <translation>Fermer l&apos;onglet</translation>
     </message>
     <message>
+        <source>Search or enter an address</source>
+        <translation>Rechercher ou saisir une adresse</translation>
+    </message>
+    <message>
         <source>Shared browser</source>
         <translation>Navigateur partagé</translation>
     </message>

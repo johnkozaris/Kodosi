@@ -484,7 +484,7 @@ Item {
                                 }
                             }
                         }
-                        background: Raised { radius: height / 2; visible: root.shelf }
+                        background: Raised { radius: KodosiTheme.radiusXs; visible: root.shelf }
                         onClicked: Models.Canvas.showShelf(root.sessionId, !root.shelf)
                     }
                     Flickable {
@@ -509,7 +509,7 @@ Item {
                             spacing: 2
 
                             Repeater {
-                                model: root.files
+                                model: root.files.slice().reverse()
 
                                 AbstractButton {
                                     id: tab
@@ -569,10 +569,10 @@ Item {
                                         }
                                     }
                                     background: Item {
-                                        Raised { anchors.fill: parent; radius: height / 2; visible: tab.selected }
+                                        Raised { anchors.fill: parent; radius: KodosiTheme.radiusXs; visible: tab.selected }
                                         Rectangle {
                                             anchors.fill: parent
-                                            radius: height / 2
+                                            radius: KodosiTheme.radiusXs
                                             color: "transparent"
                                             border.width: tab.visualFocus ? 1.5 : 0
                                             border.color: KodosiTheme.accentStrong
@@ -625,7 +625,7 @@ Item {
                             spacing: 14
 
                             Repeater {
-                                model: root.files.slice().reverse()
+                                model: root.files
 
                                 AbstractButton {
                                     id: card

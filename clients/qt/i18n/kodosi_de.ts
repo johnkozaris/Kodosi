@@ -546,6 +546,10 @@
         <translation>Tab schließen</translation>
     </message>
     <message>
+        <source>Search or enter an address</source>
+        <translation>Suchen oder Adresse eingeben</translation>
+    </message>
+    <message>
         <source>Shared browser</source>
         <translation>Geteilter Browser</translation>
     </message>

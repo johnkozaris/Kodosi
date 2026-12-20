@@ -546,6 +546,10 @@
         <translation>Cerrar pestaña</translation>
     </message>
     <message>
+        <source>Search or enter an address</source>
+        <translation>Busca o escribe una dirección</translation>
+    </message>
+    <message>
         <source>Shared browser</source>
         <translation>Navegador compartido</translation>
     </message>

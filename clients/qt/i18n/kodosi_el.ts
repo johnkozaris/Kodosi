@@ -546,6 +546,10 @@
         <translation>Κλείσιμο καρτέλας</translation>
     </message>
     <message>
+        <source>Search or enter an address</source>
+        <translation>Αναζήτηση ή εισαγωγή διεύθυνσης</translation>
+    </message>
+    <message>
         <source>Shared browser</source>
         <translation>Κοινόχρηστος browser</translation>
     </message>

@@ -545,6 +545,10 @@
         <translation>关闭标签页</translation>
     </message>
     <message>
+        <source>Search or enter an address</source>
+        <translation>搜索或输入网址</translation>
+    </message>
+    <message>
         <source>Shared browser</source>
         <translation>共享浏览器</translation>
     </message>

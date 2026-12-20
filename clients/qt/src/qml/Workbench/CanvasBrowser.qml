@@ -20,6 +20,7 @@ Item {
     property int clicks: 0
     readonly property string browserState: browser.state || ""
     readonly property var activeTab: (browser.tabs || []).find(tab => tab.active) || null
+    readonly property string shownAddress: activeTab && activeTab.url !== "about:blank" ? activeTab.url : ""
     readonly property string failure: browser.problem || ""
     readonly property string showing: video.showing === "offline" ? "offline"
         : browser.getting !== undefined ? "getting"
@@ -27,6 +28,8 @@ Item {
         : video.showing
     readonly property bool live: showing === "live"
     readonly property bool pictured: live || showing === "resting"
+    readonly property bool blank: !!activeWindowTab && activeWindowTab.loading !== true
+        && (activeWindowTab.address.length === 0 || activeWindowTab.address === "about:blank")
     readonly property bool wakes: visible && browserState === "asleep" && failure.length === 0 && !offline && KodosiTheme.shown
     readonly property var parts: video.window
     readonly property var tabs: (parts.tabs || []).length > 0 ? parts.tabs
@@ -284,7 +287,7 @@ Item {
                             background: Item {
                                 Raised {
                                     anchors.fill: parent
-                                    radius: height / 2
+                                    radius: KodosiTheme.radiusXs
                                     opacity: tab.selected ? 1 : 0
                                     visible: opacity > 0
 
@@ -292,7 +295,7 @@ Item {
                                 }
                                 Rectangle {
                                     anchors.fill: parent
-                                    radius: height / 2
+                                    radius: KodosiTheme.radiusXs
                                     color: "transparent"
                                     border.width: tab.visualFocus ? 1.5 : 0
                                     border.color: KodosiTheme.accentStrong
@@ -414,11 +417,11 @@ Item {
                 Layout.maximumWidth: 560
                 compact: true
                 leftPadding: icon.length > 0 ? 30 : 10
-                placeholderText: qsTr("Address")
+                placeholderText: qsTr("Search or enter an address")
                 objectName: "canvas.browser.address"
                 Accessible.id: objectName
                 Accessible.name: qsTr("Address")
-                text: root.activeTab ? root.activeTab.url : ""
+                text: root.shownAddress
                 onTextChanged: {
                     if (!activeFocus)
                         cursorPosition = 0;
@@ -426,7 +429,7 @@ Item {
                 onAccepted: root.open()
                 onActiveFocusChanged: {
                     if (!activeFocus)
-                        text = Qt.binding(() => root.activeTab ? root.activeTab.url : "");
+                        text = Qt.binding(() => root.shownAddress);
                 }
 
                 Image {
@@ -769,11 +772,19 @@ Item {
                 offline: root.offline
                 active: root.visible && !root.browser.problem && KodosiTheme.shown
                 rest: root.live ? 0 : 1
-                opacity: root.pictured ? 1 : 0
+                opacity: root.pictured && !root.blank ? 1 : 0
                 visible: opacity > 0
 
                 Behavior on rest { NumberAnimation { duration: KodosiTheme.motionFade } }
                 Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
+            }
+            KIcon {
+                anchors.centerIn: parent
+                width: 34
+                height: 34
+                visible: root.pictured && root.blank && root.browserState === "awake"
+                name: "browser-a"
+                color: KodosiTheme.alpha(KodosiTheme.darkLook.inkFaint, 0.6)
             }
             VideoCover {
                 anchors.fill: parent

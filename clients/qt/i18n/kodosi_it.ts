@@ -546,6 +546,10 @@
         <translation>Chiudi scheda</translation>
     </message>
     <message>
+        <source>Search or enter an address</source>
+        <translation>Cerca o inserisci un indirizzo</translation>
+    </message>
+    <message>
         <source>Shared browser</source>
         <translation>Browser condiviso</translation>
     </message>

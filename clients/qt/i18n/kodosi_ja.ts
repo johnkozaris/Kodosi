@@ -545,6 +545,10 @@
         <translation>タブを閉じる</translation>
     </message>
     <message>
+        <source>Search or enter an address</source>
+        <translation>検索またはアドレスを入力</translation>
+    </message>
+    <message>
         <source>Shared browser</source>
         <translation>共有ブラウザ</translation>
     </message>

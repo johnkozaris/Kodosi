@@ -11,6 +11,7 @@ LocalWebView {
     property point place
     property bool prepared: false
     property string shown: ""
+    property bool loaded: false
 
     function selection(done: var): void {
         runJavaScript("getSelection().toString()", WebEngineScript.ApplicationWorld, result => done(String(result || "")));
@@ -21,6 +22,7 @@ LocalWebView {
         if (shown.length > 0 && !loading)
             place = scrollPosition;
         shown = address;
+        loaded = false;
         url = shown;
     }
 
@@ -28,7 +30,8 @@ LocalWebView {
         id: privateProfile
     }
 
-    backgroundColor: KodosiTheme.sheet
+    // A page that sets no ground of its own expects white behind its dark words.
+    backgroundColor: loaded ? KodosiTheme.pageGround : KodosiTheme.sheet
     settings.pluginsEnabled: true
     settings.pdfViewerEnabled: true
     settings.playbackRequiresUserGesture: true
@@ -56,6 +59,7 @@ LocalWebView {
     onLoadingChanged: info => {
         if (info.status !== WebEngineLoadingInfo.LoadSucceededStatus || info.url.toString() !== root.shown)
             return;
+        root.loaded = true;
         if (root.place.x || root.place.y) {
             runJavaScript("scrollTo(" + root.place.x + ", " + root.place.y + ")", WebEngineScript.ApplicationWorld);
             root.place = Qt.point(0, 0);

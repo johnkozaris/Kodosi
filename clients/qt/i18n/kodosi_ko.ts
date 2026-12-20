@@ -545,6 +545,10 @@
         <translation>탭 닫기</translation>
     </message>
     <message>
+        <source>Search or enter an address</source>
+        <translation>검색 또는 주소 입력</translation>
+    </message>
+    <message>
         <source>Shared browser</source>
         <translation>공유 브라우저</translation>
     </message>

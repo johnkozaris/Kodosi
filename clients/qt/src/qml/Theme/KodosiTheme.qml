@@ -59,6 +59,8 @@ QtObject {
     readonly property color tileRed: "#cf6a62"
     readonly property color tileGraphite: "#6b6560"
     readonly property color onTint: "#ffffff"
+    // What a browser puts behind a page that sets no ground of its own.
+    readonly property color pageGround: "#ffffff"
     readonly property var viewLook: ({
             "surface": String(surface),
             "surface-behind": String(well),
