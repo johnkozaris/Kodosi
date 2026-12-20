@@ -439,26 +439,48 @@ void SessionChat::saveDraft()
         recoverReply(held);
         return;
     }
+    const QJsonObject draft { { QStringLiteral("text"), m_draft }, { QStringLiteral("literal"), m_literalDraft } };
+    storeDraft(QStringLiteral("chat.saveDraft"), { { QStringLiteral("draft"), draft } });
+}
+
+void SessionChat::storeDraft(const QString& operation, QJsonObject fields)
+{
     if (!m_documents || m_draftKey.isEmpty())
         return;
-    const QJsonObject draft { { QStringLiteral("text"), m_draft }, { QStringLiteral("literal"), m_literalDraft } };
-    const QJsonObject command { { QStringLiteral("type"), QStringLiteral("chat.saveDraft") },
-        { QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces) },
-        { QStringLiteral("sessionId"), m_sessionId }, { QStringLiteral("key"), m_draftKey }, { QStringLiteral("draft"), draft } };
-    (void)m_documents->commands().send(QJsonDocument(command).toJson(QJsonDocument::Compact));
+    fields.insert(QStringLiteral("type"), operation);
+    fields.insert(QStringLiteral("requestId"), QUuid::createUuidV7().toString(QUuid::WithoutBraces));
+    fields.insert(QStringLiteral("sessionId"), m_sessionId);
+    fields.insert(QStringLiteral("key"), m_draftKey);
+    (void)m_documents->commands().send(QJsonDocument(fields).toJson(QJsonDocument::Compact));
 }
 
 void SessionChat::followDraft()
 {
     const auto key = text(m_chat->facts, "draftKey");
-    if (key.isEmpty() || key == m_draftKey)
+    const bool reset = m_destination != m_chat->destination;
+    // A late receipt may trim the submitted prefix only from the draft that was sent.
+    if (m_draftKey.isEmpty() ? reset : key != m_draftKey)
+        m_sent.draft.clear();
+    if (reset) {
+        // A reset closes the old questions, even if it reopens the same saved conversation.
+        const auto replies = std::exchange(m_replies, {});
+        if (!m_draftKey.isEmpty()) {
+            for (const auto& reply : replies) {
+                if (reply.unsent())
+                    recoverReply(reply.words);
+            }
+        }
+    }
+    if (key == m_draftKey)
         return;
+    if (!m_readingDraft.fallback.isEmpty())
+        storeDraft(QStringLiteral("chat.appendDraft"), { { QStringLiteral("text"), m_readingDraft.fallback } });
     m_readingDraft = {};
     if (!m_draftKey.isEmpty()) {
         m_draftKey.clear();
-        changeDraft({}, false);
+        changeDraft({}, false, false);
     }
-    if (!m_documents)
+    if (key.isEmpty() || !m_documents)
         return;
     m_draftKey = key;
     if (!m_draft.isEmpty()) {
@@ -933,14 +955,10 @@ void SessionChat::refreshQuestion()
 
 void SessionChat::reconcileReplies(bool snapshot)
 {
-    if (m_destination != m_chat->destination) {
-        m_replies.clear();
-        m_readingDraft.fallback.clear();
-    }
     const auto previous = std::exchange(m_replies, {});
     // Words under a question that closed were never sent. They become the message.
     for (const auto& reply : previous) {
-        if (reply.words != reply.submitted && !reply.words.trimmed().isEmpty() && !m_chat->asks.contains(reply.question))
+        if (reply.unsent() && !m_chat->asks.contains(reply.question))
             recoverReply(reply.words);
     }
     for (const auto& value : std::as_const(m_chat->asks)) {

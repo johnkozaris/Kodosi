@@ -100,6 +100,22 @@ class ChatFrameTest {
         sent.reply("chat.draft", saved)
         testScheduler.runCurrent()
         assertEquals("Typed first Unfinished answer", chat.draft.text.toString())
+
+        val reset = """{"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}}"""
+        show(true, key = "bc")
+        chat.field().setTextAndPlaceCursorAtEnd("Still editing")
+        chat.receive(reset.encodeToByteArray())
+        sent.reply("chat.draft", saved)
+        testScheduler.runCurrent()
+        assertEquals("/plan\n  later Still editing", chat.field().text.toString())
+        show(true, key = "de")
+        chat.field().setTextAndPlaceCursorAtEnd("Only in the previous conversation")
+        chat.receive(reset.encodeToByteArray())
+        show(false, key = "ef")
+        val append = sent.last("chat.appendDraft")
+        assertEquals("de".repeat(32), append.string("key"))
+        assertEquals("Only in the previous conversation", append.string("text"))
+        assertTrue(chat.field().text.isEmpty() && "document.send" !in sent.types)
     }
 
     @Test

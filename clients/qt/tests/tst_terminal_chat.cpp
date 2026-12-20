@@ -387,6 +387,22 @@ private slots:
         QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
         restore(QStringLiteral("Older"));
         QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
+
+        const auto reset = QJsonDocument::fromJson(R"({"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}})").object();
+        show(true, u'f');
+        open.chat->setDraft(QStringLiteral("Still editing"));
+        open.frame(reset);
+        restore(QStringLiteral("/plan"));
+        QCOMPARE(open.chat->draft(), QStringLiteral("/plan Still editing"));
+        show(true, u'a');
+        open.chat->setDraft(QStringLiteral("Only in the previous conversation"));
+        open.frame(reset);
+        show(false, u'b');
+        const auto appended = open.commands.of(QStringLiteral("chat.appendDraft"));
+        QCOMPARE(appended.size(), 1);
+        QCOMPARE(appended.first().value(QStringLiteral("key")).toString(), QString(64, u'a'));
+        QCOMPARE(appended.first().value(QStringLiteral("text")).toString(), QStringLiteral("Only in the previous conversation"));
+        QVERIFY(open.chat->draft().isEmpty() && open.commands.of(QStringLiteral("document.send")).isEmpty());
     }
 
     void switchingConversationsDropsTheOldReadingPositionButKeepsTheDraft()
@@ -1004,10 +1020,12 @@ private slots:
     {
         OpenChat open;
         open.frame(QJsonDocument::fromJson(snapshot(1, QStringLiteral("idle"), {})).object());
-        const auto send = [&open](const QString& next, const QString& expected) {
+        const auto send = [&open](const QString& next, const QString& expected, bool replace = false) {
             open.chat->setDraft(QStringLiteral("Look"));
             QVERIFY(open.chat->submit());
             const auto message = open.commands.of(QStringLiteral("chat.send")).last();
+            if (replace)
+                open.frame(QJsonDocument::fromJson(R"({"update":{"revision":2,"changes":[{"change":"reset","destination":"other"}]}})").object());
             open.chat->setDraft(next);
             open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.result") },
                 { QStringLiteral("requestId"), message.value(QStringLiteral("requestId")) }, { QStringLiteral("operation"), QStringLiteral("chat.send") } });
@@ -1017,6 +1035,7 @@ private slots:
         send(QStringLiteral("Look  indented"), QStringLiteral("  indented"));
         send(QStringLiteral("Look\n\tcode"), QStringLiteral("\n\tcode"));
         send(QStringLiteral("A new draft"), QStringLiteral("A new draft"));
+        send(QStringLiteral("Look again"), QStringLiteral("Look again"), true);
     }
 
     void aMessageThatDidNotGoKeepsItsWordsPicturesAndIdAndSaysWhy()

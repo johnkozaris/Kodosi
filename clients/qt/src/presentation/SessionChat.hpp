@@ -210,6 +210,8 @@ private:
         QString words;
         QString submitted;
         State state = State::Editing;
+
+        [[nodiscard]] bool unsent() const { return words != submitted && !words.trimmed().isEmpty(); }
     };
     struct DraftRead {
         QString request;
@@ -239,6 +241,7 @@ private:
     void finishDraft(const QJsonObject& event);
     void recoverReply(const QString& words);
     void saveDraft();
+    void storeDraft(const QString& operation, QJsonObject fields);
     [[nodiscard]] bool addFilesOf(const QMimeData& mime);
     void prepare(Waiting waiting);
     void prepareNext();

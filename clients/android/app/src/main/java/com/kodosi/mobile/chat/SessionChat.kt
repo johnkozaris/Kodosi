@@ -50,6 +50,8 @@ internal data class ChatReply(
     val state: State = State.EDITING
 ) {
     enum class State { EDITING, SENT, UNCONFIRMED }
+
+    val unsent: String? get() = this.field.text.toString().takeIf { it.isNotBlank() && it != submitted }
 }
 
 internal data class ChatView(
@@ -664,8 +666,7 @@ class SessionChat internal constructor(
         frame.snapshot?.let { snapshot ->
             awaitsSnapshot = false
             revision = snapshot.revision
-            follow(snapshot, view.value.chat)
-            followDraft(snapshot.facts.draftKey)
+            follow(snapshot)
             updateQuestions(ChatView(chat = snapshot, linked = true), snapshot = true)
             openings.update { it + 1 }
         }
@@ -682,8 +683,7 @@ class SessionChat internal constructor(
             }
             val next = written(shown).applying(update) ?: return renew()
             revision = update.revision
-            follow(next, shown)
-            followDraft(next.facts.draftKey)
+            follow(next)
             val previous = view.value
             if (shown.asks === next.asks && shown.destination == next.destination) {
                 view.value = previous.copy(chat = next)
@@ -728,8 +728,14 @@ class SessionChat internal constructor(
         return items?.let { chat.copy(items = it) } ?: chat
     }
 
-    private fun follow(chat: ChatSnapshot, previous: ChatSnapshot?) {
-        if (previous?.destination != chat.destination) writings.clear()
+    private fun follow(chat: ChatSnapshot) {
+        val previous = view.value
+        if (previous.destination != chat.destination) {
+            // A reset closes the old questions, even if it reopens the same saved conversation.
+            if (draftKey != null) previous.replies.forEach { it.unsent?.let(::recoverWords) }
+            writings.clear()
+        }
+        followDraft(chat.facts.draftKey)
         val live = HashMap<String, String>()
         for (item in chat.items) {
             val words = when (val body = item.body) {
@@ -762,12 +768,7 @@ class SessionChat internal constructor(
         }
         // Words under a question that closed were never sent. They become the message.
         previous?.replies?.forEach { reply ->
-            val words = reply.field.text.toString()
-            if (replies.none { it.ask == reply.ask } && words.isNotBlank() &&
-                words != reply.submitted
-            ) {
-                recoverWords(words)
-            }
+            if (replies.none { it.ask == reply.ask }) reply.unsent?.let(::recoverWords)
         }
         view.value = next.copy(replies = replies, destination = next.chat?.destination)
     }

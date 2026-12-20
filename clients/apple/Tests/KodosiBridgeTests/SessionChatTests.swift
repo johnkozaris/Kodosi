@@ -82,6 +82,13 @@ final class SessionChatTests {
         let failed = try documentEvent("chat.error", ["requestId": #require(read["requestId"]), "operation": "chat.draft", "message": "Unavailable"])
         #expect(commands.receive(failed) == .caller)
         #expect(chat.draft == "/check first" && chat.literalDraft)
+        show(asking: true, key: "ad")
+        chat.draft = "before proceeding"
+        show(asking: false, key: "ad")
+        #expect(chat.draft == "/check first before proceeding")
+        while let saved = log.take("chat.saveDraft") {
+            #expect(saved["key"] as? String != String(repeating: "ad", count: 32))
+        }
 
         // Words that wait for the stored draft are kept when a message is typed before it comes.
         show(asking: true, key: "ba")
@@ -98,6 +105,20 @@ final class SessionChatTests {
         show(asking: false, key: "bc")
         try restore("Stored")
         #expect(chat.draft == "Stored Second answer")
+
+        // A provider can rebuild the same conversation with a fresh destination.
+        show(asking: true, key: "bc")
+        chat.draft = "Still editing"
+        chat.receive(Data(#"{"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}}"#.utf8))
+        #expect(chat.draft == "Stored Second answer Still editing" && chat.quote == "original")
+        show(asking: true, key: "de")
+        chat.draft = "Only in the previous conversation"
+        chat.receive(Data(#"{"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}}"#.utf8))
+        show(asking: false, key: "ef")
+        let append = try #require(log.take("chat.appendDraft"))
+        #expect(append["key"] as? String == String(repeating: "de", count: 32))
+        #expect(append["text"] as? String == "Only in the previous conversation")
+        #expect(chat.draft.isEmpty && log.take("document.send") == nil)
     }
 
     @Test func `late dictation follows the original draft but never sends to a replacement destination`() throws {
