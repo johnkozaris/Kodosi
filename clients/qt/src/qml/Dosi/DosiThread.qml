@@ -210,16 +210,19 @@ Item {
                     mood: Models.Dosi.mood
                     still: true
                 }
-                PlainLabel {
+                ShimmerText {
+                    active: visible
                     x: 42
                     y: parent.gap
                     height: KodosiTheme.scaled(18)
-                    verticalAlignment: Text.AlignVCenter
                     text: qsTr("thinking")
                     color: KodosiTheme.inkFaint
                     font.family: "monospace"
                     font.pixelSize: KodosiTheme.fontCaption
                     objectName: "dosi.thinking"
+                    Accessible.ignored: !visible
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                 }
             }
             Item {

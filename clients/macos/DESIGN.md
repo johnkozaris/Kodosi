@@ -281,9 +281,11 @@ single monospace status line report activity; nothing pops up unprompted.
 
 ## Motion
 
-At most one element animates continuously for a given state: the orbiting light on a working
-session icon or Dosi's face while working. Text and the wordmark stay static, and keyboard
-navigation through lists updates immediately without lag. When reduced motion is enabled (in macOS
+Show activity where the person is looking. In the sidebar, a light orbits a working session's
+icon. In the conversation, light passes through the words of the current action or the live
+Thinking label. The letters stay in place, with no extra symbol or motion on the turn header.
+Finished text and the wordmark stay still. Keyboard navigation through lists updates immediately
+without lag. When reduced motion is enabled (in macOS
 or Kodosi Settings) or when the window is hidden, transitions become instant and looping animations
 stop. Low Power Mode stops the loops but keeps feedback for individual actions.
 

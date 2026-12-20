@@ -40,6 +40,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,16 +50,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
@@ -208,6 +213,24 @@ fun BreathingDot(color: Color, modifier: Modifier = Modifier) {
                 .requiredSize(21.dp)
                 .sign(sign) { drawCircle(color.copy(alpha = 0.55f), 3.5.dp.toPx(), style = Stroke(1.5.dp.toPx())) }
         )
+    }
+}
+
+@Composable
+internal fun Modifier.shimmer(active: Boolean = true): Modifier {
+    if (!active || !signsMove()) return this
+    val ink = KodosiTheme.colors.ink
+    var phase by remember { mutableFloatStateOf(0f) }
+    SignSteps { phase = it }
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
+        val clear = ink.copy(alpha = 0f)
+        val band = Size(maxOf(40.dp.toPx(), size.width * 0.5f), size.height)
+        val light = Brush.horizontalGradient(listOf(clear, ink, clear), endX = band.width)
+        onDrawWithContent {
+            drawContent()
+            val x = (size.width + band.width) * FastOutSlowInEasing.transform(phase) - band.width
+            translate(left = x) { drawRect(light, size = band, blendMode = BlendMode.SrcAtop) }
+        }
     }
 }
 

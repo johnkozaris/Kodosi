@@ -10,10 +10,7 @@ public struct ProgressCaption: View {
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
-            BreathingDot(color: theme.colors.glowOrange)
-            Text(text).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-        }
+        Text(verbatim: text).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).shimmer()
     }
 }
 

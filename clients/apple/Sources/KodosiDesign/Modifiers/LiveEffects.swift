@@ -3,10 +3,11 @@ import SwiftUI
 
 private struct Shimmer: ViewModifier {
     @Environment(\.theme) private var theme
+    @Environment(\.onScreen) private var onScreen
     let active: Bool
 
     func body(content: Content) -> some View {
-        if active, theme.motion.loops {
+        if active, onScreen, theme.motion.loops {
             content.overlay {
                 LayerArt(setup: Sheen(light: theme.colors.ink), draw: Sheen.draw)
                     .mask(content)

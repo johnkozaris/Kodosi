@@ -1942,16 +1942,6 @@ void SessionChat::shape()
         lines.append(QVariantMap { { QStringLiteral("id"), QStringLiteral("now") }, { QStringLiteral("kind"), QStringLiteral("now") },
             { QStringLiteral("agents"), true }, { QStringLiteral("lead"), !agentBefore }, { QStringLiteral("at"), 0 },
             { QStringLiteral("words"), nowWords() } });
-    if (m_chat->state == QStringLiteral("working")) {
-        for (auto index = lines.size() - 1; index >= 0; --index) {
-            auto line = lines.at(index).toMap();
-            if (line.value(QStringLiteral("lead")).toBool()) {
-                line.insert(QStringLiteral("working"), true);
-                lines[index] = line;
-                break;
-            }
-        }
-    }
     for (auto index = lines.size() - 1; index >= 0; --index) {
         auto line = lines.at(index).toMap();
         const auto kind = line.value(QStringLiteral("kind")).toString();

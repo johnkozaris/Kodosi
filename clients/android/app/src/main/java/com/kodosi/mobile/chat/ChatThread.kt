@@ -89,7 +89,6 @@ import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LatestKey
-import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.SelectableWords
@@ -98,6 +97,7 @@ import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
+import com.kodosi.mobile.ui.shimmer
 import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.tint
 import kotlinx.coroutines.flow.first
@@ -118,7 +118,7 @@ private sealed interface ThreadEntry {
         override val key: String get() = row.id
     }
 
-    data class Head(override val key: String, val at: Long, val working: Boolean) : ThreadEntry
+    data class Head(override val key: String, val at: Long) : ThreadEntry
 
     data class Agent(val row: ChatRow) : ThreadEntry {
         override val key: String get() = row.id
@@ -133,7 +133,7 @@ private sealed interface ThreadEntry {
     }
 }
 
-private fun entries(rows: List<ChatRow>, me: String?, working: Boolean, now: Boolean): List<ThreadEntry> = buildList {
+private fun entries(rows: List<ChatRow>, me: String?, now: Boolean): List<ThreadEntry> = buildList {
     var anchor = "start"
     var grouped = false
     var at: Long? = null
@@ -170,20 +170,18 @@ private fun entries(rows: List<ChatRow>, me: String?, working: Boolean, now: Boo
             }
 
             else -> {
-                if (!grouped) add(ThreadEntry.Head("head.$anchor", row.at, working = false))
+                if (!grouped) add(ThreadEntry.Head("head.$anchor", row.at))
                 grouped = true
                 add(ThreadEntry.Agent(row))
             }
         }
     }
-    if (working || now) {
+    if (now) {
         if (!grouped) {
             val started = rows.lastOrNull()?.at?.takeIf { it > 0 } ?: System.currentTimeMillis()
-            add(ThreadEntry.Head("head.$anchor", started, working = false))
+            add(ThreadEntry.Head("head.$anchor", started))
         }
-        if (now) add(ThreadEntry.Live)
-        val head = indexOfLast { it is ThreadEntry.Head }
-        this[head] = (this[head] as ThreadEntry.Head).copy(working = working)
+        add(ThreadEntry.Live)
     }
 }
 
@@ -206,9 +204,8 @@ internal fun ChatThread(
     }
     val starting = remember(view.queued) { view.queued.firstOrNull { it.starting } }
     val rows = remember(view.items, view.chat.rows, starting) { ChatRow.rows(view.items, view.chat.rows, starting) }
-    val working = view.state == ChatState.WORKING
     val now = view.now != null
-    val entries = remember(rows, me, working, now) { entries(rows, me, working, now) }
+    val entries = remember(rows, me, now) { entries(rows, me, now) }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = entries.size)
     val following = rememberEndFollowing(list, entries.size)
     val query = rememberTextFieldState()
@@ -341,7 +338,7 @@ private fun Entry(
         }
 
         is ThreadEntry.Head -> Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            AgentMark(agent, 18.dp, activity = if (entry.working) MarkActivity.WORKING else MarkActivity.AWAKE)
+            AgentMark(agent, 18.dp)
             Spacer(Modifier.width(6.dp))
             Text(agentLabel(agent), style = KodosiType.subhead, color = colors.ink, maxLines = 1)
             Spacer(Modifier.width(6.dp))
@@ -369,7 +366,7 @@ private fun Entry(
             doing,
             KodosiType.caption,
             colors.inkMuted,
-            Modifier.padding(top = 8.dp, bottom = 4.dp)
+            Modifier.padding(top = 8.dp, bottom = 4.dp).shimmer()
         )
     }
 }

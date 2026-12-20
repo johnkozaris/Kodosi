@@ -45,6 +45,7 @@ Column {
         property string detail: ""
         property bool downwards: false
         property bool opensFile: false
+        property bool live: false
 
         width: Math.min(root.width, implicitWidth)
         implicitWidth: face.implicitWidth + 8
@@ -92,7 +93,8 @@ Column {
                     }
                 }
             }
-            PlainLabel {
+            ShimmerText {
+                active: key.live
                 visible: key.text.length > 0
                 Layout.fillWidth: true
                 text: key.text
@@ -113,6 +115,7 @@ Column {
     TraceKey {
         visible: root.reasoning
         glyph: "disclosure"
+        live: root.line.live === true
         downwards: root.reasoningShown
         text: root.line.live ? qsTr("Thinking") : root.line.seconds >= 0
             ? qsTranslate("DosiThread", "Thought for %1s").arg(root.line.seconds) : qsTr("Thought")

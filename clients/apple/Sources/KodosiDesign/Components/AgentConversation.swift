@@ -259,6 +259,27 @@ struct FollowsEnd: ViewModifier {
     var onScroll: () -> Void
     @State private var phase = ScrollPhase.idle
     @State private var snapScheduled = false
+    @State private var endUpdate = EndUpdate()
+
+    /// Lazy layout can move off the end and back in one pass. Publish only its final position.
+    @MainActor
+    private final class EndUpdate {
+        private var pending: Bool?
+
+        func set(_ value: Bool, on binding: Binding<Bool>) {
+            if pending != nil {
+                pending = value
+                return
+            }
+            guard value != binding.wrappedValue else { return }
+            pending = value
+            Task { @MainActor [weak self] in
+                guard let self, let pending else { return }
+                self.pending = nil
+                if binding.wrappedValue != pending { binding.wrappedValue = pending }
+            }
+        }
+    }
 
     func body(content: Content) -> some View {
         content
@@ -270,9 +291,7 @@ struct FollowsEnd: ViewModifier {
                 let offset = new.contentOffset.y + new.contentInsets.top
                 let fits = visible > 0 && new.contentSize.height <= visible
                 let nearEnd = fits || offset >= end - 40
-                if let atEnd, atEnd.wrappedValue != nearEnd {
-                    atEnd.wrappedValue = nearEnd
-                }
+                if let atEnd { endUpdate.set(nearEnd, on: atEnd) }
                 if fits {
                     if !following, !holding { following = true }
                     return

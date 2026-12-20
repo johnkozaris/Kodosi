@@ -51,6 +51,7 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.SelectableWords
+import com.kodosi.mobile.ui.shimmer
 import java.net.URI
 
 @Composable
@@ -84,6 +85,7 @@ internal fun Reasoning(
             val label = stringResource(if (live) R.string.thinking else R.string.chat_thought)
             Text(
                 if (!live && seconds != null) "$label ${ChatWords.duration(seconds * 1000)}" else label,
+                Modifier.shimmer(live),
                 style = KodosiType.footnote,
                 color = colors.inkFaint
             )

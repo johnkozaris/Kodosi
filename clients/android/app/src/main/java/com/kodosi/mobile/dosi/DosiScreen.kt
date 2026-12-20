@@ -130,6 +130,7 @@ import com.kodosi.mobile.ui.notificationSettingsIntent
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
 import com.kodosi.mobile.ui.rememberRuntimePermission
+import com.kodosi.mobile.ui.shimmer
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -473,9 +474,11 @@ fun DosiScreen(
                 }
                 if (pending) {
                     item(key = "thinking") {
-                        ProgressCaption(
+                        Text(
                             stringResource(R.string.thinking),
-                            Modifier.animateItem(fade(), snappy(), fade())
+                            Modifier.animateItem(fade(), snappy(), fade()).shimmer(),
+                            style = KodosiType.callout,
+                            color = KodosiTheme.colors.inkMuted
                         )
                     }
                 }

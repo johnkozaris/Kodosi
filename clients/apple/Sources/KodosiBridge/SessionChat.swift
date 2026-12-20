@@ -139,6 +139,11 @@ public final class SessionChat {
         return kept
     }
 
+    /// A hidden tile keeps the live connection and its scroll position, but need not redraw each edit.
+    public func items(observing: Bool) -> [ChatItem] {
+        observing ? items : kept
+    }
+
     public func writing(_ item: String) -> ChatWriting? {
         writings[item]
     }

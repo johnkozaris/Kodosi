@@ -1,79 +1,12 @@
 import KodosiBridge
 import SwiftUI
 
-struct ThinkingDisclosure: View {
-    @Environment(\.theme) private var theme
-    let text: String
-    let live: Bool
-    var writing: ChatWriting?
-    var seconds: Int?
-    var reveal = false
-    var hold: (() -> Void)?
-    @State private var userOpen: Bool?
-
-    private var shown: Bool {
-        userOpen ?? live
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Button {
-                hold?()
-                userOpen = !shown
-            } label: {
-                HStack(spacing: 6) {
-                    Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
-                        .rotationEffect(.degrees(shown ? 90 : 0))
-                    Text(live ? String(localized: "Thinking", bundle: .module)
-                        : seconds.map { String(localized: "Thought for \($0)s", bundle: .module) } ?? String(localized: "Thought", bundle: .module))
-                        .appTextStyle(.footnote)
-                }
-                .foregroundStyle(theme.colors.inkFaint)
-                .controlHeight(24).touchTarget(Rectangle())
-            }
-            .buttonStyle(.plain).disabled(text.isEmpty)
-            .accessibilityValue(shown ? Text("Expanded", bundle: .module) : Text("Collapsed", bundle: .module))
-            if shown, !text.isEmpty {
-                if let writing {
-                    SteadyScrollView {
-                        LiveLines(writing: writing)
-                            .transition(.identity)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                    }
-                    .defaultScrollAnchor(.bottom)
-                    .frame(maxHeight: 160).fixedSize(horizontal: false, vertical: true)
-                    .well(Radius.sm)
-                    .transition(.opacity)
-                } else if TextChunks.exceeds(text, lines: 12, bytes: 2000) {
-                    ReasoningBox(texts: [text])
-                        .transition(.opacity)
-                } else {
-                    SteadyScrollView {
-                        AgentLines(text: text).font(mac: 12, ios: .footnote).lineSpacing(2).foregroundStyle(theme.colors.inkMuted)
-                            .textSelection(.enabled).transition(.identity)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                    }
-                    .defaultScrollAnchor(live ? .bottom : .top)
-                    .frame(maxHeight: 160).fixedSize(horizontal: false, vertical: true)
-                    .well(Radius.sm)
-                    .transition(.opacity)
-                }
-            }
-        }
-        .onChange(of: reveal, initial: true) { _, show in
-            if show {
-                userOpen = true
-            }
-        }
-    }
-}
-
 struct DosiThinking: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
         Text("thinking", bundle: .module).font(mac: 11, ios: .caption, design: .monospaced).foregroundStyle(theme.colors.inkFaint)
-            .padding(.leading, 14).controlHeight(18)
+            .shimmer().padding(.leading, 14).controlHeight(18)
             .accessibilityIdentifier("dosi.thinking")
     }
 }

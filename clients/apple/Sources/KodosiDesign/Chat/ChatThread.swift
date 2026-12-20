@@ -16,13 +16,6 @@ struct ChatLine: Identifiable, Equatable {
         return (id, by)
     }
 
-    var lead: Bool {
-        switch kind {
-        case let .row(_, lead), let .now(lead): lead
-        case .day: false
-        }
-    }
-
     /// The row that closes an answer. The last one keeps its copy and read keys in view.
     var closesAnswer: Bool {
         guard case let .row(row, _) = kind else { return false }
@@ -82,6 +75,7 @@ extension ChatRow {
 }
 
 struct ChatThread: View {
+    @Environment(\.onScreen) private var onScreen
     let chat: SessionChat
     let agent: AgentKind
     let me: String?
@@ -91,8 +85,8 @@ struct ChatThread: View {
 
     var body: some View {
         let starting = chat.queued.first(where: \.starting)
-        let rows = ChatRow.rows(chat.rows, items: chat.items, starting: starting)
-        let candidates = finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query) } : []
+        let rows = ChatRow.rows(chat.rows, items: chat.items(observing: onScreen), starting: starting)
+        let candidates = onScreen && finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query) } : []
         ChatTranscript(chat: chat, agent: agent, me: me,
                        turns: ChatTurn.turns(rows, now: chat.now != nil), starting: starting?.id,
                        candidates: candidates, wantsNextTurn: $wantsNextTurn, finding: $finding, query: $query)
@@ -120,7 +114,6 @@ private struct ChatTranscript: View {
     var body: some View {
         let newest = turns.last?.lines.first?.person
         let latest = turns.lazy.flatMap(\.lines).last(where: \.closesAnswer)?.id
-        let working = chat.state == .working ? turns.last?.lines.last(where: \.lead)?.id : nil
         let hits = onScreen ? candidates.filter { $0.matches(query, in: chat) } : []
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
         return VStack(spacing: 0) {
@@ -134,7 +127,7 @@ private struct ChatTranscript: View {
                             ForEach(turns) { turn in
                                 VStack(alignment: .leading, spacing: 0) {
                                     ForEach(turn.lines) { line in
-                                        lineView(line, working: line.id == working, waiting: line.id == starting, latest: line.id == latest)
+                                        lineView(line, waiting: line.id == starting, latest: line.id == latest)
                                             .environment(\.chatFindQuery, hit?.row == line.id ? query : nil)
                                             .overlay {
                                                 if hit?.row == line.id {
@@ -226,13 +219,13 @@ private struct ChatTranscript: View {
     }
 
     @ContentBuilder
-    private func lineView(_ line: ChatLine, working: Bool, waiting: Bool, latest: Bool) -> some View {
+    private func lineView(_ line: ChatLine, waiting: Bool, latest: Bool) -> some View {
         switch line.kind {
         case let .day(date):
             ProjectDayDivider(date: date)
         case let .row(row, lead):
             if row.isAgents {
-                AgentTurnPart(agent: agent, lead: lead, time: row.date, working: working) {
+                AgentTurnPart(agent: agent, lead: lead, time: row.date) {
                     ChatRowView(row: row, me: me, peers: chat.peers, latest: latest, hold: hold).equatable()
                 }
             } else {
@@ -248,7 +241,7 @@ private struct ChatTranscript: View {
                     }
             }
         case let .now(lead):
-            AgentTurnPart(agent: agent, lead: lead, time: .now, working: true) {
+            AgentTurnPart(agent: agent, lead: lead, time: .now) {
                 ChatNowLine(chat: chat).padding(.top, lead ? 2 : 8)
             }
         }
@@ -279,14 +272,13 @@ private struct AgentTurnPart<Content: View>: View {
     let agent: AgentKind
     let lead: Bool
     let time: Date?
-    let working: Bool
     @ContentBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if lead {
                 HStack(alignment: .center, spacing: 6) {
-                    AgentMark(kind: agent, size: 17, activity: working ? .working : .awake)
+                    AgentMark(kind: agent, size: 17)
                         .accessibilityHidden(true)
                     Text(verbatim: agent.label).appTextStyle(.subhead).foregroundStyle(theme.colors.ink).lineLimit(1)
                     if let time {
@@ -600,11 +592,10 @@ private struct ChatOtherPerson: View {
 }
 
 struct ChatNowLine: View {
-    @Environment(\.theme) private var theme
     let chat: SessionChat
 
     var body: some View {
-        Text(verbatim: ChatWords.now(chat.now, in: chat)).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+        ProgressCaption(text: ChatWords.now(chat.now, in: chat))
             .lineLimit(1).truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
             .controlHeight(20)

@@ -835,7 +835,6 @@ Item {
                                 size: 17
                                 program: root.program
                                 account: root.session.programAccount ?? -1
-                                working: entry.line.working === true
                             }
                             PlainLabel {
                                 id: name
@@ -1061,7 +1060,8 @@ Item {
                 Item {
                     implicitHeight: KodosiTheme.scaled(20) + (entry.lead ? 2 : 8)
 
-                    RollingText {
+                    ShimmerText {
+                        active: root.shown
                         y: entry.lead ? 2 : 8
                         width: Math.min(implicitWidth, parent.width)
                         height: KodosiTheme.scaled(20)
@@ -1070,6 +1070,9 @@ Item {
                         font.pixelSize: KodosiTheme.fontFootnote
                         elide: Text.ElideMiddle
                         objectName: "chat.live"
+                        Accessible.ignored: !visible
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                     }
                 }
             }

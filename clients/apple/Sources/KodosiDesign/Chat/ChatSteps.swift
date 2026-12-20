@@ -709,6 +709,7 @@ struct ChatStepState: View {
 
 struct ChatStepDetail: View {
     @Environment(\.theme) private var theme
+    @Environment(\.onScreen) private var onScreen
     let tool: ChatTool
     let writing: ChatWriting?
 
@@ -736,7 +737,7 @@ struct ChatStepDetail: View {
     private var detail: some View {
         switch tool.detail {
         case let .command(command, output, background):
-            let preview = writing?.text ?? output
+            let preview = onScreen ? writing?.text ?? output : output
             VStack(alignment: .leading, spacing: 6) {
                 if command != tool.target || !preview.isEmpty {
                     CodeTile(text: command, output: preview)
@@ -844,49 +845,6 @@ struct ChatStepDetail: View {
     }
 }
 
-struct ReasoningBox: View {
-    @Environment(\.theme) private var theme
-    let texts: [String]
-
-    private static let maxBytes = 128_000
-
-    var body: some View {
-        let joined = texts.joined(separator: "\n\n")
-        if TextChunks.exceeds(joined, lines: 12, bytes: 2000) {
-            let capped = TextChunks.cappedHead(joined, maxBytes: Self.maxBytes)
-            let chunks = TextChunks.split(capped.text)
-            SteadyScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(chunks.indices, id: \.self) { index in
-                        Text(verbatim: chunks[index])
-                    }
-                    if capped.truncated {
-                        Text(verbatim: "…").foregroundStyle(theme.colors.inkFaint)
-                    }
-                }
-                .font(mac: 12, ios: .footnote).lineSpacing(2)
-                .foregroundStyle(theme.colors.inkMuted)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-            }
-            .frame(height: 160)
-            .well(Radius.sm)
-        } else {
-            SteadyScrollView {
-                Text(verbatim: joined)
-                    .font(mac: 12, ios: .footnote).lineSpacing(2)
-                    .foregroundStyle(theme.colors.inkMuted)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-            }
-            .frame(maxHeight: 160).fixedSize(horizontal: false, vertical: true)
-            .well(Radius.sm)
-        }
-    }
-}
-
 struct CodeTile: View {
     @Environment(\.theme) private var theme
     let text: String
@@ -896,6 +854,10 @@ struct CodeTile: View {
     private static let maxTextBytes = 64000
     private static let maxOutputBytes = 128_000
 
+    private enum Chunk: Hashable {
+        case command(Int), output(Int)
+    }
+
     private var isLong: Bool {
         TextChunks.exceeds(text, lines: 14, bytes: 2000) || TextChunks.exceeds(output, lines: 14, bytes: 2000)
     }
@@ -904,28 +866,27 @@ struct CodeTile: View {
         if isLong {
             let cappedText = TextChunks.cappedHead(text, maxBytes: Self.maxTextBytes)
             let cappedOutput = TextChunks.cappedTail(output, maxBytes: Self.maxOutputBytes)
-            let textChunks = cappedText.text.isEmpty ? [] : TextChunks.split(cappedText.text)
-            let outputChunks = cappedOutput.text.isEmpty ? [] : TextChunks.split(cappedOutput.text)
+            let textChunks = TextChunks.split(cappedText.text)
+            let outputChunks = TextChunks.split(cappedOutput.text)
+            let chunks = textChunks.indices.map(Chunk.command) + outputChunks.indices.map(Chunk.output)
             SteadyScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if !textChunks.isEmpty {
-                        ForEach(textChunks.indices, id: \.self) { index in
-                            Text(verbatim: textChunks[index]).foregroundStyle(theme.colors.ink)
+                    ForEach(chunks, id: \.self) { chunk in
+                        VStack(alignment: .leading, spacing: 2) {
+                            switch chunk {
+                            case let .command(index):
+                                Text(verbatim: textChunks[index]).foregroundStyle(theme.colors.ink)
+                                if cappedText.truncated, index == textChunks.count - 1 {
+                                    Text(verbatim: "…").foregroundStyle(theme.colors.inkFaint)
+                                }
+                            case let .output(index):
+                                if index == 0, cappedOutput.truncated {
+                                    Text(verbatim: "…").foregroundStyle(theme.colors.inkFaint)
+                                }
+                                Text(verbatim: outputChunks[index]).foregroundStyle(theme.colors.inkMuted)
+                            }
                         }
-                        if cappedText.truncated {
-                            Text(verbatim: "…").foregroundStyle(theme.colors.inkFaint)
-                        }
-                    }
-                    if !outputChunks.isEmpty {
-                        if !textChunks.isEmpty {
-                            Spacer(minLength: 4)
-                        }
-                        if cappedOutput.truncated {
-                            Text(verbatim: "…").foregroundStyle(theme.colors.inkFaint)
-                        }
-                        ForEach(outputChunks.indices, id: \.self) { index in
-                            Text(verbatim: outputChunks[index]).foregroundStyle(theme.colors.inkMuted)
-                        }
+                        .padding(.top, chunk == .output(0) && !textChunks.isEmpty ? 6 : 0)
                     }
                 }
                 .appTextStyle(.monoCaption).textSelection(.enabled)
