@@ -3120,10 +3120,6 @@
         <translation>親フォルダ</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>キャンセル</translation>
-    </message>
-    <message>
         <source>Use %1</source>
         <translation>%1 を使用</translation>
     </message>

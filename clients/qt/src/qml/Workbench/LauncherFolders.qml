@@ -266,11 +266,6 @@ Item {
 
             Item { Layout.fillWidth: true }
             KButton {
-                text: qsTr("Cancel")
-                variant: KButton.Ghost
-                onClicked: root.closed()
-            }
-            KButton {
                 Layout.maximumWidth: 234
                 text: root.browsing ? qsTr("Use %1").arg(root.folderName(root.listing.path)) : qsTr("Choose a folder…")
                 iconName: root.browsing ? "check" : ""

@@ -3134,10 +3134,6 @@
         <translation>Cartella superiore</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>Annulla</translation>
-    </message>
-    <message>
         <source>Use %1</source>
         <translation>Usa %1</translation>
     </message>

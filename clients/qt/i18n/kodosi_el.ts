@@ -3134,10 +3134,6 @@
         <translation>Γονικός φάκελος</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>Ακύρωση</translation>
-    </message>
-    <message>
         <source>Use %1</source>
         <translation>Χρήση %1</translation>
     </message>

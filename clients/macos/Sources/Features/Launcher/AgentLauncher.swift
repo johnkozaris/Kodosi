@@ -550,8 +550,6 @@ struct AgentLauncher: View {
                     deps.workbench.launcherDraft.select(computer)
                     deps.workbench.launcherDraft.remoteFolders[computer] = path
                     closeMenu()
-                } close: {
-                    closeMenu()
                 }
             }
         } else {
@@ -570,7 +568,7 @@ struct AgentLauncher: View {
                     rows: LauncherMenu.folders(
                         recentFolders(deps, chosen: folder, saved: launcher.places?.recent), places: launcher.places, current: directory,
                     ),
-                    pick: pick, close: closeMenu,
+                    pick: pick,
                 )
                 .task { _ = try? await launcher.folders() }
             }

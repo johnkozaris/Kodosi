@@ -6,7 +6,6 @@ struct RecentFolders: View {
     let rows: [PickerRow]
     var loading = false
     let pick: (String) -> Void
-    let close: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,8 +14,6 @@ struct RecentFolders: View {
                 Divider()
             }
             HStack {
-                Button("Cancel", action: close)
-                    .buttonStyle(.kodosi(.ghost))
                 Spacer()
                 Button("Choose a folder…") { pick(LauncherMenu.choose) }
                     .buttonStyle(.kodosi(.secondary))
@@ -35,18 +32,16 @@ struct RemoteFolders: View {
     let system: ComputerPower.System?
     let current: String?
     let pick: (String) -> Void
-    let close: () -> Void
     @State private var browser: FolderBrowser
 
     init(
         launcher: LauncherState, computer: String, system: ComputerPower.System?, current: String?,
-        pick: @escaping (String) -> Void, close: @escaping () -> Void,
+        pick: @escaping (String) -> Void,
     ) {
         self.computer = computer
         self.system = system
         self.current = current
         self.pick = pick
-        self.close = close
         _browser = State(initialValue: FolderBrowser(launcher: launcher))
     }
 
@@ -85,7 +80,7 @@ struct RemoteFolders: View {
                 if browser.loading, rows.isEmpty {
                     Spinner(size: 16).padding()
                 }
-                RecentFolders(rows: rows, loading: browser.loading, pick: choose, close: close)
+                RecentFolders(rows: rows, loading: browser.loading, pick: choose)
             }
         }
         .frame(width: 364)
@@ -139,9 +134,6 @@ struct RemoteFolders: View {
         .id(listing.path)
         Divider()
         HStack {
-            Button("Cancel", action: close)
-                .buttonStyle(.kodosi(.ghost))
-                .fixedSize()
             Spacer()
             Button { pick(listing.path) } label: {
                 HStack(spacing: 6) {

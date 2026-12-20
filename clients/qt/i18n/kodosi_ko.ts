@@ -3120,10 +3120,6 @@
         <translation>상위 폴더</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>취소</translation>
-    </message>
-    <message>
         <source>Use %1</source>
         <translation>%1 사용</translation>
     </message>

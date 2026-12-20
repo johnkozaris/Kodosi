@@ -3134,10 +3134,6 @@
         <translation>Dossier parent</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
         <source>Use %1</source>
         <translation>Utiliser %1</translation>
     </message>
