@@ -173,7 +173,8 @@ struct Handed {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Receipt {
     Command,
-    Prompt { until: Instant, accepted: bool },
+    Prompt,
+    Accepted(Instant),
     Unconfirmed,
 }
 
@@ -558,7 +559,7 @@ impl Claude {
             .or_else(|| {
                 self.handed
                     .iter()
-                    .position(|item| matches!(item.receipt, Receipt::Prompt { .. }))
+                    .position(|item| matches!(item.receipt, Receipt::Prompt | Receipt::Accepted(_)))
             })?;
         self.handed.remove(index)
     }
@@ -1129,13 +1130,7 @@ impl Claude {
         }
         // A clean exit gives back prompts still waiting in Claude, not ones it already accepted.
         for handed in self.handed.drain(..) {
-            if matches!(
-                handed.receipt,
-                Receipt::Prompt {
-                    accepted: false,
-                    ..
-                }
-            ) {
+            if handed.receipt == Receipt::Prompt {
                 chat.take_back(&handed.queued);
             } else {
                 chat.return_unconfirmed(&handed.queued);
@@ -1161,13 +1156,14 @@ impl Claude {
             return;
         };
         if error.is_empty() && drop.is_empty() {
-            match &mut self.handed[index].receipt {
+            match self.handed[index].receipt {
                 Receipt::Command => {}
-                Receipt::Prompt { accepted, .. } => {
-                    *accepted = true;
+                Receipt::Prompt => {
+                    self.handed[index].receipt =
+                        Receipt::Accepted(Instant::now() + PROMPT_RECEIPT_LIMIT);
                     return;
                 }
-                Receipt::Unconfirmed => return,
+                Receipt::Accepted(_) | Receipt::Unconfirmed => return,
             }
         }
         let Some(handed) = self.handed.remove(index) else {
@@ -1183,7 +1179,7 @@ impl Claude {
                 Some(start_of(reason, MOST_TARGET).to_owned()),
             );
         } else if !drop.is_empty() {
-            if matches!(handed.receipt, Receipt::Prompt { .. }) && STOPPED.contains(&drop) {
+            if handed.receipt == Receipt::Prompt && STOPPED.contains(&drop) {
                 chat.take_back(&handed.queued);
                 self.held = true;
             } else {
@@ -1403,10 +1399,15 @@ impl Agent for Claude {
     }
 
     fn back(&mut self, chat: &mut Chat) {
-        // Polls continue even if Claude never appends the prompt. Never resend an uncertain submission.
+        // The next step can be minutes away. Only idle time after acceptance counts
+        // against a missing transcript row, never time spent waiting for a tool.
+        let busy = self.turn.is_some() || self.compacting || !chat.asks().is_empty();
         self.handed.retain_mut(|item| {
             match item.receipt {
-                Receipt::Prompt { until, .. } if Instant::now() >= until => {
+                Receipt::Accepted(_) if busy => {
+                    item.receipt = Receipt::Accepted(Instant::now() + PROMPT_RECEIPT_LIMIT);
+                }
+                Receipt::Accepted(until) if Instant::now() >= until => {
                     chat.return_unconfirmed(&item.queued);
                     item.receipt = Receipt::Unconfirmed;
                 }
@@ -1535,12 +1536,13 @@ impl Agent for Claude {
         }
         let mut commands = Vec::new();
         let mut given = Vec::new();
+        let starts_turn = self.can_start(chat);
         for queued in chat.queued() {
             if self.handed.iter().any(|handed| handed.queued == queued.id) {
                 continue;
             }
             let command = !queued.literal && is_command(&queued.said);
-            if command && (!commands.is_empty() || !self.can_start(chat)) {
+            if command && (!commands.is_empty() || !starts_turn) {
                 break;
             }
             self.sent += 1;
@@ -1562,10 +1564,7 @@ impl Agent for Claude {
                 receipt: if command {
                     Receipt::Command
                 } else {
-                    Receipt::Prompt {
-                        until: Instant::now() + PROMPT_RECEIPT_LIMIT,
-                        accepted: false,
-                    }
+                    Receipt::Prompt
                 },
                 by: queued.by.clone(),
             });
@@ -1573,13 +1572,13 @@ impl Agent for Claude {
                 break;
             }
         }
-        for queued in given {
+        for (index, queued) in given.into_iter().enumerate() {
             chat.give(
                 &queued,
-                if self.turn.is_some() {
-                    ChatGiven::Step
-                } else {
+                if starts_turn && index == 0 {
                     ChatGiven::Turn
+                } else {
+                    ChatGiven::Step
                 },
             );
         }

@@ -620,8 +620,8 @@ fn copilot_returns_steered_prompt_unconfirmed_on_terminal_abort() {
     }
 }
 
-#[test]
-fn claude_waits_for_its_own_stored_row_not_a_plugin_receipt_or_another_author() {
+#[tokio::test(start_paused = true)]
+async fn claude_waits_for_its_own_stored_row_even_during_a_long_tool() {
     let mut play = Play::of(record!("text"), &[]);
     play.take(&json!({"k":"turn"}));
     let id = play
@@ -629,7 +629,11 @@ fn claude_waits_for_its_own_stored_row_not_a_plugin_receipt_or_another_author() 
         .queue("Follow up".to_owned(), Some(sam()), Vec::new())
         .unwrap();
     let request = play.agent.commands(&mut play.chat).remove(0);
+    tokio::time::advance(std::time::Duration::from_mins(3)).await;
+    play.agent.back(&mut play.chat);
     play.take(&json!({"k":"did","n":request["n"]}));
+    tokio::time::advance(std::time::Duration::from_mins(3)).await;
+    play.agent.back(&mut play.chat);
     let row = |door: &str, plugin: &str, uuid: &str| {
         json!({
             "k":"row","door":door,"origin":{"kind":"plugin","name":plugin,"asUser":true},
@@ -640,6 +644,7 @@ fn claude_waits_for_its_own_stored_row_not_a_plugin_receipt_or_another_author() 
     play.take(&row("prompt", "other", "other"));
     assert_eq!(play.view.queued[0].id, id);
     assert_eq!(play.view.queued[0].given, Some(ChatGiven::Step));
+    assert!(play.view.queued[0].refused.is_none() && play.agent.has(&id));
     assert!(play.agent.commands(&mut play.chat).is_empty());
     let delivered = row("delivery", "kodosi", "read");
     play.take(&delivered);
@@ -663,6 +668,9 @@ async fn claude_returns_a_missing_prompt_receipt_without_resubmitting_it() {
         .queue("Run once".to_owned(), None, vec![])
         .unwrap();
     let sent = play.agent.commands(&mut play.chat);
+    tokio::time::advance(std::time::Duration::from_mins(2)).await;
+    play.agent.back(&mut play.chat);
+    assert!(play.agent.has(&id));
     play.take(&json!({"k":"did","n":sent[0]["n"]}));
     tokio::time::advance(std::time::Duration::from_mins(2)).await;
     play.agent.back(&mut play.chat);
@@ -5700,6 +5708,7 @@ fn claude_keeps_the_starting_prompt_identifiable_until_it_reads_or_returns_it() 
     assert_eq!(commands.len(), 2);
     assert!(play.chat.queued()[0].starting);
     assert!(!play.chat.queued()[1].starting);
+    assert_eq!(play.chat.queued()[1].given, Some(ChatGiven::Step));
     assert!(play.chat.items().is_empty());
 
     play.take(&json!({"k":"turn"}));
