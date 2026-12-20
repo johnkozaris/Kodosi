@@ -346,6 +346,7 @@
     <string name="thinking">思考中</string>
     <string name="dosi_fresh_start">重新开始</string>
     <string name="canvas">画布</string>
+    <string name="canvas_news">有新内容</string>
     <string name="files">文件</string>
     <string name="browser">浏览器</string>
     <string name="add_file">添加文件…</string>

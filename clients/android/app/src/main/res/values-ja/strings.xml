@@ -346,6 +346,7 @@
     <string name="thinking">思考中</string>
     <string name="dosi_fresh_start">新しいスタート</string>
     <string name="canvas">キャンバス</string>
+    <string name="canvas_news">新着あり</string>
     <string name="files">ファイル</string>
     <string name="browser">ブラウザ</string>
     <string name="add_file">ファイルを追加…</string>

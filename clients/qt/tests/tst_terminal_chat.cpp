@@ -362,6 +362,15 @@ private slots:
         QCOMPARE(open.chat->draft(), QStringLiteral("/check first"));
         QVERIFY(open.chat->literalDraft());
         QCOMPARE(open.commands.of(QStringLiteral("chat.saveDraft")).size(), saves);
+
+        // Words that wait for the stored draft are kept when a message is typed before it comes.
+        show(true, u'e');
+        open.chat->setDraft(QStringLiteral("Unfinished answer"));
+        show(false, u'e');
+        open.chat->setDraft(QStringLiteral("Typed first"));
+        QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
+        restore(QStringLiteral("Older"));
+        QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
     }
 
     void switchingConversationsDropsTheOldReadingPositionButKeepsTheDraft()

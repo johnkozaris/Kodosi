@@ -374,8 +374,15 @@ public final class SessionChat {
     }
 
     private func saveDraft() {
+        let waiting = readingDraft
         readingDraft = nil
         draftRestored = false
+        if case let .pending(_, held?) = waiting {
+            // The message changed before its stored draft came. The words that waited for it join now, and
+            // that change saves both.
+            write(held, focus: false)
+            return
+        }
         guard let draftKey, let commands = store?.draftCommands(for: self) else { return }
         var value: [String: JSONValue] = ["text": .string(message.text), "literal": .bool(literalDraft)]
         if let quote { value["quote"] = .string(quote) }
@@ -400,9 +407,11 @@ public final class SessionChat {
         commands.request("chat.draft", ["sessionId": .string(session), "key": .string(key)]) { [weak self] result in
             guard let self, case let .pending(id, fallback) = readingDraft, id == read else { return }
             readingDraft = nil
-            if draftKey == key, !sending, message.text.isEmpty, quote == nil, attachments.isEmpty, store?.draftCommands(for: self) != nil {
+            let begun = sending || quote != nil || !attachments.isEmpty
+            // The stored draft is shown when nothing was begun here, and also when words are about to be saved over it.
+            if draftKey == key, message.text.isEmpty, !begun || fallback != nil, store?.draftCommands(for: self) != nil {
                 if case let .success(event) = result, case let .object(value) = event.payload["draft"], let text = value["text"]?.stringValue {
-                    restoreDraft(Message(text: text, literal: value["literal"] == .bool(true), quote: value["quote"]?.stringValue))
+                    restoreDraft(Message(text: text, literal: value["literal"] == .bool(true), quote: quote ?? value["quote"]?.stringValue))
                 } else if case .failure = result {
                     readingDraft = .failed
                 }

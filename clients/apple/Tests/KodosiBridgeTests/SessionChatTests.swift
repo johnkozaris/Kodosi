@@ -82,6 +82,22 @@ final class SessionChatTests {
         let failed = try documentEvent("chat.error", ["requestId": #require(read["requestId"]), "operation": "chat.draft", "message": "Unavailable"])
         #expect(commands.receive(failed) == .caller)
         #expect(chat.draft == "/check first" && chat.literalDraft)
+
+        // Words that wait for the stored draft are kept when a message is typed before it comes.
+        show(asking: true, key: "ba")
+        chat.draft = "Unfinished answer"
+        show(asking: false, key: "ba")
+        chat.draft = "Typed first"
+        #expect(chat.draft == "Typed first Unfinished answer")
+        try restore("Older")
+        #expect(chat.draft == "Typed first Unfinished answer")
+        // A stored draft that they would be saved over is kept before them.
+        show(asking: true, key: "bc")
+        chat.draft = "Second answer"
+        try #require(chat.attachments.add(ChatDraftPicture(data: Data([1]), thumbnail: nil)))
+        show(asking: false, key: "bc")
+        try restore("Stored")
+        #expect(chat.draft == "Stored Second answer")
     }
 
     @Test func `cloud dictation keeps provisional words in the draft when confirmation is lost`() {

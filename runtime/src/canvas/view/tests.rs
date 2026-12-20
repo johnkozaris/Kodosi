@@ -93,6 +93,37 @@ fn a_change_never_reopens_a_canvas_the_person_closed_but_a_show_does() {
 }
 
 #[test]
+fn a_press_while_a_browser_starts_stays_the_persons_choice() {
+    let observe = |browser: bool, change: u64| {
+        let mut held = files(&["a", "b"]);
+        held["change"] = json!({"key": "a", "at": change});
+        if browser {
+            held["browser"] = json!(900);
+        }
+        json!({"type": "observe", "canvas": held, "started": 100, "connected": false})
+    };
+    let asked = json!({"type": "expect", "kind": "browser"});
+
+    let mut view = json!({});
+    stepped(&mut view, observe(false, 0));
+    stepped(&mut view, asked.clone());
+    stepped(&mut view, json!({"type": "pick", "key": "b"}));
+    assert_eq!(
+        stepped(&mut view, observe(true, 0))["drawn"]["current"],
+        "b"
+    );
+
+    let mut view = json!({});
+    stepped(&mut view, observe(false, 0));
+    stepped(&mut view, asked);
+    stepped(&mut view, json!({"type": "shut"}));
+    stepped(&mut view, observe(true, 0));
+    stepped(&mut view, observe(true, 500));
+    let follow = json!({"type": "follow", "open": false, "opens": true});
+    assert_eq!(stepped(&mut view, follow)["revealed"], false);
+}
+
+#[test]
 fn a_question_about_the_canvas_carries_no_terminal_control_or_hidden_character() {
     let key = "/work/plan\u{1b}[2J.md";
     let words = " round\neach\u{1b}[2J \u{202e}line\r\u{200b}";

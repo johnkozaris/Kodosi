@@ -8,6 +8,7 @@ struct SessionControllerTests {
     private let model = AppModel()
 
     init() throws {
+        model.sessions.canvas.viewStep = { _, _ in nil }
         model.commands.transport { data in
             RuntimeContract.verify(data)
             return Int32(KODOSI_FFI_OK)

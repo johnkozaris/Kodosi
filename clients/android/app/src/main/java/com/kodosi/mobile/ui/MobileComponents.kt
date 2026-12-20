@@ -129,7 +129,8 @@ fun ActionIcon(
     enabled: Boolean = true,
     open: Boolean = false,
     face: Dp = 32.dp,
-    solid: Boolean = false
+    solid: Boolean = false,
+    modifier: Modifier = Modifier
 ) {
     val colors = KodosiTheme.colors
     val interaction = remember { MutableInteractionSource() }
@@ -142,7 +143,7 @@ fun ActionIcon(
         label = "icon press"
     )
     Box(
-        Modifier.size(maxOf(48.dp, face)).clickable(
+        modifier.size(maxOf(48.dp, face)).clickable(
             interaction,
             indication = null,
             enabled = enabled,

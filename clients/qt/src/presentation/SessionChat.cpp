@@ -433,7 +433,12 @@ void SessionChat::changeDraft(const QString& draft, bool literal, bool save)
 
 void SessionChat::saveDraft()
 {
-    m_readingDraft = {};
+    if (const auto held = std::exchange(m_readingDraft, {}).fallback; !held.isEmpty()) {
+        // The message changed before its stored draft came. The words that waited for it join now, and that
+        // change saves both.
+        recoverReply(held);
+        return;
+    }
     if (!m_documents || m_draftKey.isEmpty())
         return;
     const QJsonObject draft { { QStringLiteral("text"), m_draft }, { QStringLiteral("literal"), m_literalDraft } };
@@ -471,7 +476,9 @@ void SessionChat::followDraft()
 void SessionChat::finishDraft(const QJsonObject& event)
 {
     const auto pending = std::exchange(m_readingDraft, {});
-    if (m_draft.isEmpty() && !sending() && !attached()) {
+    const bool begun = sending() || attached();
+    // The stored draft is shown when nothing was begun here, and also when words are about to be saved over it.
+    if (m_draft.isEmpty() && (!begun || !pending.fallback.isEmpty())) {
         m_readingDraft.failed = event.value(QStringLiteral("type")) != QStringLiteral("chat.result");
         const auto draft = event.value(QStringLiteral("draft")).toObject();
         if (!m_readingDraft.failed && !draft.isEmpty())

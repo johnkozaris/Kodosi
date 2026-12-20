@@ -2,6 +2,7 @@ package com.kodosi.mobile.chat
 
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshots.Snapshot
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
@@ -86,6 +87,19 @@ class ChatFrameTest {
         assertEquals("/check first", chat.draft.text.toString())
         assertTrue(chat.literalDraft)
         assertEquals(before, sent.types)
+
+        // Words that wait for the stored draft are kept when a message is typed before it comes.
+        show(true, key = "ba")
+        chat.field().setTextAndPlaceCursorAtEnd("Unfinished answer")
+        show(false, key = "ba")
+        chat.draft.setTextAndPlaceCursorAtEnd("Typed first")
+        // Nothing draws in this test, so the typed text is announced by hand.
+        Snapshot.sendApplyNotifications()
+        testScheduler.runCurrent()
+        assertEquals("Typed first Unfinished answer", chat.draft.text.toString())
+        sent.reply("chat.draft", saved)
+        testScheduler.runCurrent()
+        assertEquals("Typed first Unfinished answer", chat.draft.text.toString())
     }
 
     @Test

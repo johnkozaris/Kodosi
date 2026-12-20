@@ -202,13 +202,28 @@ pub fn step(mut view: View, action: Action) -> Step {
             started,
             connected,
         } => view.observe(canvas, started, connected),
-        Action::Pick { key } => view.pick(key),
-        Action::Show { kind } => view.show(kind),
+        Action::Pick { key } => {
+            view.chose(Some(Kind::of(&key)));
+            view.pick(key);
+        }
+        Action::Show { kind } => {
+            view.chose(Some(kind));
+            view.show(kind);
+        }
         Action::Open => view.shut = false,
-        Action::Reveal { key } => view.reveal(key),
-        Action::Shut => view.shut = true,
+        Action::Reveal { key } => {
+            view.chose(Some(Kind::of(&key)));
+            view.reveal(key);
+        }
+        Action::Shut => {
+            view.chose(None);
+            view.shut = true;
+        }
         Action::Saw { key } => view.saw(key),
-        Action::Shelf { shown } => view.shelf = shown,
+        Action::Shelf { shown } => {
+            view.chose(Some(Kind::Files));
+            view.shelf = shown;
+        }
         Action::Expect { kind } => view.expect(kind),
         Action::Follow { open, opens } => (revealed, arrived) = view.follow(open, opens),
     }
@@ -307,6 +322,12 @@ impl View {
         if self.is_new(&key, changed) {
             self.seen.insert(key, changed);
         }
+    }
+
+    /// A later press is the person's newer choice. A kind they asked for and that has not come yet
+    /// then stays behind when it comes, unless the press was for that kind.
+    fn chose(&mut self, kind: Option<Kind>) {
+        self.opening.take_if(|opening| Some(*opening) != kind);
     }
 
     fn expect(&mut self, kind: Option<Kind>) {

@@ -13,6 +13,7 @@ struct AppModelTests {
 
     init() {
         let sent = sent
+        model.sessions.canvas.viewStep = { _, _ in nil }
         model.commands.transport { data in
             RuntimeContract.verify(data)
             sent.append(data)

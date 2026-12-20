@@ -192,10 +192,13 @@ class SessionChat internal constructor(
         if (literalText != null && text.trim() != literalText) literalText = null
         if (text != savedText) {
             readingDraft?.cancel()
+            val held = draftFallback
             draftFallback = null
             draftReadFailed = false
             savedText = text
             draftKey?.let { store.saveDraft(session, it, text, literalDraft) }
+            // The message changed before its stored draft came. The words that waited for it join now.
+            held?.let(::keep)
         }
         val previous = attempt.value ?: return
         if (!sending.value && text.trim() != previous.words) {
@@ -291,9 +294,10 @@ class SessionChat internal constructor(
             draftFallback = null
             readingDraft = null
             val saved = value?.string("text")
-            if (saved != null && draftKey == key && draft.text.isEmpty() && !sending.value &&
-                attachments.items.isEmpty() && attachments.preparing == 0 && attempt.value == null
-            ) {
+            val begun = sending.value || attachments.items.isNotEmpty() || attachments.preparing > 0 ||
+                attempt.value != null
+            // The stored draft is shown when nothing was begun here, and also when words are about to be saved over it.
+            if (saved != null && draftKey == key && draft.text.isEmpty() && (!begun || fallback != null)) {
                 savedText = saved
                 literalText = saved.trim().takeIf { value.flag("literal") }
                 draft.setTextAndPlaceCursorAtEnd(saved)

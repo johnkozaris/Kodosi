@@ -26,6 +26,7 @@ struct ShareInboxTests {
         defaults.set(true, forKey: AppLock.storageKey)
         let lock = AppLock(defaults: defaults, canProve: { true }, ask: { .proved })
         let model = AppModel(shareInbox: inbox, lock: lock)
+        model.sessions.canvas.viewStep = { _, _ in nil }
         let ready: [String: Any] = ["userId": "first", "enrolled": true]
         try give(model, "auth.ready", "first", 1, ready)
         try give(model, "system.ready", nil, 2, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])

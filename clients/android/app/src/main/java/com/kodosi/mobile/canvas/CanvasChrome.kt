@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -228,12 +229,8 @@ internal fun CanvasFilesBar(
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier.size(
-                    38.dp
-                ).then(if (shelf) Modifier.raised(colors, RoundedCornerShape(Radius.xs)) else Modifier),
-                contentAlignment = Alignment.Center
-            ) {
+            val face = Modifier.size(38.dp)
+            Box(if (shelf) face.raised(colors, RoundedCornerShape(Radius.xs)) else face, Alignment.Center) {
                 AppIcon(AppSymbol.GRID, Modifier.size(13.dp), tint = if (shelf) colors.ink else colors.inkMuted)
             }
         }
@@ -457,9 +454,11 @@ private fun shelfPreview(content: ByteArray, kind: String, directory: File): She
 @Composable
 fun CanvasKey(store: CanvasStore, session: String, open: () -> Unit) {
     val drawn by store.drawn.collectAsStateWithLifecycle()
+    val news = if (drawn[session]?.fresh.isNullOrEmpty()) null else stringResource(R.string.canvas_news)
     Box {
-        ActionIcon(AppSymbol.CANVAS, R.string.canvas, open)
-        if (drawn[session]?.fresh?.isNotEmpty() == true) {
+        val spoken = Modifier.semantics { news?.let { stateDescription = it } }
+        ActionIcon(AppSymbol.CANVAS, R.string.canvas, open, modifier = spoken)
+        if (news != null) {
             BreathingDot(KodosiTheme.colors.glowOrange, Modifier.align(Alignment.TopEnd).padding(9.dp))
         }
     }
@@ -478,7 +477,7 @@ fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (S
     val arrived = news[session.id]
     val reader =
         LocalContext.current.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
-    LaunchedEffect(arrived, reader) {
+    LaunchedEffect(session.id, arrived, reader) {
         if (arrived != null && !reader) {
             delay(ARRIVAL_STAYS)
             store.told(session.id)
