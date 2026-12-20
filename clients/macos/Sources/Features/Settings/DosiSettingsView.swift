@@ -43,17 +43,9 @@ struct DosiSettingsView: View {
                 }
             }
             ListGroup {
-                Toggle(isOn: Binding(get: { deps.workbench.dosiOn }, set: turn)) {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: .dosi, tint: TileTint.orange, size: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Use Dosi")
-                            Text("On this computer").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                        }
-                    }
-                }
-                .padding(.horizontal, 14).frame(minHeight: 52)
-                .accessibilityIdentifier("settings.dosi.on")
+                SwitchRow(String(localized: "Use Dosi"), subtitle: String(localized: "On this computer"),
+                          isOn: Binding(get: { deps.workbench.dosiOn }, set: turn))
+                    .accessibilityIdentifier("settings.dosi.on")
             }
             if deps.workbench.dosiOn {
                 details
@@ -98,9 +90,7 @@ struct DosiSettingsView: View {
         DosiFileEditor(kind: .instructions, draft: $instructions)
         DosiFileEditor(kind: .memory, draft: $memory)
         ListGroup {
-            ListRow(String(localized: "Dosi's folder"), subtitle: deps.dosi.snapshot?.folder, monoSubtitle: true,
-                    symbol: .folder, tint: TileTint.amber)
-            {
+            ListRow(String(localized: "Dosi's folder"), subtitle: deps.dosi.snapshot?.folder, monoSubtitle: true) {
                 Button("Show in Finder") {
                     if let folder = deps.dosi.snapshot?.folder {
                         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder)
@@ -108,15 +98,12 @@ struct DosiSettingsView: View {
                 }
                 .buttonStyle(.kodosi(.secondary, size: .small)).accessibilityIdentifier("settings.dosi.folder")
             }
-            ListRow(String(localized: "Chat"), subtitle: conversationLine, symbol: .chat,
-                    tint: TileTint.orange)
-            {
+            ListRow(String(localized: "Chat"), subtitle: conversationLine) {
                 Button("New chat") { renewing = true }
                     .buttonStyle(.kodosi(.secondary, size: .small)).disabled(!deps.dosi.canSend || !deps.dosi.hasItems)
                     .accessibilityIdentifier("settings.dosi.renew")
             }
-            ListRow(String(localized: "Full access"), subtitle: String(localized: "Dosi uses all its agent's tools without asking."),
-                    symbol: .shieldCheck, tint: TileTint.green)
+            ListRow(String(localized: "Full access"), subtitle: String(localized: "Dosi uses all its agent's tools without asking."))
         }
         if let message {
             ErrorNote(message: message)
@@ -152,7 +139,7 @@ struct DosiSettingsView: View {
                                        ?? String(localized: "Default")
                                }, identifier: "settings.dosi.account")
                 }
-                ListRow(String(localized: "Model"), symbol: .agent, tint: TileTint.purple) {
+                ListRow(String(localized: "Model")) {
                     MenuPicker(title: "Model", selection: Binding(get: { setup.model }, set: { pick(model: $0) }),
                                values: [nil] + (models?.models.map(\.id) ?? []),
                                label: { id in
@@ -160,7 +147,7 @@ struct DosiSettingsView: View {
                                }, identifier: "settings.dosi.model")
                 }
                 if !efforts.isEmpty {
-                    ListRow(String(localized: "Effort"), symbol: .gauge, tint: TileTint.teal) {
+                    ListRow(String(localized: "Effort")) {
                         MenuPicker(title: "Effort", selection: Binding(get: { setup.effort }, set: { pick(effort: $0) }),
                                    values: [nil] + efforts.map(\.id),
                                    label: { id in
@@ -271,10 +258,7 @@ private struct DosiFileEditor: View {
         let original = memory ? String(localized: "Empty") : String(localized: "Standard")
         VStack(alignment: .leading, spacing: 8) {
             ListGroup(footer: editing && problem == nil ? footer : nil) {
-                ListRow(memory ? String(localized: "Memory") : String(localized: "Instructions"),
-                        subtitle: edited ? String(localized: "Yours") : original,
-                        symbol: memory ? .pin : .agent, tint: memory ? TileTint.purple : TileTint.teal)
-                {
+                ListRow(memory ? String(localized: "Memory") : String(localized: "Instructions"), subtitle: edited ? String(localized: "Yours") : original) {
                     HStack(spacing: 6) {
                         if editing, edited {
                             Button(memory ? "Clear" : "Use the standard ones") { save(nil) }

@@ -17,7 +17,7 @@ Item {
     default property alias trailing: trailingRow.data
 
     width: parent ? parent.width : implicitWidth
-    implicitHeight: Math.max(minimumHeight, text.implicitHeight + 18)
+    implicitHeight: Math.max(minimumHeight, text.implicitHeight + 18, leadingSlot.implicitHeight + 16)
 
     Rectangle {
         visible: root.Positioner.index > 0

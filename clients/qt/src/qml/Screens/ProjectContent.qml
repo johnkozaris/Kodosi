@@ -37,7 +37,6 @@ Item {
     signal inspectSessionRequested(string sessionId)
     signal shareSessionRequested(string sessionId)
     signal newTerminalRequested(string projectId)
-    signal devicesRequested()
 
     function newTerminal(): void {
         root.newTerminalRequested(Models.Projects.selectedProjectId);
@@ -137,7 +136,8 @@ Item {
                 }
                 Item { Layout.fillWidth: true }
                 SegmentedPill {
-                    dock: true
+                    warm: true
+                    terse: root.narrow
                     identifier: "project.section"
                     currentValue: root.section
                     options: [
@@ -660,7 +660,6 @@ Item {
                                         interactionEnabled: root.visible && !Models.DesktopState.modalOpen && !projectStage.zoomed
                                         onInspectSessionRequested: id => root.inspectSessionRequested(id)
                                         onShareSessionRequested: id => root.shareSessionRequested(id)
-                                        onDevicesRequested: root.devicesRequested()
                                         onCanvasRequested: section => Models.AppState.openCanvas(root.shownTerminal, section)
                                         Component.onCompleted: Qt.callLater(forceTerminalFocus)
                                     }

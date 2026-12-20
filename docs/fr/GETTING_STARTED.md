@@ -406,7 +406,7 @@ vous quittez Kodosi. Pour obtenir uniquement la transcription, désactivez
 - Pour voir et contrôler un ordinateur depuis votre téléphone ou un autre ordinateur, activez le
   partage sur cet ordinateur : sur un Mac, **Permettre à mes autres appareils de voir et contrôler
   ce Mac** dans **Réglages › Général** ; sous Linux et Windows, **Permettre à mes autres appareils
-  de voir et contrôler cet ordinateur** dans **Réglages › Compte**.
+  de voir et contrôler cet ordinateur** dans **Réglages › Général**.
   - Pour voir l'écran d'un Mac, autorisez Kodosi à l'enregistrer. Pour contrôler le Mac, une
     autorisation distincte est nécessaire. **Autoriser…** dans ces mêmes réglages ou sur le
     canvas de ce Mac ouvre la rubrique correspondante dans Réglages Système.

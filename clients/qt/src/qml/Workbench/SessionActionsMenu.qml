@@ -78,15 +78,10 @@ KMenu {
     }
     KMenuItem {
         text: agentChanges.fastTitle
-        checkable: true
-        checked: agentChanges.fast
+        current: agentChanges.fast
         visible: agentChanges.shown && agentChanges.live.fast === true
         objectName: root.identifier + ".agent.fast"
-        onToggled: {
-            const wanted = checked;
-            checked = Qt.binding(() => agentChanges.fast);
-            Models.SessionActions.changeAgent(root.sessionId, { fast: wanted });
-        }
+        onTriggered: Models.SessionActions.changeAgent(root.sessionId, { fast: !agentChanges.fast })
     }
     AgentChoiceMenu {
         title: qsTr("Permissions")

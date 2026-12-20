@@ -9,6 +9,125 @@
     </message>
 </context>
 <context>
+    <name>AccountSettings</name>
+    <message>
+        <source>Kodosi keeps your sign-in in the system keychain.</source>
+        <translation>Kodosi はサインイン情報をシステムのキーチェーンに保存します。</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in private files in %1.</source>
+        <translation>Kodosi はサインイン情報を %1 のプライベートなファイルに保存します。</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
+        <translation>Kodosi はサインイン情報を、Windows が保護するファイルとして %1 に保存します。</translation>
+    </message>
+    <message>
+        <source>Signing in again</source>
+        <translation>再サインイン中</translation>
+    </message>
+    <message>
+        <source>Not signed in</source>
+        <translation>サインインしていません</translation>
+    </message>
+    <message>
+        <source>Signed in</source>
+        <translation>サインイン済み</translation>
+    </message>
+    <message>
+        <source>Kodosi signs you in when it reaches the server.</source>
+        <translation>サーバーにつながり次第、Kodosi がサインインします。</translation>
+    </message>
+    <message>
+        <source>Update Kodosi to sign in.</source>
+        <translation>サインインするには Kodosi をアップデートしてください。</translation>
+    </message>
+    <message>
+        <source>The Kodosi server does not answer. Kodosi tries again.</source>
+        <translation>Kodosi サーバーが応答しません。自動的に再試行します。</translation>
+    </message>
+    <message>
+        <source>Unlock the keychain. Kodosi tries again.</source>
+        <translation>キーチェーンのロックを解除してください。自動的に再試行します。</translation>
+    </message>
+    <message>
+        <source>Kodosi cannot read your sign-in in %1.</source>
+        <translation>Kodosi は %1 のサインイン情報を読み込めません。</translation>
+    </message>
+    <message>
+        <source>Your sessions work without an account.</source>
+        <translation>セッションはアカウントなしでも使えます。</translation>
+    </message>
+    <message>
+        <source>Sign out…</source>
+        <translation>サインアウト…</translation>
+    </message>
+    <message>
+        <source>Signing in…</source>
+        <translation>サインイン中…</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>再試行</translation>
+    </message>
+    <message>
+        <source>Sign in</source>
+        <translation>サインイン</translation>
+    </message>
+    <message>
+        <source>Confirm the deletion in your browser</source>
+        <translation>ブラウザで削除を確定してください</translation>
+    </message>
+    <message>
+        <source>Delete your account</source>
+        <translation>アカウントを削除</translation>
+    </message>
+    <message>
+        <source>Kodosi waits for your confirmation on the page.</source>
+        <translation>Kodosi はページでの確定を待っています。</translation>
+    </message>
+    <message>
+        <source>Removes your account, devices and friends.</source>
+        <translation>アカウント、デバイス、フレンドを削除します。</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>削除…</translation>
+    </message>
+    <message>
+        <source>Open the page</source>
+        <translation>ページを開く</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>キャンセル</translation>
+    </message>
+    <message>
+        <source>Delete your Kodosi account?</source>
+        <translation>Kodosi アカウントを削除しますか？</translation>
+    </message>
+    <message>
+        <source>Delete Account</source>
+        <translation>アカウントを削除</translation>
+    </message>
+    <message>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
+        <translation>Kodosi はデバイス、フレンド、共有を削除します。ほかのプロジェクトに書いた内容はそのまま残ります。</translation>
+    </message>
+    <message>
+        <source>These projects close for everyone in them: %1.</source>
+        <translation>次のプロジェクトは全員に対して閉じられます：%1。</translation>
+    </message>
+    <message>
+        <source>Your notes stay on this device.</source>
+        <translation>ノートはこのデバイスに残ります。</translation>
+    </message>
+    <message>
+        <source>The sessions on this computer keep running. You cannot undo this.</source>
+        <translation>このコンピュータのセッションは実行を続けます。この操作は元に戻せません。</translation>
+    </message>
+</context>
+<context>
     <name>ActivityLine</name>
     <message>
         <source>%1%</source>
@@ -1641,14 +1760,6 @@
 <context>
     <name>DeviceSettings</name>
     <message>
-        <source>Sign in to see your devices</source>
-        <translation>サインインしてデバイスを表示</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>サインイン</translation>
-    </message>
-    <message>
         <source>Approve this computer</source>
         <translation>このコンピュータを承認</translation>
     </message>
@@ -2666,108 +2777,12 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Cancel</source>
-        <translation>キャンセル</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in the system keychain.</source>
-        <translation>Kodosi はサインイン情報をシステムのキーチェーンに保存します。</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in private files in %1.</source>
-        <translation>Kodosi はサインイン情報を %1 のプライベートなファイルに保存します。</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
-        <translation>Kodosi はサインイン情報を、Windows が保護するファイルとして %1 に保存します。</translation>
-    </message>
-    <message>
-        <source>Signing in again</source>
-        <translation>再サインイン中</translation>
-    </message>
-    <message>
-        <source>Not signed in</source>
-        <translation>サインインしていません</translation>
-    </message>
-    <message>
-        <source>Signed in</source>
-        <translation>サインイン済み</translation>
-    </message>
-    <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>サーバーにつながり次第、Kodosi がサインインします。</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>サインインするには Kodosi をアップデートしてください。</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>Kodosi サーバーが応答しません。自動的に再試行します。</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>キーチェーンのロックを解除してください。自動的に再試行します。</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Kodosi は %1 のサインイン情報を読み込めません。</translation>
-    </message>
-    <message>
-        <source>Your sessions work without an account.</source>
-        <translation>セッションはアカウントなしでも使えます。</translation>
-    </message>
-    <message>
-        <source>Sign out…</source>
-        <translation>サインアウト…</translation>
-    </message>
-    <message>
-        <source>Signing in…</source>
-        <translation>サインイン中…</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>再試行</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>サインイン</translation>
-    </message>
-    <message>
-        <source>Confirm the deletion in your browser</source>
-        <translation>ブラウザで削除を確定してください</translation>
-    </message>
-    <message>
-        <source>Delete your account</source>
-        <translation>アカウントを削除</translation>
-    </message>
-    <message>
-        <source>Kodosi waits for your confirmation on the page.</source>
-        <translation>Kodosi はページでの確定を待っています。</translation>
-    </message>
-    <message>
-        <source>Removes your account, devices and friends.</source>
-        <translation>アカウント、デバイス、フレンドを削除します。</translation>
-    </message>
-    <message>
-        <source>Delete…</source>
-        <translation>削除…</translation>
-    </message>
-    <message>
-        <source>Open the page</source>
-        <translation>ページを開く</translation>
-    </message>
-    <message>
         <source>Language</source>
         <translation>言語</translation>
     </message>
     <message>
         <source>Quit and reopen Kodosi to switch to %1.</source>
         <translation>%1 に切り替えるには、Kodosi を終了してもう一度開いてください。</translation>
-    </message>
-    <message>
-        <source>Kodosi uses the language of your system unless you choose another.</source>
-        <translation>Kodosi はシステムの言語を使います。ほかの言語も選べます。</translation>
     </message>
     <message>
         <source>Same as the system</source>
@@ -2826,26 +2841,6 @@
         <translation>キャンバスは自分で開きます。新しいものはボタンに表示されます。</translation>
     </message>
     <message>
-        <source>Quit Kodosi</source>
-        <translation>Kodosi を終了</translation>
-    </message>
-    <message>
-        <source>Your sessions keep running after Kodosi quits.</source>
-        <translation>Kodosi を終了しても、セッションは動き続けます。</translation>
-    </message>
-    <message>
-        <source>Your sessions stop until Kodosi opens again.</source>
-        <translation>Kodosi をもう一度開くまで、セッションは止まります。</translation>
-    </message>
-    <message>
-        <source>Quit</source>
-        <translation>終了</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>画面</translation>
-    </message>
-    <message>
         <source>Kodosi shows who is watching and lets you stop it.</source>
         <translation>Kodosi は誰が見ているかを表示し、止めることもできます。</translation>
     </message>
@@ -2854,12 +2849,84 @@
         <translation>ほかのデバイスからこのコンピュータを表示・操作できるようにする</translation>
     </message>
     <message>
+        <source>Look</source>
+        <translation>見た目</translation>
+    </message>
+    <message>
+        <source>Appearance</source>
+        <translation>外観</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>自動</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>ライト</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>ダーク</translation>
+    </message>
+    <message>
+        <source>Text size</source>
+        <translation>テキストサイズ</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>小</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>標準</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>大</translation>
+    </message>
+    <message>
+        <source>Larger</source>
+        <translation>特大</translation>
+    </message>
+    <message>
+        <source>App font</source>
+        <translation>アプリのフォント</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>システム</translation>
+    </message>
+    <message>
+        <source>Reduce motion</source>
+        <translation>動きを減らす</translation>
+    </message>
+    <message>
+        <source>On in the system settings</source>
+        <translation>システム設定でオン</translation>
+    </message>
+    <message>
+        <source>Language and window</source>
+        <translation>言語とウインドウ</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>このコンピュータ</translation>
+    </message>
+    <message>
         <source>Allow on this computer</source>
         <translation>このコンピュータで許可</translation>
     </message>
     <message>
         <source>Allow…</source>
         <translation>許可…</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>情報</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>バージョン %1</translation>
     </message>
     <message>
         <source>Privacy policy</source>
@@ -2872,30 +2939,6 @@
     <message>
         <source>Support</source>
         <translation>サポート</translation>
-    </message>
-    <message>
-        <source>Delete your Kodosi account?</source>
-        <translation>Kodosi アカウントを削除しますか？</translation>
-    </message>
-    <message>
-        <source>Delete Account</source>
-        <translation>アカウントを削除</translation>
-    </message>
-    <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Kodosi はデバイス、フレンド、共有を削除します。ほかのプロジェクトに書いた内容はそのまま残ります。</translation>
-    </message>
-    <message>
-        <source>These projects close for everyone in them: %1.</source>
-        <translation>次のプロジェクトは全員に対して閉じられます：%1。</translation>
-    </message>
-    <message>
-        <source>Your notes stay on this device.</source>
-        <translation>ノートはこのデバイスに残ります。</translation>
-    </message>
-    <message>
-        <source>The sessions on this computer keep running. You cannot undo this.</source>
-        <translation>このコンピュータのセッションは実行を続けます。この操作は元に戻せません。</translation>
     </message>
 </context>
 <context>
@@ -3033,33 +3076,6 @@
     <message>
         <source>Dosi&apos;s work on this computer stops.</source>
         <translation>このコンピュータでの Dosi の作業が停止します。</translation>
-    </message>
-</context>
-<context>
-    <name>KeyboardSettings</name>
-    <message>
-        <source>Press a key. Delete removes this one.</source>
-        <translation>キーを押してください。Delete で削除します。</translation>
-    </message>
-    <message>
-        <source>Press a key.</source>
-        <translation>キーを押してください。</translation>
-    </message>
-    <message>
-        <source>Use a digit.</source>
-        <translation>数字を使ってください。</translation>
-    </message>
-    <message>
-        <source>%1 was %2.</source>
-        <translation>%1 は %2 に割り当てられていました。</translation>
-    </message>
-    <message>
-        <source>Reset all</source>
-        <translation>すべてリセット</translation>
-    </message>
-    <message>
-        <source>Add a key for %1</source>
-        <translation>%1 のショートカットを追加</translation>
     </message>
 </context>
 <context>
@@ -4665,6 +4681,10 @@
         <translation>ターミナル</translation>
     </message>
     <message>
+        <source>General</source>
+        <translation>一般</translation>
+    </message>
+    <message>
         <source>Agents</source>
         <translation>エージェント</translation>
     </message>
@@ -4679,10 +4699,6 @@
     <message>
         <source>Account</source>
         <translation>アカウント</translation>
-    </message>
-    <message>
-        <source>Devices</source>
-        <translation>デバイス</translation>
     </message>
     <message>
         <source>Shortcuts</source>
@@ -4758,6 +4774,41 @@
     <message>
         <source>Everyone you share with gets full control of this session.</source>
         <translation>共有した相手は全員、このセッションをフル操作できます。</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutSettings</name>
+    <message>
+        <source>Press a key. Delete removes this one.</source>
+        <translation>キーを押してください。Delete で削除します。</translation>
+    </message>
+    <message>
+        <source>Press a key.</source>
+        <translation>キーを押してください。</translation>
+    </message>
+    <message>
+        <source>Use a digit.</source>
+        <translation>数字を使ってください。</translation>
+    </message>
+    <message>
+        <source>%1 was %2.</source>
+        <translation>%1 は %2 に割り当てられていました。</translation>
+    </message>
+    <message>
+        <source>Reset all</source>
+        <translation>すべてリセット</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>セッション</translation>
+    </message>
+    <message>
+        <source>Navigate</source>
+        <translation>移動</translation>
+    </message>
+    <message>
+        <source>Add a key for %1</source>
+        <translation>%1 のショートカットを追加</translation>
     </message>
 </context>
 <context>
@@ -5029,6 +5080,10 @@
         <source>Sign out…</source>
         <translation>サインアウト…</translation>
     </message>
+    <message>
+        <source>Quit Kodosi</source>
+        <translation>Kodosi を終了</translation>
+    </message>
 </context>
 <context>
     <name>SignInSheet</name>
@@ -5185,50 +5240,6 @@
         <translation>おかえりなさい。何を作りましょうか？</translation>
     </message>
     <message>
-        <source>Appearance</source>
-        <translation>外観</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>自動</translation>
-    </message>
-    <message>
-        <source>Light</source>
-        <translation>ライト</translation>
-    </message>
-    <message>
-        <source>Dark</source>
-        <translation>ダーク</translation>
-    </message>
-    <message>
-        <source>Text size</source>
-        <translation>テキストサイズ</translation>
-    </message>
-    <message>
-        <source>Small</source>
-        <translation>小</translation>
-    </message>
-    <message>
-        <source>Normal</source>
-        <translation>標準</translation>
-    </message>
-    <message>
-        <source>Large</source>
-        <translation>大</translation>
-    </message>
-    <message>
-        <source>Larger</source>
-        <translation>特大</translation>
-    </message>
-    <message>
-        <source>App font</source>
-        <translation>アプリのフォント</translation>
-    </message>
-    <message>
-        <source>System</source>
-        <translation>システム</translation>
-    </message>
-    <message>
         <source>Keep terminals dark</source>
         <translation>ターミナルを常にダークにする</translation>
     </message>
@@ -5245,12 +5256,8 @@
         <translation>概要</translation>
     </message>
     <message>
-        <source>Reduce motion</source>
-        <translation>動きを減らす</translation>
-    </message>
-    <message>
-        <source>On in the system settings</source>
-        <translation>システム設定でオン</translation>
+        <source>Text</source>
+        <translation>テキスト</translation>
     </message>
     <message>
         <source>Font</source>
@@ -5275,6 +5282,10 @@
     <message>
         <source>Terminal line height</source>
         <translation>ターミナルの行の高さ</translation>
+    </message>
+    <message>
+        <source>Cursor and scrollback</source>
+        <translation>カーソルとスクロールバック</translation>
     </message>
     <message>
         <source>Cursor</source>
@@ -5319,6 +5330,10 @@
     <message>
         <source>Apply</source>
         <translation>適用</translation>
+    </message>
+    <message>
+        <source>Look</source>
+        <translation>見た目</translation>
     </message>
     <message>
         <source>A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.</source>

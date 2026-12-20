@@ -640,15 +640,11 @@ Item {
                                     elide: Text.ElideRight
                                 }
                                 KSwitch {
-                                    checked: adblockPopover.siteMode ? !root.adblockPaused : root.adblockEnabled
+                                    on: adblockPopover.siteMode ? !root.adblockPaused : root.adblockEnabled
                                     objectName: adblockPopover.siteMode ? "canvas.browser.adblock.site" : "canvas.browser.adblock.global"
                                     Accessible.id: objectName
                                     Accessible.name: adblockPopover.siteMode ? qsTr("Block on this site") : qsTr("Block ads and trackers")
-                                    onToggled: {
-                                        const wanted = checked;
-                                        checked = Qt.binding(() => adblockPopover.siteMode ? !root.adblockPaused : root.adblockEnabled);
-                                        video.step({ kind: "adblock", enabled: wanted, site: adblockPopover.siteMode });
-                                    }
+                                    onSwitched: wanted => video.step({ kind: "adblock", enabled: wanted, site: adblockPopover.siteMode })
                                 }
                             }
                         }

@@ -17,7 +17,6 @@ Item {
     readonly property bool thinkingStarts: rows.length === 0 || rows[rows.length - 1].kind === "person"
     property var opened: []
 
-    signal settingsRequested
     signal composerRequested
 
     function find(): void {
@@ -516,7 +515,7 @@ Item {
                                 visible: entry.row.tone === "signIn" && !entry.row.computer && entry.index === root.rows.length - 1
                                 compact: true
                                 text: qsTr("Open Settings")
-                                onClicked: root.settingsRequested()
+                                onClicked: Models.DesktopState.showSettings(Models.DesktopState.Dosi)
                             }
                         }
                     }

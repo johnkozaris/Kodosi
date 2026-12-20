@@ -17,7 +17,6 @@ Item {
     signal inspectSessionRequested(string sessionId)
     signal shareSessionRequested(string sessionId)
     signal resumeRequested()
-    signal devicesRequested()
     property bool interactionEnabled: true
     property bool dividerDragging: false
     property bool terminalFocusPending: false
@@ -296,7 +295,6 @@ Item {
                                                         .selectedSessionId
                                             onInspectSessionRequested: sessionId => root.inspectSessionRequested(sessionId)
                                             onShareSessionRequested: sessionId => root.shareSessionRequested(sessionId)
-                                            onDevicesRequested: root.devicesRequested()
                                             onCanvasRequested: section => Models.AppState.openCanvas(cell.sessionId, section)
                                         }
                                     }

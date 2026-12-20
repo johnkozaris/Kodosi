@@ -12,30 +12,30 @@ ColumnLayout {
     readonly property bool resetAsked: reset.resetId !== undefined && reset.thisDevice !== true
     property bool copied: false
 
-    function focusCode(): void {
+    /// Someone came here to approve a device: the keyboard goes to the code field, once.
+    function takeCodeFocus(): void {
+        if (!Models.DesktopState.focusesDeviceCode)
+            return;
+        Models.DesktopState.focusesDeviceCode = false;
         code.forceActiveFocus();
     }
 
     spacing: 18
 
-    EmptyState {
-        Layout.fillWidth: true
-        Layout.topMargin: 30
-        visible: !Models.Account.signedIn
-        title: qsTr("Sign in to see your devices")
-        art: IconTile { iconName: "pair"; tint: KodosiTheme.tileTeal; size: 48 }
+    Component.onCompleted: takeCodeFocus()
 
-        KButton {
-            variant: KButton.Primary
-            text: qsTr("Sign in")
-            onClicked: Models.DesktopState.signInRequested()
+    Connections {
+        function onFocusesDeviceCodeChanged() {
+            root.takeCodeFocus();
         }
+
+        target: Models.DesktopState
     }
     ColumnLayout {
         Layout.fillWidth: true
         Layout.topMargin: 10
         spacing: 16
-        visible: Models.Account.signedIn && !Models.Devices.localDeviceEnrolled
+        visible: !Models.Devices.localDeviceEnrolled
 
         Row {
             Layout.alignment: Qt.AlignHCenter
@@ -77,7 +77,7 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.Account.signedIn && Models.Devices.localDeviceEnrolled && root.resetAsked
+        visible: Models.Devices.localDeviceEnrolled && root.resetAsked
         title: qsTr("%1 asked to start fresh").arg(root.reset.deviceLabel ?? "")
         footer: qsTr("If nobody stops it, it can start fresh after %1, and all your devices lose access. Stop it unless you asked for it.").arg(Models.Devices.resetReadyAt)
 
@@ -99,7 +99,7 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.Account.signedIn && Models.Devices.devices.length > 0
+        visible: Models.Devices.devices.length > 0
         title: qsTr("Your devices")
 
         Repeater {
@@ -138,7 +138,7 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
+        visible: Models.Devices.localDeviceEnrolled
         title: qsTr("Add a device")
         footer: qsTr("A new phone scans a code from this computer. For another device, type the code that it shows.")
 
@@ -148,8 +148,6 @@ ColumnLayout {
             delegate: ListRow {
                 required property var modelData
 
-                iconName: "pair"
-                tint: KodosiTheme.tileTeal
                 title: modelData.deviceLabel
                 subtitle: qsTr("Waiting for approval")
 
@@ -157,8 +155,6 @@ ColumnLayout {
             }
         }
         ListRow {
-            iconName: "qr"
-            tint: KodosiTheme.accent
             title: qsTr("A new phone scans a code")
 
             KButton {
@@ -174,8 +170,6 @@ ColumnLayout {
             }
         }
         ListRow {
-            iconName: "pair"
-            tint: KodosiTheme.tileGreen
             title: qsTr("Code")
 
             KTextField {
@@ -208,13 +202,11 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
+        visible: Models.Devices.localDeviceEnrolled
         title: qsTr("If you lose all your devices")
         footer: qsTr("A recovery key approves a new device when you have no other device.")
 
         ListRow {
-            iconName: "key"
-            tint: KodosiTheme.tileAmber
             title: qsTr("Recovery key")
 
             KButton {

@@ -14,8 +14,12 @@ MenuItem {
     property string hint: ""
     property int badge: 0
     property bool destructive: false
+    /// Marks the chosen item among choices. The item shows what it is given and keeps no value of its own.
     property bool current: false
     readonly property color tone: !enabled ? KodosiTheme.inkFaint : destructive ? KodosiTheme.danger : KodosiTheme.ink
+
+    checked: current
+    onToggled: checked = Qt.binding(() => root.current)
 
     visible: !subMenu || (subMenu as KMenu)?.available !== false
     implicitHeight: visible ? 32 : 0
@@ -86,7 +90,7 @@ MenuItem {
             count: root.badge
         }
         KIcon {
-            visible: root.current || (root.checkable && root.checked)
+            visible: root.current
             Layout.preferredWidth: KodosiTheme.scaled(12)
             Layout.preferredHeight: KodosiTheme.scaled(12)
             name: "check"

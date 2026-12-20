@@ -26,16 +26,14 @@ struct AgentDefaults: View {
                 model(plan)
             }
             if info.fast {
-                SwitchRow(
-                    String(localized: "Fast mode"), subtitle: String(localized: "Answers faster and costs more."), symbol: .bolt,
-                    tint: info.kind.tint, isOn: Binding(get: { plan.fast }, set: { fast in choosePick { $0.fast = fast } }),
-                )
-                .accessibilityIdentifier("settings.agents.fast")
+                SwitchRow(String(localized: "Fast mode"), subtitle: String(localized: "Answers faster and costs more."),
+                          isOn: Binding(get: { plan.fast }, set: { fast in choosePick { $0.fast = fast } }))
+                    .accessibilityIdentifier("settings.agents.fast")
             }
             if info.chat {
                 let face = SessionFace(chat: plan.chat)
                 ModeSetting(
-                    title: String(localized: "Opens in"), detail: face.opening(ownChat: info.ownChat), symbol: face.symbol, tint: info.kind.tint,
+                    title: String(localized: "Opens in"), detail: face.opening(ownChat: info.ownChat),
                     options: [SessionFace.terminal, .chat].map { SegmentOption(value: $0 == .chat, title: $0.label) },
                     current: plan.chat, identifier: "settings.agents.view",
                 ) { chat in
@@ -45,8 +43,7 @@ struct AgentDefaults: View {
             if info.permissions.count > 1 {
                 let permissions = plan.permissions
                 ModeSetting(
-                    title: String(localized: "Permissions"), detail: permissions.detail(for: info.kind), symbol: permissions.symbol,
-                    tint: permissions == .unrestricted ? TileTint.amber : info.kind.tint,
+                    title: String(localized: "Permissions"), detail: permissions.detail(for: info.kind),
                     options: info.permissions.map { SegmentOption(value: $0, title: $0.label) }, current: permissions,
                     identifier: "settings.agents.permissions",
                 ) { permissions in
@@ -56,7 +53,7 @@ struct AgentDefaults: View {
             if !plan.outputs.isEmpty {
                 let output = plan.output
                 ModeSetting(
-                    title: String(localized: "Verbosity"), detail: output.detail, symbol: .lines, tint: TileTint.graphite,
+                    title: String(localized: "Verbosity"), detail: output.detail,
                     options: plan.outputs.map { SegmentOption(value: $0, title: $0.label) }, current: output,
                     identifier: "settings.agents.output",
                 ) { output in
@@ -90,7 +87,7 @@ struct AgentDefaults: View {
         let title = plan.model?.label ?? plan.modelId ?? String(localized: "Default")
         let level = plan.efforts.firstIndex { $0.id == plan.effortId }
         let context = plan.context
-        return ListRow(String(localized: "Model"), symbol: .agent, tint: info.kind.tint) {
+        return ListRow(String(localized: "Model")) {
             ChoiceButton(
                 title: title,
                 value: [title, level.map { plan.efforts[$0].label }, context?.label].compactMap(\.self).joined(separator: ", "),
@@ -195,26 +192,15 @@ private struct ChoiceButton<Content: View>: View {
 }
 
 private struct ModeSetting<Value: Hashable>: View {
-    @Environment(\.theme) private var theme
     let title: String
     let detail: String
-    let symbol: KodosiIcon
-    let tint: Color
     let options: [SegmentOption<Value>]
     let current: Value
     let identifier: String
     let pick: (Value) -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            IconTile(symbol: symbol, tint: tint, size: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title).appTextStyle(.body).foregroundStyle(theme.colors.ink)
-                Text(verbatim: detail).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.interpolate)
-            }
-            Spacer(minLength: 12)
+        ListRow(title, subtitle: detail) {
             SegmentedPill(selection: Binding(get: { current }, set: { picked in
                 if picked != current {
                     pick(picked)
@@ -222,7 +208,7 @@ private struct ModeSetting<Value: Hashable>: View {
             }), options: options, compact: true, identifier: identifier)
                 .fittingSettingsRow(LocalizedStringKey(title))
         }
-        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 52)
+        .wholeSubtitle()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(verbatim: title))
     }

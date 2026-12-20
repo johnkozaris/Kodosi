@@ -103,10 +103,9 @@ ColumnLayout {
                     KSwitch {
                         visible: row.modelData.kind === "toggle"
                         enabled: !row.locked
-                        checkable: false
-                        checked: row.value === "true"
+                        on: row.value === "true"
                         Accessible.name: row.modelData.label
-                        onClicked: root.chat.set(row.modelData.key, checked ? "false" : "true")
+                        onSwitched: wanted => root.chat.set(row.modelData.key, wanted ? "true" : "false")
                     }
                     KPicker {
                         visible: row.modelData.kind === "choice"

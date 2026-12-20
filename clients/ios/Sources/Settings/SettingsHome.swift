@@ -26,7 +26,7 @@ struct SettingsHome: View {
                 }
                 TerminalSection()
                 AgentsSection()
-                if account.isReady { SpeechSettings().id(account.userId) }
+                if account.isReady { SpeechSettings(symbol: .mic).id(account.userId) }
                 DocumentsSection()
                 NotificationsSection()
                 PrivacySection()

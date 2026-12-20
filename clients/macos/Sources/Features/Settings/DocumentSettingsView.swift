@@ -8,42 +8,36 @@ struct DocumentSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             ListGroup {
-                choice("Document viewer", ".docx", symbol: .liveDoc, tint: TileTint.blue, isOn: $viewers.documents)
+                choice("Document viewer", ".docx", isOn: $viewers.documents)
                     .accessibilityIdentifier("settings.documents.document")
                 if viewers.documents {
-                    choice("Pages", "Shows documents as printed pages", symbol: .pages, tint: TileTint.teal,
-                           isOn: $viewers.documentPages)
+                    choice("Pages", "Shows documents as printed pages", isOn: $viewers.documentPages)
                         .accessibilityIdentifier("settings.documents.document.pages")
-                    choice("Dark pages", "When Kodosi is dark", symbol: .moon, tint: TileTint.graphite,
-                           isOn: $viewers.darkDocuments)
+                    choice("Dark pages", "When Kodosi is dark", isOn: $viewers.darkDocuments)
                         .accessibilityIdentifier("settings.documents.document.dark")
                 }
             }
             ListGroup {
-                choice("Sheet viewer", ".xlsx", symbol: .sheet, tint: TileTint.green, isOn: $viewers.sheets)
+                choice("Sheet viewer", ".xlsx", isOn: $viewers.sheets)
                     .accessibilityIdentifier("settings.documents.sheet")
                 if viewers.sheets {
-                    choice("Dark sheets", "When Kodosi is dark", symbol: .moon, tint: TileTint.graphite,
-                           isOn: $viewers.darkSheets)
+                    choice("Dark sheets", "When Kodosi is dark", isOn: $viewers.darkSheets)
                         .accessibilityIdentifier("settings.documents.sheet.dark")
                 }
             }
             ListGroup {
-                choice("Presentation viewer", ".pptx", symbol: .presentation, tint: TileTint.amber,
-                       isOn: $viewers.presentations)
+                choice("Presentation viewer", ".pptx", isOn: $viewers.presentations)
                     .accessibilityIdentifier("settings.documents.presentation")
             }
             ListGroup {
-                choice("Text viewer", ".txt, .json, .yaml, .toml, .xml", symbol: .align, tint: TileTint.graphite,
-                       isOn: $viewers.texts)
+                choice("Text viewer", ".txt, .json, .yaml, .toml, .xml", isOn: $viewers.texts)
                     .accessibilityIdentifier("settings.documents.text")
             }
             ListGroup(footer: "Files whose viewer is off show as a preview.") {
-                choice("PDF viewer", ".pdf", symbol: .doc, tint: TileTint.red, isOn: $viewers.pdfs)
+                choice("PDF viewer", ".pdf", isOn: $viewers.pdfs)
                     .accessibilityIdentifier("settings.documents.pdf")
                 if viewers.pdfs {
-                    choice("Dark pages", "When Kodosi is dark", symbol: .moon, tint: TileTint.graphite,
-                           isOn: $viewers.darkPdfs)
+                    choice("Dark pages", "When Kodosi is dark", isOn: $viewers.darkPdfs)
                         .accessibilityIdentifier("settings.documents.pdf.dark")
                 }
             }
@@ -51,19 +45,7 @@ struct DocumentSettingsView: View {
         .animation(theme.motion.spring, value: viewers)
     }
 
-    private func choice(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, symbol: KodosiIcon, tint: Color,
-                        isOn: Binding<Bool>) -> some View
-    {
-        Toggle(isOn: isOn) {
-            HStack(spacing: 12) {
-                IconTile(symbol: symbol, tint: tint, size: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                    Text(subtitle).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                }
-            }
-        }
-        .padding(.horizontal, 14).frame(minHeight: 52)
-        .transition(AnyTransition.rise)
+    private func choice(_ title: String.LocalizationValue, _ subtitle: String.LocalizationValue, isOn: Binding<Bool>) -> some View {
+        SwitchRow(String(localized: title), subtitle: String(localized: subtitle), isOn: isOn).transition(AnyTransition.rise)
     }
 }

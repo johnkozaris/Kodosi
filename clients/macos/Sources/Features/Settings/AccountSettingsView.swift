@@ -2,7 +2,7 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
-struct DeviceSettingsView: View {
+struct AccountSettingsView: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @State private var code = ""
@@ -76,9 +76,7 @@ struct DeviceSettingsView: View {
                         if !deps.account.deviceRequests.isEmpty {
                             ListGroup {
                                 ForEach(deps.account.deviceRequests) { request in
-                                    ListRow(labels.request(request), subtitle: String(localized: "Waiting for approval"),
-                                            symbol: .pair, tint: TileTint.graphite)
-                                    {
+                                    ListRow(labels.request(request), subtitle: String(localized: "Waiting for approval")) {
                                         StatusSign(form: .hand)
                                     }
                                     .truncationMode(.middle)

@@ -19,6 +19,8 @@ class SessionCatalogModel;
 class DesktopStateModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(ActiveView activeView READ activeView WRITE setActiveView NOTIFY activeViewChanged FINAL)
+    Q_PROPERTY(SettingsSection settingsSection READ settingsSection WRITE setSettingsSection NOTIFY settingsSectionChanged FINAL)
+    Q_PROPERTY(bool focusesDeviceCode READ focusesDeviceCode WRITE setFocusesDeviceCode NOTIFY focusesDeviceCodeChanged FINAL)
     Q_PROPERTY(bool sidebarOpen READ sidebarOpen WRITE setSidebarOpen NOTIFY sidebarOpenChanged FINAL)
     Q_PROPERTY(bool projectsCollapsed READ projectsCollapsed WRITE setProjectsCollapsed NOTIFY projectsCollapsedChanged FINAL)
     Q_PROPERTY(bool groupUnreads READ groupUnreads WRITE setGroupUnreads NOTIFY groupUnreadsChanged FINAL)
@@ -49,11 +51,16 @@ class DesktopStateModel final : public QObject {
 public:
     enum ActiveView { Sessions, Projects, People, Settings };
     Q_ENUM(ActiveView)
+    /// The sections of Settings, in the order both desktop apps show them.
+    enum SettingsSection { General, Terminal, Agents, Dosi, Browser, Documents, Account, Shortcuts };
+    Q_ENUM(SettingsSection)
     enum StageLayoutMode { Grid, Focus };
     Q_ENUM(StageLayoutMode)
     explicit DesktopStateModel(std::unique_ptr<QSettings> settings, QObject* parent = nullptr);
     ~DesktopStateModel() override;
     ActiveView activeView() const { return m_activeView; }
+    SettingsSection settingsSection() const { return m_settingsSection; }
+    bool focusesDeviceCode() const { return m_focusesDeviceCode; }
     bool sidebarOpen() const { return m_sidebarOpen; }
     bool projectsCollapsed() const { return m_projectsCollapsed; }
     bool groupUnreads() const { return m_groupUnreads; }
@@ -83,6 +90,10 @@ public:
     StageLayoutMode stageLayoutMode() const { return m_mode; }
     QString lastError() const { return m_error; }
     void setActiveView(ActiveView value);
+    void setSettingsSection(SettingsSection value);
+    void setFocusesDeviceCode(bool value);
+    /// Opens Settings at a section. To approve a device, the Account section puts the keyboard in its code field.
+    Q_INVOKABLE void showSettings(SettingsSection section, bool focusesDeviceCode = false);
     void setSidebarOpen(bool value);
     void setProjectsCollapsed(bool value);
     void setGroupUnreads(bool value);
@@ -138,6 +149,8 @@ signals:
     void watchingChanged();
     void onScreenChanged();
     void activeViewChanged();
+    void settingsSectionChanged();
+    void focusesDeviceCodeChanged();
     void sidebarOpenChanged();
     void projectsCollapsedChanged();
     void groupUnreadsChanged();
@@ -166,6 +179,8 @@ signals:
     void dosiFindRequested();
     /// The person asked to sign in, or to go on with it. The window shows the sign-in sheet.
     void signInRequested();
+    /// The person asked to quit. The window asks first when sessions would stop.
+    void quitRequested();
     void notesOnTopChanged();
 
 protected:
@@ -200,6 +215,8 @@ private:
     QString m_launcherFolder;
     QVariantMap m_launcherRemoteFolders;
     ActiveView m_activeView = Sessions;
+    SettingsSection m_settingsSection = General;
+    bool m_focusesDeviceCode = false;
     bool m_sidebarOpen = true;
     bool m_projectsCollapsed = false;
     bool m_groupUnreads = false;

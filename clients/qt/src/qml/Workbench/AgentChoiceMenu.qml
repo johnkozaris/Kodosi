@@ -23,8 +23,7 @@ KMenu {
 
             text: modelData.label
             hint: modelData.detail || ""
-            checkable: true
-            checked: modelData.id === root.current
+            current: modelData.id === root.current
             enabled: modelData.enabled !== false
             objectName: root.objectName + "." + modelData.id
             onTriggered: {

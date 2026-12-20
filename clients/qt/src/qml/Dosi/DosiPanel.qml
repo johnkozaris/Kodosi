@@ -8,7 +8,6 @@ import Kodosi.Models 1.0 as Models
 FocusScope {
     id: root
 
-    signal settingsRequested
 
     objectName: "dosi.panel"
     Accessible.role: Accessible.Pane
@@ -40,7 +39,6 @@ FocusScope {
             listening: composer.focused
             opacity: arrive.progress
             transform: Arrive { id: arrive; delay: 120; rise: 8 }
-            onSettingsRequested: root.settingsRequested()
             onComposerRequested: {
                 composer.focusField()
                 composer.toEnd()

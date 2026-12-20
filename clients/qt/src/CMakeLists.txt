@@ -13,8 +13,10 @@ set_source_files_properties(
 set_source_files_properties(
     qml/Settings/GeneralSettings.qml
     qml/Settings/DeviceSettings.qml
+    qml/Settings/AccountSettings.qml
+    qml/Settings/SectionBar.qml
     qml/Settings/TerminalSettings.qml
-    qml/Settings/KeyboardSettings.qml
+    qml/Settings/ShortcutSettings.qml
     qml/Settings/AgentSettings.qml
     qml/Settings/AgentDefaults.qml
     qml/Settings/DosiSettings.qml
@@ -340,8 +342,10 @@ qt_add_qml_module(kodosi-ui
         qml/Settings/SettingsView.qml
         qml/Settings/GeneralSettings.qml
         qml/Settings/DeviceSettings.qml
+        qml/Settings/AccountSettings.qml
+        qml/Settings/SectionBar.qml
         qml/Settings/TerminalSettings.qml
-        qml/Settings/KeyboardSettings.qml
+        qml/Settings/ShortcutSettings.qml
         qml/Settings/AgentSettings.qml
         qml/Settings/AgentDefaults.qml
         qml/Settings/BrowserSettings.qml
@@ -444,6 +448,7 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/LightRim.qml
         qml/Controls/ListGroup.qml
         qml/Controls/ListRow.qml
+        qml/Controls/SwitchRow.qml
         qml/Controls/NewDot.qml
         qml/Controls/NoticePill.qml
         qml/Controls/PersonAvatar.qml

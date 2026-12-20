@@ -171,11 +171,7 @@ AbstractButton {
             objectName: "sidebar.about"
             onTriggered: root.aboutRequested()
         }
-        MenuSeparator {
-            visible: Models.Account.signedIn
-            height: visible ? implicitHeight : 0
-            contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline }
-        }
+        MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: KodosiTheme.hairline } }
         KMenuItem {
             visible: Models.Account.signedIn
             height: visible ? implicitHeight : 0
@@ -183,6 +179,12 @@ AbstractButton {
             iconName: "leave"
             objectName: "sidebar.signOut"
             onTriggered: signOut.open()
+        }
+        KMenuItem {
+            text: qsTr("Quit Kodosi")
+            iconName: "power"
+            objectName: "sidebar.quit"
+            onTriggered: Models.DesktopState.quitRequested()
         }
     }
     SignOutDialog {

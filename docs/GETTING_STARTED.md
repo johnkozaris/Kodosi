@@ -347,7 +347,7 @@ you only want the transcript.
 
 - To see and control a computer from your phone or another computer, turn on sharing on that
   computer: **Let my other devices see and control this Mac** in **Settings › General** on a Mac,
-  or **Let my other devices see and control this computer** in **Settings › Account** on Linux and
+  or **Let my other devices see and control this computer** in **Settings › General** on Linux and
   Windows.
   - On a Mac, viewing the screen requires screen recording permission. Controlling the Mac needs
     a separate permission. For either, **Allow…** in the same settings or on that Mac's canvas

@@ -9,6 +9,125 @@
     </message>
 </context>
 <context>
+    <name>AccountSettings</name>
+    <message>
+        <source>Kodosi keeps your sign-in in the system keychain.</source>
+        <translation>Kodosi는 로그인 정보를 시스템 키체인에 보관해요.</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in private files in %1.</source>
+        <translation>Kodosi는 로그인 정보를 %1의 비공개 파일에 보관해요.</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
+        <translation>Kodosi는 로그인 정보를 Windows가 보호하는 파일로 %1에 보관해요.</translation>
+    </message>
+    <message>
+        <source>Signing in again</source>
+        <translation>다시 로그인하는 중</translation>
+    </message>
+    <message>
+        <source>Not signed in</source>
+        <translation>로그인 안 됨</translation>
+    </message>
+    <message>
+        <source>Signed in</source>
+        <translation>로그인됨</translation>
+    </message>
+    <message>
+        <source>Kodosi signs you in when it reaches the server.</source>
+        <translation>서버에 연결되면 Kodosi가 로그인해 줘요.</translation>
+    </message>
+    <message>
+        <source>Update Kodosi to sign in.</source>
+        <translation>로그인하려면 Kodosi를 업데이트하세요.</translation>
+    </message>
+    <message>
+        <source>The Kodosi server does not answer. Kodosi tries again.</source>
+        <translation>Kodosi 서버가 응답하지 않아요. 자동으로 다시 시도해요.</translation>
+    </message>
+    <message>
+        <source>Unlock the keychain. Kodosi tries again.</source>
+        <translation>키체인 잠금을 해제하세요. 자동으로 다시 시도해요.</translation>
+    </message>
+    <message>
+        <source>Kodosi cannot read your sign-in in %1.</source>
+        <translation>Kodosi가 %1에 있는 로그인 정보를 읽을 수 없어요.</translation>
+    </message>
+    <message>
+        <source>Your sessions work without an account.</source>
+        <translation>세션은 계정 없이도 쓸 수 있어요.</translation>
+    </message>
+    <message>
+        <source>Sign out…</source>
+        <translation>로그아웃…</translation>
+    </message>
+    <message>
+        <source>Signing in…</source>
+        <translation>로그인 중…</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>다시 시도</translation>
+    </message>
+    <message>
+        <source>Sign in</source>
+        <translation>로그인</translation>
+    </message>
+    <message>
+        <source>Confirm the deletion in your browser</source>
+        <translation>브라우저에서 삭제를 확인하세요</translation>
+    </message>
+    <message>
+        <source>Delete your account</source>
+        <translation>계정 삭제</translation>
+    </message>
+    <message>
+        <source>Kodosi waits for your confirmation on the page.</source>
+        <translation>Kodosi가 페이지에서 확인해 주길 기다리고 있어요.</translation>
+    </message>
+    <message>
+        <source>Removes your account, devices and friends.</source>
+        <translation>계정, 기기, 친구를 삭제해요.</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>삭제…</translation>
+    </message>
+    <message>
+        <source>Open the page</source>
+        <translation>페이지 열기</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>취소</translation>
+    </message>
+    <message>
+        <source>Delete your Kodosi account?</source>
+        <translation>Kodosi 계정을 삭제할까요?</translation>
+    </message>
+    <message>
+        <source>Delete Account</source>
+        <translation>계정 삭제</translation>
+    </message>
+    <message>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
+        <translation>Kodosi가 내 기기, 친구, 공유를 삭제해요. 다른 프로젝트에 쓴 글은 그대로 남아요.</translation>
+    </message>
+    <message>
+        <source>These projects close for everyone in them: %1.</source>
+        <translation>다음 프로젝트는 모든 참여자에게 닫혀요: %1.</translation>
+    </message>
+    <message>
+        <source>Your notes stay on this device.</source>
+        <translation>노트는 이 기기에 남아요.</translation>
+    </message>
+    <message>
+        <source>The sessions on this computer keep running. You cannot undo this.</source>
+        <translation>이 컴퓨터의 세션은 계속 실행돼요. 되돌릴 수 없어요.</translation>
+    </message>
+</context>
+<context>
     <name>ActivityLine</name>
     <message>
         <source>%1%</source>
@@ -1641,14 +1760,6 @@
 <context>
     <name>DeviceSettings</name>
     <message>
-        <source>Sign in to see your devices</source>
-        <translation>기기를 보려면 로그인하세요</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>로그인</translation>
-    </message>
-    <message>
         <source>Approve this computer</source>
         <translation>이 컴퓨터 승인</translation>
     </message>
@@ -2666,108 +2777,12 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Cancel</source>
-        <translation>취소</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in the system keychain.</source>
-        <translation>Kodosi는 로그인 정보를 시스템 키체인에 보관해요.</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in private files in %1.</source>
-        <translation>Kodosi는 로그인 정보를 %1의 비공개 파일에 보관해요.</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
-        <translation>Kodosi는 로그인 정보를 Windows가 보호하는 파일로 %1에 보관해요.</translation>
-    </message>
-    <message>
-        <source>Signing in again</source>
-        <translation>다시 로그인하는 중</translation>
-    </message>
-    <message>
-        <source>Not signed in</source>
-        <translation>로그인 안 됨</translation>
-    </message>
-    <message>
-        <source>Signed in</source>
-        <translation>로그인됨</translation>
-    </message>
-    <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>서버에 연결되면 Kodosi가 로그인해 줘요.</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>로그인하려면 Kodosi를 업데이트하세요.</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>Kodosi 서버가 응답하지 않아요. 자동으로 다시 시도해요.</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>키체인 잠금을 해제하세요. 자동으로 다시 시도해요.</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Kodosi가 %1에 있는 로그인 정보를 읽을 수 없어요.</translation>
-    </message>
-    <message>
-        <source>Your sessions work without an account.</source>
-        <translation>세션은 계정 없이도 쓸 수 있어요.</translation>
-    </message>
-    <message>
-        <source>Sign out…</source>
-        <translation>로그아웃…</translation>
-    </message>
-    <message>
-        <source>Signing in…</source>
-        <translation>로그인 중…</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>다시 시도</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>로그인</translation>
-    </message>
-    <message>
-        <source>Confirm the deletion in your browser</source>
-        <translation>브라우저에서 삭제를 확인하세요</translation>
-    </message>
-    <message>
-        <source>Delete your account</source>
-        <translation>계정 삭제</translation>
-    </message>
-    <message>
-        <source>Kodosi waits for your confirmation on the page.</source>
-        <translation>Kodosi가 페이지에서 확인해 주길 기다리고 있어요.</translation>
-    </message>
-    <message>
-        <source>Removes your account, devices and friends.</source>
-        <translation>계정, 기기, 친구를 삭제해요.</translation>
-    </message>
-    <message>
-        <source>Delete…</source>
-        <translation>삭제…</translation>
-    </message>
-    <message>
-        <source>Open the page</source>
-        <translation>페이지 열기</translation>
-    </message>
-    <message>
         <source>Language</source>
         <translation>언어</translation>
     </message>
     <message>
         <source>Quit and reopen Kodosi to switch to %1.</source>
         <translation>%1(으)로 바꾸려면 Kodosi를 종료하고 다시 여세요.</translation>
-    </message>
-    <message>
-        <source>Kodosi uses the language of your system unless you choose another.</source>
-        <translation>Kodosi는 시스템 언어를 써요. 다른 언어를 고를 수도 있어요.</translation>
     </message>
     <message>
         <source>Same as the system</source>
@@ -2826,26 +2841,6 @@
         <translation>캔버스는 직접 열어요. 새로운 내용은 버튼에 표시돼요.</translation>
     </message>
     <message>
-        <source>Quit Kodosi</source>
-        <translation>Kodosi 종료</translation>
-    </message>
-    <message>
-        <source>Your sessions keep running after Kodosi quits.</source>
-        <translation>Kodosi를 종료해도 세션은 계속 실행돼요.</translation>
-    </message>
-    <message>
-        <source>Your sessions stop until Kodosi opens again.</source>
-        <translation>Kodosi를 다시 열 때까지 세션이 멈춰요.</translation>
-    </message>
-    <message>
-        <source>Quit</source>
-        <translation>종료</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>화면</translation>
-    </message>
-    <message>
         <source>Kodosi shows who is watching and lets you stop it.</source>
         <translation>Kodosi가 누가 보고 있는지 보여 주고, 중단할 수도 있어요.</translation>
     </message>
@@ -2854,12 +2849,84 @@
         <translation>내 다른 기기에서 이 컴퓨터를 보고 제어할 수 있게 하기</translation>
     </message>
     <message>
+        <source>Look</source>
+        <translation>화면 표시</translation>
+    </message>
+    <message>
+        <source>Appearance</source>
+        <translation>모양</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>자동</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>라이트</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>다크</translation>
+    </message>
+    <message>
+        <source>Text size</source>
+        <translation>텍스트 크기</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>작게</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>보통</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>크게</translation>
+    </message>
+    <message>
+        <source>Larger</source>
+        <translation>더 크게</translation>
+    </message>
+    <message>
+        <source>App font</source>
+        <translation>앱 글꼴</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>시스템</translation>
+    </message>
+    <message>
+        <source>Reduce motion</source>
+        <translation>동작 줄이기</translation>
+    </message>
+    <message>
+        <source>On in the system settings</source>
+        <translation>시스템 설정에서 켜짐</translation>
+    </message>
+    <message>
+        <source>Language and window</source>
+        <translation>언어 및 윈도우</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>이 컴퓨터</translation>
+    </message>
+    <message>
         <source>Allow on this computer</source>
         <translation>이 컴퓨터에서 허용</translation>
     </message>
     <message>
         <source>Allow…</source>
         <translation>허용…</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>정보</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>버전 %1</translation>
     </message>
     <message>
         <source>Privacy policy</source>
@@ -2872,30 +2939,6 @@
     <message>
         <source>Support</source>
         <translation>지원</translation>
-    </message>
-    <message>
-        <source>Delete your Kodosi account?</source>
-        <translation>Kodosi 계정을 삭제할까요?</translation>
-    </message>
-    <message>
-        <source>Delete Account</source>
-        <translation>계정 삭제</translation>
-    </message>
-    <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Kodosi가 내 기기, 친구, 공유를 삭제해요. 다른 프로젝트에 쓴 글은 그대로 남아요.</translation>
-    </message>
-    <message>
-        <source>These projects close for everyone in them: %1.</source>
-        <translation>다음 프로젝트는 모든 참여자에게 닫혀요: %1.</translation>
-    </message>
-    <message>
-        <source>Your notes stay on this device.</source>
-        <translation>노트는 이 기기에 남아요.</translation>
-    </message>
-    <message>
-        <source>The sessions on this computer keep running. You cannot undo this.</source>
-        <translation>이 컴퓨터의 세션은 계속 실행돼요. 되돌릴 수 없어요.</translation>
     </message>
 </context>
 <context>
@@ -3033,33 +3076,6 @@
     <message>
         <source>Dosi&apos;s work on this computer stops.</source>
         <translation>이 컴퓨터에서 진행 중인 Dosi의 작업이 멈춰요.</translation>
-    </message>
-</context>
-<context>
-    <name>KeyboardSettings</name>
-    <message>
-        <source>Press a key. Delete removes this one.</source>
-        <translation>키를 누르세요. Delete를 누르면 이 단축키가 지워져요.</translation>
-    </message>
-    <message>
-        <source>Press a key.</source>
-        <translation>키를 누르세요.</translation>
-    </message>
-    <message>
-        <source>Use a digit.</source>
-        <translation>숫자를 사용하세요.</translation>
-    </message>
-    <message>
-        <source>%1 was %2.</source>
-        <translation>%1은(는) %2에 지정되어 있었어요.</translation>
-    </message>
-    <message>
-        <source>Reset all</source>
-        <translation>모두 초기화</translation>
-    </message>
-    <message>
-        <source>Add a key for %1</source>
-        <translation>%1 단축키 추가</translation>
     </message>
 </context>
 <context>
@@ -4665,6 +4681,10 @@
         <translation>터미널</translation>
     </message>
     <message>
+        <source>General</source>
+        <translation>일반</translation>
+    </message>
+    <message>
         <source>Agents</source>
         <translation>에이전트</translation>
     </message>
@@ -4679,10 +4699,6 @@
     <message>
         <source>Account</source>
         <translation>계정</translation>
-    </message>
-    <message>
-        <source>Devices</source>
-        <translation>기기</translation>
     </message>
     <message>
         <source>Shortcuts</source>
@@ -4758,6 +4774,41 @@
     <message>
         <source>Everyone you share with gets full control of this session.</source>
         <translation>공유한 사람은 모두 이 세션에 대한 전체 권한을 가져요.</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutSettings</name>
+    <message>
+        <source>Press a key. Delete removes this one.</source>
+        <translation>키를 누르세요. Delete를 누르면 이 단축키가 지워져요.</translation>
+    </message>
+    <message>
+        <source>Press a key.</source>
+        <translation>키를 누르세요.</translation>
+    </message>
+    <message>
+        <source>Use a digit.</source>
+        <translation>숫자를 사용하세요.</translation>
+    </message>
+    <message>
+        <source>%1 was %2.</source>
+        <translation>%1은(는) %2에 지정되어 있었어요.</translation>
+    </message>
+    <message>
+        <source>Reset all</source>
+        <translation>모두 초기화</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>세션</translation>
+    </message>
+    <message>
+        <source>Navigate</source>
+        <translation>탐색</translation>
+    </message>
+    <message>
+        <source>Add a key for %1</source>
+        <translation>%1 단축키 추가</translation>
     </message>
 </context>
 <context>
@@ -5029,6 +5080,10 @@
         <source>Sign out…</source>
         <translation>로그아웃…</translation>
     </message>
+    <message>
+        <source>Quit Kodosi</source>
+        <translation>Kodosi 종료</translation>
+    </message>
 </context>
 <context>
     <name>SignInSheet</name>
@@ -5185,50 +5240,6 @@
         <translation>다시 오셨네요! 오늘은 뭘 만들어 볼까요?</translation>
     </message>
     <message>
-        <source>Appearance</source>
-        <translation>모양</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>자동</translation>
-    </message>
-    <message>
-        <source>Light</source>
-        <translation>라이트</translation>
-    </message>
-    <message>
-        <source>Dark</source>
-        <translation>다크</translation>
-    </message>
-    <message>
-        <source>Text size</source>
-        <translation>텍스트 크기</translation>
-    </message>
-    <message>
-        <source>Small</source>
-        <translation>작게</translation>
-    </message>
-    <message>
-        <source>Normal</source>
-        <translation>보통</translation>
-    </message>
-    <message>
-        <source>Large</source>
-        <translation>크게</translation>
-    </message>
-    <message>
-        <source>Larger</source>
-        <translation>더 크게</translation>
-    </message>
-    <message>
-        <source>App font</source>
-        <translation>앱 글꼴</translation>
-    </message>
-    <message>
-        <source>System</source>
-        <translation>시스템</translation>
-    </message>
-    <message>
         <source>Keep terminals dark</source>
         <translation>터미널 항상 다크로 유지</translation>
     </message>
@@ -5245,12 +5256,8 @@
         <translation>요약</translation>
     </message>
     <message>
-        <source>Reduce motion</source>
-        <translation>동작 줄이기</translation>
-    </message>
-    <message>
-        <source>On in the system settings</source>
-        <translation>시스템 설정에서 켜짐</translation>
+        <source>Text</source>
+        <translation>텍스트</translation>
     </message>
     <message>
         <source>Font</source>
@@ -5275,6 +5282,10 @@
     <message>
         <source>Terminal line height</source>
         <translation>터미널 줄 높이</translation>
+    </message>
+    <message>
+        <source>Cursor and scrollback</source>
+        <translation>커서 및 스크롤백</translation>
     </message>
     <message>
         <source>Cursor</source>
@@ -5319,6 +5330,10 @@
     <message>
         <source>Apply</source>
         <translation>적용</translation>
+    </message>
+    <message>
+        <source>Look</source>
+        <translation>화면 표시</translation>
     </message>
     <message>
         <source>A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.</source>

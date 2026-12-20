@@ -9,6 +9,125 @@
     </message>
 </context>
 <context>
+    <name>AccountSettings</name>
+    <message>
+        <source>Kodosi keeps your sign-in in the system keychain.</source>
+        <translation>Kodosi conserve votre connexion dans le trousseau du système.</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in private files in %1.</source>
+        <translation>Kodosi conserve votre connexion dans des fichiers privés, dans %1.</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
+        <translation>Kodosi conserve votre connexion dans des fichiers que Windows protège pour vous, dans %1.</translation>
+    </message>
+    <message>
+        <source>Signing in again</source>
+        <translation>Reconnexion</translation>
+    </message>
+    <message>
+        <source>Not signed in</source>
+        <translation>Non connecté</translation>
+    </message>
+    <message>
+        <source>Signed in</source>
+        <translation>Connecté</translation>
+    </message>
+    <message>
+        <source>Kodosi signs you in when it reaches the server.</source>
+        <translation>Kodosi vous connecte dès qu&apos;il joint le serveur.</translation>
+    </message>
+    <message>
+        <source>Update Kodosi to sign in.</source>
+        <translation>Mettez Kodosi à jour pour vous connecter.</translation>
+    </message>
+    <message>
+        <source>The Kodosi server does not answer. Kodosi tries again.</source>
+        <translation>Le serveur Kodosi ne répond pas. Kodosi va réessayer.</translation>
+    </message>
+    <message>
+        <source>Unlock the keychain. Kodosi tries again.</source>
+        <translation>Déverrouillez le trousseau. Kodosi va réessayer.</translation>
+    </message>
+    <message>
+        <source>Kodosi cannot read your sign-in in %1.</source>
+        <translation>Kodosi ne peut pas lire votre connexion dans %1.</translation>
+    </message>
+    <message>
+        <source>Your sessions work without an account.</source>
+        <translation>Vos sessions fonctionnent sans compte.</translation>
+    </message>
+    <message>
+        <source>Sign out…</source>
+        <translation>Se déconnecter…</translation>
+    </message>
+    <message>
+        <source>Signing in…</source>
+        <translation>Connexion…</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Réessayer</translation>
+    </message>
+    <message>
+        <source>Sign in</source>
+        <translation>Se connecter</translation>
+    </message>
+    <message>
+        <source>Confirm the deletion in your browser</source>
+        <translation>Confirmez la suppression dans votre navigateur</translation>
+    </message>
+    <message>
+        <source>Delete your account</source>
+        <translation>Supprimer votre compte</translation>
+    </message>
+    <message>
+        <source>Kodosi waits for your confirmation on the page.</source>
+        <translation>Kodosi attend votre confirmation sur la page.</translation>
+    </message>
+    <message>
+        <source>Removes your account, devices and friends.</source>
+        <translation>Supprime votre compte, vos appareils et vos amis.</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Supprimer…</translation>
+    </message>
+    <message>
+        <source>Open the page</source>
+        <translation>Ouvrir la page</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Delete your Kodosi account?</source>
+        <translation>Supprimer votre compte Kodosi&#xa0;?</translation>
+    </message>
+    <message>
+        <source>Delete Account</source>
+        <translation>Supprimer le compte</translation>
+    </message>
+    <message>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
+        <translation>Kodosi supprime vos appareils, vos amis et vos partages. Ce que vous avez écrit dans d&apos;autres projets y reste.</translation>
+    </message>
+    <message>
+        <source>These projects close for everyone in them: %1.</source>
+        <translation>Ces projets se ferment pour tous leurs membres&#xa0;: %1.</translation>
+    </message>
+    <message>
+        <source>Your notes stay on this device.</source>
+        <translation>Vos notes restent sur cet appareil.</translation>
+    </message>
+    <message>
+        <source>The sessions on this computer keep running. You cannot undo this.</source>
+        <translation>Les sessions de cet ordinateur continuent de fonctionner. Cette action est irréversible.</translation>
+    </message>
+</context>
+<context>
     <name>ActivityLine</name>
     <message>
         <source>%1%</source>
@@ -1653,14 +1772,6 @@
 <context>
     <name>DeviceSettings</name>
     <message>
-        <source>Sign in to see your devices</source>
-        <translation>Connectez-vous pour voir vos appareils</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>Se connecter</translation>
-    </message>
-    <message>
         <source>Approve this computer</source>
         <translation>Approuver cet ordinateur</translation>
     </message>
@@ -2679,108 +2790,12 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in the system keychain.</source>
-        <translation>Kodosi conserve votre connexion dans le trousseau du système.</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in private files in %1.</source>
-        <translation>Kodosi conserve votre connexion dans des fichiers privés, dans %1.</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
-        <translation>Kodosi conserve votre connexion dans des fichiers que Windows protège pour vous, dans %1.</translation>
-    </message>
-    <message>
-        <source>Signing in again</source>
-        <translation>Reconnexion</translation>
-    </message>
-    <message>
-        <source>Not signed in</source>
-        <translation>Non connecté</translation>
-    </message>
-    <message>
-        <source>Signed in</source>
-        <translation>Connecté</translation>
-    </message>
-    <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>Kodosi vous connecte dès qu&apos;il joint le serveur.</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>Mettez Kodosi à jour pour vous connecter.</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>Le serveur Kodosi ne répond pas. Kodosi va réessayer.</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>Déverrouillez le trousseau. Kodosi va réessayer.</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Kodosi ne peut pas lire votre connexion dans %1.</translation>
-    </message>
-    <message>
-        <source>Your sessions work without an account.</source>
-        <translation>Vos sessions fonctionnent sans compte.</translation>
-    </message>
-    <message>
-        <source>Sign out…</source>
-        <translation>Se déconnecter…</translation>
-    </message>
-    <message>
-        <source>Signing in…</source>
-        <translation>Connexion…</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Réessayer</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>Se connecter</translation>
-    </message>
-    <message>
-        <source>Confirm the deletion in your browser</source>
-        <translation>Confirmez la suppression dans votre navigateur</translation>
-    </message>
-    <message>
-        <source>Delete your account</source>
-        <translation>Supprimer votre compte</translation>
-    </message>
-    <message>
-        <source>Kodosi waits for your confirmation on the page.</source>
-        <translation>Kodosi attend votre confirmation sur la page.</translation>
-    </message>
-    <message>
-        <source>Removes your account, devices and friends.</source>
-        <translation>Supprime votre compte, vos appareils et vos amis.</translation>
-    </message>
-    <message>
-        <source>Delete…</source>
-        <translation>Supprimer…</translation>
-    </message>
-    <message>
-        <source>Open the page</source>
-        <translation>Ouvrir la page</translation>
-    </message>
-    <message>
         <source>Language</source>
         <translation>Langue</translation>
     </message>
     <message>
         <source>Quit and reopen Kodosi to switch to %1.</source>
         <translation>Quittez Kodosi et rouvrez-le pour passer en %1.</translation>
-    </message>
-    <message>
-        <source>Kodosi uses the language of your system unless you choose another.</source>
-        <translation>Kodosi utilise la langue de votre système, sauf si vous en choisissez une autre.</translation>
     </message>
     <message>
         <source>Same as the system</source>
@@ -2839,26 +2854,6 @@
         <translation>Vous ouvrez le canvas vous-même. Ses boutons montrent ce qui est nouveau.</translation>
     </message>
     <message>
-        <source>Quit Kodosi</source>
-        <translation>Quitter Kodosi</translation>
-    </message>
-    <message>
-        <source>Your sessions keep running after Kodosi quits.</source>
-        <translation>Vos sessions continuent après la fermeture de Kodosi.</translation>
-    </message>
-    <message>
-        <source>Your sessions stop until Kodosi opens again.</source>
-        <translation>Vos sessions s’arrêtent jusqu’à la réouverture de Kodosi.</translation>
-    </message>
-    <message>
-        <source>Quit</source>
-        <translation>Quitter</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>Écran</translation>
-    </message>
-    <message>
         <source>Kodosi shows who is watching and lets you stop it.</source>
         <translation>Kodosi indique qui regarde et vous permet d’arrêter.</translation>
     </message>
@@ -2867,12 +2862,84 @@
         <translation>Permettre à mes autres appareils de voir et contrôler cet ordinateur</translation>
     </message>
     <message>
+        <source>Look</source>
+        <translation>Aspect</translation>
+    </message>
+    <message>
+        <source>Appearance</source>
+        <translation>Apparence</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Clair</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Sombre</translation>
+    </message>
+    <message>
+        <source>Text size</source>
+        <translation>Taille du texte</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Petite</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Normale</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>Grande</translation>
+    </message>
+    <message>
+        <source>Larger</source>
+        <translation>Plus grande</translation>
+    </message>
+    <message>
+        <source>App font</source>
+        <translation>Police de l&apos;app</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>Système</translation>
+    </message>
+    <message>
+        <source>Reduce motion</source>
+        <translation>Réduire les animations</translation>
+    </message>
+    <message>
+        <source>On in the system settings</source>
+        <translation>Activé dans les réglages du système</translation>
+    </message>
+    <message>
+        <source>Language and window</source>
+        <translation>Langue et fenêtre</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>Cet ordinateur</translation>
+    </message>
+    <message>
         <source>Allow on this computer</source>
         <translation>Autoriser sur cet ordinateur</translation>
     </message>
     <message>
         <source>Allow…</source>
         <translation>Autoriser…</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>À propos</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Version %1</translation>
     </message>
     <message>
         <source>Privacy policy</source>
@@ -2885,30 +2952,6 @@
     <message>
         <source>Support</source>
         <translation>Assistance</translation>
-    </message>
-    <message>
-        <source>Delete your Kodosi account?</source>
-        <translation>Supprimer votre compte Kodosi&#xa0;?</translation>
-    </message>
-    <message>
-        <source>Delete Account</source>
-        <translation>Supprimer le compte</translation>
-    </message>
-    <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Kodosi supprime vos appareils, vos amis et vos partages. Ce que vous avez écrit dans d&apos;autres projets y reste.</translation>
-    </message>
-    <message>
-        <source>These projects close for everyone in them: %1.</source>
-        <translation>Ces projets se ferment pour tous leurs membres&#xa0;: %1.</translation>
-    </message>
-    <message>
-        <source>Your notes stay on this device.</source>
-        <translation>Vos notes restent sur cet appareil.</translation>
-    </message>
-    <message>
-        <source>The sessions on this computer keep running. You cannot undo this.</source>
-        <translation>Les sessions de cet ordinateur continuent de fonctionner. Cette action est irréversible.</translation>
     </message>
 </context>
 <context>
@@ -3047,33 +3090,6 @@
     <message>
         <source>Dosi&apos;s work on this computer stops.</source>
         <translation>Le travail de Dosi sur cet ordinateur s&apos;arrête.</translation>
-    </message>
-</context>
-<context>
-    <name>KeyboardSettings</name>
-    <message>
-        <source>Press a key. Delete removes this one.</source>
-        <translation>Appuyez sur une touche. Suppr retire ce raccourci.</translation>
-    </message>
-    <message>
-        <source>Press a key.</source>
-        <translation>Appuyez sur une touche.</translation>
-    </message>
-    <message>
-        <source>Use a digit.</source>
-        <translation>Utilisez un chiffre.</translation>
-    </message>
-    <message>
-        <source>%1 was %2.</source>
-        <translation>%1 était attribué à %2.</translation>
-    </message>
-    <message>
-        <source>Reset all</source>
-        <translation>Tout réinitialiser</translation>
-    </message>
-    <message>
-        <source>Add a key for %1</source>
-        <translation>Ajouter un raccourci pour %1</translation>
     </message>
 </context>
 <context>
@@ -4687,6 +4703,10 @@
         <translation>Terminal</translation>
     </message>
     <message>
+        <source>General</source>
+        <translation>Général</translation>
+    </message>
+    <message>
         <source>Agents</source>
         <translation>Agents</translation>
     </message>
@@ -4701,10 +4721,6 @@
     <message>
         <source>Account</source>
         <translation>Compte</translation>
-    </message>
-    <message>
-        <source>Devices</source>
-        <translation>Appareils</translation>
     </message>
     <message>
         <source>Shortcuts</source>
@@ -4780,6 +4796,41 @@
     <message>
         <source>Everyone you share with gets full control of this session.</source>
         <translation>Toutes les personnes avec qui vous partagez obtiennent le contrôle total de cette session.</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutSettings</name>
+    <message>
+        <source>Press a key. Delete removes this one.</source>
+        <translation>Appuyez sur une touche. Suppr retire ce raccourci.</translation>
+    </message>
+    <message>
+        <source>Press a key.</source>
+        <translation>Appuyez sur une touche.</translation>
+    </message>
+    <message>
+        <source>Use a digit.</source>
+        <translation>Utilisez un chiffre.</translation>
+    </message>
+    <message>
+        <source>%1 was %2.</source>
+        <translation>%1 était attribué à %2.</translation>
+    </message>
+    <message>
+        <source>Reset all</source>
+        <translation>Tout réinitialiser</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>Session</translation>
+    </message>
+    <message>
+        <source>Navigate</source>
+        <translation>Navigation</translation>
+    </message>
+    <message>
+        <source>Add a key for %1</source>
+        <translation>Ajouter un raccourci pour %1</translation>
     </message>
 </context>
 <context>
@@ -5051,6 +5102,10 @@
         <source>Sign out…</source>
         <translation>Se déconnecter…</translation>
     </message>
+    <message>
+        <source>Quit Kodosi</source>
+        <translation>Quitter Kodosi</translation>
+    </message>
 </context>
 <context>
     <name>SignInSheet</name>
@@ -5207,50 +5262,6 @@
         <translation>Content de vous revoir. Qu&apos;est-ce qu&apos;on construit aujourd&apos;hui&#xa0;?</translation>
     </message>
     <message>
-        <source>Appearance</source>
-        <translation>Apparence</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>Auto</translation>
-    </message>
-    <message>
-        <source>Light</source>
-        <translation>Clair</translation>
-    </message>
-    <message>
-        <source>Dark</source>
-        <translation>Sombre</translation>
-    </message>
-    <message>
-        <source>Text size</source>
-        <translation>Taille du texte</translation>
-    </message>
-    <message>
-        <source>Small</source>
-        <translation>Petite</translation>
-    </message>
-    <message>
-        <source>Normal</source>
-        <translation>Normale</translation>
-    </message>
-    <message>
-        <source>Large</source>
-        <translation>Grande</translation>
-    </message>
-    <message>
-        <source>Larger</source>
-        <translation>Plus grande</translation>
-    </message>
-    <message>
-        <source>App font</source>
-        <translation>Police de l&apos;app</translation>
-    </message>
-    <message>
-        <source>System</source>
-        <translation>Système</translation>
-    </message>
-    <message>
         <source>Keep terminals dark</source>
         <translation>Garder les terminaux sombres</translation>
     </message>
@@ -5267,12 +5278,8 @@
         <translation>Résumé</translation>
     </message>
     <message>
-        <source>Reduce motion</source>
-        <translation>Réduire les animations</translation>
-    </message>
-    <message>
-        <source>On in the system settings</source>
-        <translation>Activé dans les réglages du système</translation>
+        <source>Text</source>
+        <translation>Texte</translation>
     </message>
     <message>
         <source>Font</source>
@@ -5297,6 +5304,10 @@
     <message>
         <source>Terminal line height</source>
         <translation>Hauteur de ligne du terminal</translation>
+    </message>
+    <message>
+        <source>Cursor and scrollback</source>
+        <translation>Curseur et historique de défilement</translation>
     </message>
     <message>
         <source>Cursor</source>
@@ -5341,6 +5352,10 @@
     <message>
         <source>Apply</source>
         <translation>Appliquer</translation>
+    </message>
+    <message>
+        <source>Look</source>
+        <translation>Aspect</translation>
     </message>
     <message>
         <source>A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.</source>

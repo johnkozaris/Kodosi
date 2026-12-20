@@ -2,8 +2,21 @@ import Kodosi 1.0
 import QtQuick
 import QtQuick.Controls.Basic
 
+/// A switch that shows the value it is given and asks for a change. It keeps no value of its own,
+/// so it cannot disagree with what is saved.
 Switch {
     id: root
+
+    property bool on: false
+
+    signal switched(bool wanted)
+
+    checked: on
+    onToggled: {
+        const wanted = checked;
+        checked = Qt.binding(() => root.on);
+        root.switched(wanted);
+    }
 
     implicitWidth: 38
     implicitHeight: 22

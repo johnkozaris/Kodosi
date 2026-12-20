@@ -1,10 +1,12 @@
 import AppKit
 import AVFAudio
+import KodosiBridge
 import KodosiDesign
 import SwiftUI
 import UserNotifications
 
-struct PermissionsGroup: View {
+/// What this Mac shows to your other devices, where its command is, and what macOS lets Kodosi do.
+struct ThisMacSettings: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @State private var notifications: UNAuthorizationStatus?
@@ -13,14 +15,42 @@ struct PermissionsGroup: View {
     @State private var screenRecording: Bool?
     @State private var revision = 0
     @State private var asking = false
+    @State private var screen = ScreenSharingChoice()
+
+    private var commandNote: String {
+        guard let link = deps.commandLink else {
+            return String(localized: "Agents in Kodosi terminals can always use the kodosi command.")
+        }
+        if deps.launcher.catalog != nil, deps.launcher.catalog?.kodosi == nil {
+            return String(localized: "To use kodosi in other terminals, add \((link as NSString).deletingLastPathComponent) to your PATH.")
+        }
+        return String(localized: "Agents can use the kodosi command in any terminal.")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            ScreenSharingGroup(recording: screenRecording, control: accessibility, revision: revision)
+            VStack(alignment: .leading, spacing: 8) {
+                ListGroup(title: "This Mac") {
+                    ScreenSharingRow(choice: screen, recording: screenRecording, control: accessibility)
+                    ListRow(String(localized: "Command line"), subtitle: commandNote) {
+                        Text(deps.commandLink ?? String(localized: "Only in Kodosi terminals"))
+                            .appTextStyle(deps.commandLink == nil ? .footnote : .monoCaption).foregroundStyle(theme.colors.inkMuted)
+                            .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                    }
+                    .wholeSubtitle()
+                }
+                if let problem = screen.problem {
+                    ErrorNote(message: problem)
+                }
+            }
             permissions
         }
         .disabled(asking)
-        .task(id: revision) { await refresh() }
+        .task(id: revision) {
+            async let sharing: Void = screen.refresh(from: deps.commandSink)
+            await refresh()
+            await sharing
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             revision += 1
         }
@@ -28,29 +58,25 @@ struct PermissionsGroup: View {
 
     private var permissions: some View {
         ListGroup(title: "Permissions", footer: "Programs in your terminals have the permissions that you give Kodosi.") {
-            ListRow(String(localized: "Full Disk Access"), subtitle: String(localized: "Lets Kodosi copy sign-ins from Safari and other browsers"),
-                    symbol: .drive, tint: TileTint.graphite)
-            {
+            ListRow(String(localized: "Full Disk Access"), subtitle: String(localized: "Lets Kodosi copy sign-ins from Safari and other browsers")) {
                 Button("Open System Settings") { PrivacyGuide.shared.show(.fullDiskAccess, theme: theme) }
                     .buttonStyle(.kodosi(.secondary, size: .small))
                     .accessibilityIdentifier("settings.permissions.fullDiskAccess")
             }
             .wholeSubtitle()
             GrantRow(pane: .accessibility, title: Self.deviceControl,
-                     use: String(localized: "Lets Kodosi and programs in your terminals control this Mac"), symbol: .accessibility,
-                     tint: TileTint.teal, identifier: "settings.permissions.accessibility", granted: accessibility)
+                     use: String(localized: "Lets Kodosi and programs in your terminals control this Mac"),
+                     identifier: "settings.permissions.accessibility", granted: accessibility)
             GrantRow(pane: .screenRecording, title: String(localized: "Screen & System Audio Recording"),
-                     use: String(localized: "Lets Kodosi and programs in your terminals see the screen"), symbol: .recording,
-                     tint: TileTint.purple, identifier: "settings.permissions.screenRecording", granted: screenRecording)
-            ListRow(String(localized: "App Management"), subtitle: String(localized: "Lets programs in your terminals change other apps"),
-                    symbol: .notifyOk, tint: TileTint.blue)
-            {
+                     use: String(localized: "Lets Kodosi and programs in your terminals see the screen"),
+                     identifier: "settings.permissions.screenRecording", granted: screenRecording)
+            ListRow(String(localized: "App Management"), subtitle: String(localized: "Lets programs in your terminals change other apps")) {
                 Button("Open System Settings") { PrivacyGuide.shared.show(.appManagement, theme: theme) }
                     .buttonStyle(.kodosi(.secondary, size: .small))
                     .accessibilityIdentifier("settings.permissions.appManagement")
             }
             .wholeSubtitle()
-            ListRow(String(localized: "Microphone"), subtitle: microphoneLine, symbol: .mic, tint: TileTint.orange) {
+            ListRow(String(localized: "Microphone"), subtitle: microphoneLine) {
                 switch microphone {
                 case .undetermined:
                     Button("Allow") {
@@ -67,15 +93,13 @@ struct PermissionsGroup: View {
                 }
             }
             .wholeSubtitle()
-            ListRow(String(localized: "Local Network"), subtitle: String(localized: "Lets Kodosi reach and wake your other computers on this network"),
-                    symbol: .machines, tint: TileTint.green)
-            {
+            ListRow(String(localized: "Local Network"), subtitle: String(localized: "Lets Kodosi reach and wake your other computers on this network")) {
                 Button("Open System Settings") { Privacy.open(.localNetwork) }
                     .buttonStyle(.kodosi(.secondary, size: .small))
                     .accessibilityIdentifier("settings.permissions.localNetwork")
             }
             .wholeSubtitle()
-            ListRow(String(localized: "Notifications"), subtitle: notificationsLine, symbol: .bell, tint: TileTint.red) {
+            ListRow(String(localized: "Notifications"), subtitle: notificationsLine) {
                 switch notifications {
                 case .notDetermined:
                     Button("Allow") {
@@ -153,13 +177,11 @@ private struct GrantRow: View {
     let pane: Privacy.Pane
     let title: String
     let use: String
-    let symbol: KodosiIcon
-    let tint: Color
     let identifier: String
     let granted: Bool?
 
     var body: some View {
-        ListRow(title, subtitle: granted == true ? String(localized: "On") : use, symbol: symbol, tint: tint) {
+        ListRow(title, subtitle: granted == true ? String(localized: "On") : use) {
             if granted == false {
                 Button("Allow…") { PrivacyGuide.shared.show(pane, theme: theme) }
                     .buttonStyle(.kodosi(.secondary, size: .small))

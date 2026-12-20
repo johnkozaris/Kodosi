@@ -123,12 +123,14 @@ Item {
     signal resumeRequested
     signal paletteRequested
     signal newProjectRequested
-    signal dosiSettingsRequested
-    signal accountSettingsRequested
     signal aboutRequested
     signal notesRequested
     signal machinesRequested(string computer)
 
+    /// Opens the Account section, at its code field when a device waits for approval.
+    function showAccount(): void {
+        Models.DesktopState.showSettings(Models.DesktopState.Account, Models.Devices.requests.length > 0)
+    }
     function openProject(id: string): void {
         Models.DesktopState.activeView = Models.DesktopState.Projects
         Models.Projects.open(id)
@@ -532,7 +534,6 @@ Item {
         DosiIsland {
             Layout.alignment: Qt.AlignHCenter
             visible: Models.DesktopState.dosiOn
-            onSettingsRequested: root.dosiSettingsRequested()
         }
         Column {
             Layout.alignment: Qt.AlignHCenter
@@ -575,7 +576,7 @@ Item {
                         backing: KodosiTheme.ground
                     }
                 }
-                onClicked: root.accountReady ? root.accountSettingsRequested() : Models.DesktopState.signInRequested()
+                onClicked: root.accountReady ? root.showAccount() : Models.DesktopState.signInRequested()
             }
             SidebarMenu {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -795,7 +796,6 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: root.dosi
-            onSettingsRequested: root.dosiSettingsRequested()
         }
         Flickable {
             id: flick
@@ -1661,7 +1661,6 @@ Item {
         }
         DosiRow {
             Layout.fillWidth: true
-            onSettingsRequested: root.dosiSettingsRequested()
             Layout.leftMargin: 8
             Layout.rightMargin: 8
             Layout.topMargin: 6
@@ -1766,7 +1765,7 @@ Item {
                         radius: KodosiTheme.radiusMd
                         color: KodosiTheme.alpha(KodosiTheme.ink, account.hovered ? 0.06 : 0)
                     }
-                    onClicked: root.accountSettingsRequested()
+                    onClicked: root.showAccount()
 
                     KFocusIndicator { active: account.visualFocus }
                 }

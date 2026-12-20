@@ -94,24 +94,12 @@ ColumnLayout {
     ListGroup {
         Layout.fillWidth: true
 
-        ListRow {
-            iconName: "dosi"
-            tint: KodosiTheme.tileOrange
+        SwitchRow {
             title: qsTr("Use Dosi")
             subtitle: qsTr("On this computer")
-
-            KSwitch {
-                Accessible.id: objectName
-                Accessible.name: qsTr("Use Dosi")
-                checked: Models.DesktopState.dosiOn
-                objectName: "settings.dosi.on"
-
-                onToggled: {
-                    const wanted = checked;
-                    checked = Qt.binding(() => Models.DesktopState.dosiOn);
-                    Models.Dosi.use(wanted);
-                }
-            }
+            identifier: "settings.dosi.on"
+            on: Models.DesktopState.dosiOn
+            onSwitched: wanted => Models.Dosi.use(wanted)
         }
     }
     ColumnLayout {
@@ -138,8 +126,6 @@ ColumnLayout {
             }
             ListRow {
                 title: qsTr("Model")
-                iconName: "agent"
-                tint: KodosiTheme.tilePurple
 
                 KPicker {
                     objectName: "settings.dosi.model"
@@ -152,8 +138,6 @@ ColumnLayout {
             ListRow {
                 visible: root.efforts.length > 0
                 title: qsTr("Effort")
-                iconName: "gauge"
-                tint: KodosiTheme.tileTeal
 
                 KPicker {
                     objectName: "settings.dosi.effort"
@@ -262,8 +246,6 @@ ColumnLayout {
             ListRow {
                 title: field.title
                 subtitle: field.file.edited ? qsTr("Yours") : field.memory ? qsTr("Empty") : qsTr("Standard")
-                iconName: field.memory ? "pin" : "agent"
-                tint: field.memory ? KodosiTheme.tilePurple : KodosiTheme.tileTeal
 
                 RowLayout {
                     spacing: 6
@@ -375,8 +357,6 @@ ColumnLayout {
         ListRow {
             title: qsTr("Dosi's folder")
             subtitle: root.details.folder || ""
-            iconName: "folder"
-            tint: KodosiTheme.tileAmber
 
             KButton {
                 compact: true
@@ -390,8 +370,6 @@ ColumnLayout {
         ListRow {
             title: qsTr("Chat")
             subtitle: root.details.conversation || ""
-            iconName: "chat"
-            tint: KodosiTheme.tileOrange
 
             KButton {
                 compact: true
@@ -407,8 +385,6 @@ ColumnLayout {
         ListRow {
             title: qsTr("Full access")
             subtitle: qsTr("Dosi uses all its agent's tools without asking.")
-            iconName: "check"
-            tint: KodosiTheme.tileGreen
         }
     }
 }

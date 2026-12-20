@@ -389,7 +389,7 @@ Kodosi. Se vuoi solo la trascrizione, disattiva **Scrivi le note alla fine** pri
 - Per vedere e controllare un computer dal telefono o da un altro computer, attiva la condivisione
   su quel computer: su un Mac, **Consenti ai miei altri dispositivi di vedere e controllare questo
   Mac** in **Impostazioni › Generale**; su Linux e Windows, **Consenti ai miei altri dispositivi di
-  vedere e controllare questo computer** in **Impostazioni › Account**.
+  vedere e controllare questo computer** in **Impostazioni › Generale**.
   - Per vedere lo schermo di un Mac, consenti a Kodosi di registrarlo. Per controllare il Mac
     serve un'autorizzazione separata. **Consenti…** nelle stesse impostazioni o nel canvas di
     quel Mac apre la sezione corrispondente nelle Impostazioni di Sistema.

@@ -7,27 +7,39 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    property int section: 0
+    /// The sections in the order of `DesktopState.SettingsSection`, each with the page it opens.
+    readonly property var sections: [
+        { value: Models.DesktopState.General, key: "general", label: qsTr("General"), icon: "settings", page: general },
+        { value: Models.DesktopState.Terminal, key: "terminal", label: qsTr("Terminal"), icon: "terminal", page: terminal },
+        { value: Models.DesktopState.Agents, key: "agents", label: qsTr("Agents"), icon: "agents", page: agents },
+        { value: Models.DesktopState.Dosi, key: "dosi", label: "Dosi", icon: "dosi", page: dosi },
+        { value: Models.DesktopState.Browser, key: "browser", label: qsTr("Browser"), icon: "browser-a", page: browser },
+        { value: Models.DesktopState.Documents, key: "documents", label: qsTr("Documents"), icon: "live-doc", page: documents },
+        { value: Models.DesktopState.Account, key: "account", label: qsTr("Account"), icon: "person", page: account },
+        { value: Models.DesktopState.Shortcuts, key: "shortcuts", label: qsTr("Shortcuts"), icon: "command", page: shortcuts }
+    ]
 
-    function showDevices(focusCode: bool): void {
-        section = 3;
-        if (focusCode)
-            Qt.callLater(() => devices.focusCode());
-    }
     /// A computer that waits for approval opens Settings at the place that approves it.
     function showApproval(): void {
-        if (Models.Account.signedIn && !Models.Devices.localDeviceEnrolled)
-            section = 3;
+        if (visible && Models.Account.signedIn && !Models.Devices.localDeviceEnrolled)
+            Models.DesktopState.settingsSection = Models.DesktopState.Account;
     }
 
     Accessible.id: objectName
     objectName: "panel.settings"
 
-    onVisibleChanged: {
-        if (visible)
-            showApproval();
-    }
+    onVisibleChanged: showApproval()
     Component.onCompleted: showApproval()
+
+    Component { id: general; GeneralSettings {} }
+    Component { id: terminal; TerminalSettings {} }
+    Component { id: agents; AgentSettings {} }
+    Component { id: dosi; DosiSettings { page: scroll } }
+    Component { id: browser; BrowserSettings {} }
+    Component { id: documents; DocumentSettings {} }
+    Component { id: account; AccountSettings {} }
+    Component { id: shortcuts; ShortcutSettings {} }
+
     KScrollView {
         id: scroll
         anchors.fill: parent
@@ -38,33 +50,20 @@ Item {
             width: Math.min(700, scroll.availableWidth - 72)
             spacing: 22
 
-            RowLayout {
+            PlainLabel {
                 Layout.fillWidth: true
                 Layout.topMargin: 50
-
-                PlainLabel {
-                    Layout.fillWidth: true
-                    font.pixelSize: KodosiTheme.fontLarge
-                    font.weight: Font.DemiBold
-                    font.letterSpacing: -0.6
-                    text: qsTr("Settings")
-                }
-                SegmentedPill {
-                    dock: true
-                    identifier: "panel.settings"
-                    options: [
-                        { value: 0, label: qsTr("Terminal"), icon: "terminal" },
-                        { value: 1, label: qsTr("Agents"), icon: "agents" },
-                        { value: 4, label: "Dosi", icon: "dosi" },
-                        { value: 6, label: qsTr("Browser"), icon: "browser-a" },
-                        { value: 7, label: qsTr("Documents"), icon: "live-doc" },
-                        { value: 2, label: qsTr("Account"), icon: "person" },
-                        { value: 3, label: qsTr("Devices"), icon: "pair" },
-                        { value: 5, label: qsTr("Shortcuts"), icon: "command" }
-                    ]
-                    currentValue: root.section
-                    onActivated: value => root.section = value
-                }
+                font.pixelSize: KodosiTheme.fontLarge
+                font.weight: Font.DemiBold
+                font.letterSpacing: -0.6
+                text: qsTr("Settings")
+            }
+            SectionBar {
+                Layout.fillWidth: true
+                Layout.topMargin: -6
+                sections: root.sections
+                current: Models.DesktopState.settingsSection
+                onPicked: value => Models.DesktopState.settingsSection = value
             }
             PlainLabel {
                 Layout.fillWidth: true
@@ -73,39 +72,9 @@ Item {
                 visible: text.length > 0
                 wrapMode: Text.WordWrap
             }
-            TerminalSettings {
+            Loader {
                 Layout.fillWidth: true
-                visible: root.section === 0
-            }
-            KeyboardSettings {
-                Layout.fillWidth: true
-                visible: root.section === 5
-            }
-            AgentSettings {
-                Layout.fillWidth: true
-                visible: root.section === 1
-            }
-            GeneralSettings {
-                Layout.fillWidth: true
-                visible: root.section === 2
-            }
-            DeviceSettings {
-                id: devices
-                Layout.fillWidth: true
-                visible: root.section === 3
-            }
-            DosiSettings {
-                Layout.fillWidth: true
-                visible: root.section === 4
-                page: scroll
-            }
-            BrowserSettings {
-                Layout.fillWidth: true
-                visible: root.section === 6
-            }
-            DocumentSettings {
-                Layout.fillWidth: true
-                visible: root.section === 7
+                sourceComponent: root.sections.find(section => section.value === Models.DesktopState.settingsSection).page
             }
             Item { Layout.preferredHeight: 30 }
         }

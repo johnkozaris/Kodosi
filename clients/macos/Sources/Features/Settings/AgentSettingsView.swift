@@ -91,9 +91,7 @@ struct AgentSettingsView: View {
 
     private var files: some View {
         ListGroup(footer: "Kodosi opens these files. It does not change them.") {
-            ListRow(directory.map(HostPath.folderName) ?? String(localized: "All folders"),
-                    subtitle: directory, monoSubtitle: true, symbol: .folder, tint: TileTint.amber)
-            {
+            ListRow(directory.map(HostPath.folderName) ?? String(localized: "All folders"), subtitle: directory, monoSubtitle: true) {
                 if directory != nil {
                     Button("All folders") { directory = nil }.buttonStyle(.kodosi(.ghost, size: .small))
                         .accessibilityIdentifier("settings.agents.clearProject")
@@ -108,9 +106,7 @@ struct AgentSettingsView: View {
             }
             if let configuration {
                 ForEach(configuration.files) { file in
-                    ListRow(file.label, subtitle: file.path, monoSubtitle: true, symbol: .doc,
-                            tint: file.exists ? TileTint.blue : TileTint.graphite)
-                    {
+                    ListRow(file.label, subtitle: file.path, monoSubtitle: true) {
                         if file.exists {
                             Button(file.editable ? String(localized: "Open") : String(localized: "View")) {
                                 do {

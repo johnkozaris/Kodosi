@@ -212,12 +212,15 @@ public struct SectionDock: View {
     public let items: [DockItem]
     public let selection: Int
     public var identifier = "dock"
+    /// Every section shows its name. Without it only the chosen one does, for a screen as narrow as a phone's.
+    public var named = false
     public let select: (Int) -> Void
 
-    public init(items: [DockItem], selection: Int, identifier: String = "dock", select: @escaping (Int) -> Void) {
+    public init(items: [DockItem], selection: Int, identifier: String = "dock", named: Bool = false, select: @escaping (Int) -> Void) {
         self.items = items
         self.selection = selection
         self.identifier = identifier
+        self.named = named
         self.select = select
     }
 
@@ -230,10 +233,11 @@ public struct SectionDock: View {
                 } label: {
                     HStack(spacing: 6) {
                         glyph(item, selected: selected).hop(when: item.fresh)
-                        if selected {
+                        if selected || named {
                             Text(item.title).fixedSize()
                                 .transition(.opacity.combined(with: .offset(x: -6)))
-                        } else if item.count > 0 {
+                        }
+                        if item.count > 0, named || !selected {
                             Text(item.count, format: .number).monospacedDigit()
                                 .foregroundStyle(theme.colors.inkFaint)
                         }
@@ -259,7 +263,7 @@ public struct SectionDock: View {
                     .touchTarget(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help(item.title)
+                .help(named ? "" : item.title)
                 .accessibilityLabel(Text(item.title))
                 .accessibilityValue(item.count > 0 ? Text(item.count, format: .number) : Text(verbatim: ""))
                 .accessibilityAddTraits(selected ? .isSelected : [])

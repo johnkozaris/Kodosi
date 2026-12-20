@@ -9,7 +9,6 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    signal settingsRequested
 
     readonly property bool unseen: Models.Dosi.unseen
     readonly property bool asking: Models.Dosi.asking
@@ -54,7 +53,7 @@ Item {
         Accessible.id: objectName
         Accessible.name: "Dosi"
         Accessible.description: Models.Dosi.line
-        onClicked: Models.Dosi.state === "unavailable" ? root.settingsRequested() : Models.DesktopState.openDosi()
+        onClicked: Models.Dosi.state === "unavailable" ? Models.DesktopState.showSettings(Models.DesktopState.Dosi) : Models.DesktopState.openDosi()
 
         Behavior on scale { NumberAnimation { duration: KodosiTheme.motionHover; easing.type: Easing.OutCubic } }
 

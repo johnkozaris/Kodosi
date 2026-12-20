@@ -9,9 +9,10 @@ ColumnLayout {
 
     readonly property bool changed: family.text !== Models.DesktopSettings.fontFamily || size.value !== Models.DesktopSettings.fontSize
         || cursorStyle !== Models.DesktopSettings.cursorStyle || scrollback.value !== Models.DesktopSettings.scrollbackLines
-        || blink.checked !== Models.DesktopSettings.cursorBlink || lineHeight.value !== storedLineHeight
+        || cursorBlink !== Models.DesktopSettings.cursorBlink || lineHeight.value !== storedLineHeight
     readonly property int storedLineHeight: Math.round(Models.DesktopSettings.lineHeight * 100)
     property int cursorStyle: Models.DesktopSettings.cursorStyle
+    property bool cursorBlink: Models.DesktopSettings.cursorBlink
 
     function revert(): void {
         family.text = Models.DesktopSettings.fontFamily;
@@ -19,7 +20,7 @@ ColumnLayout {
         lineHeight.value = storedLineHeight;
         cursorStyle = Models.DesktopSettings.cursorStyle;
         scrollback.value = Models.DesktopSettings.scrollbackLines;
-        blink.checked = Models.DesktopSettings.cursorBlink;
+        cursorBlink = Models.DesktopSettings.cursorBlink;
     }
 
     spacing: 18
@@ -54,7 +55,7 @@ ColumnLayout {
                     anchors.bottom: parent.bottom
                     width: root.cursorStyle === 1 ? 2 : size.value * 0.6
                     height: root.cursorStyle === 2 ? 2 : size.value * 1.15
-                    blinks: blink.checked
+                    blinks: root.cursorBlink
                     color: KodosiTheme.terminalLook.accent
                 }
             }
@@ -62,115 +63,9 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
+        title: qsTr("Text")
 
         ListRow {
-            iconName: "appearance"
-            tint: KodosiTheme.tileGraphite
-            title: qsTr("Appearance")
-
-            SegmentedPill {
-                compact: true
-                identifier: "settings.appearance"
-                options: [
-                    { value: Models.Appearance.System, label: qsTr("Auto") },
-                    { value: Models.Appearance.Light, label: qsTr("Light"), icon: "sun" },
-                    { value: Models.Appearance.Dark, label: qsTr("Dark"), icon: "moon" }
-                ]
-                currentValue: Models.Appearance.preference
-                onActivated: value => Models.Appearance.setPreference(value)
-            }
-        }
-        ListRow {
-            iconName: "text-size"
-            tint: KodosiTheme.tileGraphite
-            title: qsTr("Text size")
-
-            SegmentedPill {
-                compact: true
-                identifier: "settings.textSize"
-                options: [
-                    { value: Models.Appearance.Small, label: qsTr("Small") },
-                    { value: Models.Appearance.Normal, label: qsTr("Normal") },
-                    { value: Models.Appearance.Large, label: qsTr("Large") },
-                    { value: Models.Appearance.Larger, label: qsTr("Larger") }
-                ]
-                currentValue: Models.Appearance.textSize
-                onActivated: value => Models.Appearance.setTextSize(value)
-            }
-        }
-        ListRow {
-            iconName: "text-format"
-            tint: KodosiTheme.tileGraphite
-            title: qsTr("App font")
-
-            SegmentedPill {
-                compact: true
-                identifier: "settings.appFont"
-                options: [
-                    { value: Models.Appearance.SystemFont, label: qsTr("System") },
-                    { value: Models.Appearance.KodosiFont, label: "Kodosi" }
-                ]
-                currentValue: Models.Appearance.appFont
-                onActivated: value => Models.Appearance.setAppFont(value)
-            }
-        }
-        ListRow {
-            iconName: "moon"
-            tint: KodosiTheme.tileGraphite
-            title: qsTr("Keep terminals dark")
-
-            KSwitch {
-                Accessible.id: objectName
-                Accessible.name: qsTr("Keep terminals dark")
-                checked: Models.Appearance.keepsTerminalsDark
-                objectName: "settings.keepTerminalsDark"
-
-                onToggled: {
-                    const wanted = checked;
-                    checked = Qt.binding(() => Models.Appearance.keepsTerminalsDark);
-                    Models.Appearance.setKeepsTerminalsDark(wanted);
-                }
-            }
-        }
-        ListRow {
-            iconName: "title"
-            tint: KodosiTheme.tileBlue
-            title: qsTr("Title")
-
-            SegmentedPill {
-                compact: true
-                identifier: "settings.terminal.title"
-                options: [
-                    { value: false, label: qsTr("Name") },
-                    { value: true, label: qsTr("Summary") }
-                ]
-                currentValue: Models.Appearance.summaryFirst
-                onActivated: value => Models.Appearance.setSummaryFirst(value)
-            }
-        }
-        ListRow {
-            iconName: "wind"
-            tint: KodosiTheme.tileTeal
-            title: qsTr("Reduce motion")
-            subtitle: Models.Appearance.systemReducesMotion ? qsTr("On in the system settings") : ""
-
-            KSwitch {
-                Accessible.id: objectName
-                Accessible.name: qsTr("Reduce motion")
-                checked: Models.Appearance.reduceMotion
-                enabled: !Models.Appearance.systemReducesMotion
-                objectName: "settings.reduceMotion"
-
-                onToggled: {
-                    const wanted = checked;
-                    checked = Qt.binding(() => Models.Appearance.reduceMotion);
-                    Models.Appearance.setReducesMotion(wanted);
-                }
-            }
-        }
-        ListRow {
-            iconName: "text-format"
-            tint: KodosiTheme.tileBlue
             title: qsTr("Font")
 
             KTextField {
@@ -185,8 +80,6 @@ ColumnLayout {
             }
         }
         ListRow {
-            iconName: "text-size"
-            tint: KodosiTheme.tileTeal
             title: qsTr("Size")
 
             KSpinBox {
@@ -201,8 +94,6 @@ ColumnLayout {
             }
         }
         ListRow {
-            iconName: "line-height"
-            tint: KodosiTheme.tilePurple
             title: qsTr("Line height")
 
             KSpinBox {
@@ -222,10 +113,9 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
+        title: qsTr("Cursor and scrollback")
 
         ListRow {
-            iconName: "ibeam"
-            tint: KodosiTheme.tileOrange
             title: qsTr("Cursor")
 
             SegmentedPill {
@@ -240,23 +130,13 @@ ColumnLayout {
                 onActivated: value => root.cursorStyle = value
             }
         }
-        ListRow {
-            iconName: "ibeam"
-            tint: KodosiTheme.tileAmber
+        SwitchRow {
             title: qsTr("Blink the cursor")
-
-            KSwitch {
-                id: blink
-
-                Accessible.id: objectName
-                Accessible.name: qsTr("Blink the cursor")
-                checked: Models.DesktopSettings.cursorBlink
-                objectName: "panel.settingsView.blink"
-            }
+            identifier: "panel.settingsView.blink"
+            on: root.cursorBlink
+            onSwitched: wanted => root.cursorBlink = wanted
         }
         ListRow {
-            iconName: "to-top"
-            tint: KodosiTheme.tileGreen
             title: qsTr("Scrollback")
             subtitle: qsTr("Lines kept for each terminal")
 
@@ -306,7 +186,32 @@ ColumnLayout {
             visible: root.changed
             text: qsTr("Apply")
 
-            onClicked: Models.DesktopSettings.apply(family.text, size.value, root.cursorStyle, lineHeight.value / 100, scrollback.value, blink.checked)
+            onClicked: Models.DesktopSettings.apply(family.text, size.value, root.cursorStyle, lineHeight.value / 100, scrollback.value, root.cursorBlink)
+        }
+    }
+    ListGroup {
+        Layout.fillWidth: true
+        title: qsTr("Look")
+
+        SwitchRow {
+            title: qsTr("Keep terminals dark")
+            identifier: "settings.keepTerminalsDark"
+            on: Models.Appearance.keepsTerminalsDark
+            onSwitched: wanted => Models.Appearance.setKeepsTerminalsDark(wanted)
+        }
+        ListRow {
+            title: qsTr("Title")
+
+            SegmentedPill {
+                compact: true
+                identifier: "settings.terminal.title"
+                options: [
+                    { value: false, label: qsTr("Name") },
+                    { value: true, label: qsTr("Summary") }
+                ]
+                currentValue: Models.Appearance.summaryFirst
+                onActivated: value => Models.Appearance.setSummaryFirst(value)
+            }
         }
     }
     ListGroup {
@@ -314,8 +219,6 @@ ColumnLayout {
         footer: qsTr("A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.")
 
         ListRow {
-            iconName: "branch"
-            tint: KodosiTheme.tilePink
             title: qsTr("Branch folders")
             subtitle: Models.DesktopSettings.branchFolder || qsTr("Beside the repository")
 

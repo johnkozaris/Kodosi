@@ -37,74 +37,27 @@ ListGroup {
     onVisibleChanged: loadModels()
     onAgentChanged: loadModels()
 
-    component ModeSetting: Item {
-        id: setting
+    component ModeRow: ListRow {
+        id: mode
 
-        property string title: ""
-        property string detail: ""
-        property string iconName: ""
-        property color tint: KodosiTheme.accent
         property var options: []
         property string current: ""
         property string identifier: ""
 
         signal picked(string value)
 
-        width: parent ? parent.width : implicitWidth
-        implicitHeight: Math.max(48, words.implicitHeight + 20)
+        wholeSubtitle: true
         Accessible.role: Accessible.Grouping
         Accessible.name: title
 
-        Rectangle {
-            visible: setting.Positioner.index > 0
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.leftMargin: 14
-            anchors.rightMargin: 14
-            height: 1
-            color: KodosiTheme.alpha(KodosiTheme.hairline, 0.6)
-        }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 12
-            anchors.rightMargin: 12
-            spacing: 12
-
-            IconTile {
-                iconName: setting.iconName
-                tint: setting.tint
-                size: 26
-            }
-            ColumnLayout {
-                id: words
-
-                Layout.fillWidth: true
-                spacing: 2
-
-                PlainLabel {
-                    Layout.fillWidth: true
-                    text: setting.title
-                    font.weight: Font.Medium
-                    elide: Text.ElideRight
-                }
-                PlainLabel {
-                    Layout.fillWidth: true
-                    text: setting.detail
-                    color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontCaption
-                    wrapMode: Text.WordWrap
-                }
-            }
-            SegmentedPill {
-                compact: true
-                identifier: setting.identifier
-                options: setting.options
-                currentValue: setting.current
-                onActivated: value => {
-                    if (value !== setting.current)
-                        setting.picked(value)
-                }
+        SegmentedPill {
+            compact: true
+            identifier: mode.identifier
+            options: mode.options
+            currentValue: mode.current
+            onActivated: value => {
+                if (value !== mode.current)
+                    mode.picked(value)
             }
         }
     }
@@ -137,8 +90,6 @@ ListGroup {
     ListRow {
         visible: root.listsModels || root.efforts.length > 0
         title: qsTr("Model")
-        iconName: "agent"
-        tint: Identity.kindTint(root.agent)
 
         EffortBars {
             visible: root.effortLevel >= 0
@@ -235,54 +186,36 @@ ListGroup {
             }
         }
     }
-    ListRow {
+    SwitchRow {
         visible: root.info !== null && root.info.fast === true
         title: qsTr("Fast mode")
         subtitle: qsTr("Answers faster and costs more.")
-        iconName: "bolt"
-        tint: Identity.kindTint(root.agent)
-
-        KSwitch {
-            objectName: "settings.agents.fast"
-            Accessible.id: objectName
-            Accessible.name: qsTr("Fast mode")
-            Accessible.description: qsTr("Answers faster and costs more.")
-            checked: root.fast
-            onToggled: {
-                const wanted = checked
-                checked = Qt.binding(() => root.fast)
-                Models.Launcher.choose("fast", root.agent, wanted)
-            }
-        }
+        identifier: "settings.agents.fast"
+        on: root.fast
+        onSwitched: wanted => Models.Launcher.choose("fast", root.agent, wanted)
     }
-    ModeSetting {
+    ModeRow {
         visible: root.info !== null && root.info.chat === true
         title: qsTr("Opens in")
-        detail: Models.DesktopSettings.opening(root.info !== null && root.info.ownChat === true, root.chat)
-        iconName: root.chat ? "chat" : "terminal"
-        tint: Identity.kindTint(root.agent)
+        subtitle: Models.DesktopSettings.opening(root.info !== null && root.info.ownChat === true, root.chat)
         options: [{ value: "terminal", label: qsTr("Terminal") }, { value: "chat", label: qsTr("Chat") }]
         current: root.chat ? "chat" : "terminal"
         identifier: "settings.agents.view"
         onPicked: value => Models.Launcher.choose("chat", root.agent, value === "chat")
     }
-    ModeSetting {
+    ModeRow {
         visible: root.info !== null && (root.info.permissions || []).length > 1
         title: qsTr("Permissions")
-        detail: AgentOptions.permissionDetail(root.agent, root.permissions)
-        iconName: Models.Chats.modeIcon(root.permissions)
-        tint: root.permissions === "unrestricted" ? KodosiTheme.tileAmber : Identity.kindTint(root.agent)
+        subtitle: AgentOptions.permissionDetail(root.agent, root.permissions)
         options: (root.info ? root.info.permissions || [] : []).map(id => ({ value: id, label: AgentOptions.permissionLabel(id) }))
         current: root.permissions
         identifier: "settings.agents.permissions"
         onPicked: value => Models.Launcher.choose("permissions", root.agent, value)
     }
-    ModeSetting {
+    ModeRow {
         visible: root.plan !== null && (root.plan.outputs || []).length > 0
         title: qsTr("Verbosity")
-        detail: AgentOptions.outputDetail(root.output)
-        iconName: "lines"
-        tint: KodosiTheme.tileGraphite
+        subtitle: AgentOptions.outputDetail(root.output)
         options: (root.plan ? root.plan.outputs || [] : []).map(id => ({ value: id, label: AgentOptions.outputLabel(id) }))
         current: root.output
         identifier: "settings.agents.output"

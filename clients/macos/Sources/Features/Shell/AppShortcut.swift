@@ -88,6 +88,15 @@ enum AppShortcut: String, CaseIterable, Identifiable {
 
     enum Group: CaseIterable {
         case session, moving, app
+
+        /// The group's name, as the menu bar gives it.
+        var title: LocalizedStringKey {
+            switch self {
+            case .session: "Session"
+            case .moving: "Navigate"
+            case .app: "Kodosi"
+            }
+        }
     }
 
     struct PaletteRow {

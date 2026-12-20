@@ -9,6 +9,125 @@
     </message>
 </context>
 <context>
+    <name>AccountSettings</name>
+    <message>
+        <source>Kodosi keeps your sign-in in the system keychain.</source>
+        <translation>Kodosi 将你的登录信息保存在系统钥匙串中。</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in private files in %1.</source>
+        <translation>Kodosi 将你的登录信息保存在 %1 中的私有文件里。</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
+        <translation>Kodosi 将你的登录信息保存在 %1 中受 Windows 保护的文件里。</translation>
+    </message>
+    <message>
+        <source>Signing in again</source>
+        <translation>正在重新登录</translation>
+    </message>
+    <message>
+        <source>Not signed in</source>
+        <translation>未登录</translation>
+    </message>
+    <message>
+        <source>Signed in</source>
+        <translation>已登录</translation>
+    </message>
+    <message>
+        <source>Kodosi signs you in when it reaches the server.</source>
+        <translation>Kodosi 连上服务器后会为你登录。</translation>
+    </message>
+    <message>
+        <source>Update Kodosi to sign in.</source>
+        <translation>请更新 Kodosi 后再登录。</translation>
+    </message>
+    <message>
+        <source>The Kodosi server does not answer. Kodosi tries again.</source>
+        <translation>Kodosi 服务器没有响应。Kodosi 会重试。</translation>
+    </message>
+    <message>
+        <source>Unlock the keychain. Kodosi tries again.</source>
+        <translation>请解锁钥匙串，Kodosi 会重试。</translation>
+    </message>
+    <message>
+        <source>Kodosi cannot read your sign-in in %1.</source>
+        <translation>Kodosi 无法读取 %1 中的登录信息。</translation>
+    </message>
+    <message>
+        <source>Your sessions work without an account.</source>
+        <translation>你的会话无需账号即可使用。</translation>
+    </message>
+    <message>
+        <source>Sign out…</source>
+        <translation>退出登录…</translation>
+    </message>
+    <message>
+        <source>Signing in…</source>
+        <translation>正在登录…</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>Sign in</source>
+        <translation>登录</translation>
+    </message>
+    <message>
+        <source>Confirm the deletion in your browser</source>
+        <translation>请在浏览器中确认删除</translation>
+    </message>
+    <message>
+        <source>Delete your account</source>
+        <translation>删除你的账号</translation>
+    </message>
+    <message>
+        <source>Kodosi waits for your confirmation on the page.</source>
+        <translation>Kodosi 正在等待你在页面上确认。</translation>
+    </message>
+    <message>
+        <source>Removes your account, devices and friends.</source>
+        <translation>删除你的账号、设备和好友。</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>删除…</translation>
+    </message>
+    <message>
+        <source>Open the page</source>
+        <translation>打开页面</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Delete your Kodosi account?</source>
+        <translation>删除你的 Kodosi 账号？</translation>
+    </message>
+    <message>
+        <source>Delete Account</source>
+        <translation>删除账号</translation>
+    </message>
+    <message>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
+        <translation>Kodosi 会删除你的设备和好友，并停止所有共享。你在其他项目中写的内容会保留。</translation>
+    </message>
+    <message>
+        <source>These projects close for everyone in them: %1.</source>
+        <translation>这些项目将对其中所有人关闭：%1。</translation>
+    </message>
+    <message>
+        <source>Your notes stay on this device.</source>
+        <translation>笔记会保留在此设备上。</translation>
+    </message>
+    <message>
+        <source>The sessions on this computer keep running. You cannot undo this.</source>
+        <translation>这台电脑上的会话将继续运行。此操作无法撤销。</translation>
+    </message>
+</context>
+<context>
     <name>ActivityLine</name>
     <message>
         <source>%1%</source>
@@ -1641,14 +1760,6 @@
 <context>
     <name>DeviceSettings</name>
     <message>
-        <source>Sign in to see your devices</source>
-        <translation>登录后查看你的设备</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>登录</translation>
-    </message>
-    <message>
         <source>Approve this computer</source>
         <translation>批准这台电脑</translation>
     </message>
@@ -2666,108 +2777,12 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Cancel</source>
-        <translation>取消</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in the system keychain.</source>
-        <translation>Kodosi 将你的登录信息保存在系统钥匙串中。</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in private files in %1.</source>
-        <translation>Kodosi 将你的登录信息保存在 %1 中的私有文件里。</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
-        <translation>Kodosi 将你的登录信息保存在 %1 中受 Windows 保护的文件里。</translation>
-    </message>
-    <message>
-        <source>Signing in again</source>
-        <translation>正在重新登录</translation>
-    </message>
-    <message>
-        <source>Not signed in</source>
-        <translation>未登录</translation>
-    </message>
-    <message>
-        <source>Signed in</source>
-        <translation>已登录</translation>
-    </message>
-    <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>Kodosi 连上服务器后会为你登录。</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>请更新 Kodosi 后再登录。</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>Kodosi 服务器没有响应。Kodosi 会重试。</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>请解锁钥匙串，Kodosi 会重试。</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Kodosi 无法读取 %1 中的登录信息。</translation>
-    </message>
-    <message>
-        <source>Your sessions work without an account.</source>
-        <translation>你的会话无需账号即可使用。</translation>
-    </message>
-    <message>
-        <source>Sign out…</source>
-        <translation>退出登录…</translation>
-    </message>
-    <message>
-        <source>Signing in…</source>
-        <translation>正在登录…</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>重试</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>登录</translation>
-    </message>
-    <message>
-        <source>Confirm the deletion in your browser</source>
-        <translation>请在浏览器中确认删除</translation>
-    </message>
-    <message>
-        <source>Delete your account</source>
-        <translation>删除你的账号</translation>
-    </message>
-    <message>
-        <source>Kodosi waits for your confirmation on the page.</source>
-        <translation>Kodosi 正在等待你在页面上确认。</translation>
-    </message>
-    <message>
-        <source>Removes your account, devices and friends.</source>
-        <translation>删除你的账号、设备和好友。</translation>
-    </message>
-    <message>
-        <source>Delete…</source>
-        <translation>删除…</translation>
-    </message>
-    <message>
-        <source>Open the page</source>
-        <translation>打开页面</translation>
-    </message>
-    <message>
         <source>Language</source>
         <translation>语言</translation>
     </message>
     <message>
         <source>Quit and reopen Kodosi to switch to %1.</source>
         <translation>退出并重新打开 Kodosi，即可切换为 %1。</translation>
-    </message>
-    <message>
-        <source>Kodosi uses the language of your system unless you choose another.</source>
-        <translation>Kodosi 使用你的系统语言，除非你选择其他语言。</translation>
     </message>
     <message>
         <source>Same as the system</source>
@@ -2826,26 +2841,6 @@
         <translation>画布由你自己打开。它的按钮会显示新内容。</translation>
     </message>
     <message>
-        <source>Quit Kodosi</source>
-        <translation>退出 Kodosi</translation>
-    </message>
-    <message>
-        <source>Your sessions keep running after Kodosi quits.</source>
-        <translation>退出 Kodosi 后，你的会话会继续运行。</translation>
-    </message>
-    <message>
-        <source>Your sessions stop until Kodosi opens again.</source>
-        <translation>你的会话会停止，直到 Kodosi 再次打开。</translation>
-    </message>
-    <message>
-        <source>Quit</source>
-        <translation>退出</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>屏幕</translation>
-    </message>
-    <message>
         <source>Kodosi shows who is watching and lets you stop it.</source>
         <translation>Kodosi 会显示谁在观看，并让你停止。</translation>
     </message>
@@ -2854,12 +2849,84 @@
         <translation>允许我的其他设备查看和控制这台电脑</translation>
     </message>
     <message>
+        <source>Look</source>
+        <translation>显示</translation>
+    </message>
+    <message>
+        <source>Appearance</source>
+        <translation>外观</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>自动</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>浅色</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>深色</translation>
+    </message>
+    <message>
+        <source>Text size</source>
+        <translation>文字大小</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>小</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>标准</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>大</translation>
+    </message>
+    <message>
+        <source>Larger</source>
+        <translation>特大</translation>
+    </message>
+    <message>
+        <source>App font</source>
+        <translation>应用字体</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>系统</translation>
+    </message>
+    <message>
+        <source>Reduce motion</source>
+        <translation>减弱动态效果</translation>
+    </message>
+    <message>
+        <source>On in the system settings</source>
+        <translation>已在系统设置中开启</translation>
+    </message>
+    <message>
+        <source>Language and window</source>
+        <translation>语言与窗口</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>这台电脑</translation>
+    </message>
+    <message>
         <source>Allow on this computer</source>
         <translation>在这台电脑上允许</translation>
     </message>
     <message>
         <source>Allow…</source>
         <translation>允许…</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>关于</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>版本 %1</translation>
     </message>
     <message>
         <source>Privacy policy</source>
@@ -2872,30 +2939,6 @@
     <message>
         <source>Support</source>
         <translation>支持</translation>
-    </message>
-    <message>
-        <source>Delete your Kodosi account?</source>
-        <translation>删除你的 Kodosi 账号？</translation>
-    </message>
-    <message>
-        <source>Delete Account</source>
-        <translation>删除账号</translation>
-    </message>
-    <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Kodosi 会删除你的设备和好友，并停止所有共享。你在其他项目中写的内容会保留。</translation>
-    </message>
-    <message>
-        <source>These projects close for everyone in them: %1.</source>
-        <translation>这些项目将对其中所有人关闭：%1。</translation>
-    </message>
-    <message>
-        <source>Your notes stay on this device.</source>
-        <translation>笔记会保留在此设备上。</translation>
-    </message>
-    <message>
-        <source>The sessions on this computer keep running. You cannot undo this.</source>
-        <translation>这台电脑上的会话将继续运行。此操作无法撤销。</translation>
     </message>
 </context>
 <context>
@@ -3033,33 +3076,6 @@
     <message>
         <source>Dosi&apos;s work on this computer stops.</source>
         <translation>Dosi 在这台电脑上的工作将停止。</translation>
-    </message>
-</context>
-<context>
-    <name>KeyboardSettings</name>
-    <message>
-        <source>Press a key. Delete removes this one.</source>
-        <translation>请按一个键。按 Delete 可移除此快捷键。</translation>
-    </message>
-    <message>
-        <source>Press a key.</source>
-        <translation>请按一个键。</translation>
-    </message>
-    <message>
-        <source>Use a digit.</source>
-        <translation>请使用数字。</translation>
-    </message>
-    <message>
-        <source>%1 was %2.</source>
-        <translation>%1 原先用于 %2。</translation>
-    </message>
-    <message>
-        <source>Reset all</source>
-        <translation>全部重置</translation>
-    </message>
-    <message>
-        <source>Add a key for %1</source>
-        <translation>为 %1 添加快捷键</translation>
     </message>
 </context>
 <context>
@@ -4665,6 +4681,10 @@
         <translation>终端</translation>
     </message>
     <message>
+        <source>General</source>
+        <translation>常规</translation>
+    </message>
+    <message>
         <source>Agents</source>
         <translation>Agent</translation>
     </message>
@@ -4679,10 +4699,6 @@
     <message>
         <source>Account</source>
         <translation>账号</translation>
-    </message>
-    <message>
-        <source>Devices</source>
-        <translation>设备</translation>
     </message>
     <message>
         <source>Shortcuts</source>
@@ -4758,6 +4774,41 @@
     <message>
         <source>Everyone you share with gets full control of this session.</source>
         <translation>你共享给的每个人都能完全控制此会话。</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutSettings</name>
+    <message>
+        <source>Press a key. Delete removes this one.</source>
+        <translation>请按一个键。按 Delete 可移除此快捷键。</translation>
+    </message>
+    <message>
+        <source>Press a key.</source>
+        <translation>请按一个键。</translation>
+    </message>
+    <message>
+        <source>Use a digit.</source>
+        <translation>请使用数字。</translation>
+    </message>
+    <message>
+        <source>%1 was %2.</source>
+        <translation>%1 原先用于 %2。</translation>
+    </message>
+    <message>
+        <source>Reset all</source>
+        <translation>全部重置</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>会话</translation>
+    </message>
+    <message>
+        <source>Navigate</source>
+        <translation>导航</translation>
+    </message>
+    <message>
+        <source>Add a key for %1</source>
+        <translation>为 %1 添加快捷键</translation>
     </message>
 </context>
 <context>
@@ -5029,6 +5080,10 @@
         <source>Sign out…</source>
         <translation>退出登录…</translation>
     </message>
+    <message>
+        <source>Quit Kodosi</source>
+        <translation>退出 Kodosi</translation>
+    </message>
 </context>
 <context>
     <name>SignInSheet</name>
@@ -5185,50 +5240,6 @@
         <translation>欢迎回来。今天要做点什么？</translation>
     </message>
     <message>
-        <source>Appearance</source>
-        <translation>外观</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>自动</translation>
-    </message>
-    <message>
-        <source>Light</source>
-        <translation>浅色</translation>
-    </message>
-    <message>
-        <source>Dark</source>
-        <translation>深色</translation>
-    </message>
-    <message>
-        <source>Text size</source>
-        <translation>文字大小</translation>
-    </message>
-    <message>
-        <source>Small</source>
-        <translation>小</translation>
-    </message>
-    <message>
-        <source>Normal</source>
-        <translation>标准</translation>
-    </message>
-    <message>
-        <source>Large</source>
-        <translation>大</translation>
-    </message>
-    <message>
-        <source>Larger</source>
-        <translation>特大</translation>
-    </message>
-    <message>
-        <source>App font</source>
-        <translation>应用字体</translation>
-    </message>
-    <message>
-        <source>System</source>
-        <translation>系统</translation>
-    </message>
-    <message>
         <source>Keep terminals dark</source>
         <translation>终端始终保持深色</translation>
     </message>
@@ -5245,12 +5256,8 @@
         <translation>摘要</translation>
     </message>
     <message>
-        <source>Reduce motion</source>
-        <translation>减弱动态效果</translation>
-    </message>
-    <message>
-        <source>On in the system settings</source>
-        <translation>已在系统设置中开启</translation>
+        <source>Text</source>
+        <translation>文本</translation>
     </message>
     <message>
         <source>Font</source>
@@ -5275,6 +5282,10 @@
     <message>
         <source>Terminal line height</source>
         <translation>终端行高</translation>
+    </message>
+    <message>
+        <source>Cursor and scrollback</source>
+        <translation>光标与回滚缓冲</translation>
     </message>
     <message>
         <source>Cursor</source>
@@ -5319,6 +5330,10 @@
     <message>
         <source>Apply</source>
         <translation>应用</translation>
+    </message>
+    <message>
+        <source>Look</source>
+        <translation>显示</translation>
     </message>
     <message>
         <source>A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.</source>

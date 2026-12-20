@@ -10,6 +10,15 @@ ColumnLayout {
 
     readonly property string signInNotice: qsTr("Agents in your private sessions on this computer can use copied sign-ins. Passkeys stay in your browser.")
     readonly property bool busy: Models.Canvas.browserWork.length > 0
+    readonly property bool settable: Models.Canvas.browserKnown && !busy
+
+    /// Saves the browser's privacy choices with `changes` over what is set now.
+    function setPrivacy(changes: var): void {
+        const next = Object.assign({ formPredictions: Models.Canvas.browserFormPredictions,
+            crossSiteCookies: Models.Canvas.browserCrossSiteCookies, adblock: Models.Canvas.browserAdblock,
+            excludedHosts: Models.Canvas.browserExcludedHosts }, changes);
+        Models.Canvas.setBrowserPrivacy(next.formPredictions, next.crossSiteCookies, next.adblock, next.excludedHosts);
+    }
 
     spacing: 18
 
@@ -22,8 +31,6 @@ ColumnLayout {
         Layout.fillWidth: true
 
         ListRow {
-            iconName: "browser-a"
-            tint: KodosiTheme.tileBlue
             title: qsTr("Kodosi Browser")
             subtitle: !Models.Canvas.browserKnown ? qsTr("Looking on this computer")
                 : Models.Canvas.browserGetting >= 0 ? qsTr("Downloading, %1%").arg(Models.Canvas.browserGetting)
@@ -55,32 +62,13 @@ ColumnLayout {
         Layout.fillWidth: true
         footer: qsTr("Applies right away without restarting the browser.")
 
-        ListRow {
-            id: adblock
-
-            iconName: "shield"
-            tint: KodosiTheme.tileTeal
+        SwitchRow {
             title: qsTr("Block ads and trackers")
             subtitle: qsTr("Uses EasyList and EasyPrivacy filter lists")
-
-            KSwitch {
-                Accessible.id: objectName
-                Accessible.name: adblock.title
-                checked: Models.Canvas.browserAdblock
-                enabled: Models.Canvas.browserKnown && !root.busy
-                objectName: "settings.browser.adblock"
-
-                onToggled: {
-                    const wanted = checked;
-                    checked = Qt.binding(() => Models.Canvas.browserAdblock);
-                    Models.Canvas.setBrowserPrivacy(
-                        Models.Canvas.browserFormPredictions,
-                        Models.Canvas.browserCrossSiteCookies,
-                        wanted,
-                        Models.Canvas.browserExcludedHosts
-                    );
-                }
-            }
+            enabled: root.settable
+            identifier: "settings.browser.adblock"
+            on: Models.Canvas.browserAdblock
+            onSwitched: wanted => root.setPrivacy({ adblock: wanted })
         }
     }
     ListGroup {
@@ -96,8 +84,6 @@ ColumnLayout {
 
                 required property string modelData
 
-                iconName: "shield-off"
-                tint: KodosiTheme.tileAmber
                 title: modelData
 
                 KButton {
@@ -107,15 +93,8 @@ ColumnLayout {
                     objectName: "settings.browser.excluded." + excludedHost.modelData
                     text: qsTr("Remove")
 
-                    onClicked: {
-                        const remaining = Models.Canvas.browserExcludedHosts.filter(host => host !== excludedHost.modelData);
-                        Models.Canvas.setBrowserPrivacy(
-                            Models.Canvas.browserFormPredictions,
-                            Models.Canvas.browserCrossSiteCookies,
-                            Models.Canvas.browserAdblock,
-                            remaining
-                        );
-                    }
+                    onClicked: root.setPrivacy({
+                        excludedHosts: Models.Canvas.browserExcludedHosts.filter(host => host !== excludedHost.modelData) })
                 }
             }
         }
@@ -124,71 +103,33 @@ ColumnLayout {
         Layout.fillWidth: true
         footer: qsTr("Changing these restarts Kodosi Browser and reloads its pages.")
 
-        ListRow {
-            id: formPredictions
-
-            iconName: "form"
-            tint: KodosiTheme.tileGreen
+        SwitchRow {
             title: qsTr("Form predictions from Google")
             subtitle: qsTr("Sends Google a code for each form to help fill it in")
-
-            KSwitch {
-                Accessible.id: objectName
-                Accessible.name: formPredictions.title
-                checked: Models.Canvas.browserFormPredictions
-                enabled: Models.Canvas.browserKnown && !root.busy
-                objectName: "settings.browser.formPredictions"
-
-                onToggled: {
-                    const wanted = checked;
-                    checked = Qt.binding(() => Models.Canvas.browserFormPredictions);
-                    Models.Canvas.setBrowserPrivacy(
-                        wanted,
-                        Models.Canvas.browserCrossSiteCookies,
-                        Models.Canvas.browserAdblock,
-                        Models.Canvas.browserExcludedHosts
-                    );
-                }
-            }
+            enabled: root.settable
+            identifier: "settings.browser.formPredictions"
+            on: Models.Canvas.browserFormPredictions
+            onSwitched: wanted => root.setPrivacy({ formPredictions: wanted })
         }
-        ListRow {
-            id: crossSiteCookies
-
-            iconName: "eye"
-            tint: KodosiTheme.tilePurple
+        SwitchRow {
             title: qsTr("Cross-site cookies")
             subtitle: qsTr("Sites inside a page, like a YouTube video, recognize you")
-
-            KSwitch {
-                Accessible.id: objectName
-                Accessible.name: crossSiteCookies.title
-                checked: Models.Canvas.browserCrossSiteCookies
-                enabled: Models.Canvas.browserKnown && !root.busy
-                objectName: "settings.browser.crossSiteCookies"
-
-                onToggled: {
-                    const wanted = checked;
-                    checked = Qt.binding(() => Models.Canvas.browserCrossSiteCookies);
-                    Models.Canvas.setBrowserPrivacy(
-                        Models.Canvas.browserFormPredictions,
-                        wanted,
-                        Models.Canvas.browserAdblock,
-                        Models.Canvas.browserExcludedHosts
-                    );
-                }
-            }
+            enabled: root.settable
+            identifier: "settings.browser.crossSiteCookies"
+            on: Models.Canvas.browserCrossSiteCookies
+            onSwitched: wanted => root.setPrivacy({ crossSiteCookies: wanted })
         }
     }
     ListGroup {
         Layout.fillWidth: true
+        visible: Models.Canvas.browserKnown
+        title: qsTr("Copy sign-ins")
         footer: [root.signInNotice]
             .concat(Qt.platform.os === "windows" ? [qsTr("Chrome keeps its sign-ins locked on Windows, so sign in on the canvas.")] : [])
             .join(" ")
 
         ListRow {
-            visible: Models.Canvas.browserKnown && Models.Canvas.browserSources.length === 0
-            iconName: "web"
-            tint: KodosiTheme.tileGraphite
+            visible: Models.Canvas.browserSources.length === 0
             title: qsTr("No other browser on this computer")
         }
         Repeater {
@@ -199,8 +140,6 @@ ColumnLayout {
 
                 required property string modelData
 
-                iconName: "web"
-                tint: KodosiTheme.tileTeal
                 title: modelData
                 subtitle: Models.Canvas.browserDone[modelData] ?? ""
 
@@ -215,7 +154,7 @@ ColumnLayout {
                     onClicked: {
                         copyDialog.sourceName = source.modelData;
                         domain.clear();
-                        allSites.checked = false;
+                        copyDialog.allSites = false;
                         copyDialog.open();
                     }
                 }
@@ -226,8 +165,6 @@ ColumnLayout {
         Layout.fillWidth: true
 
         ListRow {
-            iconName: "key"
-            tint: KodosiTheme.tileAmber
             title: qsTr("Copied sign-ins")
             subtitle: Models.Canvas.browserSites > 0 ? qsTr("For %n sites", "", Models.Canvas.browserSites) : qsTr("None")
 
@@ -243,8 +180,6 @@ ColumnLayout {
             }
         }
         ListRow {
-            iconName: "trash"
-            tint: KodosiTheme.tileRed
             title: qsTr("Browsing data")
             subtitle: Models.Canvas.browserDone["clear"] ?? qsTr("Sign-ins and site data of your private sessions")
 
@@ -277,15 +212,16 @@ ColumnLayout {
         id: copyDialog
 
         property string sourceName: ""
+        property bool allSites: false
         standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Copy sign-ins")
         onOpened: {
             const copy = standardButton(Dialog.Ok);
-            copy.text = Qt.binding(() => allSites.checked ? qsTr("Copy all sites") : qsTr("Copy"));
-            copy.enabled = Qt.binding(() => !root.busy && (allSites.checked || domain.text.trim().length > 0));
+            copy.text = Qt.binding(() => copyDialog.allSites ? qsTr("Copy all sites") : qsTr("Copy"));
+            copy.enabled = Qt.binding(() => !root.busy && (copyDialog.allSites || domain.text.trim().length > 0));
             domain.forceActiveFocus();
         }
-        onAccepted: Models.Canvas.copySignIns(sourceName, domain.text, allSites.checked)
+        onAccepted: Models.Canvas.copySignIns(sourceName, domain.text, allSites)
 
         ColumnLayout {
             spacing: 12
@@ -299,7 +235,7 @@ ColumnLayout {
                 id: domain
 
                 Layout.fillWidth: true
-                enabled: !allSites.checked
+                enabled: !copyDialog.allSites
                 placeholderText: qsTr("Exact domain (example.com)")
                 objectName: "settings.browser.domain"
                 Accessible.id: objectName
@@ -320,11 +256,11 @@ ColumnLayout {
                     text: qsTr("All sites")
                 }
                 KSwitch {
-                    id: allSites
-
+                    on: copyDialog.allSites
                     objectName: "settings.browser.allSites"
                     Accessible.id: objectName
                     Accessible.name: scopeLabel.text
+                    onSwitched: wanted => copyDialog.allSites = wanted
                 }
             }
             PlainLabel {

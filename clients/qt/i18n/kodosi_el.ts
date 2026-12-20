@@ -9,6 +9,125 @@
     </message>
 </context>
 <context>
+    <name>AccountSettings</name>
+    <message>
+        <source>Kodosi keeps your sign-in in the system keychain.</source>
+        <translation>Το Kodosi κρατά τη σύνδεσή σας στην κλειδοθήκη του συστήματος.</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in private files in %1.</source>
+        <translation>Το Kodosi κρατά τη σύνδεσή σας σε ιδιωτικά αρχεία στο %1.</translation>
+    </message>
+    <message>
+        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
+        <translation>Το Kodosi κρατά τη σύνδεσή σας σε αρχεία που προστατεύουν τα Windows, στο %1.</translation>
+    </message>
+    <message>
+        <source>Signing in again</source>
+        <translation>Επανασύνδεση</translation>
+    </message>
+    <message>
+        <source>Not signed in</source>
+        <translation>Δεν έχετε συνδεθεί</translation>
+    </message>
+    <message>
+        <source>Signed in</source>
+        <translation>Έχετε συνδεθεί</translation>
+    </message>
+    <message>
+        <source>Kodosi signs you in when it reaches the server.</source>
+        <translation>Το Kodosi σας συνδέει μόλις επικοινωνήσει με τον διακομιστή.</translation>
+    </message>
+    <message>
+        <source>Update Kodosi to sign in.</source>
+        <translation>Ενημερώστε το Kodosi για να συνδεθείτε.</translation>
+    </message>
+    <message>
+        <source>The Kodosi server does not answer. Kodosi tries again.</source>
+        <translation>Ο διακομιστής του Kodosi δεν απαντά. Το Kodosi θα δοκιμάσει ξανά.</translation>
+    </message>
+    <message>
+        <source>Unlock the keychain. Kodosi tries again.</source>
+        <translation>Ξεκλειδώστε την κλειδοθήκη. Το Kodosi θα δοκιμάσει ξανά.</translation>
+    </message>
+    <message>
+        <source>Kodosi cannot read your sign-in in %1.</source>
+        <translation>Το Kodosi δεν μπορεί να διαβάσει τη σύνδεσή σας στο %1.</translation>
+    </message>
+    <message>
+        <source>Your sessions work without an account.</source>
+        <translation>Οι συνεδρίες σας λειτουργούν χωρίς λογαριασμό.</translation>
+    </message>
+    <message>
+        <source>Sign out…</source>
+        <translation>Αποσύνδεση…</translation>
+    </message>
+    <message>
+        <source>Signing in…</source>
+        <translation>Σύνδεση…</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Δοκιμάστε ξανά</translation>
+    </message>
+    <message>
+        <source>Sign in</source>
+        <translation>Σύνδεση</translation>
+    </message>
+    <message>
+        <source>Confirm the deletion in your browser</source>
+        <translation>Επιβεβαιώστε τη διαγραφή στον browser σας</translation>
+    </message>
+    <message>
+        <source>Delete your account</source>
+        <translation>Διαγραφή του λογαριασμού σας</translation>
+    </message>
+    <message>
+        <source>Kodosi waits for your confirmation on the page.</source>
+        <translation>Το Kodosi περιμένει την επιβεβαίωσή σας στη σελίδα.</translation>
+    </message>
+    <message>
+        <source>Removes your account, devices and friends.</source>
+        <translation>Αφαιρεί τον λογαριασμό, τις συσκευές και τους φίλους σας.</translation>
+    </message>
+    <message>
+        <source>Delete…</source>
+        <translation>Διαγραφή…</translation>
+    </message>
+    <message>
+        <source>Open the page</source>
+        <translation>Άνοιγμα της σελίδας</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Ακύρωση</translation>
+    </message>
+    <message>
+        <source>Delete your Kodosi account?</source>
+        <translation>Διαγραφή του λογαριασμού σας στο Kodosi;</translation>
+    </message>
+    <message>
+        <source>Delete Account</source>
+        <translation>Διαγραφή λογαριασμού</translation>
+    </message>
+    <message>
+        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
+        <translation>Το Kodosi διαγράφει τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε. Ό,τι γράψατε σε άλλα έργα μένει εκεί.</translation>
+    </message>
+    <message>
+        <source>These projects close for everyone in them: %1.</source>
+        <translation>Αυτά τα έργα κλείνουν για όλους όσους είναι μέσα: %1.</translation>
+    </message>
+    <message>
+        <source>Your notes stay on this device.</source>
+        <translation>Οι σημειώσεις σας μένουν σε αυτή τη συσκευή.</translation>
+    </message>
+    <message>
+        <source>The sessions on this computer keep running. You cannot undo this.</source>
+        <translation>Οι συνεδρίες σε αυτόν τον υπολογιστή συνεχίζουν να τρέχουν. Δεν μπορείτε να το αναιρέσετε.</translation>
+    </message>
+</context>
+<context>
     <name>ActivityLine</name>
     <message>
         <source>%1%</source>
@@ -1653,14 +1772,6 @@
 <context>
     <name>DeviceSettings</name>
     <message>
-        <source>Sign in to see your devices</source>
-        <translation>Συνδεθείτε για να δείτε τις συσκευές σας</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>Σύνδεση</translation>
-    </message>
-    <message>
         <source>Approve this computer</source>
         <translation>Έγκριση αυτού του υπολογιστή</translation>
     </message>
@@ -2679,108 +2790,12 @@
 <context>
     <name>GeneralSettings</name>
     <message>
-        <source>Cancel</source>
-        <translation>Ακύρωση</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in the system keychain.</source>
-        <translation>Το Kodosi κρατά τη σύνδεσή σας στην κλειδοθήκη του συστήματος.</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in private files in %1.</source>
-        <translation>Το Kodosi κρατά τη σύνδεσή σας σε ιδιωτικά αρχεία στο %1.</translation>
-    </message>
-    <message>
-        <source>Kodosi keeps your sign-in in files that Windows protects for you, in %1.</source>
-        <translation>Το Kodosi κρατά τη σύνδεσή σας σε αρχεία που προστατεύουν τα Windows, στο %1.</translation>
-    </message>
-    <message>
-        <source>Signing in again</source>
-        <translation>Επανασύνδεση</translation>
-    </message>
-    <message>
-        <source>Not signed in</source>
-        <translation>Δεν έχετε συνδεθεί</translation>
-    </message>
-    <message>
-        <source>Signed in</source>
-        <translation>Έχετε συνδεθεί</translation>
-    </message>
-    <message>
-        <source>Kodosi signs you in when it reaches the server.</source>
-        <translation>Το Kodosi σας συνδέει μόλις επικοινωνήσει με τον διακομιστή.</translation>
-    </message>
-    <message>
-        <source>Update Kodosi to sign in.</source>
-        <translation>Ενημερώστε το Kodosi για να συνδεθείτε.</translation>
-    </message>
-    <message>
-        <source>The Kodosi server does not answer. Kodosi tries again.</source>
-        <translation>Ο διακομιστής του Kodosi δεν απαντά. Το Kodosi θα δοκιμάσει ξανά.</translation>
-    </message>
-    <message>
-        <source>Unlock the keychain. Kodosi tries again.</source>
-        <translation>Ξεκλειδώστε την κλειδοθήκη. Το Kodosi θα δοκιμάσει ξανά.</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot read your sign-in in %1.</source>
-        <translation>Το Kodosi δεν μπορεί να διαβάσει τη σύνδεσή σας στο %1.</translation>
-    </message>
-    <message>
-        <source>Your sessions work without an account.</source>
-        <translation>Οι συνεδρίες σας λειτουργούν χωρίς λογαριασμό.</translation>
-    </message>
-    <message>
-        <source>Sign out…</source>
-        <translation>Αποσύνδεση…</translation>
-    </message>
-    <message>
-        <source>Signing in…</source>
-        <translation>Σύνδεση…</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Δοκιμάστε ξανά</translation>
-    </message>
-    <message>
-        <source>Sign in</source>
-        <translation>Σύνδεση</translation>
-    </message>
-    <message>
-        <source>Confirm the deletion in your browser</source>
-        <translation>Επιβεβαιώστε τη διαγραφή στον browser σας</translation>
-    </message>
-    <message>
-        <source>Delete your account</source>
-        <translation>Διαγραφή του λογαριασμού σας</translation>
-    </message>
-    <message>
-        <source>Kodosi waits for your confirmation on the page.</source>
-        <translation>Το Kodosi περιμένει την επιβεβαίωσή σας στη σελίδα.</translation>
-    </message>
-    <message>
-        <source>Removes your account, devices and friends.</source>
-        <translation>Αφαιρεί τον λογαριασμό, τις συσκευές και τους φίλους σας.</translation>
-    </message>
-    <message>
-        <source>Delete…</source>
-        <translation>Διαγραφή…</translation>
-    </message>
-    <message>
-        <source>Open the page</source>
-        <translation>Άνοιγμα της σελίδας</translation>
-    </message>
-    <message>
         <source>Language</source>
         <translation>Γλώσσα</translation>
     </message>
     <message>
         <source>Quit and reopen Kodosi to switch to %1.</source>
         <translation>Κλείστε και ανοίξτε ξανά το Kodosi για αλλαγή σε %1.</translation>
-    </message>
-    <message>
-        <source>Kodosi uses the language of your system unless you choose another.</source>
-        <translation>Το Kodosi χρησιμοποιεί τη γλώσσα του συστήματός σας, εκτός αν επιλέξετε άλλη.</translation>
     </message>
     <message>
         <source>Same as the system</source>
@@ -2839,26 +2854,6 @@
         <translation>Ανοίγετε το canvas μόνοι σας. Τα κουμπιά του δείχνουν τι είναι νέο.</translation>
     </message>
     <message>
-        <source>Quit Kodosi</source>
-        <translation>Έξοδος από το Kodosi</translation>
-    </message>
-    <message>
-        <source>Your sessions keep running after Kodosi quits.</source>
-        <translation>Οι συνεδρίες σας συνεχίζουν να τρέχουν αφού κλείσει το Kodosi.</translation>
-    </message>
-    <message>
-        <source>Your sessions stop until Kodosi opens again.</source>
-        <translation>Οι συνεδρίες σας σταματούν μέχρι να ανοίξει ξανά το Kodosi.</translation>
-    </message>
-    <message>
-        <source>Quit</source>
-        <translation>Έξοδος</translation>
-    </message>
-    <message>
-        <source>Screen</source>
-        <translation>Οθόνη</translation>
-    </message>
-    <message>
         <source>Kodosi shows who is watching and lets you stop it.</source>
         <translation>Το Kodosi δείχνει ποιος παρακολουθεί και σας επιτρέπει να το σταματήσετε.</translation>
     </message>
@@ -2867,12 +2862,84 @@
         <translation>Να βλέπουν και να ελέγχουν αυτόν τον υπολογιστή οι άλλες συσκευές μου</translation>
     </message>
     <message>
+        <source>Look</source>
+        <translation>Όψη</translation>
+    </message>
+    <message>
+        <source>Appearance</source>
+        <translation>Εμφάνιση</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Αυτόματο</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>Ανοιχτόχρωμο</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>Σκουρόχρωμο</translation>
+    </message>
+    <message>
+        <source>Text size</source>
+        <translation>Μέγεθος κειμένου</translation>
+    </message>
+    <message>
+        <source>Small</source>
+        <translation>Μικρό</translation>
+    </message>
+    <message>
+        <source>Normal</source>
+        <translation>Κανονικό</translation>
+    </message>
+    <message>
+        <source>Large</source>
+        <translation>Μεγάλο</translation>
+    </message>
+    <message>
+        <source>Larger</source>
+        <translation>Μεγαλύτερο</translation>
+    </message>
+    <message>
+        <source>App font</source>
+        <translation>Γραμματοσειρά εφαρμογής</translation>
+    </message>
+    <message>
+        <source>System</source>
+        <translation>Σύστημα</translation>
+    </message>
+    <message>
+        <source>Reduce motion</source>
+        <translation>Μείωση κίνησης</translation>
+    </message>
+    <message>
+        <source>On in the system settings</source>
+        <translation>Ενεργό στις ρυθμίσεις συστήματος</translation>
+    </message>
+    <message>
+        <source>Language and window</source>
+        <translation>Γλώσσα και παράθυρο</translation>
+    </message>
+    <message>
+        <source>This computer</source>
+        <translation>Αυτός ο υπολογιστής</translation>
+    </message>
+    <message>
         <source>Allow on this computer</source>
         <translation>Επιτρέψτε το σε αυτόν τον υπολογιστή</translation>
     </message>
     <message>
         <source>Allow…</source>
         <translation>Να επιτρέπεται…</translation>
+    </message>
+    <message>
+        <source>About</source>
+        <translation>Σχετικά</translation>
+    </message>
+    <message>
+        <source>Version %1</source>
+        <translation>Έκδοση %1</translation>
     </message>
     <message>
         <source>Privacy policy</source>
@@ -2885,30 +2952,6 @@
     <message>
         <source>Support</source>
         <translation>Υποστήριξη</translation>
-    </message>
-    <message>
-        <source>Delete your Kodosi account?</source>
-        <translation>Διαγραφή του λογαριασμού σας στο Kodosi;</translation>
-    </message>
-    <message>
-        <source>Delete Account</source>
-        <translation>Διαγραφή λογαριασμού</translation>
-    </message>
-    <message>
-        <source>Kodosi deletes your devices, friends and sharing. What you wrote in other projects stays there.</source>
-        <translation>Το Kodosi διαγράφει τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε. Ό,τι γράψατε σε άλλα έργα μένει εκεί.</translation>
-    </message>
-    <message>
-        <source>These projects close for everyone in them: %1.</source>
-        <translation>Αυτά τα έργα κλείνουν για όλους όσους είναι μέσα: %1.</translation>
-    </message>
-    <message>
-        <source>Your notes stay on this device.</source>
-        <translation>Οι σημειώσεις σας μένουν σε αυτή τη συσκευή.</translation>
-    </message>
-    <message>
-        <source>The sessions on this computer keep running. You cannot undo this.</source>
-        <translation>Οι συνεδρίες σε αυτόν τον υπολογιστή συνεχίζουν να τρέχουν. Δεν μπορείτε να το αναιρέσετε.</translation>
     </message>
 </context>
 <context>
@@ -3047,33 +3090,6 @@
     <message>
         <source>Dosi&apos;s work on this computer stops.</source>
         <translation>Η εργασία του Dosi σε αυτόν τον υπολογιστή σταματά.</translation>
-    </message>
-</context>
-<context>
-    <name>KeyboardSettings</name>
-    <message>
-        <source>Press a key. Delete removes this one.</source>
-        <translation>Πατήστε ένα πλήκτρο. Με το Delete αφαιρείται αυτή η συντόμευση.</translation>
-    </message>
-    <message>
-        <source>Press a key.</source>
-        <translation>Πατήστε ένα πλήκτρο.</translation>
-    </message>
-    <message>
-        <source>Use a digit.</source>
-        <translation>Χρησιμοποιήστε ένα ψηφίο.</translation>
-    </message>
-    <message>
-        <source>%1 was %2.</source>
-        <translation>Το %1 χρησιμοποιούνταν για: %2.</translation>
-    </message>
-    <message>
-        <source>Reset all</source>
-        <translation>Επαναφορά όλων</translation>
-    </message>
-    <message>
-        <source>Add a key for %1</source>
-        <translation>Προσθήκη συντόμευσης για %1</translation>
     </message>
 </context>
 <context>
@@ -4687,6 +4703,10 @@
         <translation>Τερματικό</translation>
     </message>
     <message>
+        <source>General</source>
+        <translation>Γενικά</translation>
+    </message>
+    <message>
         <source>Agents</source>
         <translation>Agents</translation>
     </message>
@@ -4701,10 +4721,6 @@
     <message>
         <source>Account</source>
         <translation>Λογαριασμός</translation>
-    </message>
-    <message>
-        <source>Devices</source>
-        <translation>Συσκευές</translation>
     </message>
     <message>
         <source>Shortcuts</source>
@@ -4780,6 +4796,41 @@
     <message>
         <source>Everyone you share with gets full control of this session.</source>
         <translation>Όλοι με όσους μοιράζεστε αυτή τη συνεδρία αποκτούν πλήρη έλεγχό της.</translation>
+    </message>
+</context>
+<context>
+    <name>ShortcutSettings</name>
+    <message>
+        <source>Press a key. Delete removes this one.</source>
+        <translation>Πατήστε ένα πλήκτρο. Με το Delete αφαιρείται αυτή η συντόμευση.</translation>
+    </message>
+    <message>
+        <source>Press a key.</source>
+        <translation>Πατήστε ένα πλήκτρο.</translation>
+    </message>
+    <message>
+        <source>Use a digit.</source>
+        <translation>Χρησιμοποιήστε ένα ψηφίο.</translation>
+    </message>
+    <message>
+        <source>%1 was %2.</source>
+        <translation>Το %1 χρησιμοποιούνταν για: %2.</translation>
+    </message>
+    <message>
+        <source>Reset all</source>
+        <translation>Επαναφορά όλων</translation>
+    </message>
+    <message>
+        <source>Session</source>
+        <translation>Συνεδρία</translation>
+    </message>
+    <message>
+        <source>Navigate</source>
+        <translation>Πλοήγηση</translation>
+    </message>
+    <message>
+        <source>Add a key for %1</source>
+        <translation>Προσθήκη συντόμευσης για %1</translation>
     </message>
 </context>
 <context>
@@ -5051,6 +5102,10 @@
         <source>Sign out…</source>
         <translation>Αποσύνδεση…</translation>
     </message>
+    <message>
+        <source>Quit Kodosi</source>
+        <translation>Έξοδος από το Kodosi</translation>
+    </message>
 </context>
 <context>
     <name>SignInSheet</name>
@@ -5207,50 +5262,6 @@
         <translation>Καλώς ήρθατε ξανά. Τι φτιάχνουμε;</translation>
     </message>
     <message>
-        <source>Appearance</source>
-        <translation>Εμφάνιση</translation>
-    </message>
-    <message>
-        <source>Auto</source>
-        <translation>Αυτόματο</translation>
-    </message>
-    <message>
-        <source>Light</source>
-        <translation>Ανοιχτόχρωμο</translation>
-    </message>
-    <message>
-        <source>Dark</source>
-        <translation>Σκουρόχρωμο</translation>
-    </message>
-    <message>
-        <source>Text size</source>
-        <translation>Μέγεθος κειμένου</translation>
-    </message>
-    <message>
-        <source>Small</source>
-        <translation>Μικρό</translation>
-    </message>
-    <message>
-        <source>Normal</source>
-        <translation>Κανονικό</translation>
-    </message>
-    <message>
-        <source>Large</source>
-        <translation>Μεγάλο</translation>
-    </message>
-    <message>
-        <source>Larger</source>
-        <translation>Μεγαλύτερο</translation>
-    </message>
-    <message>
-        <source>App font</source>
-        <translation>Γραμματοσειρά εφαρμογής</translation>
-    </message>
-    <message>
-        <source>System</source>
-        <translation>Σύστημα</translation>
-    </message>
-    <message>
         <source>Keep terminals dark</source>
         <translation>Τερματικά πάντα σκουρόχρωμα</translation>
     </message>
@@ -5267,12 +5278,8 @@
         <translation>Σύνοψη</translation>
     </message>
     <message>
-        <source>Reduce motion</source>
-        <translation>Μείωση κίνησης</translation>
-    </message>
-    <message>
-        <source>On in the system settings</source>
-        <translation>Ενεργό στις ρυθμίσεις συστήματος</translation>
+        <source>Text</source>
+        <translation>Κείμενο</translation>
     </message>
     <message>
         <source>Font</source>
@@ -5297,6 +5304,10 @@
     <message>
         <source>Terminal line height</source>
         <translation>Ύψος γραμμής τερματικού</translation>
+    </message>
+    <message>
+        <source>Cursor and scrollback</source>
+        <translation>Δρομέας και ιστορικό κύλισης</translation>
     </message>
     <message>
         <source>Cursor</source>
@@ -5341,6 +5352,10 @@
     <message>
         <source>Apply</source>
         <translation>Εφαρμογή</translation>
+    </message>
+    <message>
+        <source>Look</source>
+        <translation>Όψη</translation>
     </message>
     <message>
         <source>A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.</source>

@@ -4,76 +4,86 @@ import SwiftUI
 
 struct GeneralSettingsView: View {
     @Environment(AppDependencies.self) private var deps
-    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var systemReducesMotion
+    @AppStorage(ThemePreference.storageKey) private var themePreference = ThemePreference.defaultValue
+    @AppStorage(MotionPreference.storageKey) private var reducesMotion = false
+    @AppStorage(TextSize.storageKey) private var textSize = TextSize.normal.rawValue
+    @AppStorage(AppFont.storageKey) private var appFont = AppFont.system.rawValue
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
-    private var updatesFooter: LocalizedStringKey {
+    private var updatesNote: String {
         if !deps.updater.configured {
-            return "This build of Kodosi does not update itself."
+            return String(localized: "This build of Kodosi does not update itself.")
         }
         return deps.updater.automatic
-            ? "Kodosi installs updates while nobody is using it."
-            : "Kodosi asks before it downloads an update."
+            ? String(localized: "Kodosi installs updates while nobody is using it.")
+            : String(localized: "Kodosi asks before it downloads an update.")
     }
 
-    private var closeFooter: LocalizedStringKey {
+    private var closeNote: String {
         deps.settings.keepRunning
-            ? "Your sessions keep running, and Kodosi stays in the menu bar."
-            : "Closing the window quits Kodosi and stops your sessions until it opens again."
+            ? String(localized: "Your sessions keep running, and Kodosi stays in the menu bar.")
+            : String(localized: "Closing the window quits Kodosi and stops your sessions until it opens again.")
     }
 
-    private var canvasFooter: LocalizedStringKey {
+    private var canvasNote: String {
         deps.settings.opensCanvas
-            ? "The canvas opens when an agent shows or changes something on it, unless you closed it."
-            : "You open the canvas yourself. Its keys show what is new."
+            ? String(localized: "The canvas opens when an agent shows or changes something on it, unless you closed it.")
+            : String(localized: "You open the canvas yourself. Its keys show what is new.")
     }
 
-    private var languageFooter: LocalizedStringKey {
+    private var languageNote: String? {
         let next = deps.settings.nextLanguage
-        guard next != AppLanguage.current else {
-            return "Kodosi uses the language of macOS unless you choose another."
-        }
-        return "Quit and reopen Kodosi to switch to \(AppLanguage.name(of: next))."
+        return next == AppLanguage.current ? nil : String(localized: "Quit and reopen Kodosi to switch to \(AppLanguage.name(of: next)).")
     }
 
-    private var commandFooter: LocalizedStringKey {
-        guard let link = deps.commandLink else {
-            return "Agents in Kodosi terminals can always use the kodosi command."
+    private var keepsRunning: Binding<Bool> {
+        Binding { deps.settings.keepRunning } set: { keeps in
+            deps.settings.keepRunning = keeps
+            deps.settings.keepRunningChosen = true
         }
-        if deps.launcher.catalog != nil, deps.launcher.catalog?.kodosi == nil {
-            return "To use kodosi in other terminals, add \((link as NSString).deletingLastPathComponent) to your PATH."
-        }
-        return "Agents can use the kodosi command in any terminal."
+    }
+
+    private var groupsUnreads: Binding<Bool> {
+        Binding { deps.workbench.groupUnreads } set: { deps.workbench.setGroupUnreads($0, sessions: deps.sessions) }
     }
 
     var body: some View {
         @Bindable var updater = deps.updater
         @Bindable var settings = deps.settings
         VStack(alignment: .leading, spacing: 22) {
-            ListGroup(footer: updatesFooter) {
-                ListRow(String(localized: "Version"), subtitle: version, symbol: .about, tint: TileTint.blue) {
-                    Button(updater.actionTitle) { updater.restart() }
-                        .disabled(!updater.canAct)
-                        .accessibilityIdentifier("settings.updates.check")
+            ListGroup(title: "Look") {
+                ListRow(String(localized: "Appearance")) {
+                    SegmentedPill(selection: $themePreference, options: [
+                        SegmentOption(value: .system, title: String(localized: "Auto")),
+                        SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
+                        SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
+                    ], compact: true, identifier: "settings.appearance")
+                        .fittingSettingsRow("Appearance")
                 }
-                Toggle(isOn: $updater.automatic) {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: .download, tint: TileTint.green, size: 28)
-                        Text("Update automatically")
-                    }
+                ListRow(String(localized: "Text size")) {
+                    SegmentedPill(selection: $textSize, options: TextSize.allCases.map {
+                        SegmentOption(value: $0.rawValue, title: $0.label)
+                    }, compact: true, identifier: "settings.textSize")
+                        .fittingSettingsRow("Text size")
                 }
-                .padding(.horizontal, 14).frame(minHeight: 52)
-                .disabled(!updater.canAct)
-                .accessibilityIdentifier("settings.updates.automatic")
+                ListRow(String(localized: "App font")) {
+                    SegmentedPill(selection: $appFont, options: [
+                        SegmentOption(value: AppFont.system.rawValue, title: String(localized: "System")),
+                        SegmentOption(value: AppFont.kodosi.rawValue, title: "Kodosi"),
+                    ], compact: true, identifier: "settings.appFont")
+                        .fittingSettingsRow("App font")
+                }
+                SwitchRow(String(localized: "Reduce motion"), subtitle: systemReducesMotion ? String(localized: "On in System Settings") : nil,
+                          isOn: systemReducesMotion ? .constant(true) : $reducesMotion)
+                    .disabled(systemReducesMotion)
+                    .accessibilityIdentifier("settings.reduceMotion")
             }
-            ListGroup {
-                AboutLinks()
-            }
-            ListGroup(footer: languageFooter, footerColor: settings.nextLanguage != AppLanguage.current ? theme.colors.caution : nil) {
-                ListRow(String(localized: "Language"), symbol: .language, tint: TileTint.teal) {
+            ListGroup(title: "Language and window") {
+                ListRow(String(localized: "Language"), subtitle: languageNote) {
                     MenuPicker(
                         title: "Language",
                         selection: $settings.language,
@@ -82,51 +92,39 @@ struct GeneralSettingsView: View {
                         identifier: "settings.language",
                     )
                 }
+                SwitchRow(String(localized: "Keep running when the window closes"), subtitle: closeNote, isOn: keepsRunning)
+                    .accessibilityIdentifier("settings.keepRunning")
+                SwitchRow(String(localized: "Group unread sessions below Projects"), isOn: groupsUnreads)
+                    .accessibilityIdentifier("settings.groupUnreads")
+                SwitchRow(String(localized: "Open the canvas by itself"), subtitle: canvasNote, isOn: $settings.opensCanvas)
+                    .accessibilityIdentifier("settings.opensCanvas")
             }
             if deps.account.isReady {
                 SpeechSettings().id(deps.accountEpoch)
             }
-            ListGroup(footer: closeFooter) {
-                Toggle(isOn: Binding(get: { settings.keepRunning }, set: { keeps in
-                    settings.keepRunning = keeps
-                    settings.keepRunningChosen = true
-                })) {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: .window, tint: TileTint.blue, size: 28)
-                        Text("Keep running when the window closes")
-                    }
+            ThisMacSettings()
+            ListGroup(title: "About") {
+                ListRow(String(localized: "Version"), subtitle: version) {
+                    Button(updater.actionTitle) { updater.restart() }
+                        .disabled(!updater.canAct)
+                        .accessibilityIdentifier("settings.updates.check")
                 }
-                .padding(.horizontal, 14).frame(minHeight: 52)
-                .accessibilityIdentifier("settings.keepRunning")
+                SwitchRow(String(localized: "Update automatically"), subtitle: updatesNote, isOn: $updater.automatic)
+                    .disabled(!updater.canAct)
+                    .accessibilityIdentifier("settings.updates.automatic")
+                AboutLinks()
             }
-            ListGroup {
-                Toggle(isOn: Binding(get: { deps.workbench.groupUnreads }, set: {
-                    deps.workbench.setGroupUnreads($0, sessions: deps.sessions)
-                })) {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: .sidebar, tint: TileTint.blue, size: 28)
-                        Text("Group unread sessions below Projects")
-                    }
-                }
-                .padding(.horizontal, 14).frame(minHeight: 52)
-                .accessibilityIdentifier("settings.groupUnreads")
-            }
-            ListGroup(footer: canvasFooter) {
-                Toggle(isOn: $settings.opensCanvas) {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: .canvas, tint: TileTint.orange, size: 28)
-                        Text("Open the canvas by itself")
-                    }
-                }
-                .padding(.horizontal, 14).frame(minHeight: 52)
-                .accessibilityIdentifier("settings.opensCanvas")
-            }
-            ListGroup(footer: commandFooter) {
-                ListRow(String(localized: "Command line"),
-                        subtitle: deps.commandLink ?? String(localized: "Only in Kodosi terminals"),
-                        monoSubtitle: deps.commandLink != nil, symbol: .prompt, tint: TileTint.graphite)
-            }
-            PermissionsGroup()
+        }
+    }
+}
+
+private extension TextSize {
+    var label: String {
+        switch self {
+        case .small: String(localized: "Small")
+        case .normal: String(localized: "Normal")
+        case .large: String(localized: "Large")
+        case .larger: String(localized: "Larger")
         }
     }
 }

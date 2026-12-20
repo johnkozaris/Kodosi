@@ -21,7 +21,8 @@ ApplicationWindow {
     readonly property bool accountReady: Models.Account.signedIn && Models.Devices.localDeviceEnrolled
     readonly property string deviceNotice: {
         if (!Models.Account.signedIn
-            || (Models.DesktopState.activeView === Models.DesktopState.Settings && (settingsLoader.item as SettingsView)?.section === 3))
+            || (Models.DesktopState.activeView === Models.DesktopState.Settings
+                && Models.DesktopState.settingsSection === Models.DesktopState.Account))
             return "";
         if (accountReady) {
             const reset = Models.Devices.waitingReset;
@@ -93,18 +94,6 @@ ApplicationWindow {
     function projectsView(): ProjectsView {
         projectsLoader.active = true;
         return projectsLoader.item as ProjectsView;
-    }
-    function settingsView(): SettingsView {
-        settingsLoader.active = true;
-        return settingsLoader.item as SettingsView;
-    }
-    function showDevices(): void {
-        Models.DesktopState.activeView = Models.DesktopState.Settings;
-        window.settingsView().showDevices(false);
-    }
-    function showDosiSettings(): void {
-        Models.DesktopState.activeView = Models.DesktopState.Settings;
-        window.settingsView().section = 4;
     }
     function openNewProject(): void {
         window.projectsView().openCreate();
@@ -266,7 +255,7 @@ ApplicationWindow {
             break;
         case "dosi":
             if (Models.Dosi.state === "unavailable")
-                window.showDosiSettings();
+                desktop.showSettings(Models.DesktopState.Dosi);
             else
                 desktop.toggleDosi();
             break;
@@ -431,14 +420,6 @@ ApplicationWindow {
                 onResumeRequested: window.historyView().openModal()
                 onPaletteRequested: window.commandPalette().open()
                 onNewProjectRequested: window.openNewProject()
-                onDosiSettingsRequested: window.showDosiSettings()
-                onAccountSettingsRequested: {
-                    Models.DesktopState.activeView = Models.DesktopState.Settings
-                    if (Models.Devices.requests.length > 0)
-                        window.settingsView().showDevices(true)
-                    else
-                        window.settingsView().section = 2
-                }
                 onAboutRequested: window.aboutDialog().open()
                 onNotesRequested: notes.open()
                 onMachinesRequested: computer => window.machinesSheet().openAt(computer)
@@ -477,7 +458,6 @@ ApplicationWindow {
                             onInspectSessionRequested: id => window.sessionDetails().openSession(id)
                             onResumeRequested: window.historyView().openModal()
                             onShareSessionRequested: id => window.shareSheet().openSession(id)
-                            onDevicesRequested: window.showDevices()
                         }
                     }
                     Loader {
@@ -490,7 +470,6 @@ ApplicationWindow {
                             onNewTerminalRequested: projectId => window.openLauncher(projectId)
                             onInspectSessionRequested: id => window.sessionDetails().openSession(id)
                             onShareSessionRequested: id => window.shareSheet().openSession(id)
-                            onDevicesRequested: window.showDevices()
                         }
                     }
                     Loader {
@@ -501,7 +480,6 @@ ApplicationWindow {
                         sourceComponent: PeopleView {}
                     }
                     Loader {
-                        id: settingsLoader
                         readonly property bool current: Models.DesktopState.activeView === Models.DesktopState.Settings
                         active: false
                         onCurrentChanged: if (current) active = true
@@ -578,10 +556,7 @@ ApplicationWindow {
                     Behavior on anchors.topMargin { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
                     Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
 
-                    onActionClicked: {
-                        Models.DesktopState.activeView = Models.DesktopState.Settings;
-                        window.settingsView().showDevices(window.accountReady);
-                    }
+                    onActionClicked: Models.DesktopState.showSettings(Models.DesktopState.Account, window.accountReady)
                     onDismissed: {
                         if (window.accountReady)
                             Models.Devices.dismissRequests();
@@ -729,6 +704,9 @@ ApplicationWindow {
     Connections {
         function onSignInRequested() {
             window.signInSheet().open();
+        }
+        function onQuitRequested() {
+            window.quitDialog().request(false);
         }
 
         target: Models.DesktopState

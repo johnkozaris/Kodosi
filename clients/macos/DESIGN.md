@@ -128,8 +128,8 @@ editor keeps full width.
 
 ## Shapes
 
-Tags and pills are capsules, buttons are rounded rectangles, agents, projects, and category icon
-tiles are squircles, and people are circles. Empty fillable slots use a dashed outline.
+Tags and pills are capsules, buttons are rounded rectangles, agents, projects, and icon tiles are
+squircles, and people are circles. Empty fillable slots use a dashed outline.
 
 ## Components
 
@@ -157,7 +157,19 @@ that is when a person knows the app least. Menu shrinks to its icon only while a
 the row: a sign-in under way, or this computer waiting for approval.
 
 Selected rows use a raised pill with a copper indicator bar. Segmented controls and tabs animate a
-sliding raised thumb inside a recessed track.
+sliding raised thumb inside a recessed track. A switch between the sections of a page names every
+section; where the page is too narrow for that, only the chosen section keeps its name.
+
+### Settings
+Settings has eight sections with the same names in the same order on every desktop: General,
+Terminal, Agents, Dosi, Browser, Documents, Account, Shortcuts. Each keeps its picture and its word
+in a place that does not move, in one bar under the title, so that a person reads the names instead
+of hovering over pictures. Where the words do not fit side by side, the bar takes two rows.
+
+A row of Settings carries words: its name, a note under it when the setting needs one, and its
+control at the end. A small heading names each group of rows. A row leads with a mark only when the
+mark is the thing itself: a person, an agent, an account, a device. A coloured tile on every row told
+rows apart no better than their words did.
 
 ### Questions that let someone in
 A question that lets someone new in is a warning: a floating panel with a `caution` squircle that

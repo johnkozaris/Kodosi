@@ -4,6 +4,7 @@ import SwiftUI
 public struct SpeechSettings: View {
     @Environment(\.theme) private var theme
     private let speech = SpeechAccount.shared
+    private let symbol: KodosiIcon?
     @State private var editing = false
     @State private var key = ""
     @State private var region = "us"
@@ -11,15 +12,18 @@ public struct SpeechSettings: View {
     @State private var saving = false
     @State private var problem: String?
 
-    public init() {}
+    /// With a symbol, the row leads with its tile.
+    public init(symbol: KodosiIcon? = nil) {
+        self.symbol = symbol
+    }
 
     public var body: some View {
         let title = String(localized: "Use Soniox for speech", bundle: .module)
         ListGroup {
             if editing, !speech.enabled {
-                ListRow(title, symbol: .mic, tint: TileTint.teal)
+                ListRow(title, symbol: symbol, tint: TileTint.teal)
             } else {
-                SwitchRow(title, symbol: .mic, tint: TileTint.teal, isOn: Binding(get: { speech.enabled }, set: { on in
+                SwitchRow(title, symbol: symbol, tint: TileTint.teal, isOn: Binding(get: { speech.enabled }, set: { on in
                     if on {
                         edit()
                     } else {

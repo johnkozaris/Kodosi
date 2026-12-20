@@ -21,7 +21,7 @@ struct ProjectView: View {
             let narrow = geometry.size.width < 720
             let width = min(max(workspace.conversationWidth, 300), max(300, min(540, geometry.size.width - 380)))
             VStack(spacing: 0) {
-                ProjectHeader(detail: detail, state: state, workspace: workspace) { section in
+                ProjectHeader(detail: detail, state: state, workspace: workspace, narrow: narrow) { section in
                     workspace.shownSection = section
                     if narrow {
                         workspace.conversationVisible = false
@@ -80,6 +80,7 @@ struct ProjectHeader: View {
     let detail: ProjectDetail
     let state: ProjectViewState
     @Bindable var workspace: ProjectWorkspace
+    let narrow: Bool
     let selectSection: (Int) -> Void
     @State private var name = ""
     @State private var confirmDelete = false
@@ -127,7 +128,7 @@ struct ProjectHeader: View {
             }
             .layoutPriority(1)
             Color.clear.frame(minWidth: 8, maxWidth: .infinity).titleBarGap()
-            SectionDock(items: dockItems, selection: workspace.shownSection, identifier: "project.section", select: selectSection)
+            SectionDock(items: dockItems, selection: workspace.shownSection, identifier: "project.section", named: !narrow, select: selectSection)
             Color.clear.frame(minWidth: 8, maxWidth: .infinity).titleBarGap()
             if let failure = state.failure ?? state.readFailure, !workspace.conversationVisible,
                deps.projects.snapshots[projectId] != nil || workspace.shownSection == 0

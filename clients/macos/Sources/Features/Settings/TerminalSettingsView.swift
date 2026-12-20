@@ -8,15 +8,18 @@ struct TerminalSettingsView: View {
     @Environment(\.theme) private var theme
     @State private var draft = DesktopSettings.TerminalSettings.defaults
     @State private var families: [String] = []
-    @AppStorage(ThemePreference.storageKey) private var themePreference = ThemePreference.defaultValue
-    @AppStorage(MotionPreference.storageKey) private var reducesMotion = false
-    @AppStorage(TextSize.storageKey) private var textSize = TextSize.normal.rawValue
-    @AppStorage(AppFont.storageKey) private var appFont = AppFont.system.rawValue
     @AppStorage(SummaryFirst.storageKey) private var summaryFirst = false
-    @Environment(\.accessibilityReduceMotion) private var systemReducesMotion
 
     private var changed: Bool {
         draft.normalized() != deps.settings.terminalSettings
+    }
+
+    /// The line height in hundredths, so that its keys step in exact values.
+    private static let lineHeights = Int(DesktopSettings.TerminalDefaults.lineHeightRange.lowerBound * 100)
+        ... Int(DesktopSettings.TerminalDefaults.lineHeightRange.upperBound * 100)
+
+    private var lineHeightHundredths: Binding<Int> {
+        Binding { Int((draft.lineHeight * 100).rounded()) } set: { draft.lineHeight = Double($0) / 100 }
     }
 
     private func setBranchFolder(_ folder: String?) {
@@ -30,87 +33,28 @@ struct TerminalSettingsView: View {
             TerminalPreview(family: draft.fontFamily, size: CGFloat(draft.fontSize), lineHeight: draft.lineHeight,
                             cursor: draft.cursorStyle.preview, blinks: draft.cursorBlink)
                 .terminalScope(deps.terminalLook)
-            ListGroup {
-                ListRow(String(localized: "Appearance"), symbol: .appearance, tint: TileTint.graphite) {
-                    SegmentedPill(selection: $themePreference, options: [
-                        SegmentOption(value: .system, title: String(localized: "Auto")),
-                        SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
-                        SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
-                    ], compact: true, identifier: "settings.appearance")
-                        .fittingSettingsRow("Appearance")
-                }
-                ListRow(String(localized: "Text size"), symbol: .textSize, tint: TileTint.graphite) {
-                    SegmentedPill(selection: $textSize, options: TextSize.allCases.map {
-                        SegmentOption(value: $0.rawValue, title: $0.label)
-                    }, compact: true, identifier: "settings.textSize")
-                        .fittingSettingsRow("Text size")
-                }
-                ListRow(String(localized: "App font"), symbol: .textFormat, tint: TileTint.graphite) {
-                    SegmentedPill(selection: $appFont, options: [
-                        SegmentOption(value: AppFont.system.rawValue, title: String(localized: "System")),
-                        SegmentOption(value: AppFont.kodosi.rawValue, title: "Kodosi"),
-                    ], compact: true, identifier: "settings.appFont")
-                        .fittingSettingsRow("App font")
-                }
-                Toggle(isOn: $settings.keepsTerminalsDark) {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: .moon, tint: TileTint.graphite, size: 28)
-                        Text("Keep terminals dark")
-                    }
-                }
-                .padding(.horizontal, 14).frame(minHeight: 52)
-                .accessibilityIdentifier("settings.terminal.keepDark")
-                ListRow(String(localized: "Title"), symbol: .title, tint: TileTint.blue) {
-                    SegmentedPill(selection: $summaryFirst, options: [
-                        SegmentOption(value: false, title: String(localized: "Name")),
-                        SegmentOption(value: true, title: String(localized: "Summary")),
-                    ], compact: true, identifier: "settings.terminal.title")
-                        .fittingSettingsRow("Title")
-                }
-                Toggle(isOn: systemReducesMotion ? .constant(true) : $reducesMotion) {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: .wind, tint: TileTint.teal, size: 28).bounce(on: reducesMotion)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Reduce motion")
-                            if systemReducesMotion {
-                                Text("On in System Settings").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 14).frame(minHeight: 52)
-                .disabled(systemReducesMotion)
-                .accessibilityIdentifier("settings.reduceMotion")
-                ListRow(String(localized: "Font"), symbol: .textFormat, tint: TileTint.blue) {
+            ListGroup(title: "Text") {
+                ListRow(String(localized: "Font")) {
                     MenuPicker(title: "Font", selection: $draft.fontFamily, values: families, label: { $0 }, identifier: "settings.terminal.font")
                 }
-                ListRow(String(localized: "Size"), symbol: .textSize, tint: TileTint.teal) {
+                ListRow(String(localized: "Size")) {
                     KodosiStepper(title: "Font size", value: $draft.fontSize, range: DesktopSettings.TerminalDefaults.fontSizeRange)
                 }
-                ListRow(String(localized: "Line height"), symbol: .lineHeight, tint: TileTint.purple) {
-                    Slider(value: $draft.lineHeight, in: DesktopSettings.TerminalDefaults.lineHeightRange, step: 0.05)
-                        .frame(width: 170).accessibilityLabel(Text("Line height"))
-                    Text(draft.lineHeight, format: .number.precision(.fractionLength(2))).appTextStyle(.subhead).monospacedDigit()
-                        .foregroundStyle(theme.colors.inkMuted).frame(width: 36, alignment: .trailing)
+                ListRow(String(localized: "Line height")) {
+                    KodosiStepper(title: "Line height", value: lineHeightHundredths, range: Self.lineHeights, step: 5) {
+                        (Double($0) / 100).formatted(.number.precision(.fractionLength(2)))
+                    }
                 }
             }
-            ListGroup {
-                ListRow(String(localized: "Cursor"), symbol: .ibeam, tint: TileTint.orange) {
+            ListGroup(title: "Cursor and scrollback") {
+                ListRow(String(localized: "Cursor")) {
                     SegmentedPill(selection: $draft.cursorStyle, options: DesktopSettings.CursorStyle.allCases.map {
                         SegmentOption(value: $0, title: $0.label)
                     }, compact: true, identifier: "settings.terminal.cursor")
                         .fittingSettingsRow("Cursor")
                 }
-                Toggle(isOn: $draft.cursorBlink) {
-                    HStack(spacing: 12) {
-                        IconTile(symbol: .ibeam, tint: TileTint.amber, size: 28)
-                        Text("Blink the cursor")
-                    }
-                }
-                .padding(.horizontal, 14).frame(minHeight: 52)
-                ListRow(String(localized: "Scrollback"), subtitle: String(localized: "Lines kept for each terminal"),
-                        symbol: .toTop, tint: TileTint.green)
-                {
+                SwitchRow(String(localized: "Blink the cursor"), isOn: $draft.cursorBlink)
+                ListRow(String(localized: "Scrollback"), subtitle: String(localized: "Lines kept for each terminal")) {
                     KodosiStepper(title: "Scrollback lines", value: $draft.scrollbackLines,
                                   range: DesktopSettings.TerminalDefaults.scrollbackRange, step: 1000)
                 }
@@ -128,9 +72,20 @@ struct TerminalSettingsView: View {
                 }
                 .transition(.opacity)
             }
+            ListGroup(title: "Look") {
+                SwitchRow(String(localized: "Keep terminals dark"), isOn: $settings.keepsTerminalsDark)
+                    .accessibilityIdentifier("settings.terminal.keepDark")
+                ListRow(String(localized: "Title")) {
+                    SegmentedPill(selection: $summaryFirst, options: [
+                        SegmentOption(value: false, title: String(localized: "Name")),
+                        SegmentOption(value: true, title: String(localized: "Summary")),
+                    ], compact: true, identifier: "settings.terminal.title")
+                        .fittingSettingsRow("Title")
+                }
+            }
             ListGroup(footer: "A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.") {
                 ListRow(String(localized: "Branch folders"), subtitle: deps.settings.branchFolder ?? String(localized: "Beside the repository"),
-                        monoSubtitle: deps.settings.branchFolder != nil, symbol: .branch, tint: TileTint.pink)
+                        monoSubtitle: deps.settings.branchFolder != nil)
                 {
                     if deps.settings.branchFolder != nil {
                         Button("Beside the repository") { setBranchFolder(nil) }.buttonStyle(.kodosi(.ghost, size: .small))
@@ -172,17 +127,6 @@ private extension DesktopSettings.CursorStyle {
         case .block: .block
         case .bar: .bar
         case .underline: .underline
-        }
-    }
-}
-
-private extension TextSize {
-    var label: String {
-        switch self {
-        case .small: String(localized: "Small")
-        case .normal: String(localized: "Normal")
-        case .large: String(localized: "Large")
-        case .larger: String(localized: "Larger")
         }
     }
 }

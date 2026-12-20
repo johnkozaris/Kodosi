@@ -387,7 +387,7 @@ Si solo quieres la transcripción, desactiva **Escribir notas al final** antes d
 - Para ver y controlar un ordenador desde tu teléfono u otro ordenador, activa la función de
   compartir en ese ordenador: en un Mac, **Dejar que mis otros dispositivos vean y controlen este
   Mac** en **Ajustes › General**, y en Linux y Windows, **Dejar que mis otros dispositivos vean y
-  controlen este ordenador** en **Ajustes › Cuenta**.
+  controlen este ordenador** en **Ajustes › General**.
   - Para ver la pantalla de un Mac, permite que Kodosi la grabe. Para controlar el Mac necesitas
     otro permiso. **Permitir…** en los mismos ajustes o en el lienzo de ese Mac abre la sección
     correspondiente de Ajustes del Sistema.

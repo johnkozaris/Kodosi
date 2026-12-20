@@ -1200,16 +1200,12 @@ ColumnLayout {
                         }
                     }
                     KSwitch {
-                        checked: root.fast
+                        on: root.fast
                         objectName: "launcher.fast"
                         Accessible.id: objectName
                         Accessible.name: qsTr("Fast mode")
                         Accessible.description: qsTr("Answers faster and costs more.")
-                        onToggled: {
-                            const wanted = checked
-                            checked = Qt.binding(() => root.fast)
-                            root.launcher.choose("fast", root.info.agent, wanted)
-                        }
+                        onSwitched: wanted => root.launcher.choose("fast", root.info.agent, wanted)
                     }
                 }
             }

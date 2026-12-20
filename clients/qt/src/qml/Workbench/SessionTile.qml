@@ -51,7 +51,6 @@ Item {
     signal inspectSessionRequested(string sessionId)
     signal shareSessionRequested(string sessionId)
     signal canvasRequested(string section)
-    signal devicesRequested()
 
     function bindTerminal(): void {
         terminalError = "";
@@ -869,7 +868,7 @@ Item {
                             terminalLook: root.look
                             text: qsTr("Open devices")
 
-                            onClicked: root.devicesRequested()
+                            onClicked: Models.DesktopState.showSettings(Models.DesktopState.Account)
                         }
                     }
                     PlainLabel {

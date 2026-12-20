@@ -28,7 +28,7 @@ struct ShortcutSettingsView: View {
                 .accessibilityIdentifier("settings.shortcuts.reset")
             }
             ForEach(AppShortcut.Group.allCases, id: \.self) { group in
-                ListGroup {
+                ListGroup(title: group.title) {
                     ForEach(AppShortcut.allCases.filter { $0.group == group }) { action in
                         row(action)
                     }

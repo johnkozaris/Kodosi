@@ -12,7 +12,10 @@ Item {
     property var options: []
     property var currentValue
     property bool compact: false
-    property bool dock: false
+    /// For a switch between the sections of a page: the chosen section's picture takes the accent.
+    property bool warm: false
+    /// Where there is no room for every word, only the chosen option keeps its word.
+    property bool terse: false
     property bool symbolic: false
     property real radius: height / 2
     property Look look: KodosiTheme.look
@@ -47,7 +50,7 @@ Item {
         radius: Math.max(0, root.radius - 3)
 
         Behavior on x { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
-        Behavior on width { enabled: !root.dock; NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+        Behavior on width { enabled: !root.terse; NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
     }
     Row {
         id: row
@@ -74,25 +77,25 @@ Item {
                 objectName: root.identifier + "." + modelData.value
                 Accessible.id: objectName
                 Accessible.name: modelData.label
-                Accessible.description: root.dock && modelData.count > 0 ? String(modelData.count) : ""
+                Accessible.description: modelData.count > 0 ? String(modelData.count) : ""
                 Accessible.role: Accessible.PageTab
                 Accessible.selected: selected
                 activeFocusOnTab: true
                 hoverEnabled: true
                 height: row.height
-                width: content.implicitWidth + (root.symbolic ? 20 : root.compact || root.dock ? 22 : 28)
+                width: content.implicitWidth + (root.symbolic ? 20 : root.compact || root.warm ? 22 : 28)
                 ToolTip.text: modelData.label
-                ToolTip.visible: (root.dock && !selected || root.symbolic) && hovered
+                ToolTip.visible: (root.symbolic || root.terse && !selected) && hovered
                 ToolTip.delay: Tip.delay
 
-                Behavior on width { enabled: root.dock; NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+                Behavior on width { enabled: root.terse; NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
 
                 contentItem: Item {
                     clip: true
                     RowLayout {
                         id: content
                         anchors.verticalCenter: parent.verticalCenter
-                        x: root.symbolic ? 10 : root.compact || root.dock ? 11 : 14
+                        x: root.symbolic ? 10 : root.compact || root.warm ? 11 : 14
                         spacing: 6
 
                         ProgressRing {
@@ -108,22 +111,22 @@ Item {
                             Layout.preferredHeight: root.symbolic ? 13 : KodosiTheme.scaled(13)
                             name: option.modelData.icon || ""
                             solid: option.selected
-                            color: root.dock ? (option.selected ? root.look.accentStrong : root.look.inkMuted) : label.color
+                            color: root.warm && option.selected ? root.look.accentStrong : label.color
                         }
                         Text {
                             id: label
-                            visible: (option.selected || !root.dock) && !root.symbolic
+                            visible: !root.symbolic && (!root.terse || option.selected)
                             text: option.modelData.label
                             textFormat: Text.PlainText
                             color: !root.enabled ? root.look.inkFaint : option.selected || option.hovered ? root.look.ink : root.look.inkMuted
                             font.family: KodosiTheme.fontFamily
-                            font.pixelSize: root.compact || root.dock ? KodosiTheme.fontFootnote : KodosiTheme.fontBody
-                            font.weight: option.selected && !root.dock ? Font.DemiBold : Font.Medium
+                            font.pixelSize: root.compact || root.warm ? KodosiTheme.fontFootnote : KodosiTheme.fontBody
+                            font.weight: option.selected && !root.warm ? Font.DemiBold : Font.Medium
 
                             Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
                         }
                         RollingText {
-                            visible: root.dock && !option.selected && option.modelData.count > 0
+                            visible: option.modelData.count > 0
                             text: String(option.modelData.count ?? "")
                             color: root.look.inkFaint
                             font.pixelSize: KodosiTheme.fontFootnote

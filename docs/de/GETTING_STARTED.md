@@ -400,7 +400,7 @@ Kodosi beendest. Wenn du nur die Mitschrift möchtest, schalte vor dem Start
 - Um einen Computer von deinem Smartphone oder einem anderen Computer aus zu sehen und zu steuern,
   schalte auf diesem Computer das Teilen ein: auf einem Mac **Meine anderen Geräte diesen Mac sehen
   und steuern lassen** unter **Einstellungen › Allgemein**, auf Linux- und Windows-Computern **Meine
-  anderen Geräte diesen Computer sehen und steuern lassen** unter **Einstellungen › Konto**.
+  anderen Geräte diesen Computer sehen und steuern lassen** unter **Einstellungen › Allgemein**.
   - Um den Bildschirm eines Mac zu sehen, erlaube Kodosi die Bildschirmaufnahme. Für die Steuerung
     des Mac brauchst du eine eigene Berechtigung. **Erlauben…** in denselben Einstellungen oder im
     Canvas dieses Mac öffnet jeweils den passenden Bereich der Systemeinstellungen.

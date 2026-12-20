@@ -29,7 +29,12 @@ public struct ListGroup<Content: View>: View {
                     ForEach(subviews.enumerated(), id: \.element.id) { index, subview in
                         subview
                         if index < subviews.count - 1 {
-                            Rectangle().fill(theme.colors.hairline.opacity(0.55)).frame(height: 0.5).padding(.leading, 54)
+                            Rectangle().fill(theme.colors.hairline.opacity(0.55)).frame(height: 0.5)
+                            #if os(iOS)
+                                .padding(.leading, 54)
+                            #else
+                                .padding(.horizontal, 14)
+                            #endif
                         }
                     }
                 }
@@ -56,6 +61,7 @@ public struct ListRow<Leading: View, Trailing: View>: View {
     public var monoSubtitle = false
     public var titleColor: Color?
     public var showsWholeSubtitle = false
+    private var plain = false
 
     @ContentBuilder public let leading: () -> Leading
     @ContentBuilder public let trailing: () -> Trailing
@@ -81,7 +87,7 @@ public struct ListRow<Leading: View, Trailing: View>: View {
             ViewThatFits(in: .horizontal) {
                 if !typeSize.isAccessibilitySize {
                     HStack(spacing: 12) {
-                        leading().frame(width: 28)
+                        lead
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title).appTextStyle(.body).foregroundStyle(titleColor ?? theme.colors.ink).lineLimit(1)
                             if let subtitle {
@@ -94,7 +100,7 @@ public struct ListRow<Leading: View, Trailing: View>: View {
                     }
                 }
                 HStack(alignment: .top, spacing: 12) {
-                    leading().frame(width: 28)
+                    lead
                     VStack(alignment: .leading, spacing: 10) {
                         titles(lines: nil)
                         trailing()
@@ -105,13 +111,20 @@ public struct ListRow<Leading: View, Trailing: View>: View {
             .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 52)
         #else
             HStack(spacing: 12) {
-                leading().frame(width: 28)
+                lead
                 titles(lines: 1)
                 Spacer(minLength: 12)
                 trailing()
             }
             .padding(.horizontal, 14).padding(.vertical, showsWholeSubtitle ? 8 : 0).frame(minHeight: 52)
         #endif
+    }
+
+    @ContentBuilder
+    private var lead: some View {
+        if !plain {
+            leading().frame(width: 28)
+        }
     }
 
     private func titles(lines: Int?) -> some View {
@@ -137,20 +150,23 @@ public extension ListRow {
     }
 }
 
-public extension ListRow where Leading == IconTile {
+/// A row of words. With a symbol it leads with a tile, which is for telling things apart, not for decoration.
+public extension ListRow where Leading == IconTile? {
     init(
-        _ title: String, subtitle: String? = nil, monoSubtitle: Bool = false, symbol: KodosiIcon, tint: Color? = nil, titleColor: Color? = nil,
-        @ContentBuilder trailing: @escaping () -> Trailing,
+        _ title: String, subtitle: String? = nil, monoSubtitle: Bool = false, symbol: KodosiIcon? = nil, tint: Color? = nil,
+        titleColor: Color? = nil, @ContentBuilder trailing: @escaping () -> Trailing,
     ) {
         self.init(title: title, subtitle: subtitle, monoSubtitle: monoSubtitle, titleColor: titleColor,
-                  leading: { IconTile(symbol: symbol, tint: tint, size: 28) }, trailing: trailing)
+                  leading: { symbol.map { IconTile(symbol: $0, tint: tint, size: 28) } }, trailing: trailing)
+        plain = symbol == nil
     }
 }
 
-public extension ListRow where Leading == IconTile, Trailing == EmptyView {
-    init(_ title: String, subtitle: String? = nil, monoSubtitle: Bool = false, symbol: KodosiIcon, tint: Color? = nil, titleColor: Color? = nil) {
-        self.init(title: title, subtitle: subtitle, monoSubtitle: monoSubtitle, titleColor: titleColor,
-                  leading: { IconTile(symbol: symbol, tint: tint, size: 28) }, trailing: { EmptyView() })
+public extension ListRow where Leading == IconTile?, Trailing == EmptyView {
+    init(_ title: String, subtitle: String? = nil, monoSubtitle: Bool = false, symbol: KodosiIcon? = nil, tint: Color? = nil,
+         titleColor: Color? = nil)
+    {
+        self.init(title, subtitle: subtitle, monoSubtitle: monoSubtitle, symbol: symbol, tint: tint, titleColor: titleColor) { EmptyView() }
     }
 }
 
@@ -158,11 +174,11 @@ public struct SwitchRow: View {
     @Environment(\.theme) private var theme
     public let title: String
     public var subtitle: String?
-    public let symbol: KodosiIcon
+    public var symbol: KodosiIcon?
     public var tint: Color?
     @Binding public var isOn: Bool
 
-    public init(_ title: String, subtitle: String? = nil, symbol: KodosiIcon, tint: Color? = nil, isOn: Binding<Bool>) {
+    public init(_ title: String, subtitle: String? = nil, symbol: KodosiIcon? = nil, tint: Color? = nil, isOn: Binding<Bool>) {
         self.title = title
         self.subtitle = subtitle
         self.symbol = symbol
@@ -173,7 +189,9 @@ public struct SwitchRow: View {
     public var body: some View {
         Toggle(isOn: $isOn) {
             HStack(spacing: 12) {
-                IconTile(symbol: symbol, tint: tint, size: 28)
+                if let symbol {
+                    IconTile(symbol: symbol, tint: tint, size: 28)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                     if let subtitle {
@@ -183,11 +201,7 @@ public struct SwitchRow: View {
             }
         }
         .toggleStyle(KodosiSwitchStyle())
-        .padding(.horizontal, 14)
-        #if os(iOS)
-            .padding(.vertical, 8)
-        #endif
-            .frame(minHeight: 52)
+        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 52)
     }
 }
 

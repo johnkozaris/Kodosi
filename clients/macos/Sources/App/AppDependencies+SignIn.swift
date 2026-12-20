@@ -18,7 +18,7 @@ extension AppDependencies {
     }
 
     var deviceNotice: DeviceNotice? {
-        guard !signInPresented, workbench.section != .settings || workbench.settingsSection != .devices else { return nil }
+        guard !signInPresented, workbench.section != .settings || workbench.settingsSection != .account else { return nil }
         if account.isReady {
             if let reset = account.otherDeviceReset, workbench.dismissedReset != reset.resetId {
                 return .reset(reset)

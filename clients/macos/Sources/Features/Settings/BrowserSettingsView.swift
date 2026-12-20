@@ -28,7 +28,7 @@ struct BrowserSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             ListGroup {
-                ListRow(String(localized: "Kodosi Browser"), subtitle: engineLine, symbol: .browserA, tint: TileTint.blue) {
+                ListRow(String(localized: "Kodosi Browser"), subtitle: engineLine) {
                     if let status, status.getting == nil {
                         step(status.engine == nil ? String(localized: "Download") : String(localized: "Check for Updates"),
                              key: Self.engineKey, identifier: "settings.browser.get")
@@ -43,14 +43,14 @@ struct BrowserSettingsView: View {
                 }
             }
             ListGroup(footer: "Applies right away without restarting the browser.") {
-                privacyChoice("Block ads and trackers", "Uses EasyList and EasyPrivacy filter lists",
-                              symbol: .shield, tint: TileTint.teal, isOn: privacy(\.adblock))
+                privacyChoice(String(localized: "Block ads and trackers"), String(localized: "Uses EasyList and EasyPrivacy filter lists"),
+                              isOn: privacy(\.adblock))
                     .accessibilityIdentifier("settings.browser.adblock")
             }
             if let excluded = privacyChoices?.excludedHosts, !excluded.isEmpty {
                 ListGroup(title: "Excluded sites") {
                     ForEach(excluded, id: \.self) { host in
-                        ListRow(host, symbol: .shieldOff, tint: TileTint.amber) {
+                        ListRow(host) {
                             let token = AccessibilityIdentifier.token(host)
                             Button("Remove") { removeExcludedHost(host) }
                                 .buttonStyle(.kodosi(.secondary, size: .small))
@@ -61,16 +61,18 @@ struct BrowserSettingsView: View {
                 }
             }
             ListGroup(footer: "Changing these restarts Kodosi Browser and reloads its pages.") {
-                privacyChoice("Form predictions from Google", "Sends Google a code for each form to help fill it in",
-                              symbol: .form, tint: TileTint.green, isOn: privacy(\.formPredictions))
+                privacyChoice(String(localized: "Form predictions from Google"),
+                              String(localized: "Sends Google a code for each form to help fill it in"), isOn: privacy(\.formPredictions))
                     .accessibilityIdentifier("settings.browser.formPredictions")
-                privacyChoice("Cross-site cookies", "Sites inside a page, like a YouTube video, recognize you",
-                              symbol: .eye, tint: TileTint.purple, isOn: privacy(\.crossSiteCookies))
+                privacyChoice(String(localized: "Cross-site cookies"),
+                              String(localized: "Sites inside a page, like a YouTube video, recognize you"), isOn: privacy(\.crossSiteCookies))
                     .accessibilityIdentifier("settings.browser.crossSiteCookies")
             }
-            ListGroup(footer: "Agents in your private sessions on this computer can use copied sign-ins. Passkeys stay in your browser.") {
+            ListGroup(title: "Copy sign-ins",
+                      footer: "Agents in your private sessions on this computer can use copied sign-ins. Passkeys stay in your browser.")
+            {
                 if let status, status.sources.isEmpty {
-                    ListRow(String(localized: "No other browser on this Mac"), symbol: .web, tint: TileTint.graphite)
+                    ListRow(String(localized: "No other browser on this Mac"))
                 }
                 ForEach(status?.sources ?? [], id: \.self) { source in
                     ListRow(title: source.name,
@@ -97,15 +99,14 @@ struct BrowserSettingsView: View {
                 }
             }
             ListGroup {
-                ListRow(String(localized: "Copied sign-ins"), subtitle: copiedLine, symbol: .key, tint: TileTint.amber) {
+                ListRow(String(localized: "Copied sign-ins"), subtitle: copiedLine) {
                     step(String(localized: "Remove"), key: "forget", identifier: "settings.browser.forget", disabled: (status?.sites ?? 0) == 0) {
                         _ = try await deps.canvas.removeCopiedSignIns()
                         done = [:]
                     }
                 }
                 ListRow(String(localized: "Browsing data"),
-                        subtitle: done[Self.clearKey] ?? String(localized: "Sign-ins and site data of your private sessions"),
-                        symbol: .trash, tint: TileTint.red)
+                        subtitle: done[Self.clearKey] ?? String(localized: "Sign-ins and site data of your private sessions"))
                 {
                     Button("Remove All…") { clearing = true }
                         .buttonStyle(.kodosi(.secondary, size: .small))
@@ -194,20 +195,8 @@ struct BrowserSettingsView: View {
         }
     }
 
-    private func privacyChoice(_ title: LocalizedStringKey, _ subtitle: LocalizedStringKey, symbol: KodosiIcon, tint: Color,
-                               isOn: Binding<Bool>) -> some View
-    {
-        Toggle(isOn: isOn) {
-            HStack(spacing: 12) {
-                IconTile(symbol: symbol, tint: tint, size: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                    Text(subtitle).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                }
-            }
-        }
-        .padding(.horizontal, 14).frame(minHeight: 52)
-        .disabled(privacyChoices == nil || working != nil)
+    private func privacyChoice(_ title: String, _ subtitle: String, isOn: Binding<Bool>) -> some View {
+        SwitchRow(title, subtitle: subtitle, isOn: isOn).disabled(privacyChoices == nil || working != nil)
     }
 
     private func step(_ title: String, key: String, identifier: String, disabled: Bool = false,

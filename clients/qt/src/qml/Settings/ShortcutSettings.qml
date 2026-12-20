@@ -79,14 +79,16 @@ ColumnLayout {
         }
     }
     Repeater {
-        model: 3
+        model: [qsTr("Session"), qsTr("Navigate"), "Kodosi"]
 
         ListGroup {
             id: group
 
+            required property string modelData
             required property int index
 
             Layout.fillWidth: true
+            title: modelData
 
             Repeater {
                 model: Models.Shortcuts.rows.filter(row => row.group === group.index)

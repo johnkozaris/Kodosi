@@ -101,6 +101,26 @@ void DesktopStateModel::setActiveView(ActiveView value)
     setDosiCanvasShown(false);
     emit activeViewChanged();
 }
+void DesktopStateModel::setSettingsSection(SettingsSection value)
+{
+    if (m_settingsSection == value)
+        return;
+    m_settingsSection = value;
+    emit settingsSectionChanged();
+}
+void DesktopStateModel::setFocusesDeviceCode(bool value)
+{
+    if (m_focusesDeviceCode == value)
+        return;
+    m_focusesDeviceCode = value;
+    emit focusesDeviceCodeChanged();
+}
+void DesktopStateModel::showSettings(SettingsSection section, bool focusesDeviceCode)
+{
+    setSettingsSection(section);
+    setFocusesDeviceCode(focusesDeviceCode);
+    setActiveView(Settings);
+}
 void DesktopStateModel::setSidebarOpen(bool value)
 {
     if (m_sidebarOpen == value)

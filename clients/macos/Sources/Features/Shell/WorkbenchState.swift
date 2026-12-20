@@ -54,7 +54,8 @@ final class WorkbenchState {
         case dosi
     }
 
-    enum SettingsSection: String, CaseIterable { case terminal, agents, dosi, browser, documents, devices, general, shortcuts }
+    /// The sections of Settings, in the order both desktop apps show them.
+    enum SettingsSection: String, CaseIterable { case general, terminal, agents, dosi, browser, documents, account, shortcuts }
 
     static let sidebarWidths: ClosedRange<CGFloat> = 220 ... 380
     static let dosiWidths: ClosedRange<CGFloat> = 340 ... 640
@@ -62,7 +63,7 @@ final class WorkbenchState {
         didSet { dosiCanvasShown = false }
     }
 
-    var settingsSection: SettingsSection = .terminal
+    var settingsSection: SettingsSection = .general
     private(set) var selectedSessionId: String?
 
     private(set) var picks = 0
@@ -224,7 +225,7 @@ final class WorkbenchState {
     }
 
     func showAccount(focusingCode: Bool = false) {
-        settingsSection = .devices
+        settingsSection = .account
         section = .settings
         focusesDeviceCode = focusingCode
     }

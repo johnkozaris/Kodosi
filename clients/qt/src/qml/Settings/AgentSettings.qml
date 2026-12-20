@@ -56,7 +56,7 @@ ColumnLayout {
             ShimmerText {
                 Layout.fillWidth: true
                 visible: root.provider
-                text: Models.ProviderFiles.busy ? qsTr("Looking") : root.installation.executable || root.installation.message || qsTr("Kodosi opens these files. It does not change them.")
+                text: Models.ProviderFiles.busy ? qsTr("Looking") : root.installation.executable || root.installation.message || ""
                 active: Models.ProviderFiles.busy
                 color: KodosiTheme.inkMuted
                 font.pixelSize: KodosiTheme.fontFootnote
@@ -79,6 +79,7 @@ ColumnLayout {
     ListGroup {
         Layout.fillWidth: true
         visible: root.provider && root.files.length > 0
+        footer: qsTr("Kodosi opens these files. It does not change them.")
 
         Repeater {
             model: root.files
@@ -88,8 +89,6 @@ ColumnLayout {
 
                 required property var modelData
 
-                iconName: "doc"
-                tint: fileRow.modelData.exists ? KodosiTheme.tileBlue : KodosiTheme.tileGraphite
                 title: fileRow.modelData.label
                 subtitle: fileRow.modelData.path
 
