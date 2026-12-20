@@ -3164,7 +3164,7 @@ fn copilot_steps_cannot_push_the_conversation_out_of_live_or_replayed_chat() {
         json!({"type":"user.message","data":{"content":"Check the desktop too."}}),
         json!({"type":"assistant.message","data":{"messageId":"second","content":"Checking now."}}),
     ]);
-    for n in 0..396 {
+    for n in 0..461 {
         let call = format!("view-{n}");
         events.push(json!({"type":"tool.execution_start","data":{
             "toolCallId":call,"toolName":"view","arguments":{"path":"view.png"}}}));
@@ -3211,7 +3211,7 @@ fn copilot_steps_cannot_push_the_conversation_out_of_live_or_replayed_chat() {
                 .sum::<usize>(),
             55
         );
-        assert_eq!(play.tools().len(), 396);
+        assert_eq!(play.tools().len(), 461);
         assert_eq!(
             play.tools()
                 .iter()
@@ -3226,6 +3226,23 @@ fn copilot_steps_cannot_push_the_conversation_out_of_live_or_replayed_chat() {
         play.take(&json!({"k":"event","type":"assistant.message_delta","data":{"messageId":"next","deltaContent":"Done."}}));
         assert_eq!(play.answers().last(), Some(&"Done."));
     }
+}
+
+#[test]
+fn heavy_tool_previews_are_bounded_without_aging_out_the_dialogue() {
+    let mut chat = Chat::default();
+    let first = chat.push(0, agent::person("Keep this question", None));
+    let answer = chat.push(1, agent::answer("Keep the reply", false));
+    let mut last = String::new();
+    for _ in 0..240 {
+        last = chat.push(2, agent::reasoning(&"a".repeat(MOST_TEXT), false));
+        chat.take();
+    }
+    assert!(chat.body(&first).is_some() && chat.body(&answer).is_some());
+    assert!(chat.body(&last).is_some());
+    let partial = chat.snapshot();
+    assert!(partial.items.len() < 242);
+    assert!(serde_json::to_vec(&partial).unwrap().len() < crate::canvas::MOST_PIPE_FRAME);
 }
 
 #[test]

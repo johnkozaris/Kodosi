@@ -8,7 +8,7 @@ const VERSION = 1
 const QUICK_MS = 200
 const STOP_MS = 5000
 const FAILURES = 3
-const HISTORY = 1000
+const HISTORY = 2048
 const HISTORY_PART = 40
 const MOST_PICTURE = 4 * 1024 * 1024
 const MOST_EVENT_PICTURES = 6 * 1024 * 1024
@@ -21,7 +21,7 @@ const recent = new Map()
 const missing = []
 let recentSize = 0
 const READ = {
-  'user.message': ['content'],
+  'user.message': ['content', 'delivery'],
   'assistant.message_start': ['messageId'],
   'assistant.message_delta': ['messageId', 'deltaContent'],
   'assistant.message': ['messageId', 'content'],

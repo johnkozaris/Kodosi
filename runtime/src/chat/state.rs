@@ -13,7 +13,7 @@ use super::{
 const MOST_SIZES: usize = 1024;
 // Step previews are optional detail. Never spend the conversation budget on them.
 const RECENT_STEPS: usize = 40;
-const DIALOGUE_BYTES: usize = 8 * 1024 * 1024;
+const HISTORY_BYTES_PER_GROUP: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Retention {
@@ -62,15 +62,49 @@ impl ChatBody {
         })
     }
 
-    fn dialogue_bytes(&self) -> usize {
+    fn preview_bytes(&self) -> usize {
         match self {
             Self::Person { text, .. }
             | Self::Text { text, .. }
+            | Self::Reasoning { text, .. }
             | Self::Pictures { text, .. }
             | Self::Note {
                 note: super::ChatNote::Recap { text } | super::ChatNote::Failed { text, .. },
             } => text.len(),
-            Self::Tool { tool } if let Some(ToolDetail::Plan { text }) = &tool.detail => text.len(),
+            Self::Sources { sources } => sources.iter().map(|s| s.label.len() + s.url.len()).sum(),
+            Self::Tool { tool } => match &tool.detail {
+                Some(ToolDetail::Command {
+                    command, output, ..
+                }) => command.len() + output.len(),
+                Some(ToolDetail::Plan { text } | ToolDetail::Output { text }) => text.len(),
+                Some(ToolDetail::Mcp {
+                    input,
+                    output,
+                    error,
+                    ..
+                }) => input.len() + output.len() + error.len(),
+                Some(ToolDetail::Change { files }) => files
+                    .iter()
+                    .map(|file| {
+                        file.path.len()
+                            + file.lines.iter().map(|line| line.text.len()).sum::<usize>()
+                    })
+                    .sum(),
+                Some(ToolDetail::Agent { said, children, .. }) => {
+                    said.len() + children.iter().map(|child| child.text.len()).sum::<usize>()
+                }
+                Some(ToolDetail::Question { questions, answers }) => {
+                    let choices = questions.iter().map(|q| {
+                        q.question.len()
+                            + q.options
+                                .iter()
+                                .map(|option| option.label.len() + option.description.len())
+                                .sum::<usize>()
+                    });
+                    choices.chain(answers.iter().map(String::len)).sum()
+                }
+                None => 0,
+            },
             _ => 0,
         }
     }
@@ -491,29 +525,27 @@ impl Chat {
 
     fn trim(&mut self) {
         let mut steps = 0;
+        let mut step_bytes = 0;
         let mut dialogue = 0;
         let mut bytes = 0;
         let mut references = None;
         for (index, item) in self.items.iter().enumerate().rev() {
             // References count with their parent. A run of searches cannot
             // consume the space reserved for conversation.
-            if let ChatBody::Sources { sources } = &item.body {
-                references = Some(
-                    sources
-                        .iter()
-                        .map(|s| s.label.len() + s.url.len())
-                        .sum::<usize>(),
-                );
+            if matches!(item.body, ChatBody::Sources { .. }) {
+                references = Some(item.body.preview_bytes());
                 continue;
             }
             let sources = references.take();
+            let size = item.body.preview_bytes() + sources.unwrap_or_default();
             if item.body.step_priority().is_some() {
                 steps += 1;
+                step_bytes += size;
                 continue;
             }
             dialogue += 1;
-            bytes += item.body.dialogue_bytes() + sources.unwrap_or_default();
-            if dialogue > MOST_DIALOGUE || bytes > DIALOGUE_BYTES {
+            bytes += size;
+            if dialogue > MOST_DIALOGUE || bytes > HISTORY_BYTES_PER_GROUP {
                 self.dialogue_full = true;
                 for _ in 0..index + 1 + usize::from(sources.is_some()) {
                     self.remove_at(0);
@@ -521,21 +553,23 @@ impl Chat {
                 break;
             }
         }
-        while steps > MOST_STEPS {
+        // Short steps are cheap. Bound heavy output separately, keeping recent
+        // work together and preferring failures and pictures over routine calls.
+        while steps > MOST_STEPS || step_bytes > HISTORY_BYTES_PER_GROUP {
             let discard = self
                 .items
                 .iter()
                 .enumerate()
                 .filter_map(|(i, item)| item.body.step_priority().map(|rank| (i, rank)))
-                .take(steps - RECENT_STEPS)
+                .take(steps.saturating_sub(RECENT_STEPS).max(1))
                 .min_by_key(|(_, rank)| *rank);
             let Some((index, _)) = discard else { break };
+            step_bytes -= self.items[index].body.preview_bytes();
             self.remove_at(index);
-            if self
-                .items
-                .get(index)
-                .is_some_and(|item| matches!(item.body, ChatBody::Sources { .. }))
+            if let Some(row) = self.items.get(index)
+                && matches!(row.body, ChatBody::Sources { .. })
             {
+                step_bytes -= row.body.preview_bytes();
                 self.remove_at(index);
             }
             steps -= 1;
