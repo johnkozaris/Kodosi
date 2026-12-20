@@ -18,10 +18,6 @@ public struct TalkWords: Equatable, Sendable {
     public private(set) var settled = ""
     public private(set) var tentative = ""
     private var keptTentative = false
-    private var sentThrough = -Double.infinity
-    private static let overlap = 0.05
-    private var settledThrough = -Double.infinity
-    private var heardThrough = -Double.infinity
 
     init() {}
 
@@ -33,13 +29,12 @@ public struct TalkWords: Equatable, Sendable {
         text.allSatisfy(\.isWhitespace)
     }
 
-    public var confirmed: Bool {
+    var confirmed: Bool {
         !keptTentative && tentative.isEmpty && !isEmpty
     }
 
     @discardableResult
     mutating func hear(_ result: TalkResult) -> Bool {
-        guard result.start >= sentThrough - Self.overlap else { return false }
         let before = Self.spoken(text)
         var words = settled.isEmpty ? String(result.words.drop { $0.isWhitespace || $0.closesPhrase }) : result.words
         if result.final {
@@ -49,21 +44,10 @@ public struct TalkWords: Equatable, Sendable {
             }
             settled = Self.joined(settled, words)
             tentative = ""
-            settledThrough = max(settledThrough, result.end)
         } else {
             tentative = words
         }
-        heardThrough = max(heardThrough, result.end)
         return Self.spoken(text) != before
-    }
-
-    mutating func take() -> String {
-        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        sentThrough = tentative.isEmpty ? settledThrough : heardThrough
-        settled = ""
-        tentative = ""
-        keptTentative = false
-        return message
     }
 
     private static func spoken(_ text: String) -> String {

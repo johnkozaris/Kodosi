@@ -19,21 +19,15 @@ public final class ChatTalk {
     public private(set) var usingSoniox = false
 
     @ObservationIgnored private var keep: ((String) -> Void)?
-    @ObservationIgnored private let input: any TalkInput.Type
-    @ObservationIgnored private var listener: any TalkInput?
+    @ObservationIgnored private var listener: TalkListener?
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var silence: Task<Void, Never>?
     @ObservationIgnored private var attempt = 0
 
     @ObservationIgnored private let microphone = TalkMicrophone()
 
-    init(input: any TalkInput.Type) {
-        self.input = input
-        localAvailable = input.knownAvailable ?? false
-    }
-
-    public convenience init() {
-        self.init(input: TalkListener.self)
+    public init() {
+        localAvailable = TalkListener.knownAvailable
     }
 
     public var words: String {
@@ -41,7 +35,7 @@ public final class ChatTalk {
     }
 
     public func findAvailable() async {
-        localAvailable = await input.available()
+        localAvailable = await TalkListener.available()
     }
 
     func begin(in chat: SessionChat, names: [String]) {
@@ -56,7 +50,6 @@ public final class ChatTalk {
         usingSoniox = speech != nil
         let earlier = microphone.claim { [weak self] in self?.end() }
         trouble = nil
-        turn = TalkTurn()
         phase = .starting
         attempt += 1
         let attempt = attempt
@@ -64,7 +57,7 @@ public final class ChatTalk {
             await earlier?.value
             guard opens(attempt), !Task.isCancelled else { return }
             guard SpeechAccount.shared.active == speech else { return end() }
-            await open(names: names, attempt: attempt)
+            await open(names: names, attempt: attempt, speech: speech)
         }
     }
 
@@ -88,13 +81,14 @@ public final class ChatTalk {
         if keepingWords, !draft.isEmpty { keep(draft) }
     }
 
-    private func open(names: [String], attempt: Int) async {
+    private func open(names: [String], attempt: Int, speech: UInt64?) async {
         do {
-            let listener = try await input.open(
+            let listener = try await TalkListener.open(
                 names: names,
                 heard: { [weak self] heard in self?.hear(heard, attempt: attempt) },
                 loudness: { [weak self] decibels in self?.hearSound(decibels, attempt: attempt) },
                 ended: { [weak self] error in self?.listenerEnded(error, attempt: attempt) },
+                meter: nil, soniox: speech,
             )
             guard opens(attempt) else {
                 await listener.stop()
@@ -163,43 +157,23 @@ public final class ChatTalk {
     }
 }
 
-@MainActor
-protocol TalkInput: AnyObject {
-    static var knownAvailable: Bool? { get }
-    static func available() async -> Bool
-    static func open(
-        names: [String], heard: @escaping @MainActor (TalkResult) -> Void, loudness: @escaping @MainActor (Double) -> Void,
-        ended: @escaping @MainActor (any Error?) -> Void,
-    ) async throws -> Self
-    func stop() async
-}
-
 enum TalkInputFailure: Error {
     case microphoneDenied, noMicrophone
 }
 
 @MainActor
-final class TalkListener: TalkInput {
+final class TalkListener {
     private let recognizer: any ChatRecognizer
     private let microphone: Microphone
     private let audio: TalkAudio
     private var observers: [any NSObjectProtocol] = []
     private var stopped = false
-    static var knownAvailable: Bool?
+    private(set) static var knownAvailable = false
 
     private init(recognizer: any ChatRecognizer, microphone: Microphone) {
         self.recognizer = recognizer
         self.microphone = microphone
         audio = TalkAudio()
-    }
-
-    static func open(
-        names: [String],
-        heard: @escaping @MainActor (TalkResult) -> Void,
-        loudness: @escaping @MainActor (Double) -> Void,
-        ended: @escaping @MainActor (any Error?) -> Void,
-    ) async throws -> TalkListener {
-        try await open(names: names, heard: heard, loudness: loudness, ended: ended, meter: nil, soniox: SpeechAccount.shared.active)
     }
 
     static func open(
@@ -256,7 +230,7 @@ final class TalkListener: TalkInput {
     }
 
     static func available() async -> Bool {
-        if knownAvailable == true {
+        if knownAvailable {
             return true
         }
         let found = await TalkRecognizer.available(languages: Locale.preferredLanguages)
