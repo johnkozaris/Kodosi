@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::AtomicBool;
 
 use super::*;
 use crate::identity::keys::DeviceKeys;
@@ -133,7 +133,7 @@ async fn exchange(
     name: char,
     count: usize,
     mut allowed: watch::Receiver<usize>,
-    seen: Arc<AtomicUsize>,
+    seen: watch::Sender<usize>,
 ) -> (Vec<String>, Route) {
     let (mut sent, mut received) = (0, Vec::new());
     while sent < count || received.len() < count {
@@ -142,7 +142,7 @@ async fn exchange(
             message = route.receive(), if received.len() < count => {
                 let message = message.unwrap().unwrap();
                 received.push(str::from_utf8(&message).unwrap().to_owned());
-                seen.fetch_add(1, Ordering::AcqRel);
+                seen.send_replace(received.len());
             }
             () = std::future::ready(()), if may_send => {
                 route.send(&mut Some(format!("{name}{sent}").into_bytes())).await.unwrap();
@@ -154,14 +154,13 @@ async fn exchange(
     (received, route)
 }
 
-async fn until_seen(seen: &[&Arc<AtomicUsize>], count: usize) {
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while seen.iter().any(|seen| seen.load(Ordering::Acquire) < count) {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .unwrap();
+async fn until_seen(seen: &mut [watch::Receiver<usize>], count: usize) {
+    for peer in seen {
+        tokio::time::timeout(Duration::from_secs(20), peer.wait_for(|n| *n >= count))
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -303,26 +302,22 @@ async fn each_message_arrives_once_and_in_order_while_the_route_moves_to_a_lane_
     let (near, far, wire) = lanes();
     let count = 400;
     let (allow, allowed) = watch::channel(100);
-    let (viewer_seen, host_seen) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
-    let viewing = tokio::spawn(exchange(
-        viewer,
-        'v',
-        count,
-        allowed.clone(),
-        Arc::clone(&viewer_seen),
-    ));
-    let hosting = tokio::spawn(exchange(host, 'h', count, allowed, Arc::clone(&host_seen)));
-    until_seen(&[&viewer_seen, &host_seen], 100).await;
+    let (viewer_seen, at_viewer) = watch::channel(0);
+    let (host_seen, at_host) = watch::channel(0);
+    let mut seen = [at_viewer, at_host];
+    let viewing = tokio::spawn(exchange(viewer, 'v', count, allowed.clone(), viewer_seen));
+    let hosting = tokio::spawn(exchange(host, 'h', count, allowed, host_seen));
+    until_seen(&mut seen, 100).await;
 
     assert!(host_paths.attach(far));
     assert!(viewer_paths.attach(near));
     allow.send(200).unwrap();
     assert!(viewer_paths.went_direct().await);
     assert_eq!(*viewer_paths.path.borrow(), Path::Direct);
-    until_seen(&[&viewer_seen, &host_seen], 200).await;
+    until_seen(&mut seen, 200).await;
 
     allow.send(count).unwrap();
-    until_seen(&[&viewer_seen, &host_seen], 250).await;
+    until_seen(&mut seen, 250).await;
     wire.cut.cancel();
     let ((at_viewer, _viewer), (at_host, _host)) = (viewing.await.unwrap(), hosting.await.unwrap());
     assert_eq!(
@@ -389,26 +384,32 @@ async fn a_blocked_lane_acknowledgement_does_not_block_relay_input() {
     let (mut relay, pipe) = super::super::channel::tests::pipes();
     let (mut host, mut paths) = Route::new(pipe, Role::Host);
     let (peer, _full, _) = attach_host_lane(&mut paths, 1).await;
-    peer.send(data(1, 0, b"key")).await.unwrap();
-    assert_eq!(host.receive().await.unwrap().unwrap(), "key");
-
-    // The lane's only slot still holds the resume reply when the ACK is due.
-    tokio::time::sleep(ACK_AFTER * 2).await;
-    relay.send(&mut Some(trial(1, b"key"))).await.unwrap();
+    // Fill an ACK batch while the lane's only slot still holds the resume reply.
+    for n in 1..=ACK_COUNT {
+        peer.send(data(n, 0, b"key")).await.unwrap();
+        assert_eq!(host.receive().await.unwrap().unwrap(), "key");
+    }
+    relay
+        .send(&mut Some(trial(ACK_COUNT, b"key")))
+        .await
+        .unwrap();
     assert_eq!(
         relay.receive().await.unwrap().unwrap(),
-        numbered(RECEIPT, 1)
+        numbered(RECEIPT, ACK_COUNT)
     );
-    relay.send(&mut Some(trial(2, b"next"))).await.unwrap();
+    relay
+        .send(&mut Some(trial(ACK_COUNT + 1, b"next")))
+        .await
+        .unwrap();
     let next = tokio::time::timeout(LATE, host.receive()).await.unwrap();
     assert_eq!(next.unwrap().unwrap(), "next");
     assert_eq!(
         relay.receive().await.unwrap().unwrap(),
-        numbered(RECEIPT, 2)
+        numbered(RECEIPT, ACK_COUNT + 1)
     );
     relay.send(&mut Some(numbered(RESUME, 0))).await.unwrap();
     let resumed = tokio::time::timeout(LATE, relay.receive()).await.unwrap();
-    assert_eq!(resumed.unwrap().unwrap(), numbered(RESUME, 2));
+    assert_eq!(resumed.unwrap().unwrap(), numbered(RESUME, ACK_COUNT + 1));
 }
 
 #[tokio::test(start_paused = true)]
@@ -419,8 +420,7 @@ async fn a_backed_up_relay_does_not_delay_the_lane_or_mask_an_outage() {
     let (mut host, mut paths) = Route::new(pipe, Role::Host);
     let (peer, mut sent, _) = attach_host_lane(&mut paths, 1).await;
     host.send(&mut Some(b"one".to_vec())).await.unwrap();
-    tokio::time::sleep(LATE + ACK_AFTER).await;
-    assert!(*paths.late.borrow());
+    paths.late.wait_for(|late| *late).await.unwrap();
     assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
     assert_eq!(sent.recv().await.unwrap(), data(1, 0, b"one"));
     peer.send(data(1, 1, b"key")).await.unwrap();
@@ -439,7 +439,7 @@ async fn a_trial_and_its_receipt_wait_for_relay_capacity_without_blocking_the_la
     assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
     host.send(&mut Some(b"one".to_vec())).await.unwrap();
     assert_eq!(sent.recv().await.unwrap(), data(1, 0, b"one"));
-    tokio::time::sleep(Duration::from_millis(450)).await;
+    paths.late.wait_for(|late| *late).await.unwrap();
     peer.send(data(1, 0, b"input")).await.unwrap();
     assert_eq!(host.receive().await.unwrap().unwrap(), "input");
     drop(held);
@@ -521,19 +521,23 @@ async fn output_crossing_a_lane_offer_can_be_confirmed_even_if_the_new_lane_goes
     assert!(paths.attach(Lane::memory(outgoing, incoming, CancellationToken::new())));
     assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
 
-    relay.send(&mut Some(data(1, 0, b"output"))).await.unwrap();
-    assert_eq!(viewer.receive().await.unwrap().unwrap(), "output");
-    tokio::time::sleep(ACK_AFTER * 2).await;
+    for n in 1..=ACK_COUNT {
+        relay.send(&mut Some(data(n, 0, b"output"))).await.unwrap();
+        assert_eq!(viewer.receive().await.unwrap().unwrap(), "output");
+    }
     peer.send(numbered(RESUME, 0)).await.unwrap();
     assert!(paths.went_direct().await);
     // The unsent relay ACK cannot suppress confirmation of the lane replay.
-    peer.send(data(1, 0, b"output")).await.unwrap();
+    peer.send(data(ACK_COUNT, 0, b"output")).await.unwrap();
     let ack = tokio::time::timeout(LATE, sent.recv()).await.unwrap();
-    assert_eq!(ack.unwrap(), numbered(ACK, 1));
+    assert_eq!(ack.unwrap(), numbered(ACK, ACK_COUNT));
     drop(held);
-    relay.send(&mut Some(trial(1, b"output"))).await.unwrap();
+    relay
+        .send(&mut Some(trial(ACK_COUNT, b"output")))
+        .await
+        .unwrap();
     let receipt = tokio::time::timeout(LATE, relay.receive()).await.unwrap();
-    assert_eq!(receipt.unwrap().unwrap(), numbered(RECEIPT, 1));
+    assert_eq!(receipt.unwrap().unwrap(), numbered(RECEIPT, ACK_COUNT));
 }
 
 #[tokio::test(start_paused = true)]
@@ -549,7 +553,10 @@ async fn a_receipt_for_pre_upgrade_output_cannot_demote_the_new_lane() {
     let (_peer, mut sent, _) = attach_host_lane(&mut paths, 8).await;
     assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
     assert_eq!(sent.recv().await.unwrap(), data(1, 0, b"earlier"));
-    tokio::time::sleep(Duration::from_millis(720)).await;
+    assert_eq!(
+        relay.receive().await.unwrap().unwrap(),
+        trial(1, b"earlier")
+    );
     relay.send(&mut Some(numbered(ACK, 1))).await.unwrap();
     host.send(&mut Some(b"later".to_vec())).await.unwrap();
     assert_eq!(sent.recv().await.unwrap(), data(2, 0, b"later"));
@@ -564,7 +571,6 @@ async fn a_slow_lane_survives_a_slower_relay_and_a_late_receipt() {
     assert_eq!(sent.recv().await.unwrap(), numbered(RESUME, 0));
 
     for n in 1..=2 {
-        let start = tokio::time::Instant::now();
         host.send(&mut Some(b"key".to_vec())).await.unwrap();
         let record = sent.recv().await.unwrap();
         assert_eq!(record, data(n, 0, b"key"));
@@ -572,8 +578,9 @@ async fn a_slow_lane_survives_a_slower_relay_and_a_late_receipt() {
         if n == 2 {
             relay.send(&mut Some(numbered(RECEIPT, 1))).await.unwrap();
         }
-        tokio::time::sleep_until(start + Duration::from_millis(1170)).await;
+        paths.late.wait_for(|late| *late).await.unwrap();
         peer.send(numbered(ACK, n)).await.unwrap();
+        paths.late.wait_for(|late| !*late).await.unwrap();
     }
     host.send(&mut Some(b"still direct".to_vec()))
         .await

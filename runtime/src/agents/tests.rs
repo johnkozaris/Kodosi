@@ -276,18 +276,19 @@ fn antigravity_shows_its_quota_only_while_it_is_signed_in() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_program_that_prints_without_end_lists_no_models() {
+async fn an_oversized_model_list_is_refused() {
     let facts = Facts {
         path: None,
         variables: Vec::new(),
         definitions: Vec::new(),
     };
-    let started = std::time::Instant::now();
+    let output = tempfile::NamedTempFile::new().unwrap();
+    output.as_file().set_len(5 * 1024 * 1024).unwrap();
+    let file = output.path().to_str().unwrap();
     assert_eq!(
-        models::run(&facts, Some(Path::new("/usr/bin/yes")), &[]).await,
+        models::run(&facts, Some(Path::new("/bin/cat")), &[file]).await,
         None
     );
-    assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
 
 #[cfg(unix)]

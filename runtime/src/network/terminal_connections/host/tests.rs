@@ -15,7 +15,6 @@ struct Terminal {
     writer: mpsc::WeakSender<Vec<u8>>,
     received: u64,
     heartbeat: u32,
-    delay: Duration,
     served: tokio::task::JoinHandle<Result<()>>,
 }
 
@@ -60,7 +59,6 @@ impl Terminal {
                     part,
                 } => {
                     size += part.len();
-                    tokio::time::sleep(self.delay).await;
                     self.acknowledge().await;
                     if !more {
                         return (next_sequence, size);
@@ -200,7 +198,6 @@ async fn terminal(snapshot_bytes: usize) -> Terminal {
         writer,
         received: 0,
         heartbeat: 0,
-        delay: Duration::ZERO,
         served,
     }
 }

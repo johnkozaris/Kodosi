@@ -81,6 +81,7 @@ async fn a_screen_that_a_console_starts_with_stays_in_its_history() {
     )
     .await
     .expect("shell");
+    let mut subscription = session.subscribe().await.expect("subscribe");
     session
         .start("set /a 6*7+1000".to_owned())
         .expect("start line");
@@ -90,7 +91,7 @@ async fn a_screen_that_a_console_starts_with_stays_in_its_history() {
             if history.contains("1042") {
                 break history;
             }
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            subscription.data.recv().await.expect("console output");
         }
     })
     .await;

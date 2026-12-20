@@ -1485,7 +1485,6 @@ async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_h
         Some(Shown::Frame(picture(1, Key).into()))
     );
     assert_eq!(watch.shown.recv().await, Some(Shown::Sound(sound)));
-    tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(
         std::iter::from_fn(|| requests.try_recv().ok())
             .all(|request| !matches!(request, crate::network::TestRemoteRequest::PipeData { .. })),
@@ -1680,7 +1679,6 @@ async fn a_video_keeps_each_acknowledgement_while_the_way_to_the_stream_is_full(
         }
         frames
     });
-    tokio::time::sleep(Duration::from_millis(50)).await;
     let mut acknowledged = Vec::new();
     while acknowledged.last() != Some(&u64::from(count)) {
         let message = said(&mut requests).await;
@@ -2808,6 +2806,7 @@ async fn shared_agent(runtime: &mut Runtime, storage: &Path) -> (Uuid, TerminalS
 async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless_it_asks() {
     use crate::terminal::{ProgramState, ProgramStatus};
     let (mut runtime, storage) = registry_fixture();
+    let mut changes = changes_of(&mut runtime);
     let (id, terminal, project) = shared_agent(&mut runtime, storage.path()).await;
     let snapshot = |messages: Value| json!({"projectId": project, "messages": messages});
     runtime.note_mentions(&snapshot(
@@ -2895,32 +2894,22 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
         "an agent that asks a person gets nothing"
     );
 
+    // The test entry and the underlying PTY must both be ready for messages.
+    timeout(Duration::from_secs(10), async {
+        while !matches!(changes.recv().await.unwrap(),
+            SessionChange::Status { id: who, status: Some(status) }
+                if who == id && status.state == ProgramState::Working)
+        {}
+    })
+    .await
+    .unwrap();
+    let mut subscription = terminal.subscribe().await.unwrap();
     set(&mut runtime, ProgramState::Working);
-    timeout(Duration::from_secs(10), async {
-        while runtime.mentions.waiting.contains_key(&id) || !runtime.jobs.is_empty() {
-            runtime.tell_mentions();
-            match runtime.jobs.join_next().await {
-                Some(told) => runtime.complete(told.unwrap()),
-                None => tokio::time::sleep(Duration::from_millis(50)).await,
-            }
-        }
-    })
-    .await
-    .unwrap();
-    timeout(Duration::from_secs(10), async {
-        while !terminal.read(false).await.unwrap().contains("came-through") {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(
-        terminal
-            .read(false)
-            .await
-            .unwrap()
-            .contains("[Kodosi] Message from Ana in the project")
-    );
+    runtime.tell_mentions();
+    complete_next_job(&mut runtime).await;
+    assert!(!runtime.mentions.waiting.contains_key(&id));
+    let bytes = receive_text(&mut subscription, b"came-through").await;
+    assert!(String::from_utf8_lossy(&bytes).contains("[Kodosi] Message from Ana in the project"));
     terminal.close().await.unwrap();
     drop(terminal);
 }

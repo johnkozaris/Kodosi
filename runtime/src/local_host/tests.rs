@@ -235,17 +235,12 @@ async fn one_app_claims_a_folder_and_later_launches_hand_it_their_request() {
         assert_eq!(received.recv().await.unwrap(), delivered);
     }
     server.shutdown().await;
-    assert!(claim_released(root.path()).await);
-}
-
-async fn claim_released(root: &Path) -> bool {
-    for _ in 0..100 {
-        if claim_app(root).unwrap().is_some() {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    false
+    assert!(matches!(
+        forward_activation(root.path(), &activation, Duration::from_secs(5))
+            .await
+            .unwrap(),
+        Forwarded::Claimed(_)
+    ));
 }
 
 #[tokio::test]
@@ -334,15 +329,10 @@ fn a_started_host_gets_the_session_environment_and_this_commands_settings() {
 async fn a_restarting_host_waits_for_the_previous_writer_and_keeps_exclusive_access() {
     let storage = tempfile::tempdir().unwrap();
     let root = kodosi_os::fs::canonicalize(storage.path()).unwrap();
-    for delay in [Duration::ZERO, LOCK_RETRY / 2, LOCK_RETRY, LOCK_RETRY * 3] {
-        let held = lock_root(&root).unwrap();
-        let release = async {
-            tokio::time::sleep(delay).await;
-            drop(held);
-        };
-        let (acquired, ()) = tokio::join!(biased; lock_data_root(&root), release);
-        let acquired = acquired.unwrap();
-        assert!(matches!(lock_root(&root), Err(Error::HostBusy(_))));
-        drop(acquired);
-    }
+    let held = lock_root(&root).unwrap();
+    let mut next = std::pin::pin!(lock_data_root(&root));
+    assert!(futures_util::poll!(&mut next).is_pending());
+    drop(held);
+    let _next_owner = next.await.unwrap();
+    assert!(matches!(lock_root(&root), Err(Error::HostBusy(_))));
 }

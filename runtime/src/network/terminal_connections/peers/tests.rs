@@ -353,22 +353,15 @@ async fn video_frames_go_as_datagrams_once_the_viewer_takes_the_flow() {
 
     let mut frame = vec![stream::viewer::FRAME, 0, 0, 0, 1, 1, 0];
     frame.extend((0..20_000_u32).map(|byte| byte.to_be_bytes()[3]));
-    let sent = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if flow.take(frame.clone()).is_ok() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    })
-    .await;
-    assert!(sent.is_ok(), "the viewer's greeting readies the flow");
-    let arrived = tokio::time::timeout(Duration::from_secs(5), shown.recv()).await;
-    assert_eq!(arrived.unwrap().unwrap(), frame);
+    // A rate report is sent only once the viewer has greeted the flow.
     let rate = tokio::time::timeout(Duration::from_secs(5), heard.recv()).await;
     let rate = rate.unwrap().unwrap();
     assert_eq!(rate.first(), Some(&stream::viewer::JSON));
     assert!(String::from_utf8_lossy(&rate[1..]).contains("\"rate\""));
+
+    assert!(flow.take(frame.clone()).is_ok());
+    let arrived = tokio::time::timeout(Duration::from_secs(5), shown.recv()).await;
+    assert_eq!(arrived.unwrap().unwrap(), frame);
 
     let sound = stream::sound::Packet {
         stream: 42,
@@ -380,7 +373,6 @@ async fn video_frames_go_as_datagrams_once_the_viewer_takes_the_flow() {
     let arrived = tokio::time::timeout(Duration::from_secs(5), shown.recv()).await;
     assert_eq!(arrived.unwrap().unwrap(), sound);
 
-    tokio::time::sleep(Duration::from_millis(300)).await;
     let mut next = vec![stream::viewer::FRAME, 0, 0, 0, 2, 0, 0];
     next.extend((0..5_000_u32).map(|byte| byte.to_be_bytes()[3]));
     assert!(flow.take(next.clone()).is_ok());
