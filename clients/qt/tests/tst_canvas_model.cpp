@@ -401,15 +401,6 @@ private slots:
         }
     }
 
-    void canvasPromptsExcludeTerminalControls()
-    {
-        const auto path = QStringLiteral("/work/plan.md");
-        const auto prompt = kodosi::CanvasModel::about(path, QStringLiteral("round\neach\u001b[2J line\r"));
-        QVERIFY(prompt.contains(path));
-        QVERIFY(prompt.contains(QStringLiteral("round")) && prompt.contains(QStringLiteral("line")));
-        QVERIFY(!prompt.contains(u'\n') && !prompt.contains(u'\r') && !prompt.contains(u'\x1b'));
-    }
-
     void aLinkOnTheCanvasOfAnotherComputerOpensNoAddressOfThatComputerHere()
     {
         Commands commands;

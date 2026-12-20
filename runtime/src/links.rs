@@ -300,7 +300,7 @@ pub(crate) fn is_hidden(letter: char) -> bool {
     )
 }
 
-fn written_out(value: &str) -> String {
+pub(crate) fn written_out(value: &str) -> String {
     value
         .chars()
         .take(MOST_CHARACTERS)

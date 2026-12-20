@@ -72,6 +72,12 @@ internal object NativeRuntime {
     /** One step of the runtime's rule for a canvas view. An empty view is a session seen for the first time. */
     @JvmStatic external fun canvasStep(view: ByteArray, action: ByteArray): ByteArray?
 
+    /**
+     * The start of a question about a thing on the canvas: its key, the address of the browser's page
+     * when it is the browser, and the words a person selected, which may be empty.
+     */
+    @JvmStatic external fun canvasQuestion(key: ByteArray, address: ByteArray, words: ByteArray): ByteArray?
+
     @JvmStatic external fun prose(text: ByteArray, folder: ByteArray, shown: ByteArray): ByteArray?
 
     @JvmStatic external fun proseWritten(text: ByteArray, folder: ByteArray, shown: ByteArray, drawn: Int): ByteArray?

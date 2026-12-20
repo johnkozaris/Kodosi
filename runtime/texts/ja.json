@@ -518,5 +518,9 @@
 "{agent} could not be updated: {said}": "{agent} をアップデートできませんでした：{said}",
 "{agent} finished installing, but this computer's shell cannot find it yet.": "{agent} のインストールは完了しましたが、このコンピューターのシェルからはまだ見つかりません。",
 "{agent} installed in ~/.local/bin, which is not in this computer's PATH yet.": "{agent} は ~/.local/bin にインストールされましたが、このコンピューターの PATH にまだ含まれていません。",
-"{agent} is not installed on this computer.": "{agent} はこのコンピューターにインストールされていません。"
+"{agent} is not installed on this computer.": "{agent} はこのコンピューターにインストールされていません。",
+"About {place}: ": "「{place}」について：",
+"About {place}: \"{words}\" ": "「{place}」について：「{words}」",
+"the shared browser": "共有ブラウザ",
+"the screen of this computer": "このコンピュータの画面"
 }

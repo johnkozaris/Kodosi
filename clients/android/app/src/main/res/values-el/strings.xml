@@ -519,8 +519,6 @@
     <string name="notifications_channels_off">Οι κατηγορίες ειδοποιήσεων είναι απενεργοποιημένες στις Ρυθμίσεις</string>
     <string name="clipboard_request">Να επιτρέπεται σε αυτό το τερματικό να διαβάζει το πρόχειρό σας;</string>
     <string name="webview_update">Ενημερώστε το Android System WebView για να ανοίξετε ζωντανά έγγραφα.</string>
-    <string name="canvas_question">Σχετικά με %1$s: </string>
-    <string name="canvas_question_words">Σχετικά με %1$s: «%2$s» </string>
     <string name="open_in_app">Άνοιγμα σε άλλη εφαρμογή</string>
     <string name="previous_page">Προηγούμενη σελίδα</string>
     <string name="next_page">Επόμενη σελίδα</string>

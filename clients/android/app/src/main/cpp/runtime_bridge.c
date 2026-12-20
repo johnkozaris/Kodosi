@@ -503,6 +503,14 @@ static int64_t canvas_step(const jbyte *const *inputs, const jsize *lengths, uin
                               (uintptr_t)lengths[1], out, capacity);
 }
 
+static int64_t canvas_question(const jbyte *const *inputs, const jsize *lengths, uintptr_t number, uint8_t *out,
+                               uintptr_t capacity) {
+    (void)number;
+    return kodosi_canvas_question((const uint8_t *)inputs[0], (uintptr_t)lengths[0], (const uint8_t *)inputs[1],
+                                  (uintptr_t)lengths[1], (const uint8_t *)inputs[2], (uintptr_t)lengths[2], out,
+                                  capacity);
+}
+
 static int64_t prose(const jbyte *const *inputs, const jsize *lengths, uintptr_t number, uint8_t *out,
                      uintptr_t capacity) {
     (void)number;
@@ -546,6 +554,15 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_runtime_NativeRuntime_canvas
     (void)type;
     const jbyteArray arrays[] = {view, action};
     return call_written(env, canvas_step, arrays, 2, 0, 0);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_runtime_NativeRuntime_canvasQuestion(JNIEnv *env, jclass type,
+                                                                                         jbyteArray key,
+                                                                                         jbyteArray address,
+                                                                                         jbyteArray words) {
+    (void)type;
+    const jbyteArray arrays[] = {key, address, words};
+    return call_written(env, canvas_question, arrays, 3, 0, 0);
 }
 
 #define PROSE_BYTES_PER_WORD_BYTE 4

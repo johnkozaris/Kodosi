@@ -1,7 +1,8 @@
-use kodosi_runtime::canvas::view::{View, step};
+use kodosi_runtime::canvas::view::{View, question, step};
 
 use crate::KODOSI_FFI_DESER_FAILED;
 use crate::instance::{answered, payload};
+use crate::links::words as said;
 
 /// Takes one action on a device's view of a canvas. An empty `view` is a session seen for
 /// the first time.
@@ -26,6 +27,31 @@ pub unsafe extern "C" fn kodosi_canvas_step(
                 return Err(KODOSI_FFI_DESER_FAILED);
             };
             serde_json::to_vec(&step(view, action)).map_err(|_| KODOSI_FFI_DESER_FAILED)
+        })
+    }
+}
+
+/// The start of a question about a thing on the canvas: its key, the address of the browser's
+/// page when it is the browser, and the words a person selected, which may be empty.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kodosi_canvas_question(
+    key: *const u8,
+    key_length: usize,
+    address: *const u8,
+    address_length: usize,
+    words: *const u8,
+    words_length: usize,
+    out: *mut u8,
+    capacity: usize,
+) -> i64 {
+    unsafe {
+        answered(out, capacity, || {
+            let asked = question(
+                said(key, key_length)?,
+                said(address, address_length)?,
+                said(words, words_length)?,
+            );
+            Ok(asked.into_bytes())
         })
     }
 }

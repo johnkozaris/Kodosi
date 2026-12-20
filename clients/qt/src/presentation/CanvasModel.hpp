@@ -107,6 +107,7 @@ public:
     Q_INVOKABLE void remove(const QString& sessionId, const QString& key);
     Q_INVOKABLE void removeAll(const QString& sessionId);
     Q_INVOKABLE void trash(const QString& sessionId, const QString& key);
+    /// The start of a question about a thing on the canvas, as the runtime writes it for every app.
     Q_INVOKABLE [[nodiscard]] QString question(const QString& sessionId, const QString& key, const QString& words) const;
     Q_INVOKABLE void follow(const QString& sessionId, const QUrl& link);
 
@@ -131,7 +132,6 @@ public:
         QPointF point, QSizeF view, QSizeF browser, bool clamped = false);
     [[nodiscard]] static std::optional<QPointF> pointInView(QPointF point, QSizeF view, QSizeF browser);
     [[nodiscard]] static std::optional<ViewerKey> viewerKey(int key);
-    [[nodiscard]] static QString about(const QString& place, const QString& words);
 
 signals:
     void changed();

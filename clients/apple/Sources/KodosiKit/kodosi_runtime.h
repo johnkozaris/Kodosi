@@ -285,6 +285,17 @@ int64_t kodosi_canvas_step(const uint8_t *view,
 ;
 
 
+int64_t kodosi_canvas_question(const uint8_t *key,
+                               uintptr_t key_length,
+                               const uint8_t *address,
+                               uintptr_t address_length,
+                               const uint8_t *words,
+                               uintptr_t words_length,
+                               uint8_t *out,
+                               uintptr_t capacity)
+;
+
+
 void *kodosi_start(const struct kodosi_callbacks_t *callbacks,
                    uintptr_t callbacks_size,
                    void *userdata)

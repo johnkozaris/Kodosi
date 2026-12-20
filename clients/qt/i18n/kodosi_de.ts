@@ -5710,22 +5710,6 @@
 <context>
     <name>kodosi::CanvasModel</name>
     <message>
-        <source>the screen of this computer</source>
-        <translation>dem Bildschirm dieses Computers</translation>
-    </message>
-    <message>
-        <source>the shared browser</source>
-        <translation>dem geteilten Browser</translation>
-    </message>
-    <message>
-        <source>About %1: </source>
-        <translation>Zu %1: </translation>
-    </message>
-    <message>
-        <source>About %1: &quot;%2&quot; </source>
-        <translation>Zu %1: „%2“ </translation>
-    </message>
-    <message>
         <source>This item kept changing while Kodosi read it.</source>
         <translation>Dieses Element hat sich ständig geändert, während Kodosi es gelesen hat.</translation>
     </message>

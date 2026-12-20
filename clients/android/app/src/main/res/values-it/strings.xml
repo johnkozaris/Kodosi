@@ -526,8 +526,6 @@
     <string name="notifications_channels_off">Le categorie di notifica sono disattivate in Impostazioni</string>
     <string name="clipboard_request">Consentire a questo terminale di leggere gli appunti?</string>
     <string name="webview_update">Aggiorna Android System WebView per aprire i documenti in tempo reale.</string>
-    <string name="canvas_question">A proposito di %1$s: </string>
-    <string name="canvas_question_words">A proposito di %1$s: «%2$s» </string>
     <string name="open_in_app">Apri in un\'altra app</string>
     <string name="previous_page">Pagina precedente</string>
     <string name="next_page">Pagina successiva</string>

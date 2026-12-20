@@ -149,6 +149,17 @@ public enum CanvasShown: Equatable, Identifiable, Sendable {
         case .screen: .screen
         }
     }
+
+    /// The start of a question about this thing, with the words a person selected. The runtime
+    /// writes it, so that every app asks alike and nothing hidden reaches an agent's terminal.
+    public func question(about words: String?) -> String {
+        let address = if case let .browser(browser) = self { browser.activeTab?.url ?? "" } else { "" }
+        let (key, page, said) = (Array(key.utf8), Array(address.utf8), Array((words ?? "").utf8))
+        let asked = runtimeAnswer { out, capacity in
+            kodosi_canvas_question(key, UInt(key.count), page, UInt(page.count), said, UInt(said.count), out, capacity)
+        }
+        return String(decoding: asked ?? Data(), as: UTF8.self)
+    }
 }
 
 public struct CanvasItem: Decodable, Equatable, Identifiable, Sendable {

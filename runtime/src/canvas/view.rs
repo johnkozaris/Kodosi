@@ -11,6 +11,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::{BROWSER_PIPE, CanvasOpen, SCREEN_PIPE};
+use crate::{
+    links::{is_hidden, written_out},
+    text::{Arg, language},
+};
+
+const MOST_QUOTED: usize = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -398,6 +404,34 @@ impl View {
         }
         (revealed, arrived)
     }
+}
+
+/// The start of a question about a thing on the canvas, as an app writes it for an agent. The
+/// agent may read it in a terminal, so it is one line with nothing hidden in it: a hidden
+/// character of the place is written out, and one in the quoted words becomes a space.
+pub fn question(key: &str, address: &str, words: &str) -> String {
+    let place = match Kind::of(key) {
+        Kind::Files => Arg::from(written_out(key)),
+        Kind::Browser if !address.is_empty() => Arg::from(written_out(address)),
+        Kind::Browser => Arg::from(crate::text!("the shared browser")),
+        Kind::Screen => Arg::from(crate::text!("the screen of this computer")),
+    };
+    let shown: String = words
+        .chars()
+        .map(|letter| if is_hidden(letter) { ' ' } else { letter })
+        .collect();
+    let line = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    let quoted: String = line.chars().take(MOST_QUOTED).collect();
+    let question = if quoted.is_empty() {
+        crate::text!("About {place}: ", place = place)
+    } else {
+        crate::text!(
+            "About {place}: \"{words}\" ",
+            place = place,
+            words = quoted.trim_end(),
+        )
+    };
+    question.in_language(language())
 }
 
 #[cfg(test)]

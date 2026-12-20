@@ -363,7 +363,7 @@ struct CanvasPanel: View {
             } else {
                 nil
             }
-            let question = CanvasQuestion.about(shown, words: words)
+            let question = shown.question(about: words)
             if session.isDosi {
                 deps.askDosi(about: question)
                 return

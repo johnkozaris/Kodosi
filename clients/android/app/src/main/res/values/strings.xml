@@ -527,8 +527,6 @@
     <string name="notifications_channels_off">Notification categories are off in Settings</string>
     <string name="clipboard_request">Allow this terminal to read your clipboard?</string>
     <string name="webview_update">Update Android System WebView to open live documents.</string>
-    <string name="canvas_question">About %1$s: </string>
-    <string name="canvas_question_words">About %1$s: \"%2$s\" </string>
     <string name="open_in_app">Open in another app</string>
     <string name="previous_page">Previous page</string>
     <string name="next_page">Next page</string>

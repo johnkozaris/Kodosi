@@ -35,13 +35,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
+import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.SessionFace
@@ -78,7 +78,6 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         catalog.sessions.firstOrNull { it.id == sessionId } ?: dosi.canvases.firstOrNull { it.id == sessionId }
     val canvas = session?.canvas
     val context = LocalContext.current
-    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val drawn = views[sessionId] ?: CanvasDrawn()
     val part = drawn.current?.let(::canvasPart)
@@ -114,16 +113,14 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         val current = session ?: return
         scope.launch {
             model.runAction {
-                val place = writtenOut(key ?: canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty())
-                val line = words()?.replace(Regex("[\\p{Cntrl}\\s]+"), " ")?.trim()?.take(600)
-                val prompt = if (line.isNullOrEmpty()) {
-                    resources.getString(R.string.canvas_question, place)
-                } else {
-                    resources.getString(R.string.canvas_question_words, place, line)
-                }
-                val question = prompt.trimEnd() + " "
+                val address = canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty()
+                val question = NativeRuntime.canvasQuestion(
+                    (key ?: "browser").encodeToByteArray(),
+                    address.encodeToByteArray(),
+                    words().orEmpty().encodeToByteArray()
+                )?.decodeToString() ?: throw RuntimeFailure(model.words.didNotWork)
                 if (current.dosi) {
-                    model.dosi.ask(prompt)
+                    model.dosi.ask(question)
                 } else if (current.shownFace == SessionFace.CHAT && current.face != null) {
                     model.canvas.chat(current.id).write(question)
                 } else {
@@ -454,13 +451,5 @@ private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
         } else if (result != null) {
             EmptyState(name, stringResource(R.string.file_unavailable), AppSymbol.FILE)
         }
-    }
-}
-
-private fun writtenOut(text: String): String = buildString {
-    text.codePoints().forEach { point ->
-        val breaks = Character.isISOControl(point) || Character.getType(point) == Character.FORMAT.toInt() ||
-            point == 0x2028 || point == 0x2029
-        if (breaks) append("\\u{%X}".format(point)) else appendCodePoint(point)
     }
 }

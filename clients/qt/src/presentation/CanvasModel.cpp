@@ -24,7 +24,6 @@ namespace kodosi {
 namespace {
 constexpr qsizetype mostStoredBytes = 64 * 1024 * 1024;
 constexpr qint64 mostItemBytes = 32 * 1024 * 1024;
-constexpr qsizetype mostWords = 600;
 constexpr int mostPublished = 16;
 constexpr int mostRounds = 4;
 const auto browserItem = QStringLiteral("browser");
@@ -89,31 +88,6 @@ QJsonObject viewAction(QLatin1StringView type, QLatin1StringView field = {}, con
     return action;
 }
 
-QString writtenOut(const QString& text)
-{
-    QString shown;
-    for (const char32_t codepoint : text.toUcs4()) {
-        const auto category = QChar::category(codepoint);
-        const bool breaks = category == QChar::Other_Control || category == QChar::Other_Format || codepoint == 0x85
-            || codepoint == 0x2028 || codepoint == 0x2029;
-        shown += breaks ? QStringLiteral("\\u{%1}").arg(QString::number(static_cast<uint>(codepoint), 16).toUpper())
-                        : QString::fromUcs4(&codepoint, 1);
-    }
-    return shown;
-}
-
-QString oneLine(const QString& text)
-{
-    QString line;
-    line.reserve(text.size());
-    for (const auto character : text) {
-        const auto category = character.category();
-        const bool breaks = category == QChar::Other_Control || category == QChar::Other_Format
-            || character == QChar(0x85) || character == QChar::LineSeparator || character == QChar::ParagraphSeparator;
-        line.append(breaks ? QChar(u' ') : character);
-    }
-    return line.split(u' ', Qt::SkipEmptyParts).join(u' ');
-}
 }
 
 CanvasModel::CanvasModel(CommandDispatcher& commands, SessionCatalogModel& sessions, quint64 started, QObject* parent)
@@ -485,27 +459,21 @@ void CanvasModel::trash(const QString& sessionId, const QString& key)
 
 QString CanvasModel::question(const QString& sessionId, const QString& key, const QString& words) const
 {
-    if (key == screenItem)
-        return about(tr("the screen of this computer"), words);
-    if (key != browserItem)
-        return about(key, words);
+    QString address;
     const auto session = m_sessions.session(sessionId);
-    QString place = tr("the shared browser");
-    for (const auto& value : session ? session->canvas.value(QStringLiteral("browser")).toMap().value(QStringLiteral("tabs")).toList()
-                                     : QVariantList {}) {
+    for (const auto& value : key == browserItem && session ? session->canvas.value(browserItem).toMap().value(QStringLiteral("tabs")).toList()
+                                                           : QVariantList {}) {
         if (const auto tab = value.toMap(); tab.value(QStringLiteral("active")).toBool())
-            place = tab.value(QStringLiteral("url")).toString();
+            address = tab.value(QStringLiteral("url")).toString();
     }
-    return about(place, words);
-}
-
-QString CanvasModel::about(const QString& place, const QString& words)
-{
-    auto line = oneLine(words);
-    if (line.size() > mostWords)
-        line.truncate(line.at(mostWords - 1).isHighSurrogate() ? mostWords - 1 : mostWords);
-    const auto shown = writtenOut(place);
-    return line.isEmpty() ? tr("About %1: ").arg(shown) : tr("About %1: \"%2\" ").arg(shown, line);
+    const auto place = key.toUtf8();
+    const auto page = address.toUtf8();
+    const auto said = words.toUtf8();
+    const auto asked = runtimeAnswer([&](std::uint8_t* out, std::uintptr_t capacity) {
+        return kodosi_canvas_question(runtimeBytes(place), runtimeSize(place), runtimeBytes(page), runtimeSize(page),
+            runtimeBytes(said), runtimeSize(said), out, capacity);
+    });
+    return QString::fromUtf8(asked.value_or(QByteArray {}));
 }
 
 void CanvasModel::follow(const QString& sessionId, const QUrl& link)

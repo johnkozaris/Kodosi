@@ -512,8 +512,6 @@
     <string name="notifications_channels_off">通知类别在设置中已关闭</string>
     <string name="clipboard_request">允许此终端读取剪贴板？</string>
     <string name="webview_update">请更新 Android System WebView 以打开实时文档。</string>
-    <string name="canvas_question">关于 %1$s：</string>
-    <string name="canvas_question_words">关于 %1$s：“%2$s”</string>
     <string name="open_in_app">在其他应用中打开</string>
     <string name="previous_page">上一页</string>
     <string name="next_page">下一页</string>

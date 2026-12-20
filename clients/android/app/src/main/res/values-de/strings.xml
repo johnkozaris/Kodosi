@@ -519,8 +519,6 @@
     <string name="notifications_channels_off">Benachrichtigungskategorien sind in den Einstellungen aus</string>
     <string name="clipboard_request">Darf dieses Terminal deine Zwischenablage lesen?</string>
     <string name="webview_update">Aktualisiere Android System WebView, um Live-Dokumente zu öffnen.</string>
-    <string name="canvas_question">Zu %1$s: </string>
-    <string name="canvas_question_words">Zu %1$s: „%2$s“ </string>
     <string name="open_in_app">In einer anderen App öffnen</string>
     <string name="previous_page">Vorherige Seite</string>
     <string name="next_page">Nächste Seite</string>

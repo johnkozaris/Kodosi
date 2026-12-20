@@ -13,13 +13,6 @@ private func canvasEvent(_ type: String, fields: [String: JSONValue] = [:]) thro
     return try JSONDecoder().decode(RuntimeEvent.self, from: JSONEncoder().encode(value))
 }
 
-private func canvasItem(_ name: String, changed: UInt64) -> JSONValue {
-    .object([
-        "key": .string("/tmp/work/\(name)"), "name": .string(name), "kind": .string("page"),
-        "revision": .uint(1), "bytes": .uint(120), "changed": .uint(changed),
-    ])
-}
-
 /// A canvas store for these tests, which run without the runtime: its canvas views draw nothing.
 @MainActor
 func canvasStore(commands: CommandSink, videoPipes: VideoPipes = VideoPipes()) -> CanvasStore {
@@ -245,15 +238,6 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
     #expect(waiting.send(Data([3])))
     #expect(log.take("document.send")?["pipe"] as? String == open.pipe)
     #expect(log.take("document.send")?["pipe"] as? String == waiting.pipe)
-}
-
-@MainActor
-@Test func `canvas prompts exclude terminal control characters`() throws {
-    let session = try canvasTerminal(canvas: ["sequence": .uint(1), "items": .array([canvasItem("plan.md", changed: 1)])])
-    let shown = try #require(session.canvas?.shown.first)
-    let prompt = CanvasQuestion.about(shown, words: " round\neach\u{1B}[2J line\r")
-    #expect(prompt.contains("/tmp/work/plan.md") && prompt.contains("round") && prompt.contains("line"))
-    #expect(prompt.rangeOfCharacter(from: .controlCharacters) == nil)
 }
 
 @Test func `screen motion does not reset screen state and can hide the pointer`() throws {

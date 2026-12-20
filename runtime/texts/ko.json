@@ -518,5 +518,9 @@
 "{agent} could not be updated: {said}": "{agent}을(를) 업데이트하지 못했습니다: {said}",
 "{agent} finished installing, but this computer's shell cannot find it yet.": "{agent} 설치가 완료되었지만 이 컴퓨터의 셸에서 아직 찾을 수 없습니다.",
 "{agent} installed in ~/.local/bin, which is not in this computer's PATH yet.": "{agent}이(가) ~/.local/bin에 설치되었지만 아직 이 컴퓨터의 PATH에 포함되어 있지 않습니다.",
-"{agent} is not installed on this computer.": "{agent}이(가) 이 컴퓨터에 설치되어 있지 않습니다."
+"{agent} is not installed on this computer.": "{agent}이(가) 이 컴퓨터에 설치되어 있지 않습니다.",
+"About {place}: ": "‘{place}’에 대해: ",
+"About {place}: \"{words}\" ": "‘{place}’에 대해: \"{words}\" ",
+"the shared browser": "공유 브라우저",
+"the screen of this computer": "이 컴퓨터의 화면"
 }

@@ -518,5 +518,9 @@
 "{agent} could not be updated: {said}": "{agent} konnte nicht aktualisiert werden: {said}",
 "{agent} finished installing, but this computer's shell cannot find it yet.": "{agent} wurde installiert, die Shell dieses Rechners findet es aber noch nicht.",
 "{agent} installed in ~/.local/bin, which is not in this computer's PATH yet.": "{agent} wurde in ~/.local/bin installiert, was noch nicht im PATH dieses Rechners liegt.",
-"{agent} is not installed on this computer.": "{agent} ist auf diesem Rechner nicht installiert."
+"{agent} is not installed on this computer.": "{agent} ist auf diesem Rechner nicht installiert.",
+"About {place}: ": "Zu {place}: ",
+"About {place}: \"{words}\" ": "Zu {place}: „{words}“ ",
+"the shared browser": "dem geteilten Browser",
+"the screen of this computer": "dem Bildschirm dieses Computers"
 }

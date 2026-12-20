@@ -253,7 +253,7 @@ struct CanvasScreen: View {
             } else {
                 nil
             }
-            let question = CanvasQuestion.about(shown, words: words)
+            let question = shown.question(about: words)
             if session.isDosi {
                 model.dosi.ask(about: question)
                 dismiss()

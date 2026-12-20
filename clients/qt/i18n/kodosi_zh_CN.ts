@@ -5680,22 +5680,6 @@
 <context>
     <name>kodosi::CanvasModel</name>
     <message>
-        <source>the screen of this computer</source>
-        <translation>这台电脑的屏幕</translation>
-    </message>
-    <message>
-        <source>the shared browser</source>
-        <translation>共享浏览器</translation>
-    </message>
-    <message>
-        <source>About %1: </source>
-        <translation>关于 %1：</translation>
-    </message>
-    <message>
-        <source>About %1: &quot;%2&quot; </source>
-        <translation>关于 %1：“%2”</translation>
-    </message>
-    <message>
         <source>This item kept changing while Kodosi read it.</source>
         <translation>Kodosi 读取时，此内容一直在变化。</translation>
     </message>

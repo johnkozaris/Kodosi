@@ -526,8 +526,6 @@
     <string name="notifications_channels_off">Les catégories de notifications sont désactivées dans Réglages</string>
     <string name="clipboard_request">Autoriser ce terminal à lire votre presse-papiers ?</string>
     <string name="webview_update">Mettez à jour Android System WebView pour ouvrir les documents en direct.</string>
-    <string name="canvas_question">Concernant %1$s : </string>
-    <string name="canvas_question_words">Concernant %1$s : « %2$s » </string>
     <string name="open_in_app">Ouvrir dans une autre application</string>
     <string name="previous_page">Page précédente</string>
     <string name="next_page">Page suivante</string>
