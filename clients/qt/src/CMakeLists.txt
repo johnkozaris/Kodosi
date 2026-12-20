@@ -398,6 +398,7 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/Cue.qml
         qml/Controls/DosiFace.qml
         qml/Controls/Spinner.qml
+        qml/Controls/WorkingLabel.qml
         qml/Dosi/DosiCanvas.qml
         qml/Dosi/DosiComposer.qml
         qml/Dosi/DosiFold.qml

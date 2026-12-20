@@ -97,7 +97,6 @@ import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
-import com.kodosi.mobile.ui.shimmer
 import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.tint
 import kotlinx.coroutines.flow.first
@@ -362,12 +361,7 @@ private fun Entry(
             textAlign = TextAlign.Center
         )
 
-        ThreadEntry.Live -> RollingText(
-            doing,
-            KodosiType.caption,
-            colors.inkMuted,
-            Modifier.padding(top = 8.dp, bottom = 4.dp).shimmer()
-        )
+        ThreadEntry.Live -> WorkingLabel(doing, Modifier.padding(top = 8.dp, bottom = 4.dp))
     }
 }
 

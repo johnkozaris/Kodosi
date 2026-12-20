@@ -6,6 +6,7 @@ Item {
     id: root
 
     property real size: 11
+    property bool animate: true
 
     implicitWidth: size
     implicitHeight: size
@@ -38,7 +39,7 @@ Item {
             to: 360
             duration: 800
             loops: Animation.Infinite
-            running: !KodosiTheme.reduceMotion && KodosiTheme.shown && root.visible
+            running: root.animate && !KodosiTheme.reduceMotion && KodosiTheme.shown && root.visible
         }
 
         ShapePath {

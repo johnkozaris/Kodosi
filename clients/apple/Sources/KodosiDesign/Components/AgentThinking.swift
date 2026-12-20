@@ -1,6 +1,20 @@
 import KodosiBridge
 import SwiftUI
 
+struct WorkingLabel: View {
+    @Environment(\.theme) private var theme
+    let text: Text
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Spinner(size: 14)
+            text.appTextStyle(.footnote).fontWeight(.semibold).foregroundStyle(theme.colors.accentStrong)
+                .lineLimit(1).truncationMode(.middle)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct ThinkingDisclosure: View {
     @Environment(\.theme) private var theme
     let text: String
@@ -25,7 +39,7 @@ struct ThinkingDisclosure: View {
                     Image(icon: .disclosure).font(mac: 8, ios: .caption2, weight: .bold)
                         .rotationEffect(.degrees(shown ? 90 : 0))
                     if live {
-                        Text("Thinking", bundle: .module).shimmer()
+                        WorkingLabel(text: Text("Thinking", bundle: .module))
                     } else if let seconds {
                         Text("Thought for \(seconds)s", bundle: .module)
                     } else {

@@ -2,11 +2,9 @@ import KodosiBridge
 import SwiftUI
 
 struct DosiThinking: View {
-    @Environment(\.theme) private var theme
-
     var body: some View {
-        Text("thinking", bundle: .module).font(mac: 11, ios: .caption, design: .monospaced).foregroundStyle(theme.colors.inkFaint)
-            .shimmer().padding(.leading, 14).controlHeight(18)
+        WorkingLabel(text: Text("thinking", bundle: .module))
+            .padding(.leading, 14).controlHeight(18)
             .accessibilityIdentifier("dosi.thinking")
     }
 }

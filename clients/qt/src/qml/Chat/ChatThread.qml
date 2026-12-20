@@ -1061,19 +1061,14 @@ Item {
                 Item {
                     implicitHeight: KodosiTheme.scaled(20) + (entry.lead ? 2 : 8)
 
-                    ShimmerText {
-                        active: root.shown
+                    WorkingLabel {
+                        animate: root.shown
                         y: entry.lead ? 2 : 8
                         width: Math.min(implicitWidth, parent.width)
                         height: KodosiTheme.scaled(20)
                         text: entry.line.words || ""
-                        color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        elide: Text.ElideMiddle
+                        color: root.look.accentStrong
                         objectName: "chat.live"
-                        Accessible.ignored: !visible
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
                     }
                 }
             }

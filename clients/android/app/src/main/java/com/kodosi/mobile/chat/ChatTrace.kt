@@ -51,7 +51,6 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.SelectableWords
-import com.kodosi.mobile.ui.shimmer
 import java.net.URI
 
 @Composable
@@ -82,13 +81,16 @@ internal fun Reasoning(
                 Modifier.size(10.dp).graphicsLayer { rotationZ = if (open) 90f else 0f },
                 tint = colors.inkFaint
             )
-            val label = stringResource(if (live) R.string.thinking else R.string.chat_thought)
-            Text(
-                if (!live && seconds != null) "$label ${ChatWords.duration(seconds * 1000)}" else label,
-                Modifier.shimmer(live),
-                style = KodosiType.footnote,
-                color = colors.inkFaint
-            )
+            if (live) {
+                WorkingLabel(stringResource(R.string.thinking))
+            } else {
+                val label = stringResource(R.string.chat_thought)
+                Text(
+                    if (seconds == null) label else "$label ${ChatWords.duration(seconds * 1000)}",
+                    style = KodosiType.footnote,
+                    color = colors.inkFaint
+                )
+            }
         }
         if (open && text.isNotEmpty()) Thought(text, live, writing)
     }

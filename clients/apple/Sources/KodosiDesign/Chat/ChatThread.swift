@@ -595,8 +595,7 @@ struct ChatNowLine: View {
     let chat: SessionChat
 
     var body: some View {
-        ProgressCaption(text: ChatWords.now(chat.now, in: chat))
-            .lineLimit(1).truncationMode(.middle)
+        WorkingLabel(text: Text(verbatim: ChatWords.now(chat.now, in: chat)))
             .frame(maxWidth: .infinity, alignment: .leading)
             .controlHeight(20)
             .accessibilityIdentifier("chat.live")

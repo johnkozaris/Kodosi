@@ -94,14 +94,13 @@ Column {
                     }
                 }
             }
-            ShimmerText {
-                active: key.live && root.shown
+            WorkingLabel {
+                busy: key.live
+                animate: root.shown
                 visible: key.text.length > 0
                 Layout.fillWidth: true
                 text: key.text
-                color: key.hovered && key.enabled ? root.look.ink : root.look.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
-                elide: Text.ElideMiddle
+                color: key.live ? root.look.accentStrong : (key.hovered && key.enabled ? root.look.ink : root.look.inkMuted)
             }
             Loader {
                 active: key.opensFile && key.enabled && key.visible

@@ -87,6 +87,7 @@ import com.kodosi.mobile.chat.PersonWords
 import com.kodosi.mobile.chat.Reasoning
 import com.kodosi.mobile.chat.TalkNote
 import com.kodosi.mobile.chat.TalkNoteLine
+import com.kodosi.mobile.chat.WorkingLabel
 import com.kodosi.mobile.chat.matchMark
 import com.kodosi.mobile.chat.rememberChatFind
 import com.kodosi.mobile.chat.rememberDockAttachments
@@ -130,7 +131,6 @@ import com.kodosi.mobile.ui.notificationSettingsIntent
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
 import com.kodosi.mobile.ui.rememberRuntimePermission
-import com.kodosi.mobile.ui.shimmer
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -474,12 +474,7 @@ fun DosiScreen(
                 }
                 if (pending) {
                     item(key = "thinking") {
-                        Text(
-                            stringResource(R.string.thinking),
-                            Modifier.animateItem(fade(), snappy(), fade()).shimmer(),
-                            style = KodosiType.callout,
-                            color = KodosiTheme.colors.inkMuted
-                        )
+                        WorkingLabel(stringResource(R.string.thinking), Modifier.animateItem(fade(), snappy(), fade()))
                     }
                 }
                 item(key = "tail") { Spacer(Modifier.height(1.dp)) }
