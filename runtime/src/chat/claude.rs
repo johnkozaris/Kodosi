@@ -6,7 +6,7 @@ use tokio::time::{Duration, Instant};
 use super::{
     AskAlways, AskBody, ChatAnswer, ChatAsk, ChatBody, ChatCommand, ChatContext, ChatControl,
     ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatQuestion,
-    ChatSetting, ChatSettingKind, ChatStep, ChatTool, MOST_CALLS, MOST_CHOICES, MOST_ITEMS,
+    ChatSetting, ChatSettingKind, ChatStep, ChatTool, MOST_CALLS, MOST_CHOICES, MOST_DIALOGUE,
     MOST_OUTPUT, MOST_QUESTIONS, MOST_QUEUED, MOST_TARGET, MOST_TEXT, PlanChoice, ToolDetail,
     ToolKind, ToolState, TurnEnd,
     agent::{
@@ -609,7 +609,7 @@ impl Claude {
                         answer(more, true)
                     },
                 );
-                if self.writing.len() >= MOST_ITEMS {
+                if self.writing.len() >= MOST_DIALOGUE {
                     self.writing.pop_front();
                 }
                 self.writing.push_back(Writing {

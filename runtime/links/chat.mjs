@@ -25,12 +25,13 @@ export function nextBatch(pending) {
 
 export function copilotHistory(events, limit) {
   if (events.length <= limit) return events
-  // A single turn can fill the entire event window with calls and progress.
-  // Save places for earlier dialogue, leaving at least half for an unbroken tail.
+  // Keep the event tail intact for calls in flight. Earlier dialogue has
+  // its own allowance so a long run of tools cannot erase the prompts.
+  const start = events.length - limit
   const earlier = []
-  const room = Math.floor(limit / 2)
+  let messages = 0
   const discarded = new Set()
-  for (let i = events.length - 1; i >= 0 && earlier.length < room; i--) {
+  for (let i = events.length - 1; i >= 0 && messages < limit; i--) {
     const event = events[i]
     if (event.agentId) continue
     if (event.type === 'assistant.service_tier_wait') {
@@ -40,23 +41,17 @@ export function copilotHistory(events, limit) {
           if (discarded.size >= limit) break
           discarded.add(id)
         }
-        if (discarded.size >= limit) break
       }
     }
-    if (i >= events.length - limit + room) continue
     if (event.type === 'user.message' || event.type === 'session.error' || event.type === 'abort'
         || event.type === 'assistant.idle' || event.type === 'session.idle'
-        || (event.type === 'assistant.message' && typeof event.data?.content === 'string'
-            && event.data.content.trim() && !discarded.has(event.data.messageId))) earlier.push(i)
+        || (event.type === 'assistant.message' && discarded.size < limit && typeof event.data?.content === 'string'
+            && event.data.content.trim() && !discarded.has(event.data.messageId))) {
+      messages++
+      if (i < start) earlier.push(event)
+    }
   }
-  let start = events.length - limit
-  const kept = []
-  for (const index of earlier.reverse()) {
-    if (index >= start) break
-    kept.push(events[index])
-    start++
-  }
-  return kept.concat(events.slice(start))
+  return earlier.reverse().concat(events.slice(start))
 }
 
 export function commandList(commands) {

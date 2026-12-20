@@ -4,21 +4,22 @@ use super::{
     AskBody, ChatAnswer, ChatAsk, ChatBody, ChatChange, ChatChild, ChatClip, ChatCommand,
     ChatFacts, ChatGiven, ChatHelper, ChatItem, ChatLine, ChatNow, ChatPeer, ChatPerson,
     ChatPicture, ChatQueued, ChatSetting, ChatSnapshot, ChatSource, ChatState, ChatTask, ChatTool,
-    ChatUpdate, FileChange, MOST_ASKS, MOST_COMMANDS, MOST_ITEMS, MOST_OUTPUT, MOST_QUEUED,
-    MOST_SETTINGS, MOST_TARGET, MOST_TASKS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
+    ChatUpdate, FileChange, MOST_ASKS, MOST_COMMANDS, MOST_DIALOGUE, MOST_OUTPUT, MOST_QUEUED,
+    MOST_SETTINGS, MOST_STEPS, MOST_TARGET, MOST_TASKS, MOST_TEXT, ToolDetail, ToolKind, ToolState,
     agent::Places,
     mention::{Message, picture},
 };
 
 const MOST_SIZES: usize = 1024;
-const RECENT_ITEMS: usize = 40;
+// Step previews are optional detail. Never spend the conversation budget on them.
+const RECENT_STEPS: usize = 40;
+const DIALOGUE_BYTES: usize = 8 * 1024 * 1024;
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Retention {
     Step,
     Preview,
     Highlight,
-    Conversation,
 }
 
 // Providers can recycle a request number after a reconnect. Viewers only
@@ -40,12 +41,12 @@ impl ChatCommand {
 }
 
 impl ChatBody {
-    fn retention(&self) -> Retention {
-        match self {
+    fn step_priority(&self) -> Option<Retention> {
+        Some(match self {
             Self::Reasoning { live: false, .. } => Retention::Step,
-            Self::Reasoning { .. } => Retention::Highlight,
+            Self::Reasoning { .. } | Self::CanvasFile { .. } => Retention::Highlight,
             Self::Tool { tool } => match &tool.detail {
-                Some(ToolDetail::Plan { .. }) => Retention::Conversation,
+                Some(ToolDetail::Plan { .. }) => return None,
                 Some(ToolDetail::Agent { children, .. })
                     if children.iter().any(|child| child.state != ToolState::Done) =>
                 {
@@ -57,7 +58,20 @@ impl ChatBody {
                 _ if !tool.pictures.is_empty() => Retention::Preview,
                 _ => Retention::Step,
             },
-            _ => Retention::Conversation,
+            _ => return None,
+        })
+    }
+
+    fn dialogue_bytes(&self) -> usize {
+        match self {
+            Self::Person { text, .. }
+            | Self::Text { text, .. }
+            | Self::Pictures { text, .. }
+            | Self::Note {
+                note: super::ChatNote::Recap { text } | super::ChatNote::Failed { text, .. },
+            } => text.len(),
+            Self::Tool { tool } if let Some(ToolDetail::Plan { text }) = &tool.detail => text.len(),
+            _ => 0,
         }
     }
 
@@ -207,6 +221,7 @@ pub(super) struct Chat {
     items: Vec<ChatItem>,
     published_rows: Vec<ChatLine>,
     first_words: bool,
+    dialogue_full: bool,
     // Only used while projecting history: (position among retained rows, position in the live chat).
     gaps: Vec<(usize, usize)>,
     activity: Activity,
@@ -308,6 +323,10 @@ impl Chat {
     }
 
     pub(super) fn take(&mut self) -> Option<ChatUpdate> {
+        // A streamed reply or a replacement item can grow after its insertion.
+        if !self.changes.is_empty() {
+            self.trim();
+        }
         let state_changed = self.state != self.published.0;
         let now = self.status();
         if self.state != self.published.0 || now != self.published.1.as_ref() {
@@ -379,6 +398,7 @@ impl Chat {
         load(&mut history);
         let chat = history.chat;
         self.made = chat.made;
+        self.dialogue_full |= chat.dialogue_full;
         if chat.items.is_empty() {
             return;
         }
@@ -434,7 +454,7 @@ impl Chat {
             self.push_named(id, at, body);
         } else if self.items[index + 1].id == id {
             self.put(&id, body);
-        } else if index > 0 || self.items.len() < MOST_ITEMS {
+        } else {
             for (start, _) in &mut self.gaps {
                 if *start > index {
                     *start += 1;
@@ -465,20 +485,60 @@ impl Chat {
         self.trim();
     }
 
+    pub(super) fn dialogue_full(&self) -> bool {
+        self.dialogue_full
+    }
+
     fn trim(&mut self) {
-        // Leave a short, uninterrupted trail of current work. Older tool previews
-        // can give way to failures and questions, then to the conversation.
-        while self.items.len() > MOST_ITEMS {
-            let older = &self.items[..self.items.len() - RECENT_ITEMS];
-            let index = older
+        let mut steps = 0;
+        let mut dialogue = 0;
+        let mut bytes = 0;
+        let mut references = None;
+        for (index, item) in self.items.iter().enumerate().rev() {
+            // References count with their parent. A run of searches cannot
+            // consume the space reserved for conversation.
+            if let ChatBody::Sources { sources } = &item.body {
+                references = Some(
+                    sources
+                        .iter()
+                        .map(|s| s.label.len() + s.url.len())
+                        .sum::<usize>(),
+                );
+                continue;
+            }
+            let sources = references.take();
+            if item.body.step_priority().is_some() {
+                steps += 1;
+                continue;
+            }
+            dialogue += 1;
+            bytes += item.body.dialogue_bytes() + sources.unwrap_or_default();
+            if dialogue > MOST_DIALOGUE || bytes > DIALOGUE_BYTES {
+                self.dialogue_full = true;
+                for _ in 0..index + 1 + usize::from(sources.is_some()) {
+                    self.remove_at(0);
+                }
+                break;
+            }
+        }
+        while steps > MOST_STEPS {
+            let discard = self
+                .items
                 .iter()
                 .enumerate()
-                .min_by_key(|(_, item)| item.body.retention())
-                .map_or(0, |(index, _)| index);
+                .filter_map(|(i, item)| item.body.step_priority().map(|rank| (i, rank)))
+                .take(steps - RECENT_STEPS)
+                .min_by_key(|(_, rank)| *rank);
+            let Some((index, _)) = discard else { break };
             self.remove_at(index);
-            if matches!(self.items[index].body, ChatBody::Sources { .. }) {
+            if self
+                .items
+                .get(index)
+                .is_some_and(|item| matches!(item.body, ChatBody::Sources { .. }))
+            {
                 self.remove_at(index);
             }
+            steps -= 1;
         }
     }
 
@@ -1316,6 +1376,7 @@ impl Chat {
         self.items.clear();
         self.published_rows.clear();
         self.first_words = false;
+        self.dialogue_full = false;
         self.gaps.clear();
         self.asks.clear();
         self.tasks.clear();

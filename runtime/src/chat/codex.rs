@@ -21,6 +21,7 @@ use super::{
 
 pub(super) const DELEGATION: &str = "collabAgentToolCall";
 const HISTORY: usize = 20;
+const HISTORY_PAGES: usize = 16;
 const IMPLEMENT: &str = "Implement the plan.";
 const MOST_THREADS: usize = 64;
 const MOST_CHILDREN: usize = 16;
@@ -39,6 +40,7 @@ pub(super) struct Codex {
     reverted_turns: VecDeque<String>,
     items: HashMap<String, String>,
     reverted_by: HashMap<String, ChatPerson>,
+    history_pages: usize,
     summary_part: Option<(String, u64)>,
     children: VecDeque<(String, Child)>,
     asked: HashMap<String, Asked>,
@@ -353,10 +355,23 @@ impl Codex {
                 }
             },
             ("history", result) if chat.destination() == name => {
-                let by = std::mem::take(&mut self.reverted_by);
                 if let Some(result) = result {
-                    self.history(chat, result, by);
+                    self.history(chat, result);
+                    // Full pages keep progress messages that the summary view omits.
+                    let cursor = text(result, "nextCursor");
+                    if self.history_pages + 1 < HISTORY_PAGES
+                        && !chat.dialogue_full()
+                        && !cursor.is_empty()
+                        && cursor.len() <= MOST_TEXT
+                        && list(result, "data").next().is_some()
+                        && let Some(thread) = self.thread.clone()
+                    {
+                        self.history_pages += 1;
+                        self.history_page(chat, &thread, Some(cursor));
+                        return;
+                    }
                 }
+                self.reverted_by.clear();
             }
             ("prompt" | "plan", None) => self.refused(chat, name, event),
             ("command", _) => self.command_reply(chat, name, event, result),
@@ -638,7 +653,7 @@ impl Codex {
             })
             .collect::<HashMap<_, _>>();
         for (provider, shown) in &self.items {
-            if self.reverted_by.len() >= super::MOST_ITEMS {
+            if self.reverted_by.len() >= super::MOST_DIALOGUE {
                 break;
             }
             if let Some(&by) = senders.get(shown) {
@@ -1776,12 +1791,18 @@ impl Codex {
     }
 
     fn request_history(&mut self, chat: &Chat, thread: &str) {
+        self.history_pages = 0;
+        self.history_page(chat, thread, None);
+    }
+
+    fn history_page(&mut self, chat: &Chat, thread: &str, cursor: Option<&str>) {
         self.call(
             &format!("history:{}", chat.destination()),
             "thread/turns/list",
             &json!({
                 "threadId": thread,
                 "limit": HISTORY,
+                "cursor": cursor,
                 "itemsView": "full",
                 "sortDirection": "desc",
             }),
@@ -1832,25 +1853,25 @@ impl Codex {
         }
     }
 
-    fn history(
-        &mut self,
-        chat: &mut Chat,
-        result: &Value,
-        reverted_by: HashMap<String, ChatPerson>,
-    ) {
+    fn history(&mut self, chat: &mut Chat, result: &Value) {
         let mut prior = Self {
-            reverted_by,
+            reverted_by: std::mem::take(&mut self.reverted_by),
             ..Self::default()
         };
         let mut current = false;
         let mut finished = Vec::new();
         chat.restore_history(|history| {
             let mut turns = list(result, "data").take(HISTORY).collect::<Vec<_>>();
-            self.recover_active_turn(&turns);
+            if self.history_pages == 0 {
+                self.recover_active_turn(&turns);
+            }
             while let Some(turn) = turns.pop() {
                 let active = text(turn, "status") == "inProgress";
                 let id = text(turn, "id");
-                if active && !self.turn.as_ref().is_some_and(|known| known.includes(id)) {
+                if active
+                    && (self.history_pages != 0
+                        || !self.turn.as_ref().is_some_and(|known| known.includes(id)))
+                {
                     continue;
                 }
                 prior.plan = None;
@@ -1918,6 +1939,7 @@ impl Codex {
         if current && self.plan.is_none() {
             self.plan = prior.plan.take();
         }
+        self.reverted_by = std::mem::take(&mut prior.reverted_by);
         self.adopt_history(chat, prior);
     }
 

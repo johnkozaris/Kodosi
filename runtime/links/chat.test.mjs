@@ -35,7 +35,10 @@ test('a tool-heavy Copilot replay keeps public messages in order and an intact r
   const reply = { type: 'assistant.message', data: { content: 'Checking.' } }
   const work = Array.from({ length: 2000 }, (_, id) => ({ type: 'tool.execution_start', id }))
   const events = [user, ...work.slice(0, 100), reply, ...work.slice(100)]
-  assert.deepEqual(copilotHistory(events, 1000), [user, reply, ...work.slice(-998)])
+  assert.deepEqual(copilotHistory(events, 1000), [user, reply, ...work.slice(-1000)])
+  const turns = Array.from({ length: 200 }, (_, id) => [{ ...user, id }, { ...reply, id }, { type: 'session.idle' }]).flat()
+  const restored = copilotHistory(turns.concat(work), 1000)
+  assert.deepEqual(restored, [...turns, ...work.slice(-1000)])
   const questions = Array.from({ length: 1200 }, (_, id) => ({ ...user, id }))
   assert.deepEqual(copilotHistory(questions, 1000), questions.slice(-1000))
 })
@@ -46,5 +49,7 @@ test('replaying earlier conversation does not surface discarded replies or helpe
   const discarded = { type: 'assistant.service_tier_wait', data: { discardedMessageIds: ['a'] } }
   const helper = { ...reply, agentId: 'helper', data: { content: 'Other' } }
   const recent = Array.from({ length: 12 }, (_, id) => ({ type: 'tool.execution_start', id }))
-  assert.deepEqual(copilotHistory([user, reply, discarded, helper, ...recent], 10), [user, ...recent.slice(-9)])
+  assert.deepEqual(copilotHistory([user, reply, discarded, helper, ...recent], 10), [user, ...recent.slice(-10)])
+  const withdrawn = { ...discarded, data: { discardedMessageIds: Array.from({ length: 10 }, (_, n) => String(n)) } }
+  assert.deepEqual(copilotHistory([user, withdrawn, ...recent], 10), [user, ...recent.slice(-10)])
 })

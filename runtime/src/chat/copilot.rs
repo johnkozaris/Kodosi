@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::{
     AskAlways, AskBody, ChatAnswer, ChatAsk, ChatBody, ChatCommand, ChatContext, ChatControl,
     ChatCredits, ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatStep, ChatTask,
-    ChatTool, MOST_ITEMS, MOST_OUTPUT, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail,
+    ChatTool, MOST_OUTPUT, MOST_STEPS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail,
     ToolKind, ToolState, TurnEnd,
     agent::{
         Agent, Places, Route, Stop, answer, is_command, list, mcp, mcp_text, native_command,
@@ -401,7 +401,7 @@ impl Copilot {
             }
             return;
         }
-        if turn.searches.len() >= MOST_ITEMS {
+        if turn.searches.len() >= MOST_STEPS {
             return;
         }
         let tool = ChatTool::hosted("web_search", ToolKind::Web, state);
@@ -481,7 +481,7 @@ impl Copilot {
             return;
         }
         if kind == "tool.execution_start"
-            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_ITEMS
+            && self.helpers.values().map(|h| h.calls.len()).sum::<usize>() >= MOST_STEPS
         {
             return;
         }
@@ -566,7 +566,7 @@ impl Copilot {
                 && !id.is_empty()
                 && id.len() <= MOST_TARGET
             {
-                if self.senders.len() == MOST_ITEMS {
+                if self.senders.len() == super::MOST_DIALOGUE {
                     self.senders.pop_front();
                 }
                 self.senders.push_back((id.to_owned(), author.clone()));
@@ -770,7 +770,7 @@ impl Copilot {
         let Some(picture) = pictures::of(event).filter(|picture| !picture.name.is_empty()) else {
             return;
         };
-        for slot in list(event, "slots").take(MOST_ITEMS) {
+        for slot in list(event, "slots").take(MOST_STEPS) {
             let call = text(slot, "call");
             if let Some(item) = self.picture_rows.get(call).or_else(|| self.items.get(call))
                 && let Some(index) = slot["index"].as_u64().and_then(|n| usize::try_from(n).ok())

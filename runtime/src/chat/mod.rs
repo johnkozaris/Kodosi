@@ -70,7 +70,9 @@ pub fn is_message_id(id: &str) -> bool {
     (1..=MOST_MESSAGE_ID).contains(&id.len())
 }
 #[cfg(feature = "host")]
-const MOST_ITEMS: usize = 400;
+const MOST_STEPS: usize = 400;
+#[cfg(feature = "host")]
+const MOST_DIALOGUE: usize = 1536;
 #[cfg(feature = "host")]
 const MOST_QUEUED: usize = 16;
 pub(crate) const MOST_MESSAGE: usize = 64 * 1024;

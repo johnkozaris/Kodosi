@@ -85,9 +85,14 @@ keystrokes for the chat, and keeps no copy of a conversation: when a chat links 
 interface reads the agent's own record back. Pictures and files travel with messages and stay on the
 session's computer, and pictures lose their metadata before they leave a device.
 
-Each provider reads its own history and live events. The host turns both into the same bounded
-sequence of chat items. It decides which items belong together, where each answer ends and which
-steps need attention. The layout refers to items in the same revision. As a reply grows, the
+Each provider reads its own history and live events. The host turns both into an ordered view.
+Dialogue and step previews have separate limits. A long run of commands can replace earlier
+step details without evicting questions and replies. The host bounds text as well as row count
+and keeps references with their parent. A provider can supply less history than the view holds.
+Only the newest history page can recover an active turn. Older pages belong to the same live
+destination and cannot reopen an approval or send input.
+
+The host decides which items belong together, where each answer ends and which steps need attention. The layout refers to items in the same revision. As a reply grows, the
 host sends just the new words, not the steps that came before it. A gap requires a fresh snapshot.
 
 Each client owns its scroll position, expanded details and editor. A provider question has a

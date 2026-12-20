@@ -1063,6 +1063,36 @@ fn codex_reloads_the_reverted_thread_without_replaying_withdrawn_answers() {
 }
 
 #[test]
+fn older_codex_turns_precede_live_work_and_cannot_follow_a_conversation_switch() {
+    let mut play = Play::codex(&[], &[]);
+    let tag = format!("history:{}", play.chat.destination());
+    let turn = |id: &str| {
+        json!({"id":id,"status":"completed","items":[
+            {"id":id,"type":"agentMessage","text":id}
+        ]})
+    };
+    play.take(&json!({"k":"reply","tag":tag,"r":{"data":[turn("Recent")],"nextCursor":"page2"}}));
+    let calls = play.agent.commands(&mut play.chat);
+    assert_eq!(calls[0]["p"]["cursor"], "page2");
+    codex_note(&mut play, "turn/started", json!({"turn":{"id":"new"}}));
+    codex_note(
+        &mut play,
+        "item/agentMessage/delta",
+        json!({"itemId":"current","turnId":"new","delta":"Live"}),
+    );
+    play.take(&json!({"k":"reply","tag":calls[0]["tag"],"r":{
+        "data":[turn("Earlier")],"nextCursor":"page3"
+    }}));
+    assert_eq!(play.answers(), ["Earlier", "Recent", "Live"]);
+    assert_eq!(play.view.state, ChatState::Working);
+    let next = play.agent.commands(&mut play.chat);
+    assert_eq!(next[0]["p"]["cursor"], "page3");
+    open_thread(&mut play, "other");
+    play.take(&json!({"k":"reply","tag":next[0]["tag"],"r":{"data":[turn("Stale")]}}));
+    assert!(play.answers().is_empty());
+}
+
+#[test]
 fn codex_keeps_the_sender_of_a_retained_prompt_only_by_its_provider_id() {
     let mut play = Play::codex(&[], &[]);
     play.chat
@@ -2222,7 +2252,7 @@ fn codex_recovers_a_missing_start_and_ignores_late_deltas_and_hidden_answers() {
 fn codex_active_history_keeps_the_turn_controllable_and_the_live_suffix_bounded() {
     let mut play = Play::codex(&[], &[]);
     let tag = format!("history:{}", play.chat.destination());
-    let items = (0..=MOST_ITEMS)
+    let items = (0..=MOST_DIALOGUE)
         .map(|index| {
             json!({
                 "id":format!("item-{index}"), "type":"agentMessage", "text":index.to_string()
@@ -2234,7 +2264,7 @@ fn codex_active_history_keeps_the_turn_controllable_and_the_live_suffix_bounded(
     ]}});
     play.take(&history);
     assert_eq!(play.view.state, ChatState::Working);
-    assert_eq!(play.view.items.len(), MOST_ITEMS);
+    assert_eq!(play.view.items.len(), MOST_DIALOGUE);
     assert_eq!(play.answers()[0], "1");
     codex_note(
         &mut play,
@@ -2251,7 +2281,7 @@ fn codex_active_history_keeps_the_turn_controllable_and_the_live_suffix_bounded(
     ]}});
     play.take(&recent);
     play.take(&recent);
-    assert_eq!(play.view.items.len(), MOST_ITEMS);
+    assert_eq!(play.view.items.len(), MOST_DIALOGUE);
     assert!(play.answers().ends_with(&["Checking.", "Live."]));
     codex_note(
         &mut play,
@@ -2262,7 +2292,7 @@ fn codex_active_history_keeps_the_turn_controllable_and_the_live_suffix_bounded(
         history["r"]["data"][0], {"id":"stale","status":"inProgress","items":[]}
     ]}}));
     assert_eq!(play.view.state, ChatState::Idle);
-    assert_eq!(play.view.items.len(), MOST_ITEMS);
+    assert_eq!(play.view.items.len(), MOST_DIALOGUE);
     assert_eq!(play.answers().last(), Some(&"Live."));
     assert_eq!(play.ends(), [TurnEnd::Stopped]);
 }
@@ -2772,7 +2802,7 @@ fn successful_delegation_keeps_a_failed_child_ahead_of_routine_steps() {
             "receiverThreadIds":["worker"], "agentsStates":{"worker":{"status":"errored","message":"Could not finish."}}
         }}),
     );
-    for _ in 0..MOST_ITEMS {
+    for _ in 0..MOST_STEPS {
         play.chat.push(
             1,
             ChatBody::Tool {
@@ -3123,7 +3153,7 @@ fn copilot_steps_cannot_push_the_conversation_out_of_live_or_replayed_chat() {
             "sources":[{"title":"Design","url":"https://example.org/design"}]}}),
         json!({"type":"session.idle"}),
     ];
-    for n in 2..100 {
+    for n in 2..200 {
         events.extend([
             json!({"type":"user.message","data":{"content":format!("Check panel {n}.")}}),
             json!({"type":"assistant.message","data":{"messageId":format!("panel-{n}"),"content":format!("Panel {n} fits.")}}),
@@ -3181,7 +3211,7 @@ fn copilot_steps_cannot_push_the_conversation_out_of_live_or_replayed_chat() {
                 .sum::<usize>(),
             55
         );
-        assert!(play.view.items.len() <= MOST_ITEMS);
+        assert_eq!(play.tools().len(), 396);
         assert_eq!(
             play.tools()
                 .iter()
@@ -3204,7 +3234,7 @@ fn a_full_live_tool_window_makes_room_for_recovered_conversation_in_order() {
     let step = || ChatBody::Tool {
         tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
     };
-    for _ in 0..MOST_ITEMS {
+    for _ in 0..MOST_STEPS {
         play.chat.push(1, step());
     }
     play.follow();
@@ -3219,8 +3249,8 @@ fn a_full_live_tool_window_makes_room_for_recovered_conversation_in_order() {
     play.follow();
     assert_eq!(play.people(), ["Earlier"]);
     assert_eq!(play.answers(), ["Later"]);
-    assert_eq!(play.view.items.len(), MOST_ITEMS);
-    assert_eq!(play.view.items[MOST_ITEMS - 2].id, end);
+    assert_eq!(play.tools().len(), MOST_STEPS);
+    assert_eq!(play.view.items[play.view.items.len() - 2].id, end);
     assert!(!play.changes.iter().any(|change| matches!(change,
         ChatChange::Insert { items, .. } if items.iter().any(|item| matches!(item.body, ChatBody::Tool { .. }))
     )));
@@ -3247,7 +3277,7 @@ fn trimming_a_replay_gap_keeps_both_sides_of_the_live_message_in_order() {
         );
         history.after(&live);
         history.chat.push(2, agent::answer("Next", false));
-        for _ in 0..MOST_ITEMS {
+        for _ in 0..MOST_STEPS {
             history.chat.push(3, step());
         }
     });
@@ -3263,9 +3293,9 @@ fn trimming_a_replay_gap_keeps_both_sides_of_the_live_message_in_order() {
 }
 
 #[test]
-fn restore_history_trims_older_live_rows_when_a_gap_cutoff_skips_a_sources_row() {
+fn a_recovered_message_and_its_references_stay_together_at_the_history_boundary() {
     let mut chat = state::Chat::default();
-    let live: Vec<String> = (0..MOST_ITEMS)
+    let live: Vec<String> = (0..MOST_DIALOGUE)
         .map(|n| {
             chat.push(
                 n as u64,
@@ -3294,7 +3324,10 @@ fn restore_history_trims_older_live_rows_when_a_gap_cutoff_skips_a_sources_row()
             }],
         );
     });
-    assert_eq!(chat.items().len(), MOST_ITEMS - 1);
+    assert!(matches!(&chat.items()[0].body, ChatBody::Text { text, .. } if text == "missed"));
+    assert!(matches!(&chat.items()[1].body, ChatBody::Sources { .. }));
+    chat.push(2, agent::answer("one more", false));
+    assert_eq!(chat.items().len(), MOST_DIALOGUE);
     assert_eq!(chat.items()[0].id, live[1]);
 }
 
@@ -4603,13 +4636,9 @@ fn activity_counts_only_visible_running_tools() {
     chat.remove(&first);
     assert_eq!(chat.activity().helper_count(), 0);
     chat.push(0, helper());
-    for _ in 1..MOST_ITEMS {
-        chat.push(0, agent::answer("next", false));
+    for _ in 0..MOST_STEPS {
+        chat.push(0, agent::reasoning("finished", false));
     }
-    assert_eq!(chat.activity().helper_count(), 1);
-    chat.push(0, agent::answer("last", false));
-    assert_eq!(chat.activity().helper_count(), 0);
-    chat.push(0, helper());
     assert_eq!(chat.activity().helper_count(), 1);
     chat.reset();
     assert_eq!(chat.activity().helper_count(), 0);
