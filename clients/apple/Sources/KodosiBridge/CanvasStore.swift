@@ -63,8 +63,8 @@ public final class CanvasStore {
 
     private static let mostStoredBytes = 64 * 1024 * 1024
 
-    private let commands: CommandSink
-    private let videoPipes: VideoPipes
+    let commands: CommandSink
+    let links: DocumentLinks
     private var drawn: [String: Drawn] = [:]
     /// Each session's canvas view, kept as the runtime gave it.
     @ObservationIgnored private var views: [String: Data] = [:]
@@ -78,8 +78,6 @@ public final class CanvasStore {
     @ObservationIgnored private var screens: [String: ScreenFeed] = [:]
     private var desktops: [String: DesktopControl] = [:]
     @ObservationIgnored private var seen: [String: FeedState] = [:]
-    @ObservationIgnored private var chats: [String: SessionChat] = [:]
-    @ObservationIgnored private let documents = NSHashTable<DocumentLink>.weakObjects()
     @ObservationIgnored var hot = false {
         didSet {
             guard hot != oldValue else { return }
@@ -100,11 +98,11 @@ public final class CanvasStore {
     #endif
     @ObservationIgnored private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
 
-    public init(commands: CommandSink, videoPipes: VideoPipes = VideoPipes(),
+    public init(commands: CommandSink, links: DocumentLinks? = nil,
                 started: UInt64 = UInt64(Date.now.timeIntervalSince1970 * 1000))
     {
         self.commands = commands
-        self.videoPipes = videoPipes
+        self.links = links ?? DocumentLinks(commands: commands)
         self.started = started
         #if os(iOS)
             hot = Self.heated
@@ -138,9 +136,6 @@ public final class CanvasStore {
     private func releaseCachedContent() {
         stored.removeAll()
         storedOrder.removeAll()
-        for chat in chats.values {
-            chat.releaseIdleHistory()
-        }
         for feed in feeds.values {
             feed.still = nil
         }
@@ -153,56 +148,15 @@ public final class CanvasStore {
     }
 
     func browser(of session: String) -> DocumentLink {
-        video(CanvasShown.browserKey, of: session)
+        links.link(to: CanvasShown.browserKey, of: session, video: true)
     }
 
     func screen(of session: String, window: Bool = false) -> DocumentLink {
-        video(window ? "desktop-window" : CanvasShown.screenKey, of: session)
-    }
-
-    private func video(_ key: String, of session: String) -> DocumentLink {
-        let link = DocumentLink(commands: commands, session: session, key: key, videoPipes: videoPipes)
-        documents.add(link)
-        return link
-    }
-
-    func chatLink(of session: String) -> DocumentLink {
-        let link = DocumentLink(commands: commands, session: session, key: Self.chatKey)
-        documents.add(link)
-        return link
-    }
-
-    private static let chatKey = "chat"
-
-    public func chat(_ session: String) -> SessionChat {
-        if let chat = chats[session] {
-            return chat
-        }
-        let chat = SessionChat(store: self, session: session)
-        chats[session] = chat
-        return chat
-    }
-
-    func draftCommands(for chat: SessionChat) -> CommandSink? {
-        chats[chat.session] === chat ? commands : nil
+        links.link(to: window ? "desktop-window" : CanvasShown.screenKey, of: session, video: true)
     }
 
     public func document(_ item: CanvasItem, in session: String) -> DocumentLink {
-        let link = DocumentLink(commands: commands, session: session, key: item.key)
-        documents.add(link)
-        return link
-    }
-
-    public func receive(_ event: RuntimeEvent) {
-        for link in documents.allObjects {
-            link.receive(event)
-        }
-    }
-
-    public func renewPipes() {
-        for link in documents.allObjects {
-            link.renewAfterLoss()
-        }
+        links.link(to: item.key, of: session)
     }
 
     public func observe(_ sessions: [RuntimeSession]) {
@@ -251,9 +205,6 @@ public final class CanvasStore {
                 screen.endShare()
                 screens[id] = nil
             }
-        }
-        for id in chats.keys where !ids.contains(id) {
-            chats[id] = nil
         }
         for key in stored.keys where !ids.contains(key.session) {
             forget(key)
@@ -490,46 +441,6 @@ public final class CanvasStore {
         }
     }
 
-    public func browserStatus() async throws -> BrowserStatus {
-        let event = try await commands.request("browser.status", [:])
-        return try BrowserStatus(sources: event.value("sources"), sites: event.value("sites"), engine: event.string("engine"),
-                                 getting: try? event.value("getting", as: Int.self),
-                                 formPredictions: event.value("formPredictions"), crossSiteCookies: event.value("crossSiteCookies"),
-                                 adblock: event.value("adblock"), excludedHosts: event.value("excludedHosts"))
-    }
-
-    public func setBrowserPrivacy(formPredictions: Bool, crossSiteCookies: Bool, adblock: Bool, excludedHosts: [String]) async throws {
-        _ = try await commands.request("browser.set", ["formPredictions": .bool(formPredictions),
-                                                       "crossSiteCookies": .bool(crossSiteCookies),
-                                                       "adblock": .bool(adblock),
-                                                       "excludedHosts": .array(excludedHosts.map(JSONValue.string))])
-    }
-
-    public func getBrowser() async throws {
-        _ = try await commands.request("browser.get", [:])
-    }
-
-    public enum SignInScope: Sendable {
-        case site(String)
-        case all
-    }
-
-    public func copySignIns(from source: String, scope: SignInScope) async throws -> Int {
-        let selection: JSONValue = switch scope {
-        case let .site(domain): .object(["site": .string(domain)])
-        case .all: .string("all")
-        }
-        return try await commands.request("browser.copy", ["name": .string(source), "scope": selection]).value("sites")
-    }
-
-    public func removeCopiedSignIns() async throws -> Int {
-        try await commands.request("browser.forget", [:]).value("sites")
-    }
-
-    public func removeBrowsingData() async throws {
-        _ = try await commands.request("browser.clear", [:])
-    }
-
     public func isOpening(_ session: String) -> Bool {
         drawn[session]?.opening == true
     }
@@ -563,14 +474,6 @@ public final class CanvasStore {
             step(session.id, ["type": "expect"])
             throw error
         }
-    }
-
-    func shareScreen() async throws -> ScreenSharing {
-        try await commands.shareScreen(true)
-    }
-
-    func screenSharing() async throws -> ScreenSharing {
-        try await commands.screenSharing()
     }
 
     public func act(_ act: BrowserAct, in session: String) async throws {

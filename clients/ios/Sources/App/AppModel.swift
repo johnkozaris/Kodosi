@@ -278,7 +278,7 @@ final class AppModel {
 
     private func catchUp() {
         commands.abandonPending()
-        sessions.canvas.renewPipes()
+        sessions.links.renewAfterLoss()
         notes.renewAfterLoss()
         approvals.reset()
         commands.send("app.resync")

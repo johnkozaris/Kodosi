@@ -99,7 +99,7 @@ struct NotesWindowView: View {
             }
         }
         guard let session = NotesTarget.session(for: targetId, in: deps.sessions) else { return false }
-        let chat = deps.canvas.chat(session.id)
+        let chat = deps.chats.chat(session.id)
         if immediate {
             return await chat.sendStandalone(text, promptFor: (session.agent.rawValue, session.incarnationId))
         }

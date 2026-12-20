@@ -67,22 +67,22 @@ class CanvasStoreTest {
 
     @Test
     fun afterTheAppFallsBehindAnOpenPipeAndAPipeWhoseAnswerWentMissingBothStartAgain() = runTest {
-        val store = testCanvasStore(sent.sink, backgroundScope)
-        val open = store.link("terminal", "browser")
+        val links = DocumentLinks(sent.sink, backgroundScope)
+        val open = links.link("terminal", "browser")
         val opening = async(start = CoroutineStart.UNDISPATCHED) { open.open() }
         val first = sent.last("document.open").string("pipe")
         sent.reply("document.open")
         opening.await()
-        store.receive(event("document.opened", """"pipe":"$first""""))
-        val waiting = store.link("other", "browser")
+        links.receive(event("document.opened", """"pipe":"$first""""))
+        val waiting = links.link("other", "browser")
         val registering = async(start = CoroutineStart.UNDISPATCHED) { waiting.open() }
         val second = sent.last("document.open").string("pipe")
         val unanswered = sent.last("document.open").string("requestId")
         sent.commands.clear()
 
         sent.sink.abandonPending()
-        store.renewPipes()
-        store.receive(event("document.opened", """"pipe":"$second""""))
+        links.renewAfterLoss()
+        links.receive(event("document.opened", """"pipe":"$second""""))
         assertFalse(waiting.send(byteArrayOf(1)))
         runCurrent()
 
@@ -91,12 +91,12 @@ class CanvasStoreTest {
         for (next in registrations) {
             val id = next.string("requestId")
             assertEquals(CommandSink.Delivery.CALLER, sent.sink.receive(answer("document.result", id, "document.open")))
-            store.receive(event("document.opened", """"pipe":"${next.string("pipe")}""""))
+            links.receive(event("document.opened", """"pipe":"${next.string("pipe")}""""))
         }
         val late = answer("document.result", unanswered, "document.open")
         assertEquals(CommandSink.Delivery.CALLER, sent.sink.receive(late))
         registering.await()
-        for (pipe in listOf(first, second)) store.receive(event("document.closed", """"pipe":"$pipe""""))
+        for (pipe in listOf(first, second)) links.receive(event("document.closed", """"pipe":"$pipe""""))
         assertTrue(open.send(byteArrayOf(2)))
         assertTrue(waiting.send(byteArrayOf(3)))
     }

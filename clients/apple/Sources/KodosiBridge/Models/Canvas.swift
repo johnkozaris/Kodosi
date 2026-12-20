@@ -270,42 +270,6 @@ public struct BrowserHighlight: Decodable, Equatable, Sendable {
     public let at: UInt64
 }
 
-public struct BrowserStatus: Equatable, Sendable {
-    public struct Source: Decodable, Hashable, Sendable {
-        public let name: String
-        public let browser: String
-        public let protected: Bool
-
-        public init(name: String, browser: String, protected: Bool) {
-            self.name = name
-            self.browser = browser
-            self.protected = protected
-        }
-    }
-
-    public let sources: [Source]
-    public let sites: Int
-    public let engine: String?
-    public let getting: Int?
-    public let formPredictions: Bool
-    public let crossSiteCookies: Bool
-    public let adblock: Bool
-    public let excludedHosts: [String]
-
-    public init(sources: [Source], sites: Int, engine: String?, getting: Int?, formPredictions: Bool,
-                crossSiteCookies: Bool, adblock: Bool = true, excludedHosts: [String] = [])
-    {
-        self.sources = sources
-        self.sites = sites
-        self.engine = engine
-        self.getting = getting
-        self.formPredictions = formPredictions
-        self.crossSiteCookies = crossSiteCookies
-        self.adblock = adblock
-        self.excludedHosts = excludedHosts
-    }
-}
-
 public enum CanvasError: LocalizedError, Equatable {
     case unreadable
 

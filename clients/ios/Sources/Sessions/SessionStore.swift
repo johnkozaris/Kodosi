@@ -25,6 +25,8 @@ final class SessionStore {
     @ObservationIgnored let commands: CommandSink
     @ObservationIgnored let notices: NoticeCenter
     let canvas: CanvasStore
+    let chats: ChatStore
+    @ObservationIgnored let links: DocumentLinks
     @ObservationIgnored let documentPages = CanvasDocumentPages()
     @ObservationIgnored let focus: TerminalProcessFocusCoordinator
     @ObservationIgnored let live: TerminalSessionManager
@@ -36,7 +38,9 @@ final class SessionStore {
     init(commands: CommandSink, notices: NoticeCenter, runtime: RuntimeHandle) {
         self.commands = commands
         self.notices = notices
-        canvas = CanvasStore(commands: commands, videoPipes: runtime.videoPipes)
+        links = DocumentLinks(commands: commands, videoPipes: runtime.videoPipes)
+        canvas = CanvasStore(commands: commands, links: links)
+        chats = ChatStore(commands: commands, links: links)
         let focus = TerminalProcessFocusCoordinator(commands: commands)
         self.focus = focus
         live = TerminalSessionManager(
@@ -67,7 +71,7 @@ final class SessionStore {
         self.userId = userId
         entries = []
         dosiCanvases = []
-        canvas.observe([])
+        observe([])
         loaded = false
         listed = false
         fresh = false
@@ -126,7 +130,7 @@ final class SessionStore {
         case "session.result":
             settleList(event, fresh: true)
         case "document.opened", "document.lost", "document.frame", "document.closed":
-            canvas.receive(event)
+            links.receive(event)
         case "session.file":
             live.receiveFile(event)
         default:
@@ -144,7 +148,7 @@ final class SessionStore {
         let before = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
         let ids = Set(received.map(\.id))
         entries = received
-        canvas.observe(received + dosiCanvases)
+        observe(received + dosiCanvases)
         loaded = true
         for value in received {
             if let old = before[value.id], old.incarnationId != value.incarnationId {
@@ -162,7 +166,12 @@ final class SessionStore {
 
     func observe(dosiCanvases canvases: [RuntimeSession]) {
         dosiCanvases = canvases
-        canvas.observe(entries + canvases)
+        observe(entries + canvases)
+    }
+
+    private func observe(_ listed: [RuntimeSession]) {
+        canvas.observe(listed)
+        chats.keep(Set(listed.map(\.id)))
     }
 
     func list() {

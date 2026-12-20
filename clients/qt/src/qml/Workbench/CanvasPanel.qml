@@ -791,7 +791,7 @@ Item {
                     text: qsTr("Turn on")
                     objectName: "canvas.screen.here.share"
                     Accessible.id: objectName
-                    onClicked: Models.Canvas.shareScreen(true)
+                    onClicked: Models.ScreenSharing.allow(true)
                 }
             }
         }

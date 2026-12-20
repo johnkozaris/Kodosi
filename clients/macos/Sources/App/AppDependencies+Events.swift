@@ -142,7 +142,7 @@ extension AppDependencies {
 
     private func receiveTerminal(_ event: RuntimeEvent) {
         if event.type.hasPrefix("document.") {
-            canvas.receive(event)
+            links.receive(event)
             return
         }
         if event.type == "session.show", let id = event.string("sessionId") {

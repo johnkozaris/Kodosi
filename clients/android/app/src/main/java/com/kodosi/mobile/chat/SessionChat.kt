@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
-import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.canvas.DocumentLink
 import com.kodosi.mobile.runtime.Refused
 import com.kodosi.mobile.runtime.RuntimeFailure
@@ -129,7 +128,7 @@ internal class QuestionDraft(val questions: List<ChatQuestion>) {
 }
 
 class SessionChat internal constructor(
-    private val store: CanvasStore,
+    private val store: ChatStore,
     val session: String,
     private val parent: CoroutineScope,
     private val unreadable: (String) -> Unit

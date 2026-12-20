@@ -28,11 +28,11 @@ private final class Copies {
 }
 
 @MainActor
-func opened(_ command: [String: Any], on commands: CommandSink, in store: CanvasStore) throws -> String {
+func opened(_ command: [String: Any], on commands: CommandSink, in links: DocumentLinks) throws -> String {
     let pipe = try #require(command["pipe"] as? String)
     let reply = try documentEvent("document.result", ["operation": "document.open", "requestId": #require(command["requestId"])])
     #expect(commands.receive(reply) == .caller)
-    try store.receive(documentEvent("document.opened", ["pipe": pipe]))
+    try links.receive(documentEvent("document.opened", ["pipe": pipe]))
     return pipe
 }
 
@@ -47,7 +47,7 @@ func opened(_ command: [String: Any], on commands: CommandSink, in store: Canvas
     let link = store.document(CanvasItem(key: "draft", name: "draft", kind: .document, view: .text, revision: 1, bytes: 4, changed: 1), in: "session")
     defer { link.close() }
     let opening = Task { try await link.open() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store)
+    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
     try await opening.value
     commands.transport = { _ in Int32(KODOSI_FFI_BUSY) }
     #expect(!link.send(Data([1]), motion: true))
@@ -75,7 +75,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     nonisolated(unsafe) var news: [DocumentLink.News] = []
     link.onNews = { news.append($0) }
     let opening = Task { try await link.open() }
-    let old = try await opened(log.next("document.open"), on: commands, in: store)
+    let old = try await opened(log.next("document.open"), on: commands, in: store.links)
     try await opening.value
 
     var attempt = 0
@@ -95,9 +95,9 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let reopening = try await log.next("document.open")
     #expect(log.take("document.close")?["pipe"] as? String == old)
     #expect(log.take("document.close")?["pipe"] as? String == old)
-    try store.receive(documentEvent("document.opened", ["pipe": old]))
+    try store.links.receive(documentEvent("document.opened", ["pipe": old]))
     #expect(!link.send(Data([3])))
-    let fresh = try opened(reopening, on: commands, in: store)
+    let fresh = try opened(reopening, on: commands, in: store.links)
     #expect(fresh != old)
     #expect(news == [.open, .lost(nil), .open])
     #expect(link.send(Data([4])))
@@ -129,11 +129,11 @@ func `a rejected part retires the whole pipe before another edit can complete th
     #expect(feed.shareID != initial)
     let second = Task { await feed.watch() }
     defer { second.cancel() }
-    let live = try await opened(log.next("document.open"), on: commands, in: store)
+    let live = try await opened(log.next("document.open"), on: commands, in: store.links)
     let join = try await log.next("document.send")
     #expect(join["pipe"] as? String == live)
 
-    _ = try opened(delayed, on: commands, in: store)
+    _ = try opened(delayed, on: commands, in: store.links)
     await first.value
     #expect(log.take("document.close") == nil)
     feed.open()
@@ -159,7 +159,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let copies = Copies()
     let watching = Task { await feed.watch { copies.values.append($0) } }
     defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store)
+    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
     _ = try await log.next("document.send")
     let state = Data(#"""
     {"source":{"kind":"display","id":2},"width":640,"height":480,"pointer":{"x":20,"y":10,"shape":1},
@@ -200,7 +200,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     feed.viewSize = CGSize(width: 640, height: 480)
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store)
+    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
     _ = try await log.next("document.send")
 
     func publish(_ control: Bool, x: Int) async throws {
@@ -277,7 +277,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let feed = store.feed("session")
     let first = Task { await feed.watch() }
     defer { first.cancel() }
-    _ = try await opened(log.next("document.open"), on: commands, in: store)
+    _ = try await opened(log.next("document.open"), on: commands, in: store.links)
     _ = try await log.next("document.send")
     let target: any InputTarget = feed
     target.send(.mouse(.mousePressed, x: 10, y: 10, button: .left))
@@ -300,7 +300,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
 
     let next = Task { await feed.watch() }
     defer { next.cancel() }
-    let live = try await opened(log.next("document.open"), on: commands, in: store)
+    let live = try await opened(log.next("document.open"), on: commands, in: store.links)
     _ = try await log.next("document.send")
     feed.viewSize = CGSize(width: 1200, height: 720)
     feed.sendSize()
@@ -312,12 +312,14 @@ func `a rejected part retires the whole pipe before another edit can complete th
 @MainActor
 @Test func `cached feeds and chat do not keep a discarded canvas alive`() {
     var store: CanvasStore? = canvasStore(commands: CommandSink())
+    var chats: ChatStore? = chatStore()
     weak let owner = store
     weak let screen = store?.screenFeed("session")
     weak let browser = store?.feed("session")
-    weak let chat = store?.chat("session")
+    weak let chat = chats?.chat("session")
     #expect(screen != nil && browser != nil && chat != nil)
     store = nil
+    chats = nil
     #expect(owner == nil)
     #expect(screen == nil)
     #expect(browser == nil)
@@ -337,7 +339,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let copies = Copies()
     let watching = Task { await feed.watch { copies.values.append($0) } }
     defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store)
+    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
     _ = try await log.next("document.send")
 
     func send(_ text: String, on pipe: String, icons: String = "{}") {
@@ -360,8 +362,8 @@ func `a rejected part retires the whole pipe before another edit can complete th
     try await waitForUpdate { feed.icons.isEmpty }
 
     commands.abandonPending()
-    store.renewPipes()
-    let fresh = try await opened(log.next("document.open"), on: commands, in: store)
+    store.links.renewAfterLoss()
+    let fresh = try await opened(log.next("document.open"), on: commands, in: store.links)
     let join = try await log.next("document.send")
     #expect(join["pipe"] as? String == fresh)
     send("retired", on: pipe)
@@ -385,7 +387,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let feed = store.feed("session")
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store)
+    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
     _ = try await log.next("document.send")
 
     func send(_ downloads: String...) {
@@ -444,7 +446,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let feed = store.feed("session")
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
-    let pipe = try await opened(log.next("document.open"), on: commands, in: store)
+    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
     _ = try await log.next("document.send")
     func choose(_ id: String) async throws -> BrowserWindow.Chooser {
         video.message(pipe, Data(#"""

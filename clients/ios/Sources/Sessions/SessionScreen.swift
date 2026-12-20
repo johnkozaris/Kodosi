@@ -291,7 +291,7 @@ private struct SessionScreenContent: View {
         if session.isConnected {
             return true
         }
-        return model.sessions.canvas.chat(session.id).loaded
+        return model.sessions.chats.chat(session.id).loaded
             && !session.hostOffline
             && session.connectionState != .blocked
             && !session.unreachable(online: model.account.online)
@@ -367,7 +367,7 @@ private struct SessionScreenContent: View {
     @ContentBuilder
     private func stageContent(_ session: RuntimeSession?) -> some View {
         if let session {
-            let chat = model.sessions.canvas.chat(session.id)
+            let chat = model.sessions.chats.chat(session.id)
             let showingChat = showsChat(for: session)
             let surface = session.isConnected && !chatting ? controller.surface : nil
             let cover = showingChat ? nil

@@ -7,9 +7,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
-#include <QPoint>
 #include <QSet>
-#include <QSizeF>
 #include <QStringList>
 #include <QUrl>
 #include <QVariantMap>
@@ -27,57 +25,12 @@ class CanvasModel final : public QObject {
     Q_PROPERTY(int revision READ revision NOTIFY changed FINAL)
     Q_PROPERTY(QString controlledSession READ controlledSession NOTIFY desktopChanged FINAL)
     Q_PROPERTY(QVariantMap desktopWindows READ desktopWindows NOTIFY desktopChanged FINAL)
-    Q_PROPERTY(bool browserKnown READ browserKnown NOTIFY browserChanged FINAL)
-    Q_PROPERTY(QStringList browserSources READ browserSources NOTIFY browserChanged FINAL)
-    Q_PROPERTY(int browserSites READ browserSites NOTIFY browserChanged FINAL)
-    Q_PROPERTY(QString browserEngine READ browserEngine NOTIFY browserChanged FINAL)
-    Q_PROPERTY(int browserGetting READ browserGetting NOTIFY browserChanged FINAL)
-    Q_PROPERTY(QString browserWork READ browserWork NOTIFY browserChanged FINAL)
-    Q_PROPERTY(QVariantMap browserDone READ browserDone NOTIFY browserChanged FINAL)
-    Q_PROPERTY(QString browserProblem READ browserProblem NOTIFY browserChanged FINAL)
-    Q_PROPERTY(QVariantMap screenSharing READ screenSharing NOTIFY screenSharingChanged FINAL)
-    Q_PROPERTY(QString screenProblem READ screenProblem NOTIFY screenSharingChanged FINAL)
-    Q_PROPERTY(bool browserFormPredictions READ browserFormPredictions NOTIFY browserChanged FINAL)
-    Q_PROPERTY(bool browserCrossSiteCookies READ browserCrossSiteCookies NOTIFY browserChanged FINAL)
-    Q_PROPERTY(bool browserAdblock READ browserAdblock NOTIFY browserChanged FINAL)
-    Q_PROPERTY(QStringList browserExcludedHosts READ browserExcludedHosts NOTIFY browserChanged FINAL)
 
 public:
-    struct ViewerKey {
-        QString code;
-        QString named;
-        int windows = 0;
-    };
     CanvasModel(CommandDispatcher& commands, SessionCatalogModel& sessions,
         quint64 started = static_cast<quint64>(QDateTime::currentMSecsSinceEpoch()), QObject* parent = nullptr);
 
     [[nodiscard]] int revision() const { return m_revision; }
-    [[nodiscard]] bool browserKnown() const { return m_browserKnown; }
-    [[nodiscard]] QStringList browserSources() const { return m_browserSources; }
-    [[nodiscard]] int browserSites() const { return m_browserSites; }
-    [[nodiscard]] QString browserEngine() const { return m_browserEngine; }
-    [[nodiscard]] int browserGetting() const { return m_browserGetting; }
-    [[nodiscard]] QString browserWork() const { return m_browserWork; }
-    [[nodiscard]] QVariantMap browserDone() const { return m_browserDone; }
-    [[nodiscard]] QString browserProblem() const { return m_browserProblem; }
-    [[nodiscard]] bool browserFormPredictions() const { return m_browserFormPredictions; }
-    [[nodiscard]] bool browserCrossSiteCookies() const { return m_browserCrossSiteCookies; }
-    [[nodiscard]] bool browserAdblock() const { return m_browserAdblock; }
-    [[nodiscard]] QStringList browserExcludedHosts() const { return m_browserExcludedHosts; }
-    Q_INVOKABLE void openBrowserSettings();
-    Q_INVOKABLE void refreshBrowser();
-    Q_INVOKABLE void getBrowser();
-    Q_INVOKABLE void copySignIns(const QString& source, const QString& domain, bool allSites);
-    Q_INVOKABLE void forgetSignIns();
-    Q_INVOKABLE void removeBrowsingData();
-    Q_INVOKABLE void setBrowserPrivacy(
-        bool formPredictions, bool crossSiteCookies, bool adblock, const QStringList& excludedHosts);
-    void applyBrowser(const QJsonObject& event);
-    [[nodiscard]] QVariantMap screenSharing() const { return m_screenSharing; }
-    [[nodiscard]] QString screenProblem() const { return m_screenProblem; }
-    Q_INVOKABLE void refreshScreenSharing();
-    Q_INVOKABLE void shareScreen(bool allowed);
-    void applyScreen(const QJsonObject& event);
     Q_INVOKABLE [[nodiscard]] QString current(const QString& sessionId) const;
     Q_INVOKABLE void pick(const QString& sessionId, const QString& key);
     /// The kinds that have something to show: files, the browser, the screen.
@@ -128,16 +81,9 @@ public:
     void abandonPending(const QString& message);
     void reset();
 
-    [[nodiscard]] static std::optional<QPointF> browserPoint(
-        QPointF point, QSizeF view, QSizeF browser, bool clamped = false);
-    [[nodiscard]] static std::optional<QPointF> pointInView(QPointF point, QSizeF view, QSizeF browser);
-    [[nodiscard]] static std::optional<ViewerKey> viewerKey(int key);
-
 signals:
     void changed();
     void desktopChanged();
-    void browserChanged();
-    void screenSharingChanged();
     void videoChosen(const QString& sessionId, const QString& section);
     void loaded(const QString& sessionId, const QString& key);
     void failed(const QString& sessionId, const QString& key, const QString& message);
@@ -156,6 +102,11 @@ private:
         bool shelf = false;
         bool opening = false;
         bool operator==(const Drawn&) const = default;
+    };
+    struct Observed {
+        QVariantMap canvas;
+        bool connected = false;
+        bool operator==(const Observed&) const = default;
     };
     struct Reading {
         QString sessionId;
@@ -205,7 +156,7 @@ private:
     QHash<QString, Drawn> m_drawn;
     /// Each session's canvas view, kept as the runtime gave it, and what it last observed.
     QHash<QString, QByteArray> m_views;
-    QHash<QString, QJsonObject> m_observed;
+    QHash<QString, Observed> m_observed;
     QHash<QString, Desktop> m_desktops;
     quint64 m_started = 0;
     QHash<QString, QString> m_chosen;
@@ -214,27 +165,8 @@ private:
     QStringList m_storedOrder;
     QHash<QString, Reading> m_readings;
     QHash<QString, Request> m_requests;
-    bool m_browserKnown = false;
-    QStringList m_browserSources;
-    int m_browserSites = 0;
-    QString m_browserEngine;
-    int m_browserGetting = -1;
-    bool m_browserFormPredictions = false;
-    bool m_browserCrossSiteCookies = false;
-    bool m_browserAdblock = true;
-    QStringList m_browserExcludedHosts;
-    std::optional<QString> m_browserChecked;
-    QString m_browserStatusRequest;
-    QString m_browserStepRequest;
-    QString m_browserWork;
-    QVariantMap m_browserDone;
-    QString m_browserProblem;
     QList<Published> m_published;
     int m_publishedCount = 0;
-    QVariantMap m_screenSharing;
-    QString m_screenProblem;
-    QHash<QString, QString> m_screenRequests;
-
     [[nodiscard]] QVariantMap item(const QString& sessionId, const QString& key) const;
     [[nodiscard]] int publish(const QString& sessionId, const QString& key);
     void observe();
@@ -245,10 +177,7 @@ private:
     void touch();
     bool attach(const QUrl& file, const Request& request);
     void gave(const Request& request, const QString& key);
-    void askBrowserStatus();
-    void askScreen(const QString& type, QJsonObject fields = {});
     void act(const QString& sessionId, const QVariantMap& action);
-    void browserStep(const QString& key, const QString& type, QJsonObject fields = {});
     void read(const QString& sessionId, const QString& key, bool copy);
     void askPart(const QString& id);
     void receivePart(const Request& request, const QJsonObject& answer);

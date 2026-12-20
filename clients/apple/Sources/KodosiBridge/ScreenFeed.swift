@@ -225,11 +225,11 @@ public final class ScreenFeed {
     }
 
     public func share() async throws {
-        guard let result = try await store?.shareScreen(), result.available, result.allowed else { throw RuntimeError.unavailable }
+        guard let result = try await store?.commands.shareScreen(true), result.available, result.allowed else { throw RuntimeError.unavailable }
     }
 
     public func accessHere() async -> ScreenAccess? {
-        guard let result = try? await store?.screenSharing(), result.available, result.allowed else { return nil }
+        guard let result = try? await store?.commands.screenSharing(), result.available, result.allowed else { return nil }
         return result.access
     }
 

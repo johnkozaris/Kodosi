@@ -229,7 +229,7 @@ private fun SessionAction(model: AppModel, share: IncomingShare, session: Runtim
         }
         return
     }
-    val chat = model.canvas.chat(session.id)
+    val chat = model.chats.chat(session.id)
     val view by chat.view.collectAsStateWithLifecycle()
     val busy by chat.sending.collectAsStateWithLifecycle()
     val destination = view.messageDestination

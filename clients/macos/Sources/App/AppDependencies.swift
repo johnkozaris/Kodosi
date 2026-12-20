@@ -22,6 +22,8 @@ final class AppDependencies {
     let dosiDictation: ChatTalk
     let listener: CallListener
     let canvas: CanvasStore
+    let chats: ChatStore
+    let links: DocumentLinks
     let projects: ProjectStore
     let approvals: SharingApprovals
     let documentPages = CanvasDocumentPages()
@@ -149,8 +151,11 @@ final class AppDependencies {
         self.inbox = inbox
         let runtime = RuntimeHandle(inbox: inbox)
         runtimeHandle = runtime
-        let canvas = CanvasStore(commands: commands, videoPipes: runtime.videoPipes)
+        let links = DocumentLinks(commands: commands, videoPipes: runtime.videoPipes)
+        self.links = links
+        let canvas = CanvasStore(commands: commands, links: links)
         self.canvas = canvas
+        chats = ChatStore(commands: commands, links: links)
         workbench = WorkbenchState(defaults: defaults, canvas: canvas)
         account = AccountStore(commands: commands, browser: "system")
         power = PowerStore(commands: commands)
@@ -328,6 +333,7 @@ final class AppDependencies {
         dosiTouched.removeAll()
         documentPages.closeAll()
         canvas.observe([])
+        chats.keep([])
         inbox.close()
         eventTask?.cancel()
         eventTask = nil
@@ -336,7 +342,7 @@ final class AppDependencies {
 
     private func catchUp() {
         commandSink.abandonPending()
-        canvas.renewPipes()
+        links.renewAfterLoss()
         notes.renewAfterLoss()
         approvals.reset()
         commandSink.send("app.resync")

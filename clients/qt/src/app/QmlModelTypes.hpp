@@ -5,27 +5,29 @@
 #include "canvas/ScreenVideo.hpp"
 #include "canvas/CanvasWeb.hpp"
 #include "presentation/AccountModel.hpp"
+#include "presentation/AgentLauncherModel.hpp"
 #include "presentation/AppearanceModel.hpp"
+#include "presentation/BrowserSettingsModel.hpp"
 #include "presentation/CanvasDocuments.hpp"
-#include "presentation/ChatProse.hpp"
-#include "presentation/SessionChat.hpp"
 #include "presentation/CanvasModel.hpp"
+#include "presentation/ChatProse.hpp"
 #include "presentation/ConversationHistoryModel.hpp"
 #include "presentation/DesktopSettings.hpp"
 #include "presentation/DesktopStateModel.hpp"
-#include "presentation/AgentLauncherModel.hpp"
 #include "presentation/DevicesModel.hpp"
 #include "presentation/DosiModel.hpp"
 #include "presentation/KeyedListModel.hpp"
 #include "presentation/Notes.hpp"
-#include "presentation/ProjectsModel.hpp"
 #include "presentation/PeopleModel.hpp"
+#include "presentation/ProjectsModel.hpp"
 #include "presentation/ProviderFilesModel.hpp"
-#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/ScreenSharingModel.hpp"
 #include "presentation/SessionActionsModel.hpp"
+#include "presentation/SessionCatalogModel.hpp"
+#include "presentation/SessionChat.hpp"
+#include "presentation/SessionTilingLayoutModel.hpp"
 #include "presentation/SharingModel.hpp"
 #include "presentation/ShortcutsModel.hpp"
-#include "presentation/SessionTilingLayoutModel.hpp"
 #include "presentation/Workspace.hpp"
 #include "platform/DesktopFileIntegration.hpp"
 #include "platform/DesktopTray.hpp"
@@ -217,6 +219,22 @@ struct CanvasModelForeign {
     QML_UNCREATABLE("Kodosi provides it.")
 };
 
+struct BrowserSettingsModelForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::BrowserSettingsModel)
+    QML_NAMED_ELEMENT(BrowserSettings)
+    QML_SINGLETON
+    QML_UNCREATABLE("Kodosi provides it.")
+};
+
+struct ScreenSharingModelForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::ScreenSharingModel)
+    QML_NAMED_ELEMENT(ScreenSharing)
+    QML_SINGLETON
+    QML_UNCREATABLE("Kodosi provides it.")
+};
+
 struct CanvasDocumentsForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::CanvasDocuments)
@@ -310,5 +328,5 @@ void provideModels(QQmlEngine&, Workspace&, ConversationHistoryModel&, ProviderF
     AgentLauncherModel&, AppearanceModel&, DesktopSettings&,
     DesktopStateModel&, SessionCatalogModel&, SessionTilingLayoutModel&, DesktopFileIntegration&,
     ApplicationLifecycleModel&, TerminalSurfaceController&, DesktopTray&, CanvasModel&, CanvasDocuments&, Notes&,
-    CanvasWeb&, ShortcutsModel&, SessionChats&, ChatProse&);
+    CanvasWeb&, ShortcutsModel&, SessionChats&, ChatProse&, BrowserSettingsModel&, ScreenSharingModel&);
 }

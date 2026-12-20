@@ -214,14 +214,43 @@ QSizeF BrowserVideo::browserSize() const
     return QSizeF(m_window.value(QStringLiteral("width")).toReal(), m_window.value(QStringLiteral("height")).toReal());
 }
 
+namespace {
+// A point of the view as a point of the page, which is drawn as large as fits and centred.
+std::optional<QPointF> browserPoint(QPointF point, QSizeF view, QSizeF browser, bool clamped)
+{
+    if (browser.width() <= 0 || browser.height() <= 0 || view.width() <= 0 || view.height() <= 0)
+        return std::nullopt;
+    const auto fit = std::min(view.width() / browser.width(), view.height() / browser.height());
+    const QPointF origin((view.width() - browser.width() * fit) / 2, (view.height() - browser.height() * fit) / 2);
+    auto x = (point.x() - origin.x()) / fit;
+    auto y = (point.y() - origin.y()) / fit;
+    if (clamped) {
+        x = std::clamp(x, 0.0, std::nextafter(browser.width(), 0.0));
+        y = std::clamp(y, 0.0, std::nextafter(browser.height(), 0.0));
+    }
+    if (x < 0 || y < 0 || x >= browser.width() || y >= browser.height())
+        return std::nullopt;
+    return QPointF(x, y);
+}
+
+std::optional<QPointF> pointInView(QPointF point, QSizeF view, QSizeF browser)
+{
+    if (browser.width() <= 0 || browser.height() <= 0 || view.width() <= 0 || view.height() <= 0)
+        return std::nullopt;
+    const auto fit = std::min(view.width() / browser.width(), view.height() / browser.height());
+    const QPointF origin((view.width() - browser.width() * fit) / 2, (view.height() - browser.height() * fit) / 2);
+    return QPointF(origin.x() + point.x() * fit, origin.y() + point.y() * fit);
+}
+}
+
 std::optional<QPointF> BrowserVideo::streamPoint(QPointF point, bool clamped) const
 {
-    return CanvasModel::browserPoint(point, size(), browserSize(), clamped);
+    return browserPoint(point, size(), browserSize(), clamped);
 }
 
 QVariant BrowserVideo::viewPoint(qreal x, qreal y) const
 {
-    const auto at = CanvasModel::pointInView(QPointF(x, y), size(), browserSize());
+    const auto at = pointInView(QPointF(x, y), size(), browserSize());
     return at ? QVariant(*at) : QVariant {};
 }
 }

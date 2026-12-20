@@ -122,7 +122,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                 if (current.dosi) {
                     model.dosi.ask(question)
                 } else if (current.shownFace == SessionFace.CHAT && current.face != null) {
-                    model.canvas.chat(current.id).write(question)
+                    model.chats.chat(current.id).write(question)
                 } else {
                     model.sessions.act("session.input", current, fields("text" to question))
                 }

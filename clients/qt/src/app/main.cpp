@@ -184,6 +184,8 @@ int main(int argc, char* argv[])
     kodosi::DesktopSettings desktopSettings(settings(), QSystemTrayIcon::isSystemTrayAvailable());
     kodosi::Workspace workspace(runtime, sessions, desktop, desktopSettings);
     kodosi::CanvasModel canvas(runtime, sessions);
+    kodosi::BrowserSettingsModel browserSettings(runtime);
+    kodosi::ScreenSharingModel screenSharing(runtime);
     workspace.attachCanvas(canvas);
     desktop.attachCanvas(&canvas);
     kodosi::CanvasDocuments documents(runtime, runtime, sessions);
@@ -274,9 +276,9 @@ int main(int argc, char* argv[])
         if (type == QStringLiteral("chat.result") || type == QStringLiteral("chat.error"))
             chats.apply(event);
         if (type.startsWith(QStringLiteral("browser.")))
-            canvas.applyBrowser(event);
+            browserSettings.apply(event);
         if (type.startsWith(QStringLiteral("screen.")))
-            canvas.applyScreen(event);
+            screenSharing.apply(event);
         if (type == QStringLiteral("provider.result") || type == QStringLiteral("provider.error")) {
             history.apply(event, payload);
             providerFiles.apply(event);
@@ -292,6 +294,8 @@ int main(int argc, char* argv[])
     QObject::connect(&runtime, &kodosi::RuntimeBridge::fellBehind, &app, [&](const QString& message) {
         workspace.abandonPending(message);
         canvas.abandonPending(message);
+        browserSettings.abandonPending(message);
+        screenSharing.abandonPending(message);
         documents.renewPipes();
         chats.abandonPending(message);
         notes.renew();
@@ -304,6 +308,8 @@ int main(int argc, char* argv[])
             presence.disconnected();
             workspace.reset();
             canvas.reset();
+            browserSettings.reset();
+            screenSharing.reset();
             documents.closeAll();
             notes.reset();
             chats.abandonPending({});
@@ -335,7 +341,7 @@ int main(int argc, char* argv[])
     QQmlApplicationEngine engine;
     kodosi::qml::provideModels(engine, workspace, history, providerFiles, launcher, appearance, desktopSettings,
         desktop, sessions, tiling, files, lifecycle, surfaces, tray, canvas, documents, notes, canvasWeb, shortcuts, chats,
-        prose);
+        prose, browserSettings, screenSharing);
     auto* chatImages = new kodosi::ChatImages(chats);
     engine.addImageProvider(QStringLiteral("canvas"), new kodosi::CanvasImages(canvas));
     engine.addImageProvider(QStringLiteral("chat"), chatImages);

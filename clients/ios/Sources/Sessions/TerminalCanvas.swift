@@ -261,7 +261,7 @@ struct CanvasScreen: View {
             }
             do {
                 if session.shownFace == .chat, session.face != nil {
-                    store.chat(session.id).write(question)
+                    model.sessions.chats.chat(session.id).write(question)
                 } else {
                     try await model.sessions.mutate("session.input", session: session, fields: ["text": .string(question)])
                 }

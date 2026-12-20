@@ -5678,15 +5678,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
-    <message>
-        <source>This item kept changing while Kodosi read it.</source>
-        <translation>Kodosi가 읽는 동안 이 항목이 계속 바뀌었어요.</translation>
-    </message>
-    <message>
-        <source>Kodosi got a canvas answer it cannot read.</source>
-        <translation>Kodosi가 읽을 수 없는 캔버스 응답을 받았어요.</translation>
-    </message>
+    <name>kodosi::BrowserSettingsModel</name>
     <message>
         <source>Up to date</source>
         <translation>최신 상태</translation>
@@ -5700,6 +5692,17 @@
     <message>
         <source>Removed</source>
         <translation>제거됨</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::CanvasModel</name>
+    <message>
+        <source>This item kept changing while Kodosi read it.</source>
+        <translation>Kodosi가 읽는 동안 이 항목이 계속 바뀌었어요.</translation>
+    </message>
+    <message>
+        <source>Kodosi got a canvas answer it cannot read.</source>
+        <translation>Kodosi가 읽을 수 없는 캔버스 응답을 받았어요.</translation>
     </message>
 </context>
 <context>

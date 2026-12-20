@@ -5678,15 +5678,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
-    <message>
-        <source>This item kept changing while Kodosi read it.</source>
-        <translation>Kodosi 读取时，此内容一直在变化。</translation>
-    </message>
-    <message>
-        <source>Kodosi got a canvas answer it cannot read.</source>
-        <translation>Kodosi 收到了无法读取的画布响应。</translation>
-    </message>
+    <name>kodosi::BrowserSettingsModel</name>
     <message>
         <source>Up to date</source>
         <translation>已是最新</translation>
@@ -5700,6 +5692,17 @@
     <message>
         <source>Removed</source>
         <translation>已移除</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::CanvasModel</name>
+    <message>
+        <source>This item kept changing while Kodosi read it.</source>
+        <translation>Kodosi 读取时，此内容一直在变化。</translation>
+    </message>
+    <message>
+        <source>Kodosi got a canvas answer it cannot read.</source>
+        <translation>Kodosi 收到了无法读取的画布响应。</translation>
     </message>
 </context>
 <context>

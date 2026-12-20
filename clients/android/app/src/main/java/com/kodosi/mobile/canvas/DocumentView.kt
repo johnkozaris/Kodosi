@@ -89,7 +89,7 @@ fun DocumentView(
 
 internal class DocumentPages(
     private val context: Context,
-    private val canvas: CanvasStore,
+    private val links: DocumentLinks,
     private val scope: CoroutineScope,
     private val failure: (String) -> Unit
 ) {
@@ -100,7 +100,7 @@ internal class DocumentPages(
     fun acquire(context: Context, session: String, item: CanvasItem, openLink: (String) -> Unit): DocumentPage {
         val key = Key(session, item.key, item.view ?: "text")
         val entry = pages.getOrPut(key) {
-            Entry(DocumentPage(this.context, scope, canvas.link(session, item.key), key.kind, failure))
+            Entry(DocumentPage(this.context, scope, links.link(session, item.key), key.kind, failure))
         }
         entry.expiry?.cancel()
         entry.visible = true

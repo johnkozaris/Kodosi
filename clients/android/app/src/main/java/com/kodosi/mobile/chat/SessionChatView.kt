@@ -57,7 +57,7 @@ fun SessionChatView(
     closeFind: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val chat = remember(session.id) { model.canvas.chat(session.id) }
+    val chat = remember(session.id) { model.chats.chat(session.id) }
     val view by chat.view.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
     val catalog by model.sessions.state.collectAsStateWithLifecycle()

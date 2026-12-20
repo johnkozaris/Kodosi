@@ -148,14 +148,14 @@ void CanvasModel::observe()
         if (canvas.value(browserItem).toMap().value(QStringLiteral("state")).toString() != QStringLiteral("asleep"))
             m_woken.remove(id);
         const bool here = session.kind == QStringLiteral("local");
-        auto action = viewAction(QLatin1StringView("observe"), QLatin1StringView("connected"),
-            here || session.connectionState == QStringLiteral("connected"));
-        if (!canvas.isEmpty())
-            action.insert(QStringLiteral("canvas"), held(canvas));
-        if (here)
-            action.insert(QStringLiteral("started"), static_cast<qint64>(m_started));
-        if (m_observed.value(id) != action) {
-            m_observed.insert(id, action);
+        const Observed now { canvas, here || session.connectionState == QStringLiteral("connected") };
+        if (const auto last = m_observed.constFind(id); last == m_observed.cend() || *last != now) {
+            m_observed.insert(id, now);
+            auto action = viewAction(QLatin1StringView("observe"), QLatin1StringView("connected"), now.connected);
+            if (!canvas.isEmpty())
+                action.insert(QStringLiteral("canvas"), held(canvas));
+            if (here)
+                action.insert(QStringLiteral("started"), static_cast<qint64>(m_started));
             step(id, action);
         }
     }
@@ -717,192 +717,6 @@ bool CanvasModel::attach(const QUrl& file, const Request& request)
     return true;
 }
 
-void CanvasModel::openBrowserSettings()
-{
-    m_browserDone.clear();
-    m_browserProblem.clear();
-    emit browserChanged();
-    askBrowserStatus();
-}
-
-void CanvasModel::refreshBrowser()
-{
-    askBrowserStatus();
-}
-
-void CanvasModel::askBrowserStatus()
-{
-    m_browserStatusRequest = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    const QJsonObject fields { { QStringLiteral("type"), QStringLiteral("browser.status") },
-        { QStringLiteral("requestId"), m_browserStatusRequest } };
-    if (const auto sent = m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact)); !sent) {
-        m_browserStatusRequest.clear();
-        m_browserProblem = sent.error().message;
-        emit browserChanged();
-    }
-}
-
-void CanvasModel::browserStep(const QString& key, const QString& type, QJsonObject fields)
-{
-    if (!m_browserWork.isEmpty())
-        return;
-    m_browserStepRequest = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    m_browserWork = key;
-    m_browserProblem.clear();
-    fields.insert(QStringLiteral("type"), type);
-    fields.insert(QStringLiteral("requestId"), m_browserStepRequest);
-    if (const auto sent = m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact)); !sent) {
-        m_browserStepRequest.clear();
-        m_browserWork.clear();
-        m_browserProblem = sent.error().message;
-    }
-    emit browserChanged();
-}
-
-void CanvasModel::getBrowser()
-{
-    if (!m_browserWork.isEmpty())
-        return;
-    m_browserChecked = m_browserEngine;
-    m_browserDone.remove(QStringLiteral("engine"));
-    browserStep(QStringLiteral("engine"), QStringLiteral("browser.get"));
-}
-
-void CanvasModel::copySignIns(const QString& source, const QString& domain, bool allSites)
-{
-    if (!m_browserWork.isEmpty() || (!allSites && domain.trimmed().isEmpty()))
-        return;
-    const auto scope = allSites ? QJsonValue(QStringLiteral("all")) : QJsonValue(QJsonObject { { QStringLiteral("site"), domain } });
-    m_browserDone.remove(source);
-    browserStep(source, QStringLiteral("browser.copy"), { { QStringLiteral("name"), source }, { QStringLiteral("scope"), scope } });
-}
-
-void CanvasModel::forgetSignIns()
-{
-    browserStep(QStringLiteral("forget"), QStringLiteral("browser.forget"));
-}
-
-void CanvasModel::removeBrowsingData()
-{
-    browserStep(QStringLiteral("clear"), QStringLiteral("browser.clear"));
-}
-
-void CanvasModel::setBrowserPrivacy(
-    bool formPredictions, bool crossSiteCookies, bool adblock, const QStringList& excludedHosts)
-{
-    if (!m_browserWork.isEmpty())
-        return;
-    m_browserFormPredictions = formPredictions;
-    m_browserCrossSiteCookies = crossSiteCookies;
-    m_browserAdblock = adblock;
-    m_browserExcludedHosts = excludedHosts;
-    QJsonArray excluded;
-    for (const auto& host : excludedHosts)
-        excluded.append(host);
-    browserStep(QStringLiteral("privacy"), QStringLiteral("browser.set"),
-        { { QStringLiteral("formPredictions"), formPredictions },
-            { QStringLiteral("crossSiteCookies"), crossSiteCookies },
-            { QStringLiteral("adblock"), adblock },
-            { QStringLiteral("excludedHosts"), excluded } });
-}
-
-void CanvasModel::applyBrowser(const QJsonObject& event)
-{
-    const auto request = event.value(QStringLiteral("requestId")).toString();
-    if (request.isEmpty() || (request != m_browserStatusRequest && request != m_browserStepRequest))
-        return;
-    const auto failed = event.value(QStringLiteral("type")).toString() == QStringLiteral("browser.error");
-    if (failed)
-        m_browserProblem = event.value(QStringLiteral("message")).toString();
-    if (request == m_browserStatusRequest) {
-        m_browserStatusRequest.clear();
-        if (!failed) {
-            m_browserSources.clear();
-            const auto sources = event.value(QStringLiteral("sources")).toArray();
-            for (const auto& source : sources)
-                m_browserSources.append(source.toObject().value(QStringLiteral("name")).toString());
-            m_browserSites = event.value(QStringLiteral("sites")).toInt();
-            m_browserEngine = event.value(QStringLiteral("engine")).toString();
-            const auto getting = event.value(QStringLiteral("getting"));
-            m_browserGetting = getting.isDouble() ? getting.toInt() : -1;
-            m_browserFormPredictions = event.value(QStringLiteral("formPredictions")).toBool();
-            m_browserCrossSiteCookies = event.value(QStringLiteral("crossSiteCookies")).toBool();
-            m_browserAdblock = event.value(QStringLiteral("adblock")).toBool(true);
-            m_browserExcludedHosts.clear();
-            const auto excluded = event.value(QStringLiteral("excludedHosts")).toArray();
-            for (const auto& host : excluded)
-                m_browserExcludedHosts.append(host.toString());
-            m_browserKnown = true;
-            if (m_browserChecked && m_browserWork.isEmpty()) {
-                if (!m_browserChecked->isEmpty() && *m_browserChecked == m_browserEngine)
-                    m_browserDone.insert(QStringLiteral("engine"), tr("Up to date"));
-                m_browserChecked.reset();
-            }
-        }
-        emit browserChanged();
-        return;
-    }
-    m_browserStepRequest.clear();
-    const auto key = std::exchange(m_browserWork, {});
-    const auto operation = event.value(QStringLiteral("operation")).toString();
-    if (failed)
-        m_browserChecked.reset();
-    if (!failed && operation == QStringLiteral("browser.copy")) {
-        m_browserDone.insert(key, tr("Copied for %n sites", nullptr, event.value(QStringLiteral("sites")).toInt()));
-    } else if (!failed && operation != QStringLiteral("browser.get")) {
-        m_browserDone.clear();
-        if (operation == QStringLiteral("browser.clear"))
-            m_browserDone.insert(key, tr("Removed"));
-    }
-    emit browserChanged();
-    askBrowserStatus();
-}
-
-void CanvasModel::refreshScreenSharing()
-{
-    askScreen(QStringLiteral("screen.status"));
-}
-
-void CanvasModel::shareScreen(bool allowed)
-{
-    m_screenSharing.insert(QStringLiteral("allowed"), allowed);
-    emit screenSharingChanged();
-    askScreen(QStringLiteral("screen.allow"), { { QStringLiteral("allowed"), allowed } });
-}
-
-void CanvasModel::askScreen(const QString& type, QJsonObject fields)
-{
-    const auto request = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    fields.insert(QStringLiteral("type"), type);
-    fields.insert(QStringLiteral("requestId"), request);
-    if (const auto sent = m_commands.send(QJsonDocument(fields).toJson(QJsonDocument::Compact)); !sent) {
-        m_screenProblem = sent.error().message;
-        emit screenSharingChanged();
-        return;
-    }
-    m_screenRequests.insert(request, type);
-}
-
-void CanvasModel::applyScreen(const QJsonObject& event)
-{
-    const auto asked = m_screenRequests.take(event.value(QStringLiteral("requestId")).toString());
-    if (asked.isEmpty())
-        return;
-    if (event.value(QStringLiteral("type")).toString() == QStringLiteral("screen.error")) {
-        m_screenProblem = event.value(QStringLiteral("message")).toString();
-        emit screenSharingChanged();
-        if (asked == QStringLiteral("screen.allow"))
-            refreshScreenSharing();
-        return;
-    }
-    m_screenProblem.clear();
-    m_screenSharing = { { QStringLiteral("allowed"), event.value(QStringLiteral("allowed")).toBool() },
-        { QStringLiteral("available"), event.value(QStringLiteral("available")).toBool() } };
-    if (const auto access = event.value(QStringLiteral("access")); access.isObject())
-        m_screenSharing.insert(QStringLiteral("access"), access.toObject().toVariantMap());
-    emit screenSharingChanged();
-}
-
 void CanvasModel::act(const QString& sessionId, const QVariantMap& action)
 {
     if (const auto error = ask(Asked::Act, sessionId,
@@ -930,82 +744,6 @@ void CanvasModel::wakeAsleep(const QString& sessionId)
                 { QStringLiteral("action"), QJsonObject { { QStringLiteral("do"), QStringLiteral("wake") } } } });
         !error.isEmpty())
         m_woken.remove(sessionId);
-}
-
-std::optional<QPointF> CanvasModel::browserPoint(QPointF point, QSizeF view, QSizeF browser, bool clamped)
-{
-    if (browser.width() <= 0 || browser.height() <= 0 || view.width() <= 0 || view.height() <= 0)
-        return std::nullopt;
-    const auto fit = std::min(view.width() / browser.width(), view.height() / browser.height());
-    const QPointF origin((view.width() - browser.width() * fit) / 2, (view.height() - browser.height() * fit) / 2);
-    auto x = (point.x() - origin.x()) / fit;
-    auto y = (point.y() - origin.y()) / fit;
-    if (clamped) {
-        x = std::clamp(x, 0.0, std::nextafter(browser.width(), 0.0));
-        y = std::clamp(y, 0.0, std::nextafter(browser.height(), 0.0));
-    }
-    if (x < 0 || y < 0 || x >= browser.width() || y >= browser.height())
-        return std::nullopt;
-    return QPointF(x, y);
-}
-
-std::optional<QPointF> CanvasModel::pointInView(QPointF point, QSizeF view, QSizeF browser)
-{
-    if (browser.width() <= 0 || browser.height() <= 0 || view.width() <= 0 || view.height() <= 0)
-        return std::nullopt;
-    const auto fit = std::min(view.width() / browser.width(), view.height() / browser.height());
-    const QPointF origin((view.width() - browser.width() * fit) / 2, (view.height() - browser.height() * fit) / 2);
-    return QPointF(origin.x() + point.x() * fit, origin.y() + point.y() * fit);
-}
-
-std::optional<CanvasModel::ViewerKey> CanvasModel::viewerKey(int key)
-{
-    if (key >= Qt::Key_A && key <= Qt::Key_Z)
-        return ViewerKey { QStringLiteral("Key") + QChar(u'A' + (key - Qt::Key_A)), {}, 65 + key - Qt::Key_A };
-    if (key >= Qt::Key_0 && key <= Qt::Key_9)
-        return ViewerKey { QStringLiteral("Digit") + QChar(u'0' + (key - Qt::Key_0)), {}, 48 + key - Qt::Key_0 };
-    if (key >= Qt::Key_F1 && key <= Qt::Key_F12) {
-        const auto name = QStringLiteral("F%1").arg(key - Qt::Key_F1 + 1);
-        return ViewerKey { name, name, 112 + key - Qt::Key_F1 };
-    }
-    struct Entry {
-        int key;
-        const char16_t* code;
-        const char16_t* named;
-        int windows;
-    };
-    static constexpr std::array entries {
-        Entry { Qt::Key_Exclam, u"Digit1", nullptr, 49 }, Entry { Qt::Key_At, u"Digit2", nullptr, 50 },
-        Entry { Qt::Key_NumberSign, u"Digit3", nullptr, 51 }, Entry { Qt::Key_Dollar, u"Digit4", nullptr, 52 },
-        Entry { Qt::Key_Percent, u"Digit5", nullptr, 53 }, Entry { Qt::Key_AsciiCircum, u"Digit6", nullptr, 54 },
-        Entry { Qt::Key_Ampersand, u"Digit7", nullptr, 55 }, Entry { Qt::Key_Asterisk, u"Digit8", nullptr, 56 },
-        Entry { Qt::Key_ParenLeft, u"Digit9", nullptr, 57 }, Entry { Qt::Key_ParenRight, u"Digit0", nullptr, 48 },
-        Entry { Qt::Key_Minus, u"Minus", nullptr, 189 }, Entry { Qt::Key_Underscore, u"Minus", nullptr, 189 },
-        Entry { Qt::Key_Equal, u"Equal", nullptr, 187 }, Entry { Qt::Key_Plus, u"Equal", nullptr, 187 },
-        Entry { Qt::Key_BracketLeft, u"BracketLeft", nullptr, 219 }, Entry { Qt::Key_BraceLeft, u"BracketLeft", nullptr, 219 },
-        Entry { Qt::Key_BracketRight, u"BracketRight", nullptr, 221 },
-        Entry { Qt::Key_BraceRight, u"BracketRight", nullptr, 221 }, Entry { Qt::Key_Backslash, u"Backslash", nullptr, 220 },
-        Entry { Qt::Key_Bar, u"Backslash", nullptr, 220 }, Entry { Qt::Key_Semicolon, u"Semicolon", nullptr, 186 },
-        Entry { Qt::Key_Colon, u"Semicolon", nullptr, 186 }, Entry { Qt::Key_Apostrophe, u"Quote", nullptr, 222 },
-        Entry { Qt::Key_QuoteDbl, u"Quote", nullptr, 222 }, Entry { Qt::Key_QuoteLeft, u"Backquote", nullptr, 192 },
-        Entry { Qt::Key_AsciiTilde, u"Backquote", nullptr, 192 }, Entry { Qt::Key_Comma, u"Comma", nullptr, 188 },
-        Entry { Qt::Key_Less, u"Comma", nullptr, 188 }, Entry { Qt::Key_Period, u"Period", nullptr, 190 },
-        Entry { Qt::Key_Greater, u"Period", nullptr, 190 }, Entry { Qt::Key_Slash, u"Slash", nullptr, 191 },
-        Entry { Qt::Key_Question, u"Slash", nullptr, 191 }, Entry { Qt::Key_Return, u"Enter", u"Enter", 13 },
-        Entry { Qt::Key_Enter, u"NumpadEnter", u"Enter", 13 }, Entry { Qt::Key_Escape, u"Escape", u"Escape", 27 },
-        Entry { Qt::Key_Backspace, u"Backspace", u"Backspace", 8 }, Entry { Qt::Key_Tab, u"Tab", u"Tab", 9 },
-        Entry { Qt::Key_Backtab, u"Tab", u"Tab", 9 }, Entry { Qt::Key_Space, u"Space", u" ", 32 },
-        Entry { Qt::Key_Insert, u"Insert", u"Insert", 45 }, Entry { Qt::Key_Delete, u"Delete", u"Delete", 46 },
-        Entry { Qt::Key_Home, u"Home", u"Home", 36 }, Entry { Qt::Key_End, u"End", u"End", 35 },
-        Entry { Qt::Key_PageUp, u"PageUp", u"PageUp", 33 }, Entry { Qt::Key_PageDown, u"PageDown", u"PageDown", 34 },
-        Entry { Qt::Key_Left, u"ArrowLeft", u"ArrowLeft", 37 }, Entry { Qt::Key_Up, u"ArrowUp", u"ArrowUp", 38 },
-        Entry { Qt::Key_Right, u"ArrowRight", u"ArrowRight", 39 }, Entry { Qt::Key_Down, u"ArrowDown", u"ArrowDown", 40 },
-    };
-    const auto found = std::ranges::find(entries, key, &Entry::key);
-    if (found == entries.end())
-        return std::nullopt;
-    return ViewerKey { QString::fromUtf16(found->code), found->named ? QString::fromUtf16(found->named) : QString {},
-        found->windows };
 }
 
 QString CanvasModel::ask(Asked asked, const QString& sessionId, QJsonObject request, const QString& key)
@@ -1093,14 +831,6 @@ void CanvasModel::abandonPending(const QString& message)
 {
     for (const auto& id : m_requests.keys())
         apply(lostAnswer(QStringLiteral("canvas.request"), id, message));
-    for (const auto& id : { m_browserStatusRequest, m_browserStepRequest }) {
-        if (!id.isEmpty())
-            applyBrowser({ { QStringLiteral("type"), QStringLiteral("browser.error") }, { QStringLiteral("requestId"), id },
-                { QStringLiteral("message"), message } });
-    }
-    for (const auto& id : m_screenRequests.keys())
-        applyScreen({ { QStringLiteral("type"), QStringLiteral("screen.error") }, { QStringLiteral("requestId"), id },
-            { QStringLiteral("message"), message } });
 }
 
 void CanvasModel::reset()
@@ -1112,17 +842,11 @@ void CanvasModel::reset()
     m_observed.clear();
     m_chosen.clear();
     m_woken.clear();
-    m_screenRequests.clear();
     m_stored.clear();
     m_storedOrder.clear();
     m_readings.clear();
     m_requests.clear();
     m_published.clear();
-    m_browserChecked.reset();
-    m_browserStatusRequest.clear();
-    m_browserStepRequest.clear();
-    m_browserWork.clear();
-    emit browserChanged();
     touch();
 }
 }

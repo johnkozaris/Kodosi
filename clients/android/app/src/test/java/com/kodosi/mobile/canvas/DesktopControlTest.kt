@@ -106,7 +106,7 @@ class DesktopControlTest {
         testScheduler.advanceTimeBy(5000)
         assertEquals(2, sent.commands.size)
         sent.result = Ffi.OK
-        store.renewPipes()
+        store.renewDesktops()
         store.observe(listOf(active))
         assertEquals(fields("do" to "state"), lastIntent())
         assertEquals(3, sent.commands.size)

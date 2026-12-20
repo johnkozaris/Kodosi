@@ -5,6 +5,7 @@
 #include "canvas/BrowserSurface.hpp"
 #include "canvas/BrowserVideo.hpp"
 #include "canvas/ScreenVideo.hpp"
+#include "presentation/BrowserSettingsModel.hpp"
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/CanvasModel.hpp"
 #include "runtime/RuntimeBridge.hpp"
@@ -297,8 +298,7 @@ private slots:
     void copyingSignInsRequiresASiteOrAnExplicitChoiceOfAllSites()
     {
         Commands commands;
-        kodosi::SessionCatalogModel sessions;
-        kodosi::CanvasModel model(commands, sessions);
+        kodosi::BrowserSettingsModel model(commands);
         const auto operation = QStringLiteral("browser.copy");
         const auto source = QStringLiteral("Firefox");
         model.copySignIns(source, QStringLiteral("  "), false);
@@ -306,7 +306,7 @@ private slots:
         model.copySignIns(source, QStringLiteral("example.com"), false);
         const auto copy = commands.last(operation);
         QCOMPARE(copy.value(QStringLiteral("scope")).toObject().value(QStringLiteral("site")).toString(), QStringLiteral("example.com"));
-        model.applyBrowser({ { QStringLiteral("type"), QStringLiteral("browser.result") }, { QStringLiteral("operation"), operation },
+        model.apply({ { QStringLiteral("type"), QStringLiteral("browser.result") }, { QStringLiteral("operation"), operation },
             { QStringLiteral("requestId"), copy.value(QStringLiteral("requestId")) }, { QStringLiteral("sites"), 1 } });
         model.copySignIns(source, {}, true);
         QCOMPARE(commands.last(operation).value(QStringLiteral("scope")).toString(), QStringLiteral("all"));

@@ -1,10 +1,7 @@
 package com.kodosi.mobile.canvas
 
-import com.kodosi.mobile.chat.ChatPictureCache
-import com.kodosi.mobile.chat.SessionChat
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NativeRuntime
-import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.Words
@@ -14,13 +11,10 @@ import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
 import com.kodosi.mobile.sessions.RuntimeSession
 import java.io.ByteArrayOutputStream
-import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -35,18 +29,14 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     var viewStep: (ByteArray, ByteArray) -> ByteArray? = { view, action -> NativeRuntime.canvasStep(view, action) }
 
     private val cache = LinkedHashMap<Cached, ByteArray>(16, 0.75f, true)
-    private val links = mutableSetOf<DocumentLink>()
-    private val chats = mutableMapOf<String, SessionChat>()
     private val desktops = mutableMapOf<String, DesktopControl>()
 
     /** Each session's canvas view, kept as the runtime gave it, and what it last observed. */
     private val views = mutableMapOf<String, ByteArray>()
-    private val observedViews = mutableMapOf<String, JsonObject>()
+    private val observedViews = mutableMapOf<String, Pair<Canvas?, Boolean>>()
     private var onScreen: String? = null
     val drawn: StateFlow<Map<String, CanvasDrawn>>
         field = MutableStateFlow<Map<String, CanvasDrawn>>(emptyMap())
-    internal val pictures = ChatPictureCache()
-    private val pictureRequests = Semaphore(PICTURE_REQUESTS)
 
     private val woken = mutableSetOf<String>()
     private var observed: List<RuntimeSession>? = null
@@ -56,17 +46,11 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         field = MutableStateFlow<Map<String, String>>(emptyMap())
     private var generation = 0
 
-    var unreadableChatFrame: (String) -> Unit = {}
-
     fun reset() {
         generation++
-        chats.values.forEach(SessionChat::close)
-        chats.clear()
         desktops.values.forEach(DesktopControl::close)
         desktops.clear()
-        links.toList().forEach(DocumentLink::close)
         cache.clear()
-        pictures.clear()
         views.clear()
         observedViews.clear()
         onScreen = null
@@ -83,7 +67,6 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         val present = byId.keys
         cache.keys.removeAll { it.session !in present }
         woken.retainAll(sessions.filter { it.canvas?.browser?.state == "asleep" }.map { it.id }.toSet())
-        chats.entries.removeAll { (session, chat) -> (session !in present).also { gone -> if (gone) chat.close() } }
         desktops.entries.removeAll { (id, control) ->
             val session = byId[id]
             val gone = session == null || !session.hasDesktopRun || session.incarnationId != control.incarnation
@@ -98,13 +81,9 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
             gone
         }
         for (session in sessions) {
-            val action = fields(
-                "type" to "observe",
-                "connected" to session.isConnected,
-                "canvas" to session.canvas?.held
-            )
-            if (observedViews.put(session.id, action) == action) continue
-            step(session.id, action)
+            val now = session.canvas to session.isConnected
+            if (observedViews.put(session.id, now) == now) continue
+            step(session.id, fields("type" to "observe", "connected" to now.second, "canvas" to now.first?.held))
             val followed = step(
                 session.id,
                 fields(
@@ -190,42 +169,15 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         }
     }
 
-    fun receive(event: RuntimeEvent) {
-        links.toList().forEach { it.receive(event) }
-    }
-
-    fun renewPipes() {
+    fun renewDesktops() {
         desktops.values.forEach(DesktopControl::renew)
-        links.toList().forEach(DocumentLink::renewAfterLoss)
     }
-
-    fun link(session: String, key: String): DocumentLink = DocumentLink(commands, scope, session, key) {
-        links.remove(it)
-    }
-        .also { links.add(it) }
 
     internal val unavailable get() = words.unavailable
     internal val takeoverFailed get() = words.takeoverFailed
     internal fun reportTakeoverFailure() = commands.onFailure(takeoverFailed)
 
     internal val account get() = commands.accountUserId to commands.accountEpoch
-
-    fun chat(session: String): SessionChat =
-        chats.getOrPut(session) { SessionChat(this, session, scope) { unreadableChatFrame(it) } }
-
-    internal suspend fun draft(session: String, key: String): JsonObject? =
-        commands.request("chat.draft", fields("sessionId" to session, "key" to key))["draft"] as? JsonObject
-
-    internal fun saveDraft(session: String, key: String, text: String, literal: Boolean) {
-        commands.send(
-            "chat.saveDraft",
-            fields("sessionId" to session, "key" to key, "draft" to fields("text" to text, "literal" to literal))
-        )
-    }
-
-    internal fun releaseIdleHistory() {
-        chats.values.forEach(SessionChat::releaseIdleHistory)
-    }
 
     internal fun desktop(session: RuntimeSession): DesktopControl {
         val current = desktops[session.id]
@@ -239,36 +191,6 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
 
     suspend fun ask(session: String, request: JsonObject): JsonObject =
         commands.request("canvas.request", fields("sessionId" to session, "request" to request)).value("answer")
-
-    suspend fun sendMessage(
-        pipe: String,
-        destination: String,
-        id: String,
-        text: String,
-        pictures: List<File>,
-        files: List<File>,
-        promptFor: Pair<String, String>? = null,
-        literal: Boolean = false
-    ) {
-        val payload = buildList<Pair<String, Any?>> {
-            add("pipe" to pipe)
-            add("destination" to destination)
-            add("messageId" to id)
-            add("text" to text)
-            add("pictures" to pictures.map(File::getAbsolutePath))
-            add("files" to files.map(File::getAbsolutePath))
-            if (literal) add("literal" to true)
-            if (promptFor != null) {
-                add("promptFor" to fields("agent" to promptFor.first, "incarnationId" to promptFor.second))
-            }
-        }
-        commands.request("chat.send", fields(*payload.toTypedArray()))
-    }
-
-    suspend fun picture(pipe: String, name: String, small: Boolean): File = pictureRequests.withPermit {
-        val answer = commands.request("chat.picture", fields("pipe" to pipe, "name" to name, "small" to small))
-        File(answer.string("file") ?: throw RuntimeFailure(words.didNotWork))
-    }
 
     fun stored(session: String, item: CanvasItem): ByteArray? = cache[Cached(session, item.key, item.revision)]
 
@@ -358,6 +280,5 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     private companion object {
         const val MAX_FILE_BYTES = 32 * 1024 * 1024
         const val MAX_CACHE_BYTES = 64 * 1024 * 1024
-        const val PICTURE_REQUESTS = 4
     }
 }

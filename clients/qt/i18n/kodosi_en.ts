@@ -260,7 +260,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
+    <name>kodosi::BrowserSettingsModel</name>
     <message numerus="yes">
         <source>Copied for %n sites</source>
         <translation>

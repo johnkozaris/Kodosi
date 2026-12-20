@@ -4,8 +4,8 @@ import Testing
 
 @MainActor
 @Test func `idle eviction preserves drafts and waits for a snapshot`() {
-    let canvas = canvasStore(commands: CommandSink())
-    let chat = canvas.chat("session")
+    let chats = chatStore()
+    let chat = chats.chat("session")
     let snapshot = Data(#"""
     {"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"working","facts":{},"items":[
         {"id":"a","at":1,"body":{"kind":"text","text":"First","live":true}}
@@ -28,8 +28,8 @@ import Testing
 
 @MainActor
 @Test func `live text belongs to its conversation`() throws {
-    let canvas = canvasStore(commands: CommandSink())
-    let chat = canvas.chat("session")
+    let chats = chatStore()
+    let chat = chats.chat("session")
     func show(_ destination: String, _ words: String) {
         chat.receive(Data("""
         {"snapshot":{"destination":"\(destination)","revision":1,"state":"working","facts":{},"items":[
@@ -65,8 +65,8 @@ import Testing
 
 @MainActor
 @Test func `conversation reset drops helpers`() {
-    let canvas = canvasStore(commands: CommandSink())
-    let chat = canvas.chat("session")
+    let chats = chatStore()
+    let chat = chats.chat("session")
     chat.receive(Data(#"""
     {"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[],
         "helpers":[{"id":"child:a","name":"check","task":"small","steps":0,"said":""}]}}
@@ -84,8 +84,8 @@ import Testing
 
 @MainActor
 @Test func `interleaved tool deltas respect UTF-16 clip boundaries`() throws {
-    let canvas = canvasStore(commands: CommandSink())
-    let chat = canvas.chat("session")
+    let chats = chatStore()
+    let chat = chats.chat("session")
     chat.receive(Data(#"""
     {"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"working","facts":{},"items":[
         {"id":"c","at":1,"body":{"kind":"tool","tool":{"name":"shell","kind":"command","state":"running",
@@ -110,7 +110,7 @@ import Testing
 
 @MainActor
 @Test func `earlier messages arrive without restarting the streaming reply`() throws {
-    let chat = canvasStore(commands: CommandSink()).chat("session")
+    let chat = chatStore().chat("session")
     chat.receive(Data(#"""
     {"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"working","facts":{},"items":[
         {"id":"b","at":2,"body":{"kind":"text","text":"Here","live":true}}
@@ -141,8 +141,8 @@ import Testing
     let url = URL(filePath: #filePath).deletingLastPathComponent()
         .appending(path: "../../../../runtime/src/chat/fixtures/clients/replies.jsonl")
     var frames = try Data(contentsOf: url).split(separator: 10).makeIterator()
-    let canvas = canvasStore(commands: CommandSink())
-    let chat = canvas.chat("session")
+    let chats = chatStore()
+    let chat = chats.chat("session")
     func next() throws {
         let frame = frames.next()
         try chat.receive(#require(frame))

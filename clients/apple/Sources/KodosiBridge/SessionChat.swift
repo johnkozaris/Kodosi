@@ -112,7 +112,7 @@ public final class SessionChat {
     public let attachments = DraftAttachments()
     public private(set) var sending = false
 
-    @ObservationIgnored private weak var store: CanvasStore?
+    @ObservationIgnored private weak var store: ChatStore?
     @ObservationIgnored let session: String
     @ObservationIgnored private var link: DocumentLink?
     @ObservationIgnored private var openTask: Task<Void, Never>?
@@ -124,7 +124,7 @@ public final class SessionChat {
     @ObservationIgnored private var draftMessage: (id: String, attachments: [UUID])?
     @ObservationIgnored private let pictureLoads = ChatPictureLoads()
 
-    init(store: CanvasStore, session: String) {
+    init(store: ChatStore, session: String) {
         self.store = store
         self.session = session
     }
@@ -224,7 +224,7 @@ public final class SessionChat {
 
     private func startOpen() {
         failure = nil
-        guard let link = store?.chatLink(of: session) else { return }
+        guard let link = store?.link(of: session) else { return }
         self.link = link
         link.onFrame = { [weak self] frame in
             MainActor.assumeIsolated { self?.receive(frame) }

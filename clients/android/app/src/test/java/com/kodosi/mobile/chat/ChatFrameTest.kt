@@ -7,7 +7,7 @@ import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.runtime.testCanvasStore
+import com.kodosi.mobile.runtime.testChatStore
 import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -22,12 +22,12 @@ import org.junit.Test
 
 class ChatFrameTest {
     private fun TestScope.openChat(sent: SentCommands): SessionChat {
-        val store = testCanvasStore(sent.sink, backgroundScope)
+        val store = testChatStore(sent.sink, backgroundScope)
         val chat = store.chat("session")
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { chat.watch() }
         val pipe = sent.last("document.open").string("pipe")
         sent.reply("document.open")
-        store.receive(event("document.opened", """"pipe":"$pipe""""))
+        store.links.receive(event("document.opened", """"pipe":"$pipe""""))
         return chat
     }
 
@@ -39,7 +39,7 @@ class ChatFrameTest {
     @Test
     fun aClosingQuestionCannotOverwriteASavedMessageThatIsStillLoading() = runTest {
         val sent = SentCommands()
-        val chat = testCanvasStore(sent.sink, backgroundScope).chat("session")
+        val chat = testChatStore(sent.sink, backgroundScope).chat("session")
         fun show(asking: Boolean, key: String? = "ab") {
             val ask = if (asking) """{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}""" else ""
             val facts = key?.let { """"draftKey":"${it.repeat(32)}"""" }.orEmpty()
@@ -108,7 +108,7 @@ class ChatFrameTest {
 
     @Test
     fun unfinishedAnswersSurviveReopeningOnlyTheirOriginalForm() = runTest {
-        val store = testCanvasStore(SentCommands().sink, backgroundScope)
+        val store = testChatStore(SentCommands().sink, backgroundScope)
         val chat = store.chat("session")
         fun show(destination: String = "one", title: String = "Where?"): QuestionDraft {
             chat.receive(
@@ -171,18 +171,18 @@ class ChatFrameTest {
     @Test
     fun closingBeforeTheFirstSnapshotOffersOneRetryWithoutLosingTheDraft() = runTest {
         val sent = SentCommands()
-        val store = testCanvasStore(sent.sink, backgroundScope)
+        val store = testChatStore(sent.sink, backgroundScope)
         val chat = store.chat("session")
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { chat.watch() }
         val old = sent.last("document.open").string("pipe")
         chat.draft.setTextAndPlaceCursorAtEnd("keep this")
-        store.receive(event("document.closed", """"pipe":"$old""""))
+        store.links.receive(event("document.closed", """"pipe":"$old""""))
         assertTrue(chat.view.value.canReopen)
         chat.reopen()
         chat.reopen()
         val current = sent.last("document.open").string("pipe")
         sent.reply("document.open")
-        store.receive(event("document.closed", """"pipe":"$old""""))
+        store.links.receive(event("document.closed", """"pipe":"$old""""))
         assertTrue(current != old && !chat.view.value.canReopen)
         assertEquals(2, sent.types.count { it == "document.open" })
         assertEquals("keep this", chat.draft.text.toString())
@@ -227,13 +227,13 @@ class ChatFrameTest {
     @Test
     fun sendSettlesAfterLeavingTheScreenAndIgnoresOldSavedState() = runTest {
         val sent = SentCommands()
-        val store = testCanvasStore(sent.sink, backgroundScope)
+        val store = testChatStore(sent.sink, backgroundScope)
         val chat = store.chat("session")
         chat.restore(null)
         val watching = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { chat.watch() }
         val pipe = sent.last("document.open").string("pipe")
         sent.reply("document.open")
-        store.receive(event("document.opened", """"pipe":"$pipe""""))
+        store.links.receive(event("document.opened", """"pipe":"$pipe""""))
         chat.receive(
             """{"snapshot":{"destination":"one","revision":1,"state":"idle","facts":{},"items":[]}}"""
                 .encodeToByteArray()
@@ -318,7 +318,7 @@ class ChatFrameTest {
 
     @Test
     fun canvasWordsJoinTheSameDraftEvenWithNoChatScreen() = runTest {
-        val store = testCanvasStore(SentCommands().sink, backgroundScope)
+        val store = testChatStore(SentCommands().sink, backgroundScope)
         val chat = store.chat("session")
         chat.draft.setTextAndPlaceCursorAtEnd("Review")
         chat.write("the selected passage")
@@ -487,7 +487,7 @@ class ChatFrameTest {
 
     @Test
     fun aDelayedMenuCannotWriteToANewConversationOrAnswerAQuestion() = runTest {
-        val chat = testCanvasStore(SentCommands().sink, backgroundScope).chat("session")
+        val chat = testChatStore(SentCommands().sink, backgroundScope).chat("session")
         fun show(destination: String, asks: String = "[]") {
             chat.receive(
                 """{"snapshot":{"destination":"$destination","revision":1,"state":"idle","facts":{},"items":[],"asks":$asks}}"""
@@ -517,7 +517,7 @@ class ChatFrameTest {
 
     @Test
     fun reconnectKeepsTheLiveRowButAReplacementConversationCannotRewriteIt() = runTest {
-        val chat = testCanvasStore(SentCommands().sink, backgroundScope).chat("session")
+        val chat = testChatStore(SentCommands().sink, backgroundScope).chat("session")
         fun show(destination: String, words: String) {
             chat.receive(
                 """{"snapshot":{"destination":"$destination","revision":1,"state":"working","facts":{},"items":[
@@ -538,7 +538,7 @@ class ChatFrameTest {
 
     @Test
     fun helpersCanOutliveTheTurnAndLeaveWhenTheConversationChanges() = runTest {
-        val chat = testCanvasStore(SentCommands().sink, backgroundScope).chat("session")
+        val chat = testChatStore(SentCommands().sink, backgroundScope).chat("session")
         chat.receive(
             """{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[],
                 "helpers":[{"id":"child:a","name":"check","task":"small","steps":0,"said":""}]}}""".encodeToByteArray()
@@ -580,7 +580,7 @@ class ChatFrameTest {
 
     @Test
     fun earlierMessagesDoNotRestartTheStreamingReply() = runTest {
-        val chat = testCanvasStore(SentCommands().sink, backgroundScope).chat("session")
+        val chat = testChatStore(SentCommands().sink, backgroundScope).chat("session")
         chat.receive(
             """{"snapshot":{"destination":"one","revision":1,"state":"working","facts":{},"items":[
                 {"id":"b","at":2,"body":{"kind":"text","text":"Here","live":true}}
@@ -608,7 +608,7 @@ class ChatFrameTest {
 
     @Test
     fun streamedRepliesMatchReconnectSnapshot() = runTest {
-        val chat = testCanvasStore(SentCommands().sink, backgroundScope).chat("session")
+        val chat = testChatStore(SentCommands().sink, backgroundScope).chat("session")
         val replay = checkNotNull(javaClass.getResourceAsStream("/replies.jsonl"))
         val frames = replay.bufferedReader().use { it.readLines() }.iterator()
         fun next() = chat.receive(frames.next().encodeToByteArray())

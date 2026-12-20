@@ -8,11 +8,11 @@ import Kodosi.Models 1.0 as Models
 ColumnLayout {
     id: root
 
-    readonly property var sharing: Models.Canvas.screenSharing
+    readonly property var sharing: Models.ScreenSharing.sharing
 
     function refresh(): void {
         if (visible && Window.active)
-            Models.Canvas.refreshScreenSharing();
+            Models.ScreenSharing.refresh();
     }
 
     spacing: 18
@@ -141,7 +141,7 @@ ColumnLayout {
             wholeSubtitle: true
             identifier: "settings.screen.share"
             on: root.sharing.allowed === true
-            onSwitched: wanted => Models.Canvas.shareScreen(wanted)
+            onSwitched: wanted => Models.ScreenSharing.allow(wanted)
         }
         ListRow {
             visible: root.sharing.available === true && root.sharing.allowed === true && !!root.sharing.access
@@ -154,14 +154,14 @@ ColumnLayout {
                 objectName: "settings.screen.allow"
                 text: qsTr("Allow…")
 
-                onClicked: Models.Canvas.shareScreen(true)
+                onClicked: Models.ScreenSharing.allow(true)
             }
         }
     }
     PlainLabel {
         Layout.fillWidth: true
-        visible: root.sharing.available === true && Models.Canvas.screenProblem.length > 0
-        text: Models.Canvas.screenProblem
+        visible: root.sharing.available === true && Models.ScreenSharing.problem.length > 0
+        text: Models.ScreenSharing.problem
         color: KodosiTheme.ink
         wrapMode: Text.WordWrap
         padding: 10

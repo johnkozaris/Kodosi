@@ -1,0 +1,51 @@
+import Foundation
+
+/// The chats of the sessions this device lists. A session has one chat, kept while the session is listed.
+@MainActor
+public final class ChatStore {
+    private let commands: CommandSink
+    private let links: DocumentLinks
+    private var chats: [String: SessionChat] = [:]
+    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+
+    public init(commands: CommandSink, links: DocumentLinks) {
+        self.commands = commands
+        self.links = links
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                for chat in (self?.chats ?? [:]).values {
+                    chat.releaseIdleHistory()
+                }
+            }
+        }
+        pressure.resume()
+    }
+
+    isolated deinit {
+        pressure.cancel()
+    }
+
+    public func chat(_ session: String) -> SessionChat {
+        if let chat = chats[session] {
+            return chat
+        }
+        let chat = SessionChat(store: self, session: session)
+        chats[session] = chat
+        return chat
+    }
+
+    /// Forgets the chats of sessions that are no longer listed.
+    public func keep(_ sessions: Set<String>) {
+        for id in chats.keys where !sessions.contains(id) {
+            chats[id] = nil
+        }
+    }
+
+    func link(of session: String) -> DocumentLink {
+        links.link(to: "chat", of: session)
+    }
+
+    func draftCommands(for chat: SessionChat) -> CommandSink? {
+        chats[chat.session] === chat ? commands : nil
+    }
+}

@@ -16,9 +16,14 @@ private func canvasEvent(_ type: String, fields: [String: JSONValue] = [:]) thro
 /// A canvas store for these tests, which run without the runtime: its canvas views draw nothing.
 @MainActor
 func canvasStore(commands: CommandSink, videoPipes: VideoPipes = VideoPipes()) -> CanvasStore {
-    let store = CanvasStore(commands: commands, videoPipes: videoPipes)
+    let store = CanvasStore(commands: commands, links: DocumentLinks(commands: commands, videoPipes: videoPipes))
     store.viewStep = { _, _ in nil }
     return store
+}
+
+@MainActor
+func chatStore(commands: CommandSink = CommandSink()) -> ChatStore {
+    ChatStore(commands: commands, links: DocumentLinks(commands: commands))
 }
 
 func canvasTerminal(canvas: [String: JSONValue]?, remote: Bool = false, overrides: [String: JSONValue] = [:]) throws -> RuntimeSession {
@@ -154,9 +159,8 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
             return 0
         }
     }
-    let store = canvasStore(commands: commands)
-    _ = try await store.copySignIns(from: "Firefox", scope: .site("example.com"))
-    _ = try await store.copySignIns(from: "Firefox", scope: .all)
+    _ = try await commands.copySignIns(from: "Firefox", scope: .site("example.com"))
+    _ = try await commands.copySignIns(from: "Firefox", scope: .all)
     #expect(sent == [.object(["site": .string("example.com")]), .string("all")])
 }
 
@@ -173,23 +177,23 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
     let frames = Mutex<[Data]>([])
     link.onFrame = { frame in frames.withLock { $0.append(frame) } }
     func frame(_ pipe: String, _ sequence: UInt64, _ text: String) throws {
-        try store.receive(canvasEvent("document.frame", fields: [
+        try store.links.receive(canvasEvent("document.frame", fields: [
             "pipe": .string(pipe), "sequence": .uint(sequence), "more": .bool(false),
             "data": .string(Data(text.utf8).base64EncodedString()),
         ]))
     }
 
     let opening = Task { try await link.open() }
-    let old = try await opened(log.next("document.open"), on: commands, in: store)
+    let old = try await opened(log.next("document.open"), on: commands, in: store.links)
     try await opening.value
     try frame(old, 0, "first")
     try frame(old, 3, "gap")
     try frame(old, 4, "later")
-    let fresh = try await opened(log.next("document.open"), on: commands, in: store)
+    let fresh = try await opened(log.next("document.open"), on: commands, in: store.links)
     #expect(log.take("document.close")?["pipe"] as? String == old)
 
     try frame(old, 0, "stale snapshot")
-    try store.receive(canvasEvent("document.closed", fields: ["pipe": .string(old)]))
+    try store.links.receive(canvasEvent("document.closed", fields: ["pipe": .string(old)]))
     try frame(fresh, 0, "recovered")
     let received = frames.withLock { $0.map { String(decoding: $0, as: UTF8.self) } }
     #expect(received == ["first", "recovered"])
@@ -212,27 +216,27 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
         waiting.close()
     }
     let opening = Task { try await open.open() }
-    let first = try await opened(log.next("document.open"), on: commands, in: store)
+    let first = try await opened(log.next("document.open"), on: commands, in: store.links)
     try await opening.value
     let registering = Task { try await waiting.open() }
     let unanswered = try await log.next("document.open")
     let second = try #require(unanswered["pipe"] as? String)
 
     commands.abandonPending()
-    store.renewPipes()
-    try store.receive(canvasEvent("document.opened", fields: ["pipe": .string(second)]))
+    store.links.renewAfterLoss()
+    try store.links.receive(canvasEvent("document.opened", fields: ["pipe": .string(second)]))
     #expect(!waiting.send(Data([1])))
     let a = try await log.next("document.open")
     let b = try await log.next("document.open")
     let closed = [log.take("document.close"), log.take("document.close")].compactMap { $0?["pipe"] as? String }
     #expect(Set(closed) == [first, second])
-    _ = try opened(a, on: commands, in: store)
-    _ = try opened(b, on: commands, in: store)
+    _ = try opened(a, on: commands, in: store.links)
+    _ = try opened(b, on: commands, in: store.links)
     try await registering.value
 
-    _ = try opened(unanswered, on: commands, in: store)
+    _ = try opened(unanswered, on: commands, in: store.links)
     for old in [first, second] {
-        try store.receive(canvasEvent("document.closed", fields: ["pipe": .string(old)]))
+        try store.links.receive(canvasEvent("document.closed", fields: ["pipe": .string(old)]))
     }
     #expect(open.send(Data([2])))
     #expect(waiting.send(Data([3])))

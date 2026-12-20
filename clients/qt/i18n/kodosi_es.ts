@@ -5708,15 +5708,7 @@
     </message>
 </context>
 <context>
-    <name>kodosi::CanvasModel</name>
-    <message>
-        <source>This item kept changing while Kodosi read it.</source>
-        <translation>Este elemento no ha dejado de cambiar mientras Kodosi lo leía.</translation>
-    </message>
-    <message>
-        <source>Kodosi got a canvas answer it cannot read.</source>
-        <translation>Kodosi ha recibido una respuesta del lienzo que no puede leer.</translation>
-    </message>
+    <name>kodosi::BrowserSettingsModel</name>
     <message>
         <source>Up to date</source>
         <translation>Actualizado</translation>
@@ -5731,6 +5723,17 @@
     <message>
         <source>Removed</source>
         <translation>Quitado</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::CanvasModel</name>
+    <message>
+        <source>This item kept changing while Kodosi read it.</source>
+        <translation>Este elemento no ha dejado de cambiar mientras Kodosi lo leía.</translation>
+    </message>
+    <message>
+        <source>Kodosi got a canvas answer it cannot read.</source>
+        <translation>Kodosi ha recibido una respuesta del lienzo que no puede leer.</translation>
     </message>
 </context>
 <context>

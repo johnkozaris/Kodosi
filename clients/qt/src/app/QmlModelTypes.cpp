@@ -6,7 +6,8 @@ void provideModels(QQmlEngine& engine, Workspace& workspace, ConversationHistory
     DesktopStateModel& desktop, SessionCatalogModel& sessions, SessionTilingLayoutModel& tiling,
     DesktopFileIntegration& files, ApplicationLifecycleModel& lifecycle,
     TerminalSurfaceController& surfaces, DesktopTray& tray, CanvasModel& canvas, CanvasDocuments& documents,
-    Notes& notes, CanvasWeb& canvasWeb, ShortcutsModel& shortcuts, SessionChats& chats, ChatProse& prose)
+    Notes& notes, CanvasWeb& canvasWeb, ShortcutsModel& shortcuts, SessionChats& chats, ChatProse& prose,
+    BrowserSettingsModel& browserSettings, ScreenSharingModel& screenSharing)
 {
     provide<AppStateForeign>(engine, workspace);
     provide<AccountModelForeign>(engine, workspace.account());
@@ -35,5 +36,7 @@ void provideModels(QQmlEngine& engine, Workspace& workspace, ConversationHistory
     provide<ShortcutsModelForeign>(engine, shortcuts);
     provide<SessionChatsForeign>(engine, chats);
     provide<ChatProseForeign>(engine, prose);
+    provide<BrowserSettingsModelForeign>(engine, browserSettings);
+    provide<ScreenSharingModelForeign>(engine, screenSharing);
 }
 }

@@ -8,7 +8,8 @@ import Testing
 final class SessionChatTests {
     private let log = ProjectCommandLog()
     private let commands = CommandSink()
-    private let store: CanvasStore
+    private let links: DocumentLinks
+    private let chats: ChatStore
     private let chat: SessionChat
     private var watching: Task<Void, Never>?
 
@@ -18,8 +19,9 @@ final class SessionChatTests {
             log.append(data)
             return 0
         }
-        store = canvasStore(commands: commands)
-        chat = store.chat(UUIDv7.generate())
+        links = DocumentLinks(commands: commands)
+        chats = ChatStore(commands: commands, links: links)
+        chat = chats.chat(UUIDv7.generate())
     }
 
     isolated deinit {
@@ -28,7 +30,7 @@ final class SessionChatTests {
 
     private func open() async throws {
         watching = Task { [chat] in await chat.watch() }
-        _ = try await opened(log.next("document.open"), on: commands, in: store)
+        _ = try await opened(log.next("document.open"), on: commands, in: links)
     }
 
     private func sent() throws -> [String: Any] {
@@ -307,7 +309,7 @@ final class SessionChatTests {
         #expect(chat.pendingAnswers == 0 && !chat.canWrite)
         #expect(log.take("document.send") != nil)
         commands.transport = transport
-        let pipe = try await opened(log.next("document.open"), on: commands, in: store)
+        let pipe = try await opened(log.next("document.open"), on: commands, in: links)
         #expect(!chat.submit())
         chat.receive(snapshot)
         #expect(log.take("document.send") == nil)
@@ -316,8 +318,8 @@ final class SessionChatTests {
         #expect(log.take("document.send") != nil)
         #expect(log.take("document.send") == nil)
 
-        try store.receive(documentEvent("document.lost", ["pipe": pipe]))
-        try store.receive(documentEvent("document.opened", ["pipe": pipe]))
+        try links.receive(documentEvent("document.lost", ["pipe": pipe]))
+        try links.receive(documentEvent("document.opened", ["pipe": pipe]))
         chat.receive(snapshot)
         #expect(chat.unconfirmedAnswer == chat.question)
         #expect(chat.draft == "Wait for me" && chat.question?.id == "question")
@@ -385,15 +387,15 @@ final class SessionChatTests {
         if acknowledged {
             _ = commands.receive(reply)
         }
-        try store.receive(documentEvent("document.closed", ["pipe": pipe]))
+        try links.receive(documentEvent("document.closed", ["pipe": pipe]))
         try #require(chat.canReopen && !chat.linked)
         chat.reopenIfNeeded()
         if !acknowledged {
             _ = commands.receive(reply)
         }
-        let fresh = try await opened(log.next("document.open"), on: commands, in: store)
+        let fresh = try await opened(log.next("document.open"), on: commands, in: links)
         #expect(fresh != pipe)
-        try store.receive(documentEvent("document.closed", ["pipe": pipe]))
+        try links.receive(documentEvent("document.closed", ["pipe": pipe]))
         chat.receive(Data(#"{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[]}}"#.utf8))
         #expect(chat.linked && !chat.canReopen)
         #expect(log.take("document.open") == nil)

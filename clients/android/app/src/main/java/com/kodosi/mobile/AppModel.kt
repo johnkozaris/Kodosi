@@ -12,9 +12,11 @@ import com.kodosi.mobile.account.AccountStore
 import com.kodosi.mobile.account.AppLock
 import com.kodosi.mobile.account.SignInStage
 import com.kodosi.mobile.canvas.CanvasStore
+import com.kodosi.mobile.canvas.DocumentLinks
 import com.kodosi.mobile.canvas.DocumentPages
 import com.kodosi.mobile.canvas.StreamingWifi
 import com.kodosi.mobile.canvas.VideoPipes
+import com.kodosi.mobile.chat.ChatStore
 import com.kodosi.mobile.chat.DraftThumbnailSide
 import com.kodosi.mobile.chat.MessageReader
 import com.kodosi.mobile.chat.SpeechAccount
@@ -263,7 +265,9 @@ class AppModel(
         if (!dosi.state.value.mayContinueTalk(account.state.value, computer)) dosiTalk.end()
     }
 
+    val links = DocumentLinks(commands, scope)
     val canvas = CanvasStore(commands, words, scope)
+    val chats = ChatStore(commands, words, links, scope)
     val video = VideoPipes(
         commands,
         wifi = StreamingWifi(application),
@@ -275,7 +279,7 @@ class AppModel(
     private val keptTerminals = LinkedHashMap<String, TerminalConnection>()
     internal var visibleTerminal by mutableStateOf<TerminalConnection?>(null)
         private set
-    internal val documents = DocumentPages(application, canvas, scope, ::notify)
+    internal val documents = DocumentPages(application, links, scope, ::notify)
     internal val notes = NotesPages(application, commands, scope)
     val lock = AppLock(preferences)
     val phase: StateFlow<Phase>
@@ -295,7 +299,7 @@ class AppModel(
         scope.launch(Dispatchers.IO) { SentFiles.keep(application) }
         commands.onFailure = ::notify
         account.notify = ::notify
-        canvas.unreadableChatFrame = RuntimeEventFaults()::unreadableChatFrame
+        chats.unreadableChatFrame = RuntimeEventFaults()::unreadableChatFrame
         scope.launch {
             combine(deviceJoin, account.state) { code, state -> code?.let { it to state.stage } }
                 .filterNotNull()
@@ -528,7 +532,8 @@ class AppModel(
     private fun catchUp() {
         commands.abandonPending()
         speech.interruptStreams()
-        canvas.renewPipes()
+        canvas.renewDesktops()
+        links.renewAfterLoss()
         video.renewPipes()
         notes.renewAfterLoss()
         sharing.reset()
@@ -568,6 +573,8 @@ class AppModel(
         MessageReader.stop()
         documents.reset()
         canvas.reset()
+        chats.reset()
+        links.closeAll()
         video.reset()
     }
 
@@ -580,7 +587,7 @@ class AppModel(
         val delivery = commands.receive(event)
         if (event.type.endsWith(".error")) {
             sessions.absorb(event)
-            if (event.type == "document.error") canvas.receive(event)
+            if (event.type == "document.error") links.receive(event)
             if (delivery != CommandSink.Delivery.APP) return
             if (event.failedQuietly || event.refused) return
             val message = event.string("message") ?: words.didNotWork
@@ -673,7 +680,7 @@ class AppModel(
             }
 
             "document" -> {
-                canvas.receive(event)
+                links.receive(event)
                 video.receive(event)
             }
         }
@@ -682,6 +689,7 @@ class AppModel(
     private fun observeCanvases() {
         val shown = sessions.state.value.sessions + dosi.state.value.canvases
         canvas.observe(shown)
+        chats.keep(shown.mapTo(mutableSetOf()) { it.id })
         video.keep(shown)
     }
 
@@ -710,6 +718,8 @@ class AppModel(
         MessageReader.stop()
         documents.reset()
         canvas.reset()
+        chats.reset()
+        links.closeAll()
         video.reset()
         notes.reset()
         presence.reset()

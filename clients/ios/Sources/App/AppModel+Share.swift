@@ -111,7 +111,7 @@ extension AppModel {
                   sessions.watchingSessionId == session.id else { return connecting }
             if session.programStatus?.kind != nil { return waiting }
             if session.shownFace == .chat {
-                let chat = sessions.canvas.chat(session.id)
+                let chat = sessions.chats.chat(session.id)
                 if let failure = chat.failure { return .unavailable(failure) }
                 if chat.question != nil { return waiting }
                 guard session.face != nil, let destination = chat.messageDestination else { return connecting }
@@ -139,7 +139,7 @@ extension AppModel {
         do {
             switch (target, action) {
             case let (.session(session), .message(destination)):
-                try await sessions.canvas.chat(session.id).sendShared(text, attachments: attachments, to: destination)
+                try await sessions.chats.chat(session.id).sendShared(text, attachments: attachments, to: destination)
             case let (.session(session), .paste):
                 try await commands.paste(into: session.id, incarnation: session.incarnationId, text: text,
                                          pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))

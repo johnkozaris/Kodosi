@@ -191,7 +191,7 @@ struct SessionTileView: View, Equatable {
                 if session.showsChatProgress {
                     ProgressCaption(text: session.startingChat == true ? String(localized: "Starting…") : session.statusLabel)
                 } else if chatting {
-                    let chat = deps.canvas.chat(session.id)
+                    let chat = deps.chats.chat(session.id)
                     let openCanvas: (CanvasShown) -> Void = { deps.openCanvas($0, of: session) }
                     SessionChatView(chat: chat, agent: session.agent, me: deps.account.userId,
                                     otherComputer: session.otherComputer, canvas: session.canvas,

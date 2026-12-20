@@ -377,7 +377,7 @@ internal suspend fun sendFromNotes(
         val session = model.sessions.state.value.sessions.firstOrNull { it.notesTarget(startedChat) == targetId }
             ?: return false
         if (!session.canControl && payload["immediate"] != JsonPrimitive(false)) return false
-        val chat = model.canvas.chat(session.id)
+        val chat = model.chats.chat(session.id)
         if (immediate) return chat.sendStandalone(clean, session.agent.name.lowercase() to session.incarnationId)
         if (picture != null && !chat.attachments.add(picture)) return false
         kept = true

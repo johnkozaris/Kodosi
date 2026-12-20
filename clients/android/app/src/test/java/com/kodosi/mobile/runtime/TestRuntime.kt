@@ -1,6 +1,8 @@
 package com.kodosi.mobile.runtime
 
 import com.kodosi.mobile.canvas.CanvasStore
+import com.kodosi.mobile.canvas.DocumentLinks
+import com.kodosi.mobile.chat.ChatStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,6 +24,9 @@ object TestWords : Words {
 /** A canvas store for tests, which run without the runtime: its canvas views draw nothing. */
 fun testCanvasStore(sink: CommandSink, scope: CoroutineScope) =
     CanvasStore(sink, TestWords, scope).apply { viewStep = { _, _ -> null } }
+
+fun testChatStore(sink: CommandSink, scope: CoroutineScope) =
+    ChatStore(sink, TestWords, DocumentLinks(sink, scope), scope)
 
 fun event(json: String): RuntimeEvent = RuntimeEvent.parse(json.encodeToByteArray())
 

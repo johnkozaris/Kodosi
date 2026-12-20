@@ -74,7 +74,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
                 val pictures = staged.filterIsInstance<DraftPicture>().map { it.file }
                 val files = staged.filterIsInstance<DraftFile>().map { it.file }
                 if (session.shownFace == SessionFace.CHAT) {
-                    val chat = model.canvas.chat(session.id)
+                    val chat = model.chats.chat(session.id)
                     if (session.face == null || action.chat == null) throw RuntimeFailure(offline)
                     share.unconfirmed = true
                     chat.sendShared(action.chat, text, pictures, files)

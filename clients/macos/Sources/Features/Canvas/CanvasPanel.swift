@@ -370,7 +370,7 @@ struct CanvasPanel: View {
             }
             do {
                 if deps.workbench.showsChat(session), session.face != nil {
-                    deps.canvas.chat(session.id).write(question)
+                    deps.chats.chat(session.id).write(question)
                 } else {
                     try await deps.mutateSession("session.input", session: session, fields: ["text": .string(question)])
                 }

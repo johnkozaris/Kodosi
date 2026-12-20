@@ -31,11 +31,11 @@ class KodosiApplication : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (!made.isInitialized()) return
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) model.canvas.releaseIdleHistory()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) model.chats.releaseIdleHistory()
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
             model.video.trim()
             model.documents.trim()
-            model.canvas.pictures.clear()
+            model.chats.pictures.clear()
             model.releaseKeptTerminals()
         }
     }

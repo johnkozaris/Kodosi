@@ -102,7 +102,7 @@ struct NotesHostView: View {
         guard let session = NotesTarget.session(for: targetId, in: model.sessions.entries, startedChat: startedChat),
               session.canControl || !immediate
         else { return false }
-        let chat = model.sessions.canvas.chat(session.id)
+        let chat = model.sessions.chats.chat(session.id)
         if immediate {
             return await chat.sendStandalone(text, promptFor: (session.agent.rawValue, session.incarnationId))
         }

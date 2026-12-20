@@ -101,6 +101,8 @@ qt_add_library(kodosi-application STATIC
     presentation/ChatWords.hpp
     presentation/SessionChat.cpp
     presentation/SessionChat.hpp
+    presentation/BrowserSettingsModel.cpp
+    presentation/BrowserSettingsModel.hpp
     presentation/CanvasModel.cpp
     presentation/Link.cpp
     presentation/Link.hpp
@@ -111,6 +113,8 @@ qt_add_library(kodosi-application STATIC
     presentation/DesktopStateModel.hpp
     presentation/WindowPlace.cpp
     presentation/WindowPlace.hpp
+    presentation/ScreenSharingModel.cpp
+    presentation/ScreenSharingModel.hpp
     presentation/SessionCatalogModel.cpp
     presentation/SessionCatalogModel.hpp
     presentation/ShortcutsModel.cpp
