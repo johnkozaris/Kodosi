@@ -219,12 +219,18 @@ internal fun ChatDock(
     LaunchedEffect(chat.focusDraft, talk) {
         if (chat.focusDraft) talk.end()
     }
-    val startTalk = rememberTalkStart({ talk.permitted }, { talk.note = TalkNote.MICROPHONE }, talk::start)
+    val sending by chat.sending.collectAsStateWithLifecycle()
+    val startTalk = key(talk) {
+        rememberTalkStart({ talk.permitted }, { talk.note = TalkNote.MICROPHONE }) {
+            if (view.canCompose && !sending) talk.start()
+        }
+    }
     val attachments = rememberDockAttachments(chat.attachments, chat.scope)
     val ask = view.question
     val message = ask == null
     val refused = stringResource(R.string.did_not_work)
     val sendDraft = {
+        talk.end()
         val control = view.control(draft.text.toString())
         if (control != null && canOpen(control)) {
             draft.clearText()
@@ -235,7 +241,6 @@ internal fun ChatDock(
         }
     }
     val attachedSend = attachments.attached.isNotEmpty() || attachments.preparing > 0
-    val sending by chat.sending.collectAsStateWithLifecycle()
     val unsent by chat.unsent.collectAsStateWithLifecycle()
     val missing = if (message) chat.missingFiles else emptyList()
     val ready = missing.isEmpty() && attachments.preparing == 0

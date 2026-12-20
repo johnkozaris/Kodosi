@@ -18,6 +18,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     #if os(macOS)
         @Binding var focused: Bool
         @Binding var focusRequest: ComposerTextField.FocusRequest
+        let selectChat: (() -> Void)?
         private static var activityMinimum: CGFloat { 48 }
         private static var questionMinimum: CGFloat { 112 }
     #else
@@ -224,8 +225,10 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         }
         #endif
         .talking(talk, in: chat) {
-            sends += 1
-            sent()
+            didSend()
+            #if os(macOS)
+                requestFocus()
+            #endif
         }
         .task { await talk.findAvailable() }
         #if os(iOS)
@@ -295,6 +298,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 focusRequest: focusRequest,
                 caretRequest: caretRequest,
                 onFocusChange: { isFocused in
+                    if isFocused { selectChat?() }
                     if focused != isFocused {
                         focused = isFocused
                     }
@@ -310,7 +314,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 onEscape: { mentioning.dismiss(query: mentionQuery) },
             )
             .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 4)
-            .pastesFiles(chat.attachments, focused: focused && chat.canWriteMessage)
+            .pastesFiles(chat.attachments, enabled: takesKeys && chat.canWriteMessage)
         #else
             TextField(placeholder, text: $chat.draft, selection: $selection, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -362,7 +366,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                          settingsOpen: $settingsOpen)
                 .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
             if talk.available {
-                TalkKey(enabled: chat.canCompose && !meetingUsesMicrophone, action: startTalking)
+                TalkKey(enabled: chat.canCompose && !chat.sending && !meetingUsesMicrophone, action: startTalking)
                     .transition(AnyTransition.pop)
             }
             if stops {
@@ -396,6 +400,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     private func startTalking() {
         guard !meetingUsesMicrophone else { return }
         #if os(macOS)
+            selectChat?()
             focusRequest.request(false)
         #else
             focused.wrappedValue = false
@@ -438,6 +443,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         let target = chat.replyTarget
         return {
             guard let target, target == chat.replyTarget, chat.sendable else { return }
+            talk.end()
             submit()
         }
     }
@@ -450,6 +456,10 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         }
         selection = nil
         guard chat.submit() else { return }
+        didSend()
+    }
+
+    private func didSend() {
         mentioning.sent()
         sends += 1
         sent()
@@ -485,9 +495,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         if let at = chat.draft[lower ..< caret].lastIndex(of: "@") {
             chat.draft.removeSubrange(at ..< caret)
         }
-        mentioning.sent()
-        sends += 1
-        sent()
+        didSend()
     }
 
     private func open(_ control: ChatControl) -> Bool {

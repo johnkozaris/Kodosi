@@ -181,6 +181,13 @@ class ChatFrameTest {
         assertTrue(!chat.submit(target))
         assertEquals("keep original", chat.draft.text.toString())
         assertEquals("second", chat.view.value.question?.id)
+        chat.receive(
+            """{"snapshot":{"destination":"two","revision":1,"state":"idle","facts":{},"items":[]}}"""
+                .encodeToByteArray()
+        )
+        chat.draft.setTextAndPlaceCursorAtEnd("new conversation")
+        chat.keep("late speech", target)
+        assertEquals("new conversation", chat.draft.text.toString())
         assertEquals(listOf("document.open"), sent.types)
     }
 

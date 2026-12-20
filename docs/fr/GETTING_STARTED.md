@@ -283,10 +283,10 @@ Avec Copilot CLI, la vue d'utilisation du chat affiche aussi les crédits IA con
 conversation, ainsi que leur limite si vous en avez fixé une dans Copilot CLI.
 
 Sur Mac, iPhone, iPad et Android, cliquez sur le micro à côté du champ de message, ou touchez-le,
-pour parler au lieu de taper. Vos mots s'affichent comme votre message pendant que vous parlez et
-partent après une longue pause, pour vous laisser le temps de réfléchir ; cliquez sur **Envoyer**,
-ou touchez-le, pour les envoyer plus tôt. Par défaut, la voix est convertie en texte sur votre appareil, et
-aucun son ne le quitte.
+pour parler au lieu de taper. Vos mots s'affichent pendant que vous parlez. Le message part après
+une longue pause. Pour l'envoyer plus tôt, choisissez **Envoyer**. Le micro se coupe à l'envoi du
+message ou quand vous quittez le chat. Pour dicter un autre message, réactivez le micro. Par défaut,
+la voix est convertie en texte sur votre appareil, et aucun son ne le quitte.
 
 Pour parler dans plusieurs langues, connectez-vous et activez **Utiliser Soniox pour la voix**
 dans Réglages (Général sur Mac). Saisissez votre propre clé de projet Soniox et la région du

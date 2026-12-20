@@ -236,8 +236,8 @@ public extension View {
     }
 
     #if os(macOS)
-        func pastesFiles(_ attachments: DraftAttachments, focused: Bool) -> some View {
-            modifier(ChatFilePaste(attachments: attachments, focused: focused))
+        func pastesFiles(_ attachments: DraftAttachments, enabled: Bool) -> some View {
+            environment(\.composerAttachments, enabled ? attachments : nil)
         }
     #endif
 }
@@ -262,58 +262,30 @@ private struct ChatFileDropping: ViewModifier {
 }
 
 #if os(macOS)
-    struct ChatFilePaste: ViewModifier {
-        let attachments: DraftAttachments
-        let focused: Bool
-        @State private var monitor: Any?
-        private static let keyOfV: UInt16 = 9
+    extension EnvironmentValues {
+        @Entry var composerAttachments: DraftAttachments?
+    }
 
-        func body(content: Content) -> some View {
-            content
-                .onChange(of: focused ? ObjectIdentifier(attachments) : nil, initial: true) { _, target in
-                    stop()
-                    if target != nil {
-                        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [attachments] event in
-                            guard Self.pastes(event), Self.attach(from: .general, to: attachments) else { return event }
-                            return nil
-                        }
-                    }
-                }
-                .onDisappear(perform: stop)
-        }
+    extension DraftAttachments {
+        static let pictureTypes: [NSPasteboard.PasteboardType] = [
+            .png, .init(UTType.jpeg.identifier), .init(UTType.gif.identifier),
+            .init(UTType.webP.identifier), .init(UTType.heic.identifier), .tiff,
+        ]
 
-        private func stop() {
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-            }
-            monitor = nil
-        }
-
-        static func pastes(_ event: NSEvent) -> Bool {
-            guard event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
-                  let key = event.charactersIgnoringModifiers?.lowercased()
-            else { return false }
-            return key == "v" || event.keyCode == keyOfV && !key.allSatisfy(\.isASCII)
-        }
-
-        static func attach(from board: NSPasteboard, to attachments: DraftAttachments) -> Bool {
+        func paste(from board: NSPasteboard) -> Bool {
             let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
             for file in files {
-                attachments.attach(file: { file }, copied: false)
+                attach(file: { file }, copied: false)
             }
             if !files.isEmpty {
                 return true
             }
-            guard board.string(forType: .string) == nil else { return false }
-            let kinds: [NSPasteboard.PasteboardType] = [
-                .png, .init(UTType.jpeg.identifier), .init(UTType.gif.identifier),
-                .init(UTType.webP.identifier), .init(UTType.heic.identifier), .tiff,
-            ]
+            guard board.availableType(from: [.string]) == nil else { return false }
             let pictures = (board.pasteboardItems ?? []).compactMap { item in
-                kinds.lazy.compactMap { item.data(forType: $0) }.first
+                Self.pictureTypes.lazy.compactMap { item.data(forType: $0) }.first
             }
             for picture in pictures {
-                attachments.attach { picture }
+                attach { picture }
             }
             return !pictures.isEmpty
         }

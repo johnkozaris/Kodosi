@@ -68,8 +68,9 @@ picture large over the chat: pinching or a double tap zooms, a swipe goes to the
 pictures, Share sends or saves it, and Back, the close key, or a swipe down closes it.
 
 In the chat view, the mic key beside Send lets you talk instead of typing. Your words appear as your
-next message while you speak, after any words you typed, and the message sends after a long pause,
-so you can stop to think; Send sends it without waiting for the pause. While the agent asks a
+next message while you speak, after any words you typed. A long pause sends the message, or you
+can choose Send sooner. Either way the mic turns off. Leaving the chat stops dictation without
+sending. Use the mic again for the next message. While the agent asks a
 question, only Send answers it with your words. While you talk, the mic key turns into a stop key:
 stop, or tap the words to change them, and words that did not go out stay in the composer. Speech
 turns into text on the device by default, and replies stay text. **Use Soniox for speech** in

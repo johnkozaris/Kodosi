@@ -274,9 +274,10 @@ Con Copilot CLI, la vista di utilizzo della chat mostra anche i crediti IA usati
 e il relativo limite, se ne hai impostato uno in Copilot CLI.
 
 Su Mac, iPhone, iPad e Android, fai clic sul microfono accanto al campo del messaggio, o toccalo,
-per parlare invece di scrivere. Le tue parole compaiono come tuo messaggio mentre parli e vengono
-inviate dopo una lunga pausa, così puoi fermarti a pensare; fai clic su **Invia**, o toccalo, per
-inviarle prima. Di norma, la voce diventa testo sul tuo dispositivo e nessun audio lo lascia.
+per parlare invece di scrivere. Le tue parole compaiono mentre parli. Il messaggio viene inviato
+dopo una lunga pausa. Per inviarlo prima, scegli **Invia**. Il microfono si spegne quando il
+messaggio viene inviato o quando esci dalla chat. Per dettare un altro messaggio, riattivalo.
+Di norma, la voce diventa testo sul tuo dispositivo e nessun audio lo lascia.
 
 Per parlare in più lingue, accedi e attiva **Usa Soniox per la voce** in Impostazioni (Generali
 sul Mac). Inserisci la tua chiave di progetto Soniox e la regione del progetto. Consenti la

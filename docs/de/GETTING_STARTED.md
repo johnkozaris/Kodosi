@@ -281,10 +281,11 @@ Bei Copilot CLI zeigt die Nutzungsansicht des Chats außerdem die von der Unterh
 KI-Credits und ihr Limit, wenn du in Copilot CLI eines festlegst.
 
 Auf dem Mac, iPhone, iPad und Android klickst oder tippst du auf das Mikrofon neben dem
-Nachrichtenfeld, um zu sprechen statt zu tippen. Deine Worte erscheinen beim Sprechen als deine
-Nachricht und werden nach einer längeren Pause gesendet, damit du in Ruhe nachdenken kannst; klicke
-oder tippe auf **Senden**, um sie früher zu senden. Standardmäßig wird die Sprache auf deinem Gerät in Text
-umgewandelt, und kein Ton verlässt es.
+Nachrichtenfeld, um zu sprechen statt zu tippen. Deine Worte erscheinen beim Sprechen. Nach einer
+längeren Pause wird die Nachricht gesendet. Mit **Senden** kannst du sie früher abschicken. Beim
+Senden oder Verlassen des Chats schaltet sich das Mikrofon aus. Schalte es für die nächste
+Nachricht wieder ein. Standardmäßig wird die Sprache auf deinem Gerät in Text umgewandelt, und
+kein Ton verlässt es.
 
 Melde dich für mehrsprachige Gespräche an und aktiviere in den Einstellungen (auf dem Mac unter
 „Allgemein“) **Soniox für Sprache verwenden**. Gib deinen eigenen Soniox-Projektschlüssel und die

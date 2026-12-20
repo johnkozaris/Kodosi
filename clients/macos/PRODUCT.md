@@ -75,8 +75,9 @@ large over the window, where the arrow keys go through all of the chat's picture
 double click or a scroll with Command zooms, and Copy and Save keep it.
 
 In the chat view, the mic key beside Send lets you talk instead of typing. Your words appear as your
-next message while you speak, after any words you typed, and the message sends after a long pause,
-so you can stop to think; Send sends it without waiting for the pause. While the agent asks a
+next message while you speak, after any words you typed. A long pause sends the message, or you
+can choose Send sooner. Either way the mic turns off. Leaving the chat stops dictation without
+sending. Use the mic again for the next message. While the agent asks a
 question, only Send answers it with your words. While you talk, the mic key turns into a stop key:
 stop, or click the words to change them, and words that did not go out stay in the composer. One
 chat listens at a time, so talking in another chat ends the first. By default speech turns into text

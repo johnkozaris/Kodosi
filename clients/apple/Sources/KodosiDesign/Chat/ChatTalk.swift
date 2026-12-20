@@ -4,13 +4,46 @@ import os
 import SwiftUI
 
 struct ChatTarget: Equatable {
+    let chat: ObjectIdentifier
     let destination: String
     let question: ChatAsk?
 }
 
 extension SessionChat {
     var replyTarget: ChatTarget? {
-        canCompose ? ChatTarget(destination: destination, question: question) : nil
+        canCompose ? ChatTarget(chat: ObjectIdentifier(self), destination: destination, question: question) : nil
+    }
+}
+
+@MainActor
+private enum DictationTarget {
+    case session(SessionChat, ChatTarget)
+    case draft(append: (String) -> Void, send: ((String) -> Bool)?)
+
+    var manual: Bool {
+        switch self {
+        case let .session(_, target): target.question != nil
+        case let .draft(_, send): send == nil
+        }
+    }
+
+    func finish(_ words: String, sending: Bool) -> Bool {
+        guard !words.isEmpty else { return false }
+        switch self {
+        case let .session(chat, target):
+            guard chat.destination == target.destination else { return false }
+            let current = chat.replyTarget == target
+            if current, target.question != nil {
+                chat.draft = TalkWords.joined(chat.draft, words)
+            } else {
+                chat.write(words, focus: false)
+            }
+            return sending && current && chat.submit()
+        case let .draft(append, send):
+            if sending, send?(words) == true { return true }
+            append(words)
+            return false
+        }
     }
 }
 
@@ -31,10 +64,7 @@ public final class ChatTalk {
     public private(set) var usingSoniox = false
 
     @ObservationIgnored private var engineTurn = TalkTurn(at: Date())
-    @ObservationIgnored private weak var chat: SessionChat?
-    @ObservationIgnored private var target: ChatTarget?
-    @ObservationIgnored private var append: ((String) -> Void)?
-    @ObservationIgnored private var onSend: ((String) -> Bool)?
+    @ObservationIgnored private var target: DictationTarget?
     @ObservationIgnored private let input: any TalkInput.Type
     @ObservationIgnored private var listener: any TalkInput?
     @ObservationIgnored private var opening: Task<Void, Never>?
@@ -53,7 +83,7 @@ public final class ChatTalk {
     }
 
     var holds: Bool {
-        (append != nil && onSend == nil) || target?.question != nil
+        target?.manual == true
     }
 
     public var words: String {
@@ -73,20 +103,17 @@ public final class ChatTalk {
     }
 
     func begin(in chat: SessionChat, names: [String]) {
-        guard phase == .off, let target = chat.replyTarget else { return }
-        self.chat = chat
-        self.target = target
-        begin(names: names)
+        guard let target = chat.replyTarget else { return }
+        begin(.session(chat, target), names: names)
     }
 
     public func dictate(names: [String], append: @escaping (String) -> Void, send: ((String) -> Bool)? = nil) {
-        guard phase == .off else { return }
-        self.append = append
-        onSend = send
-        begin(names: names)
+        begin(.draft(append: append, send: send), names: names)
     }
 
-    private func begin(names: [String]) {
+    private func begin(_ target: DictationTarget, names: [String]) {
+        guard phase == .off else { return }
+        self.target = target
         let speech = SpeechAccount.shared.active
         usingSoniox = speech != nil
         let earlier = microphone.claim { [weak self] in self?.end() }
@@ -116,18 +143,18 @@ public final class ChatTalk {
 
     public func end(keepingWords: Bool = true) {
         guard phase != .off else { return }
+        let words = engineTurn.takeUnsent()
+        finish(keepingWords ? words : "", sending: false)
+    }
+
+    private func finish(_ words: String, sending: Bool) {
+        guard let target else { return }
+        self.target = nil
         phase = .off
+        usingSoniox = false
         opening?.cancel()
         pacing?.cancel()
-        let words = engineTurn.takeUnsent()
         syncTurn()
-        if keepingWords {
-            keep(words)
-        }
-        append = nil
-        onSend = nil
-        chat = nil
-        target = nil
         level = 0
         microphone.release { [opening, listener] in
             await opening?.value
@@ -136,6 +163,7 @@ public final class ChatTalk {
         opening = nil
         listener = nil
         pacing = nil
+        if target.finish(words, sending: sending) { sent += 1 }
     }
 
     private func open(names: [String], attempt: Int) async {
@@ -220,44 +248,9 @@ public final class ChatTalk {
         case .wait:
             break
         case let .send(message):
-            deliver(message)
+            finish(message, sending: true)
         case .end:
             end()
-        }
-    }
-
-    private func deliver(_ message: String) {
-        if let onSend {
-            if onSend(message) {
-                sent += 1
-            } else {
-                keep(message)
-                end()
-            }
-            return
-        }
-        guard let chat, let target, chat.replyTarget == target else {
-            keep(message)
-            end()
-            return
-        }
-        chat.draft = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        keep(message)
-        if chat.submit() {
-            sent += 1
-        }
-    }
-
-    private func keep(_ words: String) {
-        guard !words.isEmpty else { return }
-        if let append {
-            append(words)
-        } else if let chat {
-            if let target, target.question != nil, target == chat.replyTarget {
-                chat.draft = TalkWords.joined(chat.draft, words)
-            } else {
-                chat.write(words, focus: false)
-            }
         }
     }
 

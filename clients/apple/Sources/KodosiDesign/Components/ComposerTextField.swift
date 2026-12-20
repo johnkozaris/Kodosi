@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import KodosiBridge
     import SwiftUI
 
     /// SwiftUI can propose several widths per edit. Measuring must not rewrap or scroll the live editor.
@@ -158,8 +159,10 @@
             view.selectedTextAttributes = [.backgroundColor: NSColor(theme.colors.accent.opacity(0.32))]
             view.placeholderColor = NSColor(theme.colors.inkFaint)
             view.placeholder = placeholder
-            view.isEditable = enabled
-            view.isSelectable = enabled
+            let editable = enabled && context.environment.isEnabled
+            view.isEditable = editable
+            view.isSelectable = editable
+            view.attachments = editable && context.environment.onScreen ? context.environment.composerAttachments : nil
             view.setAccessibilityIdentifier(identifier)
             view.setAccessibilityLabel(accessibilityLabelText ?? placeholder)
             view.setAccessibilityPlaceholderValue(placeholder)
@@ -176,15 +179,16 @@
                 coordinator.reportCaret(view, async: true)
             }
 
-            if coordinator.lastFocusRequest != focusRequest || (!enabled && coordinator.viewFocused) {
+            if !editable { scroll.cancelPendingFocus() }
+            if coordinator.lastFocusRequest != focusRequest || (!editable && coordinator.viewFocused) {
                 coordinator.lastFocusRequest = focusRequest
-                if enabled, focusRequest.take {
+                if editable, focusRequest.take {
                     scroll.requestFocusWhenAttached()
                 } else {
                     scroll.cancelPendingFocus()
                     DispatchQueue.main.async { [weak coordinator] in
                         guard let coordinator, coordinator.lastFocusRequest == focusRequest,
-                              !coordinator.parent.focusRequest.take || !coordinator.parent.enabled else { return }
+                              !coordinator.parent.focusRequest.take || !view.isEditable else { return }
                         if let window = scroll.window, window.firstResponder === view {
                             window.makeFirstResponder(nil)
                         }
@@ -426,6 +430,22 @@
     public final class ComposerTextView: NSTextView {
         var maxLines = 8
         var onFocusChange: ((Bool) -> Void)?
+        weak var attachments: DraftAttachments?
+
+        override public var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+            guard attachments != nil else { return super.readablePasteboardTypes }
+            return [.fileURL] + super.readablePasteboardTypes + DraftAttachments.pictureTypes
+        }
+
+        override public func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+            if let attachments, isEditable, let window, window.isKeyWindow, window.firstResponder === self, !isHiddenOrHasHiddenAncestor,
+               attachments.paste(from: board)
+            {
+                return true
+            }
+            return super.readSelection(from: board, type: type)
+        }
+
         var placeholder = "" {
             didSet {
                 if placeholder != oldValue {

@@ -247,9 +247,9 @@ With Copilot CLI, the chat's usage view also shows the AI credits that the conve
 its limit when you set one in Copilot CLI.
 
 On Mac, iPhone, iPad and Android, click or tap the mic next to the message field to talk instead of
-typing. Your words appear as your message while you speak and send after a long pause, so you can
-stop to think; click or tap **Send** to send them sooner. By default speech turns into text on
-your device, and no audio leaves it.
+typing. Your words appear as you speak. A long pause sends the message, or you can choose **Send**
+sooner. Sending or leaving the chat turns off the mic. To dictate another message, use the mic
+again. By default speech turns into text on your device, and no audio leaves it.
 
 For multilingual speech, sign in and turn on **Use Soniox for speech** in Settings (General on Mac).
 Enter your own Soniox project key and its region. Allow real-time speech-to-text, text-to-speech and

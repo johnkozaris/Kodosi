@@ -225,6 +225,7 @@ class SessionChat internal constructor(
     }
 
     internal fun keep(words: String, target: ChatTarget? = null) {
+        if (target != null && target.destination != view.value.chat?.destination) return
         if (words.isNotEmpty() && scope.isActive) {
             val input = if (target != null && target == view.value.target) field() else draft
             val next = joinedWords(input.text.toString(), words)

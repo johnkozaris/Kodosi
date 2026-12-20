@@ -47,9 +47,17 @@ extension View {
 private struct ChatTalkLife: ViewModifier {
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.onScreen) private var onScreen
+    @Environment(\.chatTakesKeys) private var takesKeys
+    @Environment(\.meetingUsesMicrophone) private var meetingUsesMicrophone
     let talk: ChatTalk
     let chat: SessionChat
     let sent: () -> Void
+
+    private var shouldEnd: Bool {
+        talk.phase != .off && (!onScreen || !takesKeys || meetingUsesMicrophone || scenePhase == .background
+            || (scenePhase == .inactive && talk.phase == .listening))
+    }
 
     func body(content: Content) -> some View {
         content
@@ -58,10 +66,8 @@ private struct ChatTalkLife: ViewModifier {
             .animation(theme.motion.fade, value: talk.trouble)
             .onChange(of: talk.sent) { _, _ in sent() }
             .onChange(of: chat.replyTarget) { _, _ in talk.end() }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background {
-                    talk.end()
-                }
+            .onChange(of: shouldEnd) { _, stop in
+                if stop { talk.end() }
             }
             .onDisappear { talk.end() }
     }

@@ -53,9 +53,12 @@ struct SessionTileView: View, Equatable {
         joinsCanvas ? theme.colors.band : theme.colors.band.mix(with: theme.colors.terminal, by: lit ? 0.15 : 0.5)
     }
 
+    private var chatInteractive: Bool {
+        !renaming && interactionEnabled && stageVisible && tileVisible
+    }
+
     private var chatKeys: Int? {
-        isSelected && showsChat && !renaming && interactionEnabled && stageVisible && tileVisible
-            ? deps.workbench.picks : nil
+        isSelected && chatInteractive ? deps.workbench.picks : nil
     }
 
     var body: some View {
@@ -191,29 +194,37 @@ struct SessionTileView: View, Equatable {
                 if session.showsChatProgress {
                     ProgressCaption(text: session.startingChat == true ? String(localized: "Starting…") : session.statusLabel)
                 } else if chatting {
-                    let chat = deps.chats.chat(session.id)
-                    let openCanvas: (CanvasShown) -> Void = { deps.openCanvas($0, of: session) }
-                    SessionChatView(chat: chat, agent: session.agent, me: deps.account.userId,
-                                    otherComputer: session.otherComputer, canvas: session.canvas,
-                                    openCanvas: openCanvas,
-                                    names: [session.name, session.projectName, session.folderName].compactMap(\.self),
-                                    keys: chatKeys, canChangeModel: session.canControl && session.programLive != nil,
-                                    openSession: openSession, finding: $finding)
-                    {
-                        deps.pickFace(.terminal, for: session.id)
-                    } modelKey: { name, effort, open in
-                        ChatModelKey(session: session, name: name, effort: effort, open: open)
-                    } barKey: { named in
-                        if let target = MeetingTarget(session) {
-                            MeetingKey(target: target, face: .bar(named: named))
-                        }
-                    }
-                    .chatDrop(chat)
-                    .transformEnvironment(\.onScreen) { $0 = $0 && tileVisible && stageVisible }
-                    .environment(\.chatTakesKeys, (projectEmbedded || isSelected) && interactionEnabled && stageVisible && tileVisible && !deps.workbench.dosiTakesKeys)
+                    chatView
                 }
             }
         }
+    }
+
+    private var chatView: some View {
+        let chat = deps.chats.chat(session.id)
+        let takesKeys = (projectEmbedded || isSelected) && chatInteractive && !deps.workbench.dosiTakesKeys
+        return SessionChatView(chat: chat, agent: session.agent, me: deps.account.userId,
+                               otherComputer: session.otherComputer, canvas: session.canvas,
+                               openCanvas: { deps.openCanvas($0, of: session) },
+                               names: [session.name, session.projectName, session.folderName].compactMap(\.self),
+                               keys: chatKeys, canChangeModel: session.canControl && session.programLive != nil,
+                               openSession: openSession, selectChat: selectChat, finding: $finding)
+        {
+            deps.pickFace(.terminal, for: session.id)
+        } modelKey: { name, effort, open in
+            ChatModelKey(session: session, name: name, effort: effort, open: open)
+        } barKey: { named in
+            if let target = MeetingTarget(session) {
+                MeetingKey(target: target, face: .bar(named: named))
+            }
+        }
+        .chatDrop(chat)
+        .transformEnvironment(\.onScreen) { $0 = $0 && tileVisible && stageVisible }
+        .environment(\.chatTakesKeys, takesKeys)
+    }
+
+    private func selectChat() {
+        if chatInteractive, !projectEmbedded, !isSelected { select() }
     }
 
     private func openSession(_ id: String) {

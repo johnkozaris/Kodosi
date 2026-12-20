@@ -16,7 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.RuntimePermission
@@ -105,6 +105,7 @@ internal class ChatTalk(
     private fun flush() = cloud?.flush() ?: hearing.flush()
 
     fun tick() {
+        if (!on) return
         val now = SystemClock.uptimeMillis()
         if (cloud == null) hearing.tick(now)
         val askedBefore = turn.sendAsked
@@ -114,11 +115,10 @@ internal class ChatTalk(
     }
 
     private fun apply(step: TalkTurn.Step) {
-        publish()
         when (step) {
-            TalkTurn.Step.Wait -> Unit
+            TalkTurn.Step.Wait -> publish()
 
-            is TalkTurn.Step.Send -> if (!submit(step.message)) finish(null, step.message)
+            is TalkTurn.Step.Send -> finish(null, step.message, send = true)
 
             TalkTurn.Step.End -> if (listening) {
                 end()
@@ -135,15 +135,16 @@ internal class ChatTalk(
         sendAsked = turn.sendAsked
     }
 
-    private fun finish(why: TalkNote?, unsent: String) {
-        cloud?.stop() ?: hearing.stop()
-        cloud = null
+    private fun finish(why: TalkNote?, words: String, send: Boolean = false) {
+        if (!on) return
         on = false
         listening = false
+        cloud?.stop() ?: hearing.stop()
+        cloud = null
         level = 0f
         note = why
         publish()
-        if (unsent.isNotEmpty()) keep(unsent)
+        if (words.isNotEmpty() && !(send && submit(words))) keep(words)
     }
 
     private inner class Heard : SpeechHearing.Hears {
@@ -196,7 +197,7 @@ internal fun rememberChatTalk(chat: SessionChat, session: RuntimeSession, view: 
     }
     val hints = talkHints(session, view.facts.folder)
     SideEffect { talk.hints = hints }
-    LifecycleStartEffect(talk) { onStopOrDispose { talk.end() } }
+    LifecycleResumeEffect(talk) { onPauseOrDispose { talk.end() } }
     LaunchedEffect(talk, talk.on) { if (talk.on) chat.watch() }
     val writable = view.canCompose
     SideEffect(talk, writable) { if (!writable) talk.end() }

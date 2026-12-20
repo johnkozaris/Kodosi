@@ -31,8 +31,10 @@ internal class SonioxHearing(
     private val stream = speech.Stream(
         revision,
         frame = { frame ->
-            val text = frame.string("text").orEmpty()
-            if (frame.flag("settled")) hears.segment(text) else hears.partial(text)
+            if (!stopped) {
+                val text = frame.string("text").orEmpty()
+                if (frame.flag("settled")) hears.segment(text) else hears.partial(text)
+            }
         },
         ended = { problem ->
             if (!stopped) {

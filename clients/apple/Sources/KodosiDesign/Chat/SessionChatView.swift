@@ -4,6 +4,7 @@ import SwiftUI
 
 public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
+    @Environment(\.onScreen) private var onScreen
     let chat: SessionChat
     let agent: AgentKind
     let me: String?
@@ -14,6 +15,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     let keys: Int?
     let canChangeModel: Bool
     let openSession: ((String) -> Void)?
+    let selectChat: (() -> Void)?
     let goOn: (() -> Void)?
     let showTerminal: () -> Void
     let modelKey: (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey
@@ -38,7 +40,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     public init(
         chat: SessionChat, agent: AgentKind, me: String?, otherComputer: String?, canvas: KodosiBridge.Canvas? = nil,
         openCanvas: ((CanvasShown) -> Void)? = nil, names: [String] = [], keys: Int? = nil,
-        canChangeModel: Bool, openSession: ((String) -> Void)? = nil, goOn: (() -> Void)? = nil,
+        canChangeModel: Bool, openSession: ((String) -> Void)? = nil, selectChat: (() -> Void)? = nil, goOn: (() -> Void)? = nil,
         finding: Binding<Bool>? = nil,
         showTerminal: @escaping () -> Void,
         @ContentBuilder modelKey: @escaping (_ model: String, _ effort: String?, _ open: Binding<Bool>) -> ModelKey,
@@ -54,6 +56,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         self.keys = keys
         self.canChangeModel = canChangeModel
         self.openSession = openSession
+        self.selectChat = selectChat
         self.goOn = goOn
         findingBinding = finding
         self.showTerminal = showTerminal
@@ -72,7 +75,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
 
     private var dock: some View {
         #if os(macOS)
-            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, focusRequest: $focusRequest,
+            ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, focusRequest: $focusRequest, selectChat: selectChat,
                      modelKey: modelKey, barKey: barKey, goOn: goOn, showTerminal: showTerminal, sent: sent)
         #else
             ChatDock(chat: chat, agent: writer, names: names, canChangeModel: canChangeModel, focused: $focused, modelKey: modelKey,
@@ -112,6 +115,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
             #endif
         }
         .background(theme.colors.chat)
+        .environment(\.theme, onScreen ? theme : theme.reducingMotion(true))
         .takesFiles(chat.attachments, enabled: chat.canWriteMessage)
         .environment(\.chatPictures, ChatPictureShow(chat: chat, open: openPicture))
         .environment(\.chatCanvas, ChatCanvas(canvas: canvas, open: openCanvas))
@@ -143,25 +147,30 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
             return .handled
         })
         .task(id: ObjectIdentifier(chat)) { await chat.watch() }
-        .onChange(of: chat.destination) { previous, _ in
-            guard !previous.isEmpty else { return }
-            finding.wrappedValue = false
-            wantsNextTurn = false
-            if opened != nil {
-                refocus = false
-                closePicture()
+        #if os(macOS)
+            .onChange(of: takesKeys) { _, allowed in
+                if !allowed { focusRequest.request(false) }
             }
-        }
-        .task(id: chat.canWrite ? keys : nil) {
-            guard keys != nil, chat.canWrite, !finding.wrappedValue, opened == nil, !Task.isCancelled else { return }
-            #if os(macOS)
-                if takesKeys { focusRequest.request(true) }
-            #else
-                focused = true
-            #endif
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("chat")
+        #endif
+            .onChange(of: chat.destination) { previous, _ in
+                guard !previous.isEmpty else { return }
+                finding.wrappedValue = false
+                wantsNextTurn = false
+                if opened != nil {
+                    refocus = false
+                    closePicture()
+                }
+            }
+            .task(id: chat.canWrite ? keys : nil) {
+                guard keys != nil, chat.canWrite, !finding.wrappedValue, opened == nil, !Task.isCancelled else { return }
+                #if os(macOS)
+                    if takesKeys { focusRequest.request(true) }
+                #else
+                    focused = true
+                #endif
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("chat")
     }
 
     private func openPicture(_ picture: ChatPicture) {
