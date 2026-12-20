@@ -69,6 +69,7 @@ data class ChatView(
     val working: Boolean get() = state == ChatState.WORKING || state == ChatState.ASKING
     val canWrite: Boolean get() = linked && state != ChatState.AWAY
     val canCompose: Boolean get() = canWrite && question?.body != AskBody.Terminal
+    internal val messageDestination: String? get() = chat?.destination?.takeIf { canCompose && question == null }
 
     fun item(id: String): ChatItem? = chat?.items?.lastOrNull { it.id == id }
 
@@ -393,50 +394,40 @@ class SessionChat internal constructor(
         }
     }
 
-    suspend fun sendStandalone(text: String, promptFor: Pair<String, String>): Boolean = try {
-        sendDirect(text, promptFor = promptFor)
-        true
-    } catch (_: RuntimeFailure) {
-        false
-    }
-
-    suspend fun sendDirect(
-        text: String,
-        pictures: List<File> = emptyList(),
-        files: List<File> = emptyList(),
-        promptFor: Pair<String, String>? = null
-    ) {
+    suspend fun sendStandalone(text: String, promptFor: Pair<String, String>): Boolean {
         val words = text.trim()
-        if (!scope.isActive || (words.isEmpty() && pictures.isEmpty() && files.isEmpty())) throw RuntimeFailure("")
+        if (!scope.isActive || words.isEmpty()) return false
         watchers += 1
         try {
-            if (link == null) {
-                connect()
-            }
+            if (link == null) connect()
             withTimeoutOrNull(8_000L) {
-                view.first {
-                    (it.linked && (promptFor == null || it.facts.agent != null)) || it.failure != null || link == null
-                }
+                view.first { (it.linked && it.facts.agent != null) || it.failure != null || link == null }
             }
             val current = view.value
-            val pipe = link?.pipe
-            val destination = current.chat?.destination ?: throw RuntimeFailure(current.failure.orEmpty())
-            if (!current.canWrite || current.question != null || pipe == null ||
-                (promptFor != null && current.facts.agent != promptFor.first)
-            ) {
-                throw RuntimeFailure(current.failure.orEmpty())
-            }
-            store.sendMessage(
-                pipe,
-                destination,
-                UuidV7.generate(),
-                words,
-                pictures,
-                files,
-                promptFor,
-                literal = promptFor == null && words.startsWith("/")
-            )
+            val pipe = link?.pipe ?: return false
+            val destination = current.messageDestination ?: return false
+            if (current.facts.agent != promptFor.first) return false
+            store.sendMessage(pipe, destination, UuidV7.generate(), words, emptyList(), emptyList(), promptFor)
+            return true
+        } catch (_: RuntimeFailure) {
+            return false
         } finally {
+            release()
+        }
+    }
+
+    internal suspend fun sendShared(destination: String, text: String, pictures: List<File>, files: List<File>) {
+        val pipe = link?.pipe
+        if (pipe == null || !scope.isActive || sending.value || view.value.messageDestination != destination) {
+            throw Refused(store.unavailable)
+        }
+        watchers++
+        sending.value = true
+        try {
+            store.sendMessage(pipe, destination, UuidV7.generate(), text, pictures, files, literal = true)
+            submitted.tryEmit(destination)
+        } finally {
+            sending.value = false
             release()
         }
     }

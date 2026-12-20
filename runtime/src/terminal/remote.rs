@@ -23,8 +23,8 @@ use uuid::Uuid;
 use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
 use super::validation::validate_terminal_checkpoint;
 use super::{
-    CellPixels, Checkpoint, ControlFrame, DataFrame, Picture, SentFile, SessionChange,
-    Subscription, TerminalPixelGeometry, TerminalSize,
+    CellPixels, Checkpoint, ControlFrame, DataFrame, SentFile, SessionChange, Subscription,
+    TerminalPixelGeometry, TerminalSize,
 };
 use crate::{
     Error, Result,
@@ -76,24 +76,13 @@ enum Request {
         name: String,
         reply: oneshot::Sender<Result<crate::canvas::PipeEnds>>,
     },
-    Files {
-        files: Vec<Outgoing>,
-        reply: oneshot::Sender<Result<()>>,
-    },
+    File(Outgoing),
 }
 
 struct Outgoing {
     file: SentFile,
     to: FileUse,
-    following: bool,
-    shown: Option<String>,
-    done: Option<oneshot::Sender<Result<String>>>,
-}
-
-impl Outgoing {
-    fn is(&self, file: &SentFile, to: FileUse) -> bool {
-        self.to == to && self.file.digest == file.digest && self.file.name == file.name
-    }
+    done: oneshot::Sender<Result<String>>,
 }
 
 struct QueuedControl {
@@ -102,6 +91,18 @@ struct QueuedControl {
     reply: Option<oneshot::Sender<Result<Value>>>,
     budget: Option<OwnedSemaphorePermit>,
     returning: bool,
+}
+
+impl QueuedControl {
+    fn reject(&mut self, error: Error) {
+        if let Some(reply) = self.reply.take() {
+            let error = match self.control {
+                TerminalControl::Paste { .. } => error.before_send(),
+                _ => error,
+            };
+            drop(reply.send(Err(error)));
+        }
+    }
 }
 
 impl RemoteTerminal {
@@ -304,6 +305,7 @@ impl RemoteTerminal {
         returning: bool,
     ) -> impl Future<Output = Result<Value>> + Send + use<> {
         let (reply, result) = oneshot::channel();
+        let paste = matches!(control, TerminalControl::Paste { .. });
         let admission = if matches!(control, TerminalControl::Input { .. }) {
             Err(Error::Invalid(
                 "Raw input requires a terminal subscription.".to_owned(),
@@ -316,6 +318,11 @@ impl RemoteTerminal {
                 budget: None,
                 returning,
             }))
+        };
+        let admission = if paste {
+            admission.map_err(Error::before_send)
+        } else {
+            admission
         };
         wait_for(admission, result, CONTROL_TIMEOUT)
     }
@@ -351,64 +358,17 @@ impl RemoteTerminal {
         )
     }
 
-    pub(crate) fn paste_picture(
-        &self,
-        picture: Picture,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.send_files(vec![Outgoing {
-            file: picture.into_file(),
-            to: FileUse::Paste,
-            following: false,
-            shown: None,
-            done: None,
-        }])
-    }
-
-    pub(crate) fn paste_files(
-        &self,
-        files: Vec<SentFile>,
-    ) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.send_files(
-            files
-                .into_iter()
-                .enumerate()
-                .map(|(index, file)| Outgoing {
-                    shown: Some(file.name.clone()),
-                    file,
-                    to: FileUse::Paste,
-                    following: index > 0,
-                    done: None,
-                })
-                .collect(),
-        )
-    }
-
     pub(crate) fn attach(
         &self,
         file: SentFile,
         to: FileUse,
     ) -> impl Future<Output = Result<String>> + Send + use<> {
         let (done, attached) = oneshot::channel();
-        let queued = self.send_files(vec![Outgoing {
-            shown: Some(file.name.clone()),
-            file,
-            to,
-            following: false,
-            done: Some(done),
-        }]);
+        let queued = self.send(Request::File(Outgoing { file, to, done }));
         async move {
-            queued.await?;
+            queued?;
             attached.await.unwrap_or(Err(Error::Stale))
         }
-    }
-
-    fn send_files(&self, files: Vec<Outgoing>) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, result) = oneshot::channel();
-        wait_for(
-            self.send(Request::Files { files, reply }),
-            result,
-            CONTROL_TIMEOUT,
-        )
     }
 
     pub(crate) fn disconnect(&self) {
@@ -561,7 +521,7 @@ fn wakes(request: &Request) -> bool {
         | Request::Checkpoint { .. }
         | Request::Canvas { .. }
         | Request::Document { .. }
-        | Request::Files { .. } => true,
+        | Request::File(_) => true,
         Request::Reconnected(_) | Request::Unsubscribe(_) => false,
     }
 }
@@ -752,8 +712,14 @@ impl RemoteActor {
             )
             .await;
         }
-        // Paste paths are terminal input. A suffix of a batch cannot follow a lost prefix.
-        self.fail_files(Some(FileUse::Paste), &reconnecting()).await;
+        self.queued.retain_mut(|queued| {
+            if matches!(queued.control, TerminalControl::Paste { .. }) {
+                queued.reject(Error::Text(reconnecting()));
+                return false;
+            }
+            true
+        });
+        self.fail_files(Some(FileUse::Paste), &reconnecting());
         self.reset();
         self.capture_requested = false;
         self.confirmed_focus = false;
@@ -1182,11 +1148,9 @@ impl RemoteActor {
         }
     }
 
-    fn queue(&mut self, queued: QueuedControl) {
+    fn queue(&mut self, mut queued: QueuedControl) {
         if self.queued.len() >= CONTROL_CAPACITY {
-            if let Some(reply) = queued.reply {
-                drop(reply.send(Err(Error::Busy)));
-            }
+            queued.reject(Error::Busy);
             return;
         }
         match (queued.connection, &queued.control) {
@@ -1202,12 +1166,14 @@ impl RemoteActor {
                 self.view_focused(id, focused, returning);
                 return;
             }
-            (None, TerminalControl::Input { .. })
+            (_, TerminalControl::Paste { .. }) if self.link == Link::Lost => {
+                queued.reject(Error::Text(reconnecting()));
+                return;
+            }
+            (None, TerminalControl::Input { .. } | TerminalControl::Paste { .. })
                 if self.typed_at.is_some_and(|at| at.elapsed() < super::TYPING) =>
             {
-                if let Some(reply) = queued.reply {
-                    drop(reply.send(Err(Error::Text(super::someone_typing()))));
-                }
+                queued.reject(Error::Text(super::someone_typing()));
                 return;
             }
             _ => {}
@@ -1344,6 +1310,7 @@ impl RemoteActor {
                     self.merge_input(queued.connection, bytes, &mut replies, &mut budgets);
                 }
                 TerminalControl::Message { .. }
+                | TerminalControl::Paste { .. }
                 | TerminalControl::Interrupt
                 | TerminalControl::Close
                 | TerminalControl::Canvas { .. }
@@ -1579,8 +1546,8 @@ impl RemoteActor {
         self.subscribers.prune();
         self.tell_route();
         if self.lost_too_long() {
-            for reply in self.queued.drain(..).filter_map(|queued| queued.reply) {
-                drop(reply.send(Err(Error::Text(reconnecting()))));
+            for mut queued in self.queued.drain(..) {
+                queued.reject(Error::Text(reconnecting()));
             }
             for request in std::mem::take(&mut self.held) {
                 reject(request, Error::Text(reconnecting()));
@@ -1702,7 +1669,7 @@ impl RemoteActor {
                 id: self.connection.session.id,
                 incarnation: self.connection.session.incarnation_id,
                 instance_id: self.instance_id,
-                name: sending.file.shown.clone(),
+                name: Some(sending.file.file.name.clone()),
                 state: FileState::Sending,
                 sent,
                 total,
@@ -1711,31 +1678,16 @@ impl RemoteActor {
         }
     }
 
-    fn wait_files(&mut self, files: Vec<Outgoing>) -> Result<()> {
-        if self.lost_too_long()
-            || self.link == Link::Lost && files.iter().any(|file| file.to == FileUse::Paste)
-        {
-            return Err(Error::Refused(reconnecting()));
-        }
-        let files = files
-            .into_iter()
-            .filter(|outgoing| {
-                outgoing.to != FileUse::Paste
-                    || !self
-                        .sending
-                        .iter()
-                        .map(|sending| &sending.file)
-                        .chain(&self.files)
-                        .any(|going| going.is(&outgoing.file, outgoing.to))
-            })
-            .collect::<Vec<_>>();
-        if self.files.len() + files.len() > FILES_WAITING {
-            return Err(Error::Refused(text!(
+    fn queue_file(&mut self, file: Outgoing) {
+        if self.lost_too_long() || self.link == Link::Lost && file.to == FileUse::Paste {
+            drop(file.done.send(Err(Error::Refused(reconnecting()))));
+        } else if self.files.len() >= FILES_WAITING {
+            drop(file.done.send(Err(Error::Refused(text!(
                 "Kodosi still sends earlier files to this session. Send this in a moment."
-            )));
+            )))));
+        } else {
+            self.files.push_back(file);
         }
-        self.files.extend(files);
-        Ok(())
     }
 
     async fn next_file(&mut self) {
@@ -1746,7 +1698,7 @@ impl RemoteActor {
         let now = tokio::time::Instant::now();
         if self.files_due.is_some_and(|deadline| now >= deadline) {
             self.files_due = None;
-            self.fail_files(None, &reconnecting()).await;
+            self.fail_files(None, &reconnecting());
             return;
         }
         if self.link != Link::Open || !self.connection.session.dosi && self.next_sequence.is_none()
@@ -1761,12 +1713,15 @@ impl RemoteActor {
             return;
         };
         let total = file.file.bytes.len() as u64;
-        let result = Box::pin(
-            self.controls
-                .send_file(file.file.clone(), file.to, file.following),
-        );
-        self.tell_file(file.shown.clone(), FileState::Sending, 0, total, None)
-            .await;
+        let result = Box::pin(self.controls.send_file(file.file.clone(), file.to));
+        self.tell_file(
+            Some(file.file.name.clone()),
+            FileState::Sending,
+            0,
+            total,
+            None,
+        )
+        .await;
         self.sending = Some(Sending {
             file,
             total,
@@ -1774,40 +1729,26 @@ impl RemoteActor {
         });
     }
 
-    async fn fail_files(&mut self, only: Option<FileUse>, reason: &Text) {
+    fn fail_files(&mut self, only: Option<FileUse>, reason: &Text) {
         for waiting in std::mem::take(&mut self.files) {
             if only.is_some_and(|to| waiting.to != to) {
                 self.files.push_back(waiting);
-            } else if let Some(done) = waiting.done {
-                drop(done.send(Err(Error::Text(reason.clone()))));
             } else {
-                self.tell_file(
-                    waiting.shown,
-                    FileState::Failed,
-                    0,
-                    waiting.file.bytes.len() as u64,
-                    Some(reason.clone()),
-                )
-                .await;
+                drop(waiting.done.send(Err(Error::Text(reason.clone()))));
             }
         }
     }
 
     async fn sent(&mut self, sending: Sending, result: std::result::Result<Option<String>, Text>) {
         let Sending { file, total, .. } = sending;
+        let result = result.and_then(|key| key.ok_or_else(|| crate::protocol::other_version()));
         let (state, sent, message) = match &result {
             Ok(_) => (FileState::Sent, total, None),
             Err(message) => (FileState::Failed, 0, Some(message.clone())),
         };
-        self.tell_file(file.shown, state, sent, total, message)
+        self.tell_file(Some(file.file.name), state, sent, total, message)
             .await;
-        if let Some(done) = file.done {
-            drop(done.send(match result {
-                Ok(Some(key)) => Ok(key),
-                Ok(None) => Err(Error::Text(text!("The canvas did not take the file."))),
-                Err(message) => Err(Error::Text(message)),
-            }));
-        }
+        drop(file.done.send(result.map_err(Error::Text)));
     }
 
     async fn tell_file(
@@ -1876,10 +1817,8 @@ impl RemoteActor {
                 Some(Request::Subscribe(reply)) => self.add_capture(CaptureReply::Subscribe(reply)).await,
                 Some(Request::Checkpoint { connection, reply }) => self.add_capture(CaptureReply::Checkpoint { connection, reply }).await,
                 Some(Request::Unsubscribe(id)) => { self.subscribers.remove(id); self.focused.remove(&id); self.claiming.take_if(|claiming| *claiming == id); self.returning.remove(&id); Ok(()) }
-                Some(Request::Control(queued)) if self.lost_too_long() => {
-                    if let Some(reply) = queued.reply {
-                        drop(reply.send(Err(Error::Text(reconnecting()))));
-                    }
+                Some(Request::Control(mut queued)) if self.lost_too_long() => {
+                    queued.reject(Error::Text(reconnecting()));
                     Ok(())
                 }
                 Some(Request::Control(queued)) => {
@@ -1898,10 +1837,8 @@ impl RemoteActor {
                     self.forward(request);
                     Ok(())
                 }
-                Some(Request::Files { files, reply }) => {
-                    if !reply.is_closed() {
-                        drop(reply.send(self.wait_files(files)));
-                    }
+                Some(Request::File(file)) => {
+                    if !file.done.is_closed() { self.queue_file(file); }
                     Ok(())
                 }
                 None => return Step::Stop(text!("Disconnected from the session.")),
@@ -1961,14 +1898,12 @@ impl RemoteActor {
         if let Some(sending) = self.sending.take() {
             self.sent(sending, Err(reason.clone())).await;
         }
-        self.fail_files(None, &reason).await;
+        self.fail_files(None, &reason);
         for waiting in self.pending {
             waiting.reply.reject(Error::Text(reason.clone()));
         }
-        for queued in self.queued {
-            if let Some(reply) = queued.reply {
-                drop(reply.send(Err(Error::Text(reason.clone()))));
-            }
+        for mut queued in self.queued {
+            queued.reject(Error::Text(reason.clone()));
         }
         for reply in self.in_flight.into_iter().flat_map(|active| active.replies) {
             drop(reply.send(Err(Error::Text(reason.clone()))));

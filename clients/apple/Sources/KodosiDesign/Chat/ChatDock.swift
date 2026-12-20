@@ -184,6 +184,9 @@ struct ChatDock<ModelKey: View>: View {
             #endif
         }
         #if !os(macOS)
+        .onChange(of: takesKeys) { _, allowed in
+            if !allowed { focused.wrappedValue = false }
+        }
         .onChange(of: chat.draftRestored) { _, restored in
             if restored { selection = TextSelection(insertionPoint: chat.draft.endIndex) }
         }

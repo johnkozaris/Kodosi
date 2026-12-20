@@ -6,53 +6,7 @@ import UniformTypeIdentifiers
 enum ShareInput {
     private typealias Failure = ShareInbox.Failure
 
-    static func summary(of inputs: [Any]) -> String? {
-        var images = 0
-        var videos = 0
-        var files = 0
-        var names: [String] = []
-        var preview: String?
-        for case let item as NSExtensionItem in inputs {
-            if preview == nil {
-                let candidate = [item.attributedTitle?.string, item.attributedContentText?.string]
-                    .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .first { !$0.isEmpty }
-                preview = candidate
-            }
-            for provider in item.attachments ?? [] {
-                if let name = provider.suggestedName, ShareInbox.validName(name) {
-                    names.append(name)
-                }
-                if provider.pictureType != nil {
-                    images += 1
-                } else if provider.registeredContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-                    videos += 1
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) || provider.fileType != nil {
-                    files += 1
-                }
-            }
-        }
-        let mediaCount = images + videos + files
-        if mediaCount == 1, let first = names.first {
-            return first
-        }
-        if mediaCount > 0 {
-            var parts: [String] = []
-            if images > 0 {
-                parts.append(String(localized: "\(images) photos", table: "Share"))
-            }
-            if videos > 0 {
-                parts.append(String(localized: "\(videos) videos", table: "Share"))
-            }
-            if files > 0 {
-                parts.append(String(localized: "\(files) files", table: "Share"))
-            }
-            return parts.joined(separator: ", ")
-        }
-        return preview
-    }
-
-    static func read(_ inputs: [Any], caption: String, into item: inout ShareInbox.Item, inbox: ShareInbox) async throws {
+    static func read(_ inputs: [Any], into item: inout ShareInbox.Item, inbox: ShareInbox) async throws {
         guard !inputs.isEmpty, inputs.count <= 32 else { throw Failure.tooLarge }
         var words: [String] = []
         var bytes = 0
@@ -117,7 +71,6 @@ enum ShareInput {
             }
         }
         guard !words.isEmpty || !item.names.isEmpty else { throw Failure.unreadable }
-        try append(caption.trimmingCharacters(in: .whitespacesAndNewlines))
         item.text = words.joined(separator: "\n")
     }
 

@@ -1198,7 +1198,10 @@ impl<'a, T: Transport> Stream<'a, T> {
                 if self.controls.len() + self.pipes.answers.len() >= 64 {
                     return Err(Error::Busy);
                 }
-                let answers = matches!(control, TerminalControl::Canvas { .. });
+                let answers = matches!(
+                    control,
+                    TerminalControl::Canvas { .. } | TerminalControl::Paste { .. }
+                );
                 let read = matches!(
                     control,
                     TerminalControl::Canvas {
@@ -1413,7 +1416,6 @@ impl<'a, T: Transport> Stream<'a, T> {
                 authorization: self.controller.authorization.clone(),
                 file,
                 to: offer.to,
-                following: offer.following,
                 reply,
             }),
         )

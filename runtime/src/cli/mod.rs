@@ -2367,57 +2367,13 @@ async fn paste_files(
         .map(std::path::absolute)
         .collect::<io::Result<Vec<_>>>()?;
     open_remote(client, context, session).await?;
-    let command = json!({"type":"session.files","sessionId":session,
-        "expectedRuntimeIncarnationId":context.incarnation(session)?,"paths":paths});
+    let command = json!({"type":"session.paste","sessionId":session,
+        "expectedRuntimeIncarnationId":context.incarnation(session)?,"files":paths});
     let answer = request(client, context, command, json_output).await?;
-    if context.session(session)?["kind"] != "remote" {
-        return output(
-            &answer,
-            json_output,
-            "Kodosi pasted the paths of the files.",
-        );
-    }
-    let mut waiting = paths
-        .iter()
-        .map(|path| crate::terminal::name_of(path))
-        .collect::<Vec<_>>();
-    let mut arrived = Vec::with_capacity(paths.len());
-    tokio::time::timeout(Duration::from_mins(10), async {
-        while !waiting.is_empty() {
-            let frame = client.next().await?;
-            let Some(event) = frame.get("event").filter(|event| context.observe(event)) else {
-                continue;
-            };
-            if event["type"] != "session.file"
-                || event["sessionId"] != session.to_string().as_str()
-                || event["state"] == "sending"
-            {
-                continue;
-            }
-            if let Some(at) = waiting
-                .iter()
-                .position(|name| event["name"] == name.as_str())
-            {
-                waiting.swap_remove(at);
-                arrived.push(event.clone());
-            }
-        }
-        Ok::<_, Error>(())
-    })
-    .await
-    .map_err(|_| Error::Other("The files did not arrive in 10 minutes.".to_owned()))??;
-    if let Some(failed) = arrived.iter().find(|event| event["state"] == "failed") {
-        return Err(Error::Other(
-            failed["message"]
-                .as_str()
-                .unwrap_or("A file did not arrive.")
-                .to_owned(),
-        ));
-    }
     output(
-        &Value::Array(arrived),
+        &answer,
         json_output,
-        "The files arrived, and Kodosi pasted their paths.",
+        "Kodosi pasted the paths of the files.",
     )
 }
 

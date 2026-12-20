@@ -140,6 +140,10 @@ public final class SessionChat {
         canWrite && question?.body != .terminal
     }
 
+    public var messageDestination: String? {
+        canCompose && question == nil && !sending ? destination : nil
+    }
+
     public var canReopen: Bool {
         watchers > 0 && link == nil && openTask == nil
     }
@@ -238,14 +242,14 @@ public final class SessionChat {
         if let question {
             return !text.isEmpty && answer(question, .deny(text))
         }
-        guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0, !sending, let link else { return false }
+        guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
+              let destination = messageDestination, let link else { return false }
         let sentQuote = quote
         let words = if let sentQuote {
             sentQuote.components(separatedBy: .newlines).map { "> " + $0 }.joined(separator: "\n") + (text.isEmpty ? "" : "\n\n" + text)
         } else {
             text
         }
-        let destination = destination
         let typed = draft
         let sentPictures = attachments.pictures
         let sentFiles = attachments.files
@@ -288,40 +292,33 @@ public final class SessionChat {
         _ words: String,
         promptFor: (agent: String, incarnation: String),
     ) async -> Bool {
+        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return false }
+        attach()
+        defer { detach() }
+        let deadline = ContinuousClock.now + .seconds(8)
+        while !Task.isCancelled, link != nil, failure == nil, !linked || facts.agent == nil, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        guard !Task.isCancelled, facts.agent == promptFor.agent, let destination = messageDestination, let link else { return false }
         do {
-            try await sendDirect(words, promptFor: promptFor)
+            try await link.sendMessage(UUIDv7.generate(), text, destination: destination, pictures: [], files: [], promptFor: promptFor)
             return true
         } catch {
             return false
         }
     }
 
-    public func sendDirect(
-        _ words: String,
-        pictures: [Data] = [],
-        files: [URL] = [],
-        promptFor: (agent: String, incarnation: String)? = nil,
-    ) async throws {
-        let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty || !pictures.isEmpty || !files.isEmpty else { throw RuntimeError.unavailable }
+    public func sendShared(_ text: String, attachments: DraftAttachments, to expected: String) async throws {
+        guard messageDestination == expected, let link else { throw RuntimeError.unavailable }
         attach()
-        defer { detach() }
-        let deadline = ContinuousClock.now + .seconds(8)
-        while !Task.isCancelled, link != nil, failure == nil {
-            let ready = linked && (promptFor == nil || facts.agent != nil)
-            if ready || ContinuousClock.now >= deadline {
-                break
-            }
-            try? await Task.sleep(for: .milliseconds(30))
+        sending = true
+        defer {
+            sending = false
+            detach()
         }
-        guard linked, state != .away, question == nil, let link else {
-            throw failure.map(RuntimeError.operation) ?? RuntimeError.unavailable
-        }
-        if let promptFor, facts.agent != promptFor.agent {
-            throw RuntimeError.unavailable
-        }
-        try await link.sendMessage(UUIDv7.generate(), text, destination: destination, pictures: pictures, files: files,
-                                   literal: promptFor == nil && text.hasPrefix("/"), promptFor: promptFor)
+        try await link.sendMessage(UUIDv7.generate(), text, destination: expected, pictures: attachments.pictures.map(\.data),
+                                   files: attachments.files.map(\.url), literal: true)
     }
 
     public func write(_ words: String, focus: Bool = true) {

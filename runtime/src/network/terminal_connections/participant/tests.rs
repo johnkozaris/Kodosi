@@ -411,7 +411,6 @@ async fn a_view_sends_the_parts_of_a_file_only_when_the_host_asks_and_ends_when_
         .send(RemoteRequest::File {
             file: file.clone(),
             to: FileUse::Canvas,
-            following: false,
             reply,
         })
         .await

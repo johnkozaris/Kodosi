@@ -15,7 +15,6 @@ import com.kodosi.mobile.AndroidWords
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
-import com.kodosi.mobile.chat.ChatAttachments
 import com.kodosi.mobile.chat.DraftFile
 import com.kodosi.mobile.chat.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
@@ -29,8 +28,6 @@ import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.strings
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.nio.file.Files
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -62,27 +59,6 @@ class ShareTest {
     )
 
     @Test
-    fun aFailedShareCannotPartiallyMergeIntoANearlyFullDraft() = runBlocking {
-        val draft = DosiStore(CommandSink(AndroidWords(context)), this).draft
-        val files = List(ChatAttachments.MOST + 1) {
-            val file = File(Files.createTempDirectory(context.cacheDir.toPath(), "share").toFile(), "item-$it.txt")
-            file.writeText("item $it")
-            DraftFile(file, file.length())
-        }
-        try {
-            val existing = files.dropLast(2)
-            assertTrue(draft.restore("Keep this", existing, null))
-            assertFalse(draft.restore("New caption", files.takeLast(2), "Not connected"))
-            assertEquals(existing, draft.attachments.items)
-            assertEquals("Keep this", draft.words.text.toString())
-            assertTrue(files.all { it.file.isFile })
-        } finally {
-            draft.close()
-            files.takeLast(2).forEach { it.discard() }
-        }
-    }
-
-    @Test
     fun aCaptionDoesNotAdmitAnUngrantedOrPrivateFile() {
         val own = "content://${context.packageName}.files/preview/private".toUri()
         val intent = Intent(Intent.ACTION_SEND).setType("*/*")
@@ -103,8 +79,9 @@ class ShareTest {
         val caption = "界".repeat(8192)
         val intent = Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT, caption)
         val share = IncomingShare.read(context, intent, "owner") { false }
-        assertEquals(caption, share.text)
-        assertThrows(IncomingShare.TextTooLong::class.java) { share.combine("extra note") }
+        assertEquals(caption, share.message())
+        share.words.edit { append("extra note") }
+        assertThrows(IncomingShare.TextTooLong::class.java) { share.message() }
         intent.putExtra(Intent.EXTRA_TEXT, caption + "!")
         assertThrows(IncomingShare.TextTooLong::class.java) { IncomingShare.read(context, intent, "owner") { false } }
     }
@@ -252,7 +229,7 @@ class ShareTest {
                 IncomingShare.read(context, intent, "owner") { it != pdf }
             }
             val share = IncomingShare.read(context, intent, "owner", uris::contains)
-            assertEquals("Shared caption", share.text)
+            assertEquals("Shared caption", share.message())
             assertEquals(uris, share.streams)
             withContext(Dispatchers.Main) { submit(share) }
         } finally {
@@ -284,9 +261,9 @@ class ShareTest {
             val snapshot = fields("state" to "idle", "shared" to true, "last" to last)
             store.receive(RuntimeEvent("dosi.snapshot", "owner", 1, fields("dosi" to snapshot)))
             store.pick(computer.device)
-            val staged = share.streams.map { ChatAttachments.ready(context, it, 32, "too many") }
-            draft.restore(share.text, staged, null)
-            assertEquals(share.text, draft.words.text.toString())
+            draft.attachments.add(context, share.streams, 32)
+            draft.words.edit { append(share.message()) }
+            assertEquals(share.message(), draft.words.text.toString())
             val file = draft.attachments.items.filterIsInstance<DraftFile>().single().file
             val picture = draft.attachments.items.filterIsInstance<DraftPicture>().single().file
             store.submit(account)
@@ -299,7 +276,7 @@ class ShareTest {
             store.receive(RuntimeEvent("dosi.canvases", "owner", 1, fields("canvases" to listOf(canvas))))
             store.submit(account.copy(onlineHosts = setOf("other")))
             assertTrue(seen.isEmpty())
-            val standalone = launch(start = CoroutineStart.UNDISPATCHED) { store.send(share.text, computer) }
+            val standalone = launch(start = CoroutineStart.UNDISPATCHED) { store.send(share.message(), computer) }
             reply()
             standalone.join()
             assertFalse("files" in seen.single() || "pictures" in seen.single())

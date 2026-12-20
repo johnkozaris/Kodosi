@@ -68,12 +68,27 @@ a sheet that stays up when the sign-in comes back.
 ### Remote Dosi
 Dosi runs on your computers. You pick which of your computers to message, in a key above the
 composer that shows only when you have more than one computer or the chosen one is offline, and can
-attach photos or files to the message. Sharing text, links, photos, or files from another app to Kodosi lets you add
-an optional note and tap Dosi or any running session to send it straight there. If the selected
-computer is offline while sending files, the attachments stay in the composer for retry. Dosi's page
+attach photos or files to the message. If the selected computer is offline while sending files,
+the attachments stay in the composer for retry. Dosi's page
 also follows the canvas of the selected computer's Dosi while it is in front:
 a key at the top opens it over the page once it shows something, a banner names what Dosi just
 showed, and a step that showed something opens it there.
+
+### Sharing from another app
+Share text, links, photos or files to Kodosi. The share sheet saves a private copy on this
+device. If notifications are already enabled, a quiet reminder opens Kodosi without naming
+the content. Open and unlock Kodosi to see the share, edit the text and choose a session or
+Dosi on one of your computers. Picking a destination opens it; it does not send anything.
+
+In Chat or Dosi, **Send** submits a separate message without changing your draft or answering
+a question. In Terminal, **Paste** inserts the file paths and text without pressing Return,
+even when the session also has a chat. If the program cannot take line breaks as one paste,
+edit the text or choose another destination. Sharing content never grants session access.
+
+Close the sheet to decide later. **Pending shares** in Sessions keeps up to four shares for
+seven days or until you sign out. A failed send stays there with its files. If Kodosi cannot
+confirm delivery, check the destination before trying again. Opening the app or reconnecting
+never repeats a send.
 
 ### Talking with Dosi
 In Dosi, the mic key beside Send starts a talk: you speak in English by default, and Dosi answers aloud. A talk

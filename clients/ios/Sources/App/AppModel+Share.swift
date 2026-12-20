@@ -1,354 +1,170 @@
 import Foundation
 import KodosiBridge
 import KodosiDesign
+import KodosiTerminalSessions
+import UserNotifications
+
+enum ShareTarget {
+    case dosi(DosiComputer)
+    case session(RuntimeSession)
+
+    var title: String {
+        switch self {
+        case let .dosi(computer): "Dosi · \(computer.name)"
+        case let .session(session): session.name
+        }
+    }
+}
+
+enum ShareAction: Equatable {
+    case message(destination: String)
+    case dosi(conversation: String?)
+    case paste(program: String?)
+    case unavailable(String)
+}
 
 extension AppModel {
-    func resolveShares() {
-        guard account.authResolved, !account.signingIn else {
-            return
-        }
-        bindShares(to: account.isReady ? account.userId : nil)
+    func resetShares() {
+        shareOwner = nil
+        sendingShare = nil
+        pendingShares = []
+        reviewingShares = false
+        shareRoute = nil
     }
 
-    func bindShares(to account: String?) {
+    func resolveShares(review: Bool = false) {
+        guard account.authResolved, !account.signingIn, let shareInbox else { return }
         do {
-            shareOwner = try shareInbox?.bind(to: account)
-            syncShareTargets()
-            dispatchPendingShares()
+            let owner = try shareInbox.bind(to: account.isReady ? account.userId : nil, reminders: push.shareReminders)
+            if owner?.generation != shareOwner?.generation { resetShares() }
+            shareOwner = owner
+            guard inFront || owner == nil else { return }
+            let items = try owner.map { try shareInbox.items(for: $0) } ?? []
+            let incoming = items.contains { item in !item.reviewed && !pendingShares.contains { $0.id == item.id } }
+            if pendingShares != items { pendingShares = items }
+            if items.isEmpty {
+                reviewingShares = false
+            } else if review || push.openedShare || incoming && push.opened == nil && !talkWanted && !notes.raised {
+                notes.lower()
+                reviewingShares = true
+            }
+            push.openedShare = false
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [ShareInbox.reminder])
         } catch {
-            shareOwner = nil
+            if shareOwner?.account != account.userId { resetShares() }
+            if inFront { notices.show(ShareInbox.Failure.unreadable.localizedDescription) }
         }
     }
 
-    func syncShareTargets() {
-        guard account.isReady, let inbox = shareInbox, let owner = shareOwner, account.userId == owner.account else {
-            return
-        }
-        let computers = dosiComputers.map { ShareTargets.Computer(device: $0.device, name: $0.name) }
-        let sessions = sessions.entries
-            .filter { !$0.hidden && !$0.isDosi && $0.startingChat != true && $0.canOpen && $0.status != .offline }
-            .sorted { left, right in
-                if left.isOwner != right.isOwner {
-                    return left.isOwner
-                }
-                if left.needsUser != right.needsUser {
-                    return left.needsUser
-                }
-                return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
-            }
-            .map { session in
-                let subtitle = [session.folderName, session.agent.isAgent ? session.agent.label : nil, session.hostLabel]
-                    .compactMap(\.self)
-                    .filter { !$0.isEmpty }
-                    .joined(separator: " · ")
-                return ShareTargets.Session(
-                    id: session.id,
-                    name: session.name,
-                    subtitle: subtitle,
-                    agent: session.agent.rawValue,
-                    chat: session.face != nil && session.agent.isAgent,
-                    waiting: session.needsUser,
-                    owner: session.isOwner,
-                )
-            }
-        let next = ShareTargets(
-            defaultComputer: dosiComputer?.device,
-            computers: computers,
-            sessions: sessions,
-            locked: lock.enabled,
-        )
-        guard next != lastShareTargets else { return }
-        lastShareTargets = next
-        try? inbox.updateTargets(next, for: owner)
+    func saveShare(_ item: ShareInbox.Item) throws {
+        guard let owner = shareOwner, owner.account == account.userId, owner.generation == item.generation,
+              let shareInbox, let index = pendingShares.firstIndex(where: { $0.id == item.id })
+        else { throw RuntimeError.accountChanged }
+        try shareInbox.publish(item, for: owner)
+        pendingShares[index] = item
     }
 
-    func openShare(_ id: UUID) {
-        push.opened = nil
-        requestedShare = id
-        dispatchPendingShares()
+    func discardShare(_ item: ShareInbox.Item) throws {
+        guard let shareInbox, item.generation == shareOwner?.generation else { throw RuntimeError.accountChanged }
+        try shareInbox.remove(item)
+        pendingShares.removeAll { $0.id == item.id }
+        if pendingShares.isEmpty { reviewingShares = false }
     }
 
-    func dispatchPendingShares() {
-        guard inFront, account.isReady, sendingShare == nil,
-              let inbox = shareInbox, let owner = shareOwner, account.userId == owner.account
-        else { return }
-        let items = (try? inbox.items(for: owner)) ?? []
-        guard !items.isEmpty else {
-            requestedShare = nil
-            return
-        }
-        let next = requestedShare.flatMap { id in items.first { $0.id == id } } ?? items[0]
-        if requestedShare == next.id {
-            requestedShare = nil
-        }
-        let epoch = accountEpoch
-        sendingShare = next.id
-        switch next.destination {
-        case let .dosi(device):
-            if let device {
-                dosiDevice = device
-            }
+    func chooseShareTarget(_ target: ShareTarget) {
+        guard inFront, sendingShare == nil else { return }
+        switch target {
+        case let .session(session):
+            shareRoute = .session(session.id)
+        case let .dosi(computer):
+            guard canChooseDosi(computer) else { return }
+            dosiDevice = computer.device
             shareRoute = .dosi
-        case let .session(sessionId):
-            shareRoute = .session(sessionId)
-        }
-        Task {
-            defer {
-                if sendingShare == next.id {
-                    sendingShare = nil
-                }
-                dispatchPendingShares()
-            }
-            await deliverShare(next, owner: owner, inbox: inbox, epoch: epoch)
         }
     }
 
-    private func deliverShare(_ item: ShareInbox.Item, owner: ShareInbox.Owner, inbox: ShareInbox, epoch: UInt64) async {
-        func stillValid() -> Bool {
-            inFront && account.isReady && accountEpoch == epoch && account.userId == owner.account && shareOwner == owner
-        }
-        guard stillValid() else { return }
-        switch item.destination {
-        case let .dosi(device):
-            await deliverShareToDosi(item, device: device, inbox: inbox, stillValid: stillValid)
-        case let .session(sessionId):
-            await deliverShareToSession(item, sessionId: sessionId, inbox: inbox, stillValid: stillValid)
+    func canChooseDosi(_ computer: DosiComputer) -> Bool {
+        !dosi.sending && dosiTalk.phase == .off &&
+            (dosiComputer?.device == computer.device || dosi.draft.isEmpty && dosi.attachments.isEmpty)
+    }
+
+    func shareAction(for target: ShareTarget, files: Bool) -> ShareAction {
+        let connecting = ShareAction.unavailable(String(localized: "Connecting…"))
+        let changed = ShareAction.unavailable(String(localized: "This session changed. Choose a destination again.", table: "Share"))
+        let waiting = ShareAction.unavailable(String(localized: "Answer the request in the session first.", table: "Share"))
+        guard inFront, account.isReady, !account.signingIn else { return connecting }
+        switch target {
+        case let .dosi(computer):
+            guard computer.device == dosiComputer?.device, trustedDosiComputer(computer.device) != nil else { return changed }
+            guard dosiConnected, canChooseDosi(computer) else { return connecting }
+            if !dosi.openQuestions.isEmpty { return waiting }
+            if files, !dosiTakesFiles(on: computer) {
+                return dosiAway(computer) ? .unavailable(String(localized: "\(computer.name) is offline")) : connecting
+            }
+            return .dosi(conversation: dosi.snapshot?.conversation?.id)
+        case let .session(chosen):
+            guard let session = sessions.session(chosen.id), !session.hidden, !session.isDosi, session.canOpen,
+                  session.incarnationId == chosen.incarnationId, session.hostDeviceId == chosen.hostDeviceId,
+                  session.ownerUserId == chosen.ownerUserId else { return changed }
+            if session.hostOffline || session.unreachable(online: account.online) { return .unavailable(session.statusLabel(online: account.online)) }
+            guard session.canControl, !session.waitsForConnection, session.startingChat != true,
+                  sessions.watchingSessionId == session.id else { return connecting }
+            if session.programStatus?.kind != nil { return waiting }
+            if session.shownFace == .chat {
+                let chat = sessions.canvas.chat(session.id)
+                if let failure = chat.failure { return .unavailable(failure) }
+                if chat.question != nil { return waiting }
+                guard session.face != nil, let destination = chat.messageDestination else { return connecting }
+                return .message(destination: destination)
+            }
+            guard sessions.live.renderState(for: session.id) == .rendered else { return connecting }
+            return .paste(program: session.program)
         }
     }
 
-    private func deliverShareToDosi(
-        _ item: ShareInbox.Item,
-        device: String?,
-        inbox: ShareInbox,
-        stillValid: () -> Bool,
-    ) async {
-        let ready = await waitUntil(seconds: 10, while: stillValid) {
-            dosiConnected && dosiTargetComputer(device) != nil
-        }
-        guard stillValid() else { return }
-        guard ready, let computer = dosiTargetComputer(device) else {
-            let message = device == nil ? String(localized: "No computer is online") : String(localized: "Choose a computer", table: "Share")
-            await fallbackToDosiComposer(item, inbox: inbox, message: message)
-            return
-        }
-        dosiDevice = computer.device
-        let attachments = await prepareAttachments(for: item, inbox: inbox)
-        guard stillValid() else { return }
-        guard let attachments else {
-            try? inbox.remove(item)
-            notices.show(ShareInbox.Failure.unreadable.localizedDescription)
-            return
-        }
-        if !attachments.isEmpty {
-            let connected = await connectDosiCanvas(on: computer, stillValid: stillValid)
-            guard stillValid() else { return }
-            if !connected {
-                await fallbackToDosiComposer(
-                    item, inbox: inbox,
-                    message: String(localized: "Open Kodosi on the selected computer to send files.", table: "Share"),
-                )
-                return
-            }
-        }
-        guard trustedDosiComputer(computer.device) != nil else {
-            await fallbackToDosiComposer(item, inbox: inbox, message: String(localized: "Choose a computer", table: "Share"))
-            return
-        }
+    func sendShare(_ item: ShareInbox.Item, attachments: DraftAttachments, to target: ShareTarget, action: ShareAction) async throws {
+        guard sendingShare == nil, reviewingShares, inFront, !item.damaged, attachments.preparing == 0,
+              attachments.pictures.count + attachments.files.count == item.names.count,
+              let shareInbox, let owner = shareOwner, try shareInbox.items(for: owner).contains(item),
+              shareAction(for: target, files: !item.names.isEmpty) == action
+        else { throw RuntimeError.unavailable }
+        let epoch = accountEpoch
+        sendingShare = item.id
+        defer { if accountEpoch == epoch { sendingShare = nil } }
+        // A crash after submission must leave the original and a warning, never an automatic retry.
+        var marked = item
+        marked.attempted = target.title
+        try saveShare(marked)
+        let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            try await dosi.send(
-                item.text,
-                context: DosiContext(),
-                to: computer,
-                pictures: attachments.pictures.map(\.data),
-                files: attachments.files.map(\.url),
-            )
-            try? inbox.remove(item)
+            switch (target, action) {
+            case let (.session(session), .message(destination)):
+                try await sessions.canvas.chat(session.id).sendShared(text, attachments: attachments, to: destination)
+            case let (.session(session), .paste):
+                try await commands.paste(into: session.id, incarnation: session.incarnationId, text: text,
+                                         pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
+            case let (.dosi(computer), .dosi):
+                try await dosi.send(text, context: DosiContext(), to: computer,
+                                    pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
+            default: throw RuntimeError.unavailable
+            }
         } catch {
-            guard stillValid() else { return }
-            await fallbackToDosiComposer(item, inbox: inbox, message: error.localizedDescription)
-        }
-    }
-
-    private func deliverShareToSession(
-        _ item: ShareInbox.Item,
-        sessionId: String,
-        inbox: ShareInbox,
-        stillValid: () -> Bool,
-    ) async {
-        if !sessions.loaded {
-            sessions.list()
-        }
-        let found = await waitUntil(seconds: 10, while: stillValid) {
-            (sessions.entries.notificationTarget(sessionId) ?? sessions.session(sessionId)) != nil
-        }
-        guard stillValid() else { return }
-        guard found, var session = sessions.entries.notificationTarget(sessionId) ?? sessions.session(sessionId) else {
-            try? inbox.remove(item)
-            notices.show(String(localized: "This session is not available."))
-            return
-        }
-        if session.id != sessionId { shareRoute = .session(session.id) }
-        if !session.isConnected, session.canOpen {
-            try? await sessions.open(session.id)
-            _ = await waitUntil(seconds: 8, while: stillValid) {
-                sessions.session(session.id)?.isConnected == true
-            }
-            guard stillValid() else { return }
-            if let updated = sessions.session(session.id) {
-                session = updated
-            }
-        }
-        let attachments = await prepareAttachments(for: item, inbox: inbox)
-        guard stillValid() else { return }
-        guard let attachments else {
-            try? inbox.remove(item)
-            notices.show(ShareInbox.Failure.unreadable.localizedDescription)
-            return
-        }
-        guard session.startingChat != true, session.canOpen else {
-            try? inbox.remove(item)
-            notices.show(String(localized: "This session is not available."))
-            return
-        }
-        if session.face != nil, session.agent.isAgent {
-            let chat = sessions.canvas.chat(session.id)
-            do {
-                try await chat.sendDirect(
-                    item.text,
-                    pictures: attachments.pictures.map(\.data),
-                    files: attachments.files.map(\.url),
-                )
-                try? inbox.remove(item)
-                return
-            } catch {
-                guard stillValid() else { return }
-                await fallbackToChatComposer(item, chat: chat, inbox: inbox, message: error.localizedDescription)
-                return
-            }
-        }
-        guard session.canControl else {
-            try? inbox.remove(item)
-            notices.show(session.statusLabel(online: account.online))
-            return
-        }
-        do {
-            try await sendToTerminal(session: session, text: item.text, attachments: attachments)
-            try? inbox.remove(item)
-        } catch {
-            guard stillValid() else { return }
-            try? inbox.remove(item)
-            notices.show(error.localizedDescription)
-        }
-    }
-
-    private func sendToTerminal(session: RuntimeSession, text: String, attachments: DraftAttachments) async throws {
-        let baseFields: [String: JSONValue] = [
-            "sessionId": .string(session.id),
-            "expectedRuntimeIncarnationId": .string(session.incarnationId),
-        ]
-        var hadFiles = false
-        if attachments.files.isEmpty, attachments.pictures.count == 1 {
-            hadFiles = true
-            try await AgentPicture.withFiles([attachments.pictures[0].data]) { urls in
-                var fields = baseFields
-                fields["path"] = .string(urls[0].path)
-                _ = try await commands.request("session.picture", fields)
-            }
-        } else if !attachments.pictures.isEmpty || !attachments.files.isEmpty {
-            hadFiles = true
-            let fileURLs = attachments.files.map(\.url)
-            if attachments.pictures.isEmpty {
-                var fields = baseFields
-                fields["paths"] = .array(fileURLs.map { .string($0.path) })
-                _ = try await commands.request("session.files", fields)
-            } else {
-                try await AgentPicture.withFiles(attachments.pictures.map(\.data)) { pictureURLs in
-                    var fields = baseFields
-                    fields["paths"] = .array((pictureURLs + fileURLs).map { .string($0.path) })
-                    _ = try await commands.request("session.files", fields)
+            if accountEpoch == epoch {
+                switch error {
+                case RuntimeError.refused, RuntimeError.rejected, RuntimeError.unavailable: try saveShare(item)
+                default: break
                 }
             }
+            throw error
         }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            var fields = baseFields
-            fields["text"] = .string(hadFiles ? " " + trimmed : trimmed)
-            fields["enter"] = .bool(false)
-            _ = try await commands.request("session.input", fields)
+        guard accountEpoch == epoch else { return }
+        try discardShare(marked)
+        reviewingShares = false
+        guard inFront else { return }
+        if case .paste = action {
+            notices.confirm(String(localized: "Pasted without Return", table: "Share"))
+        } else {
+            notices.confirm(String(localized: "Sent to \(target.title)", table: "Share"))
         }
-    }
-
-    private func dosiTargetComputer(_ device: String?) -> DosiComputer? {
-        guard let device else { return dosiComputer }
-        return trustedDosiComputer(device)
-    }
-
-    private func connectDosiCanvas(on computer: DosiComputer, stillValid: () -> Bool) async -> Bool {
-        if dosi.canvas(on: computer.device) == nil {
-            _ = await waitUntil(seconds: 5, while: stillValid) { dosi.canvas(on: computer.device) != nil }
-        }
-        guard stillValid(), trustedDosiComputer(computer.device) != nil,
-              let canvas = dosi.canvas(on: computer.device), canvas.isOwner else { return false }
-        if canvas.isConnected {
-            return true
-        }
-        guard canvas.canOpen else { return false }
-        try? await sessions.open(canvas.id)
-        let ready = await waitUntil(seconds: 8, while: stillValid) {
-            dosi.canvas(on: computer.device)?.isConnected == true
-        }
-        return ready && stillValid()
-    }
-
-    private func prepareAttachments(for item: ShareInbox.Item, inbox: ShareInbox) async -> DraftAttachments? {
-        let attachments = DraftAttachments()
-        for file in inbox.files(of: item) {
-            attachments.attach(file: { file }, copied: false)
-        }
-        await attachments.prepared()
-        guard attachments.refusal == nil, attachments.pictures.count + attachments.files.count == item.names.count else {
-            return nil
-        }
-        return attachments
-    }
-
-    private func fallbackToDosiComposer(_ item: ShareInbox.Item, inbox: ShareInbox, message: String) async {
-        let trimmed = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            dosi.draft = dosi.draft.isEmpty ? trimmed : dosi.draft + "\n" + trimmed
-        }
-        for file in inbox.files(of: item) {
-            dosi.attachments.attach(file: { try await FileCopy.make(of: file) }, copied: true)
-        }
-        await dosi.attachments.prepared()
-        try? inbox.remove(item)
-        notices.show(message)
-    }
-
-    private func fallbackToChatComposer(_ item: ShareInbox.Item, chat: SessionChat, inbox: ShareInbox, message: String) async {
-        let trimmed = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            chat.write(trimmed)
-        }
-        for file in inbox.files(of: item) {
-            chat.attachments.attach(file: { try await FileCopy.make(of: file) }, copied: true)
-        }
-        await chat.attachments.prepared()
-        try? inbox.remove(item)
-        notices.show(message)
-    }
-
-    private func waitUntil(seconds: Int, while stillValid: () -> Bool, _ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while !Task.isCancelled, stillValid() {
-            if condition() {
-                return true
-            }
-            if ContinuousClock.now >= deadline {
-                return false
-            }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return false
     }
 }

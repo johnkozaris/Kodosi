@@ -39,49 +39,7 @@ struct NotesKey: View {
     }
 }
 
-extension View {
-    func myNotes(sheet: Bool) -> some View {
-        modifier(NotesPresentation(sheet: sheet))
-    }
-}
-
-private struct NotesPresentation: ViewModifier {
-    @Environment(AppModel.self) private var model
-    @Environment(\.theme) private var theme
-    let sheet: Bool
-    @State private var up = false
-
-    private var notes: MyNotes {
-        model.notes
-    }
-
-    private var inSheet: Binding<Bool> {
-        Binding(
-            get: { up && notes.raised },
-            set: { shown in
-                if !shown {
-                    notes.lower()
-                }
-            },
-        )
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .sheet(isPresented: inSheet) {
-                NotesHostView(inSheet: true)
-                    .presentationSizing(.page)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-                    .kodosiSheet(fill: theme.colors.surface)
-            }
-            .onChange(of: notes.raised, initial: true) { _, raised in
-                up = raised && sheet
-            }
-    }
-}
-
-private struct NotesHostView: View {
+struct NotesHostView: View {
     @Environment(AppModel.self) private var model
     @State private var starting: NewSessionRequest?
     @State private var startedChat: String?

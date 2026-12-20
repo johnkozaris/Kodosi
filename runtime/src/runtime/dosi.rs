@@ -181,7 +181,7 @@ impl Runtime {
         });
         match sent {
             Ok(()) => self.dosi_answer(command, out, None),
-            Err(error) => self.error(command, &error),
+            Err(error) => self.error(command, &error.before_send()),
         }
     }
 

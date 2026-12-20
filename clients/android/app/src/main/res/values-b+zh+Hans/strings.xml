@@ -864,10 +864,10 @@
     <string name="dosi_act_other_doing_about">正在使用 %1$s</string>
     <string name="share_sign_in">请先登录 Kodosi，然后再分享。</string>
     <string name="share_pending">请先完成 Kodosi 中已打开的分享，然后再试。</string>
-    <string name="share_draft_full">草稿中放不下这些文件。请重试或选择其他发送目标。</string>
+    <string name="share_not_ready">此目标尚未就绪。请稍候或选择其他目标。</string>
     <string name="share_unreadable">Kodosi 无法打开这些共享项目。请尝试减少数量或在 Kodosi 中直接选择。</string>
     <string name="share_text_too_long">这段文字太长，无法作为一条消息发送。请缩短后再分享。</string>
-    <string name="share_send_title">发送到 Kodosi</string>
+    <string name="share_answer_first">请先在会话中回应请求。</string>
     <string name="share_add_message">添加留言</string>
     <string name="share_choose_computer">选择电脑</string>
     <string name="share_session_unavailable">此会话已不可用。</string>

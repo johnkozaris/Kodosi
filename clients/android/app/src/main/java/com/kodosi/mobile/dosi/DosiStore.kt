@@ -484,10 +484,10 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
     fun see() = state.update { it.copy(seenTurn = it.items.lastOrNull()?.turn) }
 
-    internal fun canSubmit(account: AccountState): Boolean {
+    internal fun canSubmit(account: AccountState, hasFiles: Boolean = draft.attachments.items.isNotEmpty()): Boolean {
         val current = state.value
         if (!account.isReady || !account.online || !current.connected || current.computer(account) == null) return false
-        if (draft.attachments.items.isEmpty()) return true
+        if (!hasFiles) return true
         val canvas = current.canvas(account) ?: return false
         return canvas.isConnected && canvas.hostDeviceId in account.onlineHosts
     }

@@ -76,6 +76,11 @@ struct SessionsHome: View {
             arrived(old, new)
         }
         .accessibilityIdentifier("terminals.home")
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !model.pendingShares.isEmpty {
+                PendingSharesButton()
+            }
+        }
     }
 
     private static let folderIndent: CGFloat = 8

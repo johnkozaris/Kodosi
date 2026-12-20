@@ -143,6 +143,18 @@ pub(crate) fn encode_control(control: &TerminalControl) -> Result<Vec<u8>> {
                 std::str::from_utf8(bytes).map_err(|_| invalid("A message must be text."))?;
             json!({"type":"message","text":text})
         }
+        TerminalControl::Paste { names, text } => {
+            if names.len() > crate::terminal::MOST_PASTED_FILES
+                || names
+                    .iter()
+                    .any(|name| !crate::terminal::is_file_name(name))
+                || text.len() > crate::terminal::MOST_PASTED_TEXT
+                || names.is_empty() && text.is_empty()
+            {
+                return Err(invalid("Invalid terminal paste."));
+            }
+            json!({"type":"paste","names":names,"text":text})
+        }
         TerminalControl::Focus { focused } => json!({"type":"focus","focused":focused}),
         TerminalControl::Interrupt => json!({"type":"interrupt"}),
         TerminalControl::Close => json!({"type":"close"}),
@@ -199,6 +211,14 @@ pub(crate) fn decode_control(value: &[u8]) -> Result<TerminalControl> {
         "message" => Ok(TerminalControl::Message {
             bytes: text(&value, "text")?.as_bytes().to_vec(),
         }),
+        "paste" => {
+            let control = TerminalControl::Paste {
+                names: serde_json::from_value(value["names"].clone())?,
+                text: text(&value, "text")?.to_owned(),
+            };
+            encode_control(&control)?;
+            Ok(control)
+        }
         "interrupt" => Ok(TerminalControl::Interrupt),
         "close" => Ok(TerminalControl::Close),
         "canvas" => {

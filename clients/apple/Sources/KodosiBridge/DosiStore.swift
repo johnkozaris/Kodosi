@@ -229,8 +229,9 @@ public final class DosiStore {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pictures.isEmpty || !files.isEmpty else { return }
         let owner = attachments
+        let conversation = snapshot?.conversation?.id
         @MainActor func send(_ written: [URL]) async throws {
-            guard attachments === owner else { throw CancellationError() }
+            guard attachments === owner, snapshot?.conversation?.id == conversation else { throw RuntimeError.unavailable }
             var fields: [String: JSONValue] = ["text": .string(text)]
             fields["context"] = context.json
             fields["device"] = computer.map { .string($0.device) }

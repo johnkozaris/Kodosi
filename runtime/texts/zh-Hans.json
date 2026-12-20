@@ -225,6 +225,7 @@
 "The browsers of a computer are in the app on that computer.": "一台电脑的浏览器位于那台电脑上的应用中。",
 "The canvas could not read the file.": "画布无法读取该文件。",
 "The canvas did not take the file.": "画布未接收该文件。",
+"This terminal cannot safely paste these line breaks or control characters.": "此终端无法安全地粘贴这些换行符或控制字符。",
 "The canvas is busy. Try again in a moment.": "画布正忙。请稍后重试。",
 "The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "画布可显示页面（HTML、Markdown、文本）、图片、文档、工作表、演示文稿和 PDF。",
 "The connection closed before the session's computer confirmed the operation, and Kodosi did not send it again.": "会话所在的电脑确认此操作前连接已关闭，Kodosi 没有重新发送。",

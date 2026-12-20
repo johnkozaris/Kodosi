@@ -3,23 +3,32 @@ package com.kodosi.mobile.share
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.chat.ChatAttachments
-import kotlinx.coroutines.CompletableDeferred
+import com.kodosi.mobile.chat.DraftAttachments
 
 sealed interface ShareDestination {
     data class Dosi(val device: String?) : ShareDestination
 
-    data class Session(val id: String) : ShareDestination
+    data class Session(val id: String, val incarnation: String? = null) : ShareDestination
 }
 
 internal class IncomingShare(
     val account: String,
-    val text: String,
+    text: String,
     val streams: List<Uri>,
     val shortcutId: String? = null
 ) {
-    val released = CompletableDeferred<Unit>()
+    val words = TextFieldState(text)
+    val attachments = DraftAttachments({ sending }) { failure = null }
+    var ready by mutableStateOf(false)
+    var sending by mutableStateOf(false)
+    var failure by mutableStateOf<String?>(null)
+    var unconfirmed by mutableStateOf(false)
 
     class TextTooLong : IllegalArgumentException()
 
@@ -35,16 +44,10 @@ internal class IncomingShare(
             else -> null
         }
 
-    fun combine(note: CharSequence): String {
-        val trimmed = note.toString().trim()
-        if (trimmed.isEmpty()) return text
-        if (text.isEmpty()) {
-            if (trimmed.encodeToByteArray().size > MAX_TEXT_BYTES) throw TextTooLong()
-            return trimmed
-        }
-        val combined = "$text\n$trimmed"
-        if (combined.encodeToByteArray().size > MAX_TEXT_BYTES) throw TextTooLong()
-        return combined
+    fun message(): String {
+        val text = words.text.toString().trim()
+        if (text.encodeToByteArray().size > MAX_TEXT_BYTES) throw TextTooLong()
+        return text
     }
 
     companion object {
@@ -86,12 +89,19 @@ internal class IncomingShare(
                         require(files.size <= mostFiles)
                         files.forEach(::addUri)
                     }
-                    val captions = intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT)
-                    if (captions != null) {
-                        require(captions.size <= mostFiles)
-                        captions.forEach(::addText)
-                    } else {
-                        addText(intent.getCharSequenceExtra(Intent.EXTRA_TEXT))
+                    // Senders use both the single-caption and per-file forms of EXTRA_TEXT.
+                    @Suppress("DEPRECATION")
+                    when (val captions = intent.extras?.get(Intent.EXTRA_TEXT)) {
+                        null -> Unit
+
+                        is CharSequence -> addText(captions)
+
+                        is List<*> -> {
+                            require(captions.size <= mostFiles)
+                            captions.forEach { addText(it as CharSequence?) }
+                        }
+
+                        else -> throw IllegalArgumentException()
                     }
                 }
 

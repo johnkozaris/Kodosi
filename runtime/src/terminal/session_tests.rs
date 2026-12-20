@@ -832,7 +832,7 @@ exec /bin/cat",
     bytes.resize(70_000, 5);
     let picture = Picture::new(Bytes::from(bytes.clone())).expect("picture");
     session
-        .paste(Paste::Picture(picture.clone()))
+        .paste(vec![picture.clone().into_file()], vec![], String::new())
         .await
         .expect("pasted picture");
     let echoed = wait_text(&mut subscription, b"\x1b[201~").await;
@@ -853,20 +853,24 @@ exec /bin/cat",
     );
     assert_eq!(std::fs::read(&path).expect("saved picture"), bytes);
     session
-        .paste(Paste::Picture(picture))
+        .paste(vec![picture.into_file()], vec![], String::new())
         .await
         .expect("pasted again");
     wait_text(&mut subscription, path.to_str().expect("path").as_bytes()).await;
     session
-        .paste(Paste::Files(vec![
-            PathBuf::from("/work/A plan.md"),
-            PathBuf::from("/work/notes.txt"),
-        ]))
+        .paste(
+            vec![],
+            vec![
+                PathBuf::from("/work/A plan.md"),
+                PathBuf::from("/work/notes.txt"),
+            ],
+            "two\nlines".into(),
+        )
         .await
         .expect("pasted files");
     wait_text(
         &mut subscription,
-        b"\x1b[200~/work/A\\ plan.md /work/notes.txt\x1b[201~",
+        b"\x1b[200~/work/A\\ plan.md /work/notes.txt two\nlines\x1b[201~",
     )
     .await;
     session.close().await.expect("close");

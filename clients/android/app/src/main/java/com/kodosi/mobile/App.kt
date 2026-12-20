@@ -85,7 +85,6 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.canvas.CanvasScreen
 import com.kodosi.mobile.canvas.canvasPart
-import com.kodosi.mobile.chat.DraftThumbnailSide
 import com.kodosi.mobile.dosi.DosiScreen
 import com.kodosi.mobile.dosi.canvas
 import com.kodosi.mobile.machines.ComputerScreen
@@ -104,9 +103,7 @@ import com.kodosi.mobile.sessions.SessionScreen
 import com.kodosi.mobile.sessions.SessionsScreen
 import com.kodosi.mobile.settings.LicensesScreen
 import com.kodosi.mobile.settings.SettingsScreen
-import com.kodosi.mobile.share.ShareDestination
 import com.kodosi.mobile.share.ShareSheet
-import com.kodosi.mobile.share.deliverShare
 import com.kodosi.mobile.sharing.SharingQuestion
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiNotice
@@ -683,39 +680,9 @@ private fun Home(model: AppModel) {
     starting?.let { request ->
         NewSessionSheet(model, request, dismiss = { starting = null }, started = openHere)
     }
-    val incomingShare = model.incomingShare?.takeIf { it.account == account.userId }
-    val shareScope = androidx.compose.runtime.rememberCoroutineScope()
-    val shareSide = with(LocalDensity.current) { DraftThumbnailSide.roundToPx() }
-    var sendingShare by remember(incomingShare) { mutableStateOf<ShareDestination?>(null) }
-    var shareFailure by remember(incomingShare) { mutableStateOf<String?>(null) }
-    // Always require an explicit tap in ShareSheet so third-party apps cannot bypass confirmation via EXTRA_SHORTCUT_ID.
+    val incomingShare = model.incomingShare?.takeIf { it.ready && it.account == account.userId }
     if (incomingShare != null) {
-        ShareSheet(
-            model = model,
-            share = incomingShare,
-            sending = sendingShare,
-            failure = shareFailure,
-            onSend = { destination, note ->
-                if (sendingShare != null) return@ShareSheet
-                sendingShare = destination
-                shareFailure = null
-                shareScope.launch {
-                    val error = deliverShare(
-                        model = model,
-                        context = context,
-                        share = incomingShare,
-                        destination = destination,
-                        note = note,
-                        side = shareSide,
-                        openDosi = { openDraft(null) },
-                        openSession = ::openDraft
-                    )
-                    sendingShare = null
-                    if (error != null) shareFailure = error
-                }
-            },
-            onDismiss = { model.dismissShare(incomingShare) }
-        )
+        ShareSheet(model, incomingShare, visibleSessionId, ::openDraft)
     }
     val approvals by model.sharing.waiting.collectAsStateWithLifecycle()
     approvals.firstOrNull()?.let { approval ->

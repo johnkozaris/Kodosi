@@ -225,6 +225,7 @@
 "The browsers of a computer are in the app on that computer.": "Les navigateurs d'un ordinateur se trouvent dans l'app de cet ordinateur.",
 "The canvas could not read the file.": "Le canvas n'a pas pu lire le fichier.",
 "The canvas did not take the file.": "Le canvas n'a pas accepté le fichier.",
+"This terminal cannot safely paste these line breaks or control characters.": "Ce terminal ne peut pas coller ces sauts de ligne ou caractères de contrôle en toute sécurité.",
 "The canvas is busy. Try again in a moment.": "Le canvas est occupé. Réessayez dans un instant.",
 "The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "Le canvas affiche des pages (HTML, Markdown, texte), des images, des documents, des feuilles de calcul, des présentations et des PDF.",
 "The connection closed before the session's computer confirmed the operation, and Kodosi did not send it again.": "La connexion s'est fermée avant que l'ordinateur de la session confirme l'opération, et Kodosi ne l'a pas renvoyée.",
