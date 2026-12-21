@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import re
-import shutil
 import sys
 from collections.abc import Iterable
 from pathlib import Path
@@ -37,17 +36,19 @@ def outline(name: str) -> str:
 def publish(about: str, files: dict[Path, bytes], owned: Iterable[Path] = ()) -> None:
     parser = argparse.ArgumentParser(description=about)
     parser.add_argument("--check", action="store_true", help="write nothing, and fail if a file differs")
-    owned = list(owned)
-    if not parser.parse_args().check:
-        for folder in owned:
-            shutil.rmtree(folder, ignore_errors=True)
-        for path, data in files.items():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
-        return
     present = {path for folder in owned for path in folder.rglob("[!.]*") if path.is_file()}
+    extra = present - files.keys()
     differ = {path for path, data in files.items() if not path.is_file() or path.read_bytes() != data}
-    if stale := sorted(differ | (present - files.keys())):
+    if not parser.parse_args().check:
+        for path in extra:
+            path.unlink()
+            if not any(path.parent.iterdir()):
+                path.parent.rmdir()
+        for path in differ:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(files[path])
+        return
+    if stale := sorted(differ | extra):
         generator = Path(sys.argv[0]).resolve().relative_to(ROOT)
         listed = "".join(f"\n  {path.relative_to(ROOT)}" for path in stale)
         raise SystemExit(

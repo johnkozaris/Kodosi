@@ -207,4 +207,5 @@ def generated() -> dict[Path, bytes]:
 
 
 if __name__ == "__main__":
-    icons.publish(__doc__, generated(), owned=[CATALOG])
+    # The Talk catalog also contains hand-authored colors.
+    icons.publish(__doc__, generated(), owned=[CATALOG, *TALK_CATALOG.glob("kodosi.*.symbolset")])
