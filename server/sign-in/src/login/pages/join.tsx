@@ -370,6 +370,7 @@ function Steps({
         method="post"
         noValidate
         onSubmit={(event) => {
+          if (event.submitter?.getAttribute("name") === "cancel-aia") return;
           if (step !== last || !sound()) {
             event.preventDefault();
             if (step !== last) next();
