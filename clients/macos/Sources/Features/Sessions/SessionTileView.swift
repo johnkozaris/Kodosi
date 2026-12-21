@@ -230,8 +230,11 @@ struct SessionTileView: View, Equatable {
         if !projectEmbedded, !isSelected { select() }
         if deps.typeAhead.isHolding {
             let chat = deps.chats.chat(session.id)
+            let message = chat.replyTarget
+            let draft = chat.attachments
             deps.typeAhead.deliver(to: session.id) { target in
-                chat.canWriteMessage && (target as? ComposerTextView)?.acceptsInput(for: chat.attachments) == true
+                chat.canWriteMessage && chat.replyTarget == message && chat.attachments === draft
+                    && (target as? ComposerTextView)?.acceptsInput(for: draft) == true
             }
         }
     }

@@ -1,5 +1,6 @@
 #include "presentation/TerminalTypeAhead.hpp"
 
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QTest>
 #include <QWindow>
@@ -14,6 +15,14 @@ public:
     QObject* focusObject() const override { return focus; }
 
 protected:
+    bool event(QEvent* event) override
+    {
+        if (event->type() != QEvent::InputMethod)
+            return QWindow::event(event);
+        typed += static_cast<QInputMethodEvent*>(event)->commitString();
+        return true;
+    }
+
     void keyPressEvent(QKeyEvent* event) override { typed += event->text(); }
     void keyReleaseEvent(QKeyEvent*) override { ++released; }
 };
@@ -45,9 +54,14 @@ private slots:
         QVERIFY(typeAhead.holding());
         QVERIFY(window.typed.isEmpty());
         typeAhead.deliver(QStringLiteral("new"), &window);
-        QVERIFY(!typeAhead.holding());
+        QInputMethodEvent commit;
+        commit.setCommitString(QStringLiteral("文"));
+        QCoreApplication::sendEvent(&window, &commit);
+        QKeyEvent key(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, QStringLiteral("a"));
+        QCoreApplication::sendEvent(&window, &key);
+        QVERIFY(window.typed.isEmpty());
         QCoreApplication::sendPostedEvents(&typeAhead, QEvent::MetaCall);
-        QCOMPARE(window.typed, QStringLiteral("ls"));
+        QCOMPARE(window.typed, QStringLiteral("ls文a"));
         QCOMPARE(window.released, 2);
     }
     void droppedKeysReachNothing()
@@ -56,6 +70,8 @@ private slots:
         kodosi::TerminalTypeAhead typeAhead;
         typeAhead.hold(&window, QStringLiteral("request"));
         type(&window, "rm");
+        typeAhead.expect(QStringLiteral("request"), QStringLiteral("old"));
+        typeAhead.deliver(QStringLiteral("old"), &window);
         typeAhead.drop();
         typeAhead.hold(&window, QStringLiteral("next"));
         typeAhead.expect(QStringLiteral("next"), QStringLiteral("new"));
@@ -63,6 +79,19 @@ private slots:
         typeAhead.deliver(QStringLiteral("new"), &window);
         QCoreApplication::sendPostedEvents(&typeAhead, QEvent::MetaCall);
         QCOMPARE(window.typed, QStringLiteral("ls"));
+    }
+    void aQuestionCannotInheritKeysQueuedForAMessage()
+    {
+        KeyWindow window;
+        kodosi::TerminalTypeAhead typeAhead;
+        typeAhead.hold(&window, QStringLiteral("request"));
+        type(&window, "private");
+        typeAhead.expect(QStringLiteral("request"), QStringLiteral("new"));
+        bool asking = false;
+        typeAhead.deliver(QStringLiteral("new"), &window, [&asking] { return !asking; });
+        asking = true;
+        QCoreApplication::sendPostedEvents(&typeAhead, QEvent::MetaCall);
+        QVERIFY(window.typed.isEmpty());
     }
     void changingFocusCannotRedirectHeldInput()
     {

@@ -15,6 +15,9 @@
 #include <optional>
 #include <utility>
 
+class QJSValue;
+Q_MOC_INCLUDE("QJSValue")
+
 namespace kodosi {
 class DesktopSettings;
 class DesktopStateModel;
@@ -56,7 +59,7 @@ public:
     Q_INVOKABLE bool input(const QString& sessionId, const QString& text);
     Q_INVOKABLE bool pastePicture(const QString& sessionId, const QString& path);
     Q_INVOKABLE bool pasteFiles(const QString& sessionId, const QStringList& paths);
-    Q_INVOKABLE void giveTypedKeys(const QString& sessionId, QObject* target);
+    Q_INVOKABLE void giveTypedKeys(const QString& sessionId, QObject* target, const QJSValue& accepts);
     Q_INVOKABLE void pickFace(const QString& sessionId, const QString& face);
     Q_INVOKABLE void arrange(const QStringList& sessionIds);
     Q_INVOKABLE void markUnread(const QString& sessionId, bool unread);

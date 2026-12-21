@@ -65,6 +65,7 @@
         }
 
         @Environment(\.theme) private var theme
+        @Environment(\.chatDraft) private var chat
         @Binding public var text: String
         public let placeholder: String
         public let enabled: Bool
@@ -159,11 +160,12 @@
             view.selectedTextAttributes = [.backgroundColor: NSColor(theme.colors.accent.opacity(0.32))]
             view.placeholderColor = NSColor(theme.colors.inkFaint)
             view.placeholder = placeholder
-            let editable = enabled && context.environment.isEnabled && context.environment.onScreen
-            view.isEditable = editable
-            view.isSelectable = editable
-            view.attachments = editable ? context.environment.composerAttachments : nil
+            let interactive = enabled && context.environment.isEnabled && context.environment.onScreen
             view.takesKeys = context.environment.chatTakesKeys
+            // Clicking an inactive tile can still select it, but only its active editor takes input.
+            view.isEditable = interactive && view.takesKeys
+            view.isSelectable = interactive
+            view.attachments = interactive ? context.environment.composerAttachments : nil
             view.setAccessibilityIdentifier(identifier)
             view.setAccessibilityLabel(accessibilityLabelText ?? placeholder)
             view.setAccessibilityPlaceholderValue(placeholder)
@@ -180,10 +182,10 @@
                 coordinator.reportCaret(view, async: true)
             }
 
-            if !editable || !view.takesKeys { scroll.cancelPendingFocus() }
-            if coordinator.lastFocusRequest != focusRequest || (!editable && coordinator.viewFocused) {
+            if !view.isEditable { scroll.cancelPendingFocus() }
+            if coordinator.lastFocusRequest != focusRequest || (!view.isEditable && coordinator.viewFocused) {
                 coordinator.lastFocusRequest = focusRequest
-                if editable, view.takesKeys, focusRequest.take {
+                if view.isEditable, focusRequest.take {
                     scroll.requestFocusWhenAttached()
                 } else {
                     scroll.cancelPendingFocus()
@@ -215,6 +217,7 @@
             var viewFocused = false
             var lastFocusRequest = FocusRequest()
             var lastCaretToken = -1
+            private var target: ChatTarget?
             private var lastReportedCaret: Int? = -1
             /// Dedicated undo manager avoids crashes if AppKit's window undo stack outlives this view.
             let undo = UndoManager()
@@ -229,12 +232,13 @@
 
             func applyDraft(to view: NSTextView) {
                 let text = parent.text
-                guard !updatingFromView, view.string != text else { return }
+                let next = parent.chat?.replyTarget
+                guard !updatingFromView, view.string != text || target != next else { return }
+                target = next
                 updatingFromBinding = true
+                view.breakUndoCoalescing()
                 view.string = text
-                if text.isEmpty {
-                    undo.removeAllActions()
-                }
+                undo.removeAllActions()
                 view.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
                 updatingFromBinding = false
                 view.needsDisplay = true
@@ -293,8 +297,8 @@
             public func textView(_ view: NSTextView, doCommandBy selector: Selector) -> Bool {
                 switch selector {
                 case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-                    guard (view as? ComposerTextView)?.ownsKeyboard == true else { return true }
-                    let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+                    guard let view = view as? ComposerTextView, view.ownsKeyboard else { return true }
+                    let modifiers = view.keyModifiers
                     if modifiers.contains(.shift) || modifiers.contains(.option) {
                         view.insertNewlineIgnoringFieldEditor(nil)
                     } else {
@@ -434,6 +438,15 @@
         var onFocusChange: ((Bool) -> Void)?
         weak var attachments: DraftAttachments?
         var takesKeys = false
+        private(set) var keyModifiers: NSEvent.ModifierFlags = []
+
+        override public func keyDown(with event: NSEvent) {
+            // A replayed key can differ from NSApp.currentEvent.
+            let previous = keyModifiers
+            keyModifiers = event.modifierFlags
+            defer { keyModifiers = previous }
+            super.keyDown(with: event)
+        }
 
         public func acceptsInput(for draft: DraftAttachments) -> Bool {
             ownsKeyboard && attachments === draft
@@ -468,7 +481,7 @@
         }
 
         private func attach(from board: NSPasteboard) -> Bool {
-            isEditable && !isHiddenOrHasHiddenAncestor && attachments?.attach(from: board) == true
+            isSelectable && !isHiddenOrHasHiddenAncestor && attachments?.attach(from: board) == true
         }
 
         var placeholder = "" {

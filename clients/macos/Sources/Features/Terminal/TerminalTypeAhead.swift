@@ -33,7 +33,9 @@ final class TerminalTypeAhead {
                 return event
             }
             if event.modifierFlags.contains(.command) {
-                guard event.charactersIgnoringModifiers?.lowercased() == "v" else {
+                guard event.charactersIgnoringModifiers?.lowercased() == "v",
+                      event.modifierFlags.isDisjoint(with: [.control, .option, .shift])
+                else {
                     drop()
                     return event
                 }
@@ -52,13 +54,14 @@ final class TerminalTypeAhead {
     }
 
     func deliver(to id: String, accepts: @escaping (NSView) -> Bool) {
-        guard id == terminal, let window else { return }
-        let held = keys
-        let paste = clipboard
-        drop()
-        guard !held.isEmpty else { return }
-        // AppKit finishes the first-responder change after the focus callback.
-        DispatchQueue.main.async { [weak window] in
+        guard id == terminal, let request else { return }
+        // Keep capturing until AppKit has finished changing the first responder.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.request == request else { return }
+            let held = keys
+            let paste = clipboard
+            let window = window
+            drop()
             guard let window, let target = window.firstResponder as? NSView else { return }
             for event in held {
                 guard window.isKeyWindow, window.firstResponder === target, !target.isHiddenOrHasHiddenAncestor,

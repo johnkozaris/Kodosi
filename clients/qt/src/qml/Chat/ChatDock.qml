@@ -60,6 +60,7 @@ Item {
     component DraftRemoveKey: AbstractButton {
         id: removeKey
 
+        enabled: !root.chat.sending
         width: 20
         height: 20
         hoverEnabled: true
@@ -670,8 +671,15 @@ Item {
                     objectName: "chat.input"
                     Accessible.id: objectName
                     Accessible.name: placeholderText
-                    onActiveFocusChanged: if (activeFocus && !root.chat.asking)
-                        Models.SessionActions.giveTypedKeys(root.sessionId, field)
+                    onActiveFocusChanged: {
+                        if (!activeFocus || root.chat.asking)
+                            return
+                        const chat = root.chat
+                        const draft = chat.draftVersion
+                        Models.SessionActions.giveTypedKeys(root.sessionId, field, () =>
+                            field.Window.active && field.enabled && field.visible && chat === root.chat
+                            && chat.sessionId === root.sessionId && chat.canWrite && !chat.asking && chat.draftVersion === draft)
+                    }
                     Component.onCompleted: text = root.chat.draft
                     onTextChanged: root.chat.draft = text
                     Keys.onPressed: event => {

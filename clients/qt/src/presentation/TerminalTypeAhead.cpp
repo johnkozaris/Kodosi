@@ -1,6 +1,8 @@
 #include "presentation/TerminalTypeAhead.hpp"
 
-#include <QCoreApplication>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 
 #include <chrono>
@@ -27,7 +29,8 @@ void TerminalTypeAhead::hold(QWindow* window, const QString& request)
         return;
     m_request = request;
     m_window = window;
-    m_window->installEventFilter(this);
+    // IME commits go directly to the focused object, shortcuts to the shortcut owner.
+    QCoreApplication::instance()->installEventFilter(this);
     m_expiry.start();
 }
 
@@ -41,20 +44,19 @@ void TerminalTypeAhead::expect(const QString& request, const QString& sessionId)
         m_terminal = sessionId;
 }
 
-void TerminalTypeAhead::deliver(const QString& sessionId, QObject* target)
+void TerminalTypeAhead::deliver(const QString& sessionId, QObject* target, std::function<bool()> accepts)
 {
     if (!holding() || sessionId.isEmpty() || sessionId != m_terminal)
         return;
-    auto keys = std::move(m_keys);
-    const auto window = m_window;
-    drop();
-    if (keys.empty() || !target)
-        return;
-    // The focus change finishes after the QML callback. Never forward a key
-    // through the window to whichever editor happens to be active by then.
-    QMetaObject::invokeMethod(this, [window, receiver = QPointer<QObject>(target), keys = std::move(keys)] {
+    // Keep capturing until the focus change has finished. A cancelled launch owns no later keys.
+    QMetaObject::invokeMethod(this, [this, request = m_request, receiver = QPointer<QObject>(target), accepts = std::move(accepts)] {
+        if (m_request != request)
+            return;
+        const auto window = m_window;
+        auto keys = std::move(m_keys);
+        drop();
         for (const auto& key : keys) {
-            if (!window || !receiver || window->focusObject() != receiver)
+            if (!window || !receiver || window->focusObject() != receiver || (accepts && !accepts()))
                 break;
             QCoreApplication::sendEvent(receiver, key.get());
         }
@@ -64,8 +66,12 @@ void TerminalTypeAhead::deliver(const QString& sessionId, QObject* target)
 void TerminalTypeAhead::drop()
 {
     m_expiry.stop();
-    if (m_window)
-        m_window->removeEventFilter(this);
+    if (auto* app = QCoreApplication::instance())
+        app->removeEventFilter(this);
+    disconnect(m_clipboardWatch);
+    m_clipboardWatch = {};
+    m_clipboardChanged = false;
+    m_watchSelection = false;
     m_window = nullptr;
     m_request.clear();
     m_terminal.clear();
@@ -73,18 +79,51 @@ void TerminalTypeAhead::drop()
     m_keys.clear();
 }
 
-bool TerminalTypeAhead::eventFilter(QObject*, QEvent* event)
+bool TerminalTypeAhead::eventFilter(QObject* target, QEvent* event)
 {
     const auto type = event->type();
-    if (type == QEvent::WindowDeactivate || type == QEvent::MouseButtonPress || type == QEvent::TouchBegin)
+    if (!m_window || type == QEvent::Shortcut || type == QEvent::MouseButtonPress || type == QEvent::TouchBegin
+        || (target == m_window && type == QEvent::WindowDeactivate)) {
         drop();
+        return false;
+    }
+    // Never submit a partial message after its pending paste became invalid.
+    if (m_clipboardChanged && (type == QEvent::KeyPress || type == QEvent::KeyRelease || type == QEvent::InputMethod))
+        return target == m_window || target == m_window->focusObject();
+    if (type == QEvent::InputMethod && (target == m_window || target == m_window->focusObject())) {
+        const auto commit = static_cast<QInputMethodEvent*>(event)->commitString();
+        if (!commit.isEmpty() && m_keys.size() < maximumKeys) {
+            auto input = std::make_unique<QInputMethodEvent>();
+            input->setCommitString(commit);
+            m_keys.push_back(std::move(input));
+        }
+        return true;
+    }
+    if (target != m_window)
+        return false;
     if (type != QEvent::KeyPress && type != QEvent::KeyRelease)
         return false;
-    const auto key = static_cast<QKeyEvent*>(event)->key();
+    const auto* pressed = static_cast<QKeyEvent*>(event);
+    const auto key = pressed->key();
     if (type == QEvent::KeyRelease && !m_pressed.remove(key))
         return false;
-    if (type == QEvent::KeyPress)
+    if (type == QEvent::KeyPress) {
         m_pressed.insert(key);
+        const bool paste = pressed->matches(QKeySequence::Paste)
+            || (key == Qt::Key_V && pressed->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier));
+        if (paste && key == Qt::Key_Insert)
+            m_watchSelection = true;
+        if (paste && !m_clipboardWatch) {
+            m_clipboardWatch = connect(QGuiApplication::clipboard(), &QClipboard::changed, this,
+                [this, beforePaste = m_keys.size()](QClipboard::Mode mode) {
+                    const bool relevant = mode == QClipboard::Clipboard || (m_watchSelection && mode == QClipboard::Selection);
+                    if (!relevant || m_clipboardChanged)
+                        return;
+                    m_keys.resize(beforePaste);
+                    m_clipboardChanged = true;
+                });
+        }
+    }
     if (m_keys.size() < maximumKeys)
         m_keys.emplace_back(event->clone());
     return true;

@@ -9,6 +9,7 @@
 
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QJsonValue>
 #include <QUuid>
@@ -159,9 +160,12 @@ bool SessionActionsModel::activateInProject(const QString& id)
     return opened;
 }
 
-void SessionActionsModel::giveTypedKeys(const QString& id, QObject* target)
+void SessionActionsModel::giveTypedKeys(const QString& id, QObject* target, const QJSValue& accepts)
 {
-    m_typeAhead.deliver(id, target);
+    m_typeAhead.deliver(id, target, [accepts] {
+        const auto result = accepts.call();
+        return result.isBool() && result.toBool();
+    });
 }
 
 void SessionActionsModel::pickFace(const QString& id, const QString& face)

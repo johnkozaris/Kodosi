@@ -152,7 +152,13 @@ Item {
         reportShown();
     }
     onShownChanged: reportShown()
-    onTakesKeysChanged: if (takesKeys) Models.SessionActions.giveTypedKeys(sessionId, terminal)
+    onTakesKeysChanged: {
+        if (!takesKeys)
+            return;
+        const id = sessionId;
+        Models.SessionActions.giveTypedKeys(id, terminal, () =>
+            root.Window.active && root.sessionId === id && root.takesKeys && terminal.visible && terminal.enabled);
+    }
 
     Connections {
         function onModelReset() {
