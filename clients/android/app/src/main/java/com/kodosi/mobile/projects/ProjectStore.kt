@@ -68,9 +68,9 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         }
         state.update { current ->
             val previous = current.snapshots[next.projectId]
+            val latest = previous?.messages?.maxOfOrNull { it.position } ?: 0
             val fresh = previous != null && next.messages.any {
-                it.position > (previous.messages.maxOfOrNull { message -> message.position } ?: 0) &&
-                    !it.deleted && !it.isOwn(userId)
+                it.position > latest && !it.deleted && !it.isOwn(userId)
             }
             val cleared = previous != null && next.clearedPosition > previous.clearedPosition
             current.copy(

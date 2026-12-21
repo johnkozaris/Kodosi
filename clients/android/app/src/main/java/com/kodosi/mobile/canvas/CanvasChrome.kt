@@ -82,6 +82,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
+import com.kodosi.mobile.scale
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
@@ -400,11 +401,7 @@ private fun shelfPreview(content: ByteArray, kind: String, directory: File): She
             ImageDecoder.decodeBitmap(
                 ImageDecoder.createSource(ByteBuffer.wrap(content))
             ) { decoder, info, _ ->
-                val scale = 360f / maxOf(info.size.width, info.size.height).coerceAtLeast(360)
-                decoder.setTargetSize(
-                    (info.size.width * scale).toInt().coerceAtLeast(1),
-                    (info.size.height * scale).toInt().coerceAtLeast(1)
-                )
+                decoder.scale(info.size, 360f / maxOf(info.size.width, info.size.height))
             }
         )
 

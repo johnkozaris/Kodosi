@@ -438,7 +438,7 @@ class ScreenFeed(
             return
         }
         viewed = false
-        if (dropped) release()
+        if (dropped) release() else pipes.keepPreview(this)
     }
 
     override fun freeStill() {

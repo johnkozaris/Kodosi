@@ -10,7 +10,6 @@ import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
 import com.kodosi.mobile.sessions.RuntimeSession
-import java.io.ByteArrayOutputStream
 import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +19,8 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 
 class CanvasStore(private val commands: CommandSink, private val words: Words, private val scope: CoroutineScope) {
-    private data class Cached(val session: String, val key: String, val revision: Long)
+    private data class FileKey(val session: String, val key: String)
+    private data class Cached(val revision: Long, val bytes: ByteArray)
 
     /**
      * The runtime's rule for a canvas view (`runtime/src/canvas/view.rs`): a view and an action in, a
@@ -28,7 +28,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
      */
     var viewStep: (ByteArray, ByteArray) -> ByteArray? = { view, action -> NativeRuntime.canvasStep(view, action) }
 
-    private val cache = LinkedHashMap<Cached, ByteArray>(16, 0.75f, true)
+    private val cache = LinkedHashMap<FileKey, Cached>(16, 0.75f, true)
     private val desktops = mutableMapOf<String, DesktopControl>()
 
     /** Each session's canvas view, kept as the runtime gave it, and what it last observed. */
@@ -65,7 +65,6 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         observed = sessions
         val byId = sessions.associateBy { it.id }
         val present = byId.keys
-        cache.keys.removeAll { it.session !in present }
         woken.retainAll(sessions.filter { it.canvas?.browser?.state == "asleep" }.map { it.id }.toSet())
         desktops.entries.removeAll { (id, control) ->
             val session = byId[id]
@@ -96,6 +95,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         }
         views.keys.retainAll(present)
         observedViews.keys.retainAll(present)
+        cache.entries.removeAll { !keeps(it.key, it.value.revision) }
         drawn.value = drawn.value.filterKeys { it in present }
         news.value = news.value.filter { (session, key) -> byId[session]?.canvas?.holds(key) == true }
     }
@@ -193,24 +193,27 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     suspend fun ask(session: String, request: JsonObject): JsonObject =
         commands.request("canvas.request", fields("sessionId" to session, "request" to request)).value("answer")
 
-    fun stored(session: String, item: CanvasItem): ByteArray? = cache[Cached(session, item.key, item.revision)]
+    fun trim() = cache.clear()
+
+    fun stored(session: String, item: CanvasItem): ByteArray? =
+        cache[FileKey(session, item.key)]?.takeIf { it.revision == item.revision }?.bytes
 
     suspend fun content(session: String, item: CanvasItem): ByteArray {
-        val cached = Cached(session, item.key, item.revision)
-        cache[cached]?.let { return it }
+        stored(session, item)?.let { return it }
+        val key = FileKey(session, item.key)
         val epoch = generation
         var revision = item.revision
         repeat(4) {
-            val result = ByteArrayOutputStream()
-            var total: Long? = null
-            while (total == null || result.size().toLong() < total) {
+            var result: ByteArray? = null
+            var offset = 0
+            while (true) {
                 val answer = ask(
                     session,
                     fields(
                         "type" to "read",
                         "key" to item.key,
                         "revision" to revision,
-                        "offset" to result.size()
+                        "offset" to offset
                     )
                 )
                 if (epoch != generation) throw RuntimeFailure(words.accountChanged)
@@ -222,26 +225,38 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
                 val part = answer.string("data")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
                     ?: throw RuntimeFailure(words.didNotWork)
                 if (answer.string("answer") != "part" || answer.string("key") != item.key ||
-                    answer.number("revision") != revision || answer.number("offset") != result.size().toLong() ||
-                    size !in 0..MAX_FILE_BYTES.toLong() || result.size() + part.size > size ||
-                    (part.isEmpty() && result.size().toLong() != size) || (total != null && total != size)
+                    answer.number("revision") != revision || answer.number("offset") != offset.toLong() ||
+                    size !in 0..MAX_FILE_BYTES.toLong() || offset + part.size > size ||
+                    (part.isEmpty() && size != 0L) || (result != null && result.size.toLong() != size)
                 ) {
                     throw RuntimeFailure(words.didNotWork)
                 }
-                total = size
-                result.write(part)
-                if (result.size().toLong() == total) {
-                    val bytes = result.toByteArray()
-                    if (epoch != generation) throw RuntimeFailure(words.accountChanged)
-                    cache[Cached(session, item.key, revision)] = bytes
-                    while (cache.values.sumOf { it.size.toLong() } > MAX_CACHE_BYTES && cache.size > 1) {
-                        cache.remove(cache.keys.first())
-                    }
-                    return bytes
-                }
+                if (result == null && part.size == size.toInt()) return keep(key, revision, part)
+                if (result == null) result = ByteArray(size.toInt())
+                part.copyInto(result, offset)
+                offset += part.size
+                if (offset == result.size) return keep(key, revision, result)
             }
         }
         throw RuntimeFailure(words.didNotWork)
+    }
+
+    private fun keeps(key: FileKey, revision: Long): Boolean {
+        // The first list and a disconnected computer may not show the files yet.
+        val (canvas, connected) = observedViews[key.session] ?: return observed == null
+        return !connected || canvas?.availableFile(key.key)?.revision == revision
+    }
+
+    private fun keep(key: FileKey, revision: Long, bytes: ByteArray): ByteArray {
+        if (!keeps(key, revision) || cache[key]?.let { it.revision > revision } == true) return bytes
+        cache[key] = Cached(revision, bytes)
+        var used = cache.values.sumOf { it.bytes.size.toLong() }
+        val oldest = cache.values.iterator()
+        while (used > MAX_CACHE_BYTES || cache.size > MAX_CACHE_ENTRIES) {
+            used -= oldest.next().bytes.size
+            oldest.remove()
+        }
+        return bytes
     }
 
     suspend fun attach(session: String, path: String, page: Boolean = false): String? = commands.request(
@@ -251,7 +266,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
 
     suspend fun remove(session: String, key: String) {
         ask(session, fields("type" to "remove", "keys" to listOf(key)))
-        cache.keys.removeAll { it.session == session && it.key == key }
+        cache.remove(FileKey(session, key))
     }
 
     suspend fun removeAll(session: String) {
@@ -261,7 +276,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
 
     suspend fun trash(session: String, key: String) {
         ask(session, fields("type" to "trash", "key" to key))
-        cache.keys.removeAll { it.session == session && it.key == key }
+        cache.remove(FileKey(session, key))
     }
 
     suspend fun wake(session: String) {
@@ -281,5 +296,6 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     private companion object {
         const val MAX_FILE_BYTES = 32 * 1024 * 1024
         const val MAX_CACHE_BYTES = 64 * 1024 * 1024
+        const val MAX_CACHE_ENTRIES = 64
     }
 }

@@ -42,7 +42,7 @@ class DocumentLink(
 
     private var recovering: Job? = null
     private var next: Long? = null
-    private var filling = ByteArrayOutputStream()
+    private var filling: ByteArrayOutputStream? = null
     var onFrame: (ByteArray) -> Unit = {}
     var onNews: (News) -> Unit = {}
 
@@ -114,21 +114,21 @@ class DocumentLink(
         if (event.string("pipe") != pipe) return
         when (event.type) {
             "document.opened" -> {
-                filling.reset()
+                filling = null
                 next = 0
                 onNews(News.Open)
             }
 
             "document.lost" -> {
                 next = null
-                filling.reset()
+                filling = null
                 onNews(News.Lost(event.string("message")))
             }
 
             "document.closed" -> {
                 this.pipe = null
                 next = null
-                filling.reset()
+                filling = null
                 video?.unwatch(pipe)
                 onNews(News.Closed)
             }
@@ -141,25 +141,25 @@ class DocumentLink(
         val expected = next ?: return
         val data = event.string("data")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
         val more = event.bool("more")
+        val parts = filling
         if (event.payload.number("sequence") != expected || more == null || data == null ||
-            filling.size().toLong() + data.size > MAX_FRAME_BYTES
+            (parts?.size() ?: 0).toLong() + data.size > MAX_FRAME_BYTES
         ) {
             renewAfterLoss()
             return
         }
         next = expected + 1
-        filling.write(data)
-        if (!more) {
-            val frame = filling.toByteArray()
-            filling = ByteArrayOutputStream()
-            onFrame(frame)
-        }
+        if (parts == null && !more) return onFrame(data)
+        val frame = parts ?: ByteArrayOutputStream(data.size)
+        frame.write(data)
+        filling = if (more) frame else null
+        if (!more) onFrame(frame.toByteArray())
     }
 
     private fun shut(current: String) {
         pipe = null
         next = null
-        filling.reset()
+        filling = null
         video?.unwatch(current)
         commands.send("document.close", fields("pipe" to current))
     }

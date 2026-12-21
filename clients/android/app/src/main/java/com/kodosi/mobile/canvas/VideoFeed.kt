@@ -36,7 +36,7 @@ import kotlinx.serialization.json.JsonObject
 data class FrameRegion(val x: Float, val y: Float, val width: Float, val height: Float)
 
 abstract class VideoFeed(
-    private val pipes: VideoPipes,
+    protected val pipes: VideoPipes,
     internal val session: String,
     internal val part: String,
     scope: CoroutineScope,

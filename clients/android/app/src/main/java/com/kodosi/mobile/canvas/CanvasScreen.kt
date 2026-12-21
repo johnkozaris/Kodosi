@@ -44,6 +44,7 @@ import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.scale
 import com.kodosi.mobile.sessions.SessionFace
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -388,8 +389,7 @@ private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
         decoded = withContext(Dispatchers.Default) {
             runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
-                    val sample = maxOf(1, maxOf(info.size.width, info.size.height) / 4096)
-                    decoder.setTargetSampleSize(sample)
+                    decoder.scale(info.size, 4096f / maxOf(info.size.width, info.size.height))
                 }
             }
         }

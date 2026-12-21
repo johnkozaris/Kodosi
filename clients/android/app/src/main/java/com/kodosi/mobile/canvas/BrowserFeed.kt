@@ -52,7 +52,12 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
     internal fun finishStill(picture: Bitmap, success: Boolean) {
         val current = copying === picture
         if (current) copying = null
-        if (current && success) still.value = picture else picture.recycle()
+        if (current && success) {
+            still.value = picture
+            pipes.keepPreview(this)
+        } else {
+            picture.recycle()
+        }
     }
 
     override fun freeStill() {

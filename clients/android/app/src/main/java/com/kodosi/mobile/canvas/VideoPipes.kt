@@ -45,6 +45,7 @@ class VideoPipes(
     private val watched = ConcurrentHashMap<String, VideoFeed>()
 
     private val kept = mutableMapOf<Pair<String, String>, VideoFeed>()
+    private val previews = linkedSetOf<VideoFeed>()
     private val showing = mutableSetOf<VideoFeed>()
     private val chosen = mutableMapOf<String, String>()
     private lateinit var lastWake: TimeMark
@@ -190,9 +191,25 @@ class VideoPipes(
         }
     }
 
-    fun trim() = kept.values.forEach(VideoFeed::freeStill)
+    // Keep the session's zoom and controls, but only the most recent offscreen pictures.
+    internal fun keepPreview(feed: VideoFeed) {
+        if (kept[feed.session to feed.part] !== feed) return
+        previews.remove(feed)
+        previews.add(feed)
+        if (previews.size > MAX_PREVIEWS) {
+            val oldest = previews.first()
+            previews.remove(oldest)
+            oldest.freeStill()
+        }
+    }
+
+    fun trim() {
+        previews.clear()
+        kept.values.forEach(VideoFeed::freeStill)
+    }
 
     private fun drop(feed: VideoFeed) {
+        previews.remove(feed)
         feed.close()
         feed.freeStill()
     }
@@ -207,6 +224,7 @@ class VideoPipes(
     }
 
     private companion object {
+        const val MAX_PREVIEWS = 2
         val QUIET = 5.seconds
         const val SCREEN = "screen"
         const val BROWSER = "browser"
