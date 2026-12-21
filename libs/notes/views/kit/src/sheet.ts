@@ -499,11 +499,6 @@ export class Sheet {
     this.fileInput.type = "file";
     this.fileInput.multiple = true;
     this.fileInput.hidden = true;
-    this.fileInput.addEventListener("change", () => {
-      const files = this.fileInput.files ? [...this.fileInput.files] : [];
-      this.fileInput.value = "";
-      if (files.length) void this.book.transfer(this.attachBrowserFiles(files));
-    });
 
     this.mdInput.type = "file";
     this.mdInput.accept = ".md,.markdown,.txt,text/markdown,text/plain";
@@ -1441,12 +1436,22 @@ export class Sheet {
       }
       return;
     }
-    this.fileInput.click();
+    const input = this.fileInput;
+    input.onchange = () => {
+      const files = Array.from(input.files ?? []);
+      input.value = "";
+      if (files.length)
+        void this.book.transfer(this.attachBrowserFiles(files, undefined, targetLeaf));
+    };
+    input.click();
   }
 
-  private async attachBrowserFiles(files: readonly File[], surface?: string): Promise<void> {
+  private async attachBrowserFiles(
+    files: readonly File[],
+    surface?: string,
+    targetLeaf = this.activeLeaf,
+  ): Promise<void> {
     let budget = 30 * 1024 * 1024;
-    const targetLeaf = this.activeLeaf;
     for (const file of files.slice(0, 20)) {
       const isImage = file.type.startsWith("image/") || isSketch(file.name);
       const maxRead = isImage ? 25 * 1024 * 1024 : MOST_FILE_BYTES;
