@@ -172,10 +172,7 @@
     <string name="add_repository">저장소 추가</string>
     <string name="repository_address">저장소 주소</string>
     <string name="no_repositories">아직 저장소가 없습니다</string>
-    <string name="import_issue">이슈 가져오기</string>
     <string name="open_issue">이슈 열기</string>
-    <string name="create_issue">이슈 만들기</string>
-    <string name="no_issues">이슈가 없습니다</string>
     <string name="add_friend">친구 추가</string>
     <string name="username_invite">사용자 이름 또는 초대</string>
     <string name="incoming_requests">요청</string>

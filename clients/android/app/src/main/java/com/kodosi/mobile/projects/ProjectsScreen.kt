@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.sign
 import com.kodosi.mobile.ui.ActionIcon
@@ -74,6 +73,7 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
     val state by model.projects.state.collectAsStateWithLifecycle()
     val catalog by model.sessions.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
+    val sessions = remember(catalog.sessions) { catalog.sessions.groupBy { it.projectId } }
     var creating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
@@ -124,10 +124,9 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
             items(state.projects, key = { it.id }) { project ->
                 ProjectCard(
                     project,
-                    catalog.sessions.filter { it.projectId == project.id },
+                    sessions[project.id].orEmpty(),
                     state.snapshots[project.id],
                     project.ownerUserId == account.userId,
-                    project.unread || project.id in state.unread,
                     markUnread = { model.projects.markUnread(project.id, it) }
                 ) { open(project.id) }
             }
@@ -151,18 +150,17 @@ private fun ProjectCard(
     sessions: List<RuntimeSession>,
     snapshot: ProjectSnapshot?,
     own: Boolean,
-    unread: Boolean,
     markUnread: (unread: Boolean) -> Unit,
     open: () -> Unit
 ) {
     val colors = KodosiTheme.colors
     val last = snapshot?.messages?.lastOrNull()
-    UnreadMarkCard(unread, markUnread, open, Modifier.fillMaxWidth(), radius = Radius.xl) {
+    UnreadMarkCard(project.unread, markUnread, open, Modifier.fillMaxWidth(), radius = Radius.xl) {
         Column(Modifier.padding(16.dp).heightIn(min = 132.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 ProjectMark(project.id, 44.dp)
                 Spacer(Modifier.weight(1f))
-                if (unread) {
+                if (project.unread) {
                     Box(Modifier.padding(top = 5.dp).size(7.dp).background(colors.accent, CircleShape))
                 } else if (own) {
                     Text(stringResource(R.string.yours), style = KodosiType.caption, color = colors.inkFaint)
@@ -175,14 +173,16 @@ private fun ProjectCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            if (last != null || snapshot != null) {
+            if (snapshot != null) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val preview = last?.let {
-                        "${it.agent ?: it.authorName}: ${it.text.lineSequence().joinToString(" ")}"
-                    } ?: stringResource(R.string.no_messages)
+                    val preview = when {
+                        last == null -> stringResource(R.string.no_messages)
+                        last.deleted -> stringResource(R.string.message_deleted)
+                        else -> "${last.agent ?: last.authorName}: ${last.text.lineSequence().joinToString(" ")}"
+                    }
                     Text(
                         preview,
                         Modifier.weight(1f),
@@ -261,6 +261,7 @@ private fun NewProjectDialog(model: AppModel, dismiss: () -> Unit, open: (String
                 item {
                     KodosiField(
                         name,
+                        enabled = !busy,
                         label = stringResource(R.string.name),
                         lineLimits = TextFieldLineLimits.SingleLine
                     )
@@ -286,15 +287,7 @@ private fun NewProjectDialog(model: AppModel, dismiss: () -> Unit, open: (String
                         try {
                             val id = model.projects.create(name.text.toString())
                             for (friend in inviting) {
-                                model.runAction {
-                                    model.commands.request(
-                                        "project.invite",
-                                        fields(
-                                            "projectId" to id,
-                                            "userId" to friend
-                                        )
-                                    )
-                                }
+                                model.runAction { model.projects.invite(id, friend) }
                             }
                             dismiss()
                             open(id)

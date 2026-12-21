@@ -172,10 +172,7 @@
     <string name="add_repository">Repository hinzufügen</string>
     <string name="repository_address">Repository-Adresse</string>
     <string name="no_repositories">Noch keine Repositories</string>
-    <string name="import_issue">Issue importieren</string>
     <string name="open_issue">Issue öffnen</string>
-    <string name="create_issue">Issue erstellen</string>
-    <string name="no_issues">Keine Issues</string>
     <string name="add_friend">Freund hinzufügen</string>
     <string name="username_invite">Benutzername oder Einladung</string>
     <string name="incoming_requests">Anfragen</string>

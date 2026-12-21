@@ -114,7 +114,9 @@ no longer sharing. Only an unexpected failure gets a **Try again** action.
 
 Projects combine chat, tasks, linked repositories, members, and sessions. You can start a session
 in a project or add one of your own from any computer. Wide screens show the chat alongside tasks,
-repositories, or sessions.
+repositories, or sessions. You can create tasks and link repositories on the phone.
+For a task linked to an issue, **Open issue** takes you to its repository.
+Kodosi on a computer can import, create and change issues using the credentials on that computer.
 
 **Friends** (opened from Settings, with a badge for pending requests) manages friend requests,
 verified friends, trust verification, and blocked users. It generates QR codes for your invite and

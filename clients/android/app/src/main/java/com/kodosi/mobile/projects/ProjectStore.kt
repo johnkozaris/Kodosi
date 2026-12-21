@@ -18,7 +18,10 @@ import kotlinx.serialization.json.JsonObject
 
 class ProjectStore(private val commands: CommandSink, private val scope: CoroutineScope) {
     // A reply belongs to the membership that requested it, even if the person later rejoins.
-    private class Membership(var seen: Long = 0)
+    private class Membership {
+        var seen = 0L
+        var pendingDeletes: MutableMap<String, ProjectMessage>? = null
+    }
 
     val state: StateFlow<ProjectsState>
         field = MutableStateFlow(ProjectsState())
@@ -36,7 +39,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
     }
 
     fun project(id: String): Project? =
-        state.value.details[id]?.project ?: state.value.projects.firstOrNull { it.id == id }
+        state.value.projects.firstOrNull { it.id == id } ?: state.value.details[id]?.project
 
     fun receive(event: RuntimeEvent) {
         when (event.type) {
@@ -73,8 +76,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
 
     private fun ProjectsState.keepMemberships() = copy(
         snapshots = snapshots.filterKeys(memberships::containsKey),
-        details = details.filterKeys(memberships::containsKey),
-        unread = unread.intersect(memberships.keys)
+        details = details.filterKeys(memberships::containsKey)
     )
 
     private fun membership(id: String): Membership? {
@@ -88,26 +90,18 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
             if (state.value.loaded) return
             memberships[next.projectId] = Membership()
         }
+        // A delete for a page in flight can precede both that page and another live snapshot.
+        memberships[next.projectId]?.pendingDeletes?.let { next.replacements.associateByTo(it) { change -> change.id } }
         val draft = drafts[next.projectId]
         draft?.pending?.let { post ->
             if (next.messages.any { it.id == post.id && it.isOwn(userId) }) draft.finish(post.id)
         }
-        state.update { current ->
-            val previous = current.snapshots[next.projectId]
-            val latest = previous?.messages?.maxOfOrNull { it.position } ?: 0
-            val fresh = previous != null && next.messages.any {
-                it.position > latest && !it.deleted && !it.isOwn(userId)
-            }
-            val cleared = previous != null && next.clearedPosition > previous.clearedPosition
-            current.copy(
-                snapshots = current.snapshots + (next.projectId to (previous?.let(next::merging) ?: next)),
-                unread = when {
-                    fresh && reading != next.projectId -> current.unread + next.projectId
-                    cleared -> current.unread - next.projectId
-                    else -> current.unread
-                }
-            )
-        }
+        state.update { it.withContent(next) }
+    }
+
+    private fun ProjectsState.withContent(content: ProjectSnapshot): ProjectsState {
+        val next = snapshots[content.projectId]?.let(content::merging) ?: content
+        return copy(snapshots = snapshots + (next.projectId to next))
     }
 
     fun refresh() = commands.perform("project.list")
@@ -116,21 +110,28 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         val membership = membership(id) ?: return
         val reply = commands.request("project.open", fields("projectId" to id))
         if (memberships[id] !== membership) return
-        state.update {
-            it.copy(
-                details =
-                    it.details + (id to ProjectDetail(reply.value("project"), reply.value("members")))
-            )
-        }
+        val detail = ProjectDetail(reply.value("project"), reply.value("members"))
+        if (detail.project.id == id) state.update { it.copy(details = it.details + (id to detail)) }
     }
 
     suspend fun read(id: String, before: Long? = null) {
         val membership = membership(id) ?: return
-        val action = if (before == null) fields("type" to "read") else fields("type" to "read", "before" to before)
-        val reply = act(id, action)
+        if (before == null) {
+            act(id, fields("type" to "read"))
+            return
+        }
+        if (membership.pendingDeletes != null) return
+        val deletes = mutableMapOf<String, ProjectMessage>()
+        membership.pendingDeletes = deletes
+        val reply = try {
+            act(id, fields("type" to "read", "before" to before))
+        } finally {
+            membership.pendingDeletes = null
+        }
         if (memberships[id] !== membership || reply["content"] !is JsonObject) return
         val page = reply.value<ProjectSnapshot>("content")
-        if (page.projectId == id) apply(page)
+        if (page.projectId != id) return
+        state.update { it.withContent(page.copy(replacements = page.replacements + deletes.values)) }
     }
 
     fun startReading(id: String) {
@@ -148,23 +149,22 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
 
     private fun see(id: String, looking: Boolean) {
         val membership = memberships[id] ?: return
-        state.update { it.copy(unread = it.unread - id) }
-        val position = state.value.snapshots[id]?.messages?.maxOfOrNull { it.position } ?: 0
+        val position = state.value.snapshots[id]?.messages?.lastOrNull()?.position ?: 0
         val sent = membership.seen
         val unreadLook = looking && state.value.projects.any { it.id == id && it.unread }
         if (position <= sent && !unreadLook) return
         val read = maxOf(position, sent)
-        membership.seen = read
-        commands.perform("project.seen", fields("projectId" to id, "position" to read, "looking" to looking))
+        commands.perform("project.seen", fields("projectId" to id, "position" to read, "looking" to looking)) {
+            membership.seen = read
+        }
     }
 
     fun markUnread(id: String, unread: Boolean) {
-        if (!unread) state.update { it.copy(unread = it.unread - id) }
         commands.perform("project.unread", fields("projectId" to id, "unread" to unread))
     }
 
-    suspend fun act(id: String, action: JsonObject): RuntimeEvent =
-        commands.request("project.act", fields("projectId" to id, "action" to action))
+    private suspend fun act(id: String, action: JsonObject, request: String = UuidV7.generate()): RuntimeEvent =
+        commands.request("project.act", fields("requestId" to request, "projectId" to id, "action" to action))
 
     suspend fun delete(id: String, message: ProjectMessage) {
         act(id, fields("type" to "deleteMessage", "messageId" to message.id))
@@ -187,14 +187,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         draft.begin(ProjectMessage(request, 0, author, name, text = text, createdAt = Instant.now().toString()))
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                commands.request(
-                    "project.act",
-                    fields(
-                        "requestId" to request,
-                        "projectId" to id,
-                        "action" to fields("type" to "post", "text" to text)
-                    )
-                )
+                act(id, fields("type" to "post", "text" to text), request)
                 draft.finish(request)
             } catch (error: RuntimeFailure) {
                 draft.finish(request, error.localizedMessage.orEmpty())
@@ -215,26 +208,37 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         )
     }
 
-    suspend fun createTask(
-        id: String,
-        title: String,
-        description: String,
-        repositories: Set<String>,
-        issueRepository: String? = null
-    ) {
-        val action = fields(
-            "type" to "createTask",
-            "title" to title.trim().clippedUtf8(256),
-            "description" to description.trim().clippedUtf8(16384),
-            "repositoryIds" to repositories.sorted()
-        )
+    suspend fun invite(id: String, user: String) {
+        commands.request("project.invite", fields("projectId" to id, "userId" to user))
+    }
+
+    suspend fun removeMember(id: String, user: String) {
+        commands.request("project.removeMember", fields("projectId" to id, "userId" to user))
+    }
+
+    suspend fun rename(id: String, name: String) {
+        commands.request("project.rename", fields("projectId" to id, "name" to name.trim()))
+    }
+
+    suspend fun leave(id: String, delete: Boolean) {
+        commands.request(if (delete) "project.delete" else "project.leave", fields("projectId" to id))
+    }
+
+    suspend fun createTask(id: String, message: ProjectMessage) {
+        val line = message.text.trim().lineSequence().first()
+        val title = line.take(120).trimEnd { it.isHighSurrogate() }.clippedUtf8(256)
+        createTask(id, title, message.text, emptySet())
+    }
+
+    suspend fun createTask(id: String, title: String, description: String, repositories: Set<String>) {
         act(
             id,
-            if (issueRepository == null) {
-                action
-            } else {
-                JsonObject(action + fields("issueRepositoryId" to issueRepository))
-            }
+            fields(
+                "type" to "createTask",
+                "title" to title.trim(),
+                "description" to description.trim(),
+                "repositoryIds" to repositories.sorted()
+            )
         )
     }
 
@@ -245,17 +249,5 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
 
     suspend fun addRepository(id: String, address: String) {
         act(id, fields("type" to "addRepository", "url" to address.trim()))
-    }
-
-    suspend fun issues(id: String, repository: String): List<ProjectIssue>? {
-        val membership = memberships[id] ?: return null
-        val reply = act(id, fields("type" to "issues", "repositoryId" to repository))
-        if (memberships[id] !== membership || reply.string("projectId") != id) return null
-        if (reply.string("repositoryId") != repository) return null
-        return reply.value("issues")
-    }
-
-    suspend fun importIssue(id: String, issue: ProjectIssue) {
-        act(id, fields("type" to "importIssue", "repositoryId" to issue.repositoryId, "number" to issue.number))
     }
 }

@@ -172,10 +172,7 @@
     <string name="add_repository">Aggiungi repository</string>
     <string name="repository_address">Indirizzo del repository</string>
     <string name="no_repositories">Nessun repository</string>
-    <string name="import_issue">Importa segnalazione</string>
     <string name="open_issue">Apri segnalazione</string>
-    <string name="create_issue">Crea una segnalazione</string>
-    <string name="no_issues">Nessuna segnalazione</string>
     <string name="add_friend">Aggiungi un amico</string>
     <string name="username_invite">Nome utente o invito</string>
     <string name="incoming_requests">Richieste</string>

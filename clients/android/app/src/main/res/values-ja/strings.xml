@@ -172,10 +172,7 @@
     <string name="add_repository">リポジトリを追加</string>
     <string name="repository_address">リポジトリのアドレス</string>
     <string name="no_repositories">リポジトリはまだありません</string>
-    <string name="import_issue">Issueをインポート</string>
     <string name="open_issue">Issueを開く</string>
-    <string name="create_issue">Issueを作成</string>
-    <string name="no_issues">Issueはありません</string>
     <string name="add_friend">フレンドを追加</string>
     <string name="username_invite">ユーザー名または招待</string>
     <string name="incoming_requests">リクエスト</string>

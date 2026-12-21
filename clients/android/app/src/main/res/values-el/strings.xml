@@ -172,10 +172,7 @@
     <string name="add_repository">Προσθήκη αποθετηρίου</string>
     <string name="repository_address">Διεύθυνση αποθετηρίου</string>
     <string name="no_repositories">Δεν υπάρχουν ακόμη αποθετήρια</string>
-    <string name="import_issue">Εισαγωγή ζητήματος</string>
     <string name="open_issue">Άνοιγμα ζητήματος</string>
-    <string name="create_issue">Δημιουργία ζητήματος</string>
-    <string name="no_issues">Δεν υπάρχουν ζητήματα</string>
     <string name="add_friend">Προσθήκη φίλου</string>
     <string name="username_invite">Όνομα χρήστη ή πρόσκληση</string>
     <string name="incoming_requests">Αιτήματα</string>

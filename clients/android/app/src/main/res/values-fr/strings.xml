@@ -172,10 +172,7 @@
     <string name="add_repository">Ajouter un dépôt</string>
     <string name="repository_address">Adresse du dépôt</string>
     <string name="no_repositories">Aucun dépôt pour le moment</string>
-    <string name="import_issue">Importer un ticket</string>
     <string name="open_issue">Ouvrir le ticket</string>
-    <string name="create_issue">Créer un ticket</string>
-    <string name="no_issues">Aucun ticket</string>
     <string name="add_friend">Ajouter un ami</string>
     <string name="username_invite">Nom d\'utilisateur ou invitation</string>
     <string name="incoming_requests">Demandes</string>

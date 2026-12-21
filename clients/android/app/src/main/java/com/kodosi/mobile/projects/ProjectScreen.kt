@@ -113,14 +113,16 @@ fun ProjectScreen(
     val snapshot = projects.snapshots[projectId]
     val account by model.account.state.collectAsStateWithLifecycle()
     val members = projects.details[projectId]?.members
-    val scope = rememberCoroutineScope()
     var section by rememberSaveable(projectId) { mutableIntStateOf(0) }
     var wideSection by rememberSaveable(projectId) { mutableIntStateOf(2) }
     var beforeInfo by rememberSaveable(projectId) { mutableIntStateOf(0) }
     var failure by remember(projectId) { mutableStateOf<String?>(null) }
     var loading by remember(projectId) { mutableStateOf(true) }
+    var attempt by remember(projectId) { mutableIntStateOf(0) }
     LaunchedEffect(projectId, projects.listsRead) { model.runAction { model.projects.open(projectId) } }
-    LaunchedEffect(projectId) {
+    LaunchedEffect(projectId, attempt) {
+        loading = true
+        failure = null
         try {
             model.projects.read(projectId)
         } catch (cancelled: CancellationException) {
@@ -243,21 +245,7 @@ fun ProjectScreen(
         Unfolding(failure) { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ErrorNote(message, Modifier.weight(1f))
-                KodosiTextButton(onClick = {
-                    loading = true
-                    scope.launch {
-                        try {
-                            model.projects.read(projectId)
-                            failure = null
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            failure = error.localizedMessage
-                        } finally {
-                            loading = false
-                        }
-                    }
-                }) { Text(stringResource(R.string.try_again)) }
+                KodosiTextButton(onClick = { attempt++ }) { Text(stringResource(R.string.try_again)) }
             }
         }
     }
@@ -345,10 +333,7 @@ private fun ProjectChat(
                             earlier = false
                         }
                     }) { Text(stringResource(R.string.load_older)) }
-                }
-                if (snapshot?.historyTrimmed ==
-                    true
-                ) {
+                } else if (snapshot?.historyTrimmed == true && messages.isNotEmpty()) {
                     Text(
                         stringResource(R.string.history_trimmed),
                         style = KodosiType.footnote,
@@ -356,9 +341,7 @@ private fun ProjectChat(
                     )
                 }
             }
-            if (loading &&
-                snapshot == null
-            ) {
+            if (loading && snapshot == null) {
                 item(key = "loading") {
                     ProgressCaption(
                         stringResource(R.string.loading),
@@ -366,9 +349,7 @@ private fun ProjectChat(
                     )
                 }
             }
-            if (!loading && failure == null &&
-                displayed.isEmpty()
-            ) {
+            if (!loading && failure == null && displayed.isEmpty()) {
                 item(key = "empty") {
                     Box(Modifier.animateItem(fade(), snappy(), fade())) {
                         EmptyState(stringResource(R.string.no_messages))
@@ -517,16 +498,7 @@ private fun MessageRow(
                     KodosiMenu(actions, { actions = false }) {
                         KodosiMenuItem(text = { Text(stringResource(R.string.create_task)) }, onClick = {
                             actions = false
-                            scope.launch {
-                                model.runAction {
-                                    model.projects.createTask(
-                                        projectId,
-                                        message.text.lineSequence().first().take(120),
-                                        message.text,
-                                        emptySet()
-                                    )
-                                }
-                            }
+                            scope.launch { model.runAction { model.projects.createTask(projectId, message) } }
                         })
                         message.terminalId?.let { id ->
                             KodosiMenuItem(text = { Text(stringResource(R.string.sessions)) }, onClick = {

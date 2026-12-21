@@ -180,10 +180,7 @@
     <string name="add_repository">Add repository</string>
     <string name="repository_address">Repository address</string>
     <string name="no_repositories">No repositories yet</string>
-    <string name="import_issue">Import issue</string>
     <string name="open_issue">Open issue</string>
-    <string name="create_issue">Create an issue</string>
-    <string name="no_issues">No issues</string>
     <string name="add_friend">Add a friend</string>
     <string name="username_invite">User name or invite</string>
     <string name="incoming_requests">Requests</string>

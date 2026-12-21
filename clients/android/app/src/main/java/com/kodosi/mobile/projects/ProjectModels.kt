@@ -55,7 +55,7 @@ data class ProjectTask(
 data class ProjectRepository(val id: String, val name: String, val url: String)
 
 @Serializable
-data class ProjectIssue(val repositoryId: String, val number: Long, val title: String, val url: String)
+data class ProjectIssue(val url: String)
 
 @Serializable
 data class ProjectSnapshot(
@@ -66,16 +66,28 @@ data class ProjectSnapshot(
     val hasOlder: Boolean = false,
     val historyTrimmed: Boolean = false,
     val replacements: List<ProjectMessage> = emptyList(),
-    val clearedPosition: Long = 0
+    val clearedPosition: Long = 0,
+    val sequence: Long = 0
 ) {
     fun merging(previous: ProjectSnapshot): ProjectSnapshot {
         val cleared = maxOf(previous.clearedPosition, clearedPosition)
-        val kept = (previous.messages + messages).associateBy { it.id }.toMutableMap()
-        replacements.filter { it.id in kept }.forEach { kept[it.id] = it }
-        return copy(
+        val kept = previous.messages.associateByTo(mutableMapOf()) { it.id }
+        for (message in messages) {
+            if (kept[message.id]?.deleted != true) kept[message.id] = message
+        }
+        for (change in replacements) {
+            if (change.id in kept) kept[change.id] = change
+        }
+        val latest = previous.tasks.associateByTo(mutableMapOf()) { it.id }
+        for (task in tasks) {
+            if ((latest[task.id]?.version ?: 0) <= task.version) latest[task.id] = task
+        }
+        // Both live snapshots and history pages carry a full repository list.
+        val newest = if (sequence > previous.sequence) this else previous
+        return newest.copy(
             messages = kept.values.filter { it.position > cleared }.sortedBy { it.position },
-            tasks = (previous.tasks + tasks).groupBy { it.id }.values.map { versions -> versions.maxBy { it.version } }
-                .sortedBy { it.id },
+            replacements = emptyList(),
+            tasks = latest.values.sortedBy { it.id },
             hasOlder = previous.hasOlder && hasOlder,
             historyTrimmed = previous.historyTrimmed || historyTrimmed,
             clearedPosition = cleared
@@ -92,10 +104,9 @@ data class ProjectsState(
     val projectsTruncated: Boolean = false,
     val invitationsTruncated: Boolean = false,
     val snapshots: Map<String, ProjectSnapshot> = emptyMap(),
-    val details: Map<String, ProjectDetail> = emptyMap(),
-    val unread: Set<String> = emptySet()
+    val details: Map<String, ProjectDetail> = emptyMap()
 ) {
     val loaded: Boolean get() = listsRead > 0
     val truncated: Boolean get() = projectsTruncated || invitationsTruncated
-    val badge: Int get() = invitations.size + (projects.filter { it.unread }.map { it.id }.toSet() + unread).size
+    val badge: Int get() = invitations.size + projects.count { it.unread }
 }

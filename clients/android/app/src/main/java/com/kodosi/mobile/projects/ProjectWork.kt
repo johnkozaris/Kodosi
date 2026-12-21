@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,7 +29,6 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.people.BlockDialog
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.ReportDialog
-import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -48,6 +46,7 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListLine
+import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SectionTitle
@@ -98,48 +97,8 @@ fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?,
                         task.assignedName?.let {
                             Text(it, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
                         }
-                        Row {
-                            if (!task.closed) {
-                                KodosiTextButton(onClick = {
-                                    scope.launch {
-                                        model.runAction {
-                                            model.projects.updateTask(
-                                                projectId,
-                                                task,
-                                                if (task.assignedTo ==
-                                                    null
-                                                ) {
-                                                    "claim"
-                                                } else {
-                                                    "release"
-                                                }
-                                            )
-                                        }
-                                    }
-                                }) {
-                                    Text(
-                                        stringResource(
-                                            if (task.assignedTo ==
-                                                null
-                                            ) {
-                                                R.string.claim
-                                            } else {
-                                                R.string.release
-                                            }
-                                        )
-                                    )
-                                }
-                            }
-                            KodosiTextButton(onClick = {
-                                if (task.closed) {
-                                    scope.launch {
-                                        model.runAction { model.projects.updateTask(projectId, task, "reopen") }
-                                    }
-                                } else {
-                                    closing =
-                                        task
-                                }
-                            }) { Text(stringResource(if (task.closed) R.string.reopen else R.string.close)) }
+                        TaskActions(task, close = { closing = task }) { change ->
+                            scope.launch { model.runAction { model.projects.updateTask(projectId, task, change) } }
                         }
                     }
                 }
@@ -162,12 +121,7 @@ fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?,
                         SectionTitle(stringResource(R.string.result))
                         SelectableWords(it)
                     }
-                    task.issue?.let { issue ->
-                        val links = com.kodosi.mobile.ui.LocalLinkOpener.current
-                        KodosiTextButton(onClick = {
-                            links.open(issue.url)
-                        }) { Text(stringResource(R.string.open_issue)) }
-                    }
+                    task.issue?.let { OpenIssue(it) }
                 }
             },
             confirmButton = { KodosiTextButton(onClick = { selected = null }) { Text(stringResource(R.string.close)) } }
@@ -179,10 +133,35 @@ fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?,
             stringResource(R.string.result),
             initial = closingTask.note.orEmpty(),
             action = stringResource(R.string.close),
-            allowBlank = true,
+            allowBlank = closingTask.note.isNullOrBlank(),
             dismiss = { closing = null }
         ) { model.projects.updateTask(projectId, closingTask, "close", it) }
     }
+}
+
+@Composable
+private fun TaskActions(task: ProjectTask, close: () -> Unit, update: (String) -> Unit) {
+    val issue = task.issue
+    when {
+        issue != null -> OpenIssue(issue)
+
+        task.closed -> KodosiTextButton(onClick = { update("reopen") }) { Text(stringResource(R.string.reopen)) }
+
+        else -> Row {
+            if (task.assignedTo == null) {
+                KodosiTextButton(onClick = { update("claim") }) { Text(stringResource(R.string.claim)) }
+            } else {
+                KodosiTextButton(onClick = { update("release") }) { Text(stringResource(R.string.release)) }
+            }
+            KodosiTextButton(onClick = close) { Text(stringResource(R.string.close)) }
+        }
+    }
+}
+
+@Composable
+private fun OpenIssue(issue: ProjectIssue) {
+    val links = LocalLinkOpener.current
+    KodosiTextButton(onClick = { links.open(issue.url) }) { Text(stringResource(R.string.open_issue)) }
 }
 
 @Composable
@@ -195,18 +174,23 @@ private fun NewTaskDialog(
     val title = rememberTextFieldState()
     val description = rememberTextFieldState()
     var chosen by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var issue by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     KodosiDialog(
         onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(stringResource(R.string.new_task)) },
+        title = {
+            Column {
+                Text(stringResource(R.string.new_task))
+                error?.let { ErrorNote(it) }
+            }
+        },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     KodosiField(
                         title,
+                        enabled = !busy,
                         label = stringResource(R.string.name),
                         lineLimits = TextFieldLineLimits.SingleLine
                     )
@@ -214,6 +198,7 @@ private fun NewTaskDialog(
                 item {
                     KodosiField(
                         description,
+                        enabled = !busy,
                         label = stringResource(R.string.description),
                         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3)
                     )
@@ -223,12 +208,6 @@ private fun NewTaskDialog(
                         chosen = if (it) chosen + repository.id else chosen - repository.id
                     }, enabled = !busy, leading = { AppIcon(AppSymbol.REPOSITORY) })
                 }
-                if (chosen.isNotEmpty()) {
-                    item {
-                        CheckRow(stringResource(R.string.create_issue), issue, { issue = it }, enabled = !busy)
-                    }
-                }
-                error?.let { item { ErrorNote(it) } }
             }
         },
         confirmButton = {
@@ -236,15 +215,7 @@ private fun NewTaskDialog(
                 busy = true
                 scope.launch {
                     try {
-                        model.projects.createTask(
-                            projectId,
-                            title.text.toString(),
-                            description.text.toString(),
-                            chosen,
-                            chosen.sorted().firstOrNull().takeIf {
-                                issue
-                            }
-                        )
+                        model.projects.createTask(projectId, title.text.toString(), description.text.toString(), chosen)
                         dismiss()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -265,8 +236,7 @@ private fun NewTaskDialog(
 @Composable
 fun ProjectRepositories(model: AppModel, projectId: String, snapshot: ProjectSnapshot?, loading: Boolean) {
     var adding by remember { mutableStateOf(false) }
-    var selected by remember(projectId) { mutableStateOf<String?>(null) }
-    val links = com.kodosi.mobile.ui.LocalLinkOpener.current
+    val links = LocalLinkOpener.current
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item { KodosiTextButton(onClick = { adding = true }) { Text(stringResource(R.string.add_repository)) } }
         if (loading && snapshot == null) {
@@ -287,9 +257,6 @@ fun ProjectRepositories(model: AppModel, projectId: String, snapshot: ProjectSna
         items(snapshot?.repositories.orEmpty(), key = { it.id }) { repository ->
             Box(Modifier.animateItem(fade(), snappy(), fade())) {
                 ListLine(repository.name, subtitle = repository.url) {
-                    KodosiTextButton(onClick = { selected = repository.id }) {
-                        Text(stringResource(R.string.import_issue))
-                    }
                     KodosiTextButton(onClick = { links.open(repository.url) }) {
                         Text(stringResource(R.string.open_page))
                     }
@@ -305,56 +272,6 @@ fun ProjectRepositories(model: AppModel, projectId: String, snapshot: ProjectSna
             dismiss = { adding = false }
         ) { model.projects.addRepository(projectId, it) }
     }
-    snapshot?.repositories?.firstOrNull { it.id == selected }?.let { repository ->
-        IssueDialog(model, projectId, repository) { selected = null }
-    }
-}
-
-@Composable
-private fun IssueDialog(model: AppModel, projectId: String, repository: ProjectRepository, dismiss: () -> Unit) {
-    var issues by remember { mutableStateOf<List<ProjectIssue>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var importing by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(projectId, repository.id) {
-        try {
-            val current = model.projects.issues(projectId, repository.id)
-            if (current == null) dismiss() else issues = current
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            error = failure.localizedMessage
-        }
-    }
-    KodosiDialog(
-        onDismissRequest = dismiss,
-        title = { Text(repository.name) },
-        text = {
-            LazyColumn {
-                if (issues == null && error == null) item { ProgressCaption(stringResource(R.string.loading)) }
-                error?.let { item { ErrorNote(it) } }
-                if (issues?.isEmpty() == true) item { Text(stringResource(R.string.no_issues)) }
-                items(issues.orEmpty(), key = { it.number }) { issue ->
-                    KodosiTextButton(enabled = !importing, onClick = {
-                        importing = true
-                        scope.launch {
-                            try {
-                                model.projects.importIssue(projectId, issue)
-                                dismiss()
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                error = failure.localizedMessage
-                            } finally {
-                                importing = false
-                            }
-                        }
-                    }) { Text("#${issue.number} ${issue.title}") }
-                }
-            }
-        },
-        confirmButton = { KodosiTextButton(onClick = dismiss) { Text(stringResource(R.string.close)) } }
-    )
 }
 
 @Composable
@@ -364,9 +281,9 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
     val people by model.people.state.collectAsStateWithLifecycle()
     val detail = state.details[projectId]
     val project = model.projects.project(projectId)
-    val owner = project?.ownerUserId == account.userId
+    val owner = project != null && project.ownerUserId == account.userId
     var renaming by remember { mutableStateOf(false) }
-    var confirming by remember { mutableStateOf<String?>(null) }
+    var confirming by remember(projectId, owner) { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<ProjectMember?>(null) }
     var blocking by remember { mutableStateOf<Person?>(null) }
@@ -378,20 +295,12 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
         items(detail?.members.orEmpty(), key = { it.userId }) { member ->
             ListLine(
                 member.name,
-                subtitle = if (member.isOwner) {
-                    stringResource(
-                        R.string.owner
-                    )
-                } else {
-                    "@${member.handle}"
-                },
+                subtitle = if (member.isOwner) stringResource(R.string.owner) else "@${member.handle}",
                 leading = {
                     PersonAvatar(member.name, member.userId)
                 }
             ) {
-                if (owner &&
-                    !member.isOwner
-                ) {
+                if (owner && !member.isOwner) {
                     KodosiTextButton(onClick = { removing = member }) { Text(stringResource(R.string.remove)) }
                 }
                 if (member.userId != account.userId) {
@@ -441,18 +350,7 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
         items(invitable, key = { "friend-${it.userId}" }) { friend ->
             ListLine(friend.name, leading = { PersonAvatar(friend.name, friend.userId) }) {
                 KodosiTextButton(onClick = {
-                    scope.launch {
-                        model.runAction {
-                            model.commands.request(
-                                "project.invite",
-                                fields(
-                                    "projectId" to projectId,
-                                    "userId" to friend.userId
-                                )
-                            )
-                            model.projects.open(projectId)
-                        }
-                    }
+                    scope.launch { model.runAction { model.projects.invite(projectId, friend.userId) } }
                 }) { Text(stringResource(R.string.invite)) }
             }
         }
@@ -465,7 +363,7 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
             }
         }
         item {
-            KodosiTextButton(onClick = { confirming = if (owner) "project.delete" else "project.leave" }) {
+            KodosiTextButton(onClick = { confirming = true }) {
                 Text(
                     stringResource(if (owner) R.string.delete_project else R.string.leave_project),
                     color = KodosiTheme.colors.danger
@@ -478,26 +376,20 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
             stringResource(R.string.rename),
             stringResource(R.string.name),
             project?.name.orEmpty(),
-            dismiss = {
-                renaming =
-                    false
-            }
-        ) {
-            model.commands.request("project.rename", fields("projectId" to projectId, "name" to it.trim()))
-            model.projects.open(projectId)
-        }
+            dismiss = { renaming = false }
+        ) { model.projects.rename(projectId, it) }
     }
-    confirming?.let { operation ->
+    if (confirming) {
         ConfirmDialog(
             stringResource(if (owner) R.string.delete_project else R.string.leave_project),
             stringResource(if (owner) R.string.delete_project_message else R.string.leave_project_message),
             stringResource(if (owner) R.string.delete else R.string.leave_project),
-            { confirming = null },
+            { confirming = false },
             {
                 scope.launch {
                     model.runAction {
-                        model.commands.request(operation, fields("projectId" to projectId))
-                        confirming = null
+                        model.projects.leave(projectId, delete = owner)
+                        confirming = false
                         left()
                     }
                 }
@@ -524,14 +416,7 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
         }, {
             scope.launch {
                 model.runAction {
-                    model.commands.request(
-                        "project.removeMember",
-                        fields(
-                            "projectId" to projectId,
-                            "userId" to member.userId
-                        )
-                    )
-                    model.projects.open(projectId)
+                    model.projects.removeMember(projectId, member.userId)
                     removing = null
                 }
             }
