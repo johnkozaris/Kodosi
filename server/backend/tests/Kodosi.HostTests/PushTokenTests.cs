@@ -16,7 +16,7 @@ public sealed class PushTokenTests(PostgresFixture postgres)
 
     private static async Task<HttpStatusCode> SendAsync(ApiDevice actor, HttpMethod method, object? body = null)
     {
-        using var request = await BackendApplication.SignedAsync(actor, method, "/api/me/push-token", body);
+        using var request = BackendApplication.DeviceRequest(actor, method, "/api/me/push-token", body);
         using var response = await actor.Client.SendAsync(request, TestContext.Current.CancellationToken);
         return response.StatusCode;
     }

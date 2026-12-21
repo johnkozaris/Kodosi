@@ -23,7 +23,7 @@ internal sealed class TestStore : IAsyncDisposable
     public Kodosi.Admission.AccountGate Gate { get; } = new();
     public FriendService Friends => new(Db, Connections, TimeProvider.System, Plans, Names);
     public NameChecks Names => new(Db, Connections, DeviceSessions, TimeProvider.System);
-    public ProjectService Projects => new(Db, Connections, Friends, TimeProvider.System, Devices, Plans);
+    public ProjectService Projects => new(Db, Connections, TimeProvider.System, Devices, Plans);
     public SessionService Sessions => new(Db, Connections, Projects, TimeProvider.System, Plans);
 
     public static async Task<TestStore> CreateAsync(PostgresFixture postgres) =>

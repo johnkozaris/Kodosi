@@ -323,18 +323,16 @@ internal sealed partial class SessionAlerts(ConnectionDirectory directory, TimeP
         if (now >= forgetsFrom)
         {
             ConfirmRestored();
-            var old = pushed.SelectMany(owner => owner.Value
-                    .Where(session => now - session.Value.At >= Remembered && !StillWaits(session.Key, session.Value))
-                    .Select(session => (owner.Key, session.Key)))
-                .ToList();
-            foreach (var (ownerId, sessionId) in old) Forget(ownerId, sessionId);
+            foreach (var (owner, sessions) in pushed)
+                foreach (var (id, session) in sessions)
+                    if (now - session.At >= Remembered && !StillWaits(id, session)) Forget(owner, id);
         }
-        foreach (var (ownerId, times) in sent.ToArray())
+        foreach (var (ownerId, times) in sent)
         {
             while (times.TryPeek(out var oldest) && now - oldest >= Hour) times.Dequeue();
             if (times.Count == 0) sent.Remove(ownerId);
         }
-        foreach (var (ownerId, at) in sounded.ToArray())
+        foreach (var (ownerId, at) in sounded)
             if (now - at >= SoundSpacing) sounded.Remove(ownerId);
     }
 

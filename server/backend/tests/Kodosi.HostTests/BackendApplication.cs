@@ -125,7 +125,7 @@ internal sealed class BackendApplication(string connection, Action<IServiceColle
         return (json.GetProperty("challengeId").GetGuid(), Convert.FromBase64String(json.GetProperty("challengeBytes").GetString()!));
     }
 
-    public static Task<HttpRequestMessage> SignedAsync(ApiDevice actor, HttpMethod method, string path, object? body = null)
+    public static HttpRequestMessage DeviceRequest(ApiDevice actor, HttpMethod method, string path, object? body = null)
     {
         var request = new HttpRequestMessage(method, path);
         if (body is not null)
@@ -135,12 +135,12 @@ internal sealed class BackendApplication(string connection, Action<IServiceColle
         }
         request.Headers.Add("X-Kodosi-Device-Id", actor.Fixture.DeviceId);
         request.Headers.Add("X-Kodosi-Device-Session", actor.Session);
-        return Task.FromResult(request);
+        return request;
     }
 
     public static async Task<JsonElement> CallAsync(ApiDevice actor, HttpMethod method, string path, object? body = null)
     {
-        using var request = await SignedAsync(actor, method, path, body);
+        using var request = DeviceRequest(actor, method, path, body);
         using var response = await actor.Client.SendAsync(request, TestContext.Current.CancellationToken); await SuccessAsync(response);
         return response.Content.Headers.ContentLength == 0 || response.StatusCode == System.Net.HttpStatusCode.NoContent
             ? default : await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);

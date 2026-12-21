@@ -149,38 +149,48 @@ public sealed class ConnectionDirectory
 
     internal void Present(DeviceConnection connection, Presence presence)
     {
-        var afterUnlock = new AfterUnlock();
+        AfterUnlock afterUnlock;
         lock (sync)
         {
             if (!entries.ContainsKey(connection)) return;
-            var away = AwayLocked(connection.UserId);
-            if (presence == Presence.Away) ForgetPresenceLocked(connection.UserId, connection.DeviceId);
+            var wasAway = AwayLocked(connection.UserId);
+            if (presence == Presence.Away)
+            {
+                if (!ForgetPresenceLocked(connection.UserId, connection.DeviceId)) return;
+            }
             else
             {
                 if (!present.TryGetValue(connection.UserId, out var devices))
                     present[connection.UserId] = devices = [with(StringComparer.Ordinal)];
-                devices[connection.DeviceId] = new DevicePresence(presence, clock.GetUtcNow());
+                var now = clock.GetUtcNow();
+                if (devices.TryGetValue(connection.DeviceId, out var previous) && previous.State == presence)
+                {
+                    previous.Renewed = now;
+                    return;
+                }
+                devices[connection.DeviceId] = new DevicePresence(presence, now);
             }
-            PresenceChangedLocked(connection.UserId, away, afterUnlock);
+            afterUnlock = new AfterUnlock();
+            PresenceChangedLocked(connection.UserId, wasAway, afterUnlock);
         }
         afterUnlock.Apply(this);
     }
 
     internal void ExpirePresence()
     {
-        var afterUnlock = new AfterUnlock();
+        AfterUnlock? afterUnlock = null;
         lock (sync)
         {
             var now = clock.GetUtcNow();
-            foreach (var (userId, devices) in present.ToArray())
+            foreach (var (userId, devices) in present)
             {
-                var ended = devices.Where(device => device.Value.EndedAt(now)).Select(device => device.Key).ToArray();
-                if (ended.Length == 0) continue;
-                foreach (var deviceId in ended) ForgetPresenceLocked(userId, deviceId);
-                PresenceChangedLocked(userId, wasAway: false, afterUnlock);
+                var before = devices.Count;
+                foreach (var (deviceId, presence) in devices)
+                    if (presence.EndedAt(now)) ForgetPresenceLocked(userId, deviceId);
+                if (before != devices.Count) PresenceChangedLocked(userId, wasAway: false, afterUnlock ??= new AfterUnlock());
             }
         }
-        afterUnlock.Apply(this);
+        afterUnlock?.Apply(this);
     }
 
     internal void Remove(DeviceConnection connection)
@@ -344,8 +354,9 @@ public sealed class ConnectionDirectory
     {
         var now = clock.GetUtcNow();
         lock (sync)
-            foreach (var (pair, relay) in relayed.Where(x => now - x.Value.IdleSince >= RelayGrace).ToArray())
+            foreach (var (pair, relay) in relayed)
             {
+                if (relay.IdleSince is not { } idle || now - idle < RelayGrace) continue;
                 relayed.Remove(pair);
                 Allocations.Close(relay.Allocation.Id);
             }
@@ -556,9 +567,10 @@ public sealed class ConnectionDirectory
     private sealed class DevicePresence(Presence state, DateTimeOffset renewed)
     {
         public Presence State { get; } = state;
+        public DateTimeOffset Renewed { get; set; } = renewed;
         public DateTimeOffset? Lost { get; set; }
 
-        public bool EndedAt(DateTimeOffset now) => now - renewed >= PresenceLease || (Lost is { } lost && now - lost >= PresenceGrace);
+        public bool EndedAt(DateTimeOffset now) => now - Renewed >= PresenceLease || (Lost is { } lost && now - lost >= PresenceGrace);
     }
 
     private sealed class Hosted(Guid incarnationId, Entry host)

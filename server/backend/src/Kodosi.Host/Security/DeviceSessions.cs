@@ -62,14 +62,16 @@ public sealed class DeviceSessions(TimeProvider clock)
         lock (sync)
         {
             SweepLocked(now);
-            if (!byDevice.TryGetValue(userId, out var devices)) byDevice[userId] = devices = [with(StringComparer.Ordinal)];
-            if (!devices.TryGetValue(deviceId, out var held)) devices[deviceId] = held = [];
-            while (held.Count >= DeviceSessionsForEachDevice)
+            var devices = byDevice.GetValueOrDefault(userId);
+            var held = devices?.GetValueOrDefault(deviceId);
+            if (held is { Count: >= DeviceSessionsForEachDevice })
             {
                 deviceSessions.TryRemove(held[0], out _);
                 held.RemoveAt(0);
             }
-            if (deviceSessions.Count >= MaximumDeviceSessions) throw new ApiException(503, "Too many device sessions.");
+            else if (deviceSessions.Count >= MaximumDeviceSessions) throw new ApiException(503, "Too many device sessions.");
+            if (devices is null) byDevice[userId] = devices = [with(StringComparer.Ordinal)];
+            if (held is null) devices[deviceId] = held = [];
             deviceSessions[key] = new DeviceSession(userId, deviceId, now + DeviceSessionLife);
             held.Add(key);
         }
@@ -97,14 +99,15 @@ public sealed class DeviceSessions(TimeProvider clock)
     {
         if (now - swept < SweepPeriod) return;
         swept = now;
-        foreach (var (id, challenge) in challenges.Where(x => x.Value.ExpiresAt <= now).ToArray())
+        foreach (var (id, challenge) in challenges)
         {
+            if (challenge.ExpiresAt > now) continue;
             challenges.Remove(id);
             ForgetChallengeLocked(challenge.UserId);
         }
-        foreach (var (userId, devices) in byDevice.ToArray())
+        foreach (var (userId, devices) in byDevice)
         {
-            foreach (var (deviceId, held) in devices.ToArray())
+            foreach (var (deviceId, held) in devices)
             {
                 held.RemoveAll(key =>
                 {

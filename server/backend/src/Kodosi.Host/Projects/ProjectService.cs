@@ -10,22 +10,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kodosi.Projects;
 
-public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirectory connections, FriendService friends, TimeProvider clock, DeviceService devices, PlanCatalog plans)
+public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirectory connections, TimeProvider clock, DeviceService devices, PlanCatalog plans)
 {
+    private IQueryable<Project> VisibleProjects => db.Projects.Where(x => !x.Dosi && !x.Notes && !x.Speech);
+
     private async Task<Project> RequireMemberAsync(Guid id, Guid userId, CancellationToken ct)
     {
-        var project = await db.Projects.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw ApiException.Missing();
-        return await IsMemberAsync(id, userId, ct) ? project : throw ApiException.Missing();
+        var joined = ProjectMembership.ProjectsOf(db, userId);
+        return await db.Projects.SingleOrDefaultAsync(x => x.Id == id && joined.Contains(x.Id), ct) ?? throw ApiException.Missing();
     }
 
     internal async Task<Project> RequireMemberForUpdateAsync(Guid id, Guid userId, CancellationToken ct)
     {
         var project = await LockAsync(id, ct);
-        return await IsMemberAsync(id, userId, ct) ? project : throw ApiException.Missing();
+        return await ProjectMembership.PeopleOf(db, id).ContainsAsync(userId, ct) ? project : throw ApiException.Missing();
     }
-
-    private Task<bool> IsMemberAsync(Guid id, Guid userId, CancellationToken ct) =>
-        ProjectMembership.People(db).AnyAsync(x => x.ProjectId == id && x.UserId == userId, ct);
 
     private async Task<Project> LockAsync(Guid id, CancellationToken ct)
     {
@@ -48,7 +47,7 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
     public async Task<object> ListAsync(Guid userId, CancellationToken ct)
     {
         var joined = ProjectMembership.ProjectsOf(db, userId);
-        var listed = await db.Projects.AsNoTracking().Where(x => joined.Contains(x.Id) && !x.Dosi && !x.Notes && !x.Speech)
+        var listed = await VisibleProjects.Where(x => joined.Contains(x.Id))
             .OrderBy(x => x.Name).ThenBy(x => x.Id).Take(Limits.MaxVisibleProjects + 1)
             .Select(x => new { x.Id, x.Name, x.OwnerUserId, MarkedUnread = db.UnreadConversations.Any(u => u.ProjectId == x.Id && u.UserId == userId) })
             .ToListAsync(ct);
@@ -81,11 +80,13 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         return new { project = new { project.Id, project.Name, project.OwnerUserId }, members, friendOnly = await FriendOnlyAsync(id, userId, ct) };
     }
 
-    private async Task<object> FriendOnlyAsync(Guid id, Guid userId, CancellationToken ct) =>
-        await SessionsOf(id).AsNoTracking()
-            .Where(x => x.CloseSignature == null && x.OwnerUserId != userId && !db.Friendships.Any(f => f.Accepted
-                && ((f.FirstUserId == x.OwnerUserId && f.SecondUserId == userId) || (f.FirstUserId == userId && f.SecondUserId == x.OwnerUserId))))
+    private async Task<object> FriendOnlyAsync(Guid id, Guid userId, CancellationToken ct)
+    {
+        var friends = FriendService.FriendsOf(db, userId);
+        return await SessionsOf(id)
+            .Where(x => x.CloseSignature == null && x.OwnerUserId != userId && !friends.Contains(x.OwnerUserId))
             .GroupBy(x => x.OwnerUserId).Select(group => new { userId = group.Key, terminals = group.Count() }).ToListAsync(ct);
+    }
 
     internal async Task NotifyFriendOnlyAsync(Guid? id, IEnumerable<Guid> people, CancellationToken ct)
     {
@@ -122,7 +123,7 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         }
         else
         {
-            var owned = await db.Projects.CountAsync(x => x.OwnerUserId == userId && !x.Dosi && !x.Notes && !x.Speech, ct);
+            var owned = await VisibleProjects.CountAsync(x => x.OwnerUserId == userId, ct);
             var mostProjects = (await plans.LimitsAsync(db, userId, ct)).OwnedProjects;
             if (owned >= mostProjects)
                 throw ApiException.OverLimit("projects", mostProjects, $"You own {Limits.Count(owned, "project", "projects")}, the most that you can own. Delete a project to make a new one.");
@@ -178,7 +179,7 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         var project = await RequireMemberForUpdateAsync(id, userId, ct);
         if (project.OwnerUserId != userId) throw ApiException.Forbidden();
         RefuseHidden(project);
-        if (!await friends.AreFriendsAsync(userId, body.UserId, ct)) throw ApiException.Forbidden("Invite an accepted friend.");
+        if (!await FriendService.AreFriendsAsync(db, userId, body.UserId, ct)) throw ApiException.Forbidden("Invite an accepted friend.");
         if (await db.ProjectMembers.AnyAsync(x => x.ProjectId == id && x.UserId == body.UserId, ct)) return;
         if (await db.ProjectInvitations.AnyAsync(x => x.ProjectId == id && x.UserId == body.UserId, ct)) return;
         if (await db.ProjectInvitations.CountAsync(x => x.UserId == body.UserId, ct) >= Limits.MaxPendingProjectInvitations)
@@ -204,7 +205,7 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         var invitation = await db.ProjectInvitations.SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct) ?? throw ApiException.Missing();
         if (accept)
         {
-            if (!await friends.AreFriendsAsync(project.OwnerUserId, userId, ct)) throw ApiException.Forbidden("This invitation is no longer available.");
+            if (!await FriendService.AreFriendsAsync(db, project.OwnerUserId, userId, ct)) throw ApiException.Forbidden("This invitation is no longer available.");
             if (!await db.ProjectMembers.AnyAsync(x => x.ProjectId == project.Id && x.UserId == userId, ct))
             {
                 await RequireProjectCapacityAsync(userId, ct);
@@ -249,7 +250,7 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
     private async Task RequireProjectCapacityAsync(Guid userId, CancellationToken ct)
     {
         var projects = ProjectMembership.ProjectsOf(db, userId);
-        if (await db.Projects.CountAsync(x => projects.Contains(x.Id) && !x.Dosi && !x.Notes && !x.Speech, ct) >= Limits.MaxVisibleProjects)
+        if (await VisibleProjects.CountAsync(x => projects.Contains(x.Id), ct) >= Limits.MaxVisibleProjects)
             throw ApiException.Conflict("Leave a project before you join or make another.");
     }
 

@@ -10,7 +10,6 @@ internal sealed class ManualClock : TimeProvider
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     public override DateTimeOffset GetUtcNow() { lock (sync) return now; }
     public override long GetTimestamp() { lock (sync) return timestamp; }
-    public bool Awaited { get { lock (sync) return timers.Any(timer => timer.Due != long.MaxValue); } }
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {

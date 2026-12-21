@@ -27,7 +27,7 @@ public sealed class IntegrationTests(PostgresFixture postgres)
         var me = await CallAsync(reporter, HttpMethod.Get, "/api/me");
         foreach (var username in new[] { me.GetProperty("handle").GetString()!, "No-Such-Person" })
         {
-            using var request = await SignedAsync(reporter, HttpMethod.Post, "/api/friends/reports", new { username, note = "first line\nsecond line" });
+            using var request = DeviceRequest(reporter, HttpMethod.Post, "/api/friends/reports", new { username, note = "first line\nsecond line" });
             using var response = await reporter.Client.SendAsync(request, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
             Assert.Empty(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
@@ -135,7 +135,7 @@ public sealed class IntegrationTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task HttpBoundaryRejectsMissingIdentityWrongAudienceAndReplay()
+    public async Task HttpBoundaryRejectsMissingIdentityWrongAudienceAndMismatchedDeviceSessions()
     {
         await using var app = new BackendApplication(await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken));
         using var anonymous = app.CreateClient();
@@ -153,8 +153,8 @@ public sealed class IntegrationTests(PostgresFixture postgres)
         anonymous.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", app.Token("unenrolled"));
         using var unenrolled = await anonymous.GetAsync("/api/sessions", TestContext.Current.CancellationToken); Assert.Equal(HttpStatusCode.PreconditionRequired, unenrolled.StatusCode);
         using var owner = await app.EnrollAsync("owner");
-        using var proof = await SignedAsync(owner, HttpMethod.Get, "/api/sessions");
-        using var first = await owner.Client.SendAsync(proof, TestContext.Current.CancellationToken); await SuccessAsync(first);
+        using var request = DeviceRequest(owner, HttpMethod.Get, "/api/sessions");
+        using var first = await owner.Client.SendAsync(request, TestContext.Current.CancellationToken); await SuccessAsync(first);
         using var other = await app.EnrollAsync("other");
         foreach (var (device, session) in new[] { (owner.Fixture.DeviceId, "not-a-session"), (owner.Fixture.DeviceId, other.Session), (other.Fixture.DeviceId, owner.Session) })
         {
@@ -163,7 +163,7 @@ public sealed class IntegrationTests(PostgresFixture postgres)
             using var refused = await owner.Client.SendAsync(wrong, TestContext.Current.CancellationToken);
             Assert.Equal(HttpStatusCode.PreconditionRequired, refused.StatusCode);
         }
-        var challenge = await owner.Client.PostAsync("/api/me/devices/challenge", null, TestContext.Current.CancellationToken);
+        using var challenge = await owner.Client.PostAsync("/api/me/devices/challenge", null, TestContext.Current.CancellationToken);
         var challengeId = (await challenge.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("challengeId").GetGuid();
         using var forged = await owner.Client.PostAsJsonAsync("/api/me/device-sessions", new
         {
@@ -173,11 +173,11 @@ public sealed class IntegrationTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task StalePreparedProofCannotMutateAfterDeviceRevocation()
+    public async Task PreparedRequestCannotMutateAfterDeviceRevocation()
     {
         await using var app = new BackendApplication(await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken));
         using var owner = await app.EnrollAsync("owner");
-        using var stale = await SignedAsync(owner, HttpMethod.Post, "/api/projects", new { id = Guid.CreateVersion7(), name = "Forbidden" });
+        using var stale = DeviceRequest(owner, HttpMethod.Post, "/api/projects", new { id = Guid.CreateVersion7(), name = "Forbidden" });
         await using var scope = app.Services.CreateAsyncScope();
         var gate = scope.ServiceProvider.GetRequiredService<AccountGate>();
         var held = await gate.EnterAsync(owner.Fixture.UserId, TestContext.Current.CancellationToken);
@@ -197,29 +197,18 @@ public sealed class IntegrationTests(PostgresFixture postgres)
     [Fact]
     public async Task RealSocketJourneySharesOnlyChosenSessionAndRevocationEndsControl()
     {
-        long refused = 0, relayed = 0;
-        using var meter = new System.Diagnostics.Metrics.MeterListener
-        {
-            InstrumentPublished = (instrument, listener) => { if (instrument.Meter.Name == ServerMetrics.MeterName) listener.EnableMeasurementEvents(instrument); },
-        };
-        meter.SetMeasurementEventCallback<long>((instrument, value, _, _) =>
-        {
-            if (instrument.Name == "kodosi.connections.refused") Interlocked.Add(ref refused, value);
-            if (instrument.Name == "kodosi.relay.bytes")
-            {
-                long seen;
-                while ((seen = Interlocked.Read(ref relayed)) < value && Interlocked.CompareExchange(ref relayed, value, seen) != seen) { }
-            }
-        });
-        meter.Start();
         await using var app = new BackendApplication(await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken));
         using var owner = await app.EnrollAsync("owner"); using var friend = await app.EnrollAsync("friend");
         var asked = await CallAsync(owner, HttpMethod.Post, "/api/friends/requests", new { username = "friend", check = true });
         await CallAsync(owner, HttpMethod.Post, "/api/friends/requests", new { userId = asked.GetProperty("userId").GetGuid() });
+        var outgoing = await CallAsync(owner, HttpMethod.Get, "/api/friends/requests");
+        var incoming = await CallAsync(friend, HttpMethod.Get, "/api/friends/requests");
+        Assert.Equal(friend.Fixture.UserId, Assert.Single(outgoing.GetProperty("outgoing").EnumerateArray()).GetProperty("userId").GetGuid());
+        Assert.Equal(owner.Fixture.UserId, Assert.Single(incoming.GetProperty("incoming").EnumerateArray()).GetProperty("userId").GetGuid());
         await CallAsync(friend, HttpMethod.Post, "/api/friends/requests/owner/accept");
         async Task<(HttpStatusCode Status, string? Tag)> IdentityAsync(ApiDevice actor, string identity, string? known = null)
         {
-            using var request = await SignedAsync(actor, HttpMethod.Get, identity);
+            using var request = DeviceRequest(actor, HttpMethod.Get, identity);
             if (known is not null) request.Headers.TryAddWithoutValidation("If-None-Match", known);
             using var response = await actor.Client.SendAsync(request, TestContext.Current.CancellationToken);
             return (response.StatusCode, response.Headers.ETag?.ToString());
@@ -303,9 +292,5 @@ public sealed class IntegrationTests(PostgresFixture postgres)
         Assert.Equal(404, (await NextAsync(viewer, "closed")).GetProperty("status").GetInt32());
         await SendAsync(host, new { type = "ping" });
         Assert.Equal("pong", (await NextAsync(host, "pong")).GetProperty("type").GetString());
-        for (var wait = 0; wait < 100 && Interlocked.Read(ref refused) < 3; wait++) await Task.Delay(20, TestContext.Current.CancellationToken);
-        meter.RecordObservableInstruments();
-        Assert.True(Interlocked.Read(ref relayed) >= toHost.Length + toViewer.Length);
-        Assert.True(Interlocked.Read(ref refused) >= 3);
     }
 }

@@ -103,7 +103,7 @@ internal sealed partial class PushDelivery(IServiceScopeFactory scopes, SessionA
         lock (sync)
         {
             var now = clock.GetUtcNow();
-            foreach (var (deviceId, background) in backgrounds.ToArray())
+            foreach (var (deviceId, background) in backgrounds)
             {
                 if (background.Sent is { } sent && now - sent < BackgroundSpacing) continue;
                 if (background.HeldFor is { } ownerId)

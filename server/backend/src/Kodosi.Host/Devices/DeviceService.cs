@@ -167,8 +167,7 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
     public async Task RequireRelationAsync(Guid callerId, Guid userId, CancellationToken ct)
     {
         if (callerId == userId) return;
-        var (first, second) = Friends.FriendService.Pair(callerId, userId);
-        if (await db.Friendships.AnyAsync(x => x.FirstUserId == first && x.SecondUserId == second && x.Accepted, ct)) return;
+        if (await Friends.FriendService.AreFriendsAsync(db, callerId, userId, ct)) return;
         var people = SessionAccess.People(db);
         if (await db.Sessions.AnyAsync(s => !s.Ended
                 && ((s.OwnerUserId == userId && people.Any(p => p.SessionId == s.Id && p.UserId == callerId))

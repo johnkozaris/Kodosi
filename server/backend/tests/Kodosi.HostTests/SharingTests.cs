@@ -331,7 +331,7 @@ public sealed class SharingTests(PostgresFixture postgres)
         await store.Friends.MutateAsync(owner.User.Id, "friend", "block", ct);
         await store.Friends.MutateAsync(owner.User.Id, "stranger", "block", ct);
         store.Db.ChangeTracker.Clear();
-        Assert.False(await store.Friends.AreFriendsAsync(owner.User.Id, friend.User.Id, ct));
+        Assert.False(await Kodosi.Friends.FriendService.AreFriendsAsync(store.Db, owner.User.Id, friend.User.Id, ct));
         Assert.Empty(await store.Db.Friendships.AsNoTracking().ToListAsync(ct));
         Assert.Empty(await store.Sessions.ListAsync(friend.User.Id, friend.Device.Id, ct));
         var blocked = JsonSerializer.SerializeToElement(await store.Friends.BlockedAsync(owner.User.Id, ct), TestJson.Options);

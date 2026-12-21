@@ -12,28 +12,32 @@ public sealed class FriendService(KodosiDbContext db, ConnectionDirectory connec
 {
     public static (Guid First, Guid Second) Pair(Guid a, Guid b) => a.CompareTo(b) < 0 ? (a, b) : (b, a);
 
-    public async Task<bool> AreFriendsAsync(Guid a, Guid b, CancellationToken ct)
+    internal static Task<bool> AreFriendsAsync(KodosiDbContext db, Guid a, Guid b, CancellationToken ct)
     {
         var (first, second) = Pair(a, b);
-        return await db.Friendships.AnyAsync(x => x.FirstUserId == first && x.SecondUserId == second && x.Accepted, ct);
+        return db.Friendships.AnyAsync(x => x.FirstUserId == first && x.SecondUserId == second && x.Accepted, ct);
     }
 
     private async Task RequireFriendSpaceAsync(Guid userId, Guid otherId, CancellationToken ct)
     {
-        if ((await plans.LimitsAsync(db, userId, ct)).Friends is { } most && await FriendCountAsync(userId, ct) is var count && count >= most)
+        if ((await plans.LimitsAsync(db, userId, ct)).Friends is { } most && await FriendsOf(db, userId).CountAsync(ct) is var count && count >= most)
             throw ApiException.OverLimit("friends", most, $"You have {Limits.Count(count, "friend", "friends")}, the most that you can have. Remove a friend first.");
-        if ((await plans.LimitsAsync(db, otherId, ct)).Friends is { } theirs && await FriendCountAsync(otherId, ct) >= theirs)
+        if ((await plans.LimitsAsync(db, otherId, ct)).Friends is { } theirs && await FriendsOf(db, otherId).CountAsync(ct) >= theirs)
             throw ApiException.Forbidden("This person has the most friends that they can have.");
     }
 
-    private Task<int> FriendCountAsync(Guid user, CancellationToken ct)
-        => db.Friendships.CountAsync(x => (x.FirstUserId == user || x.SecondUserId == user) && x.Accepted, ct);
+    private static IQueryable<Friendship> LinksOf(KodosiDbContext db, Guid user) =>
+        db.Friendships.Where(x => x.FirstUserId == user || x.SecondUserId == user);
+
+    internal static IQueryable<Guid> FriendsOf(KodosiDbContext db, Guid user) =>
+        LinksOf(db, user).Where(x => x.Accepted).Select(x => x.FirstUserId == user ? x.SecondUserId : x.FirstUserId);
+
+    private IQueryable<Friendship> OpenRequests(Guid user) => LinksOf(db, user).Where(x => !x.Accepted);
 
     public async Task<object> ListAsync(Guid user, CancellationToken ct)
     {
-        var links = await db.Friendships.AsNoTracking().Where(x => (x.FirstUserId == user || x.SecondUserId == user) && x.Accepted).ToListAsync(ct);
-        var ids = links.Select(x => x.FirstUserId == user ? x.SecondUserId : x.FirstUserId).ToArray();
-        return await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id))
+        var ids = FriendsOf(db, user);
+        return await db.Users.Where(x => ids.Contains(x.Id))
             .OrderBy(x => x.Handle).Select(x => new { userId = x.Id, x.Handle, x.DisplayName, x.IdentityIncarnationId }).ToListAsync(ct);
     }
 
@@ -80,15 +84,18 @@ public sealed class FriendService(KodosiDbContext db, ConnectionDirectory connec
 
     public async Task<object> RequestsAsync(Guid user, CancellationToken ct)
     {
-        var requests = await db.Friendships.AsNoTracking().Where(x => (x.FirstUserId == user || x.SecondUserId == user) && !x.Accepted).ToListAsync(ct);
-        var ids = requests.Select(x => x.FirstUserId == user ? x.SecondUserId : x.FirstUserId).ToArray();
-        var people = await db.Users.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        object Project(Friendship request)
+        var requests = await (from link in OpenRequests(user)
+                              join person in db.Users on (link.FirstUserId == user ? link.SecondUserId : link.FirstUserId) equals person.Id
+                              select new
+                              {
+                                  Incoming = link.RequestedBy != user,
+                                  Person = new { userId = person.Id, person.Handle, person.DisplayName, link.CreatedAt }
+                              }).ToListAsync(ct);
+        return new
         {
-            var person = people[request.FirstUserId == user ? request.SecondUserId : request.FirstUserId];
-            return new { userId = person.Id, person.Handle, person.DisplayName, request.CreatedAt };
-        }
-        return new { incoming = requests.Where(x => x.RequestedBy != user).Select(Project), outgoing = requests.Where(x => x.RequestedBy == user).Select(Project) };
+            incoming = requests.Where(x => x.Incoming).Select(x => x.Person),
+            outgoing = requests.Where(x => !x.Incoming).Select(x => x.Person)
+        };
     }
 
     public Task MutateAsync(Guid userId, string username, string action, CancellationToken ct) =>
@@ -228,9 +235,6 @@ public sealed class FriendService(KodosiDbContext db, ConnectionDirectory connec
             && await OpenRequests(otherId).CountAsync(x => x.RequestedBy != otherId, ct) >= received)
             throw ApiException.Forbidden("This person has too many open friend requests. Try again later.");
     }
-
-    private IQueryable<Friendship> OpenRequests(Guid user) =>
-        db.Friendships.Where(x => (x.FirstUserId == user || x.SecondUserId == user) && !x.Accepted);
 }
 
 internal static class FriendEndpoints
