@@ -83,7 +83,8 @@ export class Zoom {
       this.set(this.pinched * pinch.scale, pinch);
     });
     area.addEventListener("gestureend", (event) => event.preventDefault());
-    new ResizeObserver(() => this.refit()).observe(area);
+    // Fitting the page can change this same viewport when scrollbars appear.
+    new ResizeObserver(() => requestAnimationFrame(() => this.refit())).observe(area);
     this.show();
   }
 

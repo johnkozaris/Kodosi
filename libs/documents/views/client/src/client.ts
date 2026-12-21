@@ -12,7 +12,7 @@ const PLACE_EVERY = 100;
 
 export interface Pipe {
   send(frame: Uint8Array): void;
-  onMessage(handler: (frame: Uint8Array) => void): void;
+  onMessage(handler: (frame: Uint8Array) => Promise<void> | void): void;
 }
 
 interface Connection {
@@ -66,7 +66,7 @@ export class Client {
     this.editor = editor;
   }
 
-  attach(pipe: Pipe): void {
+  attach(pipe: Pipe): Promise<void> {
     this.detach();
     const connection = { pipe, incoming: Promise.resolve(), sending: { encodingChange: false } };
     this.connection = connection;
@@ -76,13 +76,15 @@ export class Client {
       connection.incoming = connection.incoming
         .then(() => this.receive(connection, frame))
         .catch(console.error);
+      return connection.incoming;
     });
-    this.join();
+    const sending = this.join();
     for (const hash of this.assetWaiters.keys()) pipe.send(encodeAssetRequest(hash));
+    return sending;
   }
 
-  private join(): void {
-    this.send({
+  private join(): Promise<void> {
+    return this.send({
       type: "join",
       contract: CONTRACT,
       client: this.id,
@@ -256,7 +258,7 @@ export class Client {
     this.join();
   }
 
-  pull(): void {
+  pull(): Promise<void> | void {
     if (this.joining || !this.connection) return;
     if (this.editor?.needsSnapshot) {
       this.reload();
@@ -265,7 +267,7 @@ export class Client {
     if (!this.canEdit || this.waitingSeq !== null || this.connection.sending.encodingChange) return;
     const body = this.editor?.batch();
     if (body === null || body === undefined) return;
-    this.send({
+    return this.send({
       type: "change",
       seq: this.confirmedSeq + 1,
       base: this.rev,
@@ -313,10 +315,15 @@ export class Client {
     });
   }
 
-  forgetAsset(hash: string): void {
-    this.assets.delete(hash);
-    for (const waiter of this.assetWaiters.get(hash) ?? []) waiter();
-    this.assetWaiters.delete(hash);
+  retainAssets(held: ReadonlySet<string>): void {
+    for (const hash of this.assets.keys()) {
+      if (!held.has(hash)) this.assets.delete(hash);
+    }
+    for (const [hash, waiters] of this.assetWaiters) {
+      if (held.has(hash)) continue;
+      this.assetWaiters.delete(hash);
+      for (const waiter of waiters) waiter();
+    }
   }
 
   heldAsset(hash: string): Uint8Array | undefined {

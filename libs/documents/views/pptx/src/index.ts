@@ -81,6 +81,21 @@ function textKey(slide: string, shape: string): string {
   return `${slide}/${shape}`;
 }
 
+interface SlidePicture {
+  source: Promise<HTMLImageElement | undefined>;
+  decoded?: HTMLImageElement;
+  targets: Konva.Image[];
+}
+
+function picturesOf(slides: readonly Slide[]): Set<string> {
+  const assets = new Set<string>();
+  for (const slide of slides) {
+    for (const shape of slide.behind) if (shape.asset) assets.add(shape.asset);
+    for (const shape of slide.shapes) if (shape.asset) assets.add(shape.asset);
+  }
+  return assets;
+}
+
 class PptxEditor implements Editor, Pictures {
   private readonly client: Client;
   private readonly list: HTMLElement;
@@ -92,7 +107,7 @@ class PptxEditor implements Editor, Pictures {
   private readonly outbox = new Outbox<Change>();
   private readonly clientKey = crypto.randomUUID();
   private readonly texts = new Map<string, EditorState>();
-  private readonly images = new Map<string, Promise<HTMLImageElement | undefined>>();
+  private readonly images = new Map<string, SlidePicture>();
   private readonly slideButtons = new Map<string, HTMLButtonElement>();
   private readonly pendingText = new Map<string, { slide: string; shape: string }>();
   private readonly undoes: Change[] = [];
@@ -187,6 +202,11 @@ class PptxEditor implements Editor, Pictures {
       for (const shape of slide.shapes) this.addText(slide.id, shape);
     }
     for (const change of this.outbox.unanswered()) this.showChange(change);
+    const assets = picturesOf(deck.slides);
+    this.client.retainAssets(assets);
+    for (const asset of this.images.keys()) {
+      if (!assets.has(asset)) this.images.delete(asset);
+    }
     if (unsent || dropped || fitting.lost) this.status.kept(unsent);
     if (!deck.slides.some((slide) => slide.id === this.current)) {
       this.current = deck.slides[0]?.id ?? "";
@@ -315,6 +335,12 @@ class PptxEditor implements Editor, Pictures {
     this.stage = undefined;
     this.layer = undefined;
     this.transformer = undefined;
+    // Keep source bytes for offline navigation. Only the displayed slide needs decoded pixels.
+    const shown = picturesOf(slide ? [slide] : []);
+    for (const [asset, image] of this.images) {
+      image.targets.length = 0;
+      if (image.decoded && !shown.has(asset)) this.images.delete(asset);
+    }
     if (!deck || !slide) return;
     const scale = this.scale();
     const stage = new Konva.Stage({
@@ -533,8 +559,11 @@ class PptxEditor implements Editor, Pictures {
         URL.revokeObjectURL(url);
       }
     } catch (error) {
-      this.images.delete(asset);
-      if (this.stageRoot.isConnected) console.error(error);
+      if (
+        this.stageRoot.isConnected &&
+        !(error instanceof DOMException && error.name === "AbortError")
+      )
+        console.error(error);
       return undefined;
     }
   }
@@ -542,14 +571,23 @@ class PptxEditor implements Editor, Pictures {
   private drawPicture(group: Konva.Group, asset: string, width: number, height: number): void {
     const picture = new Konva.Image({ image: undefined, width, height, listening: false });
     group.add(picture);
-    let pending = this.images.get(asset);
-    if (!pending) {
-      pending = this.loadImage(asset);
-      this.images.set(asset, pending);
+    const known = this.images.get(asset);
+    if (known?.decoded) picture.image(known.decoded);
+    else if (known) known.targets.push(picture);
+    else {
+      const current: SlidePicture = { source: this.loadImage(asset), targets: [picture] };
+      this.images.set(asset, current);
+      current.source.then((image) => {
+        if (this.images.get(asset) !== current) return;
+        if (!image || !current.targets.length) {
+          this.images.delete(asset);
+          return;
+        }
+        current.decoded = image;
+        for (const target of current.targets) target.image(image);
+        current.targets.length = 0;
+      });
     }
-    pending.then((image) => {
-      if (image && picture.getStage()) picture.image(image);
-    });
   }
 
   private bindShape(group: Konva.Group, shape: Shape): void {
@@ -951,7 +989,7 @@ class PptxEditor implements Editor, Pictures {
     this.open(slide.id);
     await Promise.all(
       [...slide.behind, ...slide.shapes].map(
-        (shape) => shape.asset && this.images.get(shape.asset),
+        (shape) => shape.asset && this.images.get(shape.asset)?.source,
       ),
     );
     await settled();

@@ -178,7 +178,6 @@ class PdfEditor implements Editor, Pictures {
   private here: Place = {};
   private opened: Promise<void> = Promise.resolve();
   private opening = 0;
-  private requested: string | undefined;
   private readonly worker = pdfjs.PDFWorker.create({
     port: new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
   });
@@ -346,9 +345,7 @@ class PdfEditor implements Editor, Pictures {
     const snapshot = this.snapshot;
     if (!snapshot) return;
     // Drop old text, fields and pixels immediately, including during a slow redaction reload.
-    if (this.requested && this.requested !== snapshot.asset)
-      this.client.forgetAsset(this.requested);
-    this.requested = snapshot.asset;
+    this.client.retainAssets(new Set([snapshot.asset]));
     this.document = undefined;
     const previous = this.loading;
     this.loading = undefined;

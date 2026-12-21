@@ -129,7 +129,7 @@ function hosted(options: Options, post: (frame: string) => void) {
   const view = mount(element, options);
   let receive: (frame: Uint8Array) => void = () => {};
   return {
-    deliver: (data: string) => receive(bytesOf(data)),
+    deliver: (data: string) => void receive(bytesOf(data)),
     attach() {
       view.attach({
         send: (frame) => post(base64Of(frame)),

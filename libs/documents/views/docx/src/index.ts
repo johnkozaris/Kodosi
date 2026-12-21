@@ -255,6 +255,11 @@ class DocxEditor implements ViewEditor, Pictures {
       for (const step of carried.steps) transaction.maybeStep(step);
       this.editor.view.dispatch(transaction);
     }
+    const assets = new Set<string>();
+    this.editor.state.doc.descendants((node) => {
+      if (typeof node.attrs.asset === "string") assets.add(node.attrs.asset);
+    });
+    this.client.retainAssets(assets);
     if (carried.lost !== undefined) this.status.kept(carried.lost);
   }
 
