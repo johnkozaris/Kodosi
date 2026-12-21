@@ -98,6 +98,20 @@ pub(crate) struct Mailbox {
 struct Waiting {
     update: Option<Update>,
     delivered: link::CursorCache<()>,
+    after_motion: bool,
+}
+
+impl Waiting {
+    fn take(&mut self) -> Option<Update> {
+        let update = self.update.take()?;
+        self.after_motion = matches!(update, Update::Motion { .. });
+        if let Update::State(state) = &update {
+            for shape in &state.shapes {
+                self.delivered.remember(shape.id, ());
+            }
+        }
+        Some(update)
+    }
 }
 
 impl Mailbox {
@@ -139,15 +153,28 @@ impl Mailbox {
         self.ready.notify_one();
     }
 
-    pub(crate) fn take(&self) -> Option<Update> {
+    pub(crate) fn next(&self) -> Option<Bytes> {
         let mut waiting = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let update = waiting.update.take()?;
-        if let Update::State(state) = &update {
-            for shape in &state.shapes {
-                waiting.delivered.remember(shape.id, ());
-            }
+        // Screen and control changes take priority. Continuous motion shares
+        // turns with pictures, leaving only the most recent pointer pending.
+        if !matches!(waiting.update, Some(Update::State(_)))
+            && (waiting.after_motion || waiting.update.is_none())
+            && let Some(picture) = self.pictures.take()
+        {
+            waiting.after_motion = false;
+            return Some(picture);
         }
-        Some(update)
+        let update = waiting.take()?;
+        drop(waiting);
+        Some(viewer::json(&update))
+    }
+
+    #[cfg(test)]
+    fn take(&self) -> Option<Update> {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     fn restart(&self) {
@@ -2194,7 +2221,14 @@ mod tests {
         assert_eq!(state.pointer, pointer);
         mailbox.motion(None);
         mailbox.motion(pointer);
-        assert_eq!(mailbox.take(), Some(Update::Motion { pointer }));
+        assert_eq!(
+            mailbox.next(),
+            Some(viewer::json(&Update::Motion { pointer }))
+        );
+        let picture = Bytes::from_static(&[viewer::UNCHANGED]);
+        assert!(mailbox.picture(picture.clone()));
+        mailbox.motion(pointer);
+        assert_eq!(mailbox.next(), Some(picture));
         mailbox.motion(None);
         let hidden = mailbox.take().unwrap();
         assert_eq!(serde_json::to_string(&hidden).unwrap(), r#"{"move":null}"#);

@@ -284,6 +284,7 @@ impl Screens {
             }
         })?;
         Ok(Pipe {
+            runtime: tokio::runtime::Handle::current(),
             viewer: id,
             seat,
             closed,
@@ -611,6 +612,7 @@ fn token() -> io::Result<String> {
 }
 
 pub struct Pipe {
+    runtime: tokio::runtime::Handle,
     viewer: String,
     seat: u64,
     closed: oneshot::Receiver<()>,
@@ -641,10 +643,7 @@ impl Pipe {
             {
                 return None;
             }
-            if let Some(state) = self.mailbox.take() {
-                return Some(viewer::json(&state));
-            }
-            if let Some(message) = self.mailbox.pictures.take() {
+            if let Some(message) = self.mailbox.next() {
                 return Some(message);
             }
             tokio::select! {
@@ -663,7 +662,8 @@ impl Drop for Pipe {
         };
         if let Err(mpsc::error::TrySendError::Full(leave)) = self.events.try_send(leave) {
             let events = self.events.clone();
-            tokio::spawn(async move { drop(events.send(leave).await) });
+            self.runtime
+                .spawn(async move { drop(events.send(leave).await) });
         }
     }
 }
