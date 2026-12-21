@@ -239,9 +239,13 @@ KPopover {
                             next.add(index);
                         expanded = next;
                     }
-                    onModelChanged: {
-                        expanded = new Set();
-                        positionViewAtBeginning();
+                    Connections {
+                        target: Models.ConversationHistory
+
+                        function onEntriesChanged() {
+                            preview.expanded = new Set();
+                            preview.positionViewAtBeginning();
+                        }
                     }
 
                     delegate: RowLayout {
