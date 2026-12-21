@@ -3,6 +3,11 @@ use std::{
     path::PathBuf,
 };
 
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod helper;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub use helper::{Helper, spawn_helper};
+
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
