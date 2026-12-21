@@ -4297,8 +4297,8 @@ svg {
 }
 
 :root[data-paper="on"] {
-  --accent-soft: #e6e6e6;
-  --on-accent: #ffffff;
+  --accent-soft: light-dark(#e6e6e6, #333333);
+  --on-accent: light-dark(#ffffff, #000000);
   --bevel: linear-gradient(var(--ink), var(--ink));
   --shade-low: none;
   --shade-high: none;

@@ -80,7 +80,7 @@ class PenSamplesTest {
     private fun pageTool(tool: String, color: Int, width: Int) = checkNotNull(
         InkState.of(
             """{"areas":[[0,0,600,900]],"holes":[],"scale":2,"unit":0.6,
-                "width":$width,"tool":"$tool","color":$color}"""
+                "width":$width,"eraserWidth":28,"tool":"$tool","color":$color}"""
         )
     )
 

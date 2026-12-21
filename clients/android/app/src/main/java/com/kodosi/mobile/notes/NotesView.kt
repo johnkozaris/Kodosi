@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
-import android.graphics.RectF
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -62,7 +61,6 @@ import com.kodosi.mobile.reachOnyx
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.decimal
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.number
@@ -103,7 +101,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.floatOrNull
 
 @Composable
 fun NotesKey(open: () -> Unit, modifier: Modifier = Modifier) {
@@ -792,53 +789,6 @@ internal class NotesPage(
 
     private fun copy(text: String) {
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
-    }
-}
-
-internal enum class InkTool { PEN, FINELINER, MARKER, LINE, ERASER, WEB }
-
-internal class InkState(
-    val areas: List<RectF>,
-    val holes: List<RectF>,
-    val scale: Float,
-    val unit: Double,
-    val width: Double,
-    val color: Int,
-    val tool: InkTool
-) {
-    val pixels = (width * unit * scale).toFloat()
-    val androidInk = tool != InkTool.ERASER && tool != InkTool.WEB
-
-    companion object {
-        fun of(json: String): InkState? {
-            val state = runCatching { RuntimeJson.parseToJsonElement(json) as? JsonObject }.getOrNull() ?: return null
-            val areas = rects(state["areas"]).takeIf { it.isNotEmpty() } ?: return null
-            return InkState(
-                areas = areas,
-                holes = rects(state["holes"]),
-                scale = state.decimal("scale")?.toFloat()?.takeIf { it > 0 } ?: return null,
-                unit = state.decimal("unit")?.takeIf { it > 0 } ?: return null,
-                width = state.decimal("width")?.takeIf { it > 0 } ?: return null,
-                color = state.number("color")?.toInt() ?: return null,
-                tool = when (state.string("tool")) {
-                    "pen" -> InkTool.PEN
-                    "fineliner" -> InkTool.FINELINER
-                    "marker" -> InkTool.MARKER
-                    "line" -> InkTool.LINE
-                    "eraser" -> InkTool.ERASER
-                    else -> InkTool.WEB
-                }
-            )
-        }
-
-        private fun rects(element: JsonElement?) = (element as? JsonArray).orEmpty().mapNotNull(::rect)
-
-        fun rect(element: JsonElement?): RectF? {
-            val (left, top, width, height) = (element as? JsonArray)?.takeIf { it.size == 4 }?.map {
-                (it as? JsonPrimitive)?.floatOrNull?.takeIf(Float::isFinite) ?: return null
-            } ?: return null
-            return RectF(left, top, left + width, top + height)
-        }
     }
 }
 

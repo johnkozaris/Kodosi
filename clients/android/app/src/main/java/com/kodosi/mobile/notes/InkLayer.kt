@@ -35,6 +35,7 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
     private var shapes: InProgressShapesView<PenSpec, PenShape, PenStroke>? = null
     private var predictor: PenPrediction? = null
     private var gesture: Gesture? = null
+    private var usePanel = page.onyx
     private var panelContact = false
     private var panelEndedAt = Long.MIN_VALUE
     private var hovering = false
@@ -131,13 +132,18 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
     private fun interrupt() {
         hovering = false
         penSeenAt = Long.MIN_VALUE / 2
-        if (page.onyx) BooxPen.stop(this)
-        cancelPanel()
+        if (usePanel) BooxPen.stop(this)
         cancelPen()
         if (gesture == Web) page.penCancel()
     }
 
-    private fun cancelPanel() {
+    fun panelFailed() {
+        usePanel = false
+        inked()
+        invalidate()
+    }
+
+    fun cancelPanel() {
         if (panelContact) {
             panelContact = false
             page.penCancel()
@@ -160,26 +166,33 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
         }
         val ink = page.ink
         if (ink?.androidInk != true) cancelPen()
-        if (page.onyx && BooxPen.update(this, ink)) return
-        cancelPanel()
+        if (usePanel && BooxPen.update(this, ink)) return
         if (ink == null) hovering = false
         if (handwriting && ink?.androidInk == true) shapes()
     }
 
     fun panelDown(ink: InkState, x: Float, y: Float) {
-        if (gesture is Pen || !within(ink, x, y)) return
-        if (panelContact) page.penCancel()
-        panelContact = true
+        hovering = false
+        cancelPanel()
+        if (gesture is Pen || !ink.within(x, y)) return
         penSeenAt = SystemClock.uptimeMillis()
-        main.removeCallbacks(repaint)
+        if (gesture == Web) {
+            cancelWeb(MotionEvent.obtain(penSeenAt, penSeenAt, MotionEvent.ACTION_CANCEL, x, y, 0))
+        }
+        panelContact = true
         page.penDown(x / ink.scale, y / ink.scale)
     }
 
     fun panelUp(stroke: BooxStroke, erasing: Boolean, lifted: Long) {
-        if (!panelContact) return
-        panelContact = false
+        hovering = false
         panelEndedAt = lifted
-        penSeenAt = panelEndedAt
+        penSeenAt = lifted
+        if (!panelContact) {
+            BooxPen.repair(this, stroke.bounds, null)
+            repaintWhenDry()
+            return
+        }
+        panelContact = false
         commit(page.nextStroke(), stroke.samples, straight = false, erasing, stroke.bounds)
     }
 
@@ -207,11 +220,7 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
             MotionEvent.ACTION_POINTER_DOWN -> if (
                 gesture !is Pen && !panelContact && event.eventTime > panelEndedAt && takes(event, index)
             ) {
-                if (gesture == Web) {
-                    val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
-                    super.dispatchTouchEvent(cancel)
-                    cancel.recycle()
-                }
+                if (gesture == Web) cancelWeb(MotionEvent.obtain(event))
                 gesture = start(event, index)
             }
         }
@@ -225,6 +234,13 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
             gesture = null
         }
         return handled
+    }
+
+    private fun cancelWeb(event: MotionEvent) {
+        gesture = Dropped
+        event.action = MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(event)
+        event.recycle()
     }
 
     fun applied(number: Int, panel: Rect?, kept: Boolean, erased: RectF?) {
@@ -248,9 +264,13 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
             gone.keys.forEach(wet::remove)
             if (gone.isNotEmpty()) shapes?.removeCompletedShapes(gone.values.toSet())
         }
+        repaintWhenDry()
+    }
+
+    private fun repaintWhenDry() {
         if (dried != sent) return
         main.removeCallbacks(timeout)
-        if (!page.onyx || panelContact || !BooxPen.needsRepaint(this)) return
+        if (!usePanel || panelContact || !BooxPen.needsRepaint(this)) return
         if (page.ink?.tool == InkTool.MARKER) {
             main.post(repaint)
         } else {
@@ -273,13 +293,7 @@ internal class InkLayer(context: Context, private val web: WebView, private val 
         val ink = page.ink ?: return false
         if (!ink.androidInk) return false
         if (event.getToolType(index) != MotionEvent.TOOL_TYPE_STYLUS || event.buttonState and ERASES != 0) return false
-        return within(ink, event.getX(index), event.getY(index))
-    }
-
-    private fun within(ink: InkState, x: Float, y: Float): Boolean {
-        val left = x / ink.scale
-        val top = y / ink.scale
-        return ink.areas.any { it.contains(left, top) } && ink.holes.none { it.contains(left, top) }
+        return ink.within(event.getX(index), event.getY(index))
     }
 
     private fun start(event: MotionEvent, index: Int): Pen {

@@ -54,7 +54,7 @@ internal class BooxStroke(points: List<TouchPoint>, scale: Float, maxPressure: F
 internal class BooxPen private constructor(private val view: InkLayer) : RawInputCallback() {
     private val reader = RawInputReader()
     private val main = Handler.createAsync(Looper.getMainLooper())
-    private val opening = SystemClock.uptimeMillis()
+    private var opening = 0L
     private val arming = Runnable { arm() }
     private val pressure = EpdController.getMaxTouchPressure().also { check(it.isFinite() && it > 0) }
     private val pending = ConcurrentLinkedQueue<() -> Unit>()
@@ -106,21 +106,8 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
     }
 
     private fun configure(state: InkState, previous: InkState? = null) {
-        fun pixels(rect: RectF): Rect {
-            val scale = state.scale
-            return Rect(
-                (rect.left * scale).toInt(),
-                (rect.top * scale).toInt(),
-                (rect.right * scale).toInt(),
-                (rect.bottom * scale).toInt()
-            )
-        }
-        if (previous?.scale != state.scale || previous.areas != state.areas) {
-            reader.setLimitRect(pixels(state.areas.single()))
-        }
-        if (previous?.scale != state.scale || previous.holes != state.holes) {
-            reader.setExcludeRect(state.holes.map(::pixels))
-        }
+        if (previous?.panelArea != state.panelArea) reader.setLimitRect(checkNotNull(state.panelArea))
+        if (previous?.panelHoles != state.panelHoles) reader.setExcludeRect(state.panelHoles)
         val changedTool = previous?.tool != state.tool
         if (changedTool) EpdController.setStrokeStyle(checkNotNull(state.tool.panelStyle))
         if (changedTool || previous.color != state.color) {
@@ -141,6 +128,8 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
                 .onFailure { Log.w(TAG, "BOOX could not restore screen updates.", it) }
             runCatching { EpdController.setScreenHandWritingPenState(view, EpdPenManager.PEN_PAUSE) }
                 .onFailure { Log.w(TAG, "BOOX could not pause handwriting.", it) }
+            runCatching { Device.currentDevice().setBrushRawDrawingEnabled(false) }
+                .onFailure { Log.w(TAG, "BOOX could not restore its brush.", it) }
             runCatching { Device.currentDevice().setEraserRawDrawingEnabled(false, StrokeStyle.DASH) }
                 .onFailure { Log.w(TAG, "BOOX could not restore its eraser.", it) }
         }
@@ -159,6 +148,7 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
             deliver.run()
             contact = null
         }
+        view.cancelPanel()
         dirty.setEmpty()
     }
 
@@ -184,10 +174,11 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
         post {
             val fountain = !erase && state.tool == InkTool.PEN
             val stroke = BooxStroke(list.points, state.scale, if (fountain) pressure else null)
-            val pad = ceil(state.pixels).toInt() + 2
+            val pad = ceil(if (erase) maxOf(state.eraserPixels, state.pixels) else state.pixels).toInt() + 2
             if (!stroke.bounds.isEmpty) stroke.bounds.inset(-pad, -pad)
             if (!erase && state.tool == InkTool.MARKER) dirty.union(stroke.bounds)
             view.panelUp(stroke, erase, lifted)
+            if (ink != null) view.inked()
         }
         contact = null
     }
@@ -213,7 +204,6 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
         private const val TAG = "Kodosi"
 
         private var current: BooxPen? = null
-        private var broken = false
 
         fun quickInk(surface: View) {
             runCatching { EpdController.setViewDefaultUpdateMode(surface, UpdateMode.DU) }
@@ -221,26 +211,29 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
         }
 
         fun update(view: InkLayer, state: InkState?): Boolean {
-            if (broken) return false
-            val ink = state?.takeIf { it.areas.size == 1 && it.tool.panelStyle != null }
+            val ink = state?.takeIf { it.panelArea != null && it.tool.panelStyle != null }
             val previous = current
             if (previous != null && previous.view !== view) return false
+            // Keep the regions for the whole stroke. The pen-up callback applies the latest page state.
+            if (ink != null && previous?.contact != null) return true
             // The SDK ignores an empty exclusion list instead of clearing old holes.
-            if (previous?.ink?.holes?.isNotEmpty() == true && ink?.holes.isNullOrEmpty()) stop(view)
-            if (ink == null && current == null) return false
+            if (previous?.ink?.panelHoles?.isNotEmpty() == true && ink?.panelHoles.isNullOrEmpty()) stop(view)
+            if (ink == null) {
+                current?.takeIf { it.ink != null }?.release(quit = false)
+                return false
+            }
             return runCatching {
                 val pen = current ?: BooxPen(view).also {
                     current = it
                     it.open()
                 }
                 val old = pen.ink
-                if (ink == null) {
-                    if (old != null) pen.release(quit = false)
-                    return@runCatching false
-                }
                 if (old !== ink && pen.started) pen.configure(ink, old)
                 pen.ink = ink
-                if (old == null) pen.arm()
+                if (old == null) {
+                    pen.opening = SystemClock.uptimeMillis()
+                    pen.arm()
+                }
                 true
             }.onFailure { failed(view, it) }.getOrDefault(false)
         }
@@ -281,10 +274,8 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
 
         private fun failed(view: InkLayer, problem: Throwable) {
             Log.w(TAG, "BOOX handwriting unavailable; using Android ink.", problem)
-            broken = true
             stop(view)
-            view.inked()
-            view.invalidate()
+            view.panelFailed()
         }
     }
 }

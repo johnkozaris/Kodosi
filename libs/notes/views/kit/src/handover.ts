@@ -118,7 +118,8 @@ export class Handover {
       holes,
       scale: devicePixelRatio,
       unit: page.width / WIDE,
-      width: editor.mode === "eraser" ? 2 * editor.eraserRadius : nib.width,
+      width: nib.width,
+      eraserWidth: 2 * editor.eraserRadius,
       tool: editor.mode === "shape" ? editor.shapeKind : editor.mode,
       color: editor.mode === "eraser" ? 0xff000000 : argb(getComputedStyle(this.probe)),
     };
