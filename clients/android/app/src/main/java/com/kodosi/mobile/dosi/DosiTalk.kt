@@ -26,6 +26,7 @@ import com.kodosi.mobile.runtime.fields
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -112,7 +113,6 @@ internal class DosiTalk(
         phase = Phase.STARTING
         note = null
         changed()
-        DosiTalkService.start(context)
         startedAt = SystemClock.uptimeMillis()
         ticking = scope.launch {
             while (true) {
@@ -120,7 +120,8 @@ internal class DosiTalk(
                 tick()
             }
         }
-        opening = scope.launch {
+        // The foreground notification must own a working Stop action before we open the microphone.
+        opening = scope.launch(start = CoroutineStart.LAZY) {
             DosiTalkSound.awaitPreviousStop()
             val models = try {
                 withContext(Dispatchers.IO) { TalkModels.folder(context, detectorOnly = speech != null) }
@@ -149,11 +150,22 @@ internal class DosiTalk(
                 fail(TalkNote.FAILED)
             }
         }
+        if (!DosiTalkService.start(context)) serviceFailed()
+    }
+
+    fun serviceReady() {
+        if (phase == Phase.STARTING) opening?.start()
+    }
+
+    fun serviceFailed() {
+        if (phase == Phase.OFF) return
+        note = if (permitted) TalkNote.FAILED else TalkNote.MICROPHONE
+        end()
     }
 
     fun end() {
         if (phase == Phase.OFF) return
-        commands.perform("talk.stop")
+        if (phase == Phase.ON || startRequest != null) commands.perform("talk.stop")
         close()
     }
 
@@ -176,9 +188,10 @@ internal class DosiTalk(
                 if (next == null) {
                     close()
                 } else if (!ending) {
+                    val phaseChanged = shown?.phase != next.phase
                     shown = next
                     sound?.lower(next.low)
-                    DosiTalkService.show(next.phase)
+                    if (phaseChanged) DosiTalkService.refresh()
                 }
             }
 
@@ -261,6 +274,7 @@ internal class DosiTalk(
         val was = phase
         phase = Phase.OFF
         shown = null
+        usingSoniox = false
         level = 0f
         if (was != Phase.OFF) changed()
     }

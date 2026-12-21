@@ -5,11 +5,13 @@ import android.service.quicksettings.TileService
 import com.kodosi.mobile.KodosiApplication
 
 class DosiTalkTile : TileService() {
+    private val talk get() = (application as KodosiApplication).model.dosiTalk
+
     override fun onStartListening() = show()
 
     override fun onClick() {
-        if (DosiTalkService.talks) {
-            (application as KodosiApplication).model.dosiTalk.end()
+        if (talk.phase != DosiTalk.Phase.OFF) {
+            talk.end()
             show()
         } else {
             startActivityAndCollapse(DosiTalkStartActivity.pending(this))
@@ -19,8 +21,8 @@ class DosiTalkTile : TileService() {
     private fun show() {
         val tile = qsTile ?: return
         tile.state = when {
-            DosiTalkService.talks -> Tile.STATE_ACTIVE
-            (application as KodosiApplication).model.dosiTalk.available -> Tile.STATE_INACTIVE
+            talk.phase != DosiTalk.Phase.OFF -> Tile.STATE_ACTIVE
+            talk.available -> Tile.STATE_INACTIVE
             else -> Tile.STATE_UNAVAILABLE
         }
         tile.updateTile()

@@ -1,6 +1,5 @@
 package com.kodosi.mobile.dosi
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,7 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.util.Log
@@ -23,40 +21,42 @@ import com.kodosi.mobile.ui.DarkColors
 import com.kodosi.mobile.ui.LightColors
 
 class DosiTalkService : Service() {
+    private val talk get() = (application as KodosiApplication).model.dosiTalk
     private var since = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onCreate() {
-        super.onCreate()
-        running = this
-    }
-
     override fun onDestroy() {
-        running = null
+        if (running === this) {
+            running = null
+            talk.serviceFailed()
+        }
         super.onDestroy()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        (application as KodosiApplication).model.dosiTalk.end()
+        talk.end()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP) {
-            (application as KodosiApplication).model.dosiTalk.end()
-            stopSelf()
+        if (intent?.action == STOP) talk.end()
+        if (talk.phase == DosiTalk.Phase.OFF) {
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        ensureChannel(this)
-        since = System.currentTimeMillis()
         try {
+            ensureChannel(this)
+            since = System.currentTimeMillis()
             startForeground(NOTIFICATION, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         } catch (error: RuntimeException) {
             Log.w(TAG, "A talk with Dosi cannot go on off the screen.", error)
-            talks = false
+            talk.serviceFailed()
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
-        if (!talks) stopSelf()
+        running = this
+        talk.serviceReady()
         return START_NOT_STICKY
     }
 
@@ -81,7 +81,7 @@ class DosiTalkService : Service() {
             )
             .setContentText(
                 getString(
-                    when (turn) {
+                    when (talk.shown?.phase) {
                         null -> R.string.talk_getting_ready
                         DosiTalk.Turn.LISTENING -> R.string.talk_listening
                         DosiTalk.Turn.THINKING -> R.string.thinking
@@ -106,9 +106,6 @@ class DosiTalkService : Service() {
         private const val STOP = "com.kodosi.mobile.dosi.STOP_TALK"
         private const val NOTIFICATION = 0x444F5349
 
-        var talks = false
-            private set
-        private var turn: DosiTalk.Turn? = null
         private var running: DosiTalkService? = null
 
         fun ensureChannel(context: Context) {
@@ -123,26 +120,12 @@ class DosiTalkService : Service() {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
 
-        fun start(context: Context) {
-            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                talks = false
-                return
-            }
-            talks = true
-            turn = null
-            try {
-                // Starting via startService avoids a ForegroundServiceDidNotStartInTime crash if startForeground throws.
-                context.startService(Intent(context, DosiTalkService::class.java))
-            } catch (error: RuntimeException) {
-                Log.w(TAG, "A talk with Dosi cannot go on off the screen.", error)
-                talks = false
-            }
-        }
-
-        internal fun show(turn: DosiTalk.Turn?) {
-            if (this.turn == turn) return
-            this.turn = turn
-            refresh()
+        internal fun start(context: Context): Boolean = try {
+            // Starting via startService avoids a ForegroundServiceDidNotStartInTime crash if startForeground throws.
+            context.startService(Intent(context, DosiTalkService::class.java)) != null
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "A talk with Dosi cannot go on off the screen.", error)
+            false
         }
 
         internal fun refresh() {
@@ -150,8 +133,9 @@ class DosiTalkService : Service() {
         }
 
         fun stop() {
-            talks = false
-            running?.stopSelf()
+            val service = running
+            running = null
+            service?.stopSelf()
         }
     }
 }

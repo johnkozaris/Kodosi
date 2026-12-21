@@ -184,7 +184,7 @@ fun DosiScreen(
     LifecycleResumeEffect(Unit) {
         visible = true
         notificationsEnabled = model.notifications.notificationsEnabled
-        if (notificationPermission.granted && notificationsEnabled && DosiTalkService.talks) {
+        if (notificationPermission.granted && notificationsEnabled) {
             DosiTalkService.refresh()
         }
         model.dosi.see()

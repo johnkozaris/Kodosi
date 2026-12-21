@@ -15,6 +15,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 
 private const val MODEL_CHECK_MILLIS = 2_000L
 
@@ -79,11 +80,30 @@ internal class SpeechHearing(
             .ifEmpty { listOf(Locale.getDefault().stripExtensions()) }
     }
 
-    fun start(wanted: List<Locale> = languages()) {
-        val starting = newRecognizer()
+    // Recognition services can disappear after the mic button was shown. Android can
+    // throw at the call site as well as report a failure through RecognitionListener.
+    private inline fun request(action: () -> Unit) {
+        try {
+            action()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not start speech recognition.", error)
+            halt(
+                if (error is SecurityException) {
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                } else {
+                    SpeechRecognizer.ERROR_CLIENT
+                }
+            )
+        }
+    }
+
+    fun start(wanted: List<Locale> = languages()) = request {
         listens = false
         heard = false
         fetched = false
+        val starting = newRecognizer()
         language = wanted.first().toLanguageTag()
         starting.checkRecognitionSupport(
             intent(null),
@@ -101,8 +121,7 @@ internal class SpeechHearing(
     }
 
     fun stop() {
-        recognizer?.destroy()
-        recognizer = null
+        releaseRecognizer()
         modelCheckedAt = null
         retryAt = null
         retries = 0
@@ -120,8 +139,8 @@ internal class SpeechHearing(
         if (ready) recognizer?.stopListening()
     }
 
-    fun restart() {
-        if (recognizer == null) return
+    fun restart() = request {
+        if (recognizer == null) return@request
         retryAt = null
         newRecognizer()
         listen()
@@ -145,8 +164,8 @@ internal class SpeechHearing(
         if (told) halt(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) else listen()
     }
 
-    private fun download() {
-        val downloading = recognizer ?: return
+    private fun download() = request {
+        val downloading = recognizer ?: return@request
         modelCheckedAt = SystemClock.uptimeMillis()
         downloading.triggerModelDownload(
             intent(null),
@@ -163,7 +182,7 @@ internal class SpeechHearing(
                 override fun onError(error: Int) {
                     if (recognizer !== downloading || modelCheckedAt == null) return
                     if (error == SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS) {
-                        downloading.triggerModelDownload(intent(null))
+                        request { downloading.triggerModelDownload(intent(null)) }
                     } else {
                         halt(error)
                     }
@@ -172,8 +191,8 @@ internal class SpeechHearing(
         )
     }
 
-    private fun checkModel(now: Long) {
-        val checking = recognizer ?: return
+    private fun checkModel(now: Long) = request {
+        val checking = recognizer ?: return@request
         modelCheckedAt = now
         checking.checkRecognitionSupport(
             intent(null),
@@ -194,7 +213,7 @@ internal class SpeechHearing(
         modelCheckedAt = null
         ready = false
         segmented = false
-        listener.startListening(intent(source?.invoke()))
+        request { listener.startListening(intent(source?.invoke())) }
     }
 
     private fun intent(sound: ParcelFileDescriptor?): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -216,12 +235,18 @@ internal class SpeechHearing(
             }
         }
 
+    private fun releaseRecognizer() {
+        val previous = recognizer
+        recognizer = null
+        previous?.destroy()
+    }
+
     private fun newRecognizer(): SpeechRecognizer {
-        recognizer?.destroy()
-        return SpeechRecognizer.createOnDeviceSpeechRecognizer(context).also {
-            it.setRecognitionListener(Session(it))
-            recognizer = it
-        }
+        releaseRecognizer()
+        val next = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        recognizer = next
+        next.setRecognitionListener(Session(next))
+        return next
     }
 
     private fun failed(error: Int) {
