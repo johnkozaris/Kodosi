@@ -25,6 +25,14 @@ impl Assets {
         hash
     }
 
+    pub(crate) fn prior_bytes(&self, current: &Hash) -> u64 {
+        self.held
+            .iter()
+            .filter(|(hash, _)| *hash != current)
+            .map(|(_, bytes)| bytes.len() as u64)
+            .sum()
+    }
+
     pub fn retain_only(&mut self, hash: &Hash) {
         self.held.retain(|key, _| key == hash);
     }

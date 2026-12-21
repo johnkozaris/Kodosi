@@ -29,7 +29,6 @@ const SAVE_AFTER_FIRST: Duration = Duration::from_secs(15);
 const CLOSE_AFTER: Duration = Duration::from_mins(1);
 const RETRY_SAVE: Duration = Duration::from_secs(1);
 const MOST_WAITING: usize = 8 * 1024 * 1024;
-const MOST_JOURNAL: u64 = 64 * 1024 * 1024;
 const COMMANDS: usize = 256;
 const BATCH: usize = 64;
 const OUTSIDE: &str = "Another program";
@@ -414,7 +413,7 @@ impl Task {
     fn should_rotate(&self) -> bool {
         self.disk.stamp().is_some()
             && matches!(&self.journal, Log::Active(journal)
-                if self.document.needs_seal() || journal.bytes() > MOST_JOURNAL)
+                if self.document.needs_seal() || journal.bytes() > document::MOST_HISTORY_BYTES)
     }
 
     fn send_all(&mut self, effects: Vec<Effect>) {

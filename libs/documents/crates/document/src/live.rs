@@ -14,6 +14,7 @@ use crate::{
 };
 
 const MOST_SAVED_STATES: usize = 32;
+pub const MOST_HISTORY_BYTES: u64 = 64 * 1024 * 1024;
 
 pub type PipeId = u64;
 
@@ -226,7 +227,11 @@ impl<F: Format> Document<F> {
     }
 
     pub fn needs_seal(&self) -> bool {
+        // A short page operation can leave an entire previous PDF available for catch-up.
+        // Rebase only after the new file is saved, just as for an oversized journal.
         self.sealed_rev > self.first_rev
+            || F::base_asset(&self.model)
+                .is_some_and(|current| self.assets.prior_bytes(&current) > MOST_HISTORY_BYTES)
     }
 
     pub fn saved_rev(&self) -> Rev {

@@ -462,12 +462,15 @@ pub(crate) fn apply(
         change
     };
     let mut copy = model.clone();
-    let done = apply_one(&mut copy, change, assets)?;
+    // A later refusal in a batch must also discard any intermediate page images.
+    let mut staged = assets.clone();
+    let done = apply_one(&mut copy, change, &mut staged)?;
     if Pdf::seals(&done)
         && let Some(hash) = hash_from_hex(&copy.asset)
     {
-        assets.retain_only(&hash);
+        staged.retain_only(&hash);
     }
+    *assets = staged;
     *model = copy;
     Ok(done)
 }
