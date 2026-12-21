@@ -265,7 +265,7 @@ private fun NewTaskDialog(
 @Composable
 fun ProjectRepositories(model: AppModel, projectId: String, snapshot: ProjectSnapshot?, loading: Boolean) {
     var adding by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<ProjectRepository?>(null) }
+    var selected by remember(projectId) { mutableStateOf<String?>(null) }
     val links = com.kodosi.mobile.ui.LocalLinkOpener.current
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         item { KodosiTextButton(onClick = { adding = true }) { Text(stringResource(R.string.add_repository)) } }
@@ -287,7 +287,7 @@ fun ProjectRepositories(model: AppModel, projectId: String, snapshot: ProjectSna
         items(snapshot?.repositories.orEmpty(), key = { it.id }) { repository ->
             Box(Modifier.animateItem(fade(), snappy(), fade())) {
                 ListLine(repository.name, subtitle = repository.url) {
-                    KodosiTextButton(onClick = { selected = repository }) {
+                    KodosiTextButton(onClick = { selected = repository.id }) {
                         Text(stringResource(R.string.import_issue))
                     }
                     KodosiTextButton(onClick = { links.open(repository.url) }) {
@@ -305,7 +305,9 @@ fun ProjectRepositories(model: AppModel, projectId: String, snapshot: ProjectSna
             dismiss = { adding = false }
         ) { model.projects.addRepository(projectId, it) }
     }
-    selected?.let { repository -> IssueDialog(model, projectId, repository, { selected = null }) }
+    snapshot?.repositories?.firstOrNull { it.id == selected }?.let { repository ->
+        IssueDialog(model, projectId, repository) { selected = null }
+    }
 }
 
 @Composable
@@ -314,9 +316,10 @@ private fun IssueDialog(model: AppModel, projectId: String, repository: ProjectR
     var error by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(repository.id) {
+    LaunchedEffect(projectId, repository.id) {
         try {
-            issues = model.projects.issues(projectId, repository.id)
+            val current = model.projects.issues(projectId, repository.id)
+            if (current == null) dismiss() else issues = current
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {

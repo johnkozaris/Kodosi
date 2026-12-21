@@ -338,18 +338,15 @@ extension AppDependencies {
     }
 
     private func receiveProject(_ event: RuntimeEvent) throws {
-        switch event.type {
-        case "project.show":
+        if event.type == "project.show" {
             guard let id = event.string("projectId") else { return }
             showAsked()
             openProject(id: id)
-        case "projects.snapshot":
-            try projects.receive(event)
-            if let selected = workbench.selectedProjectId, projects.departed.contains(selected) {
-                workbench.selectedProjectId = nil
-            }
-        default:
-            try projects.receive(event)
+            return
+        }
+        try projects.receive(event)
+        if let selected = workbench.selectedProjectId, projects.departed.contains(selected) {
+            workbench.selectedProjectId = nil
         }
     }
 

@@ -230,9 +230,7 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         )
         act(
             id,
-            if (issueRepository ==
-                null
-            ) {
+            if (issueRepository == null) {
                 action
             } else {
                 JsonObject(action + fields("issueRepositoryId" to issueRepository))
@@ -249,8 +247,13 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         act(id, fields("type" to "addRepository", "url" to address.trim()))
     }
 
-    suspend fun issues(id: String, repository: String): List<ProjectIssue> =
-        act(id, fields("type" to "issues", "repositoryId" to repository)).value("issues")
+    suspend fun issues(id: String, repository: String): List<ProjectIssue>? {
+        val membership = memberships[id] ?: return null
+        val reply = act(id, fields("type" to "issues", "repositoryId" to repository))
+        if (memberships[id] !== membership || reply.string("projectId") != id) return null
+        if (reply.string("repositoryId") != repository) return null
+        return reply.value("issues")
+    }
 
     suspend fun importIssue(id: String, issue: ProjectIssue) {
         act(id, fields("type" to "importIssue", "repositoryId" to issue.repositoryId, "number" to issue.number))

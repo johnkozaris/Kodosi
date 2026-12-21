@@ -194,10 +194,10 @@ struct ProjectHeader: View {
         .animation(theme.motion.snappy, value: state.unread)
         .animation(theme.motion.soft, value: workspace.conversationVisible)
         .confirmationDialog("Delete \(detail.project.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete project", role: .destructive) { end { try await $0.delete(projectId) } }
+            Button("Delete project", role: .destructive) { run { try await $0.delete(projectId) } }
         } message: { Text("Its conversation and sharing end. Sessions keep running.") }
         .confirmationDialog("Leave \(detail.project.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave project", role: .destructive) { end { try await $0.leave(projectId) } }
+            Button("Leave project", role: .destructive) { run { try await $0.leave(projectId) } }
         } message: { Text("You lose its sessions and conversation until someone invites you again.") }
     }
 
@@ -215,15 +215,8 @@ struct ProjectHeader: View {
         Task {
             do {
                 try await work(projects)
-                workspace.renaming = false
+                if deps.workbench.selectedProjectId == projectId { workspace.renaming = false }
             } catch { state.failure = error.localizedDescription }
-        }
-    }
-
-    private func end(_ work: @escaping (ProjectStore) async throws -> Void) {
-        run { projects in
-            try await work(projects)
-            deps.workbench.selectedProjectId = nil
         }
     }
 }

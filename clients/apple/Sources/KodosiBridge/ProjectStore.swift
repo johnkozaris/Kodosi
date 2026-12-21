@@ -128,6 +128,12 @@ public final class ProjectStore {
             try receiveList(event)
         case "project.snapshot":
             try receiveSnapshot(event.value("content"))
+        case "project.result":
+            if let id = event.string("projectId"), let operation = event.string("operation"),
+               operation == "project.leave" || operation == "project.delete"
+            {
+                forget([id])
+            }
         default:
             break
         }
@@ -249,9 +255,7 @@ public final class ProjectStore {
         listTruncated = truncated || event.payload["invitationsTruncated"] == .bool(true)
         departed.subtract(present)
         if !truncated {
-            let gone = Set(memberships.keys).subtracting(present)
-            departed.formUnion(gone)
-            forget(gone)
+            forget(Set(memberships.keys).subtracting(present))
         }
         for id in present where memberships[id] == nil {
             memberships[id] = Membership()
@@ -263,6 +267,8 @@ public final class ProjectStore {
     }
 
     private func forget(_ projects: Set<String>) {
+        guard !projects.isEmpty else { return }
+        departed.formUnion(projects)
         for project in projects {
             if let snapshot = snapshots.removeValue(forKey: project) {
                 for repository in snapshot.repositories {
