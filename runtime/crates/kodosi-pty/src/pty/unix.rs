@@ -1,7 +1,5 @@
 use std::{
-    env,
-    fs::File,
-    io,
+    env, io,
     os::fd::{AsFd, AsRawFd, OwnedFd},
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
@@ -33,32 +31,16 @@ static OPEN_PTY: Mutex<()> = Mutex::new(());
 
 #[derive(Debug)]
 pub struct PtyReader {
-    pending: Option<File>,
-    async_fd: Option<AsyncFd<File>>,
+    fd: AsyncFd<OwnedFd>,
 }
 
 impl PtyReader {
     fn new(fd: OwnedFd) -> io::Result<Self> {
         fcntl_setfl(&fd, fcntl_getfl(&fd)? | OFlags::NONBLOCK)?;
-
-        let file = File::from(fd);
+        // SAFETY: AsyncFd owns this descriptor exclusively until deregistration.
         Ok(Self {
-            pending: Some(file),
-            async_fd: None,
+            fd: unsafe { AsyncFd::register(fd) }?,
         })
-    }
-
-    fn get_async_fd(&mut self) -> io::Result<&mut AsyncFd<File>> {
-        if self.async_fd.is_none() {
-            let file = self
-                .pending
-                .take()
-                .ok_or_else(|| io::Error::other("missing pending PTY reader file"))?;
-            self.async_fd = Some(unsafe { AsyncFd::register(file) }?);
-        }
-        self.async_fd
-            .as_mut()
-            .ok_or_else(|| io::Error::other("PTY async reader failed to initialize"))
     }
 
     pub const fn write_in_flight(&self) -> bool {
@@ -66,9 +48,8 @@ impl PtyReader {
     }
 
     pub async fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let async_fd = self.get_async_fd()?;
         loop {
-            let mut guard = async_fd.readable().await?;
+            let mut guard = self.fd.readable().await?;
             match guard.try_io(|inner| Ok(rustix::io::read(inner.get_ref(), &mut *buf)?)) {
                 Ok(Ok(bytes_read)) => return Ok(bytes_read),
                 Ok(Err(error)) => return Err(error),
@@ -83,13 +64,10 @@ impl PtyReader {
         if filled < PIECE || filled >= buf.len() {
             return filled;
         }
-        let Ok(fd) = self.get_async_fd() else {
-            return filled;
-        };
         let start = std::time::Instant::now();
         let mut retries = 0;
         while filled < buf.len() && start.elapsed() < super::REST_OF_WRITE {
-            match rustix::io::read(fd.get_ref(), &mut buf[filled..]) {
+            match rustix::io::read(self.fd.get_ref(), &mut buf[filled..]) {
                 Ok(0) => break,
                 Ok(n) => {
                     filled += n;
@@ -112,14 +90,13 @@ impl PtyReader {
         read: &mut [u8],
         write: Option<&[u8]>,
     ) -> io::Result<Transfer> {
-        let async_fd = self.get_async_fd()?;
         let interest = if write.is_some() {
             Interest::READABLE | Interest::WRITABLE
         } else {
             Interest::READABLE
         };
         loop {
-            let mut guard = async_fd.ready(interest).await?;
+            let mut guard = self.fd.ready(interest).await?;
             let ready = guard.ready();
             if let Some(bytes) = write
                 && ready.is_writable()
@@ -149,7 +126,7 @@ impl PtyReader {
 pub struct KodosiPty {
     master: OwnedFd,
     child_pid: u32,
-    child: Child,
+    child: Option<Child>,
 }
 
 impl KodosiPty {
@@ -230,7 +207,7 @@ impl KodosiPty {
             Self {
                 master: openpty_result.master,
                 child_pid,
-                child,
+                child: Some(child),
             },
             reader,
         ))
@@ -264,15 +241,14 @@ impl KodosiPty {
         program_identity(&arguments).map(str::to_owned)
     }
 
-    pub fn foreground_variable(&self, name: &str) -> Option<String> {
-        let pid = foreground_process_group(&self.master)?;
-        variable(&process_environment(pid)?, name)
-    }
-
-    pub fn foreground_arguments(&self) -> Vec<String> {
-        foreground_process_group(&self.master)
-            .and_then(process_arguments)
-            .unwrap_or_default()
+    pub fn foreground(&self, name: &str) -> super::Foreground {
+        let group = self.foreground_process_group();
+        let (arguments, environment) = group.and_then(process_details).unwrap_or_default();
+        super::Foreground {
+            group,
+            variable: variable(&environment, name),
+            arguments,
+        }
     }
 
     pub fn resize(
@@ -286,6 +262,9 @@ impl KodosiPty {
     }
 
     pub fn request_shutdown(&mut self, stage: ShutdownStage) -> Result<()> {
+        if self.child.is_none() {
+            return Ok(());
+        }
         let signal = signal_for_shutdown_stage(stage);
         if stage == ShutdownStage::Interrupt {
             return self.send_signal(signal);
@@ -301,8 +280,11 @@ impl KodosiPty {
     }
 
     pub async fn wait_within(&mut self, grace: Duration) -> Result<WaitOutcome> {
+        let Some(child) = self.child.as_mut() else {
+            return Ok(WaitOutcome::Reaped);
+        };
         match tokio::time::timeout(grace, async {
-            self.child.wait().await?;
+            child.wait().await?;
             while !session_processes(self.child_pid)?.is_empty() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
@@ -310,7 +292,11 @@ impl KodosiPty {
         })
         .await
         {
-            Ok(result) => result.map(|()| WaitOutcome::Reaped),
+            // The numeric session ID may be reused while the last output drains.
+            Ok(result) => result.map(|()| {
+                self.child = None;
+                WaitOutcome::Reaped
+            }),
             Err(_) => Ok(WaitOutcome::TimedOut),
         }
     }
@@ -698,9 +684,10 @@ fn process_arguments(pid: u32) -> Option<Vec<String>> {
 }
 
 #[cfg(target_os = "linux")]
-fn process_environment(pid: u32) -> Option<Vec<String>> {
-    Some(strings(
-        &std::fs::read(format!("/proc/{pid}/environ")).ok()?,
+fn process_details(pid: u32) -> Option<(Vec<String>, Vec<String>)> {
+    Some((
+        process_arguments(pid)?,
+        strings(&std::fs::read(format!("/proc/{pid}/environ")).ok()?),
     ))
 }
 
@@ -719,8 +706,8 @@ fn process_arguments(pid: u32) -> Option<Vec<String>> {
 }
 
 #[cfg(target_os = "macos")]
-fn process_environment(pid: u32) -> Option<Vec<String>> {
-    process_strings(pid, true).map(|(_, environment)| environment)
+fn process_details(pid: u32) -> Option<(Vec<String>, Vec<String>)> {
+    process_strings(pid, true)
 }
 
 #[cfg(target_os = "macos")]
@@ -796,10 +783,11 @@ fn variable(environment: &[String], name: &str) -> Option<String> {
 }
 
 pub fn process_start(pid: u32) -> Option<ProcessStart> {
+    let (arguments, environment) = process_details(pid)?;
     Some(ProcessStart {
         program: process_program(pid)?,
-        arguments: process_arguments(pid)?,
-        variables: process_environment(pid)?
+        arguments,
+        variables: environment
             .iter()
             .filter_map(|entry| entry.split_once('='))
             .map(|(name, value)| (name.to_owned(), value.to_owned()))
@@ -850,12 +838,7 @@ fn foreground_process_group(terminal: impl AsFd) -> Option<u32> {
 mod tests {
     use super::{KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome, resolve_program};
     use rustix::io::{FdFlags, fcntl_getfd};
-    use std::{
-        env,
-        os::fd::{AsRawFd, BorrowedFd},
-        path::Path,
-        time::Duration,
-    };
+    use std::{env, path::Path, time::Duration};
 
     async fn type_line(reader: &mut PtyReader, mut line: &[u8]) {
         let mut buffer = [0; 4096];
@@ -952,23 +935,14 @@ mod tests {
         assert_eq!(&buffer[1800..end], b"done");
     }
 
-    #[test]
-    fn other_programs_of_the_host_do_not_inherit_a_terminal() {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(async {
-                let (mut pty, mut reader) =
-                    KodosiPty::spawn_program(Path::new("/bin/cat"), &[], None, 24, 80, &[], None)
-                        .unwrap();
-                let reader_fd = reader.pending.as_ref().unwrap().as_raw_fd();
-                for descriptor in [pty.master.as_raw_fd(), reader_fd] {
-                    let descriptor = unsafe { BorrowedFd::borrow_raw(descriptor) };
-                    assert!(fcntl_getfd(descriptor).unwrap().contains(FdFlags::CLOEXEC));
-                }
-                end_by_force(&mut pty, &mut reader).await;
-            });
+    #[tokio::test]
+    async fn other_programs_of_the_host_do_not_inherit_a_terminal() {
+        let (mut pty, mut reader) =
+            KodosiPty::spawn_program(Path::new("/bin/cat"), &[], None, 24, 80, &[], None).unwrap();
+        for descriptor in [&pty.master, reader.fd.get_ref()] {
+            assert!(fcntl_getfd(descriptor).unwrap().contains(FdFlags::CLOEXEC));
+        }
+        end_by_force(&mut pty, &mut reader).await;
     }
 
     #[test]
@@ -984,91 +958,91 @@ mod tests {
         );
     }
 
-    #[test]
-    fn stop_waits_for_background_job_groups_after_the_shell_exits() {
-        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
-            let root = tempfile::tempdir().unwrap();
-            let (mut pty, mut reader) = KodosiPty::spawn_program(
-                Path::new("/bin/sh"),
-                &["-i".to_owned()], root.path().to_str(), 24, 80, &[], None
-            ).unwrap();
-            let command = b"sh -c 'trap \"\" HUP TERM; printf \"%s\\n\" \"$$\" > child; exec sleep 30' &\n";
-            type_line(&mut reader, command).await;
-            let mut buffer = [0; 4096];
-            let child: i32 = tokio::time::timeout(Duration::from_secs(3), async {
-                loop {
-                    if let Some(child) = std::fs::read_to_string(root.path().join("child")).ok().and_then(|text| text.trim().parse().ok()) {
-                        break child;
-                    }
-                    let _ = tokio::time::timeout(Duration::from_millis(10), reader.read(&mut buffer)).await;
-                }
-            }).await.unwrap();
-            assert_ne!(nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(child))).unwrap().as_raw(), pty.child_pid as i32);
-            pty.request_shutdown(ShutdownStage::Hangup).unwrap();
-            assert_eq!(pty.wait_within(Duration::from_millis(100)).await.unwrap(), WaitOutcome::TimedOut);
-            assert!(super::session_processes(pty.child_pid).unwrap().contains(&child));
-            end_by_force(&mut pty, &mut reader).await;
-            assert_eq!(super::session_processes(pty.child_pid).unwrap(), Vec::<i32>::new());
-        });
+    #[tokio::test]
+    async fn stop_waits_for_background_job_groups_after_the_shell_exits() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut pty, mut reader) = KodosiPty::spawn_program(
+            Path::new("/bin/sh"),
+            &["-i".to_owned()],
+            root.path().to_str(),
+            24,
+            80,
+            &[],
+            None,
+        )
+        .unwrap();
+        let command = b"sh -c 'trap \"\" HUP TERM; echo $$ > child; printf \"ready-%s\\n\" child; exec sleep 30' &\n";
+        type_line(&mut reader, command).await;
+        read_until(&mut reader, "ready-child").await;
+        let child = std::fs::read_to_string(root.path().join("child"))
+            .unwrap()
+            .trim()
+            .parse::<i32>()
+            .unwrap();
+        assert_ne!(
+            nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(child)))
+                .unwrap()
+                .as_raw(),
+            pty.child_pid as i32
+        );
+        pty.request_shutdown(ShutdownStage::Hangup).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), pty.child.as_mut().unwrap().wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            super::session_processes(pty.child_pid)
+                .unwrap()
+                .contains(&child)
+        );
+        assert_eq!(
+            pty.wait_within(Duration::ZERO).await.unwrap(),
+            WaitOutcome::TimedOut
+        );
+        end_by_force(&mut pty, &mut reader).await;
+        assert!(super::session_processes(pty.child_pid).unwrap().is_empty());
     }
 
-    #[test]
-    fn the_program_in_front_shows_its_arguments_variables_and_process_group() {
+    #[tokio::test]
+    async fn the_program_in_front_shows_its_arguments_variables_and_process_group() {
         const NAME: &str = "pty::unix::tests::the_program_in_front_shows_its_arguments_variables_and_process_group";
         if env::var_os("KODOSI_TEST_HOME").is_some() {
-            std::thread::sleep(Duration::from_secs(30));
+            use std::io::Write as _;
+            writeln!(std::io::stdout(), "PROBE-READY").unwrap();
+            std::io::stdin().read_line(&mut String::new()).unwrap();
             return;
         }
         let line = format!(
-            "KODOSI_TEST_HOME=/agent/home '{}' --exact {NAME} --test-threads=1\n",
+            "KODOSI_TEST_HOME=/agent/home '{}' --exact {NAME} --test-threads=1 --nocapture\n",
             env::current_exe().unwrap().display()
         );
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(async {
-                let (mut pty, mut reader) = KodosiPty::spawn_program(
-                    Path::new("/bin/sh"),
-                    &["-i".to_owned()],
-                    None,
-                    24,
-                    80,
-                    &[],
-                    None,
-                )
-                .unwrap();
-                type_line(&mut reader, line.as_bytes()).await;
-                let mut buffer = [0; 4096];
-                let home = tokio::time::timeout(Duration::from_secs(5), async {
-                    loop {
-                        if let Some(home) = pty.foreground_variable("KODOSI_TEST_HOME") {
-                            break home;
-                        }
-                        let _ = tokio::time::timeout(
-                            Duration::from_millis(10),
-                            reader.read(&mut buffer),
-                        )
-                        .await;
-                    }
-                })
-                .await
-                .unwrap();
-                assert_eq!(home, "/agent/home");
-                assert_eq!(pty.foreground_variable("KODOSI_TEST_MISSING"), None);
-                assert_eq!(
-                    pty.foreground_arguments()[1..],
-                    ["--exact", NAME, "--test-threads=1"]
-                );
-                let group = pty.foreground_process_group().unwrap();
-                assert_ne!(group, pty.child_pid);
-                assert_eq!(super::process_group(group), Some(group));
-                end_by_force(&mut pty, &mut reader).await;
-            });
+        let (mut pty, mut reader) = KodosiPty::spawn_program(
+            Path::new("/bin/sh"),
+            &["-i".to_owned()],
+            None,
+            24,
+            80,
+            &[],
+            None,
+        )
+        .unwrap();
+        type_line(&mut reader, line.as_bytes()).await;
+        read_until(&mut reader, "PROBE-READY").await;
+        let foreground = pty.foreground("KODOSI_TEST_HOME");
+        assert_eq!(foreground.variable.as_deref(), Some("/agent/home"));
+        assert_eq!(pty.foreground("KODOSI_TEST_MISSING").variable, None);
+        assert_eq!(
+            foreground.arguments[1..],
+            ["--exact", NAME, "--test-threads=1", "--nocapture"]
+        );
+        let group = foreground.group.unwrap();
+        assert_ne!(group, pty.child_pid);
+        assert_eq!(super::process_group(group), Some(group));
+        end_by_force(&mut pty, &mut reader).await;
     }
 
-    #[test]
-    fn the_open_files_of_a_process_group_include_the_files_that_it_holds() {
+    #[tokio::test]
+    async fn the_open_files_of_a_process_group_include_the_files_that_it_holds() {
         let folder = tempfile::tempdir().unwrap();
         let path = kodosi_os::fs::canonicalize(folder.path())
             .unwrap()
@@ -1078,29 +1052,23 @@ mod tests {
             "exec 3>held; echo HOLDS; read line; exec 3>&-; echo RELEASED; read line",
         ]
         .map(str::to_owned);
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(async {
-                let (mut pty, mut reader) = KodosiPty::spawn_program(
-                    Path::new("/bin/sh"),
-                    &arguments,
-                    folder.path().to_str(),
-                    24,
-                    80,
-                    &[],
-                    None,
-                )
-                .unwrap();
-                read_until(&mut reader, "HOLDS").await;
-                let group = pty.foreground_process_group().unwrap();
-                assert!(super::open_files(group).unwrap().contains(&path));
-                type_line(&mut reader, b"\n").await;
-                read_until(&mut reader, "RELEASED").await;
-                assert!(!super::open_files(group).unwrap().contains(&path));
-                end_by_force(&mut pty, &mut reader).await;
-            });
+        let (mut pty, mut reader) = KodosiPty::spawn_program(
+            Path::new("/bin/sh"),
+            &arguments,
+            folder.path().to_str(),
+            24,
+            80,
+            &[],
+            None,
+        )
+        .unwrap();
+        read_until(&mut reader, "HOLDS").await;
+        let group = pty.foreground_process_group().unwrap();
+        assert!(super::open_files(group).unwrap().contains(&path));
+        type_line(&mut reader, b"\n").await;
+        read_until(&mut reader, "RELEASED").await;
+        assert!(!super::open_files(group).unwrap().contains(&path));
+        end_by_force(&mut pty, &mut reader).await;
     }
 
     #[test]

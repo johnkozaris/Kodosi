@@ -305,12 +305,11 @@ impl KodosiPty {
         self.observe().agent.map(|(_, name)| name.to_owned())
     }
 
-    pub const fn foreground_variable(&self, _name: &str) -> Option<String> {
-        None
-    }
-
-    pub const fn foreground_arguments(&self) -> Vec<String> {
-        Vec::new()
+    pub fn foreground(&self, _name: &str) -> super::Foreground {
+        super::Foreground {
+            group: self.foreground_process_group(),
+            ..Default::default()
+        }
     }
 
     pub fn resize(

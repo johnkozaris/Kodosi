@@ -39,6 +39,13 @@ impl PtyReader {
     }
 }
 
+#[derive(Default)]
+pub struct Foreground {
+    pub group: Option<u32>,
+    pub variable: Option<String>,
+    pub arguments: Vec<String>,
+}
+
 pub struct ProcessStart {
     pub program: PathBuf,
     pub arguments: Vec<String>,

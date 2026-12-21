@@ -65,15 +65,13 @@ fn is_macos_system_bash(program: &Path) -> bool {
 }
 
 fn write_scripts(folder: &Path, scripts: &[(&str, &str)]) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
     for (name, contents) in scripts {
         let path = folder.join(name);
         if fs::read(&path).is_ok_and(|current| current == contents.as_bytes()) {
             continue;
         }
-        let staged = folder.join(format!("{name}.{}.new", std::process::id()));
-        fs::write(&staged, contents)?;
-        fs::rename(&staged, &path)?;
+        // Several terminals can publish these same scripts on first launch.
+        kodosi_os::fs::write_private(&path, contents.as_bytes())?;
     }
     Ok(())
 }

@@ -7,7 +7,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use kodosi_pty::{KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome};
+use kodosi_pty::{Foreground, KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -128,13 +128,6 @@ enum Request {
 struct RunningAgent {
     settings: Option<crate::agents::AgentSettings>,
     pending: Option<crate::agents::AgentSettings>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Foreground {
-    pub group: Option<u32>,
-    pub variable: Option<String>,
-    pub arguments: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -597,6 +590,7 @@ impl InputCompletion {
 struct PendingWrite {
     bytes: Bytes,
     offset: usize,
+    recipient: Option<u32>,
     authorization: Option<CancellationToken>,
     completion: Option<InputCompletion>,
     budget: OwnedSemaphorePermit,
@@ -632,6 +626,7 @@ impl PendingWrite {
             budget: Self::reserve(budget, bytes.len(), 0)?,
             bytes,
             offset: 0,
+            recipient: None,
             authorization,
             completion: None,
         })
@@ -1126,7 +1121,11 @@ impl LocalActor {
             if in_flight {
                 return Some(write.bytes.slice(write.offset..));
             }
-            if write.is_cancelled() {
+            if write.is_cancelled()
+                || write
+                    .recipient
+                    .is_some_and(|group| self.pty.foreground_process_group() != Some(group))
+            {
                 self.queue.pop_front();
             } else if write.offset == write.bytes.len() {
                 write.complete();
@@ -1467,7 +1466,9 @@ impl LocalActor {
         {
             self.observed_directory = Some(path);
         }
-        let program = self.live_program();
+        let group = self.pty.foreground_process_group();
+        self.check_status_owner(group);
+        let program = self.program_in(group);
         let prompt = self.at_prompt(program.as_deref());
         if program != self.program
             && self
@@ -1515,18 +1516,19 @@ impl LocalActor {
                 self.typed_line = None;
             }
         }
-        if self.status_program.is_some()
-            && self.pty.foreground_process_group() != self.status_program
+        if self.pty.foreground_is_child()
+            && let Some(shell) = group
         {
+            self.contexts.shell_in_front(shell);
+        }
+    }
+
+    fn check_status_owner(&mut self, group: Option<u32>) {
+        if self.status_program.is_some() && self.status_program != group {
             self.status_program = None;
             self.status.program_exited();
             self.resume = None;
             self.set_stopped(false);
-        }
-        if self.pty.foreground_is_child()
-            && let Some(shell) = self.pty.foreground_process_group()
-        {
-            self.contexts.shell_in_front(shell);
         }
     }
 
@@ -1571,6 +1573,7 @@ impl LocalActor {
                 }
                 TerminalEffect::ProgramStatus(report) => {
                     let writer = *writer.get_or_insert_with(|| self.pty.foreground_process_group());
+                    self.check_status_owner(writer);
                     self.status.apply(report);
                     self.status_program = writer;
                     self.publish_status();
@@ -1578,6 +1581,7 @@ impl LocalActor {
                 }
                 TerminalEffect::Progress(report) => {
                     let writer = *writer.get_or_insert_with(|| self.pty.foreground_process_group());
+                    self.check_status_owner(writer);
                     self.status.apply_progress(report);
                     self.status_program = writer;
                     self.publish_status();
@@ -1607,8 +1611,13 @@ impl LocalActor {
     }
 
     fn live_program(&self) -> Option<String> {
+        self.program_in(self.pty.foreground_process_group())
+    }
+
+    fn program_in(&self, group: Option<u32>) -> Option<String> {
         self.status
             .live_program()
+            .filter(|_| group.is_some() && self.status_program == group)
             .map(str::to_owned)
             .or_else(|| self.pty.foreground_program())
     }
@@ -1663,7 +1672,7 @@ impl LocalActor {
         write: &mut PendingWrite,
         expected: Option<crate::agents::Agent>,
     ) -> Result<()> {
-        self.takes_message(expected)?;
+        write.recipient = Some(self.takes_message(expected)?);
         if write.bytes.as_ref() == b"\r" || write.bytes.starts_with(b"/") {
             return Ok(());
         }
@@ -1722,12 +1731,16 @@ impl LocalActor {
             .map_err(|_| Error::Busy)
     }
 
-    fn takes_message(&self, expected: Option<crate::agents::Agent>) -> Result<()> {
+    fn takes_message(&self, expected: Option<crate::agents::Agent>) -> Result<u32> {
         if self.typing() {
             return Err(Error::Text(someone_typing()));
         }
+        let group = self.pty.foreground_process_group().ok_or(Error::Stale)?;
+        if self.status_program.is_some_and(|owner| owner != group) {
+            return Err(Error::Stale);
+        }
         let Some(agent) = self
-            .live_program()
+            .program_in(Some(group))
             .and_then(|program| crate::agents::Agent::named(&program))
         else {
             return Err(Error::Invalid(NO_AGENT.to_owned()));
@@ -1735,11 +1748,11 @@ impl LocalActor {
         if expected.is_some_and(|expected| expected != agent) {
             return Err(Error::Stale);
         }
-        match self.status.summary() {
+        match self.status_program.and_then(|_| self.status.summary()) {
             Some(status) if status.state == ProgramState::Blocked => Err(Error::Text(agent_asks())),
             // Only a prompt bound to the same foreground agent can go to a CLI without status reports.
             None if expected.is_none() => Err(Error::Invalid(NO_AGENT.to_owned())),
-            _ => Ok(()),
+            _ => Ok(group),
         }
     }
 
@@ -1789,11 +1802,12 @@ impl LocalActor {
             }
             Request::Resume(mut write) => {
                 if !write.is_cancelled()
-                    && self.takes_message(None).is_ok()
+                    && let Ok(group) = self.takes_message(None)
                     && self.status.summary().is_some_and(|status| {
                         matches!(status.state, ProgramState::Idle | ProgramState::Done)
                     })
                 {
+                    write.recipient = Some(group);
                     self.queue.push_back(write);
                 } else if let Some(reply) = write.completion.take() {
                     reply.send(Err(Error::Stale));
@@ -1878,11 +1892,7 @@ impl LocalActor {
                 });
             }
             Request::Foreground { variable, reply } => {
-                drop(reply.send(Ok(Foreground {
-                    group: self.pty.foreground_process_group(),
-                    variable: self.pty.foreground_variable(variable),
-                    arguments: self.pty.foreground_arguments(),
-                })));
+                drop(reply.send(Ok(self.pty.foreground(variable))));
             }
             Request::Account { group, account } => {
                 if self.program.is_some()

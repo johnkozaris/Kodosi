@@ -58,8 +58,8 @@ pub enum KodosiError {
 #[cfg(unix)]
 pub use pty::process_session;
 pub use pty::{
-    CONSOLE_HOST, KodosiPty, ProcessStart, PtyReader, ShutdownStage, Transfer, WaitOutcome,
-    open_files, process_group, process_start,
+    CONSOLE_HOST, Foreground, KodosiPty, ProcessStart, PtyReader, ShutdownStage, Transfer,
+    WaitOutcome, open_files, process_group, process_start,
 };
 
 macro_rules! ghostty_version {
