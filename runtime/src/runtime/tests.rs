@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(feature = "host")]
+use crate::chat::relay;
 use std::sync::Arc;
 use tokio::time::{Instant, timeout};
 
@@ -2711,20 +2713,21 @@ proptest::proptest! {
         pages in proptest::collection::vec((0..2usize, 0..12_u64, proptest::bool::ANY), 1..32),
     ) {
         let mut mentions = messages::Mentions::default();
-        let projects = ["work", "home"];
+        let projects = [Uuid::now_v7(), Uuid::now_v7()];
         let mut delivered = std::collections::HashSet::new();
         for project in projects {
-            assert!(mentions.new_messages(project, &[]).is_empty());
+            assert!(mentions.observe(project, &json!({"messages":[]})).is_empty());
         }
         for (index, end, deleted) in pages {
             let project = projects[index];
             let page = (1..=end).map(|position| json!({
-                "position":position, "deleted": deleted && position == end,
+                "position":position, "deleted": deleted && position == end, "text":"@Build",
             })).collect::<Vec<_>>();
-            let fresh = mentions.new_messages(project, &page);
+            let snapshot = json!({"messages":page});
+            let fresh = mentions.observe(project, &snapshot);
             let expected = page.iter().filter(|post| {
                 delivered.insert((project, post["position"].as_u64().unwrap())) && post["deleted"] != true
-            }).cloned().collect::<Vec<_>>();
+            }).collect::<Vec<_>>();
             assert_eq!(fresh, expected);
         }
     }
@@ -2893,15 +2896,41 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     );
 
     runtime.note_mentions(&snapshot(json!([
-        {"position": 7, "text": "@Build deleted before approval", "authorId": "ana", "authorName": "Ana"},
-        {"position": 8, "text": "@Build please print came-through", "authorId": "ana", "authorName": "Ana"}
+        {"position": 7, "text": "@Build cleared while checking", "authorId": "ana", "authorName": "Ana"}
+    ])));
+    runtime.note_mentions(&json!({"projectId":project, "clearedPosition":7, "messages":[]}));
+    approve(&mut runtime).await;
+    assert!(
+        runtime.mentions.waiting.is_empty(),
+        "clearing the chat must retire a mention awaiting approval"
+    );
+
+    runtime.note_mentions(&snapshot(json!([
+        {"position": 8, "text": "@Build before leaving the project", "authorId": "ana", "authorName": "Ana"}
+    ])));
+    approve(&mut runtime).await;
+    runtime.take_project_marks(json!({"projects":[],"projectsTruncated":true}));
+    assert_eq!(runtime.mentions.waiting[&id].len(), 1);
+    runtime.take_project_marks(json!({"projects":[]}));
+    assert!(runtime.mentions.waiting.is_empty());
+    runtime.note_mentions(&snapshot(json!([
+        {"position": 8, "text": "@Build before leaving the project", "authorId": "ana", "authorName": "Ana"}
+    ])));
+    assert!(
+        runtime.jobs.is_empty(),
+        "rejoining does not forward history"
+    );
+
+    runtime.note_mentions(&snapshot(json!([
+        {"position": 9, "text": "@Build deleted before approval", "authorId": "ana", "authorName": "Ana"},
+        {"position": 10, "text": "@Build please print came-through", "authorId": "ana", "authorName": "Ana"}
     ])));
     runtime.note_mentions(
-        &json!({"projectId":project, "replacements":[{"position":7, "deleted":true}]}),
+        &json!({"projectId":project, "replacements":[{"position":9, "deleted":true}]}),
     );
     approve(&mut runtime).await;
     assert_eq!(runtime.mentions.waiting[&id].len(), 1);
-    assert_eq!(runtime.mentions.waiting[&id][0].position, 8);
+    assert_eq!(runtime.mentions.waiting[&id][0].position, 10);
     assert!(
         runtime.jobs.is_empty(),
         "an agent without a state gets nothing"

@@ -33,7 +33,7 @@ use crate::{
     },
 };
 #[cfg(feature = "host")]
-use crate::{chat::relay, network::LocalPublication, terminal::TerminalSession};
+use crate::{network::LocalPublication, terminal::TerminalSession};
 
 mod attention;
 #[cfg(feature = "host")]
@@ -2375,14 +2375,6 @@ impl Runtime {
         self.take_back_projects(now);
     }
 
-    fn take_back_projects(&mut self, now: tokio::time::Instant) {
-        for id in self.project_unread.look(&self.project_looked, now) {
-            if let Ok(id) = Uuid::parse_str(&id) {
-                self.take_back_mark(crate::network::Marked::Project(id));
-            }
-        }
-    }
-
     fn take_back_mark(&mut self, marked: crate::network::Marked) {
         let network = self.network.clone();
         self.spawn(async move {
@@ -3175,161 +3167,6 @@ impl Runtime {
     }
 
     #[cfg(feature = "host")]
-    fn note_mentions(&mut self, content: &Value) {
-        let Some(id) = content["projectId"].as_str() else {
-            return;
-        };
-        let Ok(project) = Uuid::parse_str(id) else {
-            return;
-        };
-        let messages = content["messages"]
-            .as_array()
-            .map_or(&[][..], Vec::as_slice);
-        let deleted = messages
-            .iter()
-            .chain(content["replacements"].as_array().into_iter().flatten())
-            .filter(|message| message["deleted"] == true)
-            .filter_map(|message| message["position"].as_u64())
-            .collect::<HashSet<_>>();
-        self.mentions.forget_deleted(project, &deleted);
-        let mut fresh = self.mentions.new_messages(id, messages);
-        fresh.retain(|message| {
-            message["text"]
-                .as_str()
-                .is_some_and(|text| text.contains('@'))
-        });
-        if fresh.is_empty() {
-            return;
-        }
-        let in_project = |entry: &SessionEntry| entry.project_id.as_deref() == Some(id);
-        let terminals = self
-            .local
-            .iter()
-            .filter(|(_, local)| in_project(&local.entry))
-            .map(|(terminal, local)| (Some(*terminal), local.entry.name.as_str()))
-            .chain(
-                self.remotes
-                    .iter()
-                    .filter(|(remote, entry)| !self.local.contains_key(remote) && in_project(entry))
-                    .map(|(_, entry)| (None, entry.name.as_str())),
-            )
-            .collect::<Vec<_>>();
-        let names = crate::names::MentionNames::new(terminals.iter().map(|(_, name)| *name));
-        let mut kept = Vec::new();
-        for message in &fresh {
-            let text = message["text"].as_str().unwrap_or_default();
-            let targets = names
-                .find(text)
-                .into_iter()
-                .filter_map(|(_, index)| terminals[index].0)
-                .collect::<HashSet<_>>();
-            if targets.is_empty() {
-                continue;
-            }
-            let from = message["terminalId"]
-                .as_str()
-                .and_then(|terminal| Uuid::parse_str(terminal).ok());
-            let person = message["authorName"]
-                .as_str()
-                .unwrap_or("Someone")
-                .to_owned();
-            let sender = match message["agent"].as_str() {
-                Some(agent) => relay::Sender::Agent {
-                    person,
-                    agent: agent.to_owned(),
-                    terminal: from.and_then(|terminal| self.place(terminal)),
-                },
-                None => relay::Sender::Person(person),
-            };
-            let author = message["authorId"].as_str().unwrap_or_default();
-            for terminal in targets {
-                let allowed = Some(author) == self.scope.user.as_deref()
-                    || self.local.get(&terminal).is_some_and(|local| {
-                        local.entry.shared_with.iter().any(|user| user == author)
-                    });
-                if Some(terminal) != from && allowed {
-                    kept.push((
-                        terminal,
-                        sender.clone(),
-                        text.to_owned(),
-                        message["position"].as_u64().unwrap_or_default(),
-                        author.to_owned(),
-                    ));
-                }
-            }
-        }
-        let now = tokio::time::Instant::now();
-        for (terminal, from, text, position, author) in kept {
-            let name = self.local[&terminal]
-                .entry
-                .project_name
-                .clone()
-                .or_else(|| self.project_name(id))
-                .unwrap_or_else(|| "project".to_owned());
-            let mention = relay::Mention {
-                project: name,
-                project_id: project,
-                from,
-                text,
-                position,
-            };
-            if Some(author.as_str()) == self.scope.user.as_deref() {
-                self.mentions.keep(terminal, mention);
-            } else {
-                self.mentions.wait_for_check(messages::Unchecked {
-                    author,
-                    terminal,
-                    mention,
-                    since: now,
-                });
-            }
-        }
-        self.check_mentions();
-        self.tell_mentions();
-    }
-
-    #[cfg(feature = "host")]
-    fn check_mentions(&mut self) {
-        if self.mentions.unchecked.is_empty() || self.job_capacity().is_err() {
-            return;
-        }
-        let Some((id, authors)) = self.mentions.start_check(tokio::time::Instant::now()) else {
-            return;
-        };
-        let network = self.network.clone();
-        self.spawn(async move {
-            let mut answers = HashMap::new();
-            if let Ok(credentials) = network.credentials() {
-                for (project, author) in authors {
-                    let answer = match network
-                        .project_identity(&credentials, project, &author)
-                        .await
-                    {
-                        Ok(_) => Some(true),
-                        Err(error) if error.unanswered() => None,
-                        Err(_) => Some(false),
-                    };
-                    answers.insert((project, author), answer);
-                }
-            }
-            Completion::Mentioned { id, answers }
-        });
-    }
-
-    #[cfg(feature = "host")]
-    fn place(&self, id: Uuid) -> Option<relay::Place> {
-        let entry = self
-            .local
-            .get(&id)
-            .map(|local| &local.entry)
-            .or_else(|| self.remotes.get(&id))?;
-        Some(relay::Place {
-            name: entry.name.clone(),
-            folder: entry.working_dir.clone(),
-        })
-    }
-
-    #[cfg(feature = "host")]
     fn tell_peers(&self, entries: &[SessionEntry]) {
         let home = kodosi_os::fs::home_dir().ok();
         let mut peers = entries
@@ -3360,88 +3197,6 @@ impl Runtime {
         peers.sort_by_cached_key(|(away, peer)| (*away, peer.shown.name.to_lowercase()));
         self.links
             .reach(peers.into_iter().map(|(_, peer)| peer).collect());
-    }
-
-    #[cfg(feature = "host")]
-    fn sender(&self, from: Option<Uuid>, agent: Option<&str>) -> relay::Sender {
-        let person = self
-            .person
-            .clone()
-            .unwrap_or_else(|| relay::LOCAL_PERSON.to_owned());
-        let agent = agent.map(str::to_owned).or_else(|| {
-            let program = self.local.get(&from?)?.entry.program.as_deref()?;
-            crate::agents::Agent::named(program).map(|agent| agent.label().to_owned())
-        });
-        match agent {
-            Some(agent) => relay::Sender::Agent {
-                person,
-                agent,
-                terminal: from.and_then(|id| self.place(id)),
-            },
-            None => relay::Sender::Person(person),
-        }
-    }
-
-    fn project_name(&self, id: &str) -> Option<String> {
-        self.cached_events
-            .get("projects.snapshot")?
-            .get("projects")?
-            .as_array()?
-            .iter()
-            .find(|project| project["id"] == id)?
-            .get("name")?
-            .as_str()
-            .map(str::to_owned)
-    }
-
-    #[cfg(feature = "host")]
-    fn tell_mentions(&mut self) {
-        let now = tokio::time::Instant::now();
-        let ready = self
-            .mentions
-            .waiting
-            .keys()
-            .copied()
-            .filter(|id| {
-                !self.mentions.telling.contains_key(id)
-                    && self
-                        .mentions
-                        .told
-                        .get(id)
-                        .is_none_or(|at| now.duration_since(*at) >= messages::SPACING)
-                    && self.local.get(id).is_some_and(|local| {
-                        local.comes_back()
-                            && messages::takes_messages(
-                                local.entry.program.as_deref(),
-                                local.entry.program_status.as_ref(),
-                            )
-                    })
-            })
-            .collect::<Vec<_>>();
-        for id in ready {
-            let Some(mut waiting) = self.mentions.waiting.remove(&id) else {
-                continue;
-            };
-            let local = &self.local[&id];
-            let project = local
-                .entry
-                .project_id
-                .as_deref()
-                .and_then(|id| Uuid::parse_str(id).ok());
-            waiting.retain(|mention| Some(mention.project_id) == project);
-            let Some(line) = relay::mention_line(&waiting) else {
-                continue;
-            };
-            let terminal = TerminalTarget::Local(local.terminal.clone());
-            let delivery = terminal.type_line(line, true);
-            self.mentions.telling.insert(id, waiting);
-            self.spawn(async move {
-                Completion::Told {
-                    id,
-                    result: delivery.await,
-                }
-            });
-        }
     }
 
     #[cfg(feature = "host")]
@@ -3589,27 +3344,6 @@ impl Runtime {
             tokio::time::sleep(changes::SPACING).await;
             Completion::AgentChangeDue
         });
-    }
-
-    #[cfg(feature = "host")]
-    fn told(&mut self, id: Uuid, result: Result<()>) {
-        let Some(told) = self.mentions.telling.remove(&id) else {
-            return;
-        };
-        if told.is_empty() || !self.local.contains_key(&id) {
-            return;
-        }
-        match result {
-            Ok(()) | Err(Error::EnterHeld) => {
-                self.mentions.told.insert(id, tokio::time::Instant::now());
-            }
-            Err(error) => {
-                tracing::debug!(%id, %error, "a project message waits for the agent");
-                for mention in told {
-                    self.mentions.keep(id, mention);
-                }
-            }
-        }
     }
 
     #[cfg(feature = "host")]
@@ -4197,106 +3931,6 @@ impl Runtime {
                 self.content_changed(&content);
             }
         }
-    }
-
-    fn with_unread(&self, mut snapshot: Value) -> Value {
-        let seen = self.project_seen.of(self.scope.user.as_deref());
-        for project in snapshot
-            .get_mut("projects")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-        {
-            let id = project["id"].as_str().unwrap_or_default();
-            let position = seen
-                .and_then(|seen| seen.get(id))
-                .copied()
-                .unwrap_or_default();
-            let unread = self.project_unread.contains(id)
-                || self
-                    .project_latest
-                    .get(id)
-                    .is_some_and(|latest| *latest > position);
-            project["unread"] = json!(unread);
-        }
-        snapshot
-    }
-
-    fn take_project_marks(&mut self, mut snapshot: Value) -> Value {
-        let mut marked = BTreeSet::new();
-        for project in snapshot
-            .get_mut("projects")
-            .and_then(Value::as_array_mut)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_object_mut)
-        {
-            if project.remove("markedUnread") == Some(json!(true))
-                && let Some(id) = project.get("id").and_then(Value::as_str)
-            {
-                marked.insert(id.to_owned());
-            }
-        }
-        self.project_unread.listed(marked, &BTreeSet::new());
-        let marks = &self.project_unread;
-        self.project_looked.retain(|id| marks.contains(id));
-        snapshot
-    }
-
-    fn publish_projects(&mut self) {
-        if let Some((kind, snapshot)) = self.cached_events.remove_entry("projects.snapshot") {
-            let snapshot = self.with_unread(snapshot);
-            self.cached_events.insert(kind, snapshot.clone());
-            self.emit(snapshot);
-        }
-    }
-
-    fn content_changed(&mut self, content: &Value) {
-        let Some(id) = content["projectId"].as_str() else {
-            return;
-        };
-        let user = self.scope.user.as_deref();
-        let known = self.project_latest.get(id).copied().unwrap_or_default();
-        let latest = content["messages"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|message| {
-                message["deleted"] != true
-                    && (message["agent"].is_string() || message["authorId"].as_str() != user)
-            })
-            .filter_map(|message| message["position"].as_u64())
-            .max()
-            .filter(|latest| *latest > known);
-        if let Some(latest) = latest {
-            self.project_latest.insert(id.to_owned(), latest);
-        }
-        let cleared = content["clearedPosition"].as_u64().unwrap_or_default();
-        let marked = user.is_some_and(|user| self.project_seen.raise(user, id, cleared, latest));
-        if latest.is_some() || (marked && cleared > 0) {
-            self.publish_projects();
-        }
-    }
-
-    fn see_project(&mut self, project: &str, position: u64, looking: bool) -> Result<()> {
-        self.raise_seen(project, position)?;
-        if looking && self.project_unread.contains(project) {
-            self.project_looked.insert(project.to_owned());
-            self.take_back_projects(tokio::time::Instant::now());
-        }
-        Ok(())
-    }
-
-    fn raise_seen(&mut self, project: &str, position: u64) -> Result<()> {
-        let user = self
-            .scope
-            .user
-            .as_deref()
-            .ok_or_else(|| Error::Refused(text!("Sign in to use projects.")))?;
-        if self.project_seen.raise(user, project, position, None) {
-            self.publish_projects();
-        }
-        Ok(())
     }
 
     #[cfg(feature = "host")]

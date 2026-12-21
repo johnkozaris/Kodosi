@@ -19,6 +19,10 @@ impl UnreadMarks {
         self.marked.contains(id)
     }
 
+    pub(super) fn keep_unlisted(&self, present: &BTreeSet<String>, marked: &mut BTreeSet<String>) {
+        marked.extend(self.marked.difference(present).cloned());
+    }
+
     pub(super) fn listed(&mut self, marked: BTreeSet<String>, looked: &BTreeSet<String>) {
         self.held.extend(
             marked
