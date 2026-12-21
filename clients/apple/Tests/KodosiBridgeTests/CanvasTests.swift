@@ -244,7 +244,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
     #expect(log.take("document.send")?["pipe"] as? String == waiting.pipe)
 }
 
-@Test(.timeLimit(.minutes(1))) func `screen motion does not reset screen state and can hide the pointer`() throws {
+@Test func `screen motion does not reset screen state and can hide the pointer`() throws {
     let moving = Data(#"{"move":{"x":13.5,"y":84,"shape":9007199254740993}}"#.utf8)
     guard case let .motion(pointer?) = try JSONDecoder().decode(ScreenMessage.self, from: moving) else {
         Issue.record("Expected pointer motion")

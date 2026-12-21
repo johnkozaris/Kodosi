@@ -61,7 +61,7 @@ func opened(_ command: [String: Any], on commands: CommandSink, in links: Docume
 }
 
 @MainActor
-@Test(arguments: [1, 2, 3])
+@Test(.timeLimit(.minutes(1)), arguments: [1, 2, 3])
 func `a rejected part retires the whole pipe before another edit can complete the broken frame`(part: Int) async throws {
     let log = ProjectCommandLog()
     let commands = CommandSink { data in

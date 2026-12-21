@@ -3,7 +3,6 @@ package com.kodosi.mobile.runtime
 import android.app.Application
 import android.net.ConnectivityManager
 import android.os.Looper
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +42,7 @@ class NetworkWatchTest {
         watch.watch(false)
 
         watch.watch(true)
-        main.idleFor(2, TimeUnit.SECONDS)
+        main.runToEndOfTasks()
 
         assertEquals(1, reports)
     }
