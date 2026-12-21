@@ -88,12 +88,14 @@ data class ProjectDetail(val project: Project, val members: List<ProjectMember>)
 data class ProjectsState(
     val projects: List<Project> = emptyList(),
     val invitations: List<ProjectInvitation> = emptyList(),
-    val loaded: Boolean = false,
     val listsRead: Int = 0,
-    val truncated: Boolean = false,
+    val projectsTruncated: Boolean = false,
+    val invitationsTruncated: Boolean = false,
     val snapshots: Map<String, ProjectSnapshot> = emptyMap(),
     val details: Map<String, ProjectDetail> = emptyMap(),
     val unread: Set<String> = emptySet()
 ) {
+    val loaded: Boolean get() = listsRead > 0
+    val truncated: Boolean get() = projectsTruncated || invitationsTruncated
     val badge: Int get() = invitations.size + (projects.filter { it.unread }.map { it.id }.toSet() + unread).size
 }

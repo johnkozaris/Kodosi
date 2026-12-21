@@ -20,19 +20,20 @@ public final class ProjectStore {
     @ObservationIgnored public var notify: (String) -> Void = { _ in }
     @ObservationIgnored let commands: CommandSink
     @ObservationIgnored private var views: [String: ProjectViewState] = [:]
-    @ObservationIgnored private var seen: [String: UInt64] = [:]
-    @ObservationIgnored private var listedProjects: Set<String> = []
-    @ObservationIgnored private var detailLoads: [String: Int] = [:]
-    @ObservationIgnored private var loads = 0
+    /// Rejoining the same project starts a new membership. Earlier reads belong to the old one.
+    private final class Membership {
+        var seen: UInt64 = 0
+        var detailLoad: UUID?
+    }
+
+    @ObservationIgnored private var memberships: [String: Membership] = [:]
     @ObservationIgnored private var listWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
-    @ObservationIgnored private var generation = 0
 
     public init(commands: CommandSink) {
         self.commands = commands
     }
 
     public func reset(userId: String?) {
-        generation += 1
         self.userId = userId
         entries = []
         invitations = []
@@ -45,9 +46,7 @@ public final class ProjectStore {
         departed = []
         visibleProjectId = nil
         views = [:]
-        seen = [:]
-        listedProjects = []
-        detailLoads = [:]
+        memberships = [:]
         finishListWaiters()
     }
 
@@ -99,12 +98,21 @@ public final class ProjectStore {
         return friends.filter { !members.contains($0.userId) }
     }
 
+    private func membership(_ id: String) -> Membership? {
+        if let current = memberships[id] { return current }
+        guard !departed.contains(id) else { return nil }
+        let current = Membership()
+        memberships[id] = current
+        return current
+    }
+
     private func see(_ projectId: String, looking: Bool) {
+        guard let member = membership(projectId) else { return }
         view(projectId).unread = 0
         let position = snapshots[projectId]?.messages.map(\.position).max() ?? 0
         let listedUnread = entries.first { $0.id == projectId }?.unread == true
-        guard isFront(), (looking && listedUnread) || position > seen[projectId] ?? 0 else { return }
-        seen[projectId] = position
+        guard isFront(), (looking && listedUnread) || position > member.seen else { return }
+        member.seen = position
         commands.perform("project.seen", ["projectId": .string(projectId), "position": .uint(position), "looking": .bool(looking)])
     }
 
@@ -120,14 +128,6 @@ public final class ProjectStore {
             try receiveList(event)
         case "project.snapshot":
             try receiveSnapshot(event.value("content"))
-        case "project.result":
-            if let project = event.string("projectId"), departed.contains(project) { return }
-            if let repository = event.string("repositoryId") {
-                issues[repository] = try event.value("issues")
-            }
-            if event.payload["content"] != nil {
-                try receivePage(event.value("content"))
-            }
         default:
             break
         }
@@ -157,24 +157,20 @@ public final class ProjectStore {
     }
 
     public func loadDetail(_ projectId: String) async throws {
-        guard !departed.contains(projectId) else { return }
-        let generation = generation
-        loads += 1
-        let load = loads
-        detailLoads[projectId] = load
+        guard let member = membership(projectId) else { return }
+        let load = UUID()
+        member.detailLoad = load
         detailFailures[projectId] = nil
         defer {
-            if generation == self.generation, detailLoads[projectId] == load {
-                detailLoads[projectId] = nil
-            }
+            if member.detailLoad == load { member.detailLoad = nil }
         }
         do {
             let reply = try await commands.request("project.open", ["projectId": .string(projectId)])
-            guard generation == self.generation, detailLoads[projectId] == load else { return }
+            guard memberships[projectId] === member, member.detailLoad == load else { return }
             let project: ProjectEntry = try reply.value("project")
             details[projectId] = try ProjectDetail(project: project, members: reply.value("members"))
         } catch {
-            if generation == self.generation, detailLoads[projectId] == load, !(error is CancellationError) {
+            if memberships[projectId] === member, member.detailLoad == load, !(error is CancellationError) {
                 detailFailures[projectId] = error.localizedDescription
             }
             throw error
@@ -183,7 +179,7 @@ public final class ProjectStore {
 
     public func prefetchDetails() async {
         for project in entries.prefix(24)
-            where details[project.id] == nil && detailFailures[project.id] == nil && detailLoads[project.id] == nil
+            where details[project.id] == nil && detailFailures[project.id] == nil && memberships[project.id]?.detailLoad == nil
         {
             do {
                 try await loadDetail(project.id)
@@ -194,18 +190,21 @@ public final class ProjectStore {
     }
 
     public func read(_ projectId: String, before: UInt64? = nil) async {
+        guard let member = membership(projectId) else { return }
         let state = view(projectId)
         guard !state.loading else { return }
         state.loading = true
         state.readAttempted = false
         state.readFailure = nil
-        defer { state.loading = false }
+        defer { if memberships[projectId] === member { state.loading = false } }
         do {
             try await act(projectId, ProjectAction.read(before: before))
+            guard memberships[projectId] === member else { return }
             state.readAttempted = true
         } catch is CancellationError {
             return
         } catch {
+            guard memberships[projectId] === member else { return }
             state.readAttempted = true
             state.readFailure = error.localizedDescription
         }
@@ -221,7 +220,18 @@ public final class ProjectStore {
     }
 
     public func act(_ projectId: String, _ action: [String: JSONValue]) async throws {
-        _ = try await commands.request("project.act", ["projectId": .string(projectId), "action": .object(action)])
+        guard let member = membership(projectId) else { throw RuntimeError.unavailable }
+        let reply = try await commands.request("project.act", ["projectId": .string(projectId), "action": .object(action)])
+        guard memberships[projectId] === member, reply.string("projectId") == projectId else { return }
+        if let repository = reply.string("repositoryId"),
+           snapshots[projectId]?.repositories.contains(where: { $0.id == repository }) == true
+        {
+            issues[repository] = try reply.value("issues")
+        }
+        if reply.payload["content"] != nil {
+            let page: ProjectSnapshot = try reply.value("content")
+            if page.projectId == projectId { receivePage(page) }
+        }
     }
 
     private func openDetail(_ projectId: String) async {
@@ -238,13 +248,13 @@ public final class ProjectStore {
         listed = true
         listTruncated = truncated || event.payload["invitationsTruncated"] == .bool(true)
         departed.subtract(present)
-        if truncated {
-            listedProjects.formUnion(present)
-        } else {
-            let gone = listedProjects.subtracting(present)
+        if !truncated {
+            let gone = Set(memberships.keys).subtracting(present)
             departed.formUnion(gone)
             forget(gone)
-            listedProjects = present
+        }
+        for id in present where memberships[id] == nil {
+            memberships[id] = Membership()
         }
         if let visible = visibleProjectId, !departed.contains(visible), truncated || present.contains(visible) {
             Task { try? await loadDetail(visible) }
@@ -259,18 +269,28 @@ public final class ProjectStore {
                     issues[repository.id] = nil
                 }
             }
-            detailLoads[project] = nil
+            memberships[project] = nil
             details[project] = nil
             detailFailures[project] = nil
-            seen[project] = nil
-            views[project]?.unread = 0
+            if let state = views[project] {
+                state.loading = false
+                state.readAttempted = false
+                state.readFailure = nil
+                state.unread = 0
+                state.fresh = []
+                state.readingMessage = nil
+                state.repositoryFilter = nil
+                if state.message.isEmpty, state.notes.isEmpty, state.pendingPost == nil, state.returnedPost == nil {
+                    views[project] = nil
+                }
+            }
         }
     }
 
     private func receiveSnapshot(_ received: ProjectSnapshot) {
         var next = received
         let projectId = next.projectId
-        guard !departed.contains(projectId) else { return }
+        guard membership(projectId) != nil else { return }
         let state = view(projectId)
         if let post = state.pendingPost, received.messages.contains(where: { $0.id == post.id && isOwn($0) }) {
             state.confirmPost(post.id)
@@ -286,8 +306,12 @@ public final class ProjectStore {
             if previous.tasks.map(\.version) != next.tasks.map(\.version), !state.shown.contains(.tasks) {
                 state.fresh.insert(.tasks)
             }
-            if previous.repositories.map(\.id) != next.repositories.map(\.id), !state.shown.contains(.repositories) {
-                state.fresh.insert(.repositories)
+            if previous.repositories.map(\.id) != next.repositories.map(\.id) {
+                let current = Set(next.repositories.map(\.id))
+                for repository in previous.repositories where !current.contains(repository.id) {
+                    issues[repository.id] = nil
+                }
+                if !state.shown.contains(.repositories) { state.fresh.insert(.repositories) }
             }
         }
         snapshots[projectId] = next
@@ -297,7 +321,6 @@ public final class ProjectStore {
     }
 
     private func receivePage(_ page: ProjectSnapshot) {
-        guard !departed.contains(page.projectId) else { return }
         var next = page
         if let previous = snapshots[page.projectId] {
             next.merge(previous)

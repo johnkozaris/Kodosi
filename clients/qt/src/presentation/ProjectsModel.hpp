@@ -38,7 +38,7 @@ public:
     std::function<bool()> isFront;
     void readWatched();
     bool busy() const;
-    QVariantMap content() const { return m_content; }
+    QVariantMap content() const { return m_memberships.value(m_selectedId).content; }
     QVariantList messages() const { return m_messages; }
     void refreshSessions();
     QVariantMap presentation() const { return m_presentations.value(m_selectedId); }
@@ -93,16 +93,23 @@ private:
     QVariantList m_members;
     QString m_selectedId;
     QStringList m_sessionIds;
-    QVariantMap m_content;
     QVariantList m_messages;
     QVariantList m_issues;
     QString m_issueRepository;
     QVariantMap m_issuesByRepository;
     QVariantMap m_repositoryChoices;
+    QString m_repositoryRequest;
+    struct Membership {
+        QVariantMap content;
+        quint64 seen = 0;
+    };
+    QHash<QString, Membership> m_memberships;
     QHash<QString, QVariantMap> m_presentations;
-    QHash<QString, QVariantMap> m_contents;
-    QHash<QString, quint64> m_seen;
     QString m_reading;
+    void applyCatalog(const QJsonObject& event);
+    void opened(const QString& id, const QJsonObject& event);
+    void retire(const QString& id);
+    void clearSelection();
     void completeAction(const QString& projectId, const QJsonObject& event, const QVariantMap& submitted);
     void refreshMessages();
     void applyContent(const QJsonObject& content);
@@ -110,6 +117,7 @@ private:
     void see(const QString& projectId, bool startedReading);
     void seeSection();
     bool m_catalogTruncated = false;
+    bool m_listed = false;
 
     void command(QString type, QJsonObject values = {});
     void reset();

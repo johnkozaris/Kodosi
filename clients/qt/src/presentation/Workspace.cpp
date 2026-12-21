@@ -96,11 +96,18 @@ QString Workspace::sendTracked(PendingDomain domain, QString type, QJsonObject v
         setError(tr("Wait for the current operations to finish."));
         return {};
     }
+    QString action;
+    QVariantMap draft;
+    if (type == QStringLiteral("project.act")) {
+        action = values.value(QStringLiteral("action")).toObject().value(QStringLiteral("type")).toString();
+        if (action == QStringLiteral("post") || action == QStringLiteral("createTask"))
+            draft = m_projects.presentation();
+    }
     const auto id = sendRequest(type, std::move(values));
     if (id.isEmpty())
         return {};
     m_pending.insert(id,
-        { domain, std::move(type), std::move(sessionId), std::move(projectId), m_projects.presentation(), quiet });
+        { domain, std::move(type), std::move(sessionId), std::move(projectId), action, std::move(draft), quiet });
     notifyBusy();
     clearError();
     return id;
@@ -313,8 +320,8 @@ void Workspace::abandonPending(const QString& message)
         apply(lostAnswer(QStringLiteral("devices.link.check"), m_devices.m_checkRequest, message), epoch);
     if (m_devices.m_offerState == QStringLiteral("requesting"))
         apply(lostAnswer(QStringLiteral("devices.link.offer"), {}, message), epoch);
-    if (m_projects.m_repositoryChoices.value(QStringLiteral("loading")).toBool())
-        apply(lostAnswer(QStringLiteral("repositories.list"), {}, message), epoch);
+    if (!m_projects.m_repositoryRequest.isEmpty())
+        apply(lostAnswer(QStringLiteral("repositories.list"), m_projects.m_repositoryRequest, message), epoch);
     for (const auto& [id, pending] : QHash(m_dosi.m_pending).asKeyValueRange())
         apply(lostAnswer(pending.operation, id, message), epoch);
     m_sessions.forgetArrangement();
@@ -337,25 +344,13 @@ void Workspace::route(const DeepLinkDestination& destination)
 
 void Workspace::receiveResult(const QString& type, const QJsonObject& event)
 {
-    if (type == QStringLiteral("project.result")) {
-        if (const auto content = event.value(QStringLiteral("content")).toObject(); !content.isEmpty())
-            m_projects.applyContent(content);
-        if (event.contains(QStringLiteral("issues"))
-            && event.value(QStringLiteral("projectId")).toString() == m_projects.m_selectedId) {
-            const auto repository = event.value(QStringLiteral("repositoryId")).toString();
-            m_projects.m_issuesByRepository.insert(repository, list(event, "issues"));
-            if (repository == m_projects.m_issueRepository)
-                m_projects.m_issues = list(event, "issues");
-            emit m_projects.contentChanged();
-        }
-    }
     const auto id = event.value(QStringLiteral("requestId")).toString();
     const auto found = m_pending.constFind(id);
     if (found == m_pending.cend() || event.value(QStringLiteral("operation")).toString() != found->operation)
         return;
     const auto pending = m_pending.take(id);
     notifyBusy();
-    if (pending.operation == QStringLiteral("project.act"))
+    if (type == QStringLiteral("project.result") && pending.operation == QStringLiteral("project.act"))
         m_projects.completeAction(pending.projectId, event, pending.draft);
     if (pending.operation == QStringLiteral("session.suggestBranch"))
         emit m_sessionActions.branchSuggested(event.value(QStringLiteral("branch")).toString());
@@ -367,12 +362,8 @@ void Workspace::receiveResult(const QString& type, const QJsonObject& event)
     }
     if (pending.operation == QStringLiteral("session.attachProject") && !pending.projectId.isEmpty())
         m_sessionActions.showInProject(pending.sessionId, pending.projectId);
-    if (pending.operation == QStringLiteral("project.open") && pending.projectId == m_projects.m_selectedId) {
-        m_projects.m_selected = event.value(QStringLiteral("project")).toObject().toVariantMap();
-        m_projects.m_members = list(event, "members");
-        emit m_projects.selectionChanged();
-        m_projects.act({ { QStringLiteral("type"), QStringLiteral("read") } });
-    }
+    if (pending.operation == QStringLiteral("project.open"))
+        m_projects.opened(pending.projectId, event);
     if (pending.operation == QStringLiteral("project.create")) {
         m_desktop.setActiveView(DesktopStateModel::Projects);
         m_projects.open(id);
@@ -382,10 +373,8 @@ void Workspace::receiveResult(const QString& type, const QJsonObject& event)
         m_desktop.setActiveView(DesktopStateModel::Projects);
         m_projects.open(pending.projectId);
     }
-    if ((pending.operation == QStringLiteral("project.delete") || pending.operation == QStringLiteral("project.leave"))
-        && pending.projectId == m_projects.m_selectedId) {
-        m_projects.open({});
-    }
+    if (pending.operation == QStringLiteral("project.delete") || pending.operation == QStringLiteral("project.leave"))
+        m_projects.retire(pending.projectId);
 }
 
 void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
@@ -620,24 +609,7 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         return;
     }
     if (type == QStringLiteral("projects.snapshot")) {
-        m_projects.m_projects = list(event, "projects");
-        m_projects.m_invitations = list(event, "invitations");
-        const bool projectsTruncated
-            = event.value(QStringLiteral("projectsTruncated")).toBool();
-        m_projects.m_catalogTruncated = projectsTruncated
-            || event.value(QStringLiteral("invitationsTruncated")).toBool();
-        emit m_projects.catalogChanged();
-        if (!m_projects.m_selectedId.isEmpty()) {
-            const auto exists = std::any_of(m_projects.m_projects.cbegin(),
-                m_projects.m_projects.cend(), [&](const QVariant& project) {
-                    return project.toMap().value(QStringLiteral("id")).toString()
-                        == m_projects.m_selectedId;
-                });
-            if (!exists && !projectsTruncated)
-                m_projects.open({});
-            else
-                m_projects.open(m_projects.m_selectedId);
-        }
+        m_projects.applyCatalog(event);
         return;
     }
     if ((type == QStringLiteral("session.result") || type == QStringLiteral("session.error"))
@@ -658,6 +630,10 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         return;
     }
     if (type == QStringLiteral("repositories.result") || type == QStringLiteral("repositories.error")) {
+        if (m_projects.m_repositoryRequest.isEmpty()
+            || m_projects.m_repositoryRequest != event.value(QStringLiteral("requestId")).toString())
+            return;
+        m_projects.m_repositoryRequest.clear();
         m_projects.m_repositoryChoices = type == QStringLiteral("repositories.result")
             ? event.value(QStringLiteral("repositories")).toObject().toVariantMap()
             : QVariantMap { { QStringLiteral("failure"), event.value(QStringLiteral("message")).toString() } };

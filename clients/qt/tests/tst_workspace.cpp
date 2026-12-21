@@ -453,6 +453,45 @@ private slots:
         projects.resolvePost(true);
         QCOMPARE(projects.presentation().value(message).toString(), first + QStringLiteral("\nNext"));
     }
+    void aRejoinedProjectCannotReuseOldChatPagesOrRepositoryReplies()
+    {
+        Fixture f;
+        auto& projects = f.workspace.projects();
+        const auto id = test::id(11);
+        const auto message = QStringLiteral("message");
+        const QJsonObject entry { { QStringLiteral("id"), id } };
+        const QJsonObject joined { { QStringLiteral("type"), QStringLiteral("projects.snapshot") },
+            { QStringLiteral("projects"), QJsonArray { entry } } };
+        const QJsonObject content { { QStringLiteral("projectId"), id }, { QStringLiteral("clearedPosition"), 8 } };
+        const QJsonObject snapshot { { QStringLiteral("type"), QStringLiteral("project.snapshot") },
+            { QStringLiteral("content"), content } };
+        f.workspace.apply(joined, 1);
+        projects.open(id);
+        projects.setPresentation(message, QStringLiteral("Keep me"));
+        f.workspace.apply(snapshot, 1);
+        projects.act({ { QStringLiteral("type"), QStringLiteral("read") }, { QStringLiteral("before"), 9 } });
+        const auto read = f.commands.values.last().value(QStringLiteral("requestId"));
+        projects.listRepositories();
+        const auto repositories = f.commands.values.last().value(QStringLiteral("requestId"));
+
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("projects.snapshot") },
+            { QStringLiteral("projectsTruncated"), true } }, 1);
+        QCOMPARE(projects.content().value(QStringLiteral("clearedPosition")).toInt(), 8);
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("projects.snapshot") },
+            { QStringLiteral("invitationsTruncated"), true } }, 1);
+        QVERIFY(projects.selectedProjectId().isEmpty());
+        f.workspace.apply(snapshot, 1);
+        f.workspace.apply(joined, 1);
+        projects.open(id);
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("project.result") },
+            { QStringLiteral("operation"), QStringLiteral("project.act") }, { QStringLiteral("requestId"), read },
+            { QStringLiteral("action"), QStringLiteral("read") }, { QStringLiteral("content"), content } }, 1);
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("repositories.result") },
+            { QStringLiteral("requestId"), repositories }, { QStringLiteral("repositories"), entry } }, 1);
+        QVERIFY(projects.content().isEmpty());
+        QVERIFY(projects.repositoryChoices().isEmpty());
+        QCOMPARE(projects.presentation().value(message).toString(), QStringLiteral("Keep me"));
+    }
     void eachSharingQuestionShowsOnceInTheOrderItCameUntilItIsAnsweredOrEnds()
     {
         Fixture f;

@@ -80,6 +80,7 @@ private:
         QString operation;
         QString sessionId;
         QString projectId;
+        QString action;
         QVariantMap draft;
         bool quiet = false;
     };

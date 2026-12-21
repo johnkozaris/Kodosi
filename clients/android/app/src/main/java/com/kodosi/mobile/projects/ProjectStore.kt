@@ -17,20 +17,21 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
 class ProjectStore(private val commands: CommandSink, private val scope: CoroutineScope) {
+    // A reply belongs to the membership that requested it, even if the person later rejoins.
+    private class Membership(var seen: Long = 0)
+
     val state: StateFlow<ProjectsState>
         field = MutableStateFlow(ProjectsState())
     private val drafts = mutableMapOf<String, ProjectDraft>()
-    private val seen = mutableMapOf<String, Long>()
+    private val memberships = mutableMapOf<String, Membership>()
     private var userId: String? = null
-    private var generation = 0
     private var reading: String? = null
 
     fun reset(userId: String?) {
-        generation++
         this.userId = userId
         state.value = ProjectsState()
         drafts.clear()
-        seen.clear()
+        memberships.clear()
         reading = null
     }
 
@@ -41,27 +42,52 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         when (event.type) {
             "projects.snapshot" -> {
                 val projects = event.value<List<Project>>("projects")
+                val invitations = event.value<List<ProjectInvitation>>("invitations")
                 val truncated = event.bool("projectsTruncated") == true
-                val present = projects.map { it.id }.toSet()
+                val removed = !truncated && memberships.keys.retainAll(projects.map { it.id }.toSet())
+                for (project in projects) {
+                    if (project.id !in memberships) memberships[project.id] = Membership()
+                }
                 state.update {
-                    it.copy(
+                    val retained = if (removed) it.keepMemberships() else it
+                    retained.copy(
                         projects = projects,
-                        invitations = event.value("invitations"),
-                        loaded = true,
+                        invitations = invitations,
                         listsRead = it.listsRead + 1,
-                        truncated = truncated || event.bool("invitationsTruncated") == true,
-                        snapshots = if (truncated) it.snapshots else it.snapshots.filterKeys(present::contains),
-                        details = if (truncated) it.details else it.details.filterKeys(present::contains),
-                        unread = it.unread.intersect(present)
+                        projectsTruncated = truncated,
+                        invitationsTruncated = event.bool("invitationsTruncated") == true
                     )
                 }
             }
 
-            "project.snapshot", "project.result" -> if (event["content"] is JsonObject) apply(event.value("content"))
+            "project.snapshot" -> apply(event.value("content"))
+
+            "project.result" -> when (event.string("operation")) {
+                "project.leave", "project.delete" -> {
+                    val id = event.string("projectId") ?: return
+                    if (memberships.remove(id) != null) state.update { it.keepMemberships() }
+                }
+            }
         }
     }
 
+    private fun ProjectsState.keepMemberships() = copy(
+        snapshots = snapshots.filterKeys(memberships::containsKey),
+        details = details.filterKeys(memberships::containsKey),
+        unread = unread.intersect(memberships.keys)
+    )
+
+    private fun membership(id: String): Membership? {
+        val catalog = state.value
+        if (catalog.loaded && !catalog.projectsTruncated) return memberships[id]
+        return memberships.getOrPut(id) { Membership() }
+    }
+
     private fun apply(next: ProjectSnapshot) {
+        if (next.projectId !in memberships) {
+            if (state.value.loaded) return
+            memberships[next.projectId] = Membership()
+        }
         val draft = drafts[next.projectId]
         draft?.pending?.let { post ->
             if (next.messages.any { it.id == post.id && it.isOwn(userId) }) draft.finish(post.id)
@@ -87,9 +113,9 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
     fun refresh() = commands.perform("project.list")
 
     suspend fun open(id: String) {
-        val epoch = generation
+        val membership = membership(id) ?: return
         val reply = commands.request("project.open", fields("projectId" to id))
-        if (generation != epoch) return
+        if (memberships[id] !== membership) return
         state.update {
             it.copy(
                 details =
@@ -99,7 +125,12 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
     }
 
     suspend fun read(id: String, before: Long? = null) {
-        act(id, if (before == null) fields("type" to "read") else fields("type" to "read", "before" to before))
+        val membership = membership(id) ?: return
+        val action = if (before == null) fields("type" to "read") else fields("type" to "read", "before" to before)
+        val reply = act(id, action)
+        if (memberships[id] !== membership || reply["content"] !is JsonObject) return
+        val page = reply.value<ProjectSnapshot>("content")
+        if (page.projectId == id) apply(page)
     }
 
     fun startReading(id: String) {
@@ -116,13 +147,14 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
     }
 
     private fun see(id: String, looking: Boolean) {
+        val membership = memberships[id] ?: return
         state.update { it.copy(unread = it.unread - id) }
         val position = state.value.snapshots[id]?.messages?.maxOfOrNull { it.position } ?: 0
-        val sent = seen[id] ?: 0
+        val sent = membership.seen
         val unreadLook = looking && state.value.projects.any { it.id == id && it.unread }
         if (position <= sent && !unreadLook) return
         val read = maxOf(position, sent)
-        seen[id] = read
+        membership.seen = read
         commands.perform("project.seen", fields("projectId" to id, "position" to read, "looking" to looking))
     }
 

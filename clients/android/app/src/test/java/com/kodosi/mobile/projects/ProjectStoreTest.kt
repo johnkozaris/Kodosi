@@ -5,6 +5,7 @@ import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -12,6 +13,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectStoreTest {
+    @Test
+    fun aPartialListKeepsTheChatButLeavingRetiresOldReadsEvenAfterRejoining() = runTest {
+        val sent = SentCommands()
+        val projects = ProjectStore(sent.sink, backgroundScope)
+        val team = """{"id":"team","name":"Team","ownerUserId":"owner"}"""
+        val joined = event("projects.snapshot", """"projects":[$team],"invitations":[]""")
+        val history = """"content":{"projectId":"team","clearedPosition":8}"""
+        projects.receive(joined)
+        projects.receive(event("project.snapshot", history))
+        projects.draft("team").words.setTextAndPlaceCursorAtEnd("Keep me")
+        launch { projects.open("team") }
+        launch { projects.read("team", 9) }
+        testScheduler.runCurrent()
+
+        val empty = """"projects":[],"invitations":[]"""
+        projects.receive(event("projects.snapshot", """$empty,"projectsTruncated":true"""))
+        assertTrue("team" in projects.state.value.snapshots)
+        projects.receive(event("projects.snapshot", """$empty,"invitationsTruncated":true"""))
+        projects.receive(event("project.snapshot", history))
+        projects.receive(joined)
+        projects.receive(sent.reply("project.open", """"project":$team,"members":[]"""))
+        projects.receive(sent.reply("project.act", history))
+        testScheduler.runCurrent()
+        assertNull(projects.state.value.snapshots["team"])
+        assertNull(projects.state.value.details["team"])
+        assertEquals("Keep me", projects.draft("team").words.text.toString())
+    }
+
     @Test
     fun anEchoAndALateReplyCannotClearTheNextPost() = runTest {
         val sent = SentCommands()
