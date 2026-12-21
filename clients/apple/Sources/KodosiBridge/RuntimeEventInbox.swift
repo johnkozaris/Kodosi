@@ -7,7 +7,7 @@ public final class RuntimeEventInbox: Sendable {
         case behind(Drop)
     }
 
-    public enum Item: Sendable {
+    private enum Item: Sendable {
         case event(RuntimeEvent)
         case unreadable(any Error)
         case behind(Drop)
@@ -99,6 +99,8 @@ public final class RuntimeEventInbox: Sendable {
     public func next() async -> Arrival? {
         await withCheckedContinuation { continuation in
             let ready: Arrival?? = state.withLock { state in
+                // An old reader queued before stop must not take the first item of a restart.
+                guard !Task.isCancelled else { return .some(nil) }
                 if var dropped = state.dropped {
                     dropped.kinds = state.droppedKinds.sorted { $0.value.bytes > $1.value.bytes }.prefix(4)
                         .map { "\($0.key) \($0.value.events) in \($0.value.bytes / 1024) KB" }
@@ -132,7 +134,7 @@ public final class RuntimeEventInbox: Sendable {
     }
 
     @concurrent
-    public func nextItem() async -> Item? {
+    private func nextItem() async -> Item? {
         switch await next() {
         case nil:
             return nil
@@ -143,6 +145,28 @@ public final class RuntimeEventInbox: Sendable {
                 return try .event(decoder.decode(RuntimeEvent.self, from: data))
             } catch {
                 return .unreadable(error)
+            }
+        }
+    }
+
+    @MainActor
+    func consume(commandSink: CommandSink, receive: @MainActor (RuntimeEvent) throws -> Void) async {
+        var faults = RuntimeEventFaults()
+        while !Task.isCancelled, let item = await nextItem() {
+            guard !Task.isCancelled else { return }
+            switch item {
+            case let .event(event):
+                do {
+                    try receive(event)
+                } catch {
+                    faults.unreadable(event.type, error)
+                }
+            case let .unreadable(error):
+                faults.unreadable(nil, error)
+            case let .behind(drop):
+                RuntimeEventFaults.behind(drop)
+                commandSink.abandonPending()
+                commandSink.send("app.resync")
             }
         }
     }

@@ -61,13 +61,18 @@ final class SessionStore {
         }
     }
 
+    isolated deinit {
+        if let memoryWarning {
+            NotificationCenter.default.removeObserver(memoryWarning)
+        }
+    }
+
     var needsYou: [RuntimeSession] {
         SessionCatalog.needsYou(entries)
     }
 
     func reset(userId: String?) {
-        releaseLive()
-        documentPages.closeAll()
+        releaseAll()
         self.userId = userId
         entries = []
         dosiCanvases = []
@@ -76,7 +81,6 @@ final class SessionStore {
         listed = false
         fresh = false
         listing = nil
-        watchingSessionId = nil
     }
 
     func stale() {
@@ -92,6 +96,7 @@ final class SessionStore {
 
     func releaseAll() {
         releaseLive()
+        shown.removeAll()
         documentPages.closeAll()
         watchingSessionId = nil
     }
@@ -234,8 +239,7 @@ final class SessionStore {
     }
 
     private func hide(_ sessionId: String, from surface: UUID) -> Bool {
-        shown[sessionId]?.remove(surface)
-        guard shown[sessionId]?.isEmpty != false else { return false }
+        guard shown[sessionId]?.remove(surface) != nil, shown[sessionId]?.isEmpty == true else { return false }
         shown[sessionId] = nil
         return true
     }

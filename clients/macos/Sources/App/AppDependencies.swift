@@ -119,10 +119,8 @@ final class AppDependencies {
     )
     @ObservationIgnored var otherLaunchers: [String: LauncherState] = [:]
     @ObservationIgnored private var outdatedHostRestarted = false
-    private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var network: NetworkWatch?
     var activationTasks: [String: Task<Void, Never>] = [:]
-    private let inbox: RuntimeEventInbox
     let runtimeHandle: RuntimeHandle
     let terminalManager: TerminalSessionManager
     let terminalFocus: TerminalProcessFocusCoordinator
@@ -147,9 +145,7 @@ final class AppDependencies {
         presence = PresenceReporter(source: presenceSource) { [commands] state in
             CommandSink.didAcceptSynchronously(commands.send("app.presence", ["state": .string(state.rawValue)]))
         }
-        let inbox = RuntimeEventInbox()
-        self.inbox = inbox
-        let runtime = RuntimeHandle(inbox: inbox)
+        let runtime = RuntimeHandle()
         runtimeHandle = runtime
         let links = DocumentLinks(commands: commands, videoPipes: runtime.videoPipes)
         self.links = links
@@ -198,39 +194,14 @@ final class AppDependencies {
     }
 
     func start() {
-        guard eventTask == nil else { return }
+        guard !runtimeHandle.active else { return }
         network = NetworkWatch { [weak self] in
             guard let self, appState == .ready else { return }
             commandSink.send("app.network")
         }
         startShortcuts()
-        let currentInbox = inbox
-        eventTask = Task(name: "Runtime events") { [weak self] in
-            while !Task.isCancelled, self?.runtimeHandle.isRunning == false {
-                try? await Task.sleep(for: .milliseconds(10))
-            }
-            var faults = RuntimeEventFaults()
-            while !Task.isCancelled {
-                guard let item = await currentInbox.nextItem() else { break }
-                guard !Task.isCancelled, let self else { return }
-                switch item {
-                case let .event(event):
-                    do {
-                        try receive(event)
-                    } catch {
-                        faults.unreadable(event.type, error)
-                    }
-                case let .unreadable(error):
-                    faults.unreadable(nil, error)
-                case let .behind(drop):
-                    RuntimeEventFaults.behind(drop)
-                    catchUp()
-                }
-            }
-        }
-        runtimeHandle.start(commandSink: commandSink) { [weak self] outcome in
-            guard let self, eventTask != nil else { return }
-            finishStart(outcome)
+        runtimeHandle.start(commandSink: commandSink, receive: { [weak self] in try self?.receive($0) }) { [weak self] outcome in
+            self?.finishStart(outcome)
         }
     }
 
@@ -298,15 +269,42 @@ final class AppDependencies {
         appState = .launching
         shutdownProcess { [weak self] in
             guard let self else { return }
-            inbox.reopen()
             accountKnown = false
             accountEpoch = 0
-            reportedVisible = nil
-            dosiCanvasViewed = nil
-            account.reset(userId: nil)
             commandSink.setAccount(userId: nil, epoch: 0)
             start()
         }
+    }
+
+    func resetStores(userId: String?) {
+        activationTasks.values.forEach { $0.cancel() }
+        activationTasks.removeAll()
+        for session in sessions {
+            terminalFocus.releaseSession(sessionId: session.id)
+            terminalManager.releaseSession(for: session.id)
+        }
+        sessions.removeAll()
+        arrangement = nil
+        typeAhead.drop()
+        account.reset(userId: userId)
+        power.forgetComputers()
+        people.reset(userId: userId)
+        inviteRequested = nil
+        projects.reset(userId: userId)
+        projectWorkspaces.removeAll()
+        approvals.reset()
+        dosiDictation.end(keepingWords: false)
+        listener.follow(nil)
+        listener.drop()
+        MessageReader.shared.stop()
+        dosi.reset()
+        otherLaunchers.removeAll()
+        dosiTouches.removeAll()
+        dosiTouched.removeAll()
+        documentPages.closeAll()
+        observeCanvases()
+        reportedVisible = nil
+        dosiCanvasViewed = nil
     }
 
     func shutdownProcess(completion: @escaping @MainActor () -> Void = {}) {
@@ -317,37 +315,13 @@ final class AppDependencies {
         sessionNotifications.clear()
         presence.disconnected()
         reportedLook = nil
-        activationTasks.values.forEach { $0.cancel() }
-        activationTasks.removeAll()
-        for session in sessions {
-            terminalFocus.releaseSession(sessionId: session.id); terminalManager.releaseSession(for: session.id)
-        }
-        typeAhead.drop()
-        approvals.reset()
+        resetStores(userId: nil)
         notes.release()
-        dosiDictation.end()
-        listener.follow(nil)
-        listener.drop()
-        MessageReader.shared.stop()
         SpeechAccount.shared.reset(commandSink)
         restoreAsked = false
         commandSink.cancelPending()
         commandSink.transport = nil
-        otherLaunchers.removeAll()
-        dosiTouches.removeAll()
-        dosiTouched.removeAll()
-        documentPages.closeAll()
-        canvas.observe([])
-        chats.keep([])
-        inbox.close()
-        eventTask?.cancel()
-        eventTask = nil
         runtimeHandle.stop(completion: completion)
-    }
-
-    private func catchUp() {
-        commandSink.abandonPending()
-        commandSink.send("app.resync")
     }
 
     func failRuntime(_ message: String) {
@@ -548,6 +522,9 @@ final class AppDependencies {
     }
 
     isolated deinit {
+        if let shortcutMonitor {
+            NSEvent.removeMonitor(shortcutMonitor)
+        }
         appearanceWatch?.invalidate()
         if let defaultsWatch {
             NotificationCenter.default.removeObserver(defaultsWatch)

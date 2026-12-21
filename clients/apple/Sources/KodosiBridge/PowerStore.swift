@@ -74,6 +74,10 @@ public final class PowerStore {
         self.commands = commands
     }
 
+    public func forgetComputers() {
+        computers = [:]
+    }
+
     public func receive(_ event: RuntimeEvent) throws {
         if event.type == "power.state" {
             keepsAwake = try event.payload["keepAwake"].map { try $0.decode(as: KeepAwake.self) }

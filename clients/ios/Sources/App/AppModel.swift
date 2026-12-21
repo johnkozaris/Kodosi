@@ -50,9 +50,7 @@ final class AppModel {
     @ObservationIgnored private var talkWish: Task<Void, Never>?
     @ObservationIgnored private var openedJoin: String?
 
-    @ObservationIgnored private let inbox: RuntimeEventInbox
     @ObservationIgnored private let runtime: RuntimeHandle
-    @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var accountKnown = false
     @ObservationIgnored private(set) var accountEpoch: UInt64 = 0
     @ObservationIgnored private var launchers: [String: LauncherState] = [:]
@@ -73,10 +71,8 @@ final class AppModel {
         self.shareInbox = shareInbox
         self.lock = lock
         let commands = CommandSink()
-        let inbox = RuntimeEventInbox()
         self.commands = commands
-        self.inbox = inbox
-        let runtime = RuntimeHandle(inbox: inbox)
+        let runtime = RuntimeHandle()
         self.runtime = runtime
         account = AccountStore(commands: commands, browser: "app")
         power = PowerStore(commands: commands)
@@ -109,39 +105,14 @@ final class AppModel {
     }
 
     func start() {
-        guard eventTask == nil else { return }
+        guard !runtime.active else { return }
         do {
             try RuntimeEnvironment.install()
         } catch {
             phase = .failed(error.localizedDescription)
             return
         }
-        let inbox = inbox
-        let runtime = runtime
-        eventTask = Task(name: "Runtime events") { [weak self] in
-            while !Task.isCancelled, !runtime.isRunning {
-                try? await Task.sleep(for: .milliseconds(10))
-            }
-            var faults = RuntimeEventFaults()
-            while !Task.isCancelled {
-                guard let item = await inbox.nextItem() else { break }
-                guard !Task.isCancelled, let self else { return }
-                switch item {
-                case let .event(event):
-                    do {
-                        try receive(event)
-                    } catch {
-                        faults.unreadable(event.type, error)
-                    }
-                case let .unreadable(error):
-                    faults.unreadable(nil, error)
-                case let .behind(drop):
-                    RuntimeEventFaults.behind(drop)
-                    catchUp()
-                }
-            }
-        }
-        runtime.start(commandSink: commands) { [weak self] outcome in
+        runtime.start(commandSink: commands, receive: { [weak self] in try self?.receive($0) }) { [weak self] outcome in
             self?.finishStart(outcome)
         }
     }
@@ -150,7 +121,6 @@ final class AppModel {
         phase = .launching
         shutdown { [weak self] in
             guard let self else { return }
-            inbox.reopen()
             accountKnown = false
             accountEpoch = 0
             commands.setAccount(userId: nil, epoch: 0)
@@ -265,7 +235,6 @@ final class AppModel {
     }
 
     private func finishStart(_ outcome: RuntimeHandle.StartOutcome) {
-        guard eventTask != nil else { return }
         switch outcome {
         case .started:
             break
@@ -274,14 +243,6 @@ final class AppModel {
         case let .failed(failure):
             fail(failure?.message ?? String(localized: "Kodosi could not start."))
         }
-    }
-
-    private func catchUp() {
-        commands.abandonPending()
-        sessions.links.renewAfterLoss()
-        notes.renewAfterLoss()
-        approvals.reset()
-        commands.send("app.resync")
     }
 
     private func fail(_ message: String) {
@@ -300,16 +261,14 @@ final class AppModel {
         notes.release()
         commands.cancelPending(RuntimeError.timedOut)
         commands.transport = nil
-        inbox.close()
         runtime.stop(completion: completion)
-        eventTask?.cancel()
-        eventTask = nil
     }
 
     private func resetStores(userId: String?) {
         launchers.removeAll()
         projectScreens.removeAll()
         account.reset(userId: userId)
+        power.forgetComputers()
         sessions.reset(userId: userId)
         projects.reset(userId: userId)
         people.reset(userId: userId)
@@ -449,12 +408,17 @@ final class AppModel {
             return
         }
         guard event.type == "system.ready" else { return }
-        SpeechAccount.shared.interruptStreams()
         let version: UInt32 = try event.value("protocolVersion")
         guard version == RuntimeHandle.expectedProtocolVersion else {
             fail(String(localized: "This copy of Kodosi is damaged. Install it again."))
             return
         }
+        // A runtime event gap and an app inbox overflow both recover through this snapshot.
+        SpeechAccount.shared.interruptStreams()
+        sessions.links.renewAfterLoss()
+        sessions.chats.reopenWatched()
+        notes.renewAfterLoss()
+        approvals.reset()
         phase = .ready
         resetActivity()
         reportPresence()

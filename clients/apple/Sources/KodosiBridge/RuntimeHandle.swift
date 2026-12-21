@@ -7,6 +7,7 @@ public final class RuntimeHandle: Sendable {
     @MainActor private var retainedSelf: Unmanaged<RuntimeHandle>?
     @MainActor private var startGeneration: UInt64 = 0
     @MainActor private var starting = false
+    @MainActor private var eventTask: Task<Void, Never>?
 
     private let terminalSubscriptions = TerminalSubscriptionRegistry()
 
@@ -16,13 +17,17 @@ public final class RuntimeHandle: Sendable {
         let talkSpeaker = TalkSpeakerSlot()
     #endif
 
-    public init(inbox: RuntimeEventInbox) {
+    public init(inbox: RuntimeEventInbox = RuntimeEventInbox()) {
         self.inbox = inbox
         videoPipes.attach(self)
     }
 
     public var isRunning: Bool {
         handleSlot.isRunning
+    }
+
+    @MainActor public var active: Bool {
+        starting || isRunning
     }
 
     public func currentGeneration() -> UInt64? {
@@ -51,7 +56,9 @@ public final class RuntimeHandle: Sendable {
     }
 
     @MainActor
-    public func start(commandSink: CommandSink, completion: @escaping @MainActor (StartOutcome) -> Void) {
+    public func start(commandSink: CommandSink, receive: @escaping @MainActor (RuntimeEvent) throws -> Void,
+                      completion: @escaping @MainActor (StartOutcome) -> Void)
+    {
         guard Int32(KODOSI_FFI_ABI_VERSION) == Self.expectedFFIABIVersion,
               kodosi_abi_version() == UInt32(Self.expectedFFIABIVersion),
               kodosi_protocol_version() == Self.expectedProtocolVersion
@@ -65,6 +72,7 @@ public final class RuntimeHandle: Sendable {
             completion(.started); return
         }
         starting = true
+        inbox.reopen()
         startGeneration &+= 1
         let generation = startGeneration
         _ = kodosi_set_language(AppLanguage.current)
@@ -113,6 +121,11 @@ public final class RuntimeHandle: Sendable {
                         }
                     }
                 }
+                // The runtime can deliver its first snapshot during kodosi_start. Drain it
+                // only once the transport is ready for commands sent in response.
+                eventTask = Task(name: "Runtime events") { [inbox] in
+                    await inbox.consume(commandSink: commandSink, receive: receive)
+                }
                 completion(.started)
             }
         }
@@ -121,6 +134,9 @@ public final class RuntimeHandle: Sendable {
     @MainActor
     public func stop(completion: @escaping @MainActor () -> Void = {}) {
         startGeneration &+= 1
+        eventTask?.cancel()
+        eventTask = nil
+        inbox.close()
         let snapshot = handleSlot.tombstone()
         #if os(iOS)
             talkPlayEnded()

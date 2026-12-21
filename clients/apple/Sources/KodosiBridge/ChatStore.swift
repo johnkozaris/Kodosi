@@ -13,6 +13,7 @@ public final class ChatStore {
         self.links = links
         pressure.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
+                ChatPictureLoads.releaseMemory()
                 for chat in (self?.chats ?? [:]).values {
                     chat.releaseIdleHistory()
                 }
@@ -39,6 +40,7 @@ public final class ChatStore {
         for id in chats.keys where !sessions.contains(id) {
             chats.removeValue(forKey: id)?.retire()
         }
+        if sessions.isEmpty { ChatPictureLoads.releaseMemory() }
     }
 
     /// An open interrupted before its answer left the view watching without a link to renew.

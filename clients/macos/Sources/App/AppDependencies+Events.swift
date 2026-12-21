@@ -25,29 +25,8 @@ extension AppDependencies {
             if event.type == "system.ready" {
                 restoreAsked = false
             }
-            let previousIds = Set(sessions.map(\.id))
-            for id in previousIds {
-                terminalFocus.releaseSession(sessionId: id); terminalManager.releaseSession(for: id)
-            }
-            sessions.removeAll()
-            arrangement = nil
+            resetStores(userId: event.accountUserId)
             sessionNotifications.reconcile(sessions: [], accountEpoch: event.accountEpoch)
-            account.reset(userId: event.accountUserId)
-            people.reset(userId: event.accountUserId); inviteRequested = nil
-            dosiDictation.end(keepingWords: false)
-            MessageReader.shared.stop()
-            listener.follow(nil)
-            listener.drop()
-            dosi.reset()
-            dosiTouches.removeAll()
-            dosiTouched.removeAll()
-            otherLaunchers.removeAll()
-            documentPages.closeAll()
-            observeCanvases()
-            projects.reset(userId: event.accountUserId); projectWorkspaces.removeAll()
-            approvals.reset()
-            reportedVisible = nil; dosiCanvasViewed = nil
-            activationTasks.values.forEach { $0.cancel() }; activationTasks.removeAll()
             accountKnown = true
             accountEpoch = event.accountEpoch
             commandSink.setAccount(userId: account.userId, epoch: accountEpoch)

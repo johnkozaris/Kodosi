@@ -5,8 +5,11 @@ import ImageIO
 @MainActor
 final class ChatPictureLoads {
     struct Key: Hashable {
+        let session: String
         let name: String
         let small: Bool
+
+        fileprivate var cacheKey: NSString { "\(session)/\(name)" as NSString }
     }
 
     final class Decoded: Sendable {
@@ -48,15 +51,20 @@ final class ChatPictureLoads {
     private var lastWaiter = 0
 
     static func kept(_ key: Key) -> Decoded? {
-        (key.small ? smallMemory : wholeMemory).object(forKey: key.name as NSString)
+        (key.small ? smallMemory : wholeMemory).object(forKey: key.cacheKey)
+    }
+
+    static func releaseMemory() {
+        smallMemory.removeAllObjects()
+        wholeMemory.removeAllObjects()
     }
 
     static func keep(_ decoded: Decoded, as key: Key) {
         let memory = key.small ? smallMemory : wholeMemory
-        if let kept = memory.object(forKey: key.name as NSString), kept.image.width * kept.image.height >= decoded.image.width * decoded.image.height {
+        if let kept = memory.object(forKey: key.cacheKey), kept.image.width * kept.image.height >= decoded.image.width * decoded.image.height {
             return
         }
-        memory.setObject(decoded, forKey: key.name as NSString, cost: decoded.image.bytesPerRow * decoded.image.height)
+        memory.setObject(decoded, forKey: key.cacheKey, cost: decoded.image.bytesPerRow * decoded.image.height)
     }
 
     func file(_ key: Key, fetch: @escaping @MainActor () async -> URL?) async -> URL? {

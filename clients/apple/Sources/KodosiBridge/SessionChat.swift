@@ -545,14 +545,15 @@ public final class SessionChat {
     }
 
     public func picture(_ picture: ChatPicture, small: Bool, filling pixels: CGSize? = nil) async -> CGImage? {
-        guard !picture.name.isEmpty else { return nil }
-        let key = ChatPictureLoads.Key(name: picture.name, small: small)
+        guard store != nil, !picture.name.isEmpty else { return nil }
+        let key = ChatPictureLoads.Key(session: session, name: picture.name, small: small)
         if let kept = ChatPictureLoads.kept(key), kept.fills(pixels) {
             return kept.image
         }
         for _ in 0 ..< 2 {
             guard let file = await pictureLoads.file(key, fetch: { [weak self] in await self?.fetchFile(key) }) else { return nil }
             if let decoded = await ChatPictureLoads.decode(file, filling: pixels) {
+                guard store != nil, !Task.isCancelled else { return nil }
                 ChatPictureLoads.keep(decoded, as: key)
                 return decoded.image
             }
@@ -561,7 +562,8 @@ public final class SessionChat {
     }
 
     public func keptPicture(_ picture: ChatPicture, small: Bool) -> CGImage? {
-        ChatPictureLoads.kept(ChatPictureLoads.Key(name: picture.name, small: small))?.image
+        guard store != nil else { return nil }
+        return ChatPictureLoads.kept(ChatPictureLoads.Key(session: session, name: picture.name, small: small))?.image
     }
 
     public func pictureFile(_ picture: ChatPicture) async throws -> URL {
