@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{
     DosiAsk, DosiBody, DosiComputer, DosiConversation, DosiEntry, DosiItem, DosiLive, DosiLog,
     DosiPage, DosiRecord, DosiRemote, DosiVoice, SharedText,
-    conversation::{self, Conversation},
+    conversation::{self, Conversation, Delivery},
     live,
     outbox::Failed,
     shared::Shared,
@@ -624,16 +624,11 @@ impl Chat {
         })
     }
 
-    #[cfg(feature = "host")]
-    pub(super) fn take(&mut self, turn: &str) {
+    pub(super) fn opened(&mut self, turn: &str, sequence: Option<u64>) {
         self.settle_turn(turn);
-        if let Some(ask) = self.asks.iter_mut().find(|ask| ask.turn == turn) {
-            ask.state = Asked::Taken;
+        if let Some(conversation) = &mut self.conversation {
+            conversation.opened(turn, sequence);
         }
-    }
-
-    fn opened(&mut self, turn: &str) {
-        self.settle_turn(turn);
         let Some(ask) = self.asks.iter_mut().find(|ask| ask.turn == turn) else {
             return;
         };
@@ -856,6 +851,10 @@ impl Chat {
     }
 
     fn settle(&mut self, entry: DosiEntry) {
+        let delivery = match entry.record {
+            DosiRecord::Ask { .. } => Delivery::Waiting,
+            _ => Delivery::Sent,
+        };
         match entry.record {
             DosiRecord::Item { conversation, item }
             | DosiRecord::Ask {
@@ -866,7 +865,7 @@ impl Chat {
                     .as_mut()
                     .filter(|current| current.id == conversation)
                 {
-                    current.upsert(item, entry.sequence, true, false);
+                    current.upsert(item, entry.sequence, true, false, delivery);
                 }
             }
             DosiRecord::Turn {
@@ -1417,7 +1416,7 @@ impl Chat {
         out: &mut Output,
     ) {
         if open {
-            self.opened(&turn);
+            self.opened(&turn, (!seen.mine).then_some(seen.sequence));
             if !writer.device.is_empty()
                 && (self.devices.is_none() || self.current_device(&writer.device))
             {
@@ -1506,7 +1505,7 @@ impl Chat {
             }
             return Some(answered);
         }
-        self.upsert(item, seen, out);
+        self.upsert(item, seen, Delivery::Sent, out);
         None
     }
 
@@ -1550,19 +1549,19 @@ impl Chat {
             out.snapshot = true;
         }
         if let Some(seen) = seen {
-            self.upsert(item, seen, out);
+            self.upsert(item, seen, Delivery::Waiting, out);
         } else if let Some(current) = self.conversation.as_mut() {
-            current.place(item.clone());
+            current.insert_local(item.clone(), Delivery::Waiting);
             out.item(&item);
         }
     }
 
-    fn upsert(&mut self, item: DosiItem, seen: Seen, out: &mut Output) {
+    fn upsert(&mut self, item: DosiItem, seen: Seen, delivery: Delivery, out: &mut Output) {
         let Some(current) = self.conversation.as_mut() else {
             return;
         };
         let id = (!seen.restoring).then(|| item.id.clone());
-        if current.upsert(item, seen.sequence, seen.mine, seen.restoring)
+        if current.upsert(item, seen.sequence, seen.mine, seen.restoring, delivery)
             && let Some(item) = id.and_then(|id| current.item(&id))
         {
             out.item(item);

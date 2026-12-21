@@ -834,7 +834,7 @@ impl Engine {
                     ask.context.clone(),
                     ask.voice,
                 );
-                self.chat.take(&turn);
+                self.chat.opened(&turn, None);
                 if let Some(reason) = self.refusal() {
                     self.refuse(&turn, &reason, out);
                     continue;

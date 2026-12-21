@@ -33,7 +33,15 @@ struct Entry {
     item: DosiItem,
     sequence: Option<u64>,
     mine: bool,
-    unsent: bool,
+    delivery: Delivery,
+}
+
+// The person sees queued and failed messages, but the agent can read only delivered ones.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Delivery {
+    Waiting,
+    Failed,
+    Sent,
 }
 
 fn blank_reply(item: &DosiItem) -> bool {
@@ -172,7 +180,7 @@ impl Conversation {
 
     pub(super) fn items(&self) -> impl DoubleEndedIterator<Item = &DosiItem> {
         self.shown()
-            .filter(|entry| !entry.unsent)
+            .filter(|entry| entry.delivery == Delivery::Sent)
             .map(|entry| &entry.item)
     }
 
@@ -330,7 +338,7 @@ impl Conversation {
 
     pub(super) fn clear_failure(&mut self, turn: &str) {
         self.entries
-            .retain(|entry| !entry.unsent || entry.item.turn != turn);
+            .retain(|entry| entry.delivery != Delivery::Failed || entry.item.turn != turn);
     }
 
     pub(super) fn show_failure(&mut self, item: DosiItem, notice: DosiItem) {
@@ -347,7 +355,7 @@ impl Conversation {
                     item,
                     sequence: None,
                     mine: true,
-                    unsent: true,
+                    delivery: Delivery::Failed,
                 },
             );
         }
@@ -355,13 +363,31 @@ impl Conversation {
     }
 
     pub(super) fn place(&mut self, item: DosiItem) {
+        self.insert_local(item, Delivery::Sent);
+    }
+
+    pub(super) fn insert_local(&mut self, item: DosiItem, delivery: Delivery) {
         self.entries.push_back(Entry {
             item,
             sequence: None,
             mine: true,
-            unsent: false,
+            delivery,
         });
         self.bound();
+    }
+
+    pub(super) fn opened(&mut self, turn: &str, sequence: Option<u64>) {
+        if let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|e| e.item.turn == turn && e.delivery == Delivery::Waiting)
+        {
+            entry.delivery = Delivery::Sent;
+            // Another computer can start this turn after a provider has caught up
+            // past the original request. Include it once at the opening sequence.
+            entry.mine = sequence.is_none();
+            entry.sequence = sequence.or(entry.sequence);
+        }
     }
 
     pub(super) fn taken_on(&mut self, turn: &str, computer: &str) {
@@ -385,6 +411,7 @@ impl Conversation {
         sequence: u64,
         mine: bool,
         restoring: bool,
+        delivery: Delivery,
     ) -> bool {
         item.computer = self
             .writers
@@ -416,7 +443,7 @@ impl Conversation {
                 item,
                 sequence: Some(sequence),
                 mine,
-                unsent: false,
+                delivery,
             },
         );
         self.bound();
@@ -430,7 +457,11 @@ impl Conversation {
     #[cfg(feature = "host")]
     pub(super) fn foreign_since(&self, seen: u64) -> Vec<&DosiItem> {
         self.shown()
-            .filter(|entry| !entry.mine && entry.sequence.is_some_and(|sequence| sequence > seen))
+            .filter(|entry| {
+                entry.delivery == Delivery::Sent
+                    && !entry.mine
+                    && entry.sequence.is_some_and(|sequence| sequence > seen)
+            })
             .map(|entry| &entry.item)
             .collect()
     }

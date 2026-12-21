@@ -1732,11 +1732,54 @@ async fn two_waiting_phone_messages_after_sleep_use_one_fresh_provider_conversat
     let messages = studio.file("input");
     let input = messages.strip_prefix(&first_input).unwrap();
     assert!(input.contains("Keep this from last night"));
-    assert!(input.contains("First message") && input.contains("Second message"));
+    let mut prompts = input.lines();
+    let first = prompts.next().unwrap();
+    let second = prompts.next().unwrap();
+    assert!(first.contains("First message") && !first.contains("Second message"));
+    assert!(second.contains("Second message") && !second.contains("First message"));
+    assert!(prompts.next().is_none());
     let launches = studio.file("arguments");
     let fresh = launches.strip_prefix(&first_launch).unwrap();
     assert_eq!(fresh.lines().count(), 1);
     assert!(fresh.contains("--session-id") && !fresh.contains("--resume"));
+}
+
+#[tokio::test]
+async fn a_request_is_history_only_after_the_chosen_computer_opens_it() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let mut studio = Rig::shared(&server, user, "Studio");
+    let mut laptop = Rig::shared(&server, user, "Laptop");
+    laptop.send("Earlier");
+    laptop.idle().await;
+    let mut out = Output::default();
+    laptop
+        .engine
+        .send(
+            "Studio only",
+            vec![],
+            None,
+            Some(studio.computer("Studio")),
+            None,
+            &mut out,
+        )
+        .unwrap();
+    laptop.apply(out);
+    assert!(laptop.engine.search("Studio only").is_empty());
+    assert!(people(&laptop.items()).contains(&"Studio only".to_owned()));
+    laptop.send("Separate local turn");
+    laptop.idle().await;
+    assert!(!laptop.file("input").contains("Studio only"));
+
+    studio.nudge();
+    studio.idle().await;
+    laptop.nudge();
+    laptop.restart("Laptop");
+    laptop.send("Catch up");
+    laptop.idle().await;
+    let input = laptop.file("input");
+    assert_eq!(input.matches("The person: Studio only").count(), 1);
+    assert_eq!(laptop.engine.search("Studio only").len(), 1);
 }
 
 #[tokio::test]
