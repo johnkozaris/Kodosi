@@ -18,7 +18,6 @@ const SPACING: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Unchecked {
-    pub author: String,
     pub terminal: Uuid,
     pub mention: Mention,
     pub since: tokio::time::Instant,
@@ -119,7 +118,7 @@ impl Mentions {
         }
         let authors = checks
             .iter()
-            .map(|check| (check.mention.project_id, check.author.clone()))
+            .map(|check| (check.mention.project_id, check.mention.author.clone()))
             .collect();
         let id = Uuid::now_v7();
         self.checking.insert(id, checks);
@@ -131,7 +130,7 @@ impl Mentions {
             return;
         };
         for check in checks {
-            match answers.get(&(check.mention.project_id, check.author.clone())) {
+            match answers.get(&(check.mention.project_id, check.mention.author.clone())) {
                 Some(Some(true)) => self.keep(check.terminal, check.mention),
                 Some(Some(false)) => {}
                 Some(None) | None => self.wait_for_check(check),
@@ -159,7 +158,22 @@ pub(super) fn takes_messages(program: Option<&str>, status: Option<&ProgramStatu
         && status.is_some_and(|status| status.state != ProgramState::Blocked)
 }
 
+fn can_mention(entry: &SessionEntry, owner: Option<&str>, author: &str) -> bool {
+    Some(author) == owner || entry.shared_with.iter().any(|user| user == author)
+}
+
 impl Runtime {
+    // Drop queued messages and pending author checks at the point access changes.
+    // Rejoining later must not revive them.
+    pub(super) fn prune_mentions(&mut self) {
+        let owner = self.scope.user.as_deref();
+        self.mentions.retain(|terminal, mention| {
+            self.local
+                .get(&terminal)
+                .is_some_and(|local| can_mention(&local.entry, owner, &mention.author))
+        });
+    }
+
     pub(super) fn note_mentions(&mut self, content: &Value) {
         let Some(id) = content["projectId"].as_str() else {
             return;
@@ -185,7 +199,7 @@ impl Runtime {
             )
             .collect::<Vec<_>>();
         let names = crate::names::MentionNames::new(terminals.iter().map(|(_, name)| *name));
-        let mut kept = Vec::new();
+        let now = tokio::time::Instant::now();
         for message in fresh {
             let text = message["text"].as_str().unwrap_or_default();
             let targets = names
@@ -211,47 +225,36 @@ impl Runtime {
                 },
                 None => relay::Sender::Person(person),
             };
-            let author = message["authorId"].as_str().unwrap_or_default();
-            for terminal in targets {
-                let allowed = Some(author) == self.scope.user.as_deref()
-                    || self.local.get(&terminal).is_some_and(|local| {
-                        local.entry.shared_with.iter().any(|user| user == author)
-                    });
-                if Some(terminal) != from && allowed {
-                    kept.push((
-                        terminal,
-                        sender.clone(),
-                        text.to_owned(),
-                        message["position"].as_u64().unwrap_or_default(),
-                        author.to_owned(),
-                    ));
-                }
-            }
-        }
-        let now = tokio::time::Instant::now();
-        for (terminal, from, text, position, author) in kept {
-            let name = self.local[&terminal]
-                .entry
-                .project_name
-                .clone()
-                .or_else(|| self.project_name(id))
-                .unwrap_or_else(|| "project".to_owned());
-            let mention = relay::Mention {
-                project: name,
-                project_id: project,
-                from,
-                text,
-                position,
+            let Some(author) = message["authorId"].as_str() else {
+                continue;
             };
-            if Some(author.as_str()) == self.scope.user.as_deref() {
-                self.mentions.keep(terminal, mention);
-            } else {
-                self.mentions.wait_for_check(Unchecked {
-                    author,
-                    terminal,
-                    mention,
-                    since: now,
-                });
+            for terminal in targets {
+                let entry = &self.local[&terminal].entry;
+                let owner = self.scope.user.as_deref();
+                if Some(terminal) == from || !can_mention(entry, owner, author) {
+                    continue;
+                }
+                let mention = Mention {
+                    author: author.to_owned(),
+                    project: entry
+                        .project_name
+                        .clone()
+                        .or_else(|| self.project_name(id))
+                        .unwrap_or_else(|| "project".to_owned()),
+                    project_id: project,
+                    from: sender.clone(),
+                    text: text.to_owned(),
+                    position: message["position"].as_u64().unwrap_or_default(),
+                };
+                if Some(author) == owner {
+                    self.mentions.keep(terminal, mention);
+                } else {
+                    self.mentions.wait_for_check(Unchecked {
+                        terminal,
+                        mention,
+                        since: now,
+                    });
+                }
             }
         }
         self.check_mentions();
@@ -349,7 +352,10 @@ impl Runtime {
                 .project_id
                 .as_deref()
                 .and_then(|id| Uuid::parse_str(id).ok());
-            waiting.retain(|mention| Some(mention.project_id) == project);
+            waiting.retain(|mention| {
+                Some(mention.project_id) == project
+                    && can_mention(&local.entry, self.scope.user.as_deref(), &mention.author)
+            });
             let Some(line) = relay::mention_line(&waiting) else {
                 continue;
             };

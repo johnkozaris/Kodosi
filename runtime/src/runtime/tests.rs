@@ -2696,7 +2696,7 @@ proptest::proptest! {
         };
         let text = format!("start{value}finish");
         let mention = Mention {
-            project: value.clone(), project_id: Uuid::nil(), from: sender.clone(),
+            author: "ana".into(), project: value.clone(), project_id: Uuid::nil(), from: sender.clone(),
             text: text.clone(), position: 1,
         };
         for line in [
@@ -2879,12 +2879,26 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
         runtime.complete(job);
     };
     runtime.note_mentions(&snapshot(json!([
-        {"position": 5, "text": "@Build before move", "authorId": "ana", "authorName": "Ana"}
+        {"position": 5, "text": "@Build before unsharing", "authorId": "ana", "authorName": "Ana"}
     ])));
     approve(&mut runtime).await;
     assert_eq!(runtime.mentions.waiting[&id].len(), 1);
     runtime.note_mentions(&snapshot(json!([
-        {"position": 6, "text": "@Build checking during move", "authorId": "ana", "authorName": "Ana"}
+        {"position": 6, "text": "@Build checking during unsharing", "authorId": "ana", "authorName": "Ana"}
+    ])));
+    // Revoking only this author must retire both an approved, blocked
+    // message and an outstanding check, even if the person joins again.
+    for users in [vec![], vec!["ana"]] {
+        runtime.sharing_changed(&json!({
+            "sessionId": id, "incarnationId": terminal.incarnation_id,
+            "sharedWith": users, "projectId": project, "projectSequence": 1
+        }));
+    }
+    approve(&mut runtime).await;
+    assert!(runtime.mentions.waiting.is_empty());
+
+    runtime.note_mentions(&snapshot(json!([
+        {"position": 7, "text": "@Build checking during move", "authorId": "ana", "authorName": "Ana"}
     ])));
     let local = runtime.local.get_mut(&id).unwrap();
     local.set_project(id, Some(Uuid::now_v7().to_string()), &mut runtime.mentions);
@@ -2896,9 +2910,9 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     );
 
     runtime.note_mentions(&snapshot(json!([
-        {"position": 7, "text": "@Build cleared while checking", "authorId": "ana", "authorName": "Ana"}
+        {"position": 8, "text": "@Build cleared while checking", "authorId": "ana", "authorName": "Ana"}
     ])));
-    runtime.note_mentions(&json!({"projectId":project, "clearedPosition":7, "messages":[]}));
+    runtime.note_mentions(&json!({"projectId":project, "clearedPosition":8, "messages":[]}));
     approve(&mut runtime).await;
     assert!(
         runtime.mentions.waiting.is_empty(),
@@ -2906,7 +2920,7 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     );
 
     runtime.note_mentions(&snapshot(json!([
-        {"position": 8, "text": "@Build before leaving the project", "authorId": "ana", "authorName": "Ana"}
+        {"position": 9, "text": "@Build before leaving the project", "authorId": "ana", "authorName": "Ana"}
     ])));
     approve(&mut runtime).await;
     runtime.take_project_marks(json!({"projects":[],"projectsTruncated":true}));
@@ -2914,7 +2928,7 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     runtime.take_project_marks(json!({"projects":[]}));
     assert!(runtime.mentions.waiting.is_empty());
     runtime.note_mentions(&snapshot(json!([
-        {"position": 8, "text": "@Build before leaving the project", "authorId": "ana", "authorName": "Ana"}
+        {"position": 9, "text": "@Build before leaving the project", "authorId": "ana", "authorName": "Ana"}
     ])));
     assert!(
         runtime.jobs.is_empty(),
@@ -2922,15 +2936,15 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     );
 
     runtime.note_mentions(&snapshot(json!([
-        {"position": 9, "text": "@Build deleted before approval", "authorId": "ana", "authorName": "Ana"},
-        {"position": 10, "text": "@Build please print came-through", "authorId": "ana", "authorName": "Ana"}
+        {"position": 10, "text": "@Build deleted before approval", "authorId": "ana", "authorName": "Ana"},
+        {"position": 11, "text": "@Build please print came-through", "authorId": "ana", "authorName": "Ana"}
     ])));
     runtime.note_mentions(
-        &json!({"projectId":project, "replacements":[{"position":9, "deleted":true}]}),
+        &json!({"projectId":project, "replacements":[{"position":10, "deleted":true}]}),
     );
     approve(&mut runtime).await;
     assert_eq!(runtime.mentions.waiting[&id].len(), 1);
-    assert_eq!(runtime.mentions.waiting[&id][0].position, 10);
+    assert_eq!(runtime.mentions.waiting[&id][0].position, 11);
     assert!(
         runtime.jobs.is_empty(),
         "an agent without a state gets nothing"
@@ -2997,9 +3011,9 @@ async fn a_mention_whose_check_gets_no_answer_waits_a_while_for_a_later_check() 
         enrolled: true,
     });
     let unchecked = messages::Unchecked {
-        author: "ana".to_owned(),
         terminal: Uuid::now_v7(),
         mention: relay::Mention {
+            author: "ana".to_owned(),
             project: "Launch".to_owned(),
             project_id: Uuid::now_v7(),
             from: relay::Sender::Person("Ana".to_owned()),

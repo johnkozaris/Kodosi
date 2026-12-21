@@ -2202,7 +2202,10 @@ impl Runtime {
 
     fn publish_catalog(&mut self) {
         #[cfg(feature = "host")]
-        self.check_meeting_target();
+        {
+            self.check_meeting_target();
+            self.prune_mentions();
+        }
         let mut entries = self.entries();
         let watched = self.watched();
         let now = tokio::time::Instant::now();

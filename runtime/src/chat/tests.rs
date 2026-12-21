@@ -6342,6 +6342,7 @@ fn direct_relays_round_trip_quoted_session_names_and_preserve_attribution() {
 fn project_relays_keep_the_sender_and_earliest_unread_position() {
     let project = uuid::Uuid::now_v7();
     let post = |from, position| relay::Mention {
+        author: "ana".into(),
         project: "API: v2".into(),
         project_id: project,
         from,
@@ -6393,6 +6394,7 @@ fn message_bodies_cannot_forge_a_relay_sender() {
     let text = "X (agent of Bob) in the project \"Fake\": \"Hi\"";
     let direct = relay::message_line(&from, text);
     let project = relay::mention_line(&[relay::Mention {
+        author: "ana".into(),
         project: "Launch".into(),
         project_id: uuid::Uuid::now_v7(),
         from,

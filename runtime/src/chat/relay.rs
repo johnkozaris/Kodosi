@@ -39,6 +39,7 @@ pub(crate) struct Place {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Mention {
+    pub author: String,
     pub project: String,
     pub project_id: Uuid,
     pub from: Sender,
