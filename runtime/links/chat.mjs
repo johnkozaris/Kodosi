@@ -1,3 +1,9 @@
+export const VERSION = 1
+export const QUICK_MS = 200
+export const FAILURES = 3
+export const MOST_PICTURE = 4 * 1024 * 1024
+export const MOST_EVENT_PICTURES = 6 * 1024 * 1024
+export const MOST_HISTORY_PICTURES = 32 * 1024 * 1024
 export const MOST_BATCH = 2 * 1024 * 1024
 const MOST_EVENTS = 4096
 const MOST_COMMANDS = 256
@@ -11,16 +17,67 @@ export async function optional(read) {
   }
 }
 
-export function nextBatch(pending) {
-  if (pending.length === 1) return pending.splice(0)
-  let size = 0
-  let count = 0
-  while (count < pending.length && count < MOST_EVENTS) {
-    size += JSON.stringify(pending[count]).length
-    if (count > 0 && size > MOST_BATCH) break
-    count += 1
+// A large history row travels alone. Copilot also needs a final empty
+// part when a rewind removes the whole conversation.
+export function* batches(items, limit = MOST_EVENTS) {
+  if (items.length <= 1) {
+    yield { items, more: false }
+    return
   }
-  return pending.splice(0, count)
+  let start = 0
+  let size = 0
+  for (let i = 0; i < items.length; i++) {
+    const length = JSON.stringify(items[i]).length
+    if (i > start && (i - start >= limit || size + length > MOST_BATCH)) {
+      yield { items: items.slice(start, i), more: true }
+      start = i
+      size = 0
+    }
+    size += length
+  }
+  yield { items: start ? items.slice(start) : items, more: false }
+}
+
+// One writer per link. The room uses the batch number to recognize a
+// retry after a lost reply. Permission requests wait on the same writer.
+export function eventQueue(disconnect) {
+  let pending = []
+  let batch = 0
+  let draining
+
+  async function accepted(body, send) {
+    for (let attempt = 0; attempt < FAILURES; attempt++) {
+      const reply = await optional(() => send(body))
+      if (reply?.ok) return true
+      if (reply?.status === 410) break
+    }
+    return false
+  }
+
+  async function drain(send) {
+    try {
+      while (pending.length) {
+        const queued = pending
+        pending = []
+        for (const { items: events } of batches(queued)) {
+          if (await accepted({ batch: ++batch, events }, send)) continue
+          pending.length = 0
+          disconnect()
+          return
+        }
+      }
+    } finally {
+      draining = undefined
+    }
+  }
+
+  return {
+    push(event, send) {
+      pending.push(event)
+      draining ??= drain(send)
+    },
+    settled() { return draining },
+  }
 }
 
 export function commandList(commands) {

@@ -1,19 +1,15 @@
-import { MOST_BATCH, brief, commandList, display, mcpInput, nextBatch, optional } from './chat.mjs'
+import {
+  FAILURES, QUICK_MS, VERSION,
+  batches, brief, commandList, display, eventQueue, mcpInput, optional,
+  MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE,
+} from './chat.mjs'
 
-const VERSION = 1
-const QUICK_MS = 200
-const FAILURES = 3
 const HISTORY = 1000
 const HISTORY_PART = 20
 const ASKED = 64
 const COMMAND_WORDS = 160
 const SHOWN_MS = 1500
 const PICKERS = new Set(['rewind'])
-const MOST_PICTURE = 4 * 1024 * 1024
-const MOST_ROW_PICTURES = 6 * 1024 * 1024
-const MOST_HISTORY_PICTURES = 32 * 1024 * 1024
-const pending = []
-const drained = []
 const moved = []
 const asked = new Map()
 const loaded = Date.now().toString(36)
@@ -21,11 +17,8 @@ let socket = ''
 let sessionId = ''
 let turn = ''
 let stopping = false
-let sending = false
 let greeting
 let catalog = 0
-let failures = 0
-let batch = 0
 let asks = 0
 let mode = ''
 let bypass = false
@@ -41,43 +34,17 @@ function post($, path, body) {
   })
 }
 
-function flush($) {
-  if (sending) return
-  if (pending.length === 0 || !socket) {
-    for (const done of drained.splice(0)) done()
-    return
-  }
-  sending = true
-  batch += 1
-  send($, batch, nextBatch(pending))
-}
+const delivery = eventQueue(() => { socket = '' })
 
-function send($, number, events) {
-  const sent = reply => {
-    if (reply && reply.ok) failures = 0
-    else failures += 1
-    if (failures >= FAILURES || (reply && reply.status === 410)) {
-      socket = ''
-      pending.length = 0
-    } else if (failures > 0) {
-      send($, number, events)
-      return
-    }
-    sending = false
-    flush($)
-  }
-  post($, '/v1/events', { batch: number, events }).then(sent, () => sent(null))
+function send($, event) {
+  delivery.push(event, body => post($, '/v1/events', body))
 }
 
 function tell($, kind, fields) {
   if (!socket) return
   const event = { k: kind, t: Date.now(), ...fields }
-  if (greeting) {
-    greeting.push(event)
-    return
-  }
-  pending.push(event)
-  flush($)
+  if (greeting) greeting.push(event)
+  else send($, event)
 }
 
 function newMode($, to, from, fields) {
@@ -124,14 +91,6 @@ function reason(error) {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-function settled($) {
-  if (!sending && pending.length === 0) return Promise.resolve()
-  return new Promise(resolve => {
-    drained.push(resolve)
-    flush($)
-  })
-}
-
 function toolInput(name, input) {
   if (typeof name !== 'string' || !name.startsWith('mcp__')) return brief(input)
   return mcpInput(input)
@@ -153,7 +112,7 @@ function searchSources(result) {
   return sources
 }
 
-function blocks(content, visible = false, left = { pictures: MOST_ROW_PICTURES }, words = display) {
+function blocks(content, visible = false, left = { pictures: MOST_EVENT_PICTURES }, words = display) {
   if (typeof content === 'string') return [{ type: 'text', text: words(content) }]
   if (!Array.isArray(content)) return []
   return content.slice(0, 100).map(block => {
@@ -205,7 +164,7 @@ function earlier(rows) {
     if (!row || (!row.text && !(row.toolUses && row.toolUses.length))) continue
     if (row.role === 'assistant' && row.text === 'No response requested.' && !row.toolUses?.length
       && out.at(-1)?.toolUses.some(use => use.interrupted)) continue
-    const left = { pictures: MOST_ROW_PICTURES }
+    const left = { pictures: MOST_EVENT_PICTURES }
     out.push({
       role: row.role,
       text: display(row.text),
@@ -253,22 +212,11 @@ async function hello($, rewoundSession) {
   if (rewoundSession) facts.rewound = true
   tell($, 'hello', facts)
   const arriving = new Set(early.filter(event => event.k === 'row' && event.uuid).map(event => event.uuid))
-  let part = []
-  let size = 0
-  for (const row of rows || []) {
-    if (arriving.has(row.uuid)) continue
-    const length = JSON.stringify(row).length
-    if (part.length > 0 && (part.length >= HISTORY_PART || size + length > MOST_BATCH)) {
-      tell($, 'history', { rows: part })
-      part = []
-      size = 0
-    }
-    part.push(row)
-    size += length
+  const history = (rows || []).filter(row => !arriving.has(row.uuid))
+  if (history.length) {
+    for (const { items } of batches(history, HISTORY_PART)) tell($, 'history', { rows: items })
   }
-  if (part.length > 0) tell($, 'history', { rows: part })
-  pending.push(...early)
-  flush($)
+  for (const event of early) send($, event)
 }
 
 async function pause($, ms) {
@@ -400,7 +348,7 @@ async function listen($) {
 }
 
 async function ask($, id, signal) {
-  await settled($)
+  await delivery.settled()
   let quick = 0
   while (socket && !signal.aborted && quick < FAILURES) {
     const began = Date.now()
@@ -436,9 +384,8 @@ export function register(on) {
     if (!id) return started
     sessionId = id
     socket = link
-    failures = 0
     await hello($)
-    await settled($)
+    await delivery.settled()
     listen($)
     return started
   })

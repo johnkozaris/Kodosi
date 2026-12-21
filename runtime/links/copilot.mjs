@@ -1,13 +1,14 @@
 import { joinSession } from '@microsoft/copilot-sdk/extension'
 import http from 'node:http'
 
-import { MOST_BATCH, brief, commandList, display, mcpInput, nextBatch, optional } from './chat.mjs'
-import { MOST_PICTURE, READABLE_PICTURE, copilotHistory, pictureJournal, restoredHistory, within } from './copilot-history.mjs'
+import {
+  FAILURES, QUICK_MS, VERSION,
+  batches, brief, commandList, display, eventQueue, mcpInput, optional,
+  MOST_PICTURE,
+} from './chat.mjs'
+import { READABLE_PICTURE, copilotHistory, pictureJournal, restoredHistory, within } from './copilot-history.mjs'
 
-const VERSION = 1
-const QUICK_MS = 200
 const STOP_MS = 5000
-const FAILURES = 3
 const HISTORY = 2048
 const HISTORY_PART = 40
 const MOST_RECENT_ASSETS = 32 * 1024 * 1024
@@ -56,11 +57,6 @@ const NANO_PER_CREDIT = 1e9
 let socket = process.env.KODOSI_AGENT_PIPE || process.env.KODOSI_AGENT_LINK || ''
 const sessionId = process.env.KODOSI_SESSION_ID || ''
 const loaded = Date.now().toString(36)
-const pending = []
-const drained = []
-let sending = false
-let failures = 0
-let batch = 0
 let asks = 0
 let session = null
 const steered = new Map()
@@ -88,45 +84,11 @@ function post(path, body) {
   })
 }
 
-function flush() {
-  if (sending) return
-  if (pending.length === 0 || !socket) {
-    for (const done of drained.splice(0)) done()
-    return
-  }
-  sending = true
-  batch += 1
-  send(batch, nextBatch(pending))
-}
-
-function send(number, events) {
-  post('/v1/events', { batch: number, events }).then(reply => {
-    if (reply && reply.ok) failures = 0
-    else failures += 1
-    if (failures >= FAILURES || (reply && reply.status === 410)) {
-      socket = ''
-      pending.length = 0
-    } else if (failures > 0) {
-      send(number, events)
-      return
-    }
-    sending = false
-    flush()
-  })
-}
+const delivery = eventQueue(() => { socket = '' })
+const send = body => post('/v1/events', body)
 
 function tell(kind, fields) {
-  if (!socket) return
-  pending.push({ k: kind, t: Date.now(), ...fields })
-  flush()
-}
-
-function settled() {
-  if (!sending && pending.length === 0) return Promise.resolve()
-  return new Promise(resolve => {
-    drained.push(resolve)
-    flush()
-  })
+  if (socket) delivery.push({ k: kind, t: Date.now(), ...fields }, send)
 }
 
 function shaped(event, assets) {
@@ -377,20 +339,8 @@ async function restore(facts) {
     if (event.type === 'tool.execution_complete' && pending.has(event.id)) replay.set(event.id, event)
   }
   if (facts) tell('hello', facts)
-  let part = []
-  let size = 0
-  for (const event of earlier) {
-    trackPictures(event)
-    const length = JSON.stringify(event).length
-    if (part.length > 0 && (part.length >= HISTORY_PART || size + length > MOST_BATCH)) {
-      tell('history', { events: part, more: true })
-      part = []
-      size = 0
-    }
-    part.push(event)
-    size += length
-  }
-  tell('history', { events: part, more: false })
+  for (const event of earlier) trackPictures(event)
+  for (const { items, more } of batches(earlier, HISTORY_PART)) tell('history', { events: items, more })
   early = null
   for (const event of arriving) {
     const earlier = replay.get(event.id)
@@ -556,7 +506,7 @@ async function wait(kind, request) {
   asks += 1
   const id = loaded + '-' + asks
   tell('ask', { ask: id, [kind]: brief(request) })
-  await settled()
+  await delivery.settled()
   let answer = null
   let quick = 0
   while (socket && !answer && quick < FAILURES) {
@@ -637,6 +587,6 @@ if (socket && sessionId) {
   })
   restoring = hello()
   await restoring
-  await settled()
+  await delivery.settled()
   listen()
 }

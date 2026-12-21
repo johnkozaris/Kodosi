@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { MOST_BATCH, brief, commandList, display, nextBatch } from './chat.mjs'
+import { MOST_BATCH, batches, brief, commandList, display } from './chat.mjs'
 import { copilotHistory, pictureJournal, restoredHistory } from './copilot-history.mjs'
 
 test('duplicate provider commands cannot displace a later plugin command or change its first definition', () => {
@@ -21,18 +21,18 @@ test('a long reply keeps its middle and a tool preview cannot split an emoji at 
   assert.equal(display('ab🙂cd', 3), 'ab')
 })
 
-test('a stalled link drains both small events and large history rows in order', () => {
+test('batching keeps events in order around large rows and marks the end of empty history', () => {
   const events = Array.from({ length: 5000 }, (_, block) => ({ k: 'text', block, text: 'a' }))
   events.push({ k: 'history', text: 'b'.repeat(MOST_BATCH) }, { k: 'turnEnd' })
-  const pending = events.slice()
   const delivered = []
-  while (pending.length) {
-    const batch = nextBatch(pending)
+  for (const { items: batch, more } of batches(events)) {
+    assert.equal(more, batch.at(-1).k !== 'turnEnd')
     assert.ok(batch.length > 0 && batch.length <= 4096)
     if (batch.some(event => event.k === 'history')) assert.equal(batch.length, 1)
     delivered.push(...batch)
   }
   assert.deepEqual(delivered, events)
+  assert.deepEqual([...batches([])], [{ items: [], more: false }])
 })
 
 test('a tool-heavy Copilot replay keeps public messages in order and an intact recent tail', () => {
@@ -83,6 +83,8 @@ test('Copilot reopens only a matching picture from the current conversation', as
   assert.deepEqual(shown(), [undefined, undefined, undefined])
   await restore(session, rows)
   assert.deepEqual(shown(), [asset.data.data, undefined, undefined])
+  // A journal can record the attachment before its bytes.
+  await writeFile(path.join(folder, 'events.jsonl'), [journal[1], asset].map(e => JSON.stringify(e)).join('\n'))
   const alias = path.join(root, 'parent')
   await symlink(path.dirname(folder), alias, 'junction')
   const again = message('one', picture)

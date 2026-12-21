@@ -3,9 +3,8 @@ import fs, { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
 import path from 'node:path'
 
-export const MOST_PICTURE = 4 * 1024 * 1024
-export const MOST_HISTORY_PICTURES = 32 * 1024 * 1024
-const MOST_EVENT_PICTURES = 6 * 1024 * 1024
+import { MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE } from './chat.mjs'
+
 export const READABLE_PICTURE = /\.(png|jpe?g|gif|webp)$/i
 const KEPT_PICTURE = /(^|[\\/])picture-[0-9a-f]{16}\.(png|jpg|gif|webp)$/
 
@@ -145,6 +144,7 @@ async function readJournal({ sessionId, workspacePath }, terminal, events) {
     if (!stat.isFile() || !stat.size) return null
     const start = Math.max(0, stat.size - MOST_HISTORY_PICTURES)
     const assets = new Map()
+    const awaiting = new Set()
     let partial = start > 0
     for await (const line of file.readLines({ start, end: stat.size - 1 })) {
       if (partial) { partial = false; continue }
@@ -155,18 +155,25 @@ async function readJournal({ sessionId, workspacePath }, terminal, events) {
       if (record?.type === 'session.binary_asset' && typeof data?.assetId === 'string' &&
           typeof data.data === 'string' && data.data.length <= MOST_PICTURE) {
         assets.set(data.assetId, { data: data.data })
+        awaiting.delete(data.assetId)
       }
       const slots = wanted.get(record?.id)
-      if (!slots || record.type !== 'user.message' || !Array.isArray(data?.attachments)) continue
-      const files = new Map()
-      for (const slot of slots) {
-        const saved = data.attachments.find(a => a?.path === slot.path && a.type === 'file')
-        const asset = assets.get(saved?.assetId)
-        if (asset) files.set(slot.path, asset)
+      if (slots && record.type === 'user.message' && Array.isArray(data?.attachments)) {
+        const files = new Map()
+        for (const slot of slots) {
+          const saved = data.attachments.find(a => a?.path === slot.path && a.type === 'file')
+          if (typeof saved?.assetId !== 'string') continue
+          files.set(slot.path, saved.assetId)
+          if (!assets.has(saved.assetId)) awaiting.add(saved.assetId)
+        }
+        matches.set(record.id, files)
+        wanted.delete(record.id)
       }
-      matches.set(record.id, files)
-      wanted.delete(record.id)
-      if (!wanted.size) break
+      if (!wanted.size && !awaiting.size) break
+    }
+    // A user message and its asset can appear in either order in the journal.
+    for (const files of matches.values()) {
+      for (const [path, id] of files) files.set(path, assets.get(id))
     }
     return matches
   } finally {
