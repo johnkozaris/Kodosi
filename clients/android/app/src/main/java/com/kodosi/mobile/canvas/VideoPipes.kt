@@ -192,6 +192,10 @@ class VideoPipes(
     }
 
     // Keep the session's zoom and controls, but only the most recent offscreen pictures.
+    internal fun takePreview(feed: VideoFeed) {
+        previews.remove(feed)
+    }
+
     internal fun keepPreview(feed: VideoFeed) {
         if (kept[feed.session to feed.part] !== feed) return
         previews.remove(feed)

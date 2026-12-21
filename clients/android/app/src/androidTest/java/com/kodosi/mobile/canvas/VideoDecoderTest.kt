@@ -22,7 +22,6 @@ import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -154,7 +153,7 @@ class VideoDecoderTest {
 
     @Test
     fun aDecoderThatFailsAtEachTryWithNoOtherLeftRefusesTheStreamOnce() {
-        val refusals = LinkedBlockingQueue<VideoDecoder>()
+        val refusals = mutableListOf<VideoDecoder>()
         VideoDecoder(
             reader.surface,
             {},
@@ -164,8 +163,7 @@ class VideoDecoderTest {
             decoders = { _, _ -> listOf("c2.kodosi.missing.decoder") }
         ).use { decoder ->
             decoder.frame(frame(SMALLER), key = true, VideoCodec.H264)
-            assertEquals(decoder, refusals.poll(5, TimeUnit.SECONDS))
-            assertNull(refusals.poll(1, TimeUnit.SECONDS))
+            assertEquals(listOf(decoder), refusals)
         }
     }
 

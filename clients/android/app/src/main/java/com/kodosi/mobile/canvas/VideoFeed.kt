@@ -271,10 +271,13 @@ abstract class VideoFeed(
 
     internal fun rescale() = settle(pixels.width, pixels.height, density)
 
-    fun show(on: Boolean) = pipes.execute {
-        if (active == on) return@execute
-        active = on
-        stream()
+    open fun show(on: Boolean) {
+        if (on) pipes.takePreview(this)
+        pipes.execute {
+            if (active == on) return@execute
+            active = on
+            stream()
+        }
     }
 
     fun share(on: Boolean) = pipes.execute {

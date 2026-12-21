@@ -1,5 +1,6 @@
 package com.kodosi.mobile.canvas
 
+import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.TestWords
@@ -56,9 +57,11 @@ class DesktopControlTest {
         return sent.last("canvas.request").getValue("request").jsonObject.getValue("intent").jsonObject
     }
 
+    private fun desktopReply(state: DesktopState) =
+        """"answer":{"answer":"desktop","state":${RuntimeJson.encodeToString(state)}}"""
+
     private fun TestScope.reply(state: DesktopState, request: JsonObject = sent.last("canvas.request")) {
-        val body = """"answer":{"answer":"desktop","state":${RuntimeJson.encodeToString(state)}}"""
-        sent.sink.receive(answer("canvas.result", request.string("requestId"), "canvas.request", body))
+        sent.sink.receive(answer("canvas.result", request.string("requestId"), "canvas.request", desktopReply(state)))
         testScheduler.runCurrent()
     }
 
@@ -67,6 +70,27 @@ class DesktopControlTest {
         assertEquals(fields("do" to "liveReady"), lastIntent())
         reply(idle.copy(decisions = true))
         assertTrue(ready.await())
+    }
+
+    @Test
+    fun aBusyWindowReadCanRecoverWithoutANewRevision() = runTest {
+        val store = testCanvasStore(sent.sink, this)
+        sent.result = Ffi.BUSY
+        val control = store.desktop(session.copy(canvas = Canvas(desktopRevision = 1)))
+        testScheduler.runCurrent()
+        assertNull(control.state.value)
+        val first = sent.last("canvas.request")
+        val send = checkNotNull(sent.sink.transport)
+        sent.result = Ffi.OK
+        sent.sink.transport = { bytes ->
+            val result = send(bytes)
+            sent.reply("canvas.request", desktopReply(human))
+            result
+        }
+        testScheduler.advanceUntilIdle()
+        assertTrue(first["requestId"] != sent.last("canvas.request")["requestId"])
+        assertEquals(human, control.state.value)
+        assertNull(control.failure.value)
     }
 
     @Test
