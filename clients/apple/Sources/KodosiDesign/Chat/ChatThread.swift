@@ -88,7 +88,8 @@ struct ChatThread: View {
         let starting = chat.queued.first(where: \.starting)
         let history = chat.transcript(observing: onScreen)
         let rows = ChatRow.rows(history.rows, items: history.items, starting: starting)
-        let candidates = onScreen && finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query) } : []
+        // Occluding a window pauses transcript updates, but must not reset Find or its scroll target.
+        let candidates = finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query) } : []
         ChatTranscript(chat: chat, agent: agent, me: me,
                        turns: ChatTurn.turns(rows, now: chat.now != nil), starting: starting?.id,
                        candidates: candidates, wantsNextTurn: $wantsNextTurn, finding: $finding, query: $query)
@@ -116,7 +117,7 @@ private struct ChatTranscript: View {
     var body: some View {
         let newest = turns.last?.lines.first?.person
         let latest = turns.lazy.flatMap(\.lines).last(where: \.closesAnswer)?.id
-        let hits = onScreen ? candidates.filter { $0.matches(query, in: chat) } : []
+        let hits = candidates.filter { $0.matches(query, in: chat) }
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
         return VStack(spacing: 0) {
             if finding {

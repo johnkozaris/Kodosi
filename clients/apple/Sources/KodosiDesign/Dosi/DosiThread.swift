@@ -308,7 +308,7 @@ public struct DosiThread: View {
         let welcome = items.isEmpty && place.dosi.snapshot != nil
         let live = place.dosi.busy ? items.last?.turn : nil
         let rows = DosiRow.visible(in: place.dosi)
-        let hits = finding && onScreen && !query.isEmpty ? rows.flatMap { $0.matches(query, in: place.dosi) } : []
+        let hits = finding && !query.isEmpty ? rows.flatMap { $0.matches(query, in: place.dosi) } : []
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
         let person = items.last {
             if case .person = $0.body {
