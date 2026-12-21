@@ -24,24 +24,25 @@ public sealed class CurrentUser(KodosiDbContext db, TimeProvider clock)
         var subject = context.User.FindFirstValue("sub");
         if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(subject) || issuer.Length > 512 || subject.Length > 512)
             throw new ApiException(401, "Sign in to continue.");
-        loaded = await db.Users.SingleOrDefaultAsync(x => x.Issuer == issuer && x.Subject == subject, ct);
-        if (loaded is not null) return loaded;
-        var deleted = await db.DeletedAccounts.SingleOrDefaultAsync(x => x.Issuer == issuer && x.Subject == subject, ct);
-        if (deleted is not null)
+        // A later sign-in starts a fresh account, but does not make old tokens
+        // or already processed deletion events valid for that account.
+        async Task<User?> ExistingAsync()
         {
-            var remembered = clock.GetUtcNow() - deleted.DeletedAt <= AccountService.DeletionMemory;
-            if (remembered && !(SignedInAt(context.User) > deleted.DeletedAt)) throw ApiException.Gone();
-            db.DeletedAccounts.Remove(deleted);
+            var deleted = db.DeletedAccounts.Where(x => x.Issuer == issuer && x.Subject == subject)
+                .Select(x => (DateTimeOffset?)x.DeletedAt);
+            var account = await db.Users.Where(x => x.Issuer == issuer && x.Subject == subject)
+                .Select(user => new { User = user, DeletedAt = deleted.FirstOrDefault() }).SingleOrDefaultAsync(ct);
+            var deletion = account is null ? await deleted.SingleOrDefaultAsync(ct) : account.DeletedAt;
+            if (deletion is { } at && clock.GetUtcNow() - at <= AccountService.DeletionMemory && !(SignedInAt(context.User) > at))
+                throw ApiException.Gone();
+            return account?.User;
         }
+        loaded = await ExistingAsync();
+        if (loaded is not null) return loaded;
         var name = context.User.FindFirstValue("preferred_username");
         if (name is null || name.Length is < 3 or > 64 || !name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
             throw ApiException.Forbidden("The sign-in service gave no user name that Kodosi can use.");
         var handle = name.ToLowerInvariant();
-        if (await db.Users.AnyAsync(x => x.Handle == handle, ct))
-        {
-            loaded = await db.Users.SingleOrDefaultAsync(x => x.Issuer == issuer && x.Subject == subject, ct);
-            return loaded ?? throw ApiException.Conflict("Another Kodosi account has this user name.");
-        }
         var created = new User
         {
             Id = Guid.CreateVersion7(),
@@ -60,7 +61,7 @@ public sealed class CurrentUser(KodosiDbContext db, TimeProvider clock)
         catch (DbUpdateException error) when (error.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
         {
             db.Entry(created).State = EntityState.Detached;
-            loaded = await db.Users.SingleOrDefaultAsync(x => x.Issuer == issuer && x.Subject == subject, ct);
+            loaded = await ExistingAsync();
             return loaded ?? throw ApiException.Conflict("Another Kodosi account has this user name.");
         }
     }

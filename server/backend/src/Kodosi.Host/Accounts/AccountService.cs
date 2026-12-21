@@ -21,11 +21,11 @@ public sealed class AccountService(KodosiDbContext db, ConnectionDirectory conne
 
     public async Task ForgetAsync(string issuer, string subject, DateTimeOffset deletedAt, CancellationToken ct)
     {
+        if (deletedAt < clock.GetUtcNow() - DeletionMemory) return;
         var user = await db.Users.SingleOrDefaultAsync(x => x.Issuer == issuer && x.Subject == subject, ct);
         if (user is null)
         {
-            await RememberAsync(issuer, subject, deletedAt, ct);
-            await db.SaveChangesAsync(ct);
+            if (await RememberAsync(issuer, subject, deletedAt, ct)) await db.SaveChangesAsync(ct);
             return;
         }
         using var held = await gate.EnterAsync(user.Id, ct);
@@ -36,6 +36,7 @@ public sealed class AccountService(KodosiDbContext db, ConnectionDirectory conne
     {
         var userId = user.Id;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await RememberAsync(user.Issuer, user.Subject, deletedAt, ct)) return;
         var friendships = await db.Friendships.Where(x => x.FirstUserId == userId || x.SecondUserId == userId).ToListAsync(ct);
         var owned = await db.Sessions.Where(x => x.OwnerUserId == userId).ToListAsync(ct);
         var others = await db.Sessions.UsableBy(db, userId).Where(x => x.OwnerUserId != userId && !x.Ended).ToListAsync(ct);
@@ -58,7 +59,6 @@ public sealed class AccountService(KodosiDbContext db, ConnectionDirectory conne
         db.DeviceLists.RemoveRange(await db.DeviceLists.Where(x => x.UserId == userId).ToListAsync(ct));
         db.Devices.RemoveRange(devices);
         db.Users.Remove(user);
-        await RememberAsync(user.Issuer, user.Subject, deletedAt, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         deviceSessions.Remove(userId);
@@ -71,10 +71,12 @@ public sealed class AccountService(KodosiDbContext db, ConnectionDirectory conne
         connections.Notify(viewers.Concat(people).Concat(others.Select(x => x.OwnerUserId)).Where(x => x != userId), "sessions");
     }
 
-    private async Task RememberAsync(string issuer, string subject, DateTimeOffset deletedAt, CancellationToken ct)
+    private async Task<bool> RememberAsync(string issuer, string subject, DateTimeOffset deletedAt, CancellationToken ct)
     {
         var known = await db.DeletedAccounts.SingleOrDefaultAsync(x => x.Issuer == issuer && x.Subject == subject, ct);
+        if (known is not null && known.DeletedAt >= deletedAt) return false;
         if (known is null) db.DeletedAccounts.Add(new DeletedAccount { Issuer = issuer, Subject = subject, DeletedAt = deletedAt });
-        else if (known.DeletedAt < deletedAt) known.DeletedAt = deletedAt;
+        else known.DeletedAt = deletedAt;
+        return true;
     }
 }

@@ -69,9 +69,9 @@ internal sealed class AccountDeletionFeed(
     protected internal override async Task RunAsync(CancellationToken ct)
     {
         var started = Clock.GetUtcNow();
-        var from = (lastPass ?? started - AccountService.DeletionMemory) - TimeSpan.FromDays(1);
+        var from = lastPass is { } last ? last - TimeSpan.FromDays(1) : started - AccountService.DeletionMemory;
         var day = from.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        var client = http.CreateClient(nameof(AccountDeletionFeed));
+        using var client = http.CreateClient(nameof(AccountDeletionFeed));
         var deletions = new List<(string Id, string Subject, DateTimeOffset At)>();
         await foreach (var item in ReadAsync(client, $"events?type=DELETE_ACCOUNT&dateFrom={day}", ct))
             if (Text(item, "id") is { } id && Text(item, "userId") is { } subject && Time(item) is { } at)
@@ -81,12 +81,14 @@ internal sealed class AccountDeletionFeed(
                 deletions.Add((Text(item, "id") ?? $"admin:{subject}", subject, at));
         foreach (var (id, subject, at) in deletions)
         {
-            if (handled.ContainsKey(id)) continue;
+            // Keycloak accepts a calendar date, but the overlap is measured to the instant.
+            if (at < from || (handled.TryGetValue(id, out var seen) && seen >= at)) continue;
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<AccountService>().ForgetAsync(settings.Issuer, subject, at, ct);
             handled[id] = at;
         }
-        foreach (var old in handled.Where(x => x.Value < from).Select(x => x.Key).ToList()) handled.Remove(old);
+        foreach (var (id, at) in handled)
+            if (at < from) handled.Remove(id);
         lastPass = started;
     }
 

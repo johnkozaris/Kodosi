@@ -43,7 +43,8 @@ public sealed class AccountDeletionTests(PostgresFixture postgres)
         Assert.Empty(await store.Db.Users.ToListAsync(ct));
         var fresh = await new CurrentUser(store.Db, TimeProvider.System).GetAsync(SignedIn("leaving", DateTimeOffset.UtcNow.AddSeconds(5)), ct);
         Assert.NotEqual(account.Id, fresh.Id);
-        Assert.Empty(await store.Db.DeletedAccounts.ToListAsync(ct));
+        var stale = await Assert.ThrowsAsync<ApiException>(() => new CurrentUser(store.Db, TimeProvider.System).GetAsync(SignedIn("leaving", before), ct));
+        Assert.Equal(410, stale.Status);
     }
 
     [Fact]
@@ -104,6 +105,23 @@ public sealed class AccountDeletionTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.Gone, gone.StatusCode);
         using var kept = await staying.Client.GetAsync("/api/me", ct);
         Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
+
+        // A feed restart reads the same events again, including another
+        // delivery for the deleted identity under a different event ID.
+        using var fresh = app.CreateClient();
+        fresh.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer",
+            app.Token("leaving", authenticatedAt: deletedAt.AddSeconds(3)));
+        async Task<Guid> AccountAsync() => (await fresh.GetFromJsonAsync<JsonElement>("/api/me", ct)).GetProperty("id").GetGuid();
+        var replacement = await AccountAsync();
+        Assert.NotEqual(leaving.Fixture.UserId, replacement);
+        keycloak.UserEvents.Add(new { id = "e2", time = deletedAt.AddMinutes(-1).ToUnixTimeMilliseconds(), type = "DELETE_ACCOUNT", userId = "leaving" });
+        using var restarted = new AccountDeletionFeed(scopes, new Clients(keycloak), settings, TimeProvider.System, NullLogger<AccountDeletionFeed>.Instance);
+        await restarted.RunAsync(ct);
+        Assert.Equal(replacement, await AccountAsync());
+        keycloak.UserEvents.Add(new { id = "e3", time = deletedAt.AddSeconds(4).ToUnixTimeMilliseconds(), type = "DELETE_ACCOUNT", userId = "leaving" });
+        await restarted.RunAsync(ct);
+        using var deletedAgain = await fresh.GetAsync("/api/me", ct);
+        Assert.Equal(HttpStatusCode.Gone, deletedAgain.StatusCode);
     }
 
     private sealed class Clients(HttpMessageHandler handler) : IHttpClientFactory
