@@ -330,9 +330,11 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                         session.hostOffline
                     )
 
+                    drawn.opening -> Unit
+
                     else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         EmptyState(
-                            stringResource(if (drawn.emptyFiles) R.string.files else R.string.canvas_empty),
+                            stringResource(if (drawn.emptyFiles) R.string.files_empty else R.string.canvas_empty),
                             symbol = if (drawn.emptyFiles) AppSymbol.STACK else AppSymbol.CANVAS
                         ) {
                             if (addFile != null) KodosiButton(stringResource(R.string.add_file), addFile)

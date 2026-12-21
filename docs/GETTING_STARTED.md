@@ -275,9 +275,10 @@ copper dot whenever something is new:
 
 - Click either button to open the canvas beside the session.
 - The open canvas lists **Files**, **Browser**, and, where the computer can show one, **Screen**. A
-  fainter button holds nothing yet: click **Browser** to open the shared browser, or **Files** to
-  add a file. The `+` after the file tabs adds another, as does dragging a file onto the canvas. An
-  added file is also copied into the session's folder.
+  fainter button holds nothing yet. Click **Browser** to open the shared browser. If **Files** is
+  empty, open it and choose **Add a file** to bring up the file picker. The `+` after the file tabs
+  adds another, as does dragging a file onto the canvas. An added file is also copied into the
+  session's folder.
 - Choose **More room for the canvas** in the session's actions menu to let the canvas take over the
   stage while shrinking the session into a corner. **Side by side** in the same menu, or a click on
   the small session, brings it back.

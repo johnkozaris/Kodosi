@@ -306,10 +306,10 @@ Quando il canvas contiene qualcosa, nell'intestazione della sessione compaiono i
 
 - Fai clic su uno dei due pulsanti per aprire il canvas accanto alla sessione.
 - Il canvas aperto elenca **File**, **Browser** e, dove il computer può mostrarne uno, **Schermo**.
-  Un pulsante più tenue non contiene ancora nulla: fai clic su **Browser** per aprire il browser
-  condiviso, oppure su **File** per aggiungere un file. Il `+` dopo le schede dei file ne aggiunge
-  un altro, così come trascinare un file sul canvas. Un file aggiunto viene copiato anche nella
-  cartella della sessione.
+  Un pulsante più tenue non contiene ancora nulla. Fai clic su **Browser** per aprire il browser
+  condiviso. Se la sezione **File** è vuota, aprila e scegli **Aggiungi un file** per aprire la
+  finestra di selezione. Il `+` dopo le schede dei file ne aggiunge un altro, così come trascinare
+  un file sul canvas. Un file aggiunto viene copiato anche nella cartella della sessione.
 - Scegli **Più spazio per il canvas** nel menu delle azioni della sessione per espandere il canvas
   su tutta la scena riducendo la sessione in un angolo. **Affiancati**, nello stesso menu, o un clic
   sulla sessione piccola la riporta al suo posto.

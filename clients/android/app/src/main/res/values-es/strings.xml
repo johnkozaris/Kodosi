@@ -350,6 +350,7 @@
     <string name="files">Archivos</string>
     <string name="browser">Navegador</string>
     <string name="add_file">Añadir un archivo…</string>
+    <string name="files_empty">Aún no hay archivos</string>
     <string name="canvas_empty">Aún no hay nada en el lienzo</string>
     <string name="save_copy">Guardar una copia…</string>
     <string name="ask_about_this">Preguntar sobre esto</string>

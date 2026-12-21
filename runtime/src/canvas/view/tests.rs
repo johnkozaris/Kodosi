@@ -135,6 +135,15 @@ fn choosing_empty_files_stays_in_files_while_the_browser_changes() {
     let next = stepped(&mut view, observe(2, json!([])));
     assert_eq!(next["drawn"]["emptyFiles"], true);
     assert!(next["drawn"]["current"].is_null());
+    let pending = stepped(&mut view, json!({"type": "expect", "kind": "screen"}));
+    assert_eq!(pending["drawn"]["opening"], true);
+    assert_eq!(pending["drawn"]["emptyFiles"], false);
+    let failed = stepped(&mut view, json!({"type": "expect"}));
+    assert_eq!(failed["drawn"]["emptyFiles"], true);
+    let shut = stepped(&mut view, json!({"type": "shut"}));
+    assert_eq!(shut["drawn"]["emptyFiles"], false);
+
+    stepped(&mut view, json!({"type": "show", "kind": "files"}));
     let added = stepped(&mut view, observe(3, files(&["report"])["files"].take()));
     assert_eq!(added["drawn"]["current"], "report");
     assert_eq!(added["drawn"]["emptyFiles"], false);

@@ -358,6 +358,7 @@
     <string name="files">Files</string>
     <string name="browser">Browser</string>
     <string name="add_file">Add a file</string>
+    <string name="files_empty">No files yet</string>
     <string name="canvas_empty">Nothing on the canvas yet</string>
     <string name="save_copy">Save a copy</string>
     <string name="ask_about_this">Ask about this</string>

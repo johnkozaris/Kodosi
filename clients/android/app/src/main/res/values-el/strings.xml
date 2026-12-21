@@ -350,6 +350,7 @@
     <string name="files">Αρχεία</string>
     <string name="browser">Browser</string>
     <string name="add_file">Προσθήκη αρχείου…</string>
+    <string name="files_empty">Δεν υπάρχουν ακόμα αρχεία</string>
     <string name="canvas_empty">Δεν υπάρχει ακόμη κάτι στον καμβά</string>
     <string name="save_copy">Αποθήκευση αντιγράφου…</string>
     <string name="ask_about_this">Ερώτηση γι\' αυτό</string>

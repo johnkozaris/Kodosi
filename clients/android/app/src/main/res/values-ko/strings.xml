@@ -350,6 +350,7 @@
     <string name="files">파일</string>
     <string name="browser">브라우저</string>
     <string name="add_file">파일 추가…</string>
+    <string name="files_empty">아직 파일이 없습니다</string>
     <string name="canvas_empty">아직 캔버스에 내용이 없습니다</string>
     <string name="save_copy">사본 저장…</string>
     <string name="ask_about_this">이것에 대해 묻기</string>

@@ -88,7 +88,8 @@ public struct CanvasSwitch: View {
     }
 
     private func keys(_ kinds: [CanvasSection], wordy: Bool) -> some View {
-        let selected = named && store.showsEmptyFiles(session.id) ? CanvasSection.files : chosen
+        let files = named && store.showsEmptyFiles(session.id) && !store.watchingWindow(session)
+        let selected = files ? CanvasSection.files : chosen
         return CanvasKeys(session: session, store: store, kinds: kinds, chosen: selected, named: named, wordy: wordy,
                           told: told, identifier: identifier, press: press)
     }

@@ -303,10 +303,11 @@ En cuanto el lienzo tiene contenido, la cabecera de la sesión añade los botone
 
 - Haz clic en cualquiera de los dos botones para abrir el lienzo junto a la sesión.
 - El lienzo abierto muestra **Archivos**, **Navegador** y, donde el ordenador puede mostrar una,
-  **Pantalla**. Un botón más tenue aún no tiene nada: haz clic en **Navegador** para abrir el
-  navegador compartido, o en **Archivos** para añadir un archivo. El `+` que sigue a las pestañas de
-  archivos añade otro, igual que arrastrar un archivo sobre el lienzo. Cada archivo añadido se copia
-  también a la carpeta de la sesión.
+  **Pantalla**. Un botón más tenue aún no tiene nada. Haz clic en **Navegador** para abrir el
+  navegador compartido. Si **Archivos** está vacío, abre esa sección y elige **Añadir un archivo**
+  para abrir el selector. El `+` que sigue a las pestañas de archivos añade otro, igual que
+  arrastrar un archivo sobre el lienzo. Cada archivo añadido se copia también a la carpeta de la
+  sesión.
 - Elige **Más espacio para el lienzo** en el menú de acciones de la sesión para que el lienzo ocupe
   el escenario mientras la sesión se reduce a una esquina. **En paralelo**, en el mismo menú, o un
   clic en la sesión pequeña la devuelve a su sitio.

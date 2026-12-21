@@ -350,6 +350,7 @@
     <string name="files">File</string>
     <string name="browser">Browser</string>
     <string name="add_file">Aggiungi un file…</string>
+    <string name="files_empty">Ancora nessun file</string>
     <string name="canvas_empty">Ancora nulla sulla tela</string>
     <string name="save_copy">Salva una copia…</string>
     <string name="ask_about_this">Fai una domanda su questo</string>

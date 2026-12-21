@@ -313,10 +313,10 @@ und **Browser**, jeweils mit einem kupferfarbenen Punkt bei neuen Inhalten:
 
 - Klicke auf einen der beiden Buttons, um das Canvas neben der Session zu öffnen.
 - Das geöffnete Canvas zeigt **Dateien**, **Browser** und, wo der Computer einen zeigen kann,
-  **Bildschirm**. Ein blasserer Button enthält noch nichts: Klicke auf **Browser**, um den geteilten
-  Browser zu öffnen, oder auf **Dateien**, um eine Datei hinzuzufügen. Das `+` hinter den Datei-Tabs
-  fügt eine weitere hinzu, ebenso Drag-and-drop auf das Canvas. Eine hinzugefügte Datei wird auch in
-  den Ordner der Session kopiert.
+  **Bildschirm**. Ein blasserer Button enthält noch nichts. Klicke auf **Browser**, um den geteilten
+  Browser zu öffnen. Ist **Dateien** leer, öffne den Bereich und wähle **Datei hinzufügen**, um die
+  Dateiauswahl zu öffnen. Das `+` hinter den Datei-Tabs fügt eine weitere hinzu, ebenso
+  Drag-and-drop auf das Canvas. Eine hinzugefügte Datei wird auch in den Ordner der Session kopiert.
 - Wähle im Aktionen-Menü der Session **Mehr Platz für das Canvas**, damit das Canvas die Bühne
   einnimmt und die Session klein in einer Ecke bleibt. **Nebeneinander** im selben Menü oder ein
   Klick auf die kleine Session holt sie zurück.

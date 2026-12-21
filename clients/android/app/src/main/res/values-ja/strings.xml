@@ -350,6 +350,7 @@
     <string name="files">ファイル</string>
     <string name="browser">ブラウザ</string>
     <string name="add_file">ファイルを追加…</string>
+    <string name="files_empty">まだファイルはありません</string>
     <string name="canvas_empty">キャンバスにはまだ何もありません</string>
     <string name="save_copy">コピーを保存…</string>
     <string name="ask_about_this">これについて質問</string>

@@ -90,7 +90,7 @@ Item {
         readonly property string kind: modelData
         readonly property bool there: kind === "files" ? root.files.length > 0
             : !!root.canvas && !!root.canvas[kind]
-        readonly property bool offered: kind === "screen" ? root.session.showsScreen === true : root.session.canControl === true
+        readonly property bool offered: kind === "files" || (kind === "screen" ? root.session.showsScreen === true : root.session.canControl === true)
         readonly property bool listed: there || root.named && offered
         readonly property bool selected: kind === root.chosen
         readonly property bool news: !selected && Models.Canvas.revision >= 0

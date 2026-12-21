@@ -317,10 +317,11 @@ Dès que le canvas contient un élément, l'en-tête de la session ajoute les bo
 
 - Cliquez sur l'un ou l'autre bouton pour ouvrir le canvas à côté de la session.
 - Le canvas ouvert affiche **Fichiers**, **Navigateur** et, là où l'ordinateur peut en montrer un,
-  **Écran**. Un bouton plus pâle ne contient encore rien : cliquez sur **Navigateur** pour ouvrir le
-  navigateur partagé, ou sur **Fichiers** pour ajouter un fichier. Le `+` qui suit les onglets de
-  fichiers en ajoute un autre, tout comme un glisser-déposer sur le canvas. Un fichier ajouté est
-  également copié dans le dossier de la session.
+  **Écran**. Un bouton plus pâle ne contient encore rien. Cliquez sur **Navigateur** pour ouvrir le
+  navigateur partagé. Si la section **Fichiers** est vide, ouvrez-la puis choisissez **Ajouter un
+  fichier** pour ouvrir le sélecteur. Le `+` qui suit les onglets de fichiers en ajoute un autre,
+  tout comme un glisser-déposer sur le canvas. Un fichier ajouté est également copié dans le dossier
+  de la session.
 - Choisissez **Plus d'espace pour le canvas** dans le menu d'actions de la session pour laisser le
   canvas occuper la scène tout en réduisant la session dans un coin. **Côte à côte**, dans le même
   menu, ou un clic sur la petite session la ramène.

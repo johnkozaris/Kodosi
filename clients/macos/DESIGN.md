@@ -203,9 +203,8 @@ The canvas's switch says what the canvas holds and leads to each: Files with its
 Screen where the computer can show one. It sits in a recessed well. It leads the open canvas's
 header and carries its words while there is room, then only the chosen one does; beside a closed
 canvas it stands in its short form before the canvas toggle. An empty section is fainter until
-selected. Files opens an empty page when there are no files. Only Add a file opens the picker.
-Where the canvas covers the session, the session's
-mark and name lead the header. Giving the canvas the session's room is a row of the actions menu,
+selected. When Files is empty, the page offers Add a file to open the picker.
+Where the canvas covers the session, the session's mark and name lead the header. Giving the canvas the session's room is a row of the actions menu,
 not a key, because people rarely change it; a double click on the seam and a click on the small
 session do the same. Dosi's canvas has the same header without a session's keys.
 

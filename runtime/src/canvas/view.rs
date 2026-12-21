@@ -225,6 +225,9 @@ pub fn step(mut view: View, action: Action) -> Step {
         }
         Action::Shut => {
             view.chose(None);
+            if view.picked == Some(Picked::EmptyFiles) {
+                view.picked = None;
+            }
             view.shut = true;
         }
         Action::Saw { key } => view.saw(key),
@@ -252,7 +255,7 @@ impl View {
         };
         Drawn {
             current: current.map(str::to_owned),
-            empty_files: self.picked == Some(Picked::EmptyFiles),
+            empty_files: self.opening.is_none() && self.picked == Some(Picked::EmptyFiles),
             new: self
                 .held
                 .things()
