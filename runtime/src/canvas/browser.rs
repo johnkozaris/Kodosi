@@ -7,7 +7,7 @@ use std::{
 };
 
 use serde_json::Value;
-use shared_browser::{Driver, Place, State, Viewer, Window};
+use shared_browser::{Driver, Place, State, Viewer, Window, WindowEnd};
 use tokio::{sync::watch, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -211,6 +211,16 @@ pub(super) struct Session {
     pub(super) focus: Box<dyn Fn() + Send + Sync>,
 }
 
+#[derive(PartialEq, Eq)]
+enum Open {
+    Watch,
+    Requested,
+}
+
+fn stopped() -> Text {
+    text!("The browser stopped. Try again.")
+}
+
 pub(super) struct Browser {
     session: Session,
     places: Places,
@@ -287,19 +297,30 @@ impl Browser {
         )
     }
 
-    async fn window(self: &Arc<Self>) -> Result<Window, Text> {
+    async fn window(self: &Arc<Self>, intent: Open) -> Result<Window, Text> {
+        let mut open = self.window.lock().await;
         if self.closed.is_cancelled() {
             return Err(text!("The session of this canvas closed."));
         }
-        let open = self
-            .window
-            .lock()
-            .await
-            .as_ref()
-            .filter(|window| window.is_open())
-            .cloned();
-        if let Some(window) = open {
-            return Ok(window);
+        let problem = self.state.borrow().problem.clone();
+        if intent == Open::Watch
+            && let Some(problem) = problem.as_ref()
+        {
+            return Err(problem.clone());
+        }
+        if let Some(window) = open.as_ref() {
+            match window.end_reason() {
+                None => {
+                    if problem.is_some() {
+                        self.show(&window.state().borrow());
+                    }
+                    return Ok(window.clone());
+                }
+                Some(WindowEnd::LastTab) => return Err(text!("The shared browser is closed.")),
+                // The pipe can reconnect before follow() publishes the failure.
+                Some(WindowEnd::Disconnected) if intent == Open::Watch => return Err(stopped()),
+                Some(_) => {}
+            }
         }
         self.change(|state| {
             state.state = BrowserState::Starting;
@@ -310,16 +331,16 @@ impl Browser {
         if self.closed.is_cancelled() {
             return Err(text!("The session of this canvas closed."));
         }
-        let browsers = self
+        let installation = self
             .host
-            .browsers(|part| self.change(|state| state.getting = Some(part)))
+            .browsers(|part| self.change(|state| state.getting = Some(part)));
+        let browsers = self
+            .closed
+            .run_until_cancelled(installation)
             .await
+            .ok_or_else(|| text!("The session of this canvas closed."))?
             .map_err(|problem| self.problem(problem))?;
         self.change(|state| state.getting = None);
-        let mut open = self.window.lock().await;
-        if let Some(window) = open.as_ref().filter(|window| window.is_open()) {
-            return Ok(window.clone());
-        }
         if self.closed.is_cancelled() {
             return Err(text!("The session of this canvas closed."));
         }
@@ -342,13 +363,12 @@ impl Browser {
             .open(place)
             .await
             .map_err(|problem| self.problem(Text::plain(problem.to_string())))?;
+        *open = Some(window.clone());
         tokio::spawn(follow(
             Arc::downgrade(self),
             window.clone(),
             self.closed.clone(),
         ));
-        *open = Some(window.clone());
-        drop(open);
         Ok(window)
     }
 
@@ -470,7 +490,7 @@ impl Browser {
             return Err(refused_error(refused));
         }
         let _one = self.commands.lock().await;
-        let window = self.window().await?;
+        let window = self.window(Open::Requested).await?;
         let command = BrowserCommand::parse(&arguments);
         let acting = command.acting();
         window.driven(acting).await;
@@ -767,12 +787,12 @@ impl Browser {
         self: &Arc<Self>,
         BrowserAct::Wake: BrowserAct,
     ) -> Result<CanvasAnswer, Text> {
-        self.window().await?;
+        self.window(Open::Requested).await?;
         Ok(CanvasAnswer::Done)
     }
 
     pub(super) async fn watch(self: &Arc<Self>, viewer: Viewer) -> Result<PipeEnds, Text> {
-        let window = self.window().await?;
+        let window = self.window(Open::Watch).await?;
         let pipe = window
             .watch(viewer)
             .await
@@ -797,6 +817,29 @@ impl Browser {
         problem
     }
 
+    fn window_ended(self: &Arc<Self>, reason: WindowEnd) {
+        self.clear_highlight();
+        match reason {
+            WindowEnd::LastTab => (self.session.last_tab_closed)(Arc::downgrade(self)),
+            WindowEnd::Restart => {
+                self.change(|state| {
+                    state.state = BrowserState::Starting;
+                    state.doing = None;
+                });
+                (self.session.restarted)(Arc::downgrade(self));
+            }
+            WindowEnd::Disconnected => {
+                self.problem(stopped());
+            }
+            WindowEnd::Closed => {
+                self.change(|state| {
+                    state.state = BrowserState::Asleep;
+                    state.doing = None;
+                });
+            }
+        }
+    }
+
     pub(super) async fn change_profile(&self) {
         let shared = *self.session.shared.borrow();
         self.change(|state| state.own_sign_ins = shared);
@@ -816,6 +859,7 @@ impl Browser {
         self.change(|state| {
             state.state = BrowserState::Asleep;
             state.doing = None;
+            state.problem = None;
         });
     }
 
@@ -946,28 +990,41 @@ pub(super) async fn highlight_wait(
 }
 
 async fn follow(browser: Weak<Browser>, window: Window, closed: CancellationToken) {
+    enum Update {
+        State,
+        Used,
+        End(WindowEnd),
+    }
     let mut state = window.state();
+    state.mark_changed();
     let mut used = window.used();
     used.borrow_and_update();
-    let mut remeasure: Option<Remeasure> = None;
-    let Some(initial) = browser.upgrade() else {
-        return;
-    };
-    initial.show(&state.borrow_and_update());
-    drop(initial);
+    let mut remeasure = None;
+    let ended = window.closed();
+    tokio::pin!(ended);
     loop {
-        tokio::select! {
+        let update = tokio::select! {
+            biased;
             () = closed.cancelled() => return,
-            () = window.closed() => break,
-            changed = state.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-                let Some(browser) = browser.upgrade() else {
-                    return;
-                };
-                if browser.show(&state.borrow_and_update()) {
-                    let weak = Arc::downgrade(&browser);
+            reason = &mut ended => Update::End(reason),
+            Ok(()) = state.changed() => Update::State,
+            Ok(()) = used.changed() => Update::Used,
+        };
+        let Some(current) = browser.upgrade() else {
+            return;
+        };
+        // A profile change or an explicit retry can already have replaced this window.
+        let slot = current.window.lock().await;
+        if !slot
+            .as_ref()
+            .is_some_and(|active| active.same_window(&window))
+        {
+            return;
+        }
+        match update {
+            Update::State => {
+                if current.show(&state.borrow_and_update()) {
+                    let weak = Arc::downgrade(&current);
                     let resized_window = window.clone();
                     remeasure = Some(Remeasure(tokio::spawn(async move {
                         tokio::time::sleep(RESIZE_DEBOUNCE).await;
@@ -977,35 +1034,16 @@ async fn follow(browser: Weak<Browser>, window: Window, closed: CancellationToke
                     })));
                 }
             }
-            acted = used.changed() => {
-                if acted.is_err() {
-                    break;
-                }
-                remeasure = None;
-                if let Some(browser) = browser.upgrade() {
-                    browser.clear_highlight();
-                }
+            Update::Used => {
+                drop(remeasure.take());
+                current.clear_highlight();
+            }
+            Update::End(reason) => {
+                drop(remeasure);
+                current.window_ended(reason);
+                return;
             }
         }
-    }
-    drop(remeasure);
-    let Some(browser) = browser.upgrade() else {
-        return;
-    };
-    browser.clear_highlight();
-    if window.emptied() {
-        (browser.session.last_tab_closed)(Arc::downgrade(&browser));
-    } else if window.restarted() {
-        browser.change(|state| {
-            state.state = BrowserState::Starting;
-            state.doing = None;
-        });
-        (browser.session.restarted)(Arc::downgrade(&browser));
-    } else {
-        browser.change(|state| {
-            state.state = BrowserState::Asleep;
-            state.doing = None;
-        });
     }
 }
 

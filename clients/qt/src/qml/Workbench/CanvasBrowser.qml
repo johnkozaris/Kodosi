@@ -23,8 +23,8 @@ Item {
     readonly property string shownAddress: activeTab && activeTab.url !== "about:blank" ? activeTab.url : ""
     readonly property string failure: browser.problem || ""
     readonly property string showing: video.showing === "offline" ? "offline"
-        : browser.getting !== undefined ? "getting"
         : failure.length > 0 ? "failed"
+        : browser.getting !== undefined ? "getting"
         : video.showing
     readonly property bool live: showing === "live"
     readonly property bool pictured: live || showing === "resting"
@@ -170,7 +170,7 @@ Item {
 
             Layout.fillWidth: true
             Layout.preferredHeight: 32
-            visible: root.browserState === "awake"
+            enabled: root.browserState === "awake"
 
             Flickable {
                 id: tabsArea

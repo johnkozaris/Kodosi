@@ -228,6 +228,7 @@
 "The approval did not come from a device that has your code. Request approval again.": "承認は、あなたのコードを持つデバイスから来たものではありません。もう一度承認をリクエストしてください。",
 "The approval has already changed.": "承認はすでに変更されています。",
 "The branch {branch} is there already. Use another name.": "ブランチ {branch} はすでに存在します。別の名前を使ってください。",
+"The browser stopped. Try again.": "ブラウザが停止しました。もう一度お試しください。",
 "The browsers of a computer are in the app on that computer.": "コンピュータのブラウザは、そのコンピュータのアプリにあります。",
 "The canvas could not read the file.": "キャンバスはファイルを読み込めませんでした。",
 "The canvas did not take the file.": "キャンバスはファイルを受け取りませんでした。",

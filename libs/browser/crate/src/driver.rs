@@ -77,7 +77,7 @@ impl Listener {
         self,
         engine: Arc<Engine>,
         window: i64,
-        mut open: watch::Receiver<bool>,
+        mut ended: watch::Receiver<Option<crate::WindowEnd>>,
     ) -> Driver {
         let Self { tcp, driver } = self;
         let authorization = driver.authorization.clone();
@@ -97,7 +97,7 @@ impl Listener {
                     Some(_) = drivers.join_next(), if !drivers.is_empty() => {
                         started.retain(|driver| !driver.is_finished());
                     }
-                    _ = open.wait_for(|open| !open) => break,
+                    _ = ended.wait_for(Option::is_some) => break,
                 }
             }
         });

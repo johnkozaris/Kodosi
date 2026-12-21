@@ -228,6 +228,7 @@
 "The approval did not come from a device that has your code. Request approval again.": "批准并非来自拥有你验证码的设备。请重新请求批准。",
 "The approval has already changed.": "该批准已变更。",
 "The branch {branch} is there already. Use another name.": "分支 {branch} 已存在。请使用其他名称。",
+"The browser stopped. Try again.": "浏览器已停止运行。请重试。",
 "The browsers of a computer are in the app on that computer.": "一台电脑的浏览器位于那台电脑上的应用中。",
 "The canvas could not read the file.": "画布无法读取该文件。",
 "The canvas did not take the file.": "画布未接收该文件。",

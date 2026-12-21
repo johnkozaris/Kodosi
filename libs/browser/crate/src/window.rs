@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -82,7 +82,7 @@ pub(crate) enum Event {
         acting: bool,
         ready: oneshot::Sender<()>,
     },
-    Close,
+    Close(WindowEnd),
     Frame(EncodedFrame),
     Sound(stream::sound::Packet, Instant),
     Still(Encoded),
@@ -160,16 +160,22 @@ impl Event {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowEnd {
+    Closed,
+    LastTab,
+    Restart,
+    Disconnected,
+}
+
 #[derive(Clone)]
 pub struct Window {
     driver: Arc<Driver>,
     events: mpsc::Sender<Event>,
     state: watch::Receiver<State>,
-    open: watch::Receiver<bool>,
+    ended: watch::Receiver<Option<WindowEnd>>,
     used: watch::Receiver<Option<Instant>>,
-    emptied: Arc<AtomicBool>,
     watched: watch::Receiver<bool>,
-    restarted: Arc<AtomicBool>,
 }
 
 impl Window {
@@ -214,20 +220,25 @@ impl Window {
     }
 
     pub fn is_open(&self) -> bool {
-        *self.open.borrow()
+        self.end_reason().is_none()
     }
 
-    pub async fn closed(&self) {
-        let mut open = self.open.clone();
-        drop(open.wait_for(|open| !open).await);
+    pub fn end_reason(&self) -> Option<WindowEnd> {
+        *self.ended.borrow()
     }
 
-    pub fn emptied(&self) -> bool {
-        self.emptied.load(Ordering::Acquire)
+    pub async fn closed(&self) -> WindowEnd {
+        let mut ended = self.ended.clone();
+        ended
+            .wait_for(Option::is_some)
+            .await
+            .ok()
+            .and_then(|reason| *reason)
+            .unwrap_or(WindowEnd::Disconnected)
     }
 
-    pub fn restarted(&self) -> bool {
-        self.restarted.load(Ordering::Acquire)
+    pub fn same_window(&self, other: &Self) -> bool {
+        self.events.same_channel(&other.events)
     }
 
     pub fn is_watched(&self) -> bool {
@@ -259,12 +270,13 @@ impl Window {
     }
 
     pub async fn close(&self) {
-        drop(self.events.send(Event::Close).await);
+        drop(self.events.send(Event::Close(WindowEnd::Closed)).await);
     }
 
     pub(crate) async fn restart(&self) {
-        self.restarted.store(true, Ordering::Release);
-        self.close().await;
+        drop(self.events.send(Event::Close(WindowEnd::Restart)).await);
+        // The privacy change stops the old engine after all its windows retire.
+        self.closed().await;
     }
 }
 
@@ -467,21 +479,18 @@ pub(crate) fn open(
         adblock: initial_adblock,
         ..State::default()
     });
-    let (open_in, open) = watch::channel(true);
+    let (end, ended) = watch::channel(None);
     let (used_in, used) = watch::channel(None);
     let (watched_in, watched) = watch::channel(false);
-    let driver = Arc::new(driver.serve(Arc::clone(&engine), id, open.clone()));
+    let driver = Arc::new(driver.serve(Arc::clone(&engine), id, ended.clone()));
     let window = Window {
         driver,
         events: events_in,
         state,
-        open,
+        ended,
         used,
-        emptied: Arc::default(),
         watched,
-        restarted: Arc::default(),
     };
-    let emptied = Arc::clone(&window.emptied);
     let stopped = engine.stopped();
     let live = Live::new(
         engine,
@@ -494,11 +503,7 @@ pub(crate) fn open(
         adblock_watch,
     );
     tokio::spawn(async move {
-        emptied.store(
-            live.run(events, stopped, watched_in).await,
-            Ordering::Release,
-        );
-        open_in.send_replace(false);
+        end.send_replace(Some(live.run(events, stopped, watched_in).await));
     });
     Ok(window)
 }
@@ -792,20 +797,20 @@ impl Live {
         mut events: mpsc::Receiver<Event>,
         mut stopped: watch::Receiver<bool>,
         watched: watch::Sender<bool>,
-    ) -> bool {
+    ) -> WindowEnd {
         let mut tick = tokio::time::interval(TICK);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut emptied = false;
-        loop {
+        let stopped = async move { drop(stopped.wait_for(|done| *done).await) };
+        tokio::pin!(stopped);
+        let reason = loop {
             tokio::select! {
                 event = events.recv() => {
-                    let Some(event) = event else { break };
-                    if matches!(event, Event::Close) {
-                        break;
+                    let Some(event) = event else { break WindowEnd::Closed };
+                    if let Event::Close(reason) = event {
+                        break reason;
                     }
-                    emptied = self.handle(event).await;
-                    if emptied {
-                        break;
+                    if self.handle(event).await {
+                        break WindowEnd::LastTab;
                     }
                 }
                 Ok(()) = self.adblock.changed() => {
@@ -818,10 +823,10 @@ impl Live {
                 }
                 _ = tick.tick() => {
                     if self.tick() {
-                        break;
+                        break WindowEnd::Closed;
                     }
                 }
-                _ = stopped.changed() => break,
+                () = &mut stopped => break WindowEnd::Disconnected,
             }
             let now_watched = self.watched();
             watched.send_if_modified(|current| {
@@ -832,14 +837,14 @@ impl Live {
                     true
                 }
             });
-        }
+        };
         events.close();
         watched.send_replace(false);
         self.engine.command(ToEngine::Stop { window: self.id });
         self.engine
             .command(ToEngine::CloseWindow { window: self.id });
         self.engine.window_closed(self.id).await;
-        emptied
+        reason
     }
 
     fn tick(&mut self) -> bool {
@@ -1075,7 +1080,7 @@ impl Live {
                 self.driven(acting);
                 let _ = ready.send(());
             }
-            Event::Close => {}
+            Event::Close(_) => {}
             Event::Frame(frame) => self.frame(frame),
             Event::Sound(packet, at) => {
                 if self.sound == Some(packet.stream) && at.elapsed() <= SOUND_LIFETIME {

@@ -228,6 +228,7 @@
 "The approval did not come from a device that has your code. Request approval again.": "L'approvazione non è arrivata da un dispositivo con il tuo codice. Richiedi di nuovo l'approvazione.",
 "The approval has already changed.": "L'approvazione è già cambiata.",
 "The branch {branch} is there already. Use another name.": "Il branch {branch} esiste già. Usa un altro nome.",
+"The browser stopped. Try again.": "Il browser si è arrestato. Riprova.",
 "The browsers of a computer are in the app on that computer.": "I browser di un computer sono nell'app su quel computer.",
 "The canvas could not read the file.": "Il canvas non è riuscito a leggere il file.",
 "The canvas did not take the file.": "Il canvas non ha accettato il file.",

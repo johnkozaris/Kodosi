@@ -26,6 +26,7 @@ public struct CanvasBrowserView: View {
     @Environment(\.onScreen) private var onScreen
     @Environment(\.scenePhase) private var scenePhase
     @State private var soundHint = false
+    @State private var openingTab = false
     @State private var draft: String?
     @State private var submitted: String?
     @State private var choice = 0
@@ -45,15 +46,19 @@ public struct CanvasBrowserView: View {
         self.ask = ask
     }
 
+    private var activeTab: BrowserWindow.Tab? {
+        tabs.first(where: \.active)
+    }
+
     private var blank: Bool {
-        guard let tab = tabs.first(where: \.active) else { return false }
+        guard let tab = activeTab else { return false }
         return (tab.address.isEmpty || tab.address == Self.blankPage) && !tab.loading
     }
 
     private static let blankPage = "about:blank"
 
     private var address: String {
-        let page = browser.activeTab?.url
+        let page = activeTab?.address
         return draft ?? submitted ?? (page == Self.blankPage ? "" : page ?? "")
     }
 
@@ -71,18 +76,16 @@ public struct CanvasBrowserView: View {
         let showing = feed.showing
         let pictured = showing == .live || showing == .resting
         VStack(spacing: 0) {
-            if browser.state == .awake {
-                HStack(spacing: 4) {
-                    tabStrip
-                    #if os(iOS)
-                        if width == .compact, browser.ownSignIns {
-                            SharedBrowserKey(height: control - 6)
-                        }
-                        HStack(spacing: 4) { pageKeys }.padding(.trailing, 6)
-                    #endif
-                }
-                .transition(.opacity)
+            HStack(spacing: 4) {
+                tabStrip
+                #if os(iOS)
+                    if width == .compact, browser.ownSignIns {
+                        SharedBrowserKey(height: control - 6)
+                    }
+                    HStack(spacing: 4) { pageKeys }.padding(.trailing, 6)
+                #endif
             }
+            .disabled(browser.state != .awake)
             bar.zIndex(1)
             ZStack {
                 theme.colors.terminal
@@ -156,7 +159,7 @@ public struct CanvasBrowserView: View {
                 }
             }
             .task(id: Wake(asleep: browser.state == .asleep, onScreen: onScreen)) {
-                if browser.state == .asleep, onScreen {
+                if browser.state == .asleep, browser.problem == nil, onScreen {
                     await feed.wakeIfAsleep()
                 }
             }
@@ -192,7 +195,16 @@ public struct CanvasBrowserView: View {
                 soundHint = false
             }
         }
-        .onChange(of: browser.activeTab.map(TabPage.init)) { submitted = nil }
+        .onChange(of: activeTab?.id) {
+            // New tab focuses the field before the browser acknowledges the tab.
+            if !openingTab || !blank {
+                editing = false
+                draft = nil
+            }
+            openingTab = false
+            submitted = nil
+        }
+        .onChange(of: activeTab?.address) { submitted = nil }
         .onChange(of: editing) { _, active in
             draft = active ? address : nil
         }
@@ -261,6 +273,7 @@ public struct CanvasBrowserView: View {
         let tabs = tabs
         let active = tabs.first(where: \.active)?.id
         let plus = IconButton(title: "New tab", bundle: .module, symbol: .add, identifier: "canvas.browser.newTab", size: control) {
+            openingTab = true
             feed.send(.newTab)
             draft = ""
             editing = true
@@ -384,8 +397,7 @@ public struct CanvasBrowserView: View {
     }
 
     private var bar: some View {
-        let activeTab = tabs.first(where: \.active)
-        return HStack(spacing: 2) {
+        HStack(spacing: 2) {
             HStack(spacing: 2) {
                 if width != .compact || !editing {
                     IconButton(title: "Back", bundle: .module, symbol: .chevronLeft, identifier: "canvas.browser.back", size: control) {
@@ -402,7 +414,7 @@ public struct CanvasBrowserView: View {
                 BrowserAdblockKey(
                     adblock: feed.window.adblock,
                     blocked: activeTab?.blocked ?? 0,
-                    address: activeTab?.address ?? browser.activeTab?.url ?? "",
+                    address: activeTab?.address ?? "",
                     size: control,
                 ) { enabled, site in
                     feed.send(.adblock(enabled: enabled, site: site))
@@ -413,7 +425,7 @@ public struct CanvasBrowserView: View {
                 #endif
             }
             .disabled(browser.state != .awake)
-            if browser.ownSignIns, width != .compact || browser.state != .awake {
+            if browser.ownSignIns, width != .compact {
                 SharedBrowserKey(height: control - 6)
             }
             Spacer(minLength: 0)
@@ -422,7 +434,7 @@ public struct CanvasBrowserView: View {
     }
 
     private var site: String? {
-        guard width == .compact, !editing, address == browser.activeTab?.url,
+        guard width == .compact, !editing, address == activeTab?.address,
               let url = URL(string: address), let scheme = url.scheme?.lowercased(),
               scheme == "https" || scheme == "http", let host = url.host(), !host.isEmpty else { return nil }
         return url.port.map { "\(host):\($0)" } ?? host
@@ -474,7 +486,7 @@ public struct CanvasBrowserView: View {
     }
 
     private var secure: Bool {
-        browser.activeTab?.url.hasPrefix("https://") == true
+        activeTab?.address.hasPrefix("https://") == true
     }
 
     private enum Suggestion: Identifiable, Equatable {
@@ -491,7 +503,7 @@ public struct CanvasBrowserView: View {
 
     private var suggestions: [Suggestion] {
         let typed = address.trimmingCharacters(in: .whitespaces)
-        guard editing, !typed.isEmpty, typed != browser.activeTab?.url else { return [] }
+        guard editing, !typed.isEmpty, typed != activeTab?.address else { return [] }
         return [.words(typed)] + history.matches(typed).filter { $0.address != typed }.map(Suggestion.page)
     }
 

@@ -176,7 +176,6 @@ fun BrowserScreen(
     val pictureSize by feed.pictureSize.collectAsStateWithLifecycle()
     val failure by feed.failure.collectAsStateWithLifecycle()
     val undecodable by feed.undecodable.collectAsStateWithLifecycle()
-    val address = remember { BrowserAddress(browser.tabs.firstOrNull { it.active }?.url.orEmpty()) }
     val addressFocus = remember { FocusRequester() }
     var addressFocused by remember { mutableStateOf(false) }
     var view by remember(feed) { mutableStateOf<BrowserSurface?>(null) }
@@ -194,8 +193,8 @@ fun BrowserScreen(
             )
         }.ifEmpty { browser.tabs }
     }
-    val awake = browser.state != "asleep" && window.isNotEmpty()
-    val canListen = awake && !offline && browser.problem == null && failure == null && "selection" in window
+    val awake = browser.state == "awake" && browser.problem == null && window.isNotEmpty()
+    val canListen = awake && !offline && failure == null && "selection" in window
     LaunchedEffect(feed, canListen) {
         if (!canListen) feed.stopListening()
     }
@@ -228,21 +227,22 @@ fun BrowserScreen(
     val strip = rememberLazyListState()
     val active = tabs.indexOfFirst { it.active }
     val tab = tabs.getOrNull(active)
+    val address = remember(feed, tab?.id) { BrowserAddress(tab?.url.orEmpty()) }
     val zoom = remember(feed, tab?.id, tab?.url) { mutableStateOf(VideoZoom()) }
     val page = IntSize(window.number("width")?.toInt() ?: 0, window.number("height")?.toInt() ?: 0)
     LaunchedEffect(active, tabs.size, tabs.getOrNull(active)) {
         if (active >= 0) strip.keepInView(active)
     }
     SideEffect(tabs, feedTabs) {
-        tabs.firstOrNull { it.active }?.url?.let(address::follow)
+        tab?.url?.let(address::follow)
         feedTabs.firstOrNull { it.flag("active") && !it.flag("loading") }?.let {
             model.preferences.browsed(it.string("title").orEmpty(), it.string("address").orEmpty())
         }
     }
     SideEffect(dialog) { dialogText.setTextAndPlaceCursorAtEnd(dialog?.string("text").orEmpty()) }
     CopiesToClipboard(feed)
-    LifecycleResumeEffect(feed) {
-        feed.show(true)
+    LifecycleResumeEffect(feed, browser.problem) {
+        feed.show(browser.problem == null)
         onPauseOrDispose {
             view?.keepStill()
             feed.show(false)
