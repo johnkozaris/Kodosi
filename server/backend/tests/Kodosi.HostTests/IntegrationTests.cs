@@ -123,6 +123,12 @@ public sealed class IntegrationTests(PostgresFixture postgres)
         await DatabaseSetup.MigrateAsync(db, TestContext.Current.CancellationToken);
         Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync(TestContext.Current.CancellationToken));
         await DatabaseSetup.MigrateAsync(db, TestContext.Current.CancellationToken);
+        await DatabaseSetup.RequireCurrentAsync(db, TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlRawAsync(
+            """INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion") VALUES ('20990101000000_Newer', '11.0.1')""",
+            TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseSetup.RequireCurrentAsync(db, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseSetup.MigrateAsync(db, TestContext.Current.CancellationToken));
         var oldConnection = await postgres.CreateEmptyDatabaseAsync(TestContext.Current.CancellationToken);
         await using var old = PostgresFixture.Context(oldConnection);
         await old.Database.ExecuteSqlRawAsync("CREATE TABLE legacy_marker (id integer); INSERT INTO legacy_marker VALUES (17)", TestContext.Current.CancellationToken);
