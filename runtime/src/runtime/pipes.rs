@@ -722,10 +722,6 @@ impl Video {
         }
     }
 
-    fn ready(&self) -> bool {
-        self.outlet.is_some() && self.at_app.is_none() && self.waiting.len() < MOST_WAITING_ACKS
-    }
-
     fn opened(&mut self, stream: Option<mpsc::Sender<Vec<u8>>>) {
         self.viewing.opened(Instant::now());
         self.stream = stream;
@@ -734,7 +730,7 @@ impl Video {
         self.held = None;
     }
 
-    async fn carry(&mut self, message: Bytes, attempt: Option<Uuid>) {
+    fn queue(&mut self, message: Bytes) {
         if message.first() == Some(&viewer::SOUND) {
             if self.browser
                 && let Some(outlet) = &self.outlet
@@ -744,17 +740,17 @@ impl Video {
             }
             return;
         }
-        if !self.ready() {
-            self.held = Some(message);
-            return;
-        }
+        self.held = Some(message);
+    }
+
+    fn present(&mut self, message: Bytes, attempt: Option<Uuid>) {
         match message.first() {
             Some(&viewer::JSON) => {
-                self.show(Shown::Message(message)).await;
+                self.show(Shown::Message(message));
             }
-            Some(&viewer::FRAME) => self.frame(message, attempt).await,
+            Some(&viewer::FRAME) => self.frame(message, attempt),
             Some(&detail::MESSAGE) => self.queue_tile(message),
-            Some(&viewer::UNCHANGED) => self.unchanged().await,
+            Some(&viewer::UNCHANGED) => self.unchanged(),
             _ => {}
         }
     }
@@ -789,11 +785,29 @@ impl Video {
         self.say(&json!({ "type": "detail", "tile": tile }));
     }
 
-    fn show_tiles(&mut self) -> Option<mpsc::Sender<Shown>> {
-        if self.tiles.is_empty() || self.at_app.is_some() {
+    fn update_display(&mut self, attempt: Option<Uuid>) -> Option<mpsc::Sender<Shown>> {
+        let shown = &self.outlet.as_ref()?.shown;
+        if shown.is_closed() {
+            self.took(None, None);
             return None;
         }
-        let shown = self.outlet.as_ref()?.shown.clone();
+        if self.at_app.is_none()
+            && self.waiting.len() < MOST_WAITING_ACKS
+            && let Some(message) = self.held.take()
+        {
+            // Detail receipts can unblock the host even when the display is full.
+            // Only this task writes to the display, so a free slot stays free until show().
+            if message.first() != Some(&detail::MESSAGE) && shown.capacity() == 0 {
+                self.held = Some(message);
+                return Some(shown.clone());
+            }
+            self.present(message, attempt);
+        }
+        let shown = &self.outlet.as_ref()?.shown;
+        if self.tiles.is_empty() || self.at_app.is_some() {
+            return (shown.capacity() == 0).then(|| shown.clone());
+        }
+        let shown = shown.clone();
         while let Some(index) = self
             .tiles
             .iter()
@@ -812,7 +826,7 @@ impl Video {
                 self.receipt(receipt);
             }
         }
-        None
+        (shown.capacity() == 0).then_some(shown)
     }
 
     fn watched(&mut self, outlet: Outlet) {
@@ -823,11 +837,11 @@ impl Video {
         }
     }
 
-    async fn show(&mut self, shown: Shown) -> bool {
+    fn show(&mut self, shown: Shown) -> bool {
         let Some(outlet) = &self.outlet else {
             return false;
         };
-        let sent = outlet.shown.send(shown).await.is_ok();
+        let sent = outlet.shown.try_send(shown).is_ok();
         if !sent {
             self.outlet = None;
             self.retire_tiles();
@@ -835,13 +849,13 @@ impl Video {
         sent
     }
 
-    async fn frame(&mut self, message: Bytes, attempt: Option<Uuid>) {
+    fn frame(&mut self, message: Bytes, attempt: Option<Uuid>) {
         let Some(frame) = viewer::Frame::decode(&message) else {
             return;
         };
         match self.viewing.arrived(frame.id, frame.kind, Instant::now()) {
             Arrival::Hand => {
-                if self.show(Shown::Frame(message)).await {
+                if self.show(Shown::Frame(message)) {
                     self.viewing.stamped(&frame);
                     self.at_app = Some(Handed {
                         id: frame.id,
@@ -861,9 +875,9 @@ impl Video {
         }
     }
 
-    async fn unchanged(&mut self) {
+    fn unchanged(&mut self) {
         if self.viewing.unchanged(Instant::now()) {
-            self.show(Shown::Stale(false)).await;
+            self.show(Shown::Stale(false));
         }
     }
 
@@ -980,8 +994,7 @@ struct Delivery {
 
 impl Delivery {
     async fn run(self, closed: oneshot::Receiver<Scope>) {
-        // A full display or client queue can suspend a send. Closing the pipe
-        // must release the stream without waiting behind that send.
+        // Closing the pipe must release the stream even if a direct client stops reading.
         let carrier = self.carrier.clone();
         let pipe = self.pipe;
         let close = tokio::select! {
@@ -1000,18 +1013,19 @@ impl Delivery {
 
     async fn forward(mut self) {
         loop {
-            let patience = self.lost_at.filter(|_| !self.told).map(|at| at + PATIENCE);
             let attempt = self.attempt();
-            if let Some(video) = &mut self.video
-                && video.ready()
-                && let Some(held) = video.held.take()
-            {
-                video.carry(held, attempt).await;
-            }
-            let display = self.video.as_mut().and_then(Video::show_tiles);
+            let display = self
+                .video
+                .as_mut()
+                .and_then(|video| video.update_display(attempt));
             let takes = self.video.as_ref().is_none_or(|video| video.held.is_none());
             let room = self.video.as_ref().and_then(Video::wants_room);
-            let stale = self.video.as_ref().and_then(Video::stale_due);
+            let stale = self
+                .video
+                .as_ref()
+                .filter(|_| display.is_none())
+                .and_then(Video::stale_due);
+            let patience = self.lost_at.filter(|_| !self.told).map(|at| at + PATIENCE);
             let going = tokio::select! {
                 Some(news) = self.news.recv() => self.heard(news).await,
                 frame = next_frame(&mut self.frames), if takes => match frame {
@@ -1034,11 +1048,11 @@ impl Delivery {
                 () = until(stale) => {
                     if let Some(video) = &mut self.video {
                         video.viewing.went_stale();
-                        video.show(Shown::Stale(true)).await;
+                        video.show(Shown::Stale(true));
                     }
                     true
                 }
-                () = tokio::time::sleep_until(patience.unwrap_or_else(Instant::now)), if patience.is_some() => {
+                () = until(patience) => {
                     self.tell_lost().await
                 }
             };
@@ -1097,11 +1111,11 @@ impl Delivery {
             self.reason = None;
             self.told = false;
         }
-        let attempt = self.attempt();
         if let Some(video) = &mut self.video {
-            video.carry(Bytes::from(frame), attempt).await;
+            video.queue(Bytes::from(frame));
             return true;
         }
+        let attempt = self.attempt();
         if self.chat
             && frame.starts_with(br#"{"sent":"#)
             && let Ok(crate::chat::ChatFrame::Sent {

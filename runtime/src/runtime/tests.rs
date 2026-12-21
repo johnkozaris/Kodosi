@@ -1453,7 +1453,7 @@ fn acknowledged(id: u32) -> Value {
 }
 
 #[tokio::test(start_paused = true)]
-async fn closing_a_full_display_releases_the_stream_without_waiting_for_the_viewer() {
+async fn a_full_display_does_not_block_replacing_the_viewer_or_closing_the_stream() {
     let (mut runtime, _root) = registry_fixture();
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
@@ -1461,12 +1461,27 @@ async fn closing_a_full_display_releases_the_stream_without_waiting_for_the_view
     let watch = watched(&mut runtime, &video).await;
     attempt_finished(&mut runtime).await;
     let frames = pipe_opened(&mut requests).await;
-    for _ in 0..=crate::video::SHOWN_QUEUE {
-        frames.send(b"\0{\"tabs\":[]}".to_vec()).await.unwrap();
-    }
-    // The carrier took every frame, but the display has no slot for the last.
-    drop(frames.reserve_many(frames.max_capacity()).await.unwrap());
-    assert_eq!(watch.shown.capacity(), 0);
+    let state = Bytes::from_static(b"\0{\"tabs\":[]}");
+    let fill = async |display: &crate::video::VideoWatch| {
+        for _ in 0..=crate::video::SHOWN_QUEUE {
+            frames.send(state.to_vec()).await.unwrap();
+        }
+        // The carrier took every frame, but the display has no slot for the last.
+        drop(frames.reserve_many(frames.max_capacity()).await.unwrap());
+        assert_eq!(display.shown.capacity(), 0);
+    };
+    fill(&watch).await;
+    let mut replacement = watched(&mut runtime, &video).await;
+    timeout(Duration::from_secs(5), async {
+        watch.took.closed().await;
+        assert_eq!(
+            replacement.shown.recv().await,
+            Some(crate::video::Shown::Message(state.clone()))
+        );
+    })
+    .await
+    .expect("stalled display kept the replacement from watching");
+    fill(&replacement).await;
     runtime
         .close_document(&Command::DocumentClose {
             request_id: Uuid::now_v7().to_string(),
@@ -1476,7 +1491,7 @@ async fn closing_a_full_display_releases_the_stream_without_waiting_for_the_view
     timeout(Duration::from_secs(5), frames.closed())
         .await
         .expect("a closed pipe retained the stream");
-    assert!(watch.took.is_closed());
+    assert!(replacement.took.is_closed());
 }
 
 #[tokio::test(start_paused = true)]
