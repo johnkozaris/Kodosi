@@ -577,12 +577,18 @@ enum ProviderAction {
     History {
         provider: Provider,
         directory: PathBuf,
+        /// Continue from nextCursor in the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
     },
     /// Print a saved conversation.
     Read {
         provider: Provider,
         conversation: Uuid,
         directory: PathBuf,
+        /// Read the earlier page ending at nextBeforeByte.
+        #[arg(long)]
+        before_byte: Option<u64>,
     },
 }
 
@@ -1958,15 +1964,17 @@ fn provider_command(action: ProviderAction, request: &str) -> Result<Value> {
         ProviderAction::History {
             provider,
             directory,
+            cursor,
         } => {
-            json!({"type":"provider.discoverConversations","requestId":request,"provider":provider,"workingDirectory":path(Some(directory))?})
+            json!({"type":"provider.discoverConversations","requestId":request,"cursor":cursor,"provider":provider,"workingDirectory":path(Some(directory))?})
         }
         ProviderAction::Read {
             provider,
             conversation,
             directory,
+            before_byte,
         } => {
-            json!({"type":"provider.readConversation","requestId":request,"provider":provider,"nativeConversationId":conversation,"workingDirectory":path(Some(directory))?})
+            json!({"type":"provider.readConversation","requestId":request,"beforeByte":before_byte,"provider":provider,"nativeConversationId":conversation,"workingDirectory":path(Some(directory))?})
         }
     })
 }

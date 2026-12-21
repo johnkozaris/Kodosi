@@ -93,13 +93,13 @@ async fn claude_path_encoding_collision_does_not_authorize_another_directory() {
     );
     let root = home.path().join(".claude");
     let stale = format!("claude:{}", id(1));
-    assert!(catalog::discover(&root, Provider::Claude, None, Some(&stale), None, None).is_err());
+    assert!(history::discover(&root, Provider::Claude, None, Some(&stale), None, None).is_err());
     claude_transcript(home.path(), &first, 1, "");
     assert_eq!(
-        discover(
+        discover_history(
             &home.path().join(".claude"),
             Provider::Claude,
-            second.to_str().unwrap(),
+            second.to_str(),
             None,
             None,
             None
@@ -179,10 +179,10 @@ async fn copilot_catalog_reader_and_resume_are_read_only() {
     db.execute_batch("UPDATE schema_version SET version = 8; ALTER TABLE sessions ADD COLUMN host_type TEXT; ALTER TABLE sessions ADD COLUMN repository TEXT; ALTER TABLE sessions ADD COLUMN branch TEXT;").unwrap();
     drop(db);
     let database_bytes = fs::read(&database).unwrap();
-    let list = discover(
+    let list = discover_history(
         &home.path().join(".copilot"),
         Provider::Copilot,
-        directory.to_str().unwrap(),
+        directory.to_str(),
         None,
         None,
         None,
@@ -289,10 +289,10 @@ async fn copilot_missing_columns_or_active_session_is_not_resumed() {
     db.execute("ALTER TABLE sessions DROP COLUMN cwd", [])
         .unwrap();
     assert!(
-        discover(
+        discover_history(
             &home.path().join(".copilot"),
             Provider::Copilot,
-            directory.to_str().unwrap(),
+            directory.to_str(),
             None,
             None,
             None
@@ -575,7 +575,7 @@ fn copilot_history_skips_unreadable_titles_of_removed_transcripts() {
     )
     .unwrap();
     let list = |folder: Option<&Path>| {
-        catalog::discover(&root, Provider::Copilot, folder, None, Some(1), None).unwrap()
+        history::discover(&root, Provider::Copilot, folder, None, Some(1), None).unwrap()
     };
     let first = list(Some(&directory));
     assert_eq!(first.items.len(), 1);
@@ -612,7 +612,7 @@ fn copilot_history_and_folder_page_over_readable_sessions_in_the_same_order() {
     )
     .unwrap();
     let list = |folder: Option<&Path>, cursor: Option<&str>, budget| {
-        catalog::discover(&root, Provider::Copilot, folder, cursor, Some(2), budget)
+        history::discover(&root, Provider::Copilot, folder, cursor, Some(2), budget)
     };
     let folder = Some(directory.as_path());
     let first = list(folder, None, None).unwrap();

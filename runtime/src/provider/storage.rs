@@ -11,8 +11,8 @@ use super::{ConversationRef, Provider, decode};
 
 pub(super) const MAX_DIRECTORY_ENTRIES: usize = 4_096;
 const COPILOT_INDEX: &str = "session-store.db";
-pub(super) const MAX_IDENTITY_BYTES: u64 = 16 * 1024;
-pub(super) const MAX_CATALOG_BYTES: u64 = MAX_IDENTITY_BYTES * 2 + 1;
+const MAX_IDENTITY_BYTES: u64 = 16 * 1024;
+const MAX_CATALOG_BYTES: u64 = MAX_IDENTITY_BYTES * 2 + 1;
 
 pub(super) fn canonical_directory(value: &str) -> Result<PathBuf, String> {
     let path = Path::new(value);
@@ -132,7 +132,7 @@ pub(super) fn conversation_file(
         Provider::Claude => {
             let project = open_directory(&root, &encoded_claude_directory(directory)?)?;
             let mut file = open_file(&project, &format!("{id}.jsonl"))?;
-            let cwd = claude_directory(&mut file, MAX_IDENTITY_BYTES)?;
+            let cwd = claude_directory(&mut file)?;
             if cwd.as_deref() != Some(directory) {
                 return Err(
                     "Claude conversation does not belong to this working directory".to_owned(),
@@ -154,9 +154,9 @@ pub(super) fn conversation_file(
     }
 }
 
-pub(super) fn claude_directory(file: &mut File, maximum: u64) -> Result<Option<PathBuf>, String> {
+fn claude_directory(file: &mut File) -> Result<Option<PathBuf>, String> {
     let mut bytes = Vec::new();
-    file.take(maximum)
+    file.take(MAX_IDENTITY_BYTES)
         .read_to_end(&mut bytes)
         .map_err(|error| format!("Could not read conversation identity: {error}"))?;
     claude_directory_from_bytes(&bytes)
@@ -305,7 +305,7 @@ pub(super) fn bounded(label: &str, value: usize, maximum: usize) -> Result<usize
     Ok(value)
 }
 
-pub(super) fn timestamp(value: SystemTime) -> Option<String> {
+fn timestamp(value: SystemTime) -> Option<String> {
     time::UtcDateTime::from(value)
         .format(&time::format_description::well_known::Rfc3339)
         .ok()

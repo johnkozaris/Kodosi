@@ -1,6 +1,4 @@
 #[cfg(feature = "host")]
-mod catalog;
-#[cfg(feature = "host")]
 mod codex;
 #[cfg(feature = "host")]
 mod config;
@@ -109,26 +107,6 @@ pub struct ProviderInfo {
 }
 
 #[cfg(feature = "host")]
-pub async fn discover(
-    state_root: &Path,
-    provider: Provider,
-    working_directory: &str,
-    cursor: Option<&str>,
-    limit: Option<usize>,
-    max_bytes: Option<usize>,
-) -> Result<ConversationListPage, String> {
-    discover_history(
-        state_root,
-        provider,
-        Some(working_directory),
-        cursor,
-        limit,
-        max_bytes,
-    )
-    .await
-}
-
-#[cfg(feature = "host")]
 pub async fn discover_history(
     state_root: &Path,
     provider: Provider,
@@ -137,11 +115,15 @@ pub async fn discover_history(
     limit: Option<usize>,
     max_bytes: Option<usize>,
 ) -> Result<ConversationListPage, String> {
-    let directory = directory.map(storage::canonical_directory).transpose()?;
+    let directory = directory.map(str::to_owned);
     let state_root = state_root.to_owned();
     let cursor = cursor.map(str::to_owned);
     tokio::task::spawn_blocking(move || {
-        catalog::discover(
+        let directory = directory
+            .as_deref()
+            .map(storage::canonical_directory)
+            .transpose()?;
+        history::discover(
             &state_root,
             provider,
             directory.as_deref(),

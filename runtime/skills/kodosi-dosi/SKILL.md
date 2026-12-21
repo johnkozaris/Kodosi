@@ -31,7 +31,9 @@ description: "Dosi's Kodosi CLI commands: inspect and control sessions, agents, 
   signed-in accounts.
 - `kodosi provider history claude <folder>` and
   `kodosi provider read claude <conversation> <folder>`: browse saved Claude Code conversations
-  (`copilot` works identically).
+  (`copilot` works identically). In `--json` output, pass `result.nextCursor` to `history --cursor`
+  for more conversations, even if this batch is empty. Pass `result.nextBeforeByte` to
+  `read --before-byte` for earlier messages.
 - `kodosi project list`, `kodosi project --project <name> context`, and
   `kodosi --json project --project <name> read`: list projects, inspect project state, and read
   project chat.
