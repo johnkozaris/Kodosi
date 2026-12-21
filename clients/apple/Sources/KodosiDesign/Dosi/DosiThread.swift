@@ -24,7 +24,7 @@ private struct DosiRow: Identifiable, Equatable {
         }
     }
 
-    @MainActor func matches(_ query: String, in dosi: DosiStore) -> [ChatFindHit] {
+    @MainActor func matches(_ query: String, in dosi: DosiStore?) -> [ChatFindHit] {
         switch kind {
         case .divider, .footer:
             return []
@@ -41,10 +41,10 @@ private struct DosiRow: Identifiable, Equatable {
         }
     }
 
-    @MainActor private static func itemMatches(_ item: DosiItem, query: String, in dosi: DosiStore) -> Bool {
+    @MainActor private static func itemMatches(_ item: DosiItem, query: String, in dosi: DosiStore?) -> Bool {
         let words: [String] = switch item.body {
         case let .person(text, attachments): [text] + attachments.map(\.name)
-        case let .text(text, _), let .reasoning(text, _, _): [dosi.writing(item.id)?.text ?? text]
+        case let .text(text, _), let .reasoning(text, _, _): [dosi?.writing(item.id)?.text ?? text]
         case let .tool(tool): [tool.target?.value, tool.text, tool.output].compactMap(\.self)
         case let .notice(notice): [notice.text ?? ""]
         case let .question(question): [question.question] + question.options + (question.answer ?? [])
@@ -141,7 +141,7 @@ public struct DosiThread: View {
         let welcome = items.isEmpty && place.dosi.snapshot != nil
         let live = place.dosi.busy ? items.last?.turn : nil
         let rows = DosiRow.visible(in: place.dosi)
-        let hits = finding && !query.isEmpty ? rows.flatMap { $0.matches(query, in: place.dosi) } : []
+        let hits = finding && !query.isEmpty ? rows.flatMap { $0.matches(query, in: onScreen ? place.dosi : nil) } : []
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
         let person = items.last {
             if case .person = $0.body {

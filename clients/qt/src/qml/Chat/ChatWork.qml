@@ -13,6 +13,7 @@ Column {
     required property Models.SessionChat chat
     required property Look look
     property string findTarget: ""
+    property bool locating: false
     readonly property bool open: chat.opened.indexOf(line.id) >= 0
     readonly property bool railOpen: chat.opened.indexOf(line.id + ".rail") >= 0
     readonly property bool thoughtOpen: chat.opened.indexOf(line.id + ".thought") >= 0
@@ -25,10 +26,26 @@ Column {
     readonly property bool showRail: !hasChips || railOpen
 
     signal held()
+    signal stepLocated(Item step)
     signal linkActivated(string link)
     signal pictureOpened(string name)
 
     spacing: 6
+
+    // The outer ListView positions an entire group, which can span many screens.
+    onLocatingChanged: if (locating) Qt.callLater(locateStep)
+    function locateStep(): void {
+        if (!locating || !open)
+            return
+        railColumn.forceLayout()
+        details.forceLayout()
+        root.forceLayout()
+        const index = railEntries.findIndex(step => step.id === findTarget
+            || (step.kind === "fileBatch" && findTarget.startsWith(step.id + ":")))
+        const part = findTarget === line.id + ".thought" ? thought : index >= 0 ? steps.itemAt(index) : null
+        if (part)
+            stepLocated(part)
+    }
 
     component ChangedFilesPanel: Column {
         id: panel
@@ -62,7 +79,8 @@ Column {
         readonly property var filtered: {
             const needle = query.trim().toLowerCase()
             return (files || []).filter(f =>
-                (!scope || f.topDir === scope) && (!needle || (f.path || "").toLowerCase().includes(needle)))
+                (targetKey && (f.id || f.path) === targetKey)
+                || ((!scope || f.topDir === scope) && (!needle || (f.path || "").toLowerCase().includes(needle))))
         }
 
         width: parent.width
@@ -194,11 +212,26 @@ Column {
                         }
                     }
                     ListView {
+                        id: fileList
                         width: parent.width
                         height: Math.min(220, contentHeight)
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         model: panel.filtered
+                        function showMatch(): void {
+                            if (!panel.targetKey)
+                                return
+                            const index = panel.filtered.findIndex(file => (file.id || file.path) === panel.targetKey)
+                            if (index >= 0) {
+                                forceLayout()
+                                positionViewAtIndex(index, ListView.Beginning)
+                            }
+                        }
+                        Component.onCompleted: Qt.callLater(showMatch)
+                        Connections {
+                            target: panel
+                            function onTargetKeyChanged() { Qt.callLater(fileList.showMatch) }
+                        }
                         ScrollBar.vertical: KScrollBar {}
 
                         delegate: Column {
@@ -379,6 +412,7 @@ Column {
     }
 
     Column {
+        id: details
         visible: root.open
         width: root.width
         spacing: 8
@@ -477,6 +511,7 @@ Column {
         }
 
         Loader {
+            id: thought
             active: root.open && (root.thoughtOnly || (root.thoughtOpen && root.reasoning.length > 0))
             visible: active
             width: parent.width
@@ -536,7 +571,9 @@ Column {
                 spacing: 2
 
                 Repeater {
+                    id: steps
                     model: Models.KeyedList { values: root.open && root.showRail ? root.railEntries : [] }
+                    onCountChanged: if (root.locating) Qt.callLater(root.locateStep)
 
                     Loader {
                         id: entryLoader

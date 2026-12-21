@@ -163,6 +163,7 @@ Item {
 
     ChatFindBar {
         id: findBar
+        property bool locatingStep: false
 
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
@@ -175,11 +176,19 @@ Item {
             root.finishedFinding()
         }
         onCurrentHitChanged: {
+            locatingStep = false
             if (currentHit) {
                 root.hold()
                 root.revealHit(currentHit.row, currentHit.target)
-                Qt.callLater(() => { if (findBar.matchRow >= 0) list.positionViewAtIndex(findBar.matchRow, ListView.Center) })
+                Qt.callLater(findBar.positionMatch)
             }
+        }
+        function positionMatch(): void {
+            if (matchRow < 0 || !visible)
+                return
+            list.forceLayout()
+            list.positionViewAtIndex(matchRow, ListView.Center)
+            locatingStep = root.chat.thread.value(matchRow)?.kind === "work"
         }
     }
     ChatMessageMenu {
@@ -950,6 +959,19 @@ Item {
                     chat: root.chat
                     look: root.look
                     findTarget: entry.index === findBar.matchRow ? findBar.matchTarget : ""
+                    locating: findBar.locatingStep && findTarget.length > 0
+                    onStepLocated: step => {
+                        if (!locating)
+                            return
+                        findBar.locatingStep = false
+                        if (list.moving)
+                            return
+                        list.forceLayout()
+                        const top = step.mapToItem(list.contentItem, 0, 0).y
+                        const bottom = list.originY + list.contentHeight - list.height
+                        const margin = Math.max(8, (list.height - step.height) / 2)
+                        list.contentY = Math.max(list.originY, Math.min(top - margin, bottom))
+                    }
                     onHeld: root.hold()
                     onLinkActivated: link => root.linkActivated(link)
                     onPictureOpened: name => root.pictureOpened(name)

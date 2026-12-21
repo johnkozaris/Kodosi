@@ -10,6 +10,10 @@ struct ChatSessionOpener {
     let open: (String) -> Void
 }
 
+public extension EnvironmentValues {
+    @Entry var chatTileCount = 1
+}
+
 extension EnvironmentValues {
     @Entry var chatCanvas: ChatCanvas?
     @Entry var chatDraft: SessionChat?
@@ -142,7 +146,7 @@ struct ChatFindHit: Equatable {
 }
 
 extension ChatRow {
-    func findCandidates(_ query: String) -> [ChatFindHit] {
+    func findCandidates(_ query: String, streaming: Bool) -> [ChatFindHit] {
         let one = [ChatFindHit(row: id, target: id)]
         func contains(_ text: String) -> Bool {
             text.localizedCaseInsensitiveContains(query)
@@ -151,7 +155,7 @@ extension ChatRow {
             items.compactMap { item in
                 switch item.body {
                 case let .tool(tool):
-                    if tool.liveText != nil {
+                    if streaming, tool.liveText != nil {
                         let header = if case let .command(command, _, _)? = tool.detail {
                             command
                         } else {
@@ -162,7 +166,7 @@ extension ChatRow {
                     }
                     return tool.searchWords.contains(where: contains) ? ChatFindHit(row: id, target: item.id) : nil
                 case let .reasoning(text, live):
-                    return live || contains(text) ? ChatFindHit(row: id, target: item.id) : nil
+                    return streaming && live || contains(text) ? ChatFindHit(row: id, target: item.id) : nil
                 default:
                     return nil
                 }
@@ -173,8 +177,8 @@ extension ChatRow {
             let relayWords = said.relay.map { [$0.person, $0.agentLabel, $0.session, $0.project] } ?? []
             return contains(said.text) || said.files.contains { contains($0.name) } || relayWords.contains(where: contains) ? one : []
         case let .answer(text, live, _), let .plan(text, live, _):
-            return live || contains(text) ? one : []
-        case .reasoning: return one
+            return streaming && live || contains(text) ? one : []
+        case let .reasoning(text): return streaming || contains(text) ? one : []
         case let .pictures(_, text): return contains(text) ? one : []
         case let .work(items, _): return trailHits(items)
         case let .canvasFile(_, name): return contains(name) ? one : []
@@ -229,27 +233,29 @@ struct ChatFindLine: PreferenceKey {
     }
 }
 
-private struct ChatLineTarget<Token: Equatable>: Equatable {
-    let token: Token
-    let viewport: CGSize
-}
-
-private struct ChatLineScroller<Token: Equatable>: View {
+private struct ChatLineScroller: ViewModifier {
     let position: Binding<ScrollPosition>
-    let token: Token
-    let offset: CGFloat
-    @State private var revealed: Token?
+    let token: String?
+    @State private var revealed: String?
 
-    var body: some View {
-        Color.clear
-            .onAppear { scrollIfNeeded() }
-            .onChange(of: token) { _, _ in scrollIfNeeded() }
-    }
-
-    private func scrollIfNeeded() {
-        guard revealed != token else { return }
-        revealed = token
-        position.wrappedValue.scrollTo(y: offset)
+    func body(content: Content) -> some View {
+        content.overlayPreferenceValue(ChatFindLine.self) { point in
+            if let point, let token {
+                GeometryReader { proxy in
+                    if let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) {
+                        let end = max(0, proxy.size.height - viewport.height)
+                        let offset = min(end, max(0, proxy[point].y - viewport.height / 2))
+                        Color.clear.onChange(of: token, initial: true) {
+                            guard revealed != token else { return }
+                            revealed = token
+                            position.wrappedValue.scrollTo(y: offset)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+            }
+        }
+        .onChange(of: token) { if token == nil { revealed = nil } }
     }
 }
 
@@ -271,20 +277,8 @@ extension View {
         }
     }
 
-    func scrollToChatLine(_ position: Binding<ScrollPosition>, token: some Equatable) -> some View {
-        overlayPreferenceValue(ChatFindLine.self) { point in
-            if let point {
-                GeometryReader { proxy in
-                    if let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) {
-                        let end = max(0, proxy.size.height - viewport.height)
-                        let offset = min(end, max(0, proxy[point].y - viewport.height / 2))
-                        let target = ChatLineTarget(token: token, viewport: viewport.size)
-                        ChatLineScroller(position: position, token: target, offset: offset)
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-        }
+    func scrollToChatLine(_ position: Binding<ScrollPosition>, token: String?) -> some View {
+        modifier(ChatLineScroller(position: position, token: token))
     }
 }
 

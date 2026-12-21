@@ -88,8 +88,8 @@ struct ChatThread: View {
         let starting = chat.queued.first(where: \.starting)
         let history = chat.transcript(observing: onScreen)
         let rows = ChatRow.rows(history.rows, items: history.items, starting: starting)
-        // Occluding a window pauses transcript updates, but must not reset Find or its scroll target.
-        let candidates = finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query) } : []
+        // Covered windows search the snapshot without subscribing to each streamed word.
+        let candidates = finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query, streaming: onScreen) } : []
         ChatTranscript(chat: chat, agent: agent, me: me,
                        turns: ChatTurn.turns(rows, now: chat.now != nil), starting: starting?.id,
                        candidates: candidates, wantsNextTurn: $wantsNextTurn, finding: $finding, query: $query)
@@ -98,6 +98,7 @@ struct ChatThread: View {
 
 private struct ChatTranscript: View {
     @Environment(\.theme) private var theme
+    @Environment(\.chatTileCount) private var tileCount
     @Environment(\.onScreen) private var onScreen
     @Environment(\.scenePhase) private var scenePhase
     let chat: SessionChat
@@ -117,8 +118,9 @@ private struct ChatTranscript: View {
     var body: some View {
         let newest = turns.last?.lines.first?.person
         let latest = turns.lazy.flatMap(\.lines).last(where: \.closesAnswer)?.id
-        let hits = candidates.filter { $0.matches(query, in: chat) }
+        let hits = onScreen ? candidates.filter { $0.matches(query, in: chat) } : candidates
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
+        let reveal = hit.map { "\(tileCount):\($0.row):\($0.target):\(query)" }
         return VStack(spacing: 0) {
             if finding {
                 ChatFindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
@@ -142,7 +144,7 @@ private struct ChatTranscript: View {
                         .environment(\.measuresProseBlocks, true)
                         .padding(.horizontal, 14).padding(.top, 6)
                         .chatColumn()
-                        .scrollToChatLine($position, token: hit.map { "\($0.row):\($0.target):\(query)" })
+                        .scrollToChatLine($position, token: reveal)
                         // A lazy end marker can land beyond the last turn as its estimated height changes.
                         Color.clear.frame(height: 16).id("latest")
                     }
@@ -185,8 +187,8 @@ private struct ChatTranscript: View {
                         wantsNextTurn = false
                     }
                 }
-                .onChange(of: hit) { _, selected in
-                    if let selected, let turn = turns.first(where: { $0.lines.contains { $0.id == selected.row } }) {
+                .onChange(of: reveal) {
+                    if let hit, let turn = turns.first(where: { $0.lines.contains { $0.id == hit.row } }) {
                         following = false
                         reader.scrollTo(turn.id, anchor: .top)
                     }

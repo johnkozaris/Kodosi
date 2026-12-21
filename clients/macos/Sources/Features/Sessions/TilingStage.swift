@@ -55,6 +55,7 @@ struct TilingStage: View {
                         }
                         .environment(\.terminalTileVisible, visible)
                         .environment(\.terminalAlone, alone)
+                        .environment(\.chatTileCount, alone ? 1 : ids.count)
                         .terminalScope(session.terminalLook)
                         .overlay {
                             RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
