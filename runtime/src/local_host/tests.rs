@@ -80,6 +80,34 @@ async fn a_host_names_itself_to_another_version_and_stops_for_it() {
 }
 
 #[tokio::test]
+async fn a_cancelled_restart_releases_the_host_and_a_new_session_blocks_the_retry() {
+    let (_storage, root, handle) = hosted(HostKind::Background).await;
+    let snapshot = handle.snapshot().await.unwrap();
+    assert_eq!(local_sessions(&snapshot), 0);
+    let restart = handle.request_host_stop(false, false).await.unwrap();
+    let scope = &snapshot[0];
+    handle
+        .try_send(
+            serde_json::from_value(json!({
+                "type":"session.create", "requestId":Uuid::now_v7(), "name":"New terminal",
+                "accountEpoch":scope.account_epoch, "accountUserId":scope.account_user_id
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    drop(restart);
+    assert!(matches!(
+        handle.request_host_stop(false, false).await,
+        Err(Error::Busy | Error::HostBusy(_))
+    ));
+    assert!(matches!(
+        stop_other_host(&root, false, false).await,
+        Err(Error::HostBusy(_))
+    ));
+    stop_other_host(&root, true, false).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_client_names_an_older_host() {
     let storage = tempfile::tempdir().unwrap();
     let root = kodosi_os::fs::canonicalize(storage.path()).unwrap();

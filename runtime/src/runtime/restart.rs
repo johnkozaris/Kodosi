@@ -7,9 +7,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Completion, Runtime, TerminalTarget, messages};
-use crate::Result;
 use crate::protocol::SessionEntry;
 use crate::terminal::{ProgramState, Waiting};
+use crate::{Error, HostKind, Result};
 
 const READY_WITHIN: Duration = Duration::from_secs(120);
 const QUIET_FOR: Duration = Duration::from_secs(120);
@@ -169,18 +169,41 @@ impl Runtime {
         )
     }
 
-    pub(super) fn tell_restart(&mut self) {
-        let now = Instant::now();
-        let (stopping, used) = self.restart_cost();
-        let used = used
-            || !self.creating.is_empty()
+    pub(super) fn allow_host_stop(&self, force: bool) -> Result<()> {
+        if self.config.host == HostKind::Foreground {
+            return Err(Error::HostBusy(text!(
+                "You started this host with `kodosi host`. Stop it from its terminal."
+            )));
+        }
+        if force {
+            return Ok(());
+        }
+        if !self.local.is_empty() {
+            return Err(Error::HostBusy(text!(
+                "Sessions that still run on this host: {count}. Close them first.",
+                count = self.local.len()
+            )));
+        }
+        if self.host_busy() {
+            return Err(Error::Busy);
+        }
+        Ok(())
+    }
+
+    fn host_busy(&self) -> bool {
+        !self.creating.is_empty()
             || !self.restart.continuing.is_empty()
             || self.services.screen.keeps_a_desktop()
             || self.services.desktop.busy()
             || self.dosi.works()
             || self.meeting.is_some()
-            || self.power.installing();
-        let quiet = if stopping == 0 && !used && self.attention.away() {
+            || self.power.installing()
+    }
+
+    pub(super) fn tell_restart(&mut self) {
+        let now = Instant::now();
+        let (stopping, used) = self.restart_cost();
+        let quiet = if stopping == 0 && !used && !self.host_busy() && self.attention.away() {
             let since = *self.restart.quiet_since.get_or_insert(now);
             now.duration_since(since) >= QUIET_FOR
         } else {

@@ -196,7 +196,7 @@ async fn serve_connection(
         )
         .await;
         if let Ok(Ok(ClientRequest::Stop { force, update })) = request {
-            stop(&mut stream, &runtime, host, force, update).await?;
+            stop(&mut stream, &runtime, force, update).await?;
         }
         return Ok(());
     }
@@ -259,25 +259,17 @@ async fn serve_connection(
 async fn stop<W: AsyncWrite + Unpin + Send>(
     writer: &mut W,
     runtime: &RuntimeHandle,
-    host: HostDescription,
     force: bool,
     update: bool,
 ) -> Result<bool> {
-    let open = local_sessions(&runtime.snapshot().await?);
-    match stop_permission(host.kind, force, open) {
-        Ok(()) => {
+    match runtime.request_host_stop(force, update).await {
+        Ok(commit) => {
             write_json(writer, &json!({"kind":"stopping"})).await?;
-            let stopping = runtime.clone();
-            tokio::spawn(async move {
-                if update {
-                    stopping.shutdown_for_update().await;
-                } else {
-                    stopping.shutdown().await;
-                }
-            });
+            let _ = commit.send(());
             Ok(true)
         }
-        Err(message) => {
+        Err(error) => {
+            let message = error.text();
             write_json(
                 writer,
                 &json!({"kind":"rejected","operation":"host.stop","message":message}),
@@ -334,7 +326,7 @@ async fn serve_commands(
                         }
                     }
                     ClientRequest::Stop{force,update}=>{
-                        if stop(&mut writer,&runtime,host,force,update).await? {
+                        if stop(&mut writer,&runtime,force,update).await? {
                             return Ok(());
                         }
                     }

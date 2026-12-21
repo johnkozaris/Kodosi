@@ -170,7 +170,7 @@ public:
     void startAsync(std::function<void(Result)> completion);
     void stop() noexcept;
     void quit(bool update = false) noexcept;
-    void stopHostAsync(std::function<void(HostStop)> completion);
+    void stopHostAsync(bool force, std::function<void(HostStop)> completion);
     // Callbacks can run synchronously under the runtime's lock, so holding a mutex they take across send() deadlocks.
     [[nodiscard]] Result send(QByteArrayView json) override;
     void watch(const QString& pipe, std::shared_ptr<VideoSink> sink) override;

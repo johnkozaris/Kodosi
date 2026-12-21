@@ -32,7 +32,7 @@ public:
     using Completion = std::function<void(RuntimeBridge::Result)>;
     using StartOperation = std::function<void(Completion)>;
     using StopOperation = std::function<void(bool update)>;
-    using StopHostOperation = std::function<void(std::function<void(HostStop)>)>;
+    using StopHostOperation = std::function<void(bool force, std::function<void(HostStop)>)>;
 
     explicit ApplicationLifecycleModel(
         RuntimeBridge& runtime,

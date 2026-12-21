@@ -267,11 +267,16 @@ final class AppDependencies {
         guard case let .hostOutdated(failure) = appState else { return }
         errorMessage = nil
         appState = .launching
+        // Only the explicit “end its sessions” action may force a stop.
+        let force = failure.hostTerminals > 0
         Task { [weak self] in
-            let result = await HostStopResult.stopHost(force: true)
+            let result = await HostStopResult.stopHost(force: force)
             guard let self else { return }
             switch result {
             case .accepted, .unreachable:
+                retryStartup()
+            case .refused where !force:
+                // Refresh the warning if a session opened since the handshake.
                 retryStartup()
             case .refused:
                 errorMessage = String(localized: "The earlier Kodosi did not stop.")

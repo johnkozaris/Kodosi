@@ -20,8 +20,8 @@ ApplicationLifecycleModel::ApplicationLifecycleModel(
               runtime.startAsync(std::move(completion));
           },
           [&runtime](bool update) { runtime.quit(update); },
-          [&runtime](std::function<void(HostStop)> completion) {
-              runtime.stopHostAsync(std::move(completion));
+          [&runtime](bool force, std::function<void(HostStop)> completion) {
+              runtime.stopHostAsync(force, std::move(completion));
           },
           parent)
 {
@@ -189,7 +189,8 @@ void ApplicationLifecycleModel::restartHost()
     m_errorText.clear();
     emit stateChanged();
     QPointer<ApplicationLifecycleModel> guard(this);
-    m_stopHostOperation([guard, token](HostStop result) {
+    // Only the explicit “end its sessions” action may force a stop.
+    m_stopHostOperation(m_outdatedHost->terminals > 0, [guard, token](HostStop result) {
         if (guard != nullptr)
             guard->completeHostStop(token, result);
     });
@@ -201,7 +202,8 @@ void ApplicationLifecycleModel::completeHostStop(const std::uint64_t token, cons
     if (m_stopping || !m_attemptInFlight || token != m_attemptToken) {
         return;
     }
-    if (result == HostStop::Stopped) {
+    // Refresh the warning if a session opened since the handshake.
+    if (result == HostStop::Stopped || (result == HostStop::Refused && hostSessions() == 0)) {
         executeAttempt(token);
         return;
     }

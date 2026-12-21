@@ -138,28 +138,6 @@ pub(crate) fn local_sessions(events: &[Event]) -> usize {
         .unwrap_or(0)
 }
 
-fn stop_permission(
-    kind: HostKind,
-    force: bool,
-    local_sessions: usize,
-) -> std::result::Result<(), crate::text::Text> {
-    if kind == HostKind::Foreground {
-        return Err(text!(
-            "You started this host with `kodosi host`. Stop it from its terminal."
-        ));
-    }
-    if force {
-        return Ok(());
-    }
-    if local_sessions > 0 {
-        return Err(text!(
-            "Sessions that still run on this host: {count}. Close them first.",
-            count = local_sessions
-        ));
-    }
-    Ok(())
-}
-
 mod app;
 mod client;
 mod framing;

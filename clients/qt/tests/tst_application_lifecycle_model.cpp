@@ -102,7 +102,10 @@ void ApplicationLifecycleModelTest::anOutdatedHostRestartsOnlyWhenItRunsInTheBac
             }
         },
         [](bool) {},
-        [&](std::function<void(kodosi::HostStop)> completion) { stopping = std::move(completion); });
+        [&](bool force, std::function<void(kodosi::HostStop)> completion) {
+            QVERIFY(force);
+            stopping = std::move(completion);
+        });
 
     model.beginInitialStart();
     QTRY_COMPARE(model.state(), State::Failed);
@@ -148,7 +151,8 @@ void ApplicationLifecycleModelTest::anOutdatedHostThatComesBackIsRestartedOnlyOn
                 kodosi::RuntimeFailure { .ffiResult = -1, .message = QStringLiteral("old"), .outdatedHost = outdated }));
         },
         [](bool) {},
-        [&](std::function<void(kodosi::HostStop)> completion) {
+        [&](bool force, std::function<void(kodosi::HostStop)> completion) {
+            QVERIFY(!force);
             ++stops;
             completion(kodosi::HostStop::Stopped);
         });

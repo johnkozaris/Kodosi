@@ -217,6 +217,12 @@ enum Request {
     Shutdown {
         update: bool,
     },
+    #[cfg(feature = "host")]
+    StopHost {
+        force: bool,
+        update: bool,
+        reply: oneshot::Sender<Result<oneshot::Sender<()>>>,
+    },
     #[cfg(feature = "talk")]
     Talk(TalkInput),
 }
@@ -531,12 +537,26 @@ impl RuntimeHandle {
     }
 
     async fn stop(&self, update: bool) {
-        let mut stopped = self.stopped.clone();
-        if *stopped.borrow() {
+        if *self.stopped.borrow() {
             return;
         }
         drop(self.commands.send(Request::Shutdown { update }).await);
-        drop(stopped.wait_for(|stopped| *stopped).await);
+        self.stopped().await;
+    }
+
+    #[cfg(feature = "host")]
+    pub(crate) async fn request_host_stop(
+        &self,
+        force: bool,
+        update: bool,
+    ) -> Result<oneshot::Sender<()>> {
+        let (reply, response) = oneshot::channel();
+        self.send(Request::StopHost {
+            force,
+            update,
+            reply,
+        })?;
+        response.await.map_err(|_| Error::Stopped)?
     }
 
     fn input_permit(&self, bytes: &Bytes) -> Result<OwnedSemaphorePermit> {
@@ -2788,6 +2808,20 @@ impl Runtime {
                             for_update = update;
                             break;
                         }
+                        #[cfg(feature = "host")]
+                        Some(Request::StopHost { force, update, reply }) => {
+                            if let Err(error) = self.allow_host_stop(force) {
+                                drop(reply.send(Err(error)));
+                                continue;
+                            }
+                            // Keep session creation serialized with the bounded IPC reply.
+                            // A failed write drops the sender and cancels the stop.
+                            let (commit, written) = oneshot::channel();
+                            if reply.send(Ok(commit)).is_ok() && written.await.is_ok() {
+                                for_update = update;
+                                break;
+                            }
+                        }
                         Some(Request::Command { envelope, consumer, lifetime, origin }) => {
                             if !lifetime.is_cancelled() {
                                 self.know_consumer(consumer, origin, &lifetime);
@@ -3599,6 +3633,8 @@ impl Runtime {
             Request::Command { .. }
             | Request::TerminalCommand { .. }
             | Request::Shutdown { .. } => {}
+            #[cfg(feature = "host")]
+            Request::StopHost { .. } => {}
         }
     }
 
