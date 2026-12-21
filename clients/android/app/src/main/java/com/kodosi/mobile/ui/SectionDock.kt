@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 
-/** One section of a dock. A [faint] one holds nothing yet and a press starts it. [news] marks something unseen there. */
+/** A [faint] section holds nothing yet. [news] marks something unseen there. */
 data class DockItem(
     val title: String,
     val symbol: AppSymbol,

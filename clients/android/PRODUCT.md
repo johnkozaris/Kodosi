@@ -89,9 +89,9 @@ After you leave the canvas or swipe the capsule away, file edits stay quiet unti
 something again. While open, the canvas follows explicit agent `show` events rather than background
 file edits.
 
-The canvas's switch says what the canvas holds: Files with their count, Browser, and Screen where
-the computer can show one. A kind with nothing yet is fainter, and a tap starts it. The plus after
-the file tabs adds a file, and the key before them shows every file as a card.
+The canvas switch shows Files with their count, Browser, and Screen where the computer can show
+one. Choosing Files opens the Files page even when it is empty. Choose **Add a file** there or use
+the plus after the file tabs to open the picker. The key before the tabs shows every file as a card.
 
 Files open as tabs or cards, with support for adding files via the system file picker, saving a
 copy, removing items, or asking the agent about selected content. Tabs run from the last file

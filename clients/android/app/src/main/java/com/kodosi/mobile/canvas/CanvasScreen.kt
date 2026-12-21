@@ -51,6 +51,7 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
+import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTextButton
@@ -81,9 +82,9 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val drawn = views[sessionId] ?: CanvasDrawn()
-    val part = drawn.current?.let(::canvasPart)
-    val shelf = part == "files" && drawn.shelf
+    val part = if (drawn.emptyFiles) "files" else drawn.current?.let(::canvasPart)
     val shownFile = canvas?.items?.firstOrNull { it.key == drawn.current }
+    val shelf = shownFile != null && drawn.shelf
     val item = shownFile?.takeIf { !shelf }
     var opening by rememberSaveable(sessionId) { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
@@ -152,17 +153,18 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
             }
         }
     }
-    // Shows a kind. One the canvas does not hold yet starts first: a file to pick, the browser, or the screen.
+    val addFile = { add.launch(arrayOf("*/*")) }.takeIf { session?.canControl == true && !working }
     val show: (String) -> Unit = { kind ->
         if (kind != "files") model.video.choose(sessionId, kind)
-        when {
-            canvas?.has(kind) == true -> model.canvas.show(sessionId, kind)
-            kind == "files" -> add.launch(arrayOf("*/*"))
-            else -> scope.launch { model.runAction { model.canvas.start(sessionId, kind) } }
+        if (kind == "files" || canvas?.has(kind) == true) {
+            model.canvas.show(sessionId, kind)
+        } else {
+            scope.launch { model.runAction { model.canvas.start(sessionId, kind) } }
         }
     }
     LaunchedEffect(sessionId, initialKey) {
-        if (opening && part != null && part != "files") model.video.choose(sessionId, part)
+        if (!opening) return@LaunchedEffect
+        if (part != null && part != "files") model.video.choose(sessionId, part)
         opening = false
         if (initialKey == "browser" && canvas?.browser == null && session?.canControl == true) show("browser")
     }
@@ -177,19 +179,22 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }
     }
     LaunchedEffect(drawn.current) { drawn.current?.let { model.canvas.saw(sessionId, it) } }
-    // The kinds the canvas holds, and the ones this person can start there, which are faint until then.
     val parts = listOf("files", "browser", "screen").mapNotNull { kind ->
         val held = canvas?.has(kind) == true
-        val offered = if (kind == "screen") session?.showsScreen == true else session?.canControl == true
+        val offered = when (kind) {
+            "files" -> session != null
+            "screen" -> session?.showsScreen == true
+            else -> session?.canControl == true
+        }
         if (!held && !offered) return@mapNotNull null
         val news = kind != part && drawn.fresh.any { canvasPart(it) == kind }
         kind to when (kind) {
             "files" -> DockItem(
-                stringResource(if (held) R.string.files else R.string.add_file),
+                stringResource(R.string.files),
                 AppSymbol.STACK,
                 canvas?.items.orEmpty().size,
-                !held,
-                news
+                faint = !held && !drawn.emptyFiles,
+                news = news
             )
 
             "browser" -> DockItem(stringResource(R.string.browser), AppSymbol.BROWSER, faint = !held, news = news)
@@ -254,16 +259,16 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                 }
             }
         })
-        if (part == "files" && canvas != null) {
+        if (shownFile != null) {
             CanvasFilesBar(
                 canvas.tabs,
-                shownFile?.key.orEmpty(),
+                shownFile.key,
                 shelf,
                 { model.canvas.shelf(sessionId, !shelf) },
                 choose,
                 remove = { file -> scope.launch { model.runAction { model.canvas.remove(sessionId, file.key) } } },
                 actions = actions,
-                add = if (session.canControl && !working) ({ add.launch(arrayOf("*/*")) }) else null
+                add = addFile
             )
         }
         Unfolding(working) { ProgressCaption(stringResource(R.string.uploading)) }
@@ -277,7 +282,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
             CompositionLocalProvider(LocalLinkOpener provides canvasLinks) {
                 when {
                     shelf -> CanvasShelf(
-                        canvas?.items.orEmpty(),
+                        canvas.items,
                         model.canvas,
                         sessionId,
                         choose,
@@ -325,11 +330,12 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                         session.hostOffline
                     )
 
-                    else -> EmptyState(stringResource(R.string.canvas_empty), symbol = AppSymbol.CANVAS) {
-                        if (session?.canControl == true) {
-                            KodosiTextButton(onClick = { add.launch(arrayOf("*/*")) }) {
-                                Text(stringResource(R.string.add_file))
-                            }
+                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            stringResource(if (drawn.emptyFiles) R.string.files else R.string.canvas_empty),
+                            symbol = if (drawn.emptyFiles) AppSymbol.STACK else AppSymbol.CANVAS
+                        ) {
+                            if (addFile != null) KodosiButton(stringResource(R.string.add_file), addFile)
                         }
                     }
                 }

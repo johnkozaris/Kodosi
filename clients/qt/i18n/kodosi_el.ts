@@ -844,6 +844,10 @@
         <translation>Γίνεται σύνδεση</translation>
     </message>
     <message>
+        <source>No files yet</source>
+        <translation>Δεν υπάρχουν ακόμα αρχεία</translation>
+    </message>
+    <message>
         <source>Open Browser</source>
         <translation>Άνοιγμα browser</translation>
     </message>
@@ -986,10 +990,6 @@
     <message>
         <source>Open Screen</source>
         <translation>Άνοιγμα οθόνης</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>Προσθήκη αρχείου…</translation>
     </message>
 </context>
 <context>

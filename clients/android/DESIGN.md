@@ -25,7 +25,8 @@ and ergonomics:
 - What an agent just showed on a canvas that is not in view appears as itself: the file's sheet and
   its name on one lifted capsule under the canvas key. The capsule is the key that opens it, so it
   has no Open key and no close key; a swipe sends it away, and it goes back into the canvas key by
-  itself, which keeps a dot. The canvas's own section selector shows a kind with nothing yet fainter.
+  itself, which keeps a dot. Empty canvas sections are fainter until selected. An empty Files page
+  has one centered **Add a file** action and no tab strip.
 - The first prompt stays beside Start or just above it while agent settings load. In chat,
   **Latest** has its own space below the messages. With a landscape keyboard, the composer
   puts the draft and Send on one row; file previews and warnings scroll separately above them.

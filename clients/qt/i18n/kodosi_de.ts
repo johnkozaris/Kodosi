@@ -844,6 +844,10 @@
         <translation>Verbindung wird hergestellt</translation>
     </message>
     <message>
+        <source>No files yet</source>
+        <translation>Noch keine Dateien</translation>
+    </message>
+    <message>
         <source>Open Browser</source>
         <translation>Browser öffnen</translation>
     </message>
@@ -986,10 +990,6 @@
     <message>
         <source>Open Screen</source>
         <translation>Bildschirm öffnen</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>Datei hinzufügen…</translation>
     </message>
 </context>
 <context>

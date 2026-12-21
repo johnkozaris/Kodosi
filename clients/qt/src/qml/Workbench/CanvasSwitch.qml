@@ -50,7 +50,7 @@ Item {
         return section === "browser" ? qsTr("Browser") : section === "screen" ? qsTr("Screen") : qsTr("Files");
     }
     function opening(section: string): string {
-        return section === "browser" ? qsTr("Open Browser") : section === "screen" ? qsTr("Open Screen") : qsTr("Add a file…");
+        return section === "browser" ? qsTr("Open Browser") : section === "screen" ? qsTr("Open Screen") : title(section);
     }
     function icon(section: string): string {
         return section === "browser" ? "browser-a" : section === "screen" ? "display" : "stack";
@@ -107,7 +107,7 @@ Item {
         height: KodosiTheme.scaled(24)
         implicitWidth: Math.max(26, face.implicitWidth + (words.length > 0 ? 20 : 14))
         visible: listed
-        opacity: there ? 1 : 0.5
+        opacity: there || selected ? 1 : 0.5
         hoverEnabled: true
         objectName: root.identifier + "." + kind
         Accessible.id: objectName
@@ -195,12 +195,7 @@ Item {
                 visible: key.news
             }
         }
-        onClicked: {
-            if (!there && kind === "files")
-                Models.DesktopFiles.requestFiles(root.sessionId);
-            else
-                root.picked(kind);
-        }
+        onClicked: root.picked(kind)
     }
 
     Timer {

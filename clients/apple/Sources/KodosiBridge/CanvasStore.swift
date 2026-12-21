@@ -9,12 +9,14 @@ public final class CanvasStore {
     private struct Drawn: Equatable {
         let current: String?
         let new: Set<String>
+        let emptyFiles: Bool
         let shelf: Bool
         let opening: Bool
 
         init(_ drawn: [String: Any]) {
             current = drawn["current"] as? String
             new = Set(drawn["new"] as? [String] ?? [])
+            emptyFiles = drawn["emptyFiles"] as? Bool ?? false
             shelf = drawn["shelf"] as? Bool ?? false
             opening = drawn["opening"] as? Bool ?? false
         }
@@ -258,7 +260,7 @@ public final class CanvasStore {
     }
 
     public func showsSomething(_ session: RuntimeSession) -> Bool {
-        watchingWindow(session) || session.canvas?.sections.isEmpty == false
+        watchingWindow(session) || showsEmptyFiles(session.id) || session.canvas?.sections.isEmpty == false
     }
 
     public func watchingWindow(_ session: RuntimeSession) -> Bool {
@@ -358,6 +360,10 @@ public final class CanvasStore {
         stopWatching(session.id)
         step(session.id, ["type": "show", "kind": section.rawValue])
         use(session)
+    }
+
+    public func showsEmptyFiles(_ session: String) -> Bool {
+        drawn[session]?.emptyFiles == true
     }
 
     public func showsShelf(_ session: String) -> Bool {

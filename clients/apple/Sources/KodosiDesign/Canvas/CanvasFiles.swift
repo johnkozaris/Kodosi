@@ -15,6 +15,26 @@ import SwiftUI
     private let closeKey: CGFloat = 16
 #endif
 
+public struct CanvasFilesEmpty: View {
+    private let add: (() -> Void)?
+
+    public init(add: (() -> Void)?) {
+        self.add = add
+    }
+
+    public var body: some View {
+        SessionCanvasEmpty(files: true) {
+            if let add {
+                Button(action: add) {
+                    Label { Text("Add a file…", bundle: .module) } icon: { Image(icon: CanvasSymbol.addFile) }
+                }
+                .buttonStyle(.kodosi(.secondary, size: .small))
+                .accessibilityIdentifier("canvas.files.add")
+            }
+        }
+    }
+}
+
 /// The row above a canvas's files: the key to all of them, a tab for each, and where a file can be added a
 /// plus after the last tab.
 public struct CanvasFilesBar<Actions: View>: View {

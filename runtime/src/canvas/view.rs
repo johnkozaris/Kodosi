@@ -106,11 +106,18 @@ impl Held {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Picked {
+    Item(String),
+    EmptyFiles,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct View {
     held: Held,
-    picked: Option<String>,
+    picked: Option<Picked>,
     last_file: Option<String>,
     /// When each thing had last changed as the person saw it.
     seen: BTreeMap<String, u64>,
@@ -178,6 +185,7 @@ pub enum Action {
 #[serde(rename_all = "camelCase")]
 pub struct Drawn {
     pub current: Option<String>,
+    pub empty_files: bool,
     pub new: Vec<String>,
     pub shelf: bool,
     pub opening: bool,
@@ -237,12 +245,14 @@ pub fn step(mut view: View, action: Action) -> Step {
 
 impl View {
     fn drawn(&self) -> Drawn {
-        let picked = self
-            .picked
-            .as_deref()
-            .filter(|key| self.held.changed(key).is_some());
+        let current = match &self.picked {
+            Some(Picked::EmptyFiles) => None,
+            Some(Picked::Item(key)) if self.held.changed(key).is_some() => Some(key.as_str()),
+            _ => self.held.newest(None),
+        };
         Drawn {
-            current: picked.or_else(|| self.held.newest(None)).map(str::to_owned),
+            current: current.map(str::to_owned),
+            empty_files: self.picked == Some(Picked::EmptyFiles),
             new: self
                 .held
                 .things()
@@ -275,11 +285,20 @@ impl View {
             self.opening = None;
             self.show(kind);
         }
-        if let Some(gone) = self.picked.take_if(|key| self.held.changed(key).is_none()) {
-            self.picked = before.beside(&gone, &self.held);
-            if self.picked.is_some() {
-                self.last_file.clone_from(&self.picked);
+        match &self.picked {
+            Some(Picked::EmptyFiles) => {
+                if let Some(file) = self.held.newest(Some(Kind::Files)) {
+                    self.pick(file.to_owned());
+                }
             }
+            Some(Picked::Item(gone)) if self.held.changed(gone).is_none() => {
+                let next = before.beside(gone, &self.held);
+                if let Some(key) = &next {
+                    self.last_file = Some(key.clone());
+                }
+                self.picked = next.map(Picked::Item);
+            }
+            _ => {}
         }
     }
 
@@ -288,22 +307,22 @@ impl View {
             self.last_file = Some(key.clone());
             self.shelf = false;
         }
-        self.picked = Some(key);
+        self.picked = Some(Picked::Item(key));
     }
 
     fn show(&mut self, kind: Kind) {
         self.settle();
         self.shut = false;
-        self.picked = match kind {
-            Kind::Browser => Some(BROWSER_PIPE.to_owned()),
-            Kind::Screen => Some(SCREEN_PIPE.to_owned()),
+        self.picked = Some(match kind {
+            Kind::Browser => Picked::Item(BROWSER_PIPE.to_owned()),
+            Kind::Screen => Picked::Item(SCREEN_PIPE.to_owned()),
             Kind::Files => self
                 .last_file
                 .as_deref()
                 .filter(|key| self.held.changed(key).is_some())
                 .or_else(|| self.held.newest(Some(Kind::Files)))
-                .map(str::to_owned),
-        };
+                .map_or(Picked::EmptyFiles, |key| Picked::Item(key.to_owned())),
+        });
     }
 
     fn reveal(&mut self, key: String) {
@@ -317,7 +336,7 @@ impl View {
             return;
         };
         if self.picked.is_none() {
-            self.picked = Some(key.clone());
+            self.picked = Some(Picked::Item(key.clone()));
         }
         if self.is_new(&key, changed) {
             self.seen.insert(key, changed);

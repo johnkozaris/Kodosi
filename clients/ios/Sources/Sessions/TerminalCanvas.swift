@@ -132,6 +132,8 @@ struct CanvasScreen: View {
                 ZStack {
                     if let session, store.watchingWindow(session), !model.lock.locked {
                         DesktopWatch(DesktopTools(session, store: store)) { dismiss() }
+                    } else if let session, store.showsEmptyFiles(sessionId) {
+                        CanvasFilesEmpty(add: session.canControl ? { addingFile = true } : nil)
                     } else if let session, shelf {
                         CanvasShelf(session: session, store: store) { key in
                             store.pick(key, in: session.id)
@@ -282,12 +284,9 @@ struct CanvasScreen: View {
         }
     }
 
-    /// Shows a kind of the canvas. One the canvas does not hold yet starts first: a file to pick, the shared
-    /// browser, or the computer's screen.
     private func show(_ section: CanvasSection, in session: RuntimeSession) {
         let held = session.canvas?.sections.contains(section) == true
         switch section {
-        case .files where !held: addingFile = true
         case .browser where !held: perform { try await store.openBrowser(of: session) }
         case .screen where !held: perform { try await store.openScreen(of: session) }
         default: store.show(section, in: session)

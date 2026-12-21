@@ -256,7 +256,11 @@ void Workspace::addFiles(const QString& sessionId, const QList<QUrl>& files)
     bool sending = false;
     for (const auto& file : files)
         sending = m_canvas->attach(sessionId, file) || sending;
-    if (sending)
+    if (!sending)
+        return;
+    if (const auto session = m_sessions.session(sessionId); session && session->dosi)
+        m_canvas->show(sessionId, QStringLiteral("files"));
+    else
         openCanvas(sessionId, QStringLiteral("files"));
 }
 

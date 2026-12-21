@@ -32,6 +32,7 @@ public:
 
     [[nodiscard]] int revision() const { return m_revision; }
     Q_INVOKABLE [[nodiscard]] QString current(const QString& sessionId) const;
+    Q_INVOKABLE [[nodiscard]] bool showsEmptyFiles(const QString& sessionId) const;
     Q_INVOKABLE void pick(const QString& sessionId, const QString& key);
     Q_INVOKABLE [[nodiscard]] bool showsSomething(const QString& sessionId) const;
     /// Shows a kind. A browser or a screen that is not there yet is asked for first.
@@ -98,6 +99,7 @@ private:
         QStringList fresh;
         bool shelf = false;
         bool opening = false;
+        bool emptyFiles = false;
         bool operator==(const Drawn&) const = default;
     };
     struct Observed {

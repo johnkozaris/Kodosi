@@ -38,7 +38,13 @@ public struct CanvasSwitch: View {
     private var kinds: [CanvasSection] {
         let held = session.canvas?.sections ?? []
         return [CanvasSection.files, .browser, .screen].filter { kind in
-            held.contains(kind) || named && (kind == .screen ? session.showsScreen == true : session.canControl)
+            if held.contains(kind) { return true }
+            guard named else { return false }
+            switch kind {
+            case .files: return true
+            case .browser: return session.canControl
+            case .screen: return session.showsScreen == true
+            }
         }
     }
 
@@ -82,8 +88,9 @@ public struct CanvasSwitch: View {
     }
 
     private func keys(_ kinds: [CanvasSection], wordy: Bool) -> some View {
-        CanvasKeys(session: session, store: store, kinds: kinds, chosen: chosen, named: named, wordy: wordy,
-                   told: told, identifier: identifier, press: press)
+        let selected = named && store.showsEmptyFiles(session.id) ? CanvasSection.files : chosen
+        return CanvasKeys(session: session, store: store, kinds: kinds, chosen: selected, named: named, wordy: wordy,
+                          told: told, identifier: identifier, press: press)
     }
 
     /// Says for a moment what came to a kind: the file's name, or that the browser moved.
@@ -179,7 +186,7 @@ private struct CanvasKeys: View {
             .touchTarget(Capsule())
         }
         .buttonStyle(.plain)
-        .opacity(there ? 1 : 0.5)
+        .opacity(there || selected ? 1 : 0.5)
         .help(title)
         .accessibilityLabel(Text(title))
         .accessibilityValue(count > 0 ? Text(count, format: .number) : Text(verbatim: ""))
@@ -192,7 +199,7 @@ private extension CanvasSection {
     /// What a press does to a kind the canvas does not hold yet.
     var opening: String {
         switch self {
-        case .files: String(localized: "Add a file…", bundle: .module)
+        case .files: title
         case .browser: String(localized: "Open Browser", bundle: .module)
         case .screen: String(localized: "Open Screen", bundle: .module)
         }

@@ -52,10 +52,10 @@ name, so you can tap to open it. A dot then stays on the key until you look. Aft
 canvas or swipe the capsule away, an update stays quiet until the agent shows something again.
 
 The canvas's switch says what the canvas holds: Files with their count, Browser, and Screen where
-the computer can show one. A kind with nothing yet is fainter, and a tap starts it. The plus after
-the file tabs adds a file, and the key before them shows every file as a card.
+the computer can show one. Tapping Files with no files shows an empty page. Add a file opens
+the picker. The plus after the file tabs adds a file, and the key before them shows every file as a card.
 
-On a narrow screen the browser shows the site name. Tap it to edit the full address.
+Browser tabs keep their place during recovery. On a narrow screen the browser shows the site name. Tap it to edit the full address.
 
 ### The bar of a narrow screen
 A narrow bar shows icons without names. Sessions always has the first key. A setting chooses up to

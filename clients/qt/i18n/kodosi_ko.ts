@@ -842,6 +842,10 @@
         <translation>연결 중</translation>
     </message>
     <message>
+        <source>No files yet</source>
+        <translation>아직 파일이 없습니다</translation>
+    </message>
+    <message>
         <source>Open Browser</source>
         <translation>브라우저 열기</translation>
     </message>
@@ -984,10 +988,6 @@
     <message>
         <source>Open Screen</source>
         <translation>화면 열기</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>파일 추가…</translation>
     </message>
 </context>
 <context>

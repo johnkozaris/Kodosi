@@ -202,13 +202,15 @@ opens, widens, or closes. Keys of a session you are not working in rest at 60%.
 The canvas's switch says what the canvas holds and leads to each: Files with its count, Browser, and
 Screen where the computer can show one. It sits in a recessed well. It leads the open canvas's
 header and carries its words while there is room, then only the chosen one does; beside a closed
-canvas it stands in its short form before the canvas toggle. A kind with nothing yet is fainter and
-a press opens it, so no separate key adds a kind. Where the canvas covers the session, the session's
+canvas it stands in its short form before the canvas toggle. An empty section is fainter until
+selected. Files opens an empty page when there are no files. Only Add a file opens the picker.
+Where the canvas covers the session, the session's
 mark and name lead the header. Giving the canvas the session's room is a row of the actions menu,
 not a key, because people rarely change it; a double click on the seam and a click on the small
 session do the same. Dosi's canvas has the same header without a session's keys.
 
-Files and browser tabs sit above their content. File tabs run from the last file shown to the
+Files and browser tabs sit above their content. Browser tabs keep their place while the browser
+starts or recovers, so the address bar stays still. File tabs run from the last file shown to the
 first, so a new file arrives at the end. A tab shows its close key while it is chosen or under the
 pointer, and the key takes a press on 24 points. Closing the shown tab shows the tab that takes its
 place, or else the one before it, so a person stays in Files. One plus follows the last tab: it adds

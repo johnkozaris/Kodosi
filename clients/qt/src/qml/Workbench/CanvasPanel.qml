@@ -23,6 +23,7 @@ Item {
     readonly property var canvas: session.canvas || null
     readonly property var files: canvas ? canvas.items || [] : []
     readonly property string currentKey: Models.Canvas.revision >= 0 && canvas ? Models.Canvas.current(sessionId) : ""
+    readonly property bool emptyFiles: Models.Canvas.revision >= 0 && Models.Canvas.showsEmptyFiles(sessionId)
     readonly property string section: currentKey === "browser" || currentKey === "screen" ? currentKey
         : currentKey.length > 0 ? "files" : ""
     readonly property bool shelf: section === "files" && Models.Canvas.revision >= 0 && Models.Canvas.showsShelf(sessionId)
@@ -236,7 +237,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         session: root.session
                         look: root.look
-                        chosen: root.section
+                        chosen: root.emptyFiles ? "files" : root.section
                         named: true
                         room: lead.width - (owner.visible ? owner.width + parent.spacing : 0)
                             - (computer.visible ? computer.width + parent.spacing : 0)
@@ -374,7 +375,7 @@ Item {
                     Column {
                         anchors.centerIn: parent
                         spacing: 10
-                        visible: root.dosi && !root.current && !opening.visible
+                        visible: root.dosi && !root.emptyFiles && !root.current && !opening.visible
 
                         DosiFace {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -393,40 +394,45 @@ Item {
                         anchors.centerIn: parent
                         width: Math.min(parent.width - 32, 360)
                         spacing: 14
-                        visible: !root.dosi && !root.current && !opening.visible
+                        visible: (!root.dosi || root.emptyFiles) && !root.current && !opening.visible
 
                         KIcon {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 30
                             height: 30
-                            name: "canvas"
+                            name: root.emptyFiles ? "stack" : "canvas"
                             color: KodosiTheme.inkFaint
                         }
                         PlainLabel {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: qsTr("The canvas shows nothing.")
+                            text: root.emptyFiles ? qsTr("No files yet") : qsTr("The canvas shows nothing.")
                             color: KodosiTheme.inkMuted
                         }
                         Flow {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: parent.width
+                            width: root.emptyFiles ? addFile.implicitWidth : parent.width
                             visible: root.session.canControl === true
                             spacing: 8
 
                             KButton {
+                                id: addFile
+
                                 compact: true
                                 iconName: "doc-add"
                                 text: qsTr("Add a file…")
+                                objectName: "canvas.files.add"
+                                Accessible.id: objectName
                                 onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
                             }
                             KButton {
+                                visible: !root.emptyFiles
                                 compact: true
                                 iconName: "browser-a"
                                 text: qsTr("Open Browser")
                                 onClicked: Models.Canvas.show(root.sessionId, "browser")
                             }
                             KButton {
-                                visible: root.session.showsScreen === true
+                                visible: !root.emptyFiles && root.session.showsScreen === true
                                 compact: true
                                 iconName: "display"
                                 text: qsTr("Open Screen")

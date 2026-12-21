@@ -842,6 +842,10 @@
         <translation>接続中</translation>
     </message>
     <message>
+        <source>No files yet</source>
+        <translation>まだファイルはありません</translation>
+    </message>
+    <message>
         <source>Open Browser</source>
         <translation>ブラウザを開く</translation>
     </message>
@@ -984,10 +988,6 @@
     <message>
         <source>Open Screen</source>
         <translation>画面を開く</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>ファイルを追加…</translation>
     </message>
 </context>
 <context>

@@ -165,6 +165,8 @@ struct CanvasPanel: View {
                         DesktopWatch(DesktopTools(session, store: deps.canvas), close: hide)
                             .onDisappear { control.hide() }
                             .id(session.id)
+                    } else if deps.canvas.showsEmptyFiles(session.id) {
+                        CanvasFilesEmpty(add: add)
                     } else if shelf {
                         CanvasShelf(session: session, store: deps.canvas) { key in
                             deps.canvas.pick(key, in: session.id)
@@ -266,7 +268,7 @@ struct CanvasPanel: View {
         SessionCanvasEmpty {
             if session.canControl {
                 FlowLayout(spacing: 8) {
-                    Button { show(.files) } label: { Label("Add a file…", icon: CanvasSymbol.addFile) }
+                    Button { addFile() } label: { Label("Add a file…", icon: CanvasSymbol.addFile) }
                     Button { show(.browser) } label: { Label("Open Browser", icon: .browserA) }
                     if session.showsScreen == true {
                         Button { show(.screen) } label: { Label("Open Screen", icon: CanvasSymbol.screen) }
@@ -277,12 +279,9 @@ struct CanvasPanel: View {
         }
     }
 
-    /// Shows a kind of the canvas. One the canvas does not hold yet starts first: a file to pick, the shared
-    /// browser, or the computer's screen.
     private func show(_ section: CanvasSection) {
         let held = session.canvas?.sections.contains(section) == true
         switch section {
-        case .files where !held: return addFile()
         case .browser where !held: deps.openBrowser(of: session)
         case .screen where !held: deps.openScreen(of: session)
         default: break

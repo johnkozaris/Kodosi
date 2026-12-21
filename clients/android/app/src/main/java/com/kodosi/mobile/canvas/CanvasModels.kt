@@ -91,6 +91,7 @@ data class CanvasDrawn(
     /** The keys of what changed since the person last looked. */
     @SerialName("new") val fresh: List<String> = emptyList(),
     val shelf: Boolean = false,
+    val emptyFiles: Boolean = false,
     val opening: Boolean = false
 )
 

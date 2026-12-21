@@ -205,7 +205,8 @@ QJsonObject CanvasModel::step(const QString& sessionId, const QJsonObject& actio
     const auto shown = step[QStringLiteral("drawn")].toObject();
     m_views.insert(sessionId, QJsonDocument(step[QStringLiteral("view")].toObject()).toJson(QJsonDocument::Compact));
     const Drawn drawn { shown[QStringLiteral("current")].toString(), shown[QStringLiteral("new")].toVariant().toStringList(),
-        shown[QStringLiteral("shelf")].toBool(), shown[QStringLiteral("opening")].toBool() };
+        shown[QStringLiteral("shelf")].toBool(), shown[QStringLiteral("opening")].toBool(),
+        shown[QStringLiteral("emptyFiles")].toBool() };
     if (m_drawn.value(sessionId) != drawn) {
         m_drawn.insert(sessionId, drawn);
         touch();
@@ -216,6 +217,11 @@ QJsonObject CanvasModel::step(const QString& sessionId, const QJsonObject& actio
 QString CanvasModel::current(const QString& sessionId) const
 {
     return m_drawn.value(sessionId).current;
+}
+
+bool CanvasModel::showsEmptyFiles(const QString& sessionId) const
+{
+    return m_drawn.value(sessionId).emptyFiles;
 }
 
 void CanvasModel::pick(const QString& sessionId, const QString& key)

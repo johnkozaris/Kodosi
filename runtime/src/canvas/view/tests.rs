@@ -124,6 +124,23 @@ fn a_press_while_a_browser_starts_stays_the_persons_choice() {
 }
 
 #[test]
+fn choosing_empty_files_stays_in_files_while_the_browser_changes() {
+    let mut view = json!({});
+    let observe = |browser, files: Value| {
+        json!({"type": "observe", "connected": true,
+        "canvas": {"browser":browser, "files":files}})
+    };
+    stepped(&mut view, observe(1, json!([])));
+    stepped(&mut view, json!({"type": "show", "kind": "files"}));
+    let next = stepped(&mut view, observe(2, json!([])));
+    assert_eq!(next["drawn"]["emptyFiles"], true);
+    assert!(next["drawn"]["current"].is_null());
+    let added = stepped(&mut view, observe(3, files(&["report"])["files"].take()));
+    assert_eq!(added["drawn"]["current"], "report");
+    assert_eq!(added["drawn"]["emptyFiles"], false);
+}
+
+#[test]
 fn a_question_about_the_canvas_carries_no_terminal_control_or_hidden_character() {
     let key = "/work/plan\u{1b}[2J.md";
     let words = " round\neach\u{1b}[2J \u{202e}line\r\u{200b}";

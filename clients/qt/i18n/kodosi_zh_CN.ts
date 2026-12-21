@@ -842,6 +842,10 @@
         <translation>正在连接</translation>
     </message>
     <message>
+        <source>No files yet</source>
+        <translation>暂无文件</translation>
+    </message>
+    <message>
         <source>Open Browser</source>
         <translation>打开浏览器</translation>
     </message>
@@ -984,10 +988,6 @@
     <message>
         <source>Open Screen</source>
         <translation>打开屏幕</translation>
-    </message>
-    <message>
-        <source>Add a file…</source>
-        <translation>添加文件…</translation>
     </message>
 </context>
 <context>
