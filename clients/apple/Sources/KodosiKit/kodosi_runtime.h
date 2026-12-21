@@ -296,6 +296,14 @@ int64_t kodosi_canvas_question(const uint8_t *key,
 ;
 
 
+int64_t kodosi_dosi_rows(const uint8_t *items,
+                         uintptr_t length,
+                         bool busy,
+                         uint8_t *out,
+                         uintptr_t capacity)
+;
+
+
 void *kodosi_start(const struct kodosi_callbacks_t *callbacks,
                    uintptr_t callbacks_size,
                    void *userdata)

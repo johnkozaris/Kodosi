@@ -64,6 +64,8 @@ internal object NativeRuntime {
 
     @JvmStatic external fun log(level: Int, line: ByteArray): Int
 
+    @JvmStatic external fun dosiRows(items: ByteArray, busy: Boolean): ByteArray?
+
     @JvmStatic external fun linkDecision(link: ByteArray, computer: ByteArray): ByteArray?
 
     @JvmStatic

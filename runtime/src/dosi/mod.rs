@@ -18,6 +18,7 @@ mod outbox;
 mod process;
 #[cfg(feature = "host")]
 mod receipt;
+pub mod rows;
 mod shared;
 mod store;
 #[cfg(all(test, feature = "host"))]

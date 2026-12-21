@@ -496,6 +496,11 @@ static int64_t canvas_link(const jbyte *const *inputs, const jsize *lengths, uin
                               (const uint8_t *)inputs[3], (uintptr_t)lengths[3], out, capacity);
 }
 
+static int64_t dosi_rows(const jbyte *const *inputs, const jsize *lengths, uintptr_t busy, uint8_t *out,
+                          uintptr_t capacity) {
+    return kodosi_dosi_rows((const uint8_t *)inputs[0], (uintptr_t)lengths[0], busy != 0, out, capacity);
+}
+
 static int64_t canvas_step(const jbyte *const *inputs, const jsize *lengths, uintptr_t number, uint8_t *out,
                            uintptr_t capacity) {
     (void)number;
@@ -546,6 +551,13 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_runtime_NativeRuntime_canvas
     (void)type;
     const jbyteArray arrays[] = {link, home, files, tabs};
     return call_written(env, canvas_link, arrays, 4, 0, 0);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_runtime_NativeRuntime_dosiRows(JNIEnv *env, jclass type,
+                                                                                   jbyteArray items, jboolean busy) {
+    (void)type;
+    const jbyteArray arrays[] = {items};
+    return call_written(env, dosi_rows, arrays, 1, busy, 0);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_runtime_NativeRuntime_canvasStep(JNIEnv *env, jclass type,

@@ -18,6 +18,7 @@ public final class DosiStore {
     @ObservationIgnored private let commands: CommandSink
     @ObservationIgnored private var primed = false
     @ObservationIgnored private var kept: [DosiItem] = []
+    @ObservationIgnored private var plan: [DosiRowPlan]?
     @ObservationIgnored private var writings: [String: ChatWriting] = [:]
 
     public init(commands: CommandSink) {
@@ -27,6 +28,19 @@ public final class DosiStore {
     public var items: [DosiItem] {
         access(keyPath: \.items)
         return kept
+    }
+
+    public var rows: [DosiRowPlan] {
+        access(keyPath: \.rows)
+        if let plan { return plan }
+        let next = DosiRowPlan.plan(kept, in: self)
+        plan = next
+        return next
+    }
+
+    private func invalidateRows() {
+        guard plan != nil else { return }
+        withMutation(keyPath: \.rows) { plan = nil }
     }
 
     public func writing(_ item: String) -> ChatWriting? {
@@ -76,6 +90,7 @@ public final class DosiStore {
     }
 
     public func reset() {
+        invalidateRows()
         snapshot = nil
         canvases = []
         show([])
@@ -97,7 +112,12 @@ public final class DosiStore {
         switch event.type {
         case "dosi.snapshot": try apply(event.value("dosi"))
         case "dosi.item": try upsert(event.value("item"))
-        case "dosi.canvases": canvases = try event.value("canvases")
+        case "dosi.canvases":
+            let next: [RuntimeSession] = try event.value("canvases")
+            if canvases != next {
+                canvases = next
+                invalidateRows()
+            }
         default: break
         }
     }
@@ -132,7 +152,9 @@ public final class DosiStore {
 
     private func apply(_ next: DosiSnapshot) {
         let replaced = next.conversation?.id != snapshot?.conversation?.id
+        let wasBusy = busy
         snapshot = next
+        if wasBusy != busy { invalidateRows() }
         if !replaced, next.earlier, let first = next.items.first, let start = kept.firstIndex(where: { $0.id == first.id }) {
             show(Array(kept[..<start]) + next.items)
         } else {
@@ -150,7 +172,7 @@ public final class DosiStore {
     private func upsert(_ item: DosiItem) {
         guard let index = kept.firstIndex(where: { $0.id == item.id }) else {
             withMutation(keyPath: \.items) { kept.append(item) }
-            syncOpenQuestions()
+            itemsChanged()
             follow(item)
             return
         }
@@ -158,7 +180,7 @@ public final class DosiStore {
             kept[index] = item
         } else {
             withMutation(keyPath: \.items) { kept[index] = item }
-            syncOpenQuestions()
+            itemsChanged()
         }
         follow(item)
     }
@@ -166,13 +188,15 @@ public final class DosiStore {
     private func show(_ items: [DosiItem]) {
         if kept != items {
             withMutation(keyPath: \.items) { kept = items }
+            itemsChanged()
         }
-        syncOpenQuestions()
-        writings = writings.filter { writing in kept.contains { $0.id == writing.key } }
+        let present = Set(kept.map(\.id))
+        writings = writings.filter { present.contains($0.key) }
         kept.forEach(follow)
     }
 
-    private func syncOpenQuestions() {
+    private func itemsChanged() {
+        invalidateRows()
         let has = !kept.isEmpty
         if hasItems != has {
             hasItems = has
@@ -293,7 +317,8 @@ public final class DosiStore {
         defer { loadingEarlier = false }
         let page: DosiPage = try await commands.request("dosi.history", ["before": .string(first.id)]).value("page")
         guard kept.first?.id == first.id else { return }
-        show(page.items.filter { old in !kept.contains { $0.id == old.id } } + kept)
+        let present = Set(kept.map(\.id))
+        show(page.items.filter { !present.contains($0.id) } + kept)
         earlier = page.earlier
     }
 }

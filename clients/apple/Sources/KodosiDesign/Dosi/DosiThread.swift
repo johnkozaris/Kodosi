@@ -54,193 +54,34 @@ private struct DosiRow: Identifiable, Equatable {
 
     @MainActor static func visible(in dosi: DosiStore) -> [DosiRow] {
         let items = dosi.items
-        let live = dosi.busy ? items.last?.turn : nil
         let now = Date.now
         let calendar = Calendar.current
-        func canvasFile(_ item: DosiItem) -> (canvasId: String, key: String, name: String)? {
-            guard case let .tool(tool) = item.body, tool.action == .show, tool.target?.kind == .file,
-                  let owner = dosi.canvas(showing: tool, on: item.computer),
-                  case let .item(file)? = owner.canvas?.shown(by: tool, in: owner.workingDir)
-            else { return nil }
-            return (owner.id, file.key, file.name)
-        }
-
-        struct FileKey: Hashable { let canvas: String; let key: String }
         var result: [DosiRow] = []
-        var files: [FileKey: Int] = [:]
-        var previous: DosiItem?
         var shownDivider: String?
-
-        func emitDivider(for item: DosiItem) {
-            if let label = divider(after: previous, before: item, now: now, calendar: calendar), label != shownDivider {
-                result.append(DosiRow(id: "divider.\(item.id)", kind: .divider(label), startsTurn: false))
-                shownDivider = label
+        for line in dosi.rows {
+            guard let index = line.items.first else { continue }
+            let item = items[index]
+            if let start = line.start {
+                let previous = start > 0 ? items[start - 1] : nil
+                if let label = divider(after: previous, before: items[start], now: now, calendar: calendar), label != shownDivider {
+                    result.append(DosiRow(id: "divider.\(items[start].id)", kind: .divider(label), startsTurn: false))
+                    shownDivider = label
+                }
             }
-        }
-
-        func appendFile(_ item: DosiItem, resolved: (canvasId: String, key: String, name: String), starts: inout Bool) {
-            let key = FileKey(canvas: resolved.canvasId, key: resolved.key)
-            if let index = files[key], case let .file(first, name, prior) = result[index].kind {
-                result[index] = DosiRow(id: first.id, kind: .file(first, name: name, steps: prior + [item]), startsTurn: result[index].startsTurn)
-            } else {
-                files[key] = result.count
-                result.append(DosiRow(id: item.id, kind: .file(item, name: resolved.name, steps: [item]), startsTurn: starts))
-                starts = false
+            let starts = line.start != nil
+            switch line.kind {
+            case .item:
+                result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
+            case .work:
+                result.append(DosiRow(id: "work.\(item.id)", kind: .work(line.items.map { items[$0] }), startsTurn: starts))
+            case .file:
+                let kind = Kind.file(item, name: line.fileName ?? "", steps: line.items.map { items[$0] })
+                result.append(DosiRow(id: item.id, kind: kind, startsTurn: starts))
+            case .footer:
+                if case let .text(text, _) = item.body {
+                    result.append(DosiRow(id: "foot.\(item.id)", kind: .footer(text: text, itemId: item.id), startsTurn: false))
+                }
             }
-        }
-
-        var index = items.startIndex
-        while index < items.endIndex {
-            let first = items[index]
-            if case .person = first.body {
-                emitDivider(for: first)
-                result.append(DosiRow(id: first.id, kind: .item(first), startsTurn: true))
-                previous = first
-                index += 1
-                continue
-            }
-
-            var turnItems = [first]
-            while index + 1 < items.endIndex {
-                let next = items[index + 1]
-                if case .person = next.body {
-                    break
-                }
-                if next.turn != first.turn || next.computer != first.computer {
-                    break
-                }
-                index += 1
-                turnItems.append(next)
-            }
-            index += 1
-
-            emitDivider(for: first)
-            var starts = startsTurn(first, after: previous)
-            let isLiveTurn = live == first.turn
-
-            if !isLiveTurn {
-                let finalTextIndex = turnItems.lastIndex { item in
-                    if case let .text(text, _) = item.body {
-                        return !text.isEmpty
-                    }
-                    return false
-                }
-                var trail: [DosiItem] = []
-                var turnFiles: [(DosiItem, (canvasId: String, key: String, name: String))] = []
-                var openQuestions: [DosiItem] = []
-                var notices: [DosiItem] = []
-                var finalText: DosiItem?
-
-                for (i, item) in turnItems.enumerated() {
-                    if i == finalTextIndex {
-                        finalText = item
-                        continue
-                    }
-                    if let resolved = canvasFile(item) {
-                        turnFiles.append((item, resolved))
-                        continue
-                    }
-                    switch item.body {
-                    case let .reasoning(text, _, _):
-                        if !text.isEmpty {
-                            trail.append(item)
-                        }
-                    case .tool:
-                        trail.append(item)
-                    case let .text(text, _):
-                        if !text.isEmpty {
-                            trail.append(item)
-                        }
-                    case let .question(question):
-                        if question.answer != nil {
-                            trail.append(item)
-                        } else {
-                            openQuestions.append(item)
-                        }
-                    case .notice:
-                        notices.append(item)
-                    case .person:
-                        break
-                    }
-                }
-
-                if let firstTrail = trail.first {
-                    result.append(DosiRow(id: "work.\(firstTrail.id)", kind: .work(trail), startsTurn: starts))
-                    starts = false
-                }
-                if let finalText {
-                    result.append(DosiRow(id: finalText.id, kind: .item(finalText), startsTurn: starts))
-                    starts = false
-                }
-                let hadTurnFiles = !turnFiles.isEmpty
-                for (item, resolved) in turnFiles {
-                    appendFile(item, resolved: resolved, starts: &starts)
-                }
-                if let finalText, hadTurnFiles, case let .text(text, false) = finalText.body, !text.isEmpty {
-                    result.append(DosiRow(id: "foot.\(finalText.id)", kind: .footer(text: text, itemId: finalText.id), startsTurn: false))
-                }
-                for question in openQuestions {
-                    result.append(DosiRow(id: question.id, kind: .item(question), startsTurn: starts))
-                    starts = false
-                }
-                for notice in notices {
-                    result.append(DosiRow(id: notice.id, kind: .item(notice), startsTurn: starts))
-                    starts = false
-                }
-            } else {
-                var work: [DosiItem] = []
-                func flushWork() {
-                    guard let firstWork = work.first else { return }
-                    result.append(DosiRow(id: "work.\(firstWork.id)", kind: .work(work), startsTurn: starts))
-                    starts = false
-                    work = []
-                }
-                for (i, item) in turnItems.enumerated() {
-                    if let resolved = canvasFile(item) {
-                        flushWork()
-                        appendFile(item, resolved: resolved, starts: &starts)
-                        continue
-                    }
-                    switch item.body {
-                    case let .reasoning(text, writing, _):
-                        if !text.isEmpty {
-                            if writing {
-                                flushWork()
-                                result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
-                                starts = false
-                            } else {
-                                work.append(item)
-                            }
-                        }
-                    case .tool:
-                        work.append(item)
-                    case let .text(text, writing):
-                        if writing || i == turnItems.count - 1 {
-                            flushWork()
-                            result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
-                            starts = false
-                        } else if !text.isEmpty {
-                            work.append(item)
-                        }
-                    case let .question(question):
-                        if question.answer != nil {
-                            work.append(item)
-                        } else {
-                            flushWork()
-                            result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
-                            starts = false
-                        }
-                    case .notice:
-                        flushWork()
-                        result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
-                        starts = false
-                    case .person:
-                        break
-                    }
-                }
-                flushWork()
-            }
-            previous = turnItems.last
         }
         return result
     }
@@ -261,14 +102,6 @@ private struct DosiRow: Identifiable, Equatable {
             return Locale.current.language.languageCode == .english ? weekday.lowercased() : weekday
         }
         return date.formatted(.dateTime.day().month(.abbreviated))
-    }
-
-    private static func startsTurn(_ item: DosiItem, after previous: DosiItem?) -> Bool {
-        guard let previous else { return true }
-        if case .person = previous.body {
-            return true
-        }
-        return previous.turn != item.turn
     }
 
     private static func divider(after previous: DosiItem?, before item: DosiItem, now: Date, calendar: Calendar) -> String? {

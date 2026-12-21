@@ -105,6 +105,11 @@ runs that clients draw, finds links, paths, and mentions in them, and bounds wha
 
 ## Talking with Dosi
 
+The runtime groups Dosi’s work, replies, unanswered questions and canvas files for all viewers.
+A viewer resolves files on its own available canvases and passes only item metadata to the
+grouping function. The result refers to the original items by position, so search, live text and
+file actions keep their identities. Date labels, menus and other presentation stay native.
+
 Dosi attachments travel on the selected computer's owner-only encrypted canvas channel. The
 computer keeps the file under the owner's attachment directory and acknowledges its content hash.
 Pictures lose their photo metadata, as in chat; other files keep their bytes. Only the name and
