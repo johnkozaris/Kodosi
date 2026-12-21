@@ -18,9 +18,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.canvas.WindowControls
+import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.AgentSettingsSection
 import com.kodosi.mobile.sessions.RuntimeSession
@@ -57,9 +58,18 @@ fun SessionChatView(
     closeFind: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val chat = remember(session.id) { model.chats.chat(session.id) }
-    val view by chat.view.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
+    val chat = key(account.userId, session.id, session.ownerUserId, session.hostDeviceId) {
+        val current = model.chats.chat(session.id)
+        rememberSaveable(
+            current,
+            saver = Saver<SessionChat, String>(
+                save = { it.savedMessage()?.let { message -> RuntimeJson.encodeToString(message) } },
+                restore = { current.apply { restore(RuntimeJson.decodeFromString<SessionChat.SavedMessage>(it)) } }
+            )
+        ) { current.apply { restore(null) } }
+    }
+    val view by chat.view.collectAsStateWithLifecycle()
     val catalog by model.sessions.state.collectAsStateWithLifecycle()
     val opening by rememberUpdatedState(openSession)
     val peerTerminals = remember(view.peers, catalog.sessions) {
@@ -73,13 +83,6 @@ fun SessionChatView(
         onPauseOrDispose { watching.cancel() }
     }
     val draft = chat.field(view)
-    var unsentMessage by rememberSaveable(session.id) { mutableStateOf(chat.attempt.value?.saved()) }
-    var savedMissingFiles by rememberSaveable(session.id) { mutableStateOf(chat.missingFiles) }
-    LaunchedEffect(chat) {
-        chat.restore(unsentMessage?.let { SessionChat.Attempt.of(it) }, savedMissingFiles)
-        launch { snapshotFlow { chat.missingFiles }.collect { savedMissingFiles = it } }
-        chat.attempt.collect { unsentMessage = it?.saved() }
-    }
     val haptics = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
