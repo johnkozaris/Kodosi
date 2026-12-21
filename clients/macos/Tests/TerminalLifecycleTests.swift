@@ -16,7 +16,11 @@ import Testing
                                          disconnectTerminal: { id, _, _ in disconnected.append(id) })
     let id = UUIDv7.generate()
     let incarnation = UUIDv7.generate()
-    manager.reconcileSessions(liveSessionIds: [id], runtimeIncarnations: [id: incarnation], resizeAuthority: [id: true])
+    let entry = Data("""
+    {"id":"\(id)","incarnationId":"\(incarnation)","kind":"local","working":false,"shownFace":"terminal",
+     "name":"Scratch","isOwner":true,"status":"running","connectionState":"local","sharedWith":[],"attention":false,"hidden":false}
+    """.utf8)
+    try manager.reconcile(with: [JSONDecoder().decode(RuntimeSession.self, from: entry)])
     let first = manager.session(for: id)
     manager.releaseSession(for: id)
     #expect(!first.token.isActive)

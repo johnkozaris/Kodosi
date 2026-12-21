@@ -40,7 +40,7 @@ public final class TerminalInputQueue: Sendable {
         var data: Data
         let send: Sender
         let onFailure: FailureHandler
-        let coalescingToken: UInt64
+        let visit: UInt64
         var busyAttempt = 0
     }
 
@@ -95,7 +95,7 @@ public final class TerminalInputQueue: Sendable {
     }
 
     private struct Turn: Sendable {
-        let sessionId: String
+        let subscriptionId: String
         let epoch: UInt64
     }
 
@@ -124,7 +124,7 @@ public final class TerminalInputQueue: Sendable {
         var nextEpoch: UInt64 = 0
 
         func session(for turn: Turn) -> SessionQueue? {
-            guard let session = sessions[turn.sessionId], session.epoch == turn.epoch else { return nil }
+            guard let session = sessions[turn.subscriptionId], session.epoch == turn.epoch else { return nil }
             return session
         }
 
@@ -172,8 +172,8 @@ public final class TerminalInputQueue: Sendable {
 
     public func enqueue(
         _ data: Data,
-        sessionId: String,
-        coalescingToken: UInt64,
+        subscriptionId: String,
+        visit: UInt64,
         send: @escaping Sender,
         onFailure: @escaping FailureHandler,
     ) {
@@ -181,7 +181,7 @@ public final class TerminalInputQueue: Sendable {
         var shouldStart = false
         var rejection: TerminalInputFailure?
         state.withLock { state in
-            let existing = state.sessions[sessionId]
+            let existing = state.sessions[subscriptionId]
             if (existing?.byteCount ?? 0) + data.count > perSessionBudget {
                 rejection = .budgetExceeded(perSession: true)
                 return
@@ -197,11 +197,11 @@ public final class TerminalInputQueue: Sendable {
             } else {
                 state.nextEpoch &+= 1
                 session = SessionQueue(epoch: state.nextEpoch)
-                state.sessions[sessionId] = session
-                shouldStart = state.schedule(Turn(sessionId: sessionId, epoch: session.epoch))
+                state.sessions[subscriptionId] = session
+                shouldStart = state.schedule(Turn(subscriptionId: subscriptionId, epoch: session.epoch))
             }
             let didCoalesce = session.chunks.updateLast { tail in
-                guard tail.coalescingToken == coalescingToken,
+                guard tail.visit == visit,
                       tail.data.count + data.count <= coalesceLimit
                 else { return false }
                 tail.data.append(data)
@@ -212,7 +212,7 @@ public final class TerminalInputQueue: Sendable {
                     data: data,
                     send: send,
                     onFailure: onFailure,
-                    coalescingToken: coalescingToken,
+                    visit: visit,
                 ))
             }
             session.byteCount += data.count
@@ -228,9 +228,9 @@ public final class TerminalInputQueue: Sendable {
         }
     }
 
-    public func cancel(sessionId: String) {
+    public func cancel(subscriptionId: String) {
         state.withLock { state in
-            guard let session = state.sessions.removeValue(forKey: sessionId) else { return }
+            guard let session = state.sessions.removeValue(forKey: subscriptionId) else { return }
             state.totalBytes -= session.byteCount
         }
     }
@@ -266,11 +266,13 @@ public final class TerminalInputQueue: Sendable {
     private func finish(_ candidate: Candidate, failure: TerminalInputFailure?) {
         let accepted = state.withLock { state in
             guard let session = state.session(for: candidate.turn) else { return false }
-            session.byteCount -= candidate.chunk.data.count
-            state.totalBytes -= candidate.chunk.data.count
-            if session.chunks.isEmpty {
-                state.sessions.removeValue(forKey: candidate.turn.sessionId)
+            // Return after a rejected write could run an incomplete command.
+            if failure != nil || session.chunks.isEmpty {
+                state.totalBytes -= session.byteCount
+                state.sessions.removeValue(forKey: candidate.turn.subscriptionId)
             } else {
+                session.byteCount -= candidate.chunk.data.count
+                state.totalBytes -= candidate.chunk.data.count
                 state.ready.append(candidate.turn)
             }
             return true

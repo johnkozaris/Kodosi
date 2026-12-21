@@ -47,9 +47,13 @@ public final class TerminalSessionManager {
     private var filesBySession: [String: TerminalFile] = [:]
     var renderStateBySession: [String: TerminalRenderState] = [:]
     var resizeNotesBySession: [String: String] = [:]
-    @ObservationIgnored private var runtimeIncarnationsBySession: [String: String] = [:]
-    @ObservationIgnored private var resizeAuthorityBySession: [String: Bool] = [:]
-    @ObservationIgnored private var looksBySession: [String: TerminalLook] = [:]
+    private struct Entry {
+        let incarnation: String
+        let canResize: Bool
+        let look: TerminalLook
+    }
+
+    @ObservationIgnored private var catalog: [String: Entry] = [:]
 
     let runtimeHandle: RuntimeHandle
     private let commandSink: CommandSink
@@ -88,7 +92,7 @@ public final class TerminalSessionManager {
     }
 
     private func look(of sessionId: String) -> TerminalLook {
-        looksBySession[sessionId] ?? .dark
+        catalog[sessionId]?.look ?? .dark
     }
 
     public func session(for sessionId: String) -> ManagedTerminalSession {
@@ -98,67 +102,36 @@ public final class TerminalSessionManager {
         return replaceSession(sessionId: sessionId)
     }
 
-    private func reconcileSession(_ sessionId: String) {
-        guard let existing = sessions[sessionId],
-              !existing.token.isActive
-        else { return }
-        _ = replaceSession(sessionId: sessionId)
-    }
-
-    public func reconcile(with catalog: [RuntimeSession]) {
-        let visible = catalog.filter { $0.connectionState != .blocked }
-        reconcileSessions(
-            liveSessionIds: Set(visible.map(\.id)),
-            runtimeIncarnations: Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0.incarnationId) }),
-            resizeAuthority: Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0.canControl) }),
-            looks: Dictionary(uniqueKeysWithValues: visible.map { ($0.id, $0.terminalLook) }),
-        )
-    }
-
-    public func reconcileSessions(
-        liveSessionIds: Set<String>,
-        runtimeIncarnations: [String: String] = [:],
-        resizeAuthority: [String: Bool] = [:],
-        looks: [String: TerminalLook] = [:],
-    ) {
-        let previousLooks = looksBySession
-        looksBySession = looks
-        for (sessionId, managed) in sessions where liveSessionIds.contains(sessionId) {
-            let current = look(of: sessionId)
-            if current != previousLooks[sessionId] ?? .dark {
-                managed.renderer.setStyle(style(current))
-            }
-        }
-        let replacedSessionIds: Set<String> = Set(sessions.compactMap { sessionId, managed -> String? in
-            guard let incarnation = runtimeIncarnations[sessionId],
-                  incarnation != managed.runtimeIncarnationId
-            else { return nil }
-            return sessionId
+    public func reconcile(with sessions: [RuntimeSession]) {
+        let previous = catalog
+        catalog = Dictionary(uniqueKeysWithValues: sessions.lazy.filter { $0.connectionState != .blocked }.map {
+            ($0.id, Entry(incarnation: $0.incarnationId, canResize: $0.canControl, look: $0.terminalLook))
         })
-        runtimeIncarnationsBySession = runtimeIncarnations
-        let previousResizeAuthority = resizeAuthorityBySession
-        resizeAuthorityBySession = resizeAuthority
-        for (sessionId, managed) in sessions {
-            let isAllowed = resizeAuthority[sessionId] == true
-            if !isAllowed || previousResizeAuthority[sessionId] != isAllowed {
+        for (id, managed) in self.sessions {
+            guard let entry = catalog[id], entry.incarnation == managed.runtimeIncarnationId else {
+                releaseSession(for: id)
+                continue
+            }
+            guard managed.token.isActive else {
+                _ = replaceSession(sessionId: id)
+                continue
+            }
+            if entry.look != previous[id]?.look {
+                managed.renderer.setStyle(style(entry.look))
+            }
+            if entry.canResize != previous[id]?.canResize {
+                managed.pendingResize?.cancel()
                 managed.reflow.cancel()
                 managed.resizeDelivery.reset()
-            }
-            if isAllowed, previousResizeAuthority[sessionId] != true, let viewport = managed.renderer.currentViewport {
-                resizeViewport(viewport, sessionId: sessionId, surfaceGeneration: managed.renderer.nativeSurfaceGeneration)
+                if entry.canResize, let viewport = managed.renderer.currentViewport {
+                    resizeViewport(viewport, sessionId: id, surfaceGeneration: managed.renderer.nativeSurfaceGeneration)
+                }
             }
         }
-        for sessionId in replacedSessionIds {
-            releaseSession(for: sessionId)
-        }
+    }
 
-        let releasedSessionIds = Set(sessions.keys).subtracting(liveSessionIds)
-        for sessionId in releasedSessionIds {
-            releaseSession(for: sessionId)
-        }
-        for sessionId in liveSessionIds {
-            reconcileSession(sessionId)
-        }
+    public func releaseInput(for sessionId: String, by view: UUID) {
+        sessions[sessionId]?.token.setInputAllowed(false, by: view)
     }
 
     private func replaceSession(sessionId: String) -> ManagedTerminalSession {
@@ -176,17 +149,15 @@ public final class TerminalSessionManager {
     }
 
     private func disconnect(_ sessionId: String) {
-        let existing = sessions.removeValue(forKey: sessionId)
-        existing?.renderer.releaseLeftView()
-        existing?.pendingResize?.cancel()
-        existing?.reflow.cancel()
-        existing?.controls.close()
-        existing?.controlTask?.cancel()
-        existing?.resizeDelivery.reset()
-        existing?.token.deactivate()
         resizeNotesBySession.removeValue(forKey: sessionId)
-        TerminalInputQueue.shared.cancel(sessionId: sessionId)
-        guard let existing else { return }
+        guard let existing = sessions.removeValue(forKey: sessionId) else { return }
+        existing.token.deactivate()
+        existing.renderer.releaseLeftView()
+        existing.pendingResize?.cancel()
+        existing.reflow.cancel()
+        existing.controls.close()
+        existing.controlTask?.cancel()
+        existing.resizeDelivery.reset()
         disconnectTerminal(
             sessionId,
             existing.token.subscriptionId,
@@ -197,7 +168,7 @@ public final class TerminalSessionManager {
     private func createSession(sessionId: String) -> ManagedTerminalSession {
         Logger.terminal.info("Creating terminal session for \(sessionId)")
         let token = TerminalConnectionToken()
-        let runtimeIncarnationId = runtimeIncarnationsBySession[sessionId] ?? ""
+        let runtimeIncarnationId = catalog[sessionId]?.incarnation ?? ""
         let inputFailure: @Sendable (TerminalInputFailure) -> Void = { [weak self, token] failure in
             guard token.isActive else { return }
             Task { @MainActor [weak self, token] in
@@ -214,9 +185,8 @@ public final class TerminalSessionManager {
         )
 
         let renderer = TerminalRendererSession(
-            write: { data in
-                writer.send(data)
-            },
+            allowsInput: { token.canSendInput },
+            write: writer.send,
             resize: { [weak self, token] viewport, surfaceGeneration in
                 Task { @MainActor [weak self, token] in
                     guard token.isActive else { return }
@@ -310,7 +280,7 @@ public final class TerminalSessionManager {
     private func deliverResize(
         _ viewport: TerminalViewport, to managed: ManagedTerminalSession, sessionId: String, surfaceGeneration: UInt64,
     ) {
-        guard resizeAuthorityBySession[sessionId] == true else { return }
+        guard catalog[sessionId]?.canResize == true else { return }
         let resize = TerminalResizeContext(
             sessionId: sessionId, commandSink: commandSink, lastResize: managed.resizeDelivery,
             token: managed.token,
@@ -335,7 +305,6 @@ public final class TerminalSessionManager {
             managed.resizeDelivery.reset()
             managed.reflow.cancel()
             resizeNotesBySession.removeValue(forKey: sessionId)
-            TerminalInputQueue.shared.cancel(sessionId: sessionId)
             renderStateBySession[sessionId] = .connecting
             runtimeHandle.refreshTerminal(
                 sessionId: sessionId,
@@ -375,12 +344,12 @@ public final class TerminalSessionManager {
 
     #if os(macOS)
         public func pasteFiles(_ files: [URL], sessionId: String) {
-            guard let incarnation = runtimeIncarnationsBySession[sessionId] else { return }
+            guard let incarnation = catalog[sessionId]?.incarnation else { return }
             Task { await paste(files, sessionId: sessionId, incarnation: incarnation) }
         }
     #else
         public func pasteFiles(_ items: [NSItemProvider], sessionId: String) {
-            guard let incarnation = runtimeIncarnationsBySession[sessionId] else { return }
+            guard let incarnation = catalog[sessionId]?.incarnation else { return }
             let files = items.filter { $0.pictureType != nil || $0.fileType != nil }
             let most = Int(KODOSI_PASTE_MAX_FILES)
             guard files.count <= most else {
@@ -423,7 +392,7 @@ public final class TerminalSessionManager {
     #endif
 
     private func paste(_ files: [URL], sessionId: String, incarnation: String, pictures: [Data] = [], text: String = "") async {
-        guard !files.isEmpty || !pictures.isEmpty || !text.isEmpty, runtimeIncarnationsBySession[sessionId] == incarnation else { return }
+        guard !files.isEmpty || !pictures.isEmpty || !text.isEmpty, catalog[sessionId]?.incarnation == incarnation else { return }
         do {
             try await commandSink.paste(into: sessionId, incarnation: incarnation, text: text, pictures: pictures, files: files)
         } catch {
@@ -432,7 +401,7 @@ public final class TerminalSessionManager {
     }
 
     public func pastePicture(_ picture: Data, sessionId: String) {
-        guard let incarnation = runtimeIncarnationsBySession[sessionId] else { return }
+        guard let incarnation = catalog[sessionId]?.incarnation else { return }
         Task {
             guard let ready = await AgentPicture.ready(picture) else {
                 inputErrorsBySession[sessionId] = String(localized: "Kodosi cannot read this picture.", bundle: .module)

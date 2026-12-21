@@ -21,8 +21,8 @@ import Testing
 @MainActor
 @Test func `a pending clipboard prompt cannot authorize a second read or a replacement session`() {
     let view = TerminalRendererHostedView(frame: .zero)
-    let first = TerminalRendererSession(write: { _ in }, resize: { _, _ in })
-    let second = TerminalRendererSession(write: { _ in }, resize: { _, _ in })
+    let first = TerminalRendererSession(allowsInput: { true }, write: { _ in }, resize: { _, _ in })
+    let second = TerminalRendererSession(allowsInput: { true }, write: { _ in }, resize: { _, _ in })
     view.owner = first
     view.configureClipboard(sessionName: "First", ask: false)
     let firstRead = view.delegateProxy.clipboardReadRequested

@@ -21,6 +21,7 @@ private struct TerminalLiveKey: Equatable {
     let canControl: Bool
     let incarnation: String?
     let rendered: Bool
+    let chatting: Bool
     let replacement: String?
 }
 
@@ -80,7 +81,8 @@ private struct SessionScreenContent: View {
     }
 
     private var chatKeys: Int? {
-        keyboard.focusesTerminal(composing: composing) && keyboardAllowed ? 0 : nil
+        keyboard.focusesTerminal(composing: composing) && controller.presence.watching && controller.presence.canControl &&
+            !model.lock.locked && !canvasOpen && !model.reviewingShares && !showsSharing && prompt == nil ? 0 : nil
     }
 
     private var face: Binding<SessionFace> {
@@ -95,9 +97,10 @@ private struct SessionScreenContent: View {
         let session = controller.session
         return TerminalLiveKey(
             connected: session?.isConnected == true,
-            canControl: session?.canControl == true,
+            canControl: session?.canControl == true && session?.waitsForConnection != true,
             incarnation: session?.incarnationId,
             rendered: controller.renderState == .rendered,
+            chatting: chatting,
             replacement: controller.replacement?.id,
         )
     }

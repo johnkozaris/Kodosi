@@ -415,7 +415,6 @@
             }
             view.owner = session
             session.mountView(view)
-            session.setAllowsInput(allowsInput)
             view.allowsFocus = allowsFocus
             view.allowsInput = allowsInput
             view.setSurfaceVisible(isSurfaceVisible)

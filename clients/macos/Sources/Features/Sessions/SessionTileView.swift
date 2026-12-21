@@ -290,7 +290,7 @@ struct SessionTileView: View, Equatable {
             TerminalSurfaceWrapper(
                 renderer: managed.renderer, sessionId: session.id, sessionName: session.name, token: managed.token,
                 isFocused: isSelected && state == .rendered && !renaming,
-                allowsInput: session.canControl && state == .rendered,
+                allowsInput: session.canControl && !session.waitsForConnection && state == .rendered,
                 asksBeforeClipboardRead: !session.isOwner,
                 otherComputer: session.otherComputer,
                 isSurfaceVisible: state == .rendered,

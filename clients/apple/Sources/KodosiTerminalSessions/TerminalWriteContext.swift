@@ -10,7 +10,7 @@ struct TerminalWriteContext: Sendable {
     let onFailure: TerminalInputQueue.FailureHandler
 
     func send(_ data: Data) {
-        guard token.canSendInput,
+        guard let visit = token.inputVisit,
               !runtimeIncarnationId.isEmpty
         else { return }
         guard let generation = runtimeHandle.currentGeneration() else {
@@ -19,10 +19,10 @@ struct TerminalWriteContext: Sendable {
         }
         TerminalInputQueue.shared.enqueue(
             data,
-            sessionId: sessionId,
-            coalescingToken: token.subscriptionGeneration,
+            subscriptionId: token.subscriptionId,
+            visit: visit,
             send: { [token] bytes in
-                guard token.canSendInput else { return Int32(KODOSI_FFI_OK) }
+                guard token.inputVisit == visit else { return Int32(KODOSI_FFI_OK) }
                 return withPointers(for: bytes) { session, incarnation, subscription, base in
                     runtimeHandle.withHandle(matching: generation) { handle in
                         kodosi_terminal_input(

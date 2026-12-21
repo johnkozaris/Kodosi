@@ -20,7 +20,7 @@ struct TerminalInputTests {
         for index in 0 ..< 6 {
             let piece = Data(repeating: UInt8(index), count: pieceSize)
             expected.append(piece)
-            queue.enqueue(piece, sessionId: "s1", coalescingToken: 1, send: { data in
+            queue.enqueue(piece, subscriptionId: "s1", visit: 1, send: { data in
                 sent.append(data)
                 return Int32(KODOSI_FFI_OK)
             }, onFailure: { _ in Issue.record("Typing must not fail") })
@@ -38,7 +38,7 @@ struct TerminalInputTests {
         )
         let sent = TerminalChunkRecorder()
         let attempted = Mutex(false)
-        queue.enqueue(Data("1\r".utf8), sessionId: "s1", coalescingToken: 1, send: { data in
+        queue.enqueue(Data("1\r".utf8), subscriptionId: "s1", visit: 1, send: { data in
             let retry = attempted.withLock { previous in
                 defer { previous = true }
                 return previous
@@ -51,14 +51,31 @@ struct TerminalInputTests {
         #expect(delivered == [Data("1\r".utf8)])
     }
 
+    @Test func `a Return queued behind rejected text cannot submit a partial command`() async {
+        let queue = TerminalInputQueue(perSessionBudget: 8, globalBudget: 8, coalesceLimit: 1, busyDelays: [.zero])
+        let sent = TerminalChunkRecorder()
+        let record: TerminalInputQueue.Sender = { bytes in
+            sent.append(bytes)
+            return Int32(KODOSI_FFI_OK)
+        }
+        queue.enqueue(Data("text".utf8), subscriptionId: "s1", visit: 1, send: { _ in
+            queue.enqueue(Data([13]), subscriptionId: "s1", visit: 1, send: record, onFailure: { _ in })
+            return Int32(KODOSI_FFI_STALE_SUBSCRIPTION)
+        }, onFailure: { _ in
+            queue.enqueue(Data("next".utf8), subscriptionId: "s1", visit: 1, send: record, onFailure: { _ in })
+        })
+        var received = sent.chunks.makeAsyncIterator()
+        #expect(await received.next() == Data("next".utf8))
+    }
+
     @Test func `closing and reopening a terminal during a write retires the old subscription`() async {
         let queue = TerminalInputQueue(
             perSessionBudget: 8, globalBudget: 8, coalesceLimit: 8, busyDelays: [.zero],
         )
         let sent = TerminalChunkRecorder()
-        queue.enqueue(Data("previous".utf8), sessionId: "s1", coalescingToken: 1, send: { _ in
-            queue.cancel(sessionId: "s1")
-            queue.enqueue(Data("new".utf8), sessionId: "s1", coalescingToken: 2, send: { data in
+        queue.enqueue(Data("previous".utf8), subscriptionId: "s1", visit: 1, send: { _ in
+            queue.cancel(subscriptionId: "s1")
+            queue.enqueue(Data("new".utf8), subscriptionId: "s1", visit: 2, send: { data in
                 sent.append(data)
                 return Int32(KODOSI_FFI_OK)
             }, onFailure: { _ in Issue.record("The new subscription should have a fresh budget") })
@@ -80,7 +97,7 @@ private struct TerminalChunkRecorder: Sendable {
     }
 
     func drain(_ queue: TerminalInputQueue) async -> [Data] {
-        queue.enqueue(Data([0]), sessionId: "s1", coalescingToken: .max, send: { _ in
+        queue.enqueue(Data([0]), subscriptionId: "s1", visit: .max, send: { _ in
             channel.continuation.finish()
             return Int32(KODOSI_FFI_OK)
         }, onFailure: { _ in

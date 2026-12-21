@@ -34,7 +34,9 @@ import Testing
 
 @Test func `only a checkpoint for the attached surface admits input`() {
     let token = TerminalConnectionToken()
-    token.setInputAllowed(true, by: UUID())
+    let first = UUID()
+    let second = UUID()
+    token.setInputAllowed(true, by: first)
     #expect(!token.canSendInput)
     #expect(token.attach(1) == .connect)
     #expect(token.attach(2) == .refresh)
@@ -42,6 +44,14 @@ import Testing
     #expect(!token.canSendInput)
     #expect(token.restored(2))
     #expect(token.canSendInput)
+    let visit = token.inputVisit
+    token.setInputAllowed(true, by: second)
+    token.setInputAllowed(false, by: first)
+    #expect(token.inputVisit == visit)
+    token.setInputAllowed(false, by: second)
+    #expect(!token.canSendInput)
+    token.setInputAllowed(true, by: first)
+    #expect(token.inputVisit != nil && token.inputVisit != visit)
     #expect(token.attach(3) == .refresh)
     #expect(!token.canSendInput)
     token.deactivate()

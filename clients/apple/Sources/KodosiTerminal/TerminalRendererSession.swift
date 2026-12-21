@@ -20,18 +20,6 @@ private extension TerminalViewport {
     }
 }
 
-private final class TerminalInputAuthority: Sendable {
-    private let allowed = Mutex(true)
-
-    var isAllowed: Bool {
-        allowed.withLock { $0 }
-    }
-
-    func update(_ value: Bool) {
-        allowed.withLock { $0 = value }
-    }
-}
-
 final class TerminalAccessibilityUpdateRelay: Sendable {
     typealias Handler = @MainActor @Sendable () -> Bool
 
@@ -147,23 +135,23 @@ public final class TerminalRendererSession: ObservableObject {
     public var pasteFiles: ((TerminalFiles) -> Void)?
     public var pastePicture: ((Data) -> Void)?
     private let backend: InMemoryTerminalSession
-    private let inputAuthority: TerminalInputAuthority
+    private let allowsInput: @Sendable () -> Bool
     private let accessibilityUpdateRelay: TerminalAccessibilityUpdateRelay
     let viewState: TerminalViewState
 
     public init(
+        allowsInput: @escaping @Sendable () -> Bool,
         write: @escaping @Sendable (Data) -> Void,
         resize: @escaping @Sendable (TerminalViewport, UInt64) -> Void,
         onSurfaceAttached: @escaping @MainActor @Sendable () -> Void = {},
     ) {
         Self.configureDebugLoggingIfRequested()
-        let inputAuthority = TerminalInputAuthority()
         let accessibilityUpdateRelay = TerminalAccessibilityUpdateRelay()
-        self.inputAuthority = inputAuthority
+        self.allowsInput = allowsInput
         self.accessibilityUpdateRelay = accessibilityUpdateRelay
         let backend = InMemoryTerminalSession(
             write: { data in
-                guard inputAuthority.isAllowed else { return }
+                guard allowsInput() else { return }
                 write(data)
             },
             resize: { viewport, generation in
@@ -191,10 +179,6 @@ public final class TerminalRendererSession: ObservableObject {
 
     public var currentViewport: TerminalViewport? {
         backend.viewport.map(TerminalViewport.init)
-    }
-
-    public func setAllowsInput(_ allowsInput: Bool) {
-        inputAuthority.update(allowsInput)
     }
 
     #if os(macOS)
@@ -353,18 +337,18 @@ public final class TerminalRendererSession: ObservableObject {
     }
 
     #if os(iOS)
-        weak var inputView: UITerminalView?
+        weak var inputView: TerminalRendererHostedView?
 
         @discardableResult
         public func sendKeyPress(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags = []) -> Bool {
-            guard inputAuthority.isAllowed, let inputView else { return false }
+            guard allowsInput(), let inputView, inputView.allowsInput else { return false }
             inputView.sendKeyPress(usage, modifiers: modifiers)
             return true
         }
 
         @discardableResult
         public func pasteText(_ text: String) -> Bool {
-            guard inputAuthority.isAllowed, let inputView else { return false }
+            guard allowsInput(), let inputView, inputView.allowsInput else { return false }
             return inputView.pasteText(text)
         }
     #endif

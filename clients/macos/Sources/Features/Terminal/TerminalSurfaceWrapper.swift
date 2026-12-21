@@ -58,15 +58,10 @@ struct TerminalSurfaceWrapper: View {
         .background(theme.colors.terminal)
         .onChange(of: inputAllowed, initial: true) { _, enabled in
             token.setInputAllowed(enabled, by: view)
-            renderer.setAllowsInput(enabled)
-            if !enabled {
-                TerminalInputQueue.shared.cancel(sessionId: sessionId)
-                onFocusChange(false)
-            }
+            if !enabled { onFocusChange(false) }
         }
         .onDisappear {
             token.setInputAllowed(false, by: view)
-            TerminalInputQueue.shared.cancel(sessionId: sessionId)
         }
     }
 }

@@ -15,12 +15,13 @@ final class SessionStore {
     @ObservationIgnored private var listing: String?
     @ObservationIgnored private var dosiCanvases: [RuntimeSession] = []
     private(set) var revision = 0
-    var watchingSessionId: String? {
+    private var watching: (id: String, surface: UUID?)? {
         didSet {
-            guard watchingSessionId != oldValue else { return }
-            reportVisible()
+            if watching?.id != oldValue?.id { reportVisible() }
         }
     }
+
+    var watchingSessionId: String? { watching?.id }
 
     @ObservationIgnored let commands: CommandSink
     @ObservationIgnored let notices: NoticeCenter
@@ -98,7 +99,7 @@ final class SessionStore {
         releaseLive()
         shown.removeAll()
         documentPages.closeAll()
-        watchingSessionId = nil
+        watching = nil
     }
 
     func session(_ id: String) -> RuntimeSession? {
@@ -118,13 +119,13 @@ final class SessionStore {
         session.sign(unseen: session.unseen)
     }
 
-    func watch(_ sessionId: String, _ watching: Bool) {
-        if watching {
-            if watchingSessionId != sessionId {
-                watchingSessionId = sessionId
+    func watch(_ sessionId: String, _ visible: Bool, on surface: UUID? = nil) {
+        if visible {
+            if watching?.id != sessionId || watching?.surface != surface {
+                watching = (sessionId, surface)
             }
-        } else if watchingSessionId == sessionId {
-            watchingSessionId = nil
+        } else if watching?.id == sessionId, watching?.surface == surface {
+            watching = nil
         }
     }
 
@@ -331,6 +332,6 @@ final class SessionStore {
         for session in entries {
             focus.releaseSession(sessionId: session.id)
         }
-        live.reconcileSessions(liveSessionIds: [])
+        live.reconcile(with: [])
     }
 }

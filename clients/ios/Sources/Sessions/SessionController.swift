@@ -74,7 +74,7 @@ final class SessionController {
     }
 
     var surface: ManagedTerminalSession? {
-        guard !gone, session?.isConnected == true else { return nil }
+        guard !gone, let session, session.isConnected, session.shownFace == .terminal else { return nil }
         return store.live.session(for: sessionId)
     }
 
@@ -140,22 +140,20 @@ final class SessionController {
             listed = session
         }
         var current = presence
-        current.rendered = renderState == .rendered
-        current.canControl = session?.canControl == true
+        current.rendered = session?.shownFace == .terminal && renderState == .rendered
+        current.canControl = session?.canControl == true && session?.waitsForConnection != true
         if current != presence {
             presence = current
         }
-        store.watch(sessionId, presence.watching)
+        store.watch(sessionId, presence.watching, on: surfaceId)
         guard presence.visible, let surface else {
+            store.live.releaseInput(for: sessionId, by: surfaceId)
             releaseFocus()
             return
         }
         let focused = canType
         surface.token.setInputAllowed(focused, by: surfaceId)
         guard focused, !focusDeclined, let session else {
-            if !focused {
-                TerminalInputQueue.shared.cancel(sessionId: sessionId)
-            }
             releaseFocus()
             return
         }
@@ -280,8 +278,8 @@ final class SessionController {
         openTask = nil
         opening = false
         releaseFocus()
-        store.watch(sessionId, false)
-        TerminalInputQueue.shared.cancel(sessionId: sessionId)
+        store.watch(sessionId, false, on: surfaceId)
+        store.live.releaseInput(for: sessionId, by: surfaceId)
     }
 
     private func recover() {
@@ -291,7 +289,7 @@ final class SessionController {
         }
         switch renderState {
         case .failed, .closed:
-            if session.isConnected {
+            if session.isConnected, session.shownFace == .terminal {
                 retry()
             }
         case .connecting, .rendered:

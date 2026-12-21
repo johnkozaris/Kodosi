@@ -20,16 +20,17 @@
     @MainActor
     @Test func `read only renderer suppresses backend writes`() {
         let writes = LockedByteRecorder()
+        let allowed = Mutex(false)
         let session = TerminalRendererSession(
+            allowsInput: { allowed.withLock { $0 } },
             write: { writes.append($0) },
             resize: { _, _ in },
         )
-        session.setAllowsInput(false)
 
         session.viewState.configuration.session.sendInput(Data("blocked".utf8))
         #expect(writes.values.isEmpty)
 
-        session.setAllowsInput(true)
+        allowed.withLock { $0 = true }
         session.viewState.configuration.session.sendInput(Data("allowed".utf8))
         #expect(writes.values == [Data("allowed".utf8)])
     }

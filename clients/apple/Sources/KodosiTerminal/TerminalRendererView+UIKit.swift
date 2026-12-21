@@ -197,7 +197,6 @@
             }
             view.owner = session
             view.viewportHeight = viewportHeight
-            session.setAllowsInput(allowsInput)
             session.inputView = view
             view.allowsFocus = allowsFocus
             view.allowsInput = allowsInput
