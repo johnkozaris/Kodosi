@@ -2,13 +2,16 @@ package com.kodosi.mobile.canvas
 
 import android.content.Context
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -74,11 +77,18 @@ fun DocumentView(
             )
             KodosiTextButton(onClick = page::retry) { Text(stringResource(R.string.try_again)) }
         }
-    } else {
+        return
+    }
+    Column(modifier) {
+        if (page.openFailed) {
+            ErrorNote(stringResource(R.string.file_unavailable)) {
+                KodosiTextButton(onClick = page::resume) { Text(stringResource(R.string.try_again)) }
+            }
+        }
         key(page.web) {
             AndroidView(
                 factory = { page.web },
-                modifier = modifier,
+                modifier = Modifier.fillMaxSize(),
                 update = {
                     page.look(colors, fields("pages" to preferences.documentPages, "dark" to preferences.documentDark))
                 }
@@ -155,6 +165,8 @@ internal class DocumentPage(
     private val failure: (String) -> Unit
 ) : ViewHost(context, scope, name = "document", bundle = "documents", policy = POLICY) {
     private var openLink: (String) -> Unit = {}
+    var openFailed by mutableStateOf(false)
+        private set
     private var live = false
     private var joining: Job? = null
     private var preferences: JsonObject = fields()
@@ -164,7 +176,13 @@ internal class DocumentPage(
         link.onNews = { news ->
             when (news) {
                 DocumentLink.News.Open -> if (live) call("attach()")
-                is DocumentLink.News.Lost, DocumentLink.News.Closed -> call("detach()")
+
+                is DocumentLink.News.Lost -> call("detach()")
+
+                DocumentLink.News.Closed -> {
+                    call("detach()")
+                    openFailed = live
+                }
             }
         }
     }
@@ -229,6 +247,7 @@ internal class DocumentPage(
 
     private fun join() {
         if (!live || !ready || closed) return
+        openFailed = false
         joining?.cancel()
         joining = scope.launch {
             try {
@@ -236,6 +255,7 @@ internal class DocumentPage(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                openFailed = live && !closed
             }
         }
     }

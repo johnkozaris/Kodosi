@@ -23,6 +23,7 @@
 namespace kodosi {
 namespace {
 constexpr qsizetype mostStoredBytes = 64 * 1024 * 1024;
+constexpr qsizetype mostStoredFiles = 64;
 constexpr qint64 mostItemBytes = 32 * 1024 * 1024;
 constexpr int mostPublished = 16;
 constexpr int mostRounds = 4;
@@ -174,13 +175,29 @@ void CanvasModel::observe()
     m_views.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_chosen.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_woken.removeIf(gone);
-    m_readings.removeIf([&](const auto& entry) { return gone(entry.value().sessionId); });
-    for (const auto& id : QStringList(m_storedOrder)) {
-        if (gone(id.section(QLatin1Char('\n'), 0, 0))) {
-            m_stored.remove(id);
-            m_storedOrder.removeOne(id);
-        }
-    }
+    const auto keeps = [this](const QString& id, std::optional<quint64> revision) {
+        const auto session = id.section(QLatin1Char('\n'), 0, 0);
+        const auto owner = m_observed.constFind(session);
+        if (owner == m_observed.cend())
+            return false;
+        if (!owner->connected)
+            return true;
+        const auto file = item(session, id.section(QLatin1Char('\n'), 1));
+        return !file.isEmpty() && !file.value(QStringLiteral("missing")).toBool()
+            && (!revision || number(file.value(QStringLiteral("revision"))) <= *revision);
+    };
+    m_readings.removeIf([&](const auto& entry) { return !keeps(entry.key(), std::nullopt); });
+    m_requests.removeIf([&](const auto& entry) {
+        const auto& request = entry.value();
+        return request.asked == Asked::Read && !m_readings.contains(storedId(request.sessionId, request.key));
+    });
+    m_storedOrder.removeIf([&](const QString& id) {
+        if (keeps(id, m_stored.value(id).revision))
+            return false;
+        m_stored.remove(id);
+        return true;
+    });
+    m_published.removeIf([&](const Published& page) { return !keeps(page.source, page.revision); });
     if (m_drawn.removeIf([&](const auto& entry) { return gone(entry.key()); }) > 0)
         touch();
 }
@@ -233,7 +250,7 @@ bool CanvasModel::showsSomething(const QString& sessionId) const
 {
     const auto session = m_sessions.session(sessionId);
     return session
-        && (!session->canvas.value(QStringLiteral("items")).toList().isEmpty() || holds(sessionId, browserItem)
+        && (showsEmptyFiles(sessionId) || !session->canvas.value(QStringLiteral("items")).toList().isEmpty() || holds(sessionId, browserItem)
             || holds(sessionId, screenItem));
 }
 
@@ -547,13 +564,14 @@ void CanvasModel::receivePart(const Request& request, const QJsonObject& answer)
         return;
     auto& reading = *found;
     const auto kind = answer.value(QStringLiteral("answer")).toString();
-    if (kind == QStringLiteral("stale")) {
+    const auto listed = number(item(request.sessionId, request.key).value(QStringLiteral("revision")));
+    if (kind == QStringLiteral("stale") || listed > reading.revision) {
         const auto newer = answer.value(QStringLiteral("revision")).toInteger(-1);
         if (newer < 0 || ++reading.rounds >= mostRounds) {
             endReading(id, tr("This item kept changing while Kodosi read it."));
             return;
         }
-        reading.revision = static_cast<quint64>(newer);
+        reading.revision = std::max(listed, static_cast<quint64>(newer));
         reading.data.clear();
         reading.total.reset();
         askPart(id);
@@ -599,7 +617,7 @@ void CanvasModel::store(const QString& id, quint64 revision, QByteArray data)
     qsizetype bytes = 0;
     for (const auto& stored : std::as_const(m_stored))
         bytes += stored.data.size();
-    while (bytes > mostStoredBytes && m_storedOrder.size() > 1)
+    while ((bytes > mostStoredBytes || m_storedOrder.size() > mostStoredFiles) && m_storedOrder.size() > 1)
         bytes -= m_stored.take(m_storedOrder.takeFirst()).data.size();
 }
 
@@ -626,8 +644,11 @@ int CanvasModel::publish(const QString& sessionId, const QString& key)
         ? QByteArrayLiteral("application/pdf")
         : QByteArrayLiteral("text/html;charset=utf-8");
     m_published.append(std::move(page));
-    while (m_published.size() > mostPublished)
-        m_published.removeFirst();
+    qsizetype bytes = 0;
+    for (const auto& held : std::as_const(m_published))
+        bytes += held.data.size();
+    while (m_published.size() > mostPublished || bytes > mostStoredBytes)
+        bytes -= m_published.takeFirst().data.size();
     return m_published.last().number;
 }
 

@@ -84,17 +84,19 @@ public final class CanvasDocumentPages {
 
     /// An entry is either in use or waiting to close, oldest idle page first.
     private var pages: [Entry] = []
+    private var sessions: Set<String>?
 
     public init() {}
 
     isolated deinit { closeAll() }
 
     fileprivate func enter(_ key: String, in session: String, open: () -> CanvasDocumentPage) -> CanvasDocumentPage {
-        if let index = pages.firstIndex(where: { $0.session == session && $0.key == key }) {
-            guard let closing = pages[index].closing else { return open() }
-            closing.cancel()
-            pages[index].closing = nil
-            return pages[index].page
+        if let index = pages.lastIndex(where: { $0.session == session && $0.key == key && $0.closing != nil }) {
+            var entry = pages.remove(at: index)
+            entry.closing?.cancel()
+            entry.closing = nil
+            pages.append(entry)
+            return entry.page
         }
         let page = open()
         pages.append(Entry(session: session, key: key, page: page))
@@ -103,11 +105,19 @@ public final class CanvasDocumentPages {
     }
 
     public func selectedWords(of key: String, in session: String) async -> String? {
-        await pages.first { $0.session == session && $0.key == key }?.page.selectedWords()
+        await pages.last { $0.session == session && $0.key == key && $0.closing == nil }?.page.selectedWords()
     }
 
     public func keep(_ sessions: Set<String>) {
-        close { !sessions.contains($0.session) }
+        let previous = self.sessions
+        self.sessions = sessions
+        close { $0.closing != nil && !sessions.contains($0.session) }
+        // The runtime retires a missing session's pipe even if SwiftUI never unmounts the editor.
+        if let previous {
+            for entry in pages where sessions.contains(entry.session) && !previous.contains(entry.session) {
+                entry.page.retry()
+            }
+        }
     }
 
     public func closeAll() {
@@ -124,7 +134,7 @@ public final class CanvasDocumentPages {
             return
         }
         var entry = pages.remove(at: index)
-        guard page.failure == nil else {
+        guard page.failure == nil, sessions?.contains(entry.session) != false else {
             page.close()
             return
         }
@@ -172,6 +182,7 @@ final class CanvasDocumentPage {
     @ObservationIgnored private var inbound: AsyncStream<Inbound>.Continuation?
     @ObservationIgnored private var receiver: Task<Void, Never>?
     @ObservationIgnored private var opener: Task<Void, Never>?
+    @ObservationIgnored private var hosted = false
     private(set) var joined = false
     private(set) var shown = false
     private(set) var failure: String?
@@ -239,12 +250,9 @@ final class CanvasDocumentPage {
     }
 
     func retry() {
-        opener?.cancel()
+        guard hosted else { return }
         failure = nil
-        joined = false
-        shown = false
-        link.close()
-        opener = Task { [weak self] in await self?.stayOpen() }
+        inbound?.yield(.join)
     }
 
     func watch(_ watched: Bool) {
@@ -287,19 +295,14 @@ final class CanvasDocumentPage {
                 continue
             }
             guard !Task.isCancelled else { return }
-            do {
-                try await link.open()
-            } catch {
-                if !Task.isCancelled {
-                    failure = error.localizedDescription
-                }
-                return
-            }
+            hosted = true
+            retry()
             let opened = ContinuousClock.now
             do {
                 for try await _ in page.navigations {}
             } catch {}
             guard !Task.isCancelled else { return }
+            hosted = false
             joined = false
             shown = false
             link.close()
@@ -310,6 +313,13 @@ final class CanvasDocumentPage {
 
     private func take(_ item: Inbound) async {
         switch item {
+        case .join:
+            guard hosted else { return }
+            do {
+                try await link.open()
+            } catch {
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
         case let .frame(frame):
             let data = frame.base64EncodedString()
             _ = try? await page.callJavaScript("documentHost.deliver(data)", arguments: ["data": data], contentWorld: .page)
@@ -322,6 +332,7 @@ final class CanvasDocumentPage {
 }
 
 private enum Inbound {
+    case join
     case frame(Data)
     case news(DocumentLink.News)
 }

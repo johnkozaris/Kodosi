@@ -244,7 +244,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     private fun keeps(key: FileKey, revision: Long): Boolean {
         // The first list and a disconnected computer may not show the files yet.
         val (canvas, connected) = observedViews[key.session] ?: return observed == null
-        return !connected || canvas?.availableFile(key.key)?.revision == revision
+        return !connected || canvas?.availableFile(key.key)?.let { it.revision <= revision } == true
     }
 
     private fun keep(key: FileKey, revision: Long, bytes: ByteArray): ByteArray {

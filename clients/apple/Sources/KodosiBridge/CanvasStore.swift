@@ -539,13 +539,16 @@ public final class CanvasStore {
         guard let session = observed[key.session] else { return false }
         // A disconnected computer can temporarily omit its files.
         return !session.connected || session.canvas?.items.contains {
-            $0.key == key.key && $0.revision == key.revision && !$0.missing
+            $0.key == key.key && $0.revision <= key.revision && !$0.missing
         } == true
     }
 
     private func store(_ key: Stored, _ data: Data) {
         guard keeps(key), data.count <= Self.mostStoredBytes else { return }
-        stored.removeAll { $0.key == key }
+        if let index = stored.firstIndex(where: { $0.key.session == key.session && $0.key.key == key.key }) {
+            guard stored[index].key.revision <= key.revision else { return }
+            stored.remove(at: index)
+        }
         stored.append((key, data))
         var bytes = stored.reduce(0) { $0 + $1.data.count }
         while bytes > Self.mostStoredBytes || stored.count > Self.mostStoredFiles {
