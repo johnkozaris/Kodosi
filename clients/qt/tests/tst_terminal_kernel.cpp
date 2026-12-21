@@ -395,8 +395,8 @@ private slots:
     void terminalViewSendsItsSizeOnlyWhileItMayResize();
     void terminalViewDefersResizeWhileEffectivelyHidden();
     void surfaceControllerFencesSessionIncarnations();
+    void surfaceControllerRetriesFailedSeedRefresh_data();
     void surfaceControllerRetriesFailedSeedRefresh();
-    void surfaceControllerTimesOutAcceptedSeedRefresh();
     void registryRetiresAbandonedSeedCapacity();
     void registryRestoresOpenSurfacesFromMovedSnapshot();
 };
@@ -1484,12 +1484,22 @@ void TerminalKernelTest::surfaceControllerFencesSessionIncarnations()
     QVERIFY(!view.terminalReady());
 }
 
+void TerminalKernelTest::surfaceControllerRetriesFailedSeedRefresh_data()
+{
+    QTest::addColumn<bool>("noCheckpoint");
+    QTest::newRow("refused") << false;
+    QTest::newRow("accepted without a checkpoint") << true;
+}
+
 void TerminalKernelTest::surfaceControllerRetriesFailedSeedRefresh()
 {
+    QFETCH(bool, noCheckpoint);
     kodosi::TerminalSessionRegistry registry;
     FakeRuntimeBridge runtime(registry);
     kodosi::SessionCatalogModel sessions;
-    kodosi::TerminalSurfaceController controller(registry, runtime, sessions);
+    // A missing checkpoint expires on the next event-loop turn.
+    kodosi::TerminalSurfaceController controller(registry, runtime, sessions, 0);
+    QSignalSpy rejected(&controller, &kodosi::TerminalSurfaceController::attachmentRejected);
     kodosi::TerminalView firstView(m_window.contentItem());
     kodosi::TerminalView secondView(m_window.contentItem());
     firstView.setWidth(400);
@@ -1505,11 +1515,18 @@ void TerminalKernelTest::surfaceControllerRetriesFailedSeedRefresh()
     makeTerminalReady(registry, subscription);
     QVERIFY(firstView.terminalReady());
 
-    runtime.refreshFailures = 1;
+    runtime.refreshFailures = noCheckpoint ? 0 : 1;
     QVERIFY(controller.bind(&secondView, QStringLiteral("0198aaaa-0000-7000-8000-000000000004")));
     QCOMPARE(runtime.refreshCount, 1);
     QVERIFY(firstView.terminalReady());
     QVERIFY(!secondView.terminalReady());
+
+    if (noCheckpoint) {
+        QTRY_COMPARE(rejected.count(), 1);
+        QCOMPARE(rejected.constFirst().at(0).value<kodosi::TerminalView*>(), &secondView);
+        QVERIFY(firstView.terminalReady());
+        QVERIFY(!secondView.terminalReady());
+    }
 
     bool refreshCheckpointInstalled = false;
     runtime.refreshHandler =
@@ -1517,67 +1534,7 @@ void TerminalKernelTest::surfaceControllerRetriesFailedSeedRefresh()
             refreshCheckpointInstalled =
                 registry.installCheckpoint({
                     refreshed,
-                    1,
-                    24,
-                    80,
-                    checkpointFor(QByteArrayLiteral("retry"), 80, 24),
-                });
-        };
-    QVERIFY(controller.retry(&secondView, QStringLiteral("0198aaaa-0000-7000-8000-000000000004")));
-    QCOMPARE(runtime.refreshCount, 2);
-    QVERIFY(refreshCheckpointInstalled);
-    QCoreApplication::processEvents();
-
-    QVERIFY(firstView.terminalReady());
-    QVERIFY(secondView.terminalReady());
-    QVERIFY(secondView.accessibleText().contains(QStringLiteral("retry")));
-}
-
-void TerminalKernelTest::surfaceControllerTimesOutAcceptedSeedRefresh()
-{
-    kodosi::TerminalSessionRegistry registry;
-    FakeRuntimeBridge runtime(registry);
-    kodosi::SessionCatalogModel sessions;
-    kodosi::TerminalSurfaceController controller(
-        registry,
-        runtime,
-        sessions,
-        50);
-    kodosi::TerminalView firstView(m_window.contentItem());
-    kodosi::TerminalView secondView(m_window.contentItem());
-    firstView.setWidth(400);
-    firstView.setHeight(160);
-    secondView.setWidth(400);
-    secondView.setHeight(160);
-    QSignalSpy rejected(
-        &controller,
-        &kodosi::TerminalSurfaceController::attachmentRejected);
-
-    sessions.apply(QJsonDocument::fromJson(QByteArrayLiteral(R"({"type":"sessions.snapshot","sessions":[{"id":"0198aaaa-0000-7000-8000-000000000004","incarnationId":"0198aaaa-0000-7000-8000-000000000068","name":"Shared","kind":"local","status":"running","connectionState":"local","isOwner":true,"sharedWith":[]}]})")).object());
-
-    QVERIFY(controller.bind(&firstView, QStringLiteral("0198aaaa-0000-7000-8000-000000000004")));
-    const auto subscription = runtime.connectedSubscriptions.constFirst();
-    makeTerminalReady(registry, subscription);
-    QVERIFY(firstView.terminalReady());
-
-    QVERIFY(controller.bind(&secondView, QStringLiteral("0198aaaa-0000-7000-8000-000000000004")));
-    QCOMPARE(runtime.refreshCount, 1);
-    QVERIFY(firstView.terminalReady());
-    QVERIFY(!secondView.terminalReady());
-    QTRY_COMPARE_WITH_TIMEOUT(rejected.count(), 1, 250);
-    QCOMPARE(
-        rejected.constFirst().at(0).value<kodosi::TerminalView*>(),
-        &secondView);
-    QVERIFY(firstView.terminalReady());
-    QVERIFY(!secondView.terminalReady());
-
-    bool refreshCheckpointInstalled = false;
-    runtime.refreshHandler =
-        [&](const kodosi::TerminalSubscription& refreshed) {
-            refreshCheckpointInstalled =
-                registry.installCheckpoint({
-                    refreshed,
-                    3,
+                    noCheckpoint ? 3U : 1U,
                     24,
                     80,
                     checkpointFor(QByteArrayLiteral("retry"), 80, 24),
