@@ -23,7 +23,7 @@ internal static class DeviceEndpoints
             Tagged(context, await devices.IdentityAsync(caller.User.Id, userId, context.Request.Headers.IfNoneMatch, ct)));
         api.MapPost("/me/identity/device-list", async (DeviceService.ReplaceDeviceList body, RenewingDevice caller, DeviceService devices, CancellationToken ct) =>
         {
-            await devices.ReplaceListAsync(caller.User.Id, body, ct);
+            await devices.ReplaceListAsync(caller.Device, body, ct);
             return Results.NoContent();
         });
         api.MapPost("/me/connections/renew", (DeviceCaller caller, HttpContext context, ConnectionDirectory connections) =>

@@ -44,12 +44,12 @@ public sealed class DeviceTests(PostgresFixture postgres)
         var lost = Hosted(second.DeviceId); var kept = Hosted(owner.Device.Id);
         store.Db.Sessions.AddRange(lost, kept); await store.Db.SaveChangesAsync(TestContext.Current.CancellationToken);
         var removed = DeviceFixture.ListBody(owner.User.Id, 3, [(owner.Device.Id, owner.Device.Id)], owner.Device.Id, now + 1);
-        await store.Devices.ReplaceListAsync(owner.User.Id, new(Convert.ToBase64String(removed), owner.Fixture.SignedList(removed)), TestContext.Current.CancellationToken);
+        await store.Devices.ReplaceListAsync(owner.Approved, new(Convert.ToBase64String(removed), owner.Fixture.SignedList(removed)), TestContext.Current.CancellationToken);
         Assert.True(lost.Ended); Assert.False(kept.Ended); Assert.Equal(2, kept.AuthorizationRevision);
         await Assert.ThrowsAsync<ApiException>(() => store.Devices.RequireDeviceAsync(owner.User.Id, second.DeviceId, TestContext.Current.CancellationToken));
         Assert.Equal(owner.Device.Id, (await store.Devices.RequireDeviceAsync(owner.User.Id, owner.Device.Id, TestContext.Current.CancellationToken)).Id);
         var readd = DeviceFixture.ListBody(owner.User.Id, 4, [(owner.Device.Id, owner.Device.Id), (second.DeviceId, owner.Device.Id)], owner.Device.Id, now + 2);
-        await Assert.ThrowsAsync<ApiException>(() => store.Devices.ReplaceListAsync(owner.User.Id, new(Convert.ToBase64String(readd), owner.Fixture.SignedList(readd)), TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<ApiException>(() => store.Devices.ReplaceListAsync(owner.Approved, new(Convert.ToBase64String(readd), owner.Fixture.SignedList(readd)), TestContext.Current.CancellationToken));
     }
 
     private static DeviceService.RegisterDevice FirstDevice(DeviceService devices, DeviceFixture device, DateTimeOffset at)
@@ -318,7 +318,7 @@ public sealed class DeviceTests(PostgresFixture postgres)
         await Assert.ThrowsAsync<ApiException>(() => store.Devices.RequireDeviceAsync(owner.User.Id, owner.Device.Id, TestContext.Current.CancellationToken));
         Assert.NotNull((await store.Devices.IdentityAsync(owner.User.Id, owner.User.Id, null, TestContext.Current.CancellationToken)).Bundle);
         var fresh = DeviceFixture.ListBody(owner.User.Id, 2, [(owner.Device.Id, owner.Device.Id)], owner.Device.Id, now, now + 3_600_000);
-        await store.Devices.ReplaceListAsync(owner.User.Id, new(Convert.ToBase64String(fresh), owner.Fixture.SignedList(fresh)), TestContext.Current.CancellationToken);
+        await store.Devices.ReplaceListAsync(owner.Approved, new(Convert.ToBase64String(fresh), owner.Fixture.SignedList(fresh)), TestContext.Current.CancellationToken);
         Assert.NotNull(await store.Devices.RequireDeviceAsync(owner.User.Id, owner.Device.Id, TestContext.Current.CancellationToken));
     }
 
@@ -369,6 +369,10 @@ public sealed class DeviceTests(PostgresFixture postgres)
             new(recovery.DeviceId, challenge, Convert.ToBase64String(new byte[IdentityWireFormat.MlDsa65SignatureLength])), ct));
         Assert.Equal(403, session.Status);
         Assert.Contains("recovery key", session.Message);
+        Assert.Empty(await store.Devices.ApprovedAsync([(owner.User.Id, recovery.DeviceId)], ct));
+        var retained = DeviceFixture.ListBody(owner.User.Id, 3, [(recovery.DeviceId, owner.Device.Id)], recovery.DeviceId, now + 3);
+        await store.RefusedAsync(403, () => store.Devices.ReplaceListAsync(owner.Approved,
+            new(Convert.ToBase64String(retained), recovery.SignedList(retained)), ct));
         var replacement = new DeviceFixture(owner.User.Id, "1a1b2c3d-4e5f-8a6b-9c7d-0e1f2a3b4c5d");
         var second = await Assert.ThrowsAsync<ApiException>(() => store.Devices.AddRecoveryKeyAsync(owner.User.Id, owner.Approved,
             Write(replacement, 3, replacement, (owner.Device.Id, owner.Device.Id), (recovery.DeviceId, owner.Device.Id)), ct));
@@ -391,6 +395,13 @@ public sealed class DeviceTests(PostgresFixture postgres)
         await store.Devices.RecoverAsync(owner.User.Id, Request(recovery), ct);
         Assert.NotNull(await store.Devices.RequireDeviceAsync(owner.User.Id, next.DeviceId, ct));
         Assert.Equal(3, (await store.Db.DeviceLists.SingleAsync(x => x.UserId == owner.User.Id, ct)).Generation);
+
+        var onlyNew = DeviceFixture.ListBody(owner.User.Id, 4, [(next.DeviceId, recovery.DeviceId)], next.DeviceId, now + 11);
+        var signer = await store.Devices.RequireDeviceAsync(owner.User.Id, next.DeviceId, ct);
+        await store.Devices.ReplaceListAsync(signer, new(Convert.ToBase64String(onlyNew), next.SignedList(onlyNew)), ct);
+        var identity = (await store.Devices.IdentityAsync(owner.User.Id, owner.User.Id, null, ct)).Bundle!;
+        Assert.Single(identity.Devices);
+        Assert.Equal(2, identity.CertificateChain.Count);
 
         var other = await store.UserAsync("other");
         Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => store.Devices.RecoveryBoxAsync(other.User.Id, ct))).Status);

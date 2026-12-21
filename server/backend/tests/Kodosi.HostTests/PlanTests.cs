@@ -24,15 +24,7 @@ public sealed class PlanTests(PostgresFixture postgres)
         var ct = TestContext.Current.CancellationToken;
         var project = Guid.CreateVersion7();
         await store.Projects.CreateAsync(owner.User.Id, new(project, "Workspace", dosi, notes), ct);
-        var state = JsonSerializer.SerializeToUtf8Bytes(new {
-            roomId = project, ownerUserId = owner.User.Id, authorId = owner.User.Id, deviceId = owner.Device.Id,
-            version = 1, epoch = 1, createdAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), previousHash = "",
-            members = new Dictionary<Guid, object> { [owner.User.Id] = new { } },
-            recipients = new[] { new { userId = owner.User.Id, deviceId = owner.Device.Id, kemCiphertext = "AA==", @sealed = new { nonce = "AA==", ciphertext = "AA==" } } },
-            previousKey = (object?)null
-        }, TestJson.Options);
-        await store.Projects.StoreKeysAsync(project, owner.User.Id, new(owner.Device.Id, Convert.ToBase64String(state),
-            Convert.ToBase64String(owner.Fixture.Sign(Proofs.Tagged("kodosi-room-state-v1"u8, state)))), ct);
+        await store.Projects.StoreKeysAsync(project, owner.Approved, ProjectContentTests.InitialKeys(project, owner), ct);
         return project;
     }
 
@@ -57,9 +49,9 @@ public sealed class PlanTests(PostgresFixture postgres)
         await store.Projects.CreateAsync(alice.User.Id, new(project, "Workspace"), ct);
         await store.RefusedAsync(403, "You own 1 project, the most that you can own. Delete a project to make a new one.",
             () => store.Projects.CreateAsync(alice.User.Id, new(Guid.CreateVersion7(), "Second"), ct));
-        await store.Projects.InviteAsync(project, alice.User.Id, new(Guid.CreateVersion7(), bob.User.Id), ct);
+        await store.Projects.InviteAsync(project, alice.Approved, new(Guid.CreateVersion7(), bob.User.Id), ct);
         await store.RefusedAsync(403, "This project can have at most 2 people, with its open invitations.",
-            () => store.Projects.InviteAsync(project, alice.User.Id, new(Guid.CreateVersion7(), carol.User.Id), ct));
+            () => store.Projects.InviteAsync(project, alice.Approved, new(Guid.CreateVersion7(), carol.User.Id), ct));
         var session = Guid.CreateVersion7(); var incarnation = Guid.CreateVersion7();
         await store.Sessions.CreateAsync(alice.User.Id, alice.Approved, new(session, incarnation, "Shell", alice.Device.Id, "Mac", null), ct);
         await store.RefusedAsync(403, "You can share a session with at most 1 person.",
@@ -67,7 +59,7 @@ public sealed class PlanTests(PostgresFixture postgres)
 
         (await store.Db.Users.FindAsync([alice.User.Id], ct))!.Plan = "unlimited"; await store.Db.SaveChangesAsync(ct);
         await store.Projects.CreateAsync(alice.User.Id, new(Guid.CreateVersion7(), "Second"), ct);
-        await store.Projects.InviteAsync(project, alice.User.Id, new(Guid.CreateVersion7(), carol.User.Id), ct);
+        await store.Projects.InviteAsync(project, alice.Approved, new(Guid.CreateVersion7(), carol.User.Id), ct);
         await store.Sessions.ShareAsync(session, alice.User.Id, alice.Device.Id, new(incarnation, 1, [bob.User.Id, carol.User.Id]), ct);
     }
 
@@ -102,7 +94,7 @@ public sealed class PlanTests(PostgresFixture postgres)
         await using var store = await TestStore.CreateAsync(postgres);
         var alice = await store.UserAsync("alice");
         var project = await KeyedProjectAsync(store, alice, notes: true);
-        Task WriteAsync(Guid id, string kind) => store.Projects.PutContentAsync(project, id, alice.User.Id, Item(alice, project, id, kind), ct);
+        Task WriteAsync(Guid id, string kind) => store.Projects.PutContentAsync(project, id, alice.Approved, Item(alice, project, id, kind), ct);
         foreach (var kind in new[] { "message", "repository" })
         {
             var refusal = await Assert.ThrowsAsync<ApiException>(() => WriteAsync(Guid.CreateVersion7(), kind));
@@ -144,7 +136,7 @@ public sealed class PlanTests(PostgresFixture postgres)
         }
         await store.Db.SaveChangesAsync(ct);
         var next = Guid.CreateVersion7();
-        await store.Projects.PutContentAsync(notebook, next, owner.User.Id, Item(owner, notebook, next, "task"), ct);
+        await store.Projects.PutContentAsync(notebook, next, owner.Approved, Item(owner, notebook, next, "task"), ct);
         var page = JsonSerializer.SerializeToElement(await store.Projects.ContentAsync(notebook, owner.User.Id, null, 4096, null, null, ct), TestJson.Options);
         Assert.Equal(next, Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
     }
@@ -159,14 +151,14 @@ public sealed class PlanTests(PostgresFixture postgres)
         var project = await KeyedProjectAsync(store, owner);
         var week = Guid.CreateVersion7();
         var merged = Item(owner, notes, week, "task", 300 * 1024);
-        await store.Projects.PutContentAsync(notes, week, owner.User.Id, merged, ct);
+        await store.Projects.PutContentAsync(notes, week, owner.Approved, merged, ct);
         var page = JsonSerializer.SerializeToElement(await store.Projects.ContentAsync(notes, owner.User.Id, null, 0, null, null, ct), TestJson.Options);
         Assert.Equal(merged.Body, Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("body").GetString());
         var refusal = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(
-            project, week, owner.User.Id, Item(owner, project, week, "task", 300 * 1024), ct));
+            project, week, owner.Approved, Item(owner, project, week, "task", 300 * 1024), ct));
         Assert.Equal(400, refusal.Status);
         var over = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(
-            notes, week, owner.User.Id, Item(owner, notes, week, "task", 1024 * 1024), ct));
+            notes, week, owner.Approved, Item(owner, notes, week, "task", 1024 * 1024), ct));
         Assert.Equal("note-unit", over.Limit);
     }
 
@@ -180,18 +172,18 @@ public sealed class PlanTests(PostgresFixture postgres)
         var ordinary = await KeyedProjectAsync(store, owner);
         var id = Guid.CreateVersion7();
         var reply = Item(owner, dosi, id, "message", 520 * 1024);
-        await store.Projects.PutContentAsync(dosi, id, owner.User.Id, reply, ct);
+        await store.Projects.PutContentAsync(dosi, id, owner.Approved, reply, ct);
         var page = JsonSerializer.SerializeToElement(await store.Projects.ContentAsync(dosi, owner.User.Id, null, 0, null, null, ct), TestJson.Options);
         Assert.Equal(reply.Body, Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("body").GetString());
         foreach (var (project, kind) in new[] { (ordinary, "message"), (dosi, "task"), (dosi, "repository") })
         {
             var other = Guid.CreateVersion7();
             var refusal = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(
-                project, other, owner.User.Id, Item(owner, project, other, kind, 64 * 1024), ct));
+                project, other, owner.Approved, Item(owner, project, other, kind, 64 * 1024), ct));
             Assert.Equal(400, refusal.Status);
         }
         var over = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(
-            dosi, id, owner.User.Id, Item(owner, dosi, id, "message", ProjectService.MaximumDosiMessageBytes), ct));
+            dosi, id, owner.Approved, Item(owner, dosi, id, "message", ProjectService.MaximumDosiMessageBytes), ct));
         Assert.Equal("dosi-message", over.Limit);
     }
 
@@ -204,10 +196,10 @@ public sealed class PlanTests(PostgresFixture postgres)
         var owner = await store.UserAsync("ana");
         var dosi = await KeyedProjectAsync(store, owner, dosi: true);
         var first = Guid.CreateVersion7();
-        await store.Projects.PutContentAsync(dosi, first, owner.User.Id, Item(owner, dosi, first, "message"), ct);
+        await store.Projects.PutContentAsync(dosi, first, owner.Approved, Item(owner, dosi, first, "message"), ct);
         var id = Guid.CreateVersion7();
         var full = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(
-            dosi, id, owner.User.Id, Item(owner, dosi, id, "message", 128 * 1024), ct));
+            dosi, id, owner.Approved, Item(owner, dosi, id, "message", 128 * 1024), ct));
         Assert.Equal("project-data", full.Limit);
         store.Db.ChangeTracker.Clear();
         Assert.Equal(first, await store.Db.ProjectItems.Where(x => x.ProjectId == dosi).Select(x => x.Id).SingleAsync(ct));
@@ -223,7 +215,7 @@ public sealed class PlanTests(PostgresFixture postgres)
         var alice = await store.UserAsync("alice"); var bob = await store.UserAsync("bob");
         var project = await KeyedProjectAsync(store, alice);
         Guid[] messages = [Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7()];
-        foreach (var id in messages) await store.Projects.PutContentAsync(project, id, alice.User.Id, Item(alice, project, id, "message"), ct);
+        foreach (var id in messages) await store.Projects.PutContentAsync(project, id, alice.Approved, Item(alice, project, id, "message"), ct);
         store.Db.ChangeTracker.Clear();
         Assert.Equal(messages[1..], await store.Db.ProjectItems.Where(x => x.ProjectId == project).OrderBy(x => x.Sequence).Select(x => x.Id).ToListAsync(ct));
         var stored = await store.Db.Projects.SingleAsync(x => x.Id == project, ct);
@@ -233,17 +225,17 @@ public sealed class PlanTests(PostgresFixture postgres)
         var page = JsonSerializer.SerializeToElement(await store.Projects.ContentAsync(project, alice.User.Id, null, 0, null, null, ct), TestJson.Options);
         Assert.True(page.GetProperty("historyTrimmed").GetBoolean());
         var note = Guid.CreateVersion7();
-        await store.Projects.PutContentAsync(project, note, alice.User.Id, Item(alice, project, note, "task", 5 * 1024), ct);
-        await store.Projects.PutContentAsync(project, messages[1], alice.User.Id, Item(alice, project, messages[1], "message", 45 * 1024, expected: 1), ct);
+        await store.Projects.PutContentAsync(project, note, alice.Approved, Item(alice, project, note, "task", 5 * 1024), ct);
+        await store.Projects.PutContentAsync(project, messages[1], alice.Approved, Item(alice, project, messages[1], "message", 45 * 1024, expected: 1), ct);
         store.Db.ChangeTracker.Clear();
         Assert.Equal([messages[1]], await store.Db.ProjectItems.Where(x => x.ProjectId == project && x.Kind == "message").Select(x => x.Id).ToListAsync(ct));
 
         var tasks = await KeyedProjectAsync(store, bob);
         foreach (var id in new[] { Guid.CreateVersion7(), Guid.CreateVersion7() })
-            await store.Projects.PutContentAsync(tasks, id, bob.User.Id, Item(bob, tasks, id, "task"), ct);
+            await store.Projects.PutContentAsync(tasks, id, bob.Approved, Item(bob, tasks, id, "task"), ct);
         var full = Guid.CreateVersion7();
         await store.RefusedAsync(403, "This project is full, because its tasks and repositories use all of its space. Make a new project to continue.",
-            () => store.Projects.PutContentAsync(tasks, full, bob.User.Id, Item(bob, tasks, full, "task"), ct));
+            () => store.Projects.PutContentAsync(tasks, full, bob.Approved, Item(bob, tasks, full, "task"), ct));
         store.Db.ChangeTracker.Clear();
         Assert.Equal(2, await store.Db.ProjectItems.CountAsync(x => x.ProjectId == tasks, ct));
         Assert.False((await store.Db.Projects.SingleAsync(x => x.Id == tasks, ct)).HistoryTrimmed);

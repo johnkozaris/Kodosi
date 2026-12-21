@@ -14,6 +14,7 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
 {
     public async Task<ApprovedDevice> RequireDeviceAsync(Guid userId, string deviceId, CancellationToken ct, bool allowExpiredList = false)
     {
+        if (IsRecoveryId(deviceId)) throw ApiException.Forbidden("A recovery key cannot act as a device.");
         var found = await (from device in db.Devices
                            join user in db.Users on device.UserId equals user.Id
                            join list in db.DeviceLists on device.UserId equals list.UserId
@@ -33,7 +34,7 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         var users = candidates.Select(x => x.UserId).Distinct().ToArray();
         var devices = await (from device in db.Devices
                              join user in db.Users on device.UserId equals user.Id
-                             where ids.Contains(device.Id) && user.BannedAt == null
+                             where ids.Contains(device.Id) && user.BannedAt == null && device.RecoveryBox == null
                              select new { device.Id, device.UserId, device.Revoked, device.ExpiresAtMs })
             .ToListAsync(ct);
         var lists = await db.DeviceLists.Where(x => users.Contains(x.UserId)).Select(x => new { x.UserId, x.Body, x.ExpiresAtMs }).ToDictionaryAsync(x => x.UserId, ct);
@@ -70,7 +71,6 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         var deviceId = DeviceIdRules.Require(request.DeviceId);
         var challenge = deviceSessions.ConsumeChallenge(userId, request.ChallengeId);
         var device = await RequireDeviceAsync(userId, deviceId, ct, allowExpiredList: true);
-        if (IsRecoveryId(deviceId)) throw ApiException.Forbidden("A recovery key cannot open a device session.");
         var signature = Limits.Base64(request.Signature, "Device signature", IdentityWireFormat.MlDsa65SignatureLength);
         if (!SignatureVerifier.Verify(device.SigningPublicKey, Proofs.DeviceSession(userId, deviceId, request.ChallengeId, challenge), signature))
             throw ApiException.Forbidden("Invalid device proof.");
@@ -134,8 +134,9 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         connections.Notify([userId], "devices");
     }
 
-    public async Task ReplaceListAsync(Guid userId, ReplaceDeviceList request, CancellationToken ct)
+    public async Task ReplaceListAsync(ApprovedDevice signer, ReplaceDeviceList request, CancellationToken ct)
     {
+        var userId = signer.UserId;
         var current = await db.DeviceLists.SingleOrDefaultAsync(x => x.UserId == userId, ct)
             ?? throw ApiException.Missing();
         var bytes = Limits.Base64(request.SignedDeviceList, "Signed device list", IdentityWireFormat.MaxSignedDeviceListBodyLength);
@@ -143,7 +144,7 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         if (current.Body.AsSpan().SequenceEqual(bytes) && current.Signature.AsSpan().SequenceEqual(signature)) return;
         var next = SignedDeviceList.Parse(bytes);
         var previous = SignedDeviceList.Parse(current.Body);
-        var signer = await RequireDeviceAsync(userId, next.SignerDeviceId, ct, allowExpiredList: true);
+        if (next.SignerDeviceId != signer.Id) throw ApiException.Forbidden("The device that sends the list must sign it.");
         ValidateSuccessor(userId, previous, next);
         var old = previous.Entries.ToDictionary(x => x.DeviceId);
         if (next.Entries.Count == 0 || next.Entries.Any(x => !old.TryGetValue(x.DeviceId, out var entry) || entry.SignerDeviceId != x.SignerDeviceId))
@@ -180,36 +181,63 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
     public async Task<(IdentityBundle? Bundle, string Tag)> IdentityAsync(Guid callerId, Guid userId, string? known, CancellationToken ct)
     {
         await RequireRelationAsync(callerId, userId, ct);
-        var user = await db.Users.AsNoTracking().Where(x => x.Id == userId)
-            .Select(x => new { x.Id, x.IdentityIncarnationId }).SingleOrDefaultAsync(ct)
-            ?? throw ApiException.Missing();
-        var list = await db.DeviceLists.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId, ct)
-            ?? throw ApiException.Missing();
+        var current = await PublishedLists([userId]).SingleOrDefaultAsync(ct) ?? throw ApiException.Missing();
+        var list = current.List;
         if (callerId != userId) ValidateTime(list.IssuedAtMs, list.ExpiresAtMs);
-        var incarnation = user.IdentityIncarnationId ?? throw ApiException.Conflict("Identity is not enrolled.");
+        var incarnation = current.Incarnation ?? throw ApiException.Conflict("Identity is not enrolled.");
         var tag = $"\"{incarnation:N}-{list.Generation}\"";
         if (known == tag) return (null, tag);
-        var devices = await db.Devices.Where(x => x.UserId == userId)
-            .Select(x => new IdentityDevice(x.Id, x.SignerDeviceId, x.Revoked, x.Certificate, x.CertificateSignature)).ToListAsync(ct);
-        var ids = DeviceApproval.Listed(list.Body);
-        var active = devices.Where(x => ids.Contains(x.Id) && !x.Revoked).ToArray();
-        var all = devices.ToDictionary(x => x.Id, StringComparer.Ordinal);
-        var ancestors = new Dictionary<string, IdentityDevice>(StringComparer.Ordinal);
-        foreach (var device in active)
+        return (Bundle(incarnation, list, await CertificatesAsync([userId], ct)), tag);
+    }
+
+    private sealed record PublishedList(DeviceList List, Guid? Incarnation);
+
+    private IQueryable<PublishedList> PublishedLists(Guid[] users) =>
+        from list in db.DeviceLists.AsNoTracking()
+        join user in db.Users on list.UserId equals user.Id
+        where users.Contains(list.UserId)
+        select new PublishedList(list, user.IdentityIncarnationId);
+
+    // Fetch only active devices and the signers needed to verify them. UNION visits
+    // a shared signer just once and stops at the self-signed first device.
+    private Task<List<IdentityDevice>> CertificatesAsync(Guid[] users, CancellationToken ct) =>
+        db.Database.SqlQuery<IdentityDevice>($"""
+            WITH RECURSIVE chain AS (
+                SELECT "UserId", "Id", "SignerDeviceId" FROM devices
+                WHERE "UserId" = ANY({users}) AND NOT "Revoked"
+                UNION
+                SELECT d."UserId", d."Id", d."SignerDeviceId"
+                FROM devices d JOIN chain c ON d."UserId" = c."UserId" AND d."Id" = c."SignerDeviceId"
+            )
+            SELECT d."UserId", d."Id", d."Revoked", d."Certificate", d."CertificateSignature"
+            FROM devices d JOIN chain c ON d."Id" = c."Id"
+            ORDER BY d."Id"
+            """).ToListAsync(ct);
+
+    internal async Task RequirePublishedAsync(IReadOnlyCollection<IdentityBundle> changed, CancellationToken ct)
+    {
+        if (changed.Count == 0) return;
+        var ids = changed.Select(x => x.UserId).ToArray();
+        var lists = await PublishedLists(ids).ToDictionaryAsync(x => x.List.UserId, ct);
+        var certificates = (await CertificatesAsync(ids, ct)).ToLookup(x => x.UserId);
+        foreach (var identity in changed)
         {
-            var signer = device.SignerDeviceId;
-            var visited = new HashSet<string>(StringComparer.Ordinal) { device.Id };
-            while (signer != device.Id && visited.Add(signer) && all.TryGetValue(signer, out var ancestor))
-            {
-                if (!ids.Contains(signer)) ancestors.TryAdd(signer, ancestor);
-                if (ancestor.SignerDeviceId == signer) break;
-                signer = ancestor.SignerDeviceId;
-            }
+            if (!lists.TryGetValue(identity.UserId, out var current) || current.Incarnation is not { } incarnation
+                || !identity.Matches(Bundle(incarnation, current.List, certificates[identity.UserId])))
+                throw ApiException.Conflict("The project devices changed. Refresh before retrying.");
         }
-        if (ancestors.Count > IdentityWireFormat.MaxEntries) throw ApiException.Conflict("Device certificate chain is too large.");
-        return (new IdentityBundle(user.Id, incarnation,
+    }
+
+    private static IdentityBundle Bundle(Guid incarnation, DeviceList list, IEnumerable<IdentityDevice> devices)
+    {
+        var active = devices.Where(x => !x.Revoked).ToArray();
+        var ancestors = devices.Where(x => x.Revoked).ToArray();
+        if (!DeviceApproval.Listed(list.Body).SetEquals(active.Select(x => x.Id)))
+            throw ApiException.Conflict("The list of devices changed. Refresh before retrying.");
+        if (ancestors.Length > IdentityWireFormat.MaxEntries) throw ApiException.Conflict("Device certificate chain is too large.");
+        return new IdentityBundle(list.UserId, incarnation,
             new SignedList(Convert.ToBase64String(list.Body), Convert.ToBase64String(list.Signature)),
-            active.Select(CertificateWire).ToArray(), ancestors.Values.Select(CertificateWire).ToArray()), tag);
+            active.Select(CertificateWire).ToArray(), ancestors.Select(CertificateWire).ToArray());
     }
 
     private async Task<List<Session>> InvalidateUserSessionsAsync(Guid userId, IReadOnlyCollection<Device> removed, CancellationToken ct)
@@ -234,9 +262,11 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
     }
 
     private static Certificate CertificateWire(IdentityDevice device) => new(Convert.ToBase64String(device.Certificate), Convert.ToBase64String(device.CertificateSignature));
-    private void ValidateTime(long issuedAt, long? expiresAt)
+    private void ValidateTime(long issuedAt, long? expiresAt) =>
+        ValidateTime(issuedAt, expiresAt, clock.GetUtcNow().ToUnixTimeMilliseconds());
+
+    private static void ValidateTime(long issuedAt, long? expiresAt, long now)
     {
-        var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
         if (issuedAt > now + 300_000 || expiresAt <= now)
             throw ApiException.Invalid("The device proof is expired or dated in the future.");
     }
@@ -277,7 +307,7 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         stored.Body = bytes; stored.Signature = signature; stored.IssuedAtMs = list.IssuedAtMs; stored.ExpiresAtMs = list.ExpiresAtMs;
     }
 
-    private sealed record IdentityDevice(string Id, string SignerDeviceId, bool Revoked, byte[] Certificate, byte[] CertificateSignature);
+    private sealed record IdentityDevice(Guid UserId, string Id, bool Revoked, byte[] Certificate, byte[] CertificateSignature);
 
     public sealed record RegisterDevice(string DeviceId, string SigningPublicKey, Guid ChallengeId,
         string PopSignature, string DeviceCertificate, string DeviceCertificateSignature, string SignedDeviceList, string SignedDeviceListSignature);
@@ -288,5 +318,29 @@ public sealed partial class DeviceService(KodosiDbContext db, ConnectionDirector
         string CertificateSignature);
     public sealed record SignedList(string Body, string Signature);
     public sealed record IdentityBundle(Guid UserId, Guid IdentityIncarnationId,
-        SignedList DeviceList, IReadOnlyList<Certificate> Devices, IReadOnlyList<Certificate> CertificateChain);
+        SignedList DeviceList, IReadOnlyList<Certificate> Devices, IReadOnlyList<Certificate> CertificateChain)
+    {
+        internal HashSet<string> ListedAt(long? at)
+        {
+            var list = SignedDeviceList.Parse(Limits.Base64(DeviceList.Body, "Device list", IdentityWireFormat.MaxSignedDeviceListBodyLength));
+            if (at is { } time)
+            {
+                ValidateTime(list.IssuedAtMs, list.ExpiresAtMs, time);
+                foreach (var device in Devices)
+                {
+                    if (device is null) throw ApiException.Invalid("Invalid project device.");
+                    var cert = DeviceCertificate.Parse(Limits.Base64(device.Body, "Device certificate", IdentityWireFormat.MaxDeviceCertificateBodyLength));
+                    ValidateTime(cert.IssuedAtMs, cert.ExpiresAtMs, time);
+                }
+            }
+            return list.Entries.Select(x => x.DeviceId).ToHashSet(StringComparer.Ordinal);
+        }
+
+        internal bool Matches(IdentityBundle other) =>
+            UserId == other.UserId && IdentityIncarnationId == other.IdentityIncarnationId && DeviceList == other.DeviceList
+            && Same(Devices, other.Devices) && Same(CertificateChain, other.CertificateChain);
+
+        private static bool Same(IReadOnlyList<Certificate> a, IReadOnlyList<Certificate> b) =>
+            a.Count == b.Count && (a.SequenceEqual(b) || a.ToHashSet().SetEquals(b));
+    }
 }

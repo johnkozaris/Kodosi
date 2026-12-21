@@ -172,9 +172,10 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         connections.Notify(viewers, "sessions");
     }
 
-    public async Task InviteAsync(Guid id, Guid userId, Invite body, CancellationToken ct)
+    public async Task InviteAsync(Guid id, ApprovedDevice device, Invite body, CancellationToken ct)
     {
-        var keys = await PrepareKeysAsync(userId, body.Keys, ct);
+        var userId = device.UserId;
+        var keys = PrepareKeys(device, body.Keys);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var project = await RequireMemberForUpdateAsync(id, userId, ct);
         if (project.OwnerUserId != userId) throw ApiException.Forbidden();
@@ -196,9 +197,10 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         await NotifyAsync(id, ct);
     }
 
-    public async Task ResolveInvitationAsync(Guid id, Guid userId, bool accept, CancellationToken ct, ProjectKeyWrite? keys = null)
+    public async Task ResolveInvitationAsync(Guid id, ApprovedDevice device, bool accept, CancellationToken ct, ProjectKeyWrite? keys = null)
     {
-        var leaving = accept ? null : await PrepareKeysAsync(userId, keys, ct);
+        var userId = device.UserId;
+        var leaving = accept ? null : PrepareKeys(device, keys);
         var projectId = await db.ProjectInvitations.Where(x => x.Id == id && x.UserId == userId).Select(x => x.ProjectId).SingleOrDefaultAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var project = await LockAsync(projectId, ct);
@@ -221,9 +223,10 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         connections.Notify((await SessionPeopleAsync(project.Id, ct)).Append(userId), "sessions");
     }
 
-    public async Task RemoveMemberAsync(Guid id, Guid actor, Guid userId, CancellationToken ct, ProjectKeyWrite? keys = null)
+    public async Task RemoveMemberAsync(Guid id, ApprovedDevice device, Guid userId, CancellationToken ct, ProjectKeyWrite? keys = null)
     {
-        var prepared = await PrepareKeysAsync(actor, keys, ct);
+        var actor = device.UserId;
+        var prepared = PrepareKeys(device, keys);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var project = await RequireMemberForUpdateAsync(id, actor, ct);
         if (userId == project.OwnerUserId) throw ApiException.Invalid("The owner cannot leave the project. Delete it instead.");
@@ -270,7 +273,7 @@ internal static class ProjectEndpoints
     {
         app.MapPut("/api/me/project-key", async (ProjectService.RecipientKeyWrite body, DeviceCaller caller, ProjectService projects, CancellationToken ct) =>
         {
-            await projects.RegisterProjectKeyAsync(caller.User.Id, caller.Device, body, ct);
+            await projects.RegisterProjectKeyAsync(caller.Device, body, ct);
             return Results.NoContent();
         }).RequireAuthorization();
         app.MapGet("/api/users/{userId:guid}/project-keys", async (Guid userId, DeviceCaller caller, ProjectService projects, CancellationToken ct) =>
@@ -280,13 +283,13 @@ internal static class ProjectEndpoints
             Results.Ok(await projects.KeyHistoryAsync(id, caller.User.Id, afterVersion ?? 0, ct)));
         group.MapPut("/{id:guid}/keys", async (Guid id, ProjectService.ProjectKeyWrite body, DeviceCaller caller, ProjectService projects, CancellationToken ct) =>
         {
-            await projects.StoreKeysAsync(id, caller.User.Id, body, ct);
+            await projects.StoreKeysAsync(id, caller.Device, body, ct);
             return Results.NoContent();
         });
         group.MapGet("/{id:guid}/content", async (Guid id, string? kind, long? after, long? before, int? limit, DeviceCaller caller, ProjectService projects,
             CancellationToken ct) => Results.Ok(await projects.ContentAsync(id, caller.User.Id, kind, after ?? 0, before, limit, ct)));
         group.MapPut("/{id:guid}/content/{itemId:guid}", async (Guid id, Guid itemId, ProjectService.ContentWrite body, DeviceCaller caller, ProjectService projects,
-            CancellationToken ct) => Results.Ok(await projects.PutContentAsync(id, itemId, caller.User.Id, body, ct, caller.Device)));
+            CancellationToken ct) => Results.Ok(await projects.PutContentAsync(id, itemId, caller.Device, body, ct)));
         group.MapPut("/{id:guid}/cleared", async (Guid id, ProjectService.ConversationClear body, DeviceCaller caller, ProjectService projects,
             CancellationToken ct) =>
         {
@@ -324,20 +327,20 @@ internal static class ProjectEndpoints
         });
         group.MapPost("/{id:guid}/invitations", async (Guid id, ProjectService.Invite body, DeviceCaller caller, ProjectService projects, CancellationToken ct) =>
         {
-            await projects.InviteAsync(id, caller.User.Id, body, ct);
+            await projects.InviteAsync(id, caller.Device, body, ct);
             return Results.NoContent();
         });
         foreach (var accept in new[] { true, false })
             group.MapPost($"/invitations/{{id:guid}}/{(accept ? "accept" : "reject")}", async (Guid id, [FromBody] ProjectService.MembershipWrite? body,
                 DeviceCaller caller, ProjectService projects, CancellationToken ct) =>
             {
-                await projects.ResolveInvitationAsync(id, caller.User.Id, accept, ct, body?.Keys);
+                await projects.ResolveInvitationAsync(id, caller.Device, accept, ct, body?.Keys);
                 return Results.NoContent();
             });
         group.MapDelete("/{id:guid}/members/{userId:guid}", async (Guid id, Guid userId, [FromBody] ProjectService.MembershipWrite? body, DeviceCaller caller,
             ProjectService projects, CancellationToken ct) =>
         {
-            await projects.RemoveMemberAsync(id, caller.User.Id, userId, ct, body?.Keys);
+            await projects.RemoveMemberAsync(id, caller.Device, userId, ct, body?.Keys);
             return Results.NoContent();
         });
     }

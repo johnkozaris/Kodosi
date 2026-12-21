@@ -25,23 +25,23 @@ public sealed class ProjectTests(PostgresFixture postgres)
         async Task<Guid> InviteAsync(TestUser inviter, TestUser person)
         {
             var invitation = Guid.CreateVersion7();
-            await store.Projects.InviteAsync(project, inviter.User.Id, new(invitation, person.User.Id), ct);
+            await store.Projects.InviteAsync(project, inviter.Approved, new(invitation, person.User.Id), ct);
             return invitation;
         }
-        await store.Projects.ResolveInvitationAsync(await InviteAsync(owner, member), member.User.Id, true, ct);
-        await store.Projects.ResolveInvitationAsync(await InviteAsync(owner, other), other.User.Id, true, ct);
+        await store.Projects.ResolveInvitationAsync(await InviteAsync(owner, member), member.Approved, true, ct);
+        await store.Projects.ResolveInvitationAsync(await InviteAsync(owner, other), other.Approved, true, ct);
         var pending = await InviteAsync(owner, late);
 
         await store.RefusedAsync(403, () => store.Projects.RenameAsync(project, member.User.Id, "Mine", ct));
         await store.RefusedAsync(403, () => store.Projects.DeleteAsync(project, member.User.Id, ct));
         await store.RefusedAsync(403, () => InviteAsync(member, stranger));
-        await store.RefusedAsync(403, () => store.Projects.RemoveMemberAsync(project, member.User.Id, other.User.Id, ct));
+        await store.RefusedAsync(403, () => store.Projects.RemoveMemberAsync(project, member.Approved, other.User.Id, ct));
         await store.RefusedAsync(403, () => InviteAsync(owner, stranger));
-        await store.RefusedAsync(400, () => store.Projects.RemoveMemberAsync(project, owner.User.Id, owner.User.Id, ct));
+        await store.RefusedAsync(400, () => store.Projects.RemoveMemberAsync(project, owner.Approved, owner.User.Id, ct));
         await store.RefusedAsync(409, () => store.Projects.CreateAsync(member.User.Id, new(project, "Launch"), ct));
         await store.RefusedAsync(409, () => store.Projects.CreateAsync(owner.User.Id, new(project, "Another name"), ct));
         await store.Friends.MutateAsync(late.User.Id, "owner", "remove", ct);
-        await store.RefusedAsync(403, () => store.Projects.ResolveInvitationAsync(pending, late.User.Id, true, ct));
+        await store.RefusedAsync(403, () => store.Projects.ResolveInvitationAsync(pending, late.Approved, true, ct));
 
         var opened = JsonSerializer.SerializeToElement(await store.Projects.OpenAsync(project, owner.User.Id, ct), TestJson.Options);
         Assert.Equal("Launch", opened.GetProperty("project").GetProperty("name").GetString());
@@ -60,8 +60,8 @@ public sealed class ProjectTests(PostgresFixture postgres)
         foreach (var member in new[] { ben, cara })
         {
             var invitation = Guid.CreateVersion7();
-            await store.Projects.InviteAsync(project, ana.User.Id, new(invitation, member.User.Id), ct);
-            await store.Projects.ResolveInvitationAsync(invitation, member.User.Id, true, ct);
+            await store.Projects.InviteAsync(project, ana.Approved, new(invitation, member.User.Id), ct);
+            await store.Projects.ResolveInvitationAsync(invitation, member.Approved, true, ct);
         }
         async Task<(Guid Id, Guid Incarnation)> StartAsync(string name)
         {
@@ -125,7 +125,7 @@ public sealed class ProjectTests(PostgresFixture postgres)
         Assert.Equal(dosi, listed.GetProperty("dosi").GetGuid());
         var other = JsonSerializer.SerializeToElement(await store.Projects.ListAsync(friend.User.Id, ct), TestJson.Options);
         Assert.Equal(JsonValueKind.Null, other.GetProperty("dosi").ValueKind);
-        await Assert.ThrowsAsync<ApiException>(() => store.Projects.InviteAsync(dosi, owner.User.Id, new(Guid.CreateVersion7(), friend.User.Id), ct));
+        await Assert.ThrowsAsync<ApiException>(() => store.Projects.InviteAsync(dosi, owner.Approved, new(Guid.CreateVersion7(), friend.User.Id), ct));
         await Assert.ThrowsAsync<ApiException>(() => store.Projects.RenameAsync(dosi, owner.User.Id, "Mine", ct));
         await Assert.ThrowsAsync<ApiException>(() => store.Sessions.CreateAsync(owner.User.Id, owner.Approved,
             new(Guid.CreateVersion7(), Guid.CreateVersion7(), "Terminal", owner.Device.Id, "Host", dosi), ct));
@@ -159,7 +159,7 @@ public sealed class ProjectTests(PostgresFixture postgres)
         Assert.Equal(JsonValueKind.Null, other.GetProperty("speech").ValueKind);
         const string alone = "Your speech settings belong to you alone.";
         await Assert.ThrowsAsync<ApiException>(() => store.Projects.ContentAsync(id, friend.User.Id, null, 0, null, null, ct));
-        await store.RefusedAsync(403, alone, () => store.Projects.InviteAsync(id, owner.User.Id, new(Guid.CreateVersion7(), friend.User.Id), ct));
+        await store.RefusedAsync(403, alone, () => store.Projects.InviteAsync(id, owner.Approved, new(Guid.CreateVersion7(), friend.User.Id), ct));
         await store.RefusedAsync(403, alone, () => store.Projects.RenameAsync(id, owner.User.Id, "Shared", ct));
         await store.RefusedAsync(403, alone, () => store.Projects.DeleteAsync(id, owner.User.Id, ct));
         await store.RefusedAsync(403, alone, () => store.Projects.ClearConversationAsync(id, owner.User.Id, 0, ct));
@@ -177,25 +177,26 @@ public sealed class ProjectTests(PostgresFixture postgres)
                 Convert.ToBase64String(new byte[64]),
                 new(Convert.ToBase64String(projectKey), Convert.ToBase64String(recovery.Sign(Proofs.ProjectRecipient(owner.User.Id, recovery.DeviceId, projectKey))))), ct);
 
+        var identity = (await store.Devices.IdentityAsync(owner.User.Id, owner.User.Id, null, ct)).Bundle!;
         ProjectService.ProjectKeyWrite KeyWrite(DeviceFixture signer, bool noRecovery, params string[] recipientDevices)
         {
             var body = JsonSerializer.SerializeToUtf8Bytes(new {
                 roomId = id, ownerUserId = owner.User.Id, authorId = owner.User.Id, deviceId = signer.DeviceId,
                 version = 1, epoch = 1, createdAtMs = now, previousHash = "",
-                members = new Dictionary<Guid, object> { [owner.User.Id] = new { } },
-                recipients = recipientDevices.Select(d => new { userId = owner.User.Id, deviceId = d, kemCiphertext = "AA==", @sealed = new { nonce = "AA==", ciphertext = "AA==" } }).ToArray(),
+                members = new Dictionary<Guid, object> { [owner.User.Id] = identity },
+                recipients = recipientDevices.Select(d => ProjectContentTests.Recipient(owner.User.Id, d)),
                 previousKey = (object?)null, noRecovery
             }, TestJson.Options);
             return new(signer.DeviceId, Convert.ToBase64String(body), Convert.ToBase64String(signer.Sign(Proofs.Tagged("kodosi-room-state-v1"u8, body))));
         }
 
         await store.RefusedAsync(400, "Speech settings cannot include a recovery key.",
-            () => store.Projects.StoreKeysAsync(id, owner.User.Id, KeyWrite(owner.Fixture, false, owner.Device.Id), ct));
+            () => store.Projects.StoreKeysAsync(id, owner.Approved, KeyWrite(owner.Fixture, false, owner.Device.Id), ct));
         await store.RefusedAsync(400, "Speech settings cannot include a recovery key.",
-            () => store.Projects.StoreKeysAsync(id, owner.User.Id, KeyWrite(owner.Fixture, true, owner.Device.Id, recovery.DeviceId), ct));
-        await store.RefusedAsync(400, "Speech settings cannot include a recovery key.",
-            () => store.Projects.StoreKeysAsync(id, owner.User.Id, KeyWrite(recovery, true, owner.Device.Id), ct));
-        await store.Projects.StoreKeysAsync(id, owner.User.Id, KeyWrite(owner.Fixture, true, owner.Device.Id), ct);
+            () => store.Projects.StoreKeysAsync(id, owner.Approved, KeyWrite(owner.Fixture, true, owner.Device.Id, recovery.DeviceId), ct));
+        await store.RefusedAsync(403,
+            () => store.Projects.StoreKeysAsync(id, owner.Approved, KeyWrite(recovery, true, owner.Device.Id), ct));
+        await store.Projects.StoreKeysAsync(id, owner.Approved, KeyWrite(owner.Fixture, true, owner.Device.Id), ct);
 
         ProjectService.ContentWrite SpeechWrite(DeviceFixture signer, Guid itemId, string kind = "task", int cipherBytes = 20)
         {
@@ -208,15 +209,15 @@ public sealed class ProjectTests(PostgresFixture postgres)
         }
 
         await store.RefusedAsync(400, "Invalid speech settings.",
-            () => store.Projects.PutContentAsync(id, id, owner.User.Id, SpeechWrite(owner.Fixture, id, kind: "message"), ct));
+            () => store.Projects.PutContentAsync(id, id, owner.Approved, SpeechWrite(owner.Fixture, id, kind: "message"), ct));
         var otherItem = Guid.CreateVersion7();
         await store.RefusedAsync(400, "Invalid speech settings.",
-            () => store.Projects.PutContentAsync(id, otherItem, owner.User.Id, SpeechWrite(owner.Fixture, otherItem), ct));
+            () => store.Projects.PutContentAsync(id, otherItem, owner.Approved, SpeechWrite(owner.Fixture, otherItem), ct));
         await store.RefusedAsync(400, "Invalid speech settings.",
-            () => store.Projects.PutContentAsync(id, id, owner.User.Id, SpeechWrite(owner.Fixture, id, cipherBytes: 7000), ct));
-        await store.RefusedAsync(400, "Invalid speech settings.",
-            () => store.Projects.PutContentAsync(id, id, owner.User.Id, SpeechWrite(recovery, id), ct));
-        await store.Projects.PutContentAsync(id, id, owner.User.Id, SpeechWrite(owner.Fixture, id), ct);
+            () => store.Projects.PutContentAsync(id, id, owner.Approved, SpeechWrite(owner.Fixture, id, cipherBytes: 7000), ct));
+        await store.RefusedAsync(403,
+            () => store.Projects.PutContentAsync(id, id, owner.Approved, SpeechWrite(recovery, id), ct));
+        await store.Projects.PutContentAsync(id, id, owner.Approved, SpeechWrite(owner.Fixture, id), ct);
     }
 
     [Fact]
@@ -246,7 +247,7 @@ public sealed class ProjectTests(PostgresFixture postgres)
         var other = JsonSerializer.SerializeToElement(await store.Projects.ListAsync(friend.User.Id, ct), TestJson.Options);
         Assert.Equal(JsonValueKind.Null, other.GetProperty("notes").ValueKind);
         const string alone = "Your notes belong to you alone.";
-        await store.RefusedAsync(403, alone, () => store.Projects.InviteAsync(notes, owner.User.Id, new(Guid.CreateVersion7(), friend.User.Id), ct));
+        await store.RefusedAsync(403, alone, () => store.Projects.InviteAsync(notes, owner.Approved, new(Guid.CreateVersion7(), friend.User.Id), ct));
         await store.RefusedAsync(403, alone, () => store.Projects.RenameAsync(notes, owner.User.Id, "Mine", ct));
         await store.RefusedAsync(403, alone, () => store.Projects.DeleteAsync(notes, owner.User.Id, ct));
         await store.RefusedAsync(403, "Dosi's conversation belongs to you alone.", () => store.Projects.DeleteAsync(dosi, owner.User.Id, ct));

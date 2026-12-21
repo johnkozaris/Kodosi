@@ -65,7 +65,7 @@ public sealed class PushTokenTests(PostgresFixture postgres)
         store.Db.ChangeTracker.Clear();
 
         var alone = DeviceFixture.ListBody(owner.User.Id, 3, [(owner.Device.Id, owner.Device.Id)], owner.Device.Id, issued + 2);
-        await store.Devices.ReplaceListAsync(owner.User.Id, new(Convert.ToBase64String(alone), owner.Fixture.SignedList(alone)), ct);
+        await store.Devices.ReplaceListAsync(owner.Approved, new(Convert.ToBase64String(alone), owner.Fixture.SignedList(alone)), ct);
         Assert.Equal(owner.Device.Id, Assert.Single(await store.Db.PushTokens.AsNoTracking().ToListAsync(ct)).DeviceId);
         await store.Accounts.DeleteSignedInAsync(owner.User, DateTimeOffset.UtcNow, ct);
         Assert.Empty(await store.Db.PushTokens.AsNoTracking().ToListAsync(ct));

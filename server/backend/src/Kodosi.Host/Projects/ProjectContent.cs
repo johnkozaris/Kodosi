@@ -34,8 +34,9 @@ public sealed partial class ProjectService
         return (key, signature);
     }
 
-    public async Task RegisterProjectKeyAsync(Guid userId, ApprovedDevice device, RecipientKeyWrite request, CancellationToken ct)
+    public async Task RegisterProjectKeyAsync(ApprovedDevice device, RecipientKeyWrite request, CancellationToken ct)
     {
+        var userId = device.UserId;
         var (key, signature) = ValidProjectKey(userId, device.Id, device.SigningPublicKey, request);
         var existing = await db.ProjectRecipientKeys.SingleOrDefaultAsync(x => x.DeviceId == device.Id, ct);
         if (existing is not null)
@@ -81,28 +82,28 @@ public sealed partial class ProjectService
     private static object StateDto(ProjectKeyState state) => new
     { state.Version, body = Convert.ToBase64String(state.Body), signature = Convert.ToBase64String(state.Signature) };
 
-    public async Task StoreKeysAsync(Guid id, Guid userId, ProjectKeyWrite request, CancellationToken ct)
+    public async Task StoreKeysAsync(Guid id, ApprovedDevice device, ProjectKeyWrite request, CancellationToken ct)
     {
-        var keys = await PrepareKeysAsync(userId, request, ct);
+        var keys = PrepareKeys(device, request);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var project = await RequireMemberForUpdateAsync(id, userId, ct);
+        var project = await RequireMemberForUpdateAsync(id, device.UserId, ct);
         await AppendKeysAsync(project, keys, ct);
         await transaction.CommitAsync(ct);
         connections.Notify(await MemberIdsAsync(id, ct), "projectContent", id);
     }
 
-    private async Task<PreparedKeys?> PrepareKeysAsync(Guid userId, ProjectKeyWrite? request, CancellationToken ct)
+    private static PreparedKeys? PrepareKeys(ApprovedDevice device, ProjectKeyWrite? request)
     {
         if (request is null) return null;
-        var device = await devices.RequireDeviceAsync(userId, request.DeviceId, ct);
+        if (device.Id != request.DeviceId) throw ApiException.Forbidden("The device that sends the project keys must sign them.");
         var body = Limits.Base64(request.Body, "Project keys", MaximumKeyStateBytes);
         var signature = Limits.Base64(request.Signature, "Project signature", IdentityWireFormat.MlDsa65SignatureLength);
         if (!SignatureVerifier.Verify(device.SigningPublicKey, Proofs.Tagged(DomainTags.ProjectStateV1, body), signature))
             throw ApiException.Forbidden("Invalid project signature.");
         var state = ReadBody<KeyStateBody>(body);
-        if (state.AuthorId != userId || state.DeviceId != device.Id)
+        if (state.AuthorId != device.UserId || state.DeviceId != device.Id)
             throw ApiException.Conflict("Project keys changed; refresh before retrying.");
-        if (state.Recipients.Length == 0 || state.Recipients.Length > MaxProjectRecipients)
+        if (state.Recipients.Length is 0 or > MaxProjectRecipients || state.Recipients.Any(x => x is null))
             throw ApiException.Invalid("Invalid project recipients.");
         return new PreparedKeys(body, signature, state);
     }
@@ -119,7 +120,8 @@ public sealed partial class ProjectService
         if (state.ProjectId != project.Id || state.OwnerUserId != project.OwnerUserId || version != project.KeyVersion + 1)
             throw ApiException.Conflict("Project keys changed; refresh before retrying.");
         var previous = project.KeyVersion == 0 ? null : await db.ProjectKeyStates.AsNoTracking().SingleAsync(x => x.ProjectId == project.Id && x.Version == project.KeyVersion, ct);
-        HashSet<Guid> oldMembers = previous is null ? [] : ReadBody<KeyStateBody>(previous.Body).Members.Keys.ToHashSet();
+        var prior = previous is null ? null : ReadBody<KeyStateBody>(previous.Body);
+        HashSet<Guid> oldMembers = prior?.Members.Keys.ToHashSet() ?? [];
         var members = state.Members.Keys.ToHashSet();
         var people = await MemberIdsAsync(project.Id, ct, invited: true);
         var deleted = members.Except(people).ToArray();
@@ -127,9 +129,11 @@ public sealed partial class ProjectService
             || (deleted.Length != 0 && await db.Users.AnyAsync(x => deleted.Contains(x.Id), ct)))
             throw ApiException.Conflict("Project membership changed; refresh before retrying.");
         if (members.Count > PlanLimits.Safety.ProjectPeople) throw TooManyPeople(PlanLimits.Safety.ProjectPeople);
+        if (state.CreatedAtMs < 0 || state.CreatedAtMs > clock.GetUtcNow().ToUnixTimeMilliseconds() + 300_000)
+            throw ApiException.Invalid("Invalid project creation time.");
         if (previous is null)
         {
-            if (userId != project.OwnerUserId || epoch != 1 || state.PreviousHash != "")
+            if (userId != project.OwnerUserId || epoch != 1 || state.PreviousHash != "" || state.PreviousKey is not null)
                 throw ApiException.Invalid("The project owner must create its first keys.");
         }
         else
@@ -141,13 +145,41 @@ public sealed partial class ProjectService
             if (userId != project.OwnerUserId && (added.Length != 0 || removed.Any(x => x != userId))) throw ApiException.Forbidden();
             if (removed.Length != 0 && epoch != previous.Epoch + 1) throw ApiException.Invalid("Leaving members requires new project keys.");
         }
-        if (state.Recipients.Any(x => !members.Contains(x.UserId))) throw ApiException.Invalid("Invalid project recipients.");
-        if (project.Speech && (!state.NoRecovery || DeviceService.IsRecoveryId(state.DeviceId)
-            || state.Recipients.Any(x => DeviceService.IsRecoveryId(x.DeviceId))))
+        if (state.NoRecovery != project.Speech || project.Speech && state.Recipients.Any(x => DeviceService.IsRecoveryId(x.DeviceId)))
             throw ApiException.Invalid("Speech settings cannot include a recovery key.");
+        await RequireIdentitiesAsync(state, prior, ct);
         db.ProjectKeyStates.Add(new ProjectKeyState { ProjectId = project.Id, Version = version, Epoch = epoch, Body = keys.Body, Signature = keys.Signature });
         project.KeyVersion = version;
         await db.SaveChangesAsync(ct);
+    }
+
+    private async Task RequireIdentitiesAsync(KeyStateBody state, KeyStateBody? prior, CancellationToken ct)
+    {
+        // Unchanged identities can belong to absent or deleted members. Only newly supplied
+        // identities must match the service's published certificates and signed lists.
+        List<DeviceService.IdentityBundle> changed = [];
+        Dictionary<Guid, HashSet<string>> listed = [];
+        foreach (var (user, identity) in state.Members)
+        {
+            if (identity is null || identity.UserId != user) throw ApiException.Invalid("Invalid project member.");
+            var old = prior?.Members.GetValueOrDefault(user);
+            if (old is not null && old.IdentityIncarnationId != identity.IdentityIncarnationId
+                && (user == state.OwnerUserId || state.AuthorId != state.OwnerUserId || state.Epoch == prior?.Epoch))
+                throw ApiException.Conflict("A project member's identity changed.");
+            var updated = old is null || !identity.Matches(old);
+            if (updated) changed.Add(identity);
+            listed.Add(user, identity.ListedAt(updated || user == state.AuthorId ? state.CreatedAtMs : null));
+        }
+
+        // A person who leaves signs against their last identity in the project.
+        if (prior is not null && !prior.Members.ContainsKey(state.AuthorId)) throw ApiException.Forbidden();
+        var signingDevices = listed.GetValueOrDefault(state.AuthorId) ?? prior?.Members[state.AuthorId].ListedAt(state.CreatedAtMs);
+        if (signingDevices is null || !signingDevices.Contains(state.DeviceId))
+            throw ApiException.Conflict("The project signing device changed.");
+
+        state.ValidateRecipients(listed);
+        state.ValidateHistoryKey(prior, listed[state.OwnerUserId]);
+        await devices.RequirePublishedAsync(changed, ct);
     }
 
     public async Task<object> ContentAsync(Guid id, Guid userId, string? kind, long after, long? before, int? limit, CancellationToken ct)
@@ -205,11 +237,10 @@ public sealed partial class ProjectService
     { item.Id, item.Kind, item.Version, item.Sequence, item.Position, item.KeyVersion, item.UserId, item.DeviceId, item.CreatedAt,
         body = Convert.ToBase64String(item.Body), signature = Convert.ToBase64String(item.Signature) };
 
-    public async Task<object> PutContentAsync(Guid id, Guid itemId, Guid userId, ContentWrite request, CancellationToken ct, ApprovedDevice? signer = null)
+    public async Task<object> PutContentAsync(Guid id, Guid itemId, ApprovedDevice device, ContentWrite request, CancellationToken ct)
     {
-        var device = signer is not null && signer.UserId == userId && signer.Id == request.DeviceId
-            ? signer
-            : await devices.RequireDeviceAsync(userId, request.DeviceId, ct);
+        var userId = device.UserId;
+        if (device.Id != request.DeviceId) throw ApiException.Forbidden("The device that sends the project content must sign it.");
         var ownerProject = request.Body?.Length >= System.Buffers.Text.Base64.GetMaxEncodedToUtf8Length(MaximumItemBytes)
             ? await db.Projects.Where(p => p.Id == id && p.OwnerUserId == userId)
                 .Select(p => new { p.Notes, p.Dosi }).SingleOrDefaultAsync(ct)
@@ -240,7 +271,7 @@ public sealed partial class ProjectService
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var project = await RequireMemberForUpdateAsync(id, userId, ct);
         if (project.Notes && kind != "task") throw ApiException.Invalid("Messages and repositories do not go into your notes.");
-        if (project.Speech && (kind != "task" || itemId != id || body.Length > MaximumSpeechBytes || DeviceService.IsRecoveryId(device.Id)))
+        if (project.Speech && (kind != "task" || itemId != id || body.Length > MaximumSpeechBytes))
             throw ApiException.Invalid("Invalid speech settings.");
         var existing = await db.ProjectItems.SingleOrDefaultAsync(x => x.ProjectId == id && x.Id == itemId, ct);
         if (existing is not null && existing.Body.AsSpan().SequenceEqual(body) && existing.Signature.AsSpan().SequenceEqual(signature)) return ItemDto(existing);
@@ -296,14 +327,58 @@ public sealed partial class ProjectService
         return freed;
     }
 
-    private static T ReadBody<T>(byte[] body) where T : class => JsonSerializer.Deserialize<T>(body, StrictJson.Options) ?? throw ApiException.Invalid("Invalid project data.");
+    private static readonly JsonSerializerOptions SignedJson = new(StrictJson.Options)
+    {
+        PropertyNameCaseInsensitive = false,
+        NumberHandling = JsonNumberHandling.Strict
+    };
+
+    private static T ReadBody<T>(byte[] body) where T : class => JsonSerializer.Deserialize<T>(body, SignedJson) ?? throw ApiException.Invalid("Invalid project data.");
     private sealed record PreparedKeys(byte[] Body, byte[] Signature, KeyStateBody State);
-    private sealed record SealedBody(string Nonce, string Ciphertext);
+    private sealed record SealedBody(string Nonce, string Ciphertext)
+    {
+        public void Validate()
+        {
+            if (Limits.Base64Length(Nonce, "Project nonce", 12) != 12 || Limits.Base64Length(Ciphertext, "Project key", 48) != 48)
+                throw ApiException.Invalid("Invalid sealed project key.");
+        }
+    }
     private sealed record RecipientBody(Guid UserId, string DeviceId, string KemCiphertext, SealedBody Sealed);
     // Clients sign these JSON bodies and hash prior key states, so renaming "roomId" breaks both.
     private sealed record KeyStateBody([property: JsonPropertyName("roomId")] Guid ProjectId, Guid OwnerUserId, Guid AuthorId, string DeviceId,
-        long Version, long Epoch, long CreatedAtMs, string PreviousHash, Dictionary<Guid, JsonElement> Members,
-        RecipientBody[] Recipients, SealedBody? PreviousKey, bool NoRecovery = false);
+        long Version, long Epoch, long CreatedAtMs, string PreviousHash, Dictionary<Guid, DeviceService.IdentityBundle> Members,
+        RecipientBody[] Recipients, SealedBody? PreviousKey, bool NoRecovery = false)
+    {
+        private const int EnvelopeBytes = 1088 + 32;
+
+        public void ValidateRecipients(Dictionary<Guid, HashSet<string>> listed)
+        {
+            HashSet<(Guid, string)> seen = [];
+            foreach (var recipient in Recipients)
+            {
+                if (!listed.TryGetValue(recipient.UserId, out var ids) || !ids.Contains(recipient.DeviceId)
+                    || !seen.Add((recipient.UserId, recipient.DeviceId))
+                    || Limits.Base64Length(recipient.KemCiphertext, "Project key envelope", EnvelopeBytes) != EnvelopeBytes)
+                    throw ApiException.Invalid("Invalid project recipients.");
+                recipient.Sealed.Validate();
+            }
+        }
+
+        public void ValidateHistoryKey(KeyStateBody? prior, HashSet<string> ownerDevices)
+        {
+            if (prior is null) return;
+            if (Epoch == prior.Epoch)
+            {
+                if (PreviousKey != prior.PreviousKey) throw ApiException.Invalid("The project history key changed within an epoch.");
+                return;
+            }
+            if (PreviousKey is not null) PreviousKey.Validate();
+            // The sole owner may start fresh after losing every previously addressed device.
+            else if (prior.Members.Count != 1 || Members.Count != 1 || prior.Recipients.Any(x => ownerDevices.Contains(x.DeviceId)))
+                throw ApiException.Invalid("The project history key is missing.");
+        }
+    }
+
     private sealed record ContentBody([property: JsonPropertyName("roomId")] Guid ProjectId, Guid Id, string Kind, long Version, long KeyVersion,
         long Epoch, Guid AuthorId, string DeviceId, string Nonce, string Ciphertext);
 

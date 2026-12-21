@@ -27,11 +27,11 @@ public sealed record DeviceCaller(User User, ApprovedDevice Device)
     }
 }
 
-public sealed record RenewingDevice(User User)
+public sealed record RenewingDevice(ApprovedDevice Device)
 {
     public static async ValueTask<RenewingDevice?> BindAsync(HttpContext context)
     {
-        var (user, _) = await DeviceCaller.ProveAsync(context, allowExpiredList: true);
-        return new RenewingDevice(user);
+        var (_, device) = await DeviceCaller.ProveAsync(context, allowExpiredList: true);
+        return new RenewingDevice(device);
     }
 }

@@ -79,15 +79,16 @@ internal sealed class TestStore : IAsyncDisposable
             CertificateSignature = fixture.Sign(Proofs.Tagged(DomainTags.DeviceCertV3, cert)),
             IssuedAtMs = issued
         };
-        Db.Users.Add(user); Db.Devices.Add(device); Db.DeviceLists.Add(new DeviceList
+        var devices = new DeviceList
         {
             UserId = user.Id,
             Generation = 1,
             Body = list,
             Signature = fixture.Sign(Proofs.Tagged(DomainTags.DeviceListV1, list)),
             IssuedAtMs = issued
-        });
-        await Db.SaveChangesAsync(TestContext.Current.CancellationToken); return new(user, fixture, device);
+        };
+        Db.Users.Add(user); Db.Devices.Add(device); Db.DeviceLists.Add(devices);
+        await Db.SaveChangesAsync(TestContext.Current.CancellationToken); return new(user, fixture, device, devices);
     }
 
     public async Task BefriendAsync(TestUser one, TestUser other)
@@ -112,8 +113,12 @@ internal sealed class TestStore : IAsyncDisposable
     }
 }
 
-internal sealed record TestUser(User User, DeviceFixture Fixture, Device Device)
+internal sealed record TestUser(User User, DeviceFixture Fixture, Device Device, DeviceList List)
 {
+    public DeviceService.IdentityBundle Identity => new(User.Id, User.IdentityIncarnationId!.Value,
+        new(Convert.ToBase64String(List.Body), Convert.ToBase64String(List.Signature)),
+        [new(Convert.ToBase64String(Device.Certificate), Convert.ToBase64String(Device.CertificateSignature))], []);
+
     public ApprovedDevice Approved => ApprovedDevice.From(Device);
 
     public SessionService.ProjectChoiceWrite ProjectChoice(Guid session, Guid incarnation, Guid? project, long sequence, string history = "") =>

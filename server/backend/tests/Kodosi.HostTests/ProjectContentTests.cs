@@ -26,10 +26,9 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         {
             var project = Guid.CreateVersion7();
             await store.Projects.CreateAsync(owner.User.Id, new(project, dosi ? "Dosi" : "Launch", Dosi: dosi), ct);
-            var keys = KeyState(project, owner, owner, 1, 1, "", [owner.User.Id], [owner]);
-            await store.Projects.StoreKeysAsync(project, owner.User.Id, Signed(owner, keys), ct);
+            await store.Projects.StoreKeysAsync(project, owner.Approved, InitialKeys(project, owner), ct);
             var message = Guid.CreateVersion7();
-            await store.Projects.PutContentAsync(project, message, owner.User.Id, Item(project, message, "message", 0, owner), ct);
+            await store.Projects.PutContentAsync(project, message, owner.Approved, Item(project, message, "message", 0, owner), ct);
             return project;
         }
 
@@ -60,15 +59,7 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         var alice = await store.UserAsync("alice");
         var project = Guid.CreateVersion7(); var task = Guid.CreateVersion7();
         await store.Projects.CreateAsync(alice.User.Id, new(project, "Workspace"), ct);
-        var state = JsonSerializer.SerializeToUtf8Bytes(new {
-            roomId=project,ownerUserId=alice.User.Id,authorId=alice.User.Id,deviceId=alice.Device.Id,
-            version=1,epoch=1,createdAtMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),previousHash="",
-            members=new Dictionary<Guid,object> { [alice.User.Id] = new {} },
-            recipients=new[] { new { userId=alice.User.Id,deviceId=alice.Device.Id,kemCiphertext="AA==",@sealed=new { nonce="AA==",ciphertext="AA==" } } },
-            previousKey=(object?)null
-        }, TestJson.Options);
-        await store.Projects.StoreKeysAsync(project, alice.User.Id, new(alice.Device.Id,Convert.ToBase64String(state),
-            Convert.ToBase64String(alice.Fixture.Sign(Proofs.Tagged("kodosi-room-state-v1"u8,state)))),ct);
+        await store.Projects.StoreKeysAsync(project, alice.Approved, InitialKeys(project, alice), ct);
         ProjectService.ContentWrite Content(long expected, string kind="task") {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(new { roomId=project,id=task,kind,version=expected+1,
                 keyVersion=1,epoch=1,authorId=alice.User.Id,deviceId=alice.Device.Id,
@@ -77,20 +68,20 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
                 Convert.ToBase64String(alice.Fixture.Sign(Proofs.Tagged("kodosi-room-content-v1"u8,bytes))));
         }
         var first = Content(0);
-        await store.Projects.PutContentAsync(project,task,alice.User.Id,first,ct);
-        await store.Projects.PutContentAsync(project,task,alice.User.Id,first,ct);
+        await store.Projects.PutContentAsync(project,task,alice.Approved,first,ct);
+        await store.Projects.PutContentAsync(project,task,alice.Approved,first,ct);
         Assert.Equal(1,(await store.Db.ProjectItems.SingleAsync(ct)).Sequence);
-        await store.Projects.PutContentAsync(project,task,alice.User.Id,Content(1),ct);
-        var stale = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project,task,alice.User.Id,first,ct));
+        await store.Projects.PutContentAsync(project,task,alice.Approved,Content(1),ct);
+        var stale = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project,task,alice.Approved,first,ct));
         Assert.Equal(409,stale.Status);
-        var wrongType = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project,task,alice.User.Id,Content(2,"message"),ct));
+        var wrongType = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project,task,alice.Approved,Content(2,"message"),ct));
         Assert.Equal(409,wrongType.Status);
         var page = JsonSerializer.SerializeToElement(await store.Projects.ContentAsync(project,alice.User.Id,"task",0,null,1,ct),TestJson.Options);
         Assert.Equal(2,page.GetProperty("sequence").GetInt64());
         Assert.Single(page.GetProperty("items").EnumerateArray());
         Assert.False(page.GetProperty("hasMore").GetBoolean());
         var badSignature = first with { Signature=Convert.ToBase64String(new byte[IdentityWireFormat.MlDsa65SignatureLength]) };
-        await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project,task,alice.User.Id,badSignature,ct));
+        await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project,task,alice.Approved,badSignature,ct));
     }
 
     [Fact]
@@ -100,13 +91,13 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         await using var store = await TestStore.CreateAsync(postgres);
         var (project, alice, bob) = await TwoPersonProjectAsync(store, ct);
         Guid first = Guid.CreateVersion7(), second = Guid.CreateVersion7(), third = Guid.CreateVersion7();
-        await store.Projects.PutContentAsync(project, first, alice.User.Id, Item(project, first, "message", 0, alice), ct);
-        await store.Projects.PutContentAsync(project, second, bob.User.Id, Item(project, second, "message", 0, bob), ct);
-        await store.Projects.PutContentAsync(project, third, alice.User.Id, Item(project, third, "message", 0, alice), ct);
+        await store.Projects.PutContentAsync(project, first, alice.Approved, Item(project, first, "message", 0, alice), ct);
+        await store.Projects.PutContentAsync(project, second, bob.Approved, Item(project, second, "message", 0, bob), ct);
+        await store.Projects.PutContentAsync(project, third, alice.Approved, Item(project, third, "message", 0, alice), ct);
         var other = await Assert.ThrowsAsync<ApiException>(() =>
-            store.Projects.PutContentAsync(project, first, bob.User.Id, Item(project, first, "message", 1, bob), ct));
+            store.Projects.PutContentAsync(project, first, bob.Approved, Item(project, first, "message", 1, bob), ct));
         Assert.Equal(403, other.Status);
-        await store.Projects.PutContentAsync(project, first, alice.User.Id, Item(project, first, "message", 1, alice), ct);
+        await store.Projects.PutContentAsync(project, first, alice.Approved, Item(project, first, "message", 1, alice), ct);
 
         var changed = Assert.Single((await PageAsync(store, project, bob, 3, null, ct)).GetProperty("items").EnumerateArray());
         Assert.Equal((first, 2L, 4L, 1L), (changed.GetProperty("id").GetGuid(), changed.GetProperty("version").GetInt64(),
@@ -122,12 +113,12 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         await using var store = await TestStore.CreateAsync(postgres);
         var (project, alice, bob) = await TwoPersonProjectAsync(store, ct);
         Guid first = Guid.CreateVersion7(), second = Guid.CreateVersion7(), third = Guid.CreateVersion7();
-        await store.Projects.PutContentAsync(project, first, alice.User.Id, Item(project, first, "message", 0, alice), ct);
-        await store.Projects.PutContentAsync(project, second, bob.User.Id, Item(project, second, "message", 0, bob), ct);
+        await store.Projects.PutContentAsync(project, first, alice.Approved, Item(project, first, "message", 0, alice), ct);
+        await store.Projects.PutContentAsync(project, second, bob.Approved, Item(project, second, "message", 0, bob), ct);
         var beyond = await Assert.ThrowsAsync<ApiException>(() => store.Projects.ClearConversationAsync(project, alice.User.Id, 3, ct));
         Assert.Equal(400, beyond.Status);
         await store.Projects.ClearConversationAsync(project, alice.User.Id, 2, ct);
-        await store.Projects.PutContentAsync(project, third, bob.User.Id, Item(project, third, "message", 0, bob), ct);
+        await store.Projects.PutContentAsync(project, third, bob.Approved, Item(project, third, "message", 0, bob), ct);
         await store.Projects.ClearConversationAsync(project, alice.User.Id, 1, ct);
 
         foreach (var (after, before) in new (long, long?)[] { (0, long.MaxValue), (0, null) })
@@ -155,7 +146,7 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
             .Replace("\"kind\":\"message\"", "\"kind\":\"task\",\"kind\":\"message\"", StringComparison.Ordinal));
         var twice = new ProjectService.ContentWrite(0, alice.Device.Id, Convert.ToBase64String(body),
             Convert.ToBase64String(alice.Fixture.Sign(Proofs.Tagged("kodosi-room-content-v1"u8, body))));
-        await Assert.ThrowsAsync<JsonException>(() => store.Projects.PutContentAsync(project, message, alice.User.Id, twice, ct));
+        await Assert.ThrowsAsync<JsonException>(() => store.Projects.PutContentAsync(project, message, alice.Approved, twice, ct));
         Assert.False(await store.Db.ProjectItems.AnyAsync(ct));
     }
 
@@ -166,8 +157,8 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         await store.Projects.CreateAsync(alice.User.Id, new(project, "Workspace"), ct);
         store.Db.ProjectMembers.Add(new ProjectMember { ProjectId = project, UserId = bob.User.Id });
         await store.Db.SaveChangesAsync(ct);
-        await store.Projects.StoreKeysAsync(project, alice.User.Id,
-            Signed(alice, KeyState(project, alice, alice, 1, 1, "", [alice.User.Id, bob.User.Id], [alice, bob])), ct);
+        await store.Projects.StoreKeysAsync(project, alice.Approved,
+            Signed(alice, KeyState(project, alice, alice, 1, 1, "", [alice, bob], [alice, bob])), ct);
         return (project, alice, bob);
     }
 
@@ -200,7 +191,7 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         await store.Sessions.CreateAsync(bob.User.Id,bob.Approved,new(session,incarnation,"Bob's session",bob.Device.Id,"Bob",null),ct);
         var pause = new PauseSave();
         await using var removal = store.Fork(pause); await using var attachment = store.Fork();
-        var removing = removal.Projects.RemoveMemberAsync(project,alice.User.Id,bob.User.Id,ct);
+        var removing = removal.Projects.RemoveMemberAsync(project,alice.Approved,bob.User.Id,ct);
         await pause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(5),ct);
         var attaching = attachment.Sessions.AttachAsync(session, bob.User.Id, bob.Approved,
             new(incarnation, project, bob.ProjectChoice(session, incarnation, project, 1, history)), ct);
@@ -232,7 +223,7 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         store.Db.Friendships.Add(new Friendship { FirstUserId = first, SecondUserId = second, RequestedBy = alice.User.Id, Accepted = true, CreatedAt = DateTimeOffset.UtcNow });
         await store.Db.SaveChangesAsync(ct);
         var key = new byte[ProjectService.ProjectPublicKeyLength];
-        await store.Projects.RegisterProjectKeyAsync(bob.User.Id, bob.Approved,
+        await store.Projects.RegisterProjectKeyAsync(bob.Approved,
             new(Convert.ToBase64String(key), Convert.ToBase64String(bob.Fixture.Sign(Proofs.ProjectRecipient(bob.User.Id, bob.Device.Id, key)))), ct);
         var list = await store.Db.DeviceLists.SingleAsync(x => x.UserId == bob.User.Id, ct);
         list.ExpiresAtMs = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeMilliseconds();
@@ -281,9 +272,9 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
             var key = Enumerable.Repeat(fill, ProjectService.ProjectPublicKeyLength).ToArray();
             return new(Convert.ToBase64String(key), Convert.ToBase64String(bob.Fixture.Sign(Proofs.ProjectRecipient(bob.User.Id, bob.Device.Id, key))));
         }
-        await store.Projects.RegisterProjectKeyAsync(bob.User.Id, bob.Approved, Key(1), ct);
-        await store.Projects.RegisterProjectKeyAsync(bob.User.Id, bob.Approved, Key(1), ct);
-        var changed = await Assert.ThrowsAsync<ApiException>(() => store.Projects.RegisterProjectKeyAsync(bob.User.Id, bob.Approved, Key(2), ct));
+        await store.Projects.RegisterProjectKeyAsync(bob.Approved, Key(1), ct);
+        await store.Projects.RegisterProjectKeyAsync(bob.Approved, Key(1), ct);
+        var changed = await Assert.ThrowsAsync<ApiException>(() => store.Projects.RegisterProjectKeyAsync(bob.Approved, Key(2), ct));
         Assert.Equal(409, changed.Status);
         Assert.Equal(1, (await store.Db.ProjectRecipientKeys.SingleAsync(x => x.DeviceId == bob.Device.Id, ct)).PublicKey[0]);
     }
@@ -299,19 +290,20 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         await store.Projects.CreateAsync(owner.User.Id, new(project, "Workspace"), ct);
         store.Db.ProjectMembers.AddRange(new ProjectMember { ProjectId = project, UserId = bob.User.Id }, new ProjectMember { ProjectId = project, UserId = carol.User.Id });
         await store.Db.SaveChangesAsync(ct);
-        Guid[] members = [owner.User.Id, bob.User.Id, carol.User.Id];
-        async Task<string> StoreAsync(TestUser author, long version, long epoch, string previous, Guid[] named, TestUser[] recipients)
+        TestUser[] members = [owner, bob, carol];
+        async Task<string> StoreAsync(TestUser author, long version, long epoch, string previous, TestUser[] named, TestUser[] recipients)
         {
             var state = KeyState(project, owner, author, version, epoch, previous, named, recipients);
-            await store.Projects.StoreKeysAsync(project, author.User.Id, Signed(author, state), ct);
+            await store.Projects.StoreKeysAsync(project, author.Approved, Signed(author, state), ct);
             return Convert.ToHexStringLower(SHA256.HashData(state));
         }
         var history = await StoreAsync(owner, 1, 1, "", members, [owner, bob, carol]);
         await store.Accounts.DeleteSignedInAsync(carol.User, DateTimeOffset.UtcNow, ct);
 
         history = await StoreAsync(owner, 2, 2, history, members, [owner, bob]);
-        foreach (var other in new[] { dave.User.Id, Guid.CreateVersion7() })
+        foreach (var other in new[] { dave, await store.UserAsync("removed") })
         {
+            if (other != dave) await store.Accounts.DeleteSignedInAsync(other.User, DateTimeOffset.UtcNow, ct);
             var refused = await Assert.ThrowsAsync<ApiException>(() => StoreAsync(owner, 3, 2, history, [.. members, other], [owner, bob]));
             Assert.Equal(409, refused.Status);
         }
@@ -329,54 +321,59 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         await store.Projects.CreateAsync(owner.User.Id, new(project, "Workspace"), ct);
         store.Db.ProjectMembers.AddRange(new ProjectMember { ProjectId = project, UserId = bob.User.Id }, new ProjectMember { ProjectId = project, UserId = carol.User.Id });
         await store.Db.SaveChangesAsync(ct);
-        Guid[] all = [owner.User.Id, bob.User.Id, carol.User.Id];
-        TestUser[] devices = [owner, bob, carol];
+        TestUser[] all = [owner, bob, carol];
         static string Hash(byte[] state) => Convert.ToHexStringLower(SHA256.HashData(state));
         async Task RefusedAsync(int status, string rule, TestUser caller, ProjectService.ProjectKeyWrite write)
         {
             var before = await store.Db.ProjectKeyStates.CountAsync(ct);
-            await store.RefusedAsync(status, () => store.Projects.StoreKeysAsync(project, caller.User.Id, write, ct), rule);
+            await store.RefusedAsync(status, () => store.Projects.StoreKeysAsync(project, caller.Approved, write, ct), rule);
             Assert.Equal(before, await store.Db.ProjectKeyStates.CountAsync(ct));
         }
 
-        await RefusedAsync(400, "a member writes the first keys", bob, Signed(bob, KeyState(project, owner, bob, 1, 1, "", all, devices)));
-        await RefusedAsync(400, "the first keys start at a later epoch", owner, Signed(owner, KeyState(project, owner, owner, 1, 2, "", all, devices)));
-        await RefusedAsync(400, "the first keys name a history", owner, Signed(owner, KeyState(project, owner, owner, 1, 1, Hash([1]), all, devices)));
-        var first = KeyState(project, owner, owner, 1, 1, "", all, devices);
-        await store.Projects.StoreKeysAsync(project, owner.User.Id, Signed(owner, first), ct);
+        await RefusedAsync(400, "a member writes the first keys", bob, Signed(bob, KeyState(project, owner, bob, 1, 1, "", all, all)));
+        await RefusedAsync(400, "the first keys start at a later epoch", owner, Signed(owner, KeyState(project, owner, owner, 1, 2, "", all, all)));
+        await RefusedAsync(400, "the first keys name a history", owner, Signed(owner, KeyState(project, owner, owner, 1, 1, Hash([1]), all, all)));
+        var first = KeyState(project, owner, owner, 1, 1, "", all, all);
+        await store.Projects.StoreKeysAsync(project, owner.Approved, Signed(owner, first), ct);
 
-        var next = KeyState(project, owner, owner, 2, 1, Hash(first), all, devices);
+        var next = KeyState(project, owner, owner, 2, 1, Hash(first), all, all);
         await RefusedAsync(403, "another key signed the state", owner,
             new(owner.Device.Id, Convert.ToBase64String(next), Signed(bob, next).Signature));
-        var asTheOwner = KeyState(project, owner, owner, 2, 1, Hash(first), all, devices, device: bob.Device.Id);
+        var asTheOwner = KeyState(project, owner, owner, 2, 1, Hash(first), all, all, device: bob.Device.Id);
         await RefusedAsync(409, "a member sends a state that names the owner as its author", bob,
             new(bob.Device.Id, Convert.ToBase64String(asTheOwner), Signed(bob, asTheOwner).Signature));
         await RefusedAsync(409, "the state names another device than the one that signed", owner,
-            Signed(owner, KeyState(project, owner, owner, 2, 1, Hash(first), all, devices, device: "another device")));
+            Signed(owner, KeyState(project, owner, owner, 2, 1, Hash(first), all, all, device: "another device")));
         await RefusedAsync(400, "the state has no recipient", owner, Signed(owner, KeyState(project, owner, owner, 2, 1, Hash(first), all, [])));
         await RefusedAsync(409, "the state is of another project", owner,
-            Signed(owner, KeyState(Guid.CreateVersion7(), owner, owner, 2, 1, Hash(first), all, devices)));
-        await RefusedAsync(409, "the state names another owner", owner, Signed(owner, KeyState(project, bob, owner, 2, 1, Hash(first), all, devices)));
-        await RefusedAsync(409, "the state skips a version", owner, Signed(owner, KeyState(project, owner, owner, 3, 1, Hash(first), all, devices)));
-        await RefusedAsync(409, "the state continues another history", owner, Signed(owner, KeyState(project, owner, owner, 2, 1, Hash([1]), all, devices)));
-        await RefusedAsync(409, "the epoch jumps", owner, Signed(owner, KeyState(project, owner, owner, 2, 3, Hash(first), all, devices)));
+            Signed(owner, KeyState(Guid.CreateVersion7(), owner, owner, 2, 1, Hash(first), all, all)));
+        await RefusedAsync(409, "the state names another owner", owner, Signed(owner, KeyState(project, bob, owner, 2, 1, Hash(first), all, all)));
+        await RefusedAsync(409, "the state skips a version", owner, Signed(owner, KeyState(project, owner, owner, 3, 1, Hash(first), all, all)));
+        await RefusedAsync(409, "the state continues another history", owner, Signed(owner, KeyState(project, owner, owner, 2, 1, Hash([1]), all, all)));
+        await RefusedAsync(409, "the epoch jumps", owner, Signed(owner, KeyState(project, owner, owner, 2, 3, Hash(first), all, all)));
         await RefusedAsync(400, "a recipient is no member", owner, Signed(owner, KeyState(project, owner, owner, 2, 1, Hash(first), all, [owner, dave])));
 
         store.Db.ProjectInvitations.Add(new ProjectInvitation { Id = Guid.CreateVersion7(), ProjectId = project, UserId = dave.User.Id, InviterUserId = owner.User.Id });
         await store.Db.SaveChangesAsync(ct);
-        Guid[] withDave = [.. all, dave.User.Id];
-        await RefusedAsync(403, "a member adds a person", bob, Signed(bob, KeyState(project, owner, bob, 2, 1, Hash(first), withDave, [.. devices, dave])));
-        var second = KeyState(project, owner, owner, 2, 1, Hash(first), withDave, [.. devices, dave]);
-        await store.Projects.StoreKeysAsync(project, owner.User.Id, Signed(owner, second), ct);
+        TestUser[] withDave = [.. all, dave];
+        await RefusedAsync(403, "a member adds a person", bob, Signed(bob, KeyState(project, owner, bob, 2, 1, Hash(first), withDave, withDave)));
+        await RefusedAsync(400, "the rotation loses its history", owner,
+            Signed(owner, KeyState(project, owner, owner, 2, 2, Hash(first), withDave, withDave, link: false)));
+        await RefusedAsync(400, "the state predates its signing identity", owner,
+            Signed(owner, KeyState(project, owner, owner, 2, 1, Hash(first), withDave, withDave, created: 0)));
+        var outdated = dave with { List = owner.List };
+        await RefusedAsync(409, "a member has a different published identity", owner,
+            Signed(owner, KeyState(project, owner, owner, 2, 1, Hash(first), [.. all, outdated], all)));
+        var second = KeyState(project, owner, owner, 2, 1, Hash(first), withDave, withDave);
+        await store.Projects.StoreKeysAsync(project, owner.Approved, Signed(owner, second), ct);
 
         await store.Db.ProjectMembers.Where(x => x.ProjectId == project && x.UserId == carol.User.Id).ExecuteDeleteAsync(ct);
-        Guid[] withoutCarol = [owner.User.Id, bob.User.Id, dave.User.Id];
         TestUser[] left = [owner, bob, dave];
-        await RefusedAsync(403, "a member removes another person", bob, Signed(bob, KeyState(project, owner, bob, 3, 2, Hash(second), withoutCarol, left)));
-        await RefusedAsync(400, "a person leaves and the keys stay", owner, Signed(owner, KeyState(project, owner, owner, 3, 1, Hash(second), withoutCarol, left)));
-        var third = KeyState(project, owner, owner, 3, 2, Hash(second), withoutCarol, left);
-        await store.Projects.StoreKeysAsync(project, owner.User.Id, Signed(owner, third), ct);
-        await RefusedAsync(409, "the epoch goes back", owner, Signed(owner, KeyState(project, owner, owner, 4, 1, Hash(third), withoutCarol, left)));
+        await RefusedAsync(403, "a member removes another person", bob, Signed(bob, KeyState(project, owner, bob, 3, 2, Hash(second), left, left)));
+        await RefusedAsync(400, "a person leaves and the keys stay", owner, Signed(owner, KeyState(project, owner, owner, 3, 1, Hash(second), left, left)));
+        var third = KeyState(project, owner, owner, 3, 2, Hash(second), left, left);
+        await store.Projects.StoreKeysAsync(project, owner.Approved, Signed(owner, third), ct);
+        await RefusedAsync(409, "the epoch goes back", owner, Signed(owner, KeyState(project, owner, owner, 4, 1, Hash(third), left, left)));
     }
 
     [Fact]
@@ -410,23 +407,31 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
             (400, "the content is for another epoch", Write(alice, epoch: 2)),
         })
         {
-            var refused = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project, id, alice.User.Id, write, ct));
+            var refused = await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project, id, alice.Approved, write, ct));
             Assert.True(status == refused.Status, $"{rule}: {refused.Status} {refused.Message}");
             store.Db.ChangeTracker.Clear();
         }
         Assert.False(await store.Db.ProjectItems.AnyAsync(ct));
-        await store.Projects.PutContentAsync(project, id, alice.User.Id, Write(alice), ct);
+        await store.Projects.PutContentAsync(project, id, alice.Approved, Write(alice), ct);
         Assert.Equal(id, (await store.Db.ProjectItems.SingleAsync(ct)).Id);
     }
 
-    private static byte[] KeyState(Guid project, TestUser owner, TestUser author, long version, long epoch, string previousHash, Guid[] members,
-        TestUser[] recipients, string? device = null) => JsonSerializer.SerializeToUtf8Bytes(new
+    internal static ProjectService.ProjectKeyWrite InitialKeys(Guid project, TestUser owner) =>
+        Signed(owner, KeyState(project, owner, owner, 1, 1, "", [owner], [owner]));
+
+    private static object SealedKey => new { nonce = Convert.ToBase64String(new byte[12]), ciphertext = Convert.ToBase64String(new byte[48]) };
+
+    internal static object Recipient(Guid userId, string deviceId) =>
+        new { userId, deviceId, kemCiphertext = Convert.ToBase64String(new byte[1120]), @sealed = SealedKey };
+
+    private static byte[] KeyState(Guid project, TestUser owner, TestUser author, long version, long epoch, string previousHash,
+        TestUser[] members, TestUser[] recipients, string? device = null, long? created = null, bool link = true) => JsonSerializer.SerializeToUtf8Bytes(new
     {
         roomId = project, ownerUserId = owner.User.Id, authorId = author.User.Id, deviceId = device ?? author.Device.Id,
-        version, epoch, createdAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), previousHash,
-        members = members.ToDictionary(x => x, _ => new { }),
-        recipients = recipients.Select(x => new { userId = x.User.Id, deviceId = x.Device.Id, kemCiphertext = "AA==", @sealed = new { nonce = "AA==", ciphertext = "AA==" } }),
-        previousKey = (object?)null
+        version, epoch, createdAtMs = created ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), previousHash,
+        members = members.ToDictionary(x => x.User.Id, x => x.Identity),
+        recipients = recipients.Select(x => Recipient(x.User.Id, x.Device.Id)),
+        previousKey = epoch > 1 && link ? SealedKey : null
     }, TestJson.Options);
 
     private static ProjectService.ProjectKeyWrite Signed(TestUser author, byte[] state) =>
