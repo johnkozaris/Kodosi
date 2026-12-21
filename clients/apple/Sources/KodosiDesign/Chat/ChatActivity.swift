@@ -229,6 +229,11 @@ struct ChatFindLine: PreferenceKey {
     }
 }
 
+private struct ChatLineTarget<Token: Equatable>: Equatable {
+    let token: Token
+    let viewport: CGSize
+}
+
 private struct ChatLineScroller<Token: Equatable>: View {
     let position: Binding<ScrollPosition>
     let token: Token
@@ -273,7 +278,8 @@ extension View {
                     if let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) {
                         let end = max(0, proxy.size.height - viewport.height)
                         let offset = min(end, max(0, proxy[point].y - viewport.height / 2))
-                        ChatLineScroller(position: position, token: token, offset: offset)
+                        let target = ChatLineTarget(token: token, viewport: viewport.size)
+                        ChatLineScroller(position: position, token: target, offset: offset)
                     }
                 }
                 .allowsHitTesting(false)
