@@ -336,33 +336,42 @@ impl RuntimeHandle {
         .map_err(|_| Error::Text(text!("This computer did not finish in time.")))?
     }
 
-    pub async fn terminal_control(
+    /// Admit controls in the caller's order with input. Only waiting for the
+    /// terminal's answer belongs on a separate task.
+    pub fn terminal_control(
         &self,
         envelope: CommandEnvelope,
         connection: Uuid,
-    ) -> Result<Option<Value>> {
-        if !matches!(
-            envelope.command,
-            Command::Resize { .. } | Command::Focus { .. } | Command::Blur { .. }
-        ) || connection.is_nil()
-        {
-            return Err(Error::Invalid(
-                "expected a subscribed terminal control".to_owned(),
-            ));
-        }
+    ) -> impl Future<Output = Result<Option<Value>>> + Send + use<> {
         let command = envelope.command.clone();
-        let result = async {
-            envelope.command.validate()?;
-            let (reply, response) = oneshot::channel();
-            self.send(Request::TerminalCommand {
-                envelope,
-                connection,
-                reply,
-            })?;
-            response.await.map_err(|_| Error::Stopped)?
+        let pending = match command {
+            Command::Resize { .. } | Command::Focus { .. } | Command::Blur { .. }
+                if !connection.is_nil() =>
+            {
+                Some(command.validate().and_then(|()| {
+                    let (reply, response) = oneshot::channel();
+                    self.send(Request::TerminalCommand {
+                        envelope,
+                        connection,
+                        reply,
+                    })?;
+                    Ok(response)
+                }))
+            }
+            _ => None,
+        };
+        async move {
+            let result = match pending {
+                Some(Ok(response)) => response.await.unwrap_or(Err(Error::Stopped)),
+                Some(Err(error)) => Err(error),
+                None => {
+                    return Err(Error::Invalid(
+                        "expected a subscribed terminal control".into(),
+                    ));
+                }
+            };
+            Ok(crate::protocol::control_answer(&command, result))
         }
-        .await;
-        Ok(crate::protocol::control_answer(&command, result))
     }
 
     pub fn consumer(&self) -> Uuid {

@@ -131,12 +131,14 @@ impl Connected {
         subscription: &Arc<SubscriptionState>,
         envelope: CommandEnvelope,
     ) -> i32 {
-        let runtime = instance.link.runtime.clone();
+        let reply = instance
+            .link
+            .runtime
+            .terminal_control(envelope, self.connection);
         let state = Arc::clone(&instance.state);
         let subscription = Arc::clone(subscription);
-        let connection = self.connection;
         let spawned = instance.spawn(async move {
-            match runtime.terminal_control(envelope, connection).await {
+            match reply.await {
                 Ok(Some(answer)) => state.control(&subscription, answer),
                 Ok(None) => {}
                 Err(error) => tracing::warn!(%error, "terminal control was not applied"),
