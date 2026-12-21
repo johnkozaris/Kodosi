@@ -286,10 +286,6 @@ int main(int argc, char* argv[])
         }
         if (type == QStringLiteral("folders.result") || type == QStringLiteral("folders.error"))
             launcher.apply(event);
-        if (type == QStringLiteral("auth.ready") || type == QStringLiteral("auth.required")) {
-            history.reset();
-            providerFiles.reset();
-        }
     });
     QObject::connect(&runtime, &kodosi::RuntimeBridge::fellBehind, &app, [&](const QString& message) {
         workspace.abandonPending(message);
@@ -305,23 +301,15 @@ int main(int argc, char* argv[])
         if (!running) {
             presence.disconnected();
             workspace.reset();
-            canvas.reset();
             browserSettings.reset();
             screenSharing.reset();
-            documents.closeAll();
             notes.reset();
-            chats.abandonPending({});
-            chats.forgetClosed();
-            history.reset();
-            providerFiles.reset();
-            launcher.reset();
         }
     });
     QObject::connect(&workspace, &kodosi::Workspace::accountDataCleared, &app, [&] {
         canvas.reset();
+        chats.reset();
         documents.closeAll();
-        chats.abandonPending({});
-        chats.forgetClosed();
         history.reset();
         providerFiles.reset();
         launcher.reset();
@@ -349,10 +337,6 @@ int main(int argc, char* argv[])
     engine.addImageProvider(QStringLiteral("canvas"), new kodosi::CanvasImages(canvas));
     engine.addImageProvider(QStringLiteral("chat"), chatImages);
     QObject::connect(&workspace, &kodosi::Workspace::accountDataCleared, &engine, [chatImages] { chatImages->clear(); });
-    QObject::connect(&runtime, &kodosi::RuntimeBridge::runningChanged, &engine, [chatImages](bool running) {
-        if (!running)
-            chatImages->clear();
-    });
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         [] { QCoreApplication::exit(EXIT_FAILURE); }, Qt::QueuedConnection);

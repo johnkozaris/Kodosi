@@ -37,11 +37,6 @@ public:
         const QMutexLocker locked(&m_mutex);
         m_images.insert(key, new QImage(image), image.sizeInBytes());
     }
-    void clear()
-    {
-        const QMutexLocker locked(&m_mutex);
-        m_images.clear();
-    }
 
 private:
     QMutex m_mutex;
@@ -59,8 +54,8 @@ struct AskedPicture {
 
     [[nodiscard]] QString key() const
     {
-        return QStringLiteral("%1/%2/%3x%4/%5")
-            .arg(name, smallCopy ? QStringLiteral("small") : QStringLiteral("full"))
+        return QStringLiteral("%1/%2/%3/%4x%5/%6")
+            .arg(sessionId, name, smallCopy ? QStringLiteral("small") : QStringLiteral("full"))
             .arg(size.width())
             .arg(size.height())
             .arg(corner ? QString::number(*corner) : QStringLiteral("fit"));
@@ -197,7 +192,8 @@ ChatImages::~ChatImages() = default;
 
 void ChatImages::clear()
 {
-    m_decoded->clear();
+    // A worker still decoding an earlier account's thumbnail can only write to its old cache.
+    m_decoded.store(std::make_shared<DecodedPictures>());
 }
 
 QQuickImageResponse* ChatImages::requestImageResponse(const QString& id, const QSize& requestedSize)
@@ -209,11 +205,12 @@ QQuickImageResponse* ChatImages::requestImageResponse(const QString& id, const Q
         response->give({});
         return response;
     }
-    if (auto kept = m_decoded->find(asked->key())) {
+    const auto decoded = m_decoded.load();
+    if (auto kept = decoded->find(asked->key())) {
         response->give(*std::move(kept));
         return response;
     }
-    QMetaObject::invokeMethod(&m_chats, [chats = &m_chats, asked = *asked, relay, decoded = m_decoded] {
+    QMetaObject::invokeMethod(&m_chats, [chats = &m_chats, asked = *asked, relay, decoded] {
         if (relay->cancelled.load(std::memory_order_acquire)) {
             deliverPicture(relay, {});
             return;

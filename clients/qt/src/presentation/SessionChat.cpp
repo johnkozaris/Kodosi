@@ -34,7 +34,6 @@
 
 namespace kodosi {
 namespace {
-const QString chatKey = QStringLiteral("chat");
 constexpr qsizetype longCommand = 96;
 constexpr qsizetype mostChangeLines = 40;
 constexpr qsizetype mostAskLines = 14;
@@ -553,7 +552,7 @@ void SessionChat::openIfNeeded()
     if (!watched() || !m_pipe.isEmpty() || !m_documents)
         return;
     m_awaitsSnapshot = true;
-    m_pipe = m_documents->open(m_sessionId, chatKey);
+    m_pipe = m_documents->openChat(m_sessionId);
 }
 
 void SessionChat::unwatch(bool shown)
@@ -574,6 +573,7 @@ void SessionChat::closeIfIdle()
         m_documents->close(m_pipe);
     m_pipe.clear();
     setLinked(false);
+    QMetaObject::invokeMethod(this, &SessionChat::releaseIdleHistory, Qt::QueuedConnection);
 }
 
 void SessionChat::releaseIdleHistory()
@@ -2151,9 +2151,9 @@ SessionChats::SessionChats(CanvasDocuments& documents, SessionCatalogModel& sess
         if (auto* chat = byPipe(pipe))
             chat->pipeOpened();
     });
-    connect(&documents, &CanvasDocuments::received, this, [this](const QString& pipe, const QString& frame) {
+    connect(&documents, &CanvasDocuments::chatReceived, this, [this](const QString& pipe, const QByteArray& frame) {
         if (auto* chat = byPipe(pipe))
-            chat->receive(QByteArray::fromBase64(frame.toLatin1()));
+            chat->receive(frame);
     });
     connect(&documents, &CanvasDocuments::lost, this, [this](const QString& pipe, const QString& reason) {
         if (auto* chat = byPipe(pipe))
@@ -2214,6 +2214,22 @@ void SessionChats::reopenWatched()
 {
     for (auto* chat : std::as_const(m_chats))
         chat->openIfNeeded();
+}
+
+void SessionChats::reset()
+{
+    // The catalog has changed account. A tile can still be waiting for QML to detach.
+    for (auto* chat : std::exchange(m_chats, {}))
+        chat->retire();
+    for (const auto& done : std::exchange(m_pictureRequests, {}))
+        done({});
+}
+
+void SessionChat::retire()
+{
+    m_documents.clear();
+    pipeClosed();
+    deleteLater();
 }
 
 void SessionChats::pictureFile(const QString& sessionId, const QString& name, bool smallCopy, std::function<void(const QString&)> done)
@@ -2290,7 +2306,6 @@ void SessionChats::forgetClosed()
             entry.value()->deleteLater();
             entry = m_chats.erase(entry);
         } else {
-            entry.value()->releaseIdleHistory();
             ++entry;
         }
     }

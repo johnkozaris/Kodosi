@@ -13,6 +13,8 @@
 namespace kodosi {
 namespace {
 constexpr qsizetype partLetters = 256 * 1024 / 3 * 4;
+constexpr qsizetype mostFrameBytes = 64 * 1024 * 1024; // canvas::MOST_PIPE_FRAME
+const QString chatKey = QStringLiteral("chat");
 
 QString newId()
 {
@@ -32,24 +34,23 @@ void PipeParts::close()
     m_next = -1;
 }
 
-void PipeParts::lose()
-{
-    m_filling.clear();
-}
-
 PipeParts::Taken PipeParts::take(const QJsonObject& part)
 {
     if (m_next < 0)
         return {};
     const auto data = QByteArray::fromBase64Encoding(part.value(QStringLiteral("data")).toString().toLatin1(),
         QByteArray::AbortOnBase64DecodingErrors);
-    if (!data || part.value(QStringLiteral("sequence")).toInteger() != m_next) {
+    if (!data || (*data).size() > mostFrameBytes - m_filling.size()
+        || part.value(QStringLiteral("sequence")).toInteger(-1) != m_next) {
         close();
         return { .broken = true, .frame = std::nullopt };
     }
     ++m_next;
+    const bool more = part.value(QStringLiteral("more")).toBool();
+    if (m_filling.isEmpty() && !more)
+        return { .broken = false, .frame = *data };
     m_filling += *data;
-    if (part.value(QStringLiteral("more")).toBool())
+    if (more)
         return {};
     return { .broken = false, .frame = std::exchange(m_filling, {}) };
 }
@@ -101,6 +102,11 @@ bool CanvasDocuments::command(const QString& type, QJsonObject fields, const QSt
 QString CanvasDocuments::open(const QString& sessionId, const QString& key)
 {
     return openPipe(sessionId, key, {});
+}
+
+QString CanvasDocuments::openChat(const QString& sessionId)
+{
+    return open(sessionId, chatKey);
 }
 
 QString CanvasDocuments::openVideo(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> sink)
@@ -210,7 +216,7 @@ void CanvasDocuments::apply(const QJsonObject& event)
         return;
     }
     if (type == QStringLiteral("document.lost")) {
-        found->parts.lose();
+        found->parts.close();
         emit lost(pipe, event.value(QStringLiteral("message")).toString());
         return;
     }
@@ -224,6 +230,8 @@ void CanvasDocuments::apply(const QJsonObject& event)
     const auto taken = found->parts.take(event);
     if (taken.broken)
         renew(pipe);
+    else if (taken.frame && found->key == chatKey)
+        emit chatReceived(pipe, *taken.frame);
     else if (taken.frame)
         emit received(pipe, QString::fromLatin1(taken.frame->toBase64()));
 }

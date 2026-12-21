@@ -94,6 +94,7 @@ Item {
     function refreshSession(): void {
         const before = viewers;
         session = Models.Sessions.presentationForSession(sessionId);
+        reportShown();
         const added = viewers.find(user => before.indexOf(user) < 0);
         if (added && componentReady) {
             joinedUser = added;
@@ -101,7 +102,7 @@ Item {
         }
     }
     function reportShown(): void {
-        const id = shown ? sessionId : "";
+        const id = shown && session.id === sessionId ? sessionId : "";
         if (id === shownId)
             return;
         if (shownId !== "")

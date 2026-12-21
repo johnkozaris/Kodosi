@@ -872,15 +872,23 @@ bool SessionCatalogModel::samePresentation(const QVector<Session>& before, const
 
 void SessionCatalogModel::resetRuntimeAuthority()
 {
+    const bool hadTransfers = !m_sending.isEmpty();
+    const bool hadViews = !m_views.isEmpty();
     beginResetModel();
     m_sessions.clear();
     m_dosiCanvases.clear();
+    m_sending.clear();
+    m_views.clear();
     forgetArrangement();
     m_attention.clear();
     m_unseen.clear();
     m_state = Loading;
     m_error.clear();
     endResetModel();
+    if (hadTransfers)
+        emit sendingChanged();
+    if (hadViews)
+        emit visibleChanged();
     emit attentionChanged();
     emit dosiCanvasesChanged();
     emit countChanged();

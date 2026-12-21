@@ -106,6 +106,7 @@ public:
     Q_INVOKABLE void watch(bool shown = true);
     Q_INVOKABLE void unwatch(bool shown = true);
     void openIfNeeded();
+    void retire();
     void releaseIdleHistory();
     Q_INVOKABLE bool submit();
     void sendAlone(const QString& words, const QString& agent, const QString& incarnation, std::function<void(bool)> done);
@@ -336,6 +337,7 @@ public:
     void apply(const QJsonObject& event);
     void abandonPending(const QString& reason);
     void reopenWatched();
+    void reset();
     void forgetClosed();
     void pictureFile(const QString& sessionId, const QString& name, bool smallCopy, std::function<void(const QString&)> done);
     Q_INVOKABLE void copyPicture(const QString& sessionId, const QString& name);

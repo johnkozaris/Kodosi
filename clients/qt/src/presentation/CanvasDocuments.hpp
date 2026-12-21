@@ -23,7 +23,6 @@ public:
 
     void open();
     void close();
-    void lose();
     [[nodiscard]] Taken take(const QJsonObject& part);
 
 private:
@@ -40,6 +39,7 @@ public:
     ~CanvasDocuments() override;
 
     Q_INVOKABLE [[nodiscard]] QString open(const QString& sessionId, const QString& key);
+    [[nodiscard]] QString openChat(const QString& sessionId);
     [[nodiscard]] QString openVideo(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> sink);
     [[nodiscard]] CommandDispatcher& commands() const { return m_commands; }
     Q_INVOKABLE bool send(const QString& pipe, const QString& frame);
@@ -54,6 +54,7 @@ public:
 signals:
     void opened(const QString& pipe);
     void received(const QString& pipe, const QString& frame);
+    void chatReceived(const QString& pipe, const QByteArray& frame);
     void lost(const QString& pipe, const QString& reason);
     void closed(const QString& pipe, const QString& reason);
     void resetAll();
