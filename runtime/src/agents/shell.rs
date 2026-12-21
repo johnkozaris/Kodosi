@@ -284,17 +284,15 @@ async fn ask(shell: &Path, family: Family, interactive: bool) -> Option<Facts> {
         .env("TERM", "dumb")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true);
+        .stderr(std::process::Stdio::null());
     if let Some(path) = std::env::var_os("PATH")
         .zip(kodosi_os::fs::home_dir().ok())
         .and_then(|(path, home)| path_with_installed_agents(&path, &home))
     {
         command.env("PATH", path);
     }
-    kodosi_os::process::without_terminal(command.as_std_mut());
-    let mut child = command.spawn().ok()?;
-    let mut stdout = child.stdout.take()?;
+    let mut helper = kodosi_os::process::spawn_helper(&mut command).ok()?;
+    let mut stdout = helper.child.stdout.take()?;
     let mut output = Vec::new();
     let read = async {
         let mut chunk = [0_u8; 8192];
@@ -308,9 +306,12 @@ async fn ask(shell: &Path, family: Family, interactive: bool) -> Option<Facts> {
     if tokio::time::timeout(PROBE_TIME, read).await.is_err() {
         tracing::debug!(shell = %shell.display(), interactive, "the shell did not report its agents in time");
     }
-    drop(child.start_kill());
-    drop(tokio::time::timeout(Duration::from_secs(1), child.wait()).await);
-    parse(&String::from_utf8_lossy(&output))
+    let facts = parse(&String::from_utf8_lossy(&output))?;
+    // A login script may have launched a persistent service. Once the report
+    // is complete, stop only this shell. Abandoned probes drop the whole group.
+    drop(helper.child.start_kill());
+    drop(tokio::time::timeout(Duration::from_secs(1), helper.wait()).await);
+    Some(facts)
 }
 
 #[cfg(windows)]

@@ -3,7 +3,7 @@ use std::{io, path::Path, process::Stdio, time::Duration};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader},
-    process::{Child, ChildStdin, ChildStdout},
+    process::{ChildStdin, ChildStdout},
 };
 
 use super::{Agent, Runner};
@@ -52,7 +52,7 @@ pub(crate) async fn read_frame(
 }
 
 pub(super) struct Process {
-    child: Child,
+    helper: kodosi_os::process::Helper,
     input: Option<ChildStdin>,
     output: BufReader<ChildStdout>,
 }
@@ -77,8 +77,7 @@ impl Process {
                 Stdio::piped()
             })
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
+            .stderr(Stdio::null());
         if let Some(path) = &runner.path {
             command.env("PATH", path);
         }
@@ -88,25 +87,24 @@ impl Process {
         for (name, value) in &runner.variables {
             command.env(name, value);
         }
-        kodosi_os::process::without_terminal(command.as_std_mut());
-        let mut child = command
-            .spawn()
+        let mut helper = kodosi_os::process::spawn_helper(&mut command)
             .map_err(|error| format!("{} did not start: {error}", agent.label()))?;
-        let output = child
+        let output = helper
+            .child
             .stdout
             .take()
             .map(BufReader::new)
             .ok_or_else(|| format!("{} gave no output.", agent.label()))?;
         Ok(Self {
-            input: child.stdin.take(),
-            child,
+            input: helper.child.stdin.take(),
+            helper,
             output,
         })
     }
 
     pub(super) async fn finish(mut self) {
         drop(self.input.take());
-        drop(tokio::time::timeout(END_GRACE, self.child.wait()).await);
+        drop(tokio::time::timeout(END_GRACE, self.helper.wait()).await);
     }
 
     pub(super) async fn request(
@@ -183,15 +181,6 @@ impl Process {
             .await
             .map_err(|error| error.to_string())?;
         input.flush().await.map_err(|error| error.to_string())
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        if let (Some(pid), Ok(None)) = (self.child.id(), self.child.try_wait()) {
-            kodosi_os::process::end_group(pid, true);
-        }
     }
 }
 

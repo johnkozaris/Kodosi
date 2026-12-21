@@ -13,7 +13,10 @@ use std::{
 use futures_util::future::join_all;
 use reqwest::{Client, redirect::Policy};
 use semver::Version;
-use tokio::{io::AsyncReadExt as _, sync::watch};
+use tokio::{
+    io::AsyncReadExt as _,
+    sync::{Mutex as AsyncMutex, watch},
+};
 
 use super::{
     Agent, AgentTask, AgentTaskKind, AgentTaskStatus, AgentTasksReply, AgentUpdateInfo,
@@ -200,7 +203,7 @@ fn detect_route(executable: &Path) -> InstallRoute {
     {
         return InstallRoute::Npm;
     }
-    if lowered.contains("/winget/") || lowered.contains("/microsoft/winget/") {
+    if lowered.contains("/winget/") {
         return InstallRoute::Winget;
     }
     InstallRoute::Native
@@ -563,54 +566,17 @@ fn claude_channel(home: &Path) -> &'static str {
 }
 
 fn update_channel(home: &Path, folder: &str) -> Option<String> {
-    let text = std::fs::read_to_string(home.join(folder).join("settings.json")).ok()?;
-    let settings: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let settings = super::read_json(&home.join(folder).join("settings.json"))?;
     Some(settings.get("autoUpdatesChannel")?.as_str()?.to_owned())
 }
 
 fn antigravity_platform() -> Option<&'static str> {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        Some("darwin_arm64")
-    }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    {
-        Some("darwin_amd64")
-    }
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    {
-        Some("windows_amd64")
-    }
-    #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
-    {
-        Some("windows_arm64")
-    }
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        if Path::new("/lib/libc.musl-x86_64.so.1").exists() {
-            Some("linux_amd64_musl")
-        } else {
-            Some("linux_amd64")
-        }
-    }
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    {
-        if Path::new("/lib/libc.musl-aarch64.so.1").exists() {
-            Some("linux_arm64_musl")
-        } else {
-            Some("linux_arm64")
-        }
-    }
-    #[cfg(not(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "macos", target_arch = "x86_64"),
-        all(target_os = "windows", target_arch = "x86_64"),
-        all(target_os = "windows", target_arch = "aarch64"),
-        all(target_os = "linux", target_arch = "x86_64"),
-        all(target_os = "linux", target_arch = "aarch64"),
-    )))]
-    {
-        None
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => Some("darwin_arm64"),
+        ("windows", "x86_64") => Some("windows_amd64"),
+        ("windows", "aarch64") => Some("windows_arm64"),
+        ("linux", "x86_64") => Some("linux_amd64"),
+        _ => None,
     }
 }
 
@@ -719,26 +685,28 @@ impl From<Text> for Failure {
     }
 }
 
+type Slot<T> = Arc<AsyncMutex<Option<T>>>;
+
 #[derive(Default)]
 pub(super) struct AgentManager {
-    tasks: Mutex<TaskStore>,
-    tasks_watch: watch::Sender<u64>,
-    answers: Mutex<HashMap<(Agent, &'static str), Answer>>,
-    newest: Mutex<HashMap<Agent, Newest>>,
+    tasks: watch::Sender<TaskStore>,
+    answers: Mutex<HashMap<(Agent, &'static str), Slot<Answer>>>,
+    newest: Mutex<HashMap<Agent, Slot<Newest>>>,
     web: OnceLock<Option<Client>>,
 }
 
 impl AgentManager {
-    fn tasks(&self) -> MutexGuard<'_, TaskStore> {
-        self.tasks.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn answers(&self) -> MutexGuard<'_, HashMap<(Agent, &'static str), Answer>> {
+    fn answers(&self) -> MutexGuard<'_, HashMap<(Agent, &'static str), Slot<Answer>>> {
         self.answers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn known_newest(&self) -> MutexGuard<'_, HashMap<Agent, Newest>> {
-        self.newest.lock().unwrap_or_else(PoisonError::into_inner)
+    fn latest_for(&self, agent: Agent) -> Slot<Newest> {
+        self.newest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(agent)
+            .or_default()
+            .clone()
     }
 
     fn web(&self) -> Option<&Client> {
@@ -755,13 +723,24 @@ impl AgentManager {
             .as_ref()
     }
 
-    fn announce(&self, store: &mut TaskStore) {
-        store.revision = store.revision.saturating_add(1);
-        self.tasks_watch.send_replace(store.revision);
+    fn set_task(&self, task: AgentTask) -> bool {
+        self.tasks.send_if_modified(|store| {
+            if task.status == AgentTaskStatus::Running
+                && store
+                    .tasks
+                    .get(&task.agent)
+                    .is_some_and(|previous| previous.status == AgentTaskStatus::Running)
+            {
+                return false;
+            }
+            store.tasks.insert(task.agent, task);
+            store.revision += 1;
+            true
+        })
     }
 
     fn snapshot(&self) -> AgentTasksReply {
-        let store = self.tasks();
+        let store = self.tasks.borrow();
         AgentTasksReply {
             revision: store.revision,
             tasks: Agent::ALL
@@ -771,20 +750,17 @@ impl AgentManager {
         }
     }
 
-    fn lists(&self, status: AgentTaskStatus) -> bool {
-        self.tasks()
+    pub(super) fn works(&self) -> bool {
+        self.tasks
+            .borrow()
             .tasks
             .values()
-            .any(|task| task.status == status)
-    }
-
-    pub(super) fn works(&self) -> bool {
-        self.lists(AgentTaskStatus::Running)
+            .any(|task| task.status == AgentTaskStatus::Running)
     }
 
     pub(super) async fn wait_tasks(&self, after: Option<u64>) -> AgentTasksReply {
-        let mut rx = self.tasks_watch.subscribe();
-        let current = *rx.borrow_and_update();
+        let mut rx = self.tasks.subscribe();
+        let current = rx.borrow_and_update().revision;
         if after == Some(current) {
             drop(tokio::time::timeout(TASK_WAIT, rx.changed()).await);
         }
@@ -798,9 +774,11 @@ impl AgentManager {
         agent: Agent,
         argument: &'static str,
     ) -> Option<String> {
+        let slot = self.answers().entry((agent, argument)).or_default().clone();
+        let mut current = slot.lock().await;
         let found = facts.executable(agent.program())?;
         let by = Program::of(&found, home, agent);
-        if let Some(answer) = self.answers().get(&(agent, argument))
+        if let Some(answer) = current.as_ref()
             && answer.by == by
             && ((agent != Agent::Copilot && answer.text.is_some())
                 || answer.at.elapsed() < PROBE_RETRY)
@@ -810,14 +788,11 @@ impl AgentManager {
         let text = models::run(facts, Some(&found), &[argument])
             .await
             .filter(|text| !text.trim().is_empty());
-        self.answers().insert(
-            (agent, argument),
-            Answer {
-                by,
-                at: Instant::now(),
-                text: text.clone(),
-            },
-        );
+        *current = Some(Answer {
+            by,
+            at: Instant::now(),
+            text: text.clone(),
+        });
         text
     }
 
@@ -840,34 +815,34 @@ impl AgentManager {
         program: Option<&Path>,
         asked: bool,
     ) -> Option<String> {
+        let requested = Instant::now();
+        let slot = self.latest_for(agent);
+        let mut current = slot.lock().await;
         let source = UpdateSource::for_program(agent, program, home, installed);
-        if !asked
-            && let Some(newest) = self.known_newest().get(&agent)
+        if let Some(newest) = current.as_ref()
+            && (!asked || newest.at >= requested)
             && newest.applies(source)
             && newest.installed.as_deref() == installed
         {
             return newest.version.clone();
         }
         let version = read_newest(self.web()?, source, installed).await;
-        self.known_newest().insert(
-            agent,
-            Newest {
-                at: Instant::now(),
-                source,
-                installed: installed.map(str::to_owned),
-                version: version.clone(),
-            },
-        );
+        *current = Some(Newest {
+            at: Instant::now(),
+            source,
+            installed: installed.map(str::to_owned),
+            version: version.clone(),
+        });
         version
     }
 
     pub(super) async fn check_updates(
         &self,
-        launcher: &Launcher,
         home: &Path,
         shell: &Path,
         asked: bool,
     ) -> AgentUpdatesReply {
+        let revision = self.tasks.borrow().revision;
         if asked {
             self.answers().clear();
         }
@@ -901,98 +876,86 @@ impl AgentManager {
             (installed, update)
         }))
         .await;
-        if asked {
-            drop(launcher.refresh_catalog_from_facts(facts).await);
-        }
-        self.forget_resolved(&checked);
+        self.forget_resolved(revision, &checked);
         AgentUpdatesReply {
             agents: checked.into_iter().map(|(_, update)| update).collect(),
         }
     }
 
-    fn forget_resolved(&self, checked: &[(bool, AgentUpdateInfo)]) {
-        let mut store = self.tasks();
-        let listed = store.tasks.len();
-        for (installed, update) in checked {
-            let resolved = store.tasks.get(&update.agent).is_some_and(|task| {
-                task.status == AgentTaskStatus::Failed
-                    && match task.kind {
-                        AgentTaskKind::Install => *installed && update.installed_version.is_some(),
-                        AgentTaskKind::Update => {
-                            update.installed_version.is_some()
-                                && update.latest_version.is_some()
-                                && !update.update_available
-                        }
-                    }
-            });
-            if resolved {
-                store.tasks.remove(&update.agent);
+    fn forget_resolved(&self, revision: u64, checked: &[(bool, AgentUpdateInfo)]) {
+        self.tasks.send_if_modified(|store| {
+            // A check started before the latest task cannot clear its failure.
+            if store.revision != revision {
+                return false;
             }
-        }
-        if store.tasks.len() != listed {
-            self.announce(&mut store);
-        }
+            let listed = store.tasks.len();
+            for (installed, update) in checked {
+                let resolved = store.tasks.get(&update.agent).is_some_and(|task| {
+                    task.status == AgentTaskStatus::Failed
+                        && match task.kind {
+                            AgentTaskKind::Install => {
+                                *installed && update.installed_version.is_some()
+                            }
+                            AgentTaskKind::Update => {
+                                update.installed_version.is_some()
+                                    && update.latest_version.is_some()
+                                    && !update.update_available
+                            }
+                        }
+                });
+                if resolved {
+                    store.tasks.remove(&update.agent);
+                }
+            }
+            if store.tasks.len() == listed {
+                return false;
+            }
+            store.revision += 1;
+            true
+        });
     }
 
     pub(super) fn start_task(
-        self: &Arc<Self>,
         launcher: &Arc<Launcher>,
-        home: PathBuf,
-        shell: PathBuf,
         agent: Agent,
         kind: AgentTaskKind,
     ) -> AgentTasksReply {
-        {
-            let mut store = self.tasks();
-            if store
-                .tasks
-                .get(&agent)
-                .is_some_and(|task| task.status == AgentTaskStatus::Running)
-            {
-                drop(store);
-                return self.snapshot();
-            }
-            store.tasks.insert(
-                agent,
-                AgentTask {
-                    agent,
-                    kind,
-                    status: AgentTaskStatus::Running,
-                    message: None,
-                    command: None,
-                },
-            );
-            self.announce(&mut store);
+        let start = launcher.manager.set_task(AgentTask {
+            agent,
+            kind,
+            status: AgentTaskStatus::Running,
+            message: None,
+            command: None,
+        });
+        let reply = launcher.manager.snapshot();
+        if !start {
+            return reply;
         }
-        let manager = Arc::clone(self);
         let launcher = Arc::clone(launcher);
         tokio::spawn(async move {
-            let outcome = match manager.run(&home, &shell, agent, kind).await {
-                Ok(completed) => {
-                    manager
-                        .settle(&launcher, &home, &shell, agent, kind, completed)
-                        .await
-                }
+            let manager = &launcher.manager;
+            let (shell, home) = launcher.provider_paths();
+            let outcome = match manager.run(home, shell, agent, kind).await {
+                Ok(completed) => manager.settle(&launcher, agent, kind, completed).await,
                 Err(failure) => Err(failure),
             };
             manager.finish(agent, kind, outcome.err());
         });
-        self.snapshot()
+        reply
     }
 
     async fn settle(
         &self,
         launcher: &Launcher,
-        home: &Path,
-        shell: &Path,
         agent: Agent,
         kind: AgentTaskKind,
         completed: Completed,
     ) -> Result<(), Failure> {
         self.answers().retain(|(of, _), _| *of != agent);
-        let facts = super::shell::facts(shell, true).await;
+        launcher.after_install(agent).await;
+        let (shell, home) = launcher.provider_paths();
+        let facts = super::shell::facts(shell, false).await;
         let version = self.answer(home, &facts, agent, "--version").await;
-        drop(launcher.refresh_catalog_from_facts(&facts).await);
         let installed = match (version, completed.previous) {
             (None, _) => false,
             (Some(_), None) => true,
@@ -1002,8 +965,10 @@ impl AgentManager {
                     let program = facts.executable(agent.program());
                     let source =
                         UpdateSource::for_program(agent, program.as_deref(), home, Some(&previous));
-                    self.known_newest()
-                        .get(&agent)
+                    self.latest_for(agent)
+                        .lock()
+                        .await
+                        .as_ref()
                         .is_some_and(|release| release.applies(source) && release.version == now)
                 } else {
                     now.is_some_and(|now| is_newer(agent, &previous, &now))
@@ -1034,18 +999,13 @@ impl AgentManager {
             ),
             None => (AgentTaskStatus::Done, None, None),
         };
-        let mut store = self.tasks();
-        store.tasks.insert(
+        self.set_task(AgentTask {
             agent,
-            AgentTask {
-                agent,
-                kind,
-                status,
-                message,
-                command,
-            },
-        );
-        self.announce(&mut store);
+            kind,
+            status,
+            message,
+            command,
+        });
     }
 
     async fn run(
@@ -1080,33 +1040,25 @@ impl AgentManager {
             .env("NONINTERACTIVE", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
         if let Some(path) = &facts.path {
             command.env("PATH", path);
         }
         for (key, value) in &spec.env {
             command.env(key, value);
         }
-        kodosi_os::process::without_terminal(command.as_std_mut());
-        let mut child = command.spawn().map_err(|error| {
+        let mut helper = kodosi_os::process::spawn_helper(&mut command).map_err(|error| {
             tracing::warn!(%error, agent = agent.name(), ?kind, "failed to spawn agent task");
             failure_text(agent, kind)
         })?;
-        let group = child
-            .id()
-            .and_then(|pid| kodosi_os::process::Group::of(pid).ok());
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
+        let stdout = helper.child.stdout.take();
+        let stderr = helper.child.stderr.take();
         let ended = tokio::time::timeout(TASK_TIMEOUT, async {
-            tokio::join!(read_tail(stdout), read_tail(stderr), child.wait())
+            let (out, err) = tokio::join!(read_tail(stdout), read_tail(stderr));
+            (out, err, helper.wait().await)
         })
         .await;
         let Ok((out, err, status)) = ended else {
-            if let Some(group) = &group {
-                group.end(true);
-            }
-            drop(child.start_kill());
             tracing::warn!(agent = agent.name(), ?kind, "agent task timed out");
             return Err(Failure {
                 message: match kind {

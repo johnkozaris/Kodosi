@@ -1,14 +1,12 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
     time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use uuid::Uuid;
 
 use super::{
@@ -31,11 +29,11 @@ pub struct Launcher {
     notes: PathBuf,
     state: Mutex<State>,
     saver: Saver,
-    refreshing: AtomicBool,
+    discovering: Arc<AsyncMutex<()>>,
     usage: usage::Readings,
     quiet: QuietSettings,
     codex_servers: OnceLock<String>,
-    manager: Arc<AgentManager>,
+    pub(super) manager: AgentManager,
 }
 
 pub(crate) struct Launch {
@@ -93,7 +91,7 @@ struct State {
     saved: Saved,
     catalog: Option<(Instant, AgentCatalog)>,
     installed: Installed,
-    models: HashMap<Agent, AgentModels>,
+    models: HashMap<Agent, Arc<OnceCell<AgentModels>>>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -129,11 +127,11 @@ impl Launcher {
                 ..State::default()
             }),
             saver,
-            refreshing: AtomicBool::new(false),
+            discovering: Arc::default(),
             usage: usage::Readings::default(),
             quiet: QuietSettings::load(data_root),
             codex_servers: OnceLock::new(),
-            manager: Arc::new(AgentManager::default()),
+            manager: AgentManager::default(),
         }
     }
 
@@ -155,27 +153,43 @@ impl Launcher {
     }
 
     pub async fn catalog(&self) -> Result<AgentCatalog, String> {
-        let (catalog, installed) = super::catalog(&self.home, &self.shell, &self.manager).await?;
-        Ok(self.store_catalog(catalog, installed))
+        let requested = Instant::now();
+        let _discovery = self.discovering.lock().await;
+        {
+            let state = self.state();
+            if let Some((at, catalog)) = &state.catalog
+                && *at >= requested
+            {
+                return Ok(AgentCatalog {
+                    choice: state.resolved(),
+                    ..catalog.clone()
+                });
+            }
+        }
+        self.discover().await
     }
 
-    pub(super) async fn refresh_catalog_from_facts(
-        &self,
-        facts: &super::shell::Facts,
-    ) -> Result<AgentCatalog, String> {
+    async fn discover(&self) -> Result<AgentCatalog, String> {
+        let facts = super::shell::facts(&self.shell, true).await;
         let (catalog, installed) =
-            super::catalog_from_facts(&self.home, facts, &self.manager).await?;
-        Ok(self.store_catalog(catalog, installed))
-    }
-
-    fn store_catalog(&self, catalog: AgentCatalog, installed: Installed) -> AgentCatalog {
+            super::catalog_from_facts(&self.home, &facts, &self.manager).await?;
         let mut state = self.state();
         state.catalog = Some((Instant::now(), catalog.clone()));
         state.installed = installed;
-        AgentCatalog {
+        Ok(AgentCatalog {
             choice: state.resolved(),
             ..catalog
+        })
+    }
+
+    pub(super) async fn after_install(&self, agent: Agent) {
+        let _discovery = self.discovering.lock().await;
+        {
+            let mut state = self.state();
+            state.catalog = None;
+            state.models.remove(&agent);
         }
+        drop(self.discover().await);
     }
 
     pub async fn add_account(
@@ -183,7 +197,8 @@ impl Launcher {
         agent: Agent,
         name: &str,
     ) -> Result<AgentAccount, crate::text::Text> {
-        let catalog = self.catalog().await.map_err(crate::text::Text::plain)?;
+        let _discovery = self.discovering.lock().await;
+        let catalog = self.discover().await.map_err(crate::text::Text::plain)?;
         let taken = agent_info(&catalog, agent).map_or_default(|info| {
             info.accounts
                 .iter()
@@ -198,22 +213,19 @@ impl Launcher {
     pub async fn models(&self, agent: Agent, ask: bool) -> AgentModelsReply {
         // Antigravity CLI opens the browser to sign in when it runs without a sign-in, so it runs
         // for its models only when the person asks, and only a list that it gave is kept.
-        let asked_first = agent == Agent::Antigravity;
-        let known = asked_first
-            .then(|| self.state().models.get(&agent).cloned())
-            .flatten()
-            .filter(|known| !known.models.is_empty());
-        let models = if known.is_some() {
-            known
-        } else if asked_first && !ask {
-            None
+        let explicit = agent == Agent::Antigravity;
+        let models = if explicit && !ask {
+            self.state()
+                .models
+                .get(&agent)
+                .and_then(|list| list.get().cloned())
         } else {
-            let models = super::models(&self.shell, &self.home, agent).await;
-            (!asked_first || !models.models.is_empty()).then(|| {
-                self.state().models.insert(agent, models.clone());
-                models
-            })
-        };
+            Some(
+                self.read_models(agent, |known| !explicit || known.models.is_empty())
+                    .await,
+            )
+        }
+        .filter(|known| !explicit || !known.models.is_empty());
         let listed = models.is_some();
         let models = models.unwrap_or(AgentModels {
             models: Vec::new(),
@@ -245,28 +257,16 @@ impl Launcher {
 
     pub async fn agent_updates(&self, asked: bool) -> AgentUpdatesReply {
         self.manager
-            .check_updates(self, &self.home, &self.shell, asked)
+            .check_updates(&self.home, &self.shell, asked)
             .await
     }
 
     pub fn install_agent(self: &Arc<Self>, agent: Agent) -> AgentTasksReply {
-        self.manager.start_task(
-            self,
-            self.home.clone(),
-            self.shell.clone(),
-            agent,
-            AgentTaskKind::Install,
-        )
+        AgentManager::start_task(self, agent, AgentTaskKind::Install)
     }
 
     pub fn update_agent(self: &Arc<Self>, agent: Agent) -> AgentTasksReply {
-        self.manager.start_task(
-            self,
-            self.home.clone(),
-            self.shell.clone(),
-            agent,
-            AgentTaskKind::Update,
-        )
+        AgentManager::start_task(self, agent, AgentTaskKind::Update)
     }
 
     pub async fn agent_tasks(&self, after: Option<u64>) -> AgentTasksReply {
@@ -462,25 +462,44 @@ impl Launcher {
         let Some((at, catalog)) = known else {
             return self.catalog().await;
         };
-        if at.elapsed() >= CATALOG_LIFE && !self.refreshing.swap(true, Ordering::AcqRel) {
+        if at.elapsed() >= CATALOG_LIFE
+            && let Ok(discovery) = Arc::clone(&self.discovering).try_lock_owned()
+        {
             let launcher = Arc::clone(self);
             tokio::spawn(async move {
-                drop(launcher.catalog().await);
-                launcher.refreshing.store(false, Ordering::Release);
+                let _discovery = discovery;
+                drop(launcher.discover().await);
             });
         }
         Ok(catalog)
     }
 
     async fn known_models(&self, agent: Agent, model: Option<&str>) -> AgentModels {
-        if let Some(models) = self.state().models.get(&agent)
-            && model.is_none_or(|id| id.is_empty() || models.models.iter().any(|m| m.id == id))
-        {
-            return models.clone();
-        }
-        let models = super::models(&self.shell, &self.home, agent).await;
-        self.state().models.insert(agent, models.clone());
-        models
+        self.read_models(agent, |known| {
+            model.is_some_and(|id| !id.is_empty() && !known.models.iter().any(|m| m.id == id))
+        })
+        .await
+    }
+
+    async fn read_models(
+        &self,
+        agent: Agent,
+        refresh: impl FnOnce(&AgentModels) -> bool,
+    ) -> AgentModels {
+        let list = {
+            let mut state = self.state();
+            let slot = state.models.entry(agent).or_default();
+            if slot.get().is_some_and(refresh) {
+                *slot = Arc::default();
+            }
+            Arc::clone(slot)
+        };
+        list.get_or_init(|| async {
+            let facts = super::shell::facts(&self.shell, false).await;
+            super::models::models(&facts, &self.home, agent).await
+        })
+        .await
+        .clone()
     }
 }
 
@@ -568,7 +587,12 @@ impl State {
                 .map(|account| account.name.clone()),
             None => saved.account.clone(),
         };
-        let Some(models) = self.models.get(&agent) else {
+        let Some(models) = self
+            .models
+            .get(&agent)
+            .and_then(|list| list.get())
+            .filter(|known| agent != Agent::Antigravity || !known.models.is_empty())
+        else {
             return AgentPick { account, ..saved };
         };
         let model = saved

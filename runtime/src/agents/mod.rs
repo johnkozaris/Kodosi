@@ -1516,16 +1516,6 @@ pub enum UsageLevel {
 }
 
 #[cfg(feature = "host")]
-async fn catalog(
-    home: &Path,
-    shell: &Path,
-    manager: &AgentManager,
-) -> Result<(AgentCatalog, Installed), String> {
-    let facts = shell::facts(shell, true).await;
-    catalog_from_facts(home, &facts, manager).await
-}
-
-#[cfg(feature = "host")]
 async fn catalog_from_facts(
     home: &Path,
     facts: &shell::Facts,
@@ -1540,12 +1530,6 @@ async fn catalog_from_facts(
     catalog
         .map(|catalog| (catalog, installed))
         .map_err(|error| format!("Agent discovery failed: {error}"))
-}
-
-#[cfg(feature = "host")]
-pub async fn models(shell: &Path, home: &Path, agent: Agent) -> AgentModels {
-    let facts = shell::facts(shell, false).await;
-    models::models(&facts, home, agent).await
 }
 
 #[cfg(feature = "host")]

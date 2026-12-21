@@ -87,30 +87,17 @@ pub(super) async fn run(
         .env("DISABLE_AUTOUPDATER", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
+        .stderr(Stdio::null());
     if let Some(path) = &facts.path {
         command.env("PATH", path);
     }
-    kodosi_os::process::without_terminal(command.as_std_mut());
-    let mut child = command.spawn().ok()?;
-    let group = child
-        .id()
-        .and_then(|pid| kodosi_os::process::Group::of(pid).ok());
-    let mut stdout = child.stdout.take()?;
-    let result = tokio::time::timeout(RUN_TIME, async {
-        let output = bounded_output(&mut stdout).await?;
-        Some((child.wait().await.ok()?, output))
+    let mut helper = kodosi_os::process::spawn_helper(&mut command).ok()?;
+    let (status, output) = tokio::time::timeout(RUN_TIME, async {
+        let output = bounded_output(helper.child.stdout.as_mut()?).await?;
+        Some((helper.wait().await.ok()?, output))
     })
     .await
-    .ok()
-    .flatten();
-    if result.is_none()
-        && let Some(group) = &group
-    {
-        group.end(true);
-    }
-    let (status, output) = result?;
+    .ok()??;
     status
         .success()
         .then(|| without_escapes(&String::from_utf8_lossy(&output)))
