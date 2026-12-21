@@ -241,6 +241,18 @@ public final class SessionChat {
         linked = false
     }
 
+    /// SwiftUI can retain the previous tile after it leaves the session list.
+    /// Release its history and detach it from the account at removal.
+    func retire() {
+        store = nil
+        closeLink()
+        loaded = false
+        clearHistory()
+        replaceAttachments()
+        replies = []
+        queued = []
+    }
+
     func releaseIdleHistory() {
         guard watchers == 0, loaded else { return }
         awaitsSnapshot = true
@@ -253,8 +265,11 @@ public final class SessionChat {
         failure = nil
         guard let link = store?.link(of: session) else { return }
         self.link = link
-        link.onFrame = { [weak self] frame in
-            MainActor.assumeIsolated { self?.receive(frame) }
+        link.onFrame = { [weak self, weak link] frame in
+            MainActor.assumeIsolated {
+                guard let link, self?.link === link else { return }
+                self?.receive(frame)
+            }
         }
         link.onNews = { [weak self, weak link] news in
             MainActor.assumeIsolated { self?.hear(news, on: link) }

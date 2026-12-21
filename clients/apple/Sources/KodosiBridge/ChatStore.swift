@@ -37,7 +37,7 @@ public final class ChatStore {
     /// Forgets the chats of sessions that are no longer listed.
     public func keep(_ sessions: Set<String>) {
         for id in chats.keys where !sessions.contains(id) {
-            chats[id] = nil
+            chats.removeValue(forKey: id)?.retire()
         }
     }
 
