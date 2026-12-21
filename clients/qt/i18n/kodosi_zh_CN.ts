@@ -2925,6 +2925,10 @@
         <translation>展开</translation>
     </message>
     <message>
+        <source>Look for older conversations</source>
+        <translation>查找更早的对话</translation>
+    </message>
+    <message>
         <source>Pick a conversation</source>
         <translation>选择一个对话</translation>
     </message>
@@ -5703,10 +5707,6 @@
     <message>
         <source>A conversation did not match this folder.</source>
         <translation>有一个对话与此文件夹不匹配。</translation>
-    </message>
-    <message>
-        <source>The conversation preview exceeded its page limit.</source>
-        <translation>对话预览超出了页数上限。</translation>
     </message>
 </context>
 <context>

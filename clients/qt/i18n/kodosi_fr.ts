@@ -2939,6 +2939,10 @@
         <translation>Afficher plus</translation>
     </message>
     <message>
+        <source>Look for older conversations</source>
+        <translation>Rechercher des conversations plus anciennes</translation>
+    </message>
+    <message>
         <source>Pick a conversation</source>
         <translation>Choisissez une conversation</translation>
     </message>
@@ -5734,10 +5738,6 @@
     <message>
         <source>A conversation did not match this folder.</source>
         <translation>Une conversation ne correspondait pas à ce dossier.</translation>
-    </message>
-    <message>
-        <source>The conversation preview exceeded its page limit.</source>
-        <translation>L&apos;aperçu de la conversation a dépassé sa limite de pages.</translation>
     </message>
 </context>
 <context>

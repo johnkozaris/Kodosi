@@ -437,7 +437,7 @@ void RuntimeBridge::deliverEvent(const QByteArray& payload)
         if (std::exchange(m_hostForeground, foreground) != foreground)
             emit hostForegroundChanged();
     }
-    emit eventReceived(object, *epoch, payload);
+    emit eventReceived(object, *epoch);
 }
 RuntimeBridge* RuntimeBridge::resolve(void* userdata) noexcept
 {

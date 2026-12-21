@@ -45,7 +45,7 @@ public:
     Q_INVOKABLE void loadLatest();
     Q_INVOKABLE void reset();
 
-    void apply(const QJsonObject& event, const QByteArray& payload);
+    void apply(const QJsonObject& event);
     void abandonPending(const QString& message);
 
 signals:
@@ -68,15 +68,15 @@ private:
     QVariantList m_conversations;
     QVariantList m_entries;
     QVariantMap m_selected;
-    std::optional<std::uint64_t> m_before;
-    std::optional<std::uint64_t> m_pageBefore;
-    std::optional<std::uint64_t> m_requestedBefore;
-    QList<std::optional<std::uint64_t>> m_newer;
+    std::optional<qint64> m_before;
+    std::optional<qint64> m_pageBefore;
+    std::optional<qint64> m_requestedBefore;
+    QList<std::optional<qint64>> m_newer;
     Navigation m_navigation = Navigation::Latest;
-    bool m_append = false;
 
     void discover();
-    void readPage(std::optional<std::uint64_t> before, Navigation navigation);
+    void clearPreview();
+    void readPage(std::optional<qint64> before, Navigation navigation);
     void send(QString operation, QJsonObject values = {});
     void clearError();
     void fail(QString message);

@@ -182,7 +182,7 @@ public:
         const QString& expectedRuntimeIncarnationId, QByteArrayView bytes) override;
 
 signals:
-    void eventReceived(QJsonObject event, quint64 accountEpoch, QByteArray payload);
+    void eventReceived(QJsonObject event, quint64 accountEpoch);
     void runningChanged(bool running);
     void hostForegroundChanged();
     void fellBehind(QString message);

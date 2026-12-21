@@ -254,7 +254,7 @@ int main(int argc, char* argv[])
     kodosi::DesktopTray tray(desktopSettings);
     kodosi::installTerminalAccessibility();
 
-    QObject::connect(&runtime, &kodosi::RuntimeBridge::eventReceived, &app, [&](const QJsonObject& event, quint64 accountEpoch, const QByteArray& payload) {
+    QObject::connect(&runtime, &kodosi::RuntimeBridge::eventReceived, &app, [&](const QJsonObject& event, quint64 accountEpoch) {
         const auto type = event.value(QStringLiteral("type")).toString();
         if (type.startsWith(QStringLiteral("notes."))) {
             notes.apply(event);
@@ -276,7 +276,7 @@ int main(int argc, char* argv[])
         if (type.startsWith(QStringLiteral("screen.")))
             screenSharing.apply(event);
         if (type == QStringLiteral("provider.result") || type == QStringLiteral("provider.error")) {
-            history.apply(event, payload);
+            history.apply(event);
             providerFiles.apply(event);
             launcher.apply(event);
         }

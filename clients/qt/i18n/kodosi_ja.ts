@@ -2925,6 +2925,10 @@
         <translation>もっと見る</translation>
     </message>
     <message>
+        <source>Look for older conversations</source>
+        <translation>以前の会話を探す</translation>
+    </message>
+    <message>
         <source>Pick a conversation</source>
         <translation>会話を選択</translation>
     </message>
@@ -5703,10 +5707,6 @@
     <message>
         <source>A conversation did not match this folder.</source>
         <translation>この会話はこのフォルダのものではありません。</translation>
-    </message>
-    <message>
-        <source>The conversation preview exceeded its page limit.</source>
-        <translation>会話のプレビューがページ上限を超えました。</translation>
     </message>
 </context>
 <context>

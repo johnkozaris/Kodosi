@@ -2925,6 +2925,10 @@
         <translation>더 보기</translation>
     </message>
     <message>
+        <source>Look for older conversations</source>
+        <translation>이전 대화 찾기</translation>
+    </message>
+    <message>
         <source>Pick a conversation</source>
         <translation>대화 선택</translation>
     </message>
@@ -5703,10 +5707,6 @@
     <message>
         <source>A conversation did not match this folder.</source>
         <translation>이 대화는 이 폴더의 대화가 아니에요.</translation>
-    </message>
-    <message>
-        <source>The conversation preview exceeded its page limit.</source>
-        <translation>대화 미리보기가 페이지 한도를 넘었어요.</translation>
     </message>
 </context>
 <context>

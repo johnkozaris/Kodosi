@@ -2939,6 +2939,10 @@
         <translation>Εμφάνιση περισσότερων</translation>
     </message>
     <message>
+        <source>Look for older conversations</source>
+        <translation>Αναζήτηση παλαιότερων συνομιλιών</translation>
+    </message>
+    <message>
         <source>Pick a conversation</source>
         <translation>Επιλέξτε μια συζήτηση</translation>
     </message>
@@ -5734,10 +5738,6 @@
     <message>
         <source>A conversation did not match this folder.</source>
         <translation>Μια συζήτηση δεν αντιστοιχούσε σε αυτόν τον φάκελο.</translation>
-    </message>
-    <message>
-        <source>The conversation preview exceeded its page limit.</source>
-        <translation>Η προεπισκόπηση της συζήτησης ξεπέρασε το όριο σελίδων.</translation>
     </message>
 </context>
 <context>

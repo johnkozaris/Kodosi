@@ -1,10 +1,11 @@
 #include "presentation/ConversationHistoryModel.hpp"
-#include "runtime/JsonEnvelope.hpp"
 
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSet>
 #include <QUuid>
+#include <utility>
 
 namespace kodosi {
 namespace {
@@ -37,7 +38,7 @@ void ConversationHistoryModel::open(const QString& provider, const QString& dire
 void ConversationHistoryModel::abandonPending(const QString& message)
 {
     if (!m_requestId.isEmpty())
-        apply(lostAnswer(m_operation, m_requestId, message), {});
+        apply(lostAnswer(m_operation, m_requestId, message));
 }
 
 void ConversationHistoryModel::reset()
@@ -45,17 +46,12 @@ void ConversationHistoryModel::reset()
     m_requestId.clear();
     m_operation.clear();
     m_conversations.clear();
-    m_entries.clear();
-    m_selected.clear();
     m_cursor.clear();
-    m_before.reset();
-    m_pageBefore.reset();
-    m_requestedBefore.reset();
-    m_newer.clear();
+    m_selected.clear();
+    clearPreview();
     m_error.clear();
     emit busyChanged();
     emit conversationsChanged();
-    emit entriesChanged();
     emit errorChanged();
 }
 
@@ -68,13 +64,7 @@ void ConversationHistoryModel::send(QString operation, QJsonObject values)
     values.insert(QStringLiteral("provider"), m_provider);
     if (!values.contains(QStringLiteral("workingDirectory")) && !m_directory.isEmpty())
         values.insert(QStringLiteral("workingDirectory"), m_directory);
-    auto bytes = QJsonDocument(values).toJson(QJsonDocument::Compact);
-    if (operation == QStringLiteral("provider.readConversation") && m_requestedBefore) {
-        bytes.chop(1);
-        bytes += QByteArrayLiteral(",\"beforeByte\":")
-            + QByteArray::number(*m_requestedBefore) + '}';
-    }
-    const auto result = m_commands.send(bytes);
+    const auto result = m_commands.send(QJsonDocument(values).toJson(QJsonDocument::Compact));
     if (!result) {
         m_requestId.clear();
         fail(result.error().message);
@@ -86,28 +76,26 @@ void ConversationHistoryModel::send(QString operation, QJsonObject values)
 
 void ConversationHistoryModel::discover()
 {
-    m_conversations.clear();
-    m_cursor.clear();
-    m_selected.clear();
-    m_entries.clear();
-    m_before.reset();
-    m_pageBefore.reset();
-    m_newer.clear();
-    m_append = false;
-    emit conversationsChanged();
-    emit entriesChanged();
-    send(QStringLiteral("provider.discoverConversations"),
-        { { QStringLiteral("limit"), 50 }, { QStringLiteral("maxBytes"), 262144 } });
+    QJsonObject fields { { QStringLiteral("limit"), 50 }, { QStringLiteral("maxBytes"), 262144 } };
+    if (!m_cursor.isEmpty())
+        fields.insert(QStringLiteral("cursor"), m_cursor);
+    send(QStringLiteral("provider.discoverConversations"), fields);
 }
 
 void ConversationHistoryModel::loadMore()
 {
-    if (busy() || m_cursor.isEmpty())
-        return;
-    m_append = true;
-    send(QStringLiteral("provider.discoverConversations"),
-        { { QStringLiteral("cursor"), m_cursor }, { QStringLiteral("limit"), 50 },
-            { QStringLiteral("maxBytes"), 262144 } });
+    if (!busy() && hasMore())
+        discover();
+}
+
+void ConversationHistoryModel::clearPreview()
+{
+    m_entries.clear();
+    m_before.reset();
+    m_pageBefore.reset();
+    m_requestedBefore.reset();
+    m_newer.clear();
+    emit entriesChanged();
 }
 
 void ConversationHistoryModel::preview(const QString& nativeId)
@@ -125,26 +113,23 @@ void ConversationHistoryModel::preview(const QString& nativeId)
         return;
     }
     m_selected = selected;
-    m_entries.clear();
-    m_before.reset();
-    m_pageBefore.reset();
-    m_newer.clear();
-    m_append = false;
-    emit entriesChanged();
+    clearPreview();
     readPage(std::nullopt, Navigation::Latest);
 }
 
 void ConversationHistoryModel::readPage(
-    std::optional<std::uint64_t> before, Navigation navigation)
+    std::optional<qint64> before, Navigation navigation)
 {
     m_requestedBefore = before;
     m_navigation = navigation;
-    send(QStringLiteral("provider.readConversation"),
-        { { QStringLiteral("nativeConversationId"),
-              m_selected.value(QStringLiteral("nativeConversationId")).toString() },
-            { QStringLiteral("workingDirectory"),
-                m_selected.value(QStringLiteral("workingDirectory")).toString() },
-            { QStringLiteral("limit"), 50 }, { QStringLiteral("maxBytes"), 131072 } });
+    QJsonObject fields {
+        { QStringLiteral("nativeConversationId"), m_selected.value(QStringLiteral("nativeConversationId")).toString() },
+        { QStringLiteral("workingDirectory"), m_selected.value(QStringLiteral("workingDirectory")).toString() },
+        { QStringLiteral("limit"), 50 }, { QStringLiteral("maxBytes"), 131072 }
+    };
+    if (before)
+        fields.insert(QStringLiteral("beforeByte"), *before);
+    send(QStringLiteral("provider.readConversation"), fields);
 }
 
 void ConversationHistoryModel::loadOlder()
@@ -168,7 +153,7 @@ void ConversationHistoryModel::loadLatest()
     readPage(std::nullopt, Navigation::Latest);
 }
 
-void ConversationHistoryModel::apply(const QJsonObject& event, const QByteArray& payload)
+void ConversationHistoryModel::apply(const QJsonObject& event)
 {
     if (event.value(QStringLiteral("requestId")).toString() != m_requestId
         || m_requestId.isEmpty()) {
@@ -193,40 +178,45 @@ void ConversationHistoryModel::apply(const QJsonObject& event, const QByteArray&
     const auto result = event.value(QStringLiteral("result")).toObject();
     if (m_operation == QStringLiteral("provider.discoverConversations")) {
         const auto items = result.value(QStringLiteral("items")).toArray();
-        if (items.size() > 100 || m_conversations.size() + items.size() > 1000) {
+        if (items.size() > 100) {
             fail(tr("The conversation list reached its display limit."));
             return;
         }
         const auto expectedDirectory = m_directory.isEmpty() ? QString {} : normalizeDirectory(m_directory);
+        QSet<QString> seen;
+        for (const auto& item : std::as_const(m_conversations))
+            seen.insert(item.toMap().value(QStringLiteral("nativeConversationId")).toString());
         QVariantList accepted;
         for (const auto& value : items) {
             const auto item = value.toObject();
+            const auto id = item.value(QStringLiteral("nativeConversationId")).toString();
             if (item.value(QStringLiteral("provider")).toString() != m_provider
                 || (!expectedDirectory.isEmpty()
                     && normalizeDirectory(item.value(QStringLiteral("workingDirectory")).toString())
                         != expectedDirectory)
-                || QUuid(item.value(QStringLiteral("nativeConversationId")).toString())
-                       .isNull()) {
+                || QUuid(id).isNull()) {
                 fail(tr("A conversation did not match this folder."));
                 return;
             }
-            accepted.append(item.toVariantMap());
+            if (!seen.contains(id)) {
+                seen.insert(id);
+                accepted.append(item.toVariantMap());
+            }
         }
-        if (m_append)
-            m_conversations.append(accepted);
-        else
-            m_conversations = accepted;
         m_cursor = result.value(QStringLiteral("nextCursor")).toString();
+        const auto room = 1000 - m_conversations.size();
+        if (accepted.size() > room || (accepted.size() == room && hasMore())) {
+            accepted.resize(room);
+            m_cursor.clear();
+            fail(tr("The conversation list reached its display limit."));
+        }
+        m_conversations.append(accepted);
         emit conversationsChanged();
         return;
     }
     if (m_operation != QStringLiteral("provider.readConversation"))
         return;
     const auto entries = result.value(QStringLiteral("entries")).toArray();
-    if (entries.size() > 100) {
-        fail(tr("The conversation preview exceeded its page limit."));
-        return;
-    }
     switch (m_navigation) {
     case Navigation::Older:
         m_newer.append(m_pageBefore);
@@ -241,19 +231,8 @@ void ConversationHistoryModel::apply(const QJsonObject& event, const QByteArray&
     }
     m_pageBefore = m_requestedBefore;
     m_entries = entries.toVariantList();
-    m_before.reset();
-    if (const auto fields = jsonObjectFields(payload, event)) {
-        for (const auto& field : *fields) {
-            if (field.name != QStringLiteral("result"))
-                continue;
-            if (const auto resultFields = jsonObjectFields(field.value.toByteArray(), result)) {
-                for (const auto& resultField : *resultFields) {
-                    if (resultField.name == QStringLiteral("nextBeforeByte"))
-                        m_before = jsonUnsigned(resultField.value);
-                }
-            }
-        }
-    }
+    const auto next = result.value(QStringLiteral("nextBeforeByte")).toInteger(-1);
+    m_before = next >= 0 ? std::optional { next } : std::nullopt;
     emit entriesChanged();
     const auto degraded = result.value(QStringLiteral("degradedReason")).toString();
     if (!degraded.isEmpty())
