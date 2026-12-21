@@ -1451,6 +1451,33 @@ fn acknowledged(id: u32) -> Value {
 }
 
 #[tokio::test(start_paused = true)]
+async fn closing_a_full_display_releases_the_stream_without_waiting_for_the_viewer() {
+    let (mut runtime, _root) = registry_fixture();
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
+    let video = open_pipe(&mut runtime, remote.id, "browser");
+    let watch = watched(&mut runtime, &video).await;
+    attempt_finished(&mut runtime).await;
+    let frames = pipe_opened(&mut requests).await;
+    for _ in 0..=crate::video::SHOWN_QUEUE {
+        frames.send(b"\0{\"tabs\":[]}".to_vec()).await.unwrap();
+    }
+    // The carrier took every frame, but the display has no slot for the last.
+    drop(frames.reserve_many(frames.max_capacity()).await.unwrap());
+    assert_eq!(watch.shown.capacity(), 0);
+    runtime
+        .close_document(&Command::DocumentClose {
+            request_id: Uuid::now_v7().to_string(),
+            pipe: video.pipe.to_string(),
+        })
+        .unwrap();
+    timeout(Duration::from_secs(5), frames.closed())
+        .await
+        .expect("a closed pipe retained the stream");
+    assert!(watch.took.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_has_once_it_took_it()
 {
     use crate::video::{Shown, Took};

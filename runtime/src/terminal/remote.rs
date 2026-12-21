@@ -1245,9 +1245,11 @@ impl RemoteActor {
         if let Some((owner, _)) = self.resize_owner.take_if(|(_, token)| token.is_cancelled()) {
             self.give_size_back(owner);
         }
-        self.focused.retain(|id| self.subscribers.contains(*id));
-        self.requested
-            .retain(|id, _| self.subscribers.contains(*id));
+        let live = |id: &Uuid| self.subscribers.contains(*id);
+        self.focused.retain(live);
+        self.returning.retain(live);
+        self.claiming.take_if(|id| !live(id));
+        self.requested.retain(|id, _| live(id));
         let aggregate = !self.focused.is_empty();
         if aggregate != self.confirmed_focus {
             self.begin(

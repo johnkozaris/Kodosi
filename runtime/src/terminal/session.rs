@@ -242,9 +242,8 @@ impl TerminalSession {
             input_budget,
             subscribers: Subscribers::default(),
             queue: VecDeque::new(),
-            focused: HashMap::new(),
+            controllers: HashMap::new(),
             resize_owner: None,
-            requested: HashMap::new(),
             typed_at: None,
             resume: None,
             size,
@@ -677,15 +676,12 @@ enum Controller {
     Remote(Uuid),
 }
 
-struct ResizeOwner {
-    controller: Controller,
+// A view can resize without focusing. Both belong to the same connection
+// and must retire together even if its final disconnect message is lost.
+struct ControllerState {
     authorization: CancellationToken,
-}
-
-#[derive(Clone, Copy)]
-struct RequestedSize {
-    size: TerminalSize,
-    geometry: Option<TerminalPixelGeometry>,
+    focused: bool,
+    requested: Option<(TerminalSize, Option<TerminalPixelGeometry>)>,
     taken_turn: u64,
 }
 
@@ -820,9 +816,8 @@ struct LocalActor {
     input_budget: Arc<Semaphore>,
     subscribers: Subscribers,
     queue: VecDeque<PendingWrite>,
-    focused: HashMap<Controller, CancellationToken>,
-    resize_owner: Option<ResizeOwner>,
-    requested: HashMap<Controller, RequestedSize>,
+    controllers: HashMap<Controller, ControllerState>,
+    resize_owner: Option<Controller>,
     typed_at: Option<tokio::time::Instant>,
     resume: Option<tokio_util::sync::DropGuard>,
     size: TerminalSize,
@@ -882,13 +877,11 @@ impl LocalActor {
             .collect()
     }
 
-    fn note_local_view(&mut self) {
+    fn refresh_presence(&mut self) {
         let showing = self.subscribers.has_active();
-        if showing != self.local_view {
-            self.local_view = showing;
-            if self.viewers.owner().is_some() {
-                self.publish_presence();
-            }
+        let changed = std::mem::replace(&mut self.local_view, showing) != showing;
+        if self.viewers.prune() || (changed && self.viewers.owner().is_some()) {
+            self.publish_presence();
         }
     }
 
@@ -1155,6 +1148,21 @@ impl LocalActor {
         }
     }
 
+    fn controller(
+        &mut self,
+        id: Controller,
+        authorization: &CancellationToken,
+    ) -> &mut ControllerState {
+        self.controllers
+            .entry(id)
+            .or_insert_with(|| ControllerState {
+                authorization: authorization.clone(),
+                focused: false,
+                requested: None,
+                taken_turn: 0,
+            })
+    }
+
     async fn apply_resize(
         &mut self,
         controller: Controller,
@@ -1164,53 +1172,37 @@ impl LocalActor {
         claim: bool,
     ) -> std::result::Result<(), ResizeError> {
         validate_pixels(size, geometry).map_err(ResizeError::Rejected)?;
-        let taken_turn = self
-            .requested
-            .get(&controller)
-            .map_or(0, |requested| requested.taken_turn);
-        self.requested.insert(
-            controller,
-            RequestedSize {
-                size,
-                geometry,
-                taken_turn,
-            },
-        );
-        let cell = geometry.map_or(self.cell, CellPixels::of);
-        let (width, height) = cell.pty_pixels(size);
         if authorization.is_cancelled() {
             return Err(ResizeError::Rejected(Error::Stale));
         }
-        if self.resize_owner.as_ref().is_some_and(|owner| {
-            !owner.authorization.is_cancelled() && owner.controller != controller
-        }) && !claim
+        self.controller(controller, &authorization).requested = Some((size, geometry));
+        if !claim
+            && let Some(owner) = self.resize_owner
+            && owner != controller
+            && self
+                .controllers
+                .get(&owner)
+                .is_some_and(|view| !view.authorization.is_cancelled())
         {
             return Err(ResizeError::Rejected(Error::Refused(text!(
                 "Another terminal view controls the size. Focus this view to resize it."
             ))));
         }
+        let cell = geometry.map_or(self.cell, CellPixels::of);
         let changed = self.size != size || self.cell != cell;
         if changed {
+            let (width, height) = cell.pty_pixels(size);
             self.resize_grid(size, cell, width, height).await?;
         }
-        let taken_turn = self
-            .requested
+        let next = self
+            .controllers
             .values()
-            .map(|requested| requested.taken_turn)
+            .map(|view| view.taken_turn)
             .max()
-            .map_or(1, |latest| latest + 1);
-        self.requested.insert(
-            controller,
-            RequestedSize {
-                size,
-                geometry,
-                taken_turn,
-            },
-        );
-        self.resize_owner = Some(ResizeOwner {
-            controller,
-            authorization,
-        });
+            .unwrap_or_default()
+            + 1;
+        self.controller(controller, &authorization).taken_turn = next;
+        self.resize_owner = Some(controller);
         if changed {
             self.publish_size(size, cell);
         }
@@ -1272,37 +1264,17 @@ impl LocalActor {
         }));
     }
 
-    async fn set_focus(
+    fn focused(&self) -> bool {
+        self.controllers.values().any(|view| view.focused)
+    }
+
+    async fn report_focus(
         &mut self,
-        controller: Controller,
-        authorization: Option<CancellationToken>,
         focused: bool,
+        authorization: Option<CancellationToken>,
     ) -> Result<()> {
-        if authorization
-            .as_ref()
-            .is_some_and(CancellationToken::is_cancelled)
-        {
-            return Err(Error::Stale);
-        }
-        let was_focused = !self.focused.is_empty();
-        if let Some(authorization) = &authorization {
-            if focused {
-                self.focused.insert(controller, authorization.clone());
-            } else {
-                self.focused.remove(&controller);
-            }
-        } else {
-            self.focused.remove(&controller);
-        }
-        let is_focused = !self.focused.is_empty();
-        if was_focused != is_focused {
-            let bytes = self.emulator.set_focused(is_focused).await?;
-            self.enqueue(
-                Bytes::from(bytes),
-                if focused { authorization } else { None },
-            )?;
-        }
-        Ok(())
+        let bytes = self.emulator.set_focused(focused).await?;
+        self.enqueue(Bytes::from(bytes), authorization)
     }
 
     async fn focus_view(
@@ -1312,9 +1284,15 @@ impl LocalActor {
         focused: bool,
         acted: bool,
     ) -> (Result<()>, bool) {
-        if let Err(error) = self
-            .set_focus(controller, Some(authorization.clone()), focused)
-            .await
+        if authorization.is_cancelled() {
+            return (Err(Error::Stale), false);
+        }
+        let was_focused = self.focused();
+        self.controller(controller, &authorization).focused = focused;
+        if self.focused() != was_focused
+            && let Err(error) = self
+                .report_focus(focused, focused.then(|| authorization.clone()))
+                .await
         {
             return (Err(error), false);
         }
@@ -1332,39 +1310,15 @@ impl LocalActor {
         controller: Controller,
         authorization: CancellationToken,
     ) -> Result<()> {
-        if self
-            .resize_owner
-            .as_ref()
-            .is_some_and(|owner| owner.controller == controller)
-        {
+        if self.resize_owner == Some(controller) || authorization.is_cancelled() {
             return Ok(());
         }
-        if self.requested.contains_key(&controller) {
-            return self.take_requested_size(controller, authorization).await;
-        }
-        self.resize_owner = Some(ResizeOwner {
-            controller,
-            authorization,
-        });
-        Ok(())
-    }
-
-    async fn take_requested_size(
-        &mut self,
-        controller: Controller,
-        authorization: CancellationToken,
-    ) -> Result<()> {
-        let Some(requested) = self.requested.get(&controller).copied() else {
+        let Some((size, geometry)) = self.controller(controller, &authorization).requested else {
+            self.resize_owner = Some(controller);
             return Ok(());
         };
         match self
-            .apply_resize(
-                controller,
-                authorization,
-                requested.size,
-                requested.geometry,
-                true,
-            )
+            .apply_resize(controller, authorization, size, geometry, true)
             .await
         {
             Ok(()) => Ok(()),
@@ -1379,20 +1333,14 @@ impl LocalActor {
     async fn give_size_back(&mut self) -> Option<Text> {
         self.resize_owner = None;
         let (controller, authorization) = self
-            .focused
+            .controllers
             .iter()
-            .filter(|(_, authorization)| !authorization.is_cancelled())
-            .filter_map(|(controller, authorization)| {
-                self.requested
-                    .get(controller)
-                    .map(|requested| (requested.taken_turn, *controller, authorization))
+            .filter(|(_, view)| {
+                view.focused && view.requested.is_some() && !view.authorization.is_cancelled()
             })
-            .max_by_key(|(turn, ..)| *turn)
-            .map(|(_, controller, authorization)| (controller, authorization.clone()))?;
-        let error = self
-            .take_requested_size(controller, authorization)
-            .await
-            .err()?;
+            .max_by_key(|(_, view)| view.taken_turn)
+            .map(|(controller, view)| (*controller, view.authorization.clone()))?;
+        let error = self.acted(controller, authorization).await.err()?;
         tracing::warn!(id = %self.id, %error, "the terminal could not give the size back");
         Some(size_not_applied())
     }
@@ -1402,17 +1350,14 @@ impl LocalActor {
     }
 
     async fn release(&mut self, controller: Controller) -> Option<Text> {
-        self.requested.remove(&controller);
-        if self.focused.contains_key(&controller)
-            && let Err(error) = self.set_focus(controller, None, false).await
+        let view = self.controllers.remove(&controller)?;
+        if view.focused
+            && !self.focused()
+            && let Err(error) = self.report_focus(false, None).await
         {
             tracing::warn!(id = %self.id, %error, "terminal view release was incomplete");
         }
-        if self
-            .resize_owner
-            .as_ref()
-            .is_some_and(|owner| owner.controller == controller)
-        {
+        if self.resize_owner == Some(controller) {
             return self.give_size_back().await;
         }
         None
@@ -1465,6 +1410,7 @@ impl LocalActor {
 
     async fn maintain(&mut self) -> Option<Text> {
         self.subscribers.prune();
+        self.refresh_presence();
         self.type_start_line();
         if self.subscribers.caught_up() && tokio::time::Instant::now() >= self.next_refresh {
             match self.emulator.checkpoint_data(true, u64::MAX).await {
@@ -1500,23 +1446,15 @@ impl LocalActor {
         }
         self.publish_metadata();
         let expired = self
-            .focused
+            .controllers
             .iter()
-            .filter(|(_, token)| token.is_cancelled())
+            .filter(|(_, view)| view.authorization.is_cancelled())
             .map(|(controller, _)| *controller)
             .collect::<Vec<_>>();
         for controller in expired {
             if let Some(reason) = self.release(controller).await {
                 return Some(reason);
             }
-        }
-        if self
-            .resize_owner
-            .as_ref()
-            .is_some_and(|owner| owner.authorization.is_cancelled())
-            && let Some(reason) = self.give_size_back().await
-        {
-            return Some(reason);
         }
         self.drop_cancelled_input();
         None
@@ -1822,7 +1760,7 @@ impl LocalActor {
                 if let Err(Ok(subscription)) = reply.send(result) {
                     self.subscribers.remove(subscription.connection_id);
                 }
-                self.note_local_view();
+                self.refresh_presence();
             }
             Request::Checkpoint { connection, reply } => {
                 if reply.is_closed() {
@@ -1833,7 +1771,7 @@ impl LocalActor {
             }
             Request::Unsubscribe(connection) => {
                 self.subscribers.remove(connection);
-                self.note_local_view();
+                self.refresh_presence();
                 return self.release(Controller::Local(connection)).await;
             }
             Request::Input { connection, write } => {

@@ -44,6 +44,7 @@ pub(super) struct Kept {
     consumer: Uuid,
     lifetime: CancellationToken,
     news: mpsc::UnboundedSender<News>,
+    close: oneshot::Sender<Scope>,
     state: State,
     failures: u32,
     within_frame: bool,
@@ -81,9 +82,6 @@ enum News {
     Watch(Outlet),
     Down {
         reason: Option<Text>,
-        scope: Scope,
-    },
-    Closed {
         scope: Scope,
     },
 }
@@ -177,6 +175,7 @@ impl Runtime {
             return Err(Error::Busy);
         }
         let (news, heard) = mpsc::unbounded_channel();
+        let (close, closed) = oneshot::channel();
         let carrier = Carrier {
             events: self.events.clone(),
             direct: self
@@ -202,7 +201,7 @@ impl Runtime {
                 told: false,
                 video: shows_video(key).then(|| Video::new(key == crate::canvas::BROWSER_PIPE)),
             }
-            .run(),
+            .run(closed),
         );
         self.pipes.insert(
             pipe,
@@ -212,6 +211,7 @@ impl Runtime {
                 consumer,
                 lifetime,
                 news,
+                close,
                 state: State::Waiting {
                     at: Instant::now(),
                     for_terminal: false,
@@ -511,9 +511,7 @@ impl Runtime {
             };
             if !self.listed(&session) {
                 if let Some(kept) = self.pipes.remove(&pipe) {
-                    kept.tell(News::Closed {
-                        scope: scope.clone(),
-                    });
+                    drop(kept.close.send(scope.clone()));
                 }
                 continue;
             }
@@ -662,6 +660,7 @@ impl Runtime {
     }
 }
 
+#[derive(Clone)]
 struct Carrier {
     events: broadcast::Sender<crate::Event>,
     direct: Option<mpsc::Sender<crate::Event>>,
@@ -980,7 +979,26 @@ struct Delivery {
 }
 
 impl Delivery {
-    async fn run(mut self) {
+    async fn run(self, closed: oneshot::Receiver<Scope>) {
+        // A full display or client queue can suspend a send. Closing the pipe
+        // must release the stream without waiting behind that send.
+        let carrier = self.carrier.clone();
+        let pipe = self.pipe;
+        let close = tokio::select! {
+            biased;
+            close = closed => close,
+            () = self.forward() => return,
+        };
+        // A missing session closes the view. A client closing its own pipe
+        // simply drops the sender and needs no final notification.
+        if let Ok(scope) = close {
+            carrier
+                .send(&scope, json!({ "type": "document.closed", "pipe": pipe }))
+                .await;
+        }
+    }
+
+    async fn forward(mut self) {
         loop {
             let patience = self.lost_at.filter(|_| !self.told).map(|at| at + PATIENCE);
             let attempt = self.attempt();
@@ -995,10 +1013,7 @@ impl Delivery {
             let room = self.video.as_ref().and_then(Video::wants_room);
             let stale = self.video.as_ref().and_then(Video::stale_due);
             let going = tokio::select! {
-                news = self.news.recv() => match news {
-                    Some(news) => self.heard(news).await,
-                    None => false,
-                },
+                Some(news) = self.news.recv() => self.heard(news).await,
                 frame = next_frame(&mut self.frames), if takes => match frame {
                     Some(frame) => self.carry(frame).await,
                     None => self.lost().await,
@@ -1071,12 +1086,6 @@ impl Delivery {
                 let changed = self.reason != reason;
                 self.reason = reason;
                 !(self.told && changed) || self.tell_lost().await
-            }
-            News::Closed { scope } => {
-                self.scope = scope;
-                self.send(json!({ "type": "document.closed", "pipe": self.pipe }))
-                    .await;
-                false
             }
         }
     }

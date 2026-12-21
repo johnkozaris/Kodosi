@@ -347,8 +347,7 @@ async fn a_remote_bootstrap_holds_image_pixels_up_to_its_budget() {
     session.close().await.expect("close");
 }
 
-#[tokio::test]
-async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
+fn real_terminal() -> (LocalActor, tempfile::TempDir) {
     let root = tempfile::tempdir().expect("cwd");
     let directory = kodosi_os::fs::canonicalize(root.path()).expect("canonical");
     let emulator =
@@ -369,14 +368,13 @@ async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
     let (output, _) = broadcast::channel(16);
     let (changes, _) = mpsc::channel(16);
     let (completed, _) = watch::channel(None);
-    let authorization = CancellationToken::new();
     let canvas = CanvasHandle::spawn(
         Uuid::now_v7(),
         &std::env::temp_dir(),
         crate::canvas::CanvasServices::new(&std::env::temp_dir(), true, watch::channel(None).1),
     );
     let chat = SessionChat::alone().handle;
-    let mut actor = LocalActor {
+    let actor = LocalActor {
         id: Uuid::now_v7(),
         incarnation: Uuid::now_v7(),
         pty,
@@ -391,9 +389,8 @@ async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
         input_budget: Arc::new(Semaphore::new(MAX_PENDING_BYTES)),
         subscribers: Subscribers::default(),
         queue: VecDeque::new(),
-        focused: HashMap::new(),
+        controllers: HashMap::new(),
         resize_owner: None,
-        requested: HashMap::new(),
         typed_at: None,
         resume: None,
         size: TerminalSize::default(),
@@ -440,6 +437,65 @@ async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
         next_program_check: tokio::time::Instant::now(),
         next_refresh: tokio::time::Instant::now(),
     };
+    (actor, root)
+}
+
+#[tokio::test]
+async fn a_dropped_terminal_view_releases_its_size_and_presence_without_unsubscribe() {
+    let (mut actor, _root) = real_terminal();
+    actor.viewers.reset(Some("owner".to_owned()));
+    let (reply, result) = oneshot::channel();
+    actor.command(Request::Subscribe(reply)).await;
+    let view = result.await.unwrap().unwrap();
+    let (reply, result) = oneshot::channel();
+    actor
+        .local_resize(view.connection_id, actor.size, None, true, reply)
+        .await;
+    result.await.unwrap().unwrap();
+    assert!(actor.local_view && actor.resize_owner.is_some());
+
+    drop(view);
+    assert!(actor.maintain().await.is_none());
+    assert!(actor.resize_owner.is_none());
+    assert!(
+        actor.controllers.is_empty(),
+        "a dead view keeps its resize request"
+    );
+    assert!(actor.connected_users().is_empty());
+    actor.cancellation.cancel();
+    actor.run().await;
+}
+
+#[tokio::test]
+async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
+    let (mut actor, _root) = real_terminal();
+    let views = &mut actor.viewers;
+    views.reset(Some("owner".to_owned()));
+    let lifetime = CancellationToken::new();
+    for _ in 0..crate::protocol::TERMINAL_VIEWERS_MOST {
+        assert!(views.connect(
+            Uuid::now_v7(),
+            "guest".into(),
+            "device".into(),
+            lifetime.child_token()
+        ));
+    }
+    let id = Uuid::now_v7();
+    let connect = |views: &mut crate::canvas::Viewers| {
+        views.connect(id, "owner".into(), "desk".into(), CancellationToken::new())
+    };
+    assert!(!connect(views));
+    lifetime.cancel();
+    assert!(connect(views));
+    assert!(views.owns(id));
+    actor.cancellation.cancel();
+    actor.run().await;
+}
+
+#[tokio::test]
+async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
+    let (mut actor, _root) = real_terminal();
+    let authorization = CancellationToken::new();
     actor
         .enqueue(
             Bytes::from_static(b"REVOKED\n"),

@@ -35,6 +35,13 @@ impl Viewers {
         self.owner = owner;
     }
 
+    pub(crate) fn prune(&mut self) -> bool {
+        let before = self.connected.len();
+        self.connected
+            .retain(|_, (_, _, lifetime)| !lifetime.is_cancelled());
+        before != self.connected.len()
+    }
+
     pub(crate) fn connect(
         &mut self,
         connection: Uuid,
@@ -42,6 +49,10 @@ impl Viewers {
         device: String,
         lifetime: CancellationToken,
     ) -> bool {
+        if lifetime.is_cancelled() {
+            return false;
+        }
+        self.prune();
         let room = self.connected.len() < crate::protocol::TERMINAL_VIEWERS_MOST
             || self.connected.contains_key(&connection);
         if room {
