@@ -73,12 +73,3 @@ struct ChatRow: Identifiable, Equatable {
         return ChatRow(id: item.id, kind: kind, at: item.at)
     }
 }
-
-extension [ChatItem] {
-    var tools: [ChatTool] {
-        compactMap { item in
-            if case let .tool(tool) = item.body { return tool }
-            return nil
-        }
-    }
-}

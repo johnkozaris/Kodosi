@@ -78,7 +78,6 @@ public final class SessionChat {
     public private(set) var state = ChatState.away
     public private(set) var now: ChatNow?
     public private(set) var facts = ChatFacts()
-    public private(set) var rows: [ChatRowPlan] = []
     public private(set) var isEmpty = true
     public private(set) var workingHelpers: [ChatHelper] = []
     public private(set) var queued: [ChatQueued] = []
@@ -130,6 +129,7 @@ public final class SessionChat {
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var watchers = 0
     @ObservationIgnored private var kept: [ChatItem] = []
+    @ObservationIgnored private(set) var rows: [ChatRowPlan] = []
     @ObservationIgnored private var writings: [String: ChatWriting] = [:]
     @ObservationIgnored private var awaitsSnapshot = true
     @ObservationIgnored private var revision: UInt64 = 0
@@ -146,9 +146,9 @@ public final class SessionChat {
         return kept
     }
 
-    /// A hidden tile keeps the live connection and its scroll position, but need not redraw each edit.
-    public func items(observing: Bool) -> [ChatItem] {
-        observing ? items : kept
+    /// The row plan indexes these items. Hidden tiles keep both without observing each revision.
+    public func transcript(observing: Bool) -> (rows: [ChatRowPlan], items: [ChatItem]) {
+        (rows, observing ? items : kept)
     }
 
     public func writing(_ item: String) -> ChatWriting? {
@@ -631,7 +631,9 @@ public final class SessionChat {
             if let questions { updateQuestions(questions) }
             if let outline = update.outline {
                 guard (0 ... rows.count).contains(outline.from) else { return renew() }
-                rows.replaceSubrange(outline.from..., with: outline.rows)
+                withMutation(keyPath: \.items) {
+                    rows.replaceSubrange(outline.from..., with: outline.rows)
+                }
             }
             revision = update.revision
             put(\.isEmpty, kept.isEmpty)
@@ -672,9 +674,11 @@ public final class SessionChat {
         put(\.state, snapshot.state)
         put(\.now, snapshot.now)
         put(\.facts, snapshot.facts)
-        put(\.rows, snapshot.rows)
-        if kept != snapshot.items {
-            withMutation(keyPath: \.items) { kept = snapshot.items }
+        if kept != snapshot.items || rows != snapshot.rows {
+            withMutation(keyPath: \.items) {
+                kept = snapshot.items
+                rows = snapshot.rows
+            }
         }
         var live: [String: ChatWriting] = [:]
         for item in kept {
@@ -786,11 +790,13 @@ public final class SessionChat {
     }
 
     private func clearHistory() {
-        if !kept.isEmpty {
-            withMutation(keyPath: \.items) { kept = [] }
+        if !kept.isEmpty || !rows.isEmpty {
+            withMutation(keyPath: \.items) {
+                kept = []
+                rows = []
+            }
         }
         writings = [:]
-        rows.removeAll()
         put(\.tasks, [])
         put(\.workingHelpers, [])
         put(\.isEmpty, true)

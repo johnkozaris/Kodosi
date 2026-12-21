@@ -26,9 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -110,6 +113,19 @@ internal fun Modifier.matchMark(selected: Boolean): Modifier {
     return drawBehind {
         val x = -4.dp.toPx()
         drawLine(ink, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+    }
+}
+
+// An expanded group can be many screens tall. Reveal the matching step after it is placed.
+@Composable
+internal fun Modifier.stepMatch(target: String?): Modifier {
+    if (target == null) return this
+    val request = remember(target) { BringIntoViewRequester() }
+    var placed by remember(target) { mutableStateOf(false) }
+    if (placed) LaunchedEffect(request) { request.bringIntoView() }
+    val ink = KodosiTheme.colors.accentStrong
+    return bringIntoViewRequester(request).onGloballyPositioned { placed = true }.drawBehind {
+        drawRoundRect(ink, cornerRadius = CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
     }
 }
 

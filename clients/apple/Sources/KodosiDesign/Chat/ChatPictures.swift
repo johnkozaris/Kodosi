@@ -156,9 +156,10 @@ struct ChatWorkPictures: View {
     private var pictures: [ViewerPicture] = []
     private var references: [String] = []
 
-    init(tools: [ChatTool], showReferences: Bool) {
+    init(items: [ChatItem], showReferences: Bool) {
         var seen = Set<String>()
-        for tool in tools {
+        for item in items {
+            guard case let .tool(tool) = item.body else { continue }
             if tool.pictureReference {
                 if showReferences, seen.insert(tool.pictureCaption).inserted {
                     references.append(tool.pictureCaption)

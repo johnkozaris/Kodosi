@@ -241,7 +241,8 @@ internal fun ChatThread(
             }
         }?.id
     }
-    LaunchedEffect(matchHit, needle) {
+    // The step or passage inside the row handles changes within that row.
+    LaunchedEffect(matchRow) {
         if (matchRow != null) {
             following.on = false
             list.scrollToItem(matchRow)
@@ -290,7 +291,7 @@ internal fun ChatThread(
                     val selected = matchHit != null && entries[matchHit.entryIndex].key == entry.key
                     val target = if (selected) matchHit.targetId else null
                     Box(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(selected)
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(selected && target == entry.key)
                             .animateItem(fade(), snappy(), fade())
                     ) {
                         CompositionLocalProvider(LocalFindPassage provides passage.takeIf { target == entry.key }) {

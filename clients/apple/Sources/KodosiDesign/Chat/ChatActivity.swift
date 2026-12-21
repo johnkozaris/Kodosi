@@ -248,7 +248,24 @@ private struct ChatLineScroller<Token: Equatable>: View {
     }
 }
 
+private struct ChatFindOutline: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: Radius.sm)
+            .strokeBorder(theme.colors.accent, lineWidth: 1)
+            .anchorPreference(key: ChatFindLine.self, value: .center) { $0 }
+            .allowsHitTesting(false)
+    }
+}
+
 extension View {
+    func chatFindOutline(_ selected: Bool) -> some View {
+        overlay {
+            if selected { ChatFindOutline() }
+        }
+    }
+
     func scrollToChatLine(_ position: Binding<ScrollPosition>, token: some Equatable) -> some View {
         overlayPreferenceValue(ChatFindLine.self) { point in
             if let point {

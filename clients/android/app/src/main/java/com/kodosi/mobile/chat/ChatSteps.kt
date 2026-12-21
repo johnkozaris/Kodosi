@@ -173,11 +173,11 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
     var filesOpen by rememberSaveable("$anchorId.files") { mutableStateOf(false) }
     var attention by remember(anchorId) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(findTarget) {
-        val target = findTarget ?: return@LaunchedEffect
-        val matched = items.firstOrNull { it.id == target } ?: return@LaunchedEffect
+    val match = findTarget?.let { target -> items.firstOrNull { it.id == target } }
+    LaunchedEffect(match?.id) {
+        if (match == null) return@LaunchedEffect
         open = true
-        if (matched.body is ChatBody.Reasoning) {
+        if (match.body is ChatBody.Reasoning) {
             thoughtOpen = true
         } else {
             railOpen = true
@@ -368,6 +368,7 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
                 if ((thoughtOnly || thoughtOpen) && reasoning.isNotEmpty()) {
                     Box(
                         Modifier.fillMaxWidth()
+                            .stepMatch(match?.takeIf { it.body is ChatBody.Reasoning }?.id)
                             .heightIn(max = 160.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.well)
@@ -417,7 +418,8 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
                                         is TrailRailEntry.Item -> ChatStepLine(
                                             entry.item,
                                             hold,
-                                            showAttention = entry.item.id == attention || entry.item.id == findTarget
+                                            showAttention = entry.item.id == attention,
+                                            selected = entry.item.id == findTarget
                                         )
 
                                         is TrailRailEntry.FileBatch -> ChatFileBatchLine(
@@ -513,7 +515,7 @@ private fun ChatFileBatchLine(batch: TrailRailEntry.FileBatch, matchedItem: Chat
     val turn by animateFloatAsState(if (open) 90f else 0f, snappy(), label = "batch chevron")
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(matchedItem?.id).clickable(
                 remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Button
@@ -689,18 +691,19 @@ private fun RailBadge(symbol: AppSymbol, sign: StatusForm?) {
 }
 
 @Composable
-private fun ChatStepLine(item: ChatItem, hold: () -> Unit, showAttention: Boolean) {
+private fun ChatStepLine(item: ChatItem, hold: () -> Unit, showAttention: Boolean, selected: Boolean) {
     val colors = KodosiTheme.colors
     when (val body = item.body) {
         is ChatBody.Tool -> {
             val tool = body.tool
             val details = shows(tool)
-            var open by rememberSaveable(item.id) { mutableStateOf(showAttention && details) }
-            LaunchedEffect(showAttention) { if (showAttention && details) open = true }
+            val reveal = (showAttention || selected) && details
+            var open by rememberSaveable(item.id) { mutableStateOf(reveal) }
+            LaunchedEffect(reveal) { if (reveal) open = true }
             val turn by animateFloatAsState(if (open) 90f else 0f, snappy(), label = "step chevron")
             Column {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).then(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(if (selected) item.id else null).then(
                         if (details) {
                             Modifier.clickable(
                                 remember { MutableInteractionSource() },

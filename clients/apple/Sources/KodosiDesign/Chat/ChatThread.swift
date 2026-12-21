@@ -33,6 +33,7 @@ private struct ChatTurn: Identifiable {
 
     static func turns(_ rows: [ChatRow], now: Bool) -> [ChatTurn] {
         var turns: [ChatTurn] = []
+        let calendar = Calendar.current
         var day: Date?
         var agentBefore = false
         func append(_ line: ChatLine) {
@@ -43,7 +44,7 @@ private struct ChatTurn: Identifiable {
         }
         for row in rows {
             if let date = row.date {
-                if let day, !Calendar.current.isDate(day, inSameDayAs: date) {
+                if let day, !calendar.isDate(day, inSameDayAs: date) {
                     append(ChatLine(id: "day.\(row.id)", kind: .day(date)))
                     agentBefore = false
                 }
@@ -85,7 +86,8 @@ struct ChatThread: View {
 
     var body: some View {
         let starting = chat.queued.first(where: \.starting)
-        let rows = ChatRow.rows(chat.rows, items: chat.items(observing: onScreen), starting: starting)
+        let history = chat.transcript(observing: onScreen)
+        let rows = ChatRow.rows(history.rows, items: history.items, starting: starting)
         let candidates = onScreen && finding && !query.isEmpty ? rows.flatMap { $0.findCandidates(query) } : []
         ChatTranscript(chat: chat, agent: agent, me: me,
                        turns: ChatTurn.turns(rows, now: chat.now != nil), starting: starting?.id,
@@ -129,13 +131,8 @@ private struct ChatTranscript: View {
                                     ForEach(turn.lines) { line in
                                         lineView(line, waiting: line.id == starting, latest: line.id == latest)
                                             .environment(\.chatFindQuery, hit?.row == line.id ? query : nil)
-                                            .overlay {
-                                                if hit?.row == line.id {
-                                                    RoundedRectangle(cornerRadius: Radius.sm).strokeBorder(theme.colors.accent, lineWidth: 1)
-                                                        .anchorPreference(key: ChatFindLine.self, value: .center) { $0 }
-                                                        .allowsHitTesting(false)
-                                                }
-                                            }
+                                            .environment(\.chatFindTarget, hit?.row == line.id ? hit?.target : nil)
+                                            .chatFindOutline(hit?.target == line.id)
                                     }
                                 }
                                 .id(turn.id)
@@ -151,7 +148,6 @@ private struct ChatTranscript: View {
                 }
                 .followsEnd($following, position: $position, atEnd: $endShown, holding: $finding)
                 .defaultScrollAnchor(following && !finding ? .bottomLeading : nil, for: .sizeChanges)
-                .environment(\.chatFindTarget, hit?.target)
                 .scrollIndicators(.automatic)
                 .scrollDismissesKeyboard(.interactively)
                 .overlay {
