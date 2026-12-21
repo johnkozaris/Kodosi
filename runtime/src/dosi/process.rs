@@ -6,14 +6,14 @@ use std::{
 };
 
 use tokio::{
-    io::{AsyncBufRead, AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader},
+    io::{AsyncReadExt as _, AsyncWriteExt as _, BufReader},
     sync::mpsc,
 };
 
 use tokio_util::sync::CancellationToken;
 
 use super::{chat::Message, engine::Run};
-use crate::agents::server::{encode_frame, read_frame};
+use crate::agents::server::{Lines, encode_frame, read_frame};
 
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 const STDERR_TAIL_BYTES: usize = 4 * 1024;
@@ -151,7 +151,14 @@ pub(super) fn spawn(
                     }
                 };
                 match framing {
-                    Framing::Lines => read_lines(BufReader::new(stdout), deliver).await,
+                    Framing::Lines => {
+                        let mut lines = Lines::new(stdout, MAX_LINE_BYTES);
+                        while let Some(bytes) = lines.next().await {
+                            if !deliver(String::from_utf8_lossy_owned(bytes)).await {
+                                break;
+                            }
+                        }
+                    }
                     Framing::ContentLength => {
                         let mut reader = BufReader::new(stdout);
                         while let Ok(Some(body)) = read_frame(&mut reader, MAX_LINE_BYTES).await {
@@ -232,47 +239,6 @@ async fn stderr_tail(stderr: Option<tokio::process::ChildStderr>) -> String {
         tail.retain_back(STDERR_TAIL_BYTES);
     }
     String::from_utf8_lossy_owned(tail.into())
-}
-
-async fn read_lines<R, F, Fut>(mut reader: R, mut deliver: F)
-where
-    R: AsyncBufRead + Unpin,
-    F: FnMut(String) -> Fut,
-    Fut: Future<Output = bool>,
-{
-    let mut line = Vec::new();
-    let mut skipping = false;
-    loop {
-        let Ok(available) = reader.fill_buf().await else {
-            return;
-        };
-        if available.is_empty() {
-            return;
-        }
-        let complete = available
-            .iter()
-            .position(|&byte| byte == b'\n')
-            .map(|end| end + 1);
-        let part = complete.map_or(available, |end| &available[..end - 1]);
-        if !skipping {
-            if line.len() + part.len() > MAX_LINE_BYTES {
-                line.clear();
-                skipping = true;
-            } else {
-                line.extend_from_slice(part);
-            }
-        }
-        let used = complete.unwrap_or(available.len());
-        reader.consume(used);
-        if complete.is_some() {
-            let finished = std::mem::take(&mut line);
-            if !std::mem::replace(&mut skipping, false)
-                && !deliver(String::from_utf8_lossy_owned(finished)).await
-            {
-                return;
-            }
-        }
-    }
 }
 
 pub(super) fn executable_folder() -> Option<PathBuf> {

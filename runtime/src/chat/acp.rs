@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader},
+    io::{AsyncReadExt as _, AsyncWriteExt as _},
     net::UnixStream,
     process::{Child, ChildStdin, ChildStdout},
     signal::unix::{SignalKind, signal},
@@ -22,7 +22,7 @@ use super::{
     agent::ask_name,
     antigravity::{Antigravity, FORM, SIGN_IN, restore_failure, unanswered},
 };
-use crate::{identity::now_ms, text::Text};
+use crate::{agents::server::Lines, identity::now_ms, text::Text};
 
 const START: Duration = Duration::from_secs(60);
 const END: Duration = Duration::from_secs(5);
@@ -126,7 +126,7 @@ struct Server {
     child: Child,
     group: Option<kodosi_os::process::Group>,
     input: Option<ChildStdin>,
-    output: Messages,
+    output: Messages<ChildStdout>,
     started: Option<Value>,
 }
 
@@ -250,46 +250,17 @@ impl Drop for Server {
     }
 }
 
-struct Messages {
-    reader: BufReader<ChildStdout>,
-    line: Vec<u8>,
-}
+struct Messages<R>(Lines<R>);
 
-impl Messages {
-    fn new(output: ChildStdout) -> Self {
-        Self {
-            reader: BufReader::new(output),
-            line: Vec::new(),
-        }
+impl<R: tokio::io::AsyncRead + Unpin> Messages<R> {
+    fn new(output: R) -> Self {
+        Self(Lines::new(output, MOST_MESSAGE - 1))
     }
 
     async fn next(&mut self) -> Option<Value> {
         loop {
-            self.line.clear();
-            let mut over = false;
-            loop {
-                let buffer = self.reader.fill_buf().await.ok()?;
-                if buffer.is_empty() {
-                    return None;
-                }
-                let end = buffer.iter().position(|byte| *byte == b'\n');
-                let part = &buffer[..end.map_or(buffer.len(), |end| end + 1)];
-                if self.line.len() + part.len() > MOST_MESSAGE {
-                    over = true;
-                    self.line.clear();
-                } else if !over {
-                    self.line.extend_from_slice(part);
-                }
-                let used = part.len();
-                self.reader.consume(used);
-                if end.is_some() {
-                    break;
-                }
-            }
-            if over {
-                continue;
-            }
-            if let Ok(message) = serde_json::from_slice::<Value>(&self.line)
+            let line = self.0.next().await?;
+            if let Ok(message) = serde_json::from_slice::<Value>(&line)
                 && message.is_object()
             {
                 return Some(message);
@@ -995,6 +966,20 @@ async fn wait_for_decision(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn handling_a_command_mid_reply_keeps_the_whole_provider_message() {
+        use futures_util::FutureExt as _;
+
+        let (mut output, input) = tokio::io::duplex(128);
+        let mut messages = Messages::new(input);
+        output.write_all(br#"{"id":7,"result":"#).await.unwrap();
+        assert!(messages.next().now_or_never().is_none());
+        output.write_all(b"{}}\n{\"id\":8}\n").await.unwrap();
+        drop(output);
+        assert_eq!(messages.next().await, Some(json!({"id":7, "result":{}})));
+        assert_eq!(messages.next().await, Some(json!({"id":8})));
+    }
 
     #[test]
     fn quota_notice_changes_both_the_terminal_and_chat_outcome_only_for_its_own_prompt() {

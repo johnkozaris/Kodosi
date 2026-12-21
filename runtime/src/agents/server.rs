@@ -51,6 +51,49 @@ pub(crate) async fn read_frame(
     }
 }
 
+// A command or a permission reply can win select! halfway through provider output.
+// Keep the partial line and its size check with the reader across cancelled reads.
+pub(crate) struct Lines<R> {
+    reader: BufReader<R>,
+    bytes: Vec<u8>,
+    limit: usize,
+    skipping: bool,
+}
+
+impl<R: tokio::io::AsyncRead + Unpin> Lines<R> {
+    pub(crate) fn new(output: R, limit: usize) -> Self {
+        Self {
+            reader: BufReader::new(output),
+            bytes: Vec::new(),
+            limit,
+            skipping: false,
+        }
+    }
+
+    pub(crate) async fn next(&mut self) -> Option<Vec<u8>> {
+        loop {
+            let buffer = self.reader.fill_buf().await.ok()?;
+            if buffer.is_empty() {
+                return None;
+            }
+            let end = buffer.iter().position(|byte| *byte == b'\n');
+            let count = end.unwrap_or(buffer.len());
+            if !self.skipping {
+                if self.bytes.len() + count > self.limit {
+                    self.bytes.clear();
+                    self.skipping = true;
+                } else {
+                    self.bytes.extend_from_slice(&buffer[..count]);
+                }
+            }
+            self.reader.consume(count + usize::from(end.is_some()));
+            if end.is_some() && !std::mem::take(&mut self.skipping) {
+                return Some(std::mem::take(&mut self.bytes));
+            }
+        }
+    }
+}
+
 pub(super) struct Process {
     helper: kodosi_os::process::Helper,
     input: Option<ChildStdin>,
