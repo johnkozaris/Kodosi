@@ -3768,7 +3768,7 @@ impl Command {
                     }
                 }
                 if let Some(terminal) = terminal {
-                    text(terminal, "terminal", 128)?;
+                    parse_id(terminal)?;
                 }
             }
             Self::DosiSearch { words, .. } => {
@@ -4600,7 +4600,7 @@ pub(crate) mod tests {
             json!({"type":"dosi.stop","requestId":ID}),
             json!({"type":"dosi.unqueue","requestId":ID,"queuedId":ID}),
             json!({"type":"dosi.answer","requestId":ID,"itemId":ID,"choices":["work"]}),
-            json!({"type":"dosi.ask","requestId":ID,"token":ID,"question":"Overwrite the notes?","options":["Yes","No"],"keys":["y","n"],"multiple":false,"terminal":"Release notes"}),
+            json!({"type":"dosi.ask","requestId":ID,"token":ID,"question":"Overwrite the notes?","options":["Yes","No"],"keys":["y","n"],"multiple":false,"terminal":ID}),
             json!({"type":"dosi.new","requestId":ID}),
             json!({"type":"dosi.setup","requestId":ID,"change":{"type":"pick","agent":"claude","account":"default","model":"opus","effort":"high"}}),
             json!({"type":"dosi.setup","requestId":ID,"change":{"type":"tab","agent":"codex"}}),

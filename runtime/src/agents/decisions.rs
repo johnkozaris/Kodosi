@@ -68,7 +68,7 @@ impl Decisions {
                 .accounts
                 .iter()
                 .find(|a| a.folder_in(home).as_ref() == Some(path))?,
-            Account::Dosi(Some(name)) => info.accounts.iter().find(|a| a.name == *name)?,
+            Account::Dosi(Some(name)) => info.account_named(name).ok()?,
             Account::Dosi(None) => info.accounts.first()?,
         };
         let mut program = runner(shell, home, Agent::Copilot, account).await?;

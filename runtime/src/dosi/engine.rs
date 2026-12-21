@@ -91,7 +91,7 @@ pub(crate) trait Runners: Send + Sync {
     fn runner(
         &self,
         agent: Agent,
-        account: Option<String>,
+        account: String,
     ) -> Answer<std::result::Result<agents::Runner, String>>;
 }
 
@@ -113,11 +113,11 @@ impl Runners for Installed {
     fn runner(
         &self,
         agent: Agent,
-        account: Option<String>,
+        account: String,
     ) -> Answer<std::result::Result<agents::Runner, String>> {
         let launcher = Arc::clone(&self.launcher);
         let (shell, home) = (self.shell.clone(), self.home.clone());
-        Box::pin(async move { prepare(&launcher, &shell, &home, agent, account.as_deref()).await })
+        Box::pin(async move { prepare(&launcher, &shell, &home, agent, &account).await })
     }
 }
 
@@ -1116,8 +1116,7 @@ impl Engine {
         }
         self.processes += 1;
         let process = self.processes;
-        let account = self.saved.setup.pick(key.agent).account;
-        let runner = self.runners.runner(key.agent, account);
+        let runner = self.runners.runner(key.agent, key.account.clone());
         self.preparing = Some((process, key, message, text));
         let messages = self.chat.sender();
         tokio::spawn(async move {
@@ -1783,18 +1782,17 @@ impl Engine {
                     text: format!("{text}\r"),
                 });
             }
-            let typed = if typed.is_empty() {
-                "nothing".to_owned()
+            let action = if typed.is_empty() {
+                "Kodosi typed nothing".to_owned()
             } else {
-                typed
+                let keys = typed
                     .iter()
                     .map(|text| format!("\"{text}\" and Enter"))
                     .collect::<Vec<_>>()
-                    .join(", then ")
+                    .join(", then ");
+                format!("Kodosi requested {keys} in the session {session}. Delivery is unconfirmed")
             };
-            self.notes.push(format!(
-                "{note}. Kodosi typed {typed} in the session {session}."
-            ));
+            self.notes.push(format!("{note}. {action}."));
             if own.is_empty() {
                 return;
             }
@@ -2153,7 +2151,7 @@ async fn prepare(
     shell: &Path,
     home: &Path,
     agent: Agent,
-    account: Option<&str>,
+    account: &str,
 ) -> std::result::Result<agents::Runner, String> {
     let find = |catalog: &agents::AgentCatalog| {
         let info = catalog
@@ -2162,11 +2160,7 @@ async fn prepare(
             .find(|info| info.agent == agent)
             .filter(|info| info.installed)
             .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))?;
-        account
-            .and_then(|name| info.accounts.iter().find(|account| account.name == name))
-            .or_else(|| info.accounts.first())
-            .cloned()
-            .ok_or_else(|| format!("{} has no account.", agent.label()))
+        info.account_named(account).cloned()
     };
     let catalog = launcher.known_catalog(false).await?;
     let account = match find(&catalog) {

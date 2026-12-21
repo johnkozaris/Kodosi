@@ -661,6 +661,21 @@ fn listed<'a>(items: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
+impl AgentInfo {
+    pub(crate) fn account_named(&self, name: &str) -> Result<&AgentAccount, String> {
+        self.accounts
+            .iter()
+            .find(|account| account.name == name)
+            .ok_or_else(|| {
+                format!(
+                    "{} has no account named {name}. Accounts: {}.",
+                    self.agent.label(),
+                    listed(self.accounts.iter().map(|account| account.name.as_str()))
+                )
+            })
+    }
+}
+
 pub(super) fn plan(
     info: &AgentInfo,
     models: Option<&AgentModels>,
@@ -671,16 +686,7 @@ pub(super) fn plan(
 ) -> Result<(String, AgentPick), String> {
     let label = info.agent.label();
     let account = match start.account.as_deref() {
-        Some(name) => info
-            .accounts
-            .iter()
-            .find(|account| account.name == name)
-            .ok_or_else(|| {
-                format!(
-                    "{label} has no account named {name}. Accounts: {}.",
-                    listed(info.accounts.iter().map(|account| account.name.as_str()))
-                )
-            })?,
+        Some(name) => info.account_named(name)?,
         None => saved
             .account
             .as_deref()

@@ -557,9 +557,10 @@ impl Runtime {
     }
 
     #[cfg(feature = "host")]
-    fn type_for_dosi(&mut self, reference: &str, text: String) {
+    fn type_for_dosi(&mut self, session: &str, text: String) {
         let input = self.job_capacity().and_then(|()| {
-            let id = self.find_terminal(reference).ok_or(Error::NotFound)?;
+            // The CLI resolved the name before asking. A later name match can be a different session.
+            let id = crate::protocol::parse_id(session)?;
             Ok(self.target(id)?.send_input(Bytes::from(text.into_bytes())))
         });
         match input {
@@ -568,19 +569,17 @@ impl Runtime {
                     result: input.await,
                 }
             }),
-            Err(error) => tracing::warn!(%error, "an answer of Dosi did not reach its terminal"),
+            Err(error) => self.dosi_input_failed(&error),
         }
     }
 
     #[cfg(feature = "host")]
-    fn find_terminal(&self, reference: &str) -> Option<Uuid> {
-        let named = self
-            .session_entries()
-            .map(|entry| (entry.id.as_str(), entry.name.as_str()));
-        match crate::protocol::referred(reference, named)[..] {
-            [id] => Uuid::parse_str(id).ok(),
-            _ => None,
-        }
+    pub(super) fn dosi_input_failed(&self, error: &Error) {
+        tracing::warn!(%error, "an answer of Dosi did not reach its terminal");
+        self.tell_apps(&json!({
+            "type": "session.notice",
+            "message": text!("Dosi could not confirm delivery. Check before sending again.")
+        }));
     }
 
     fn dosi_context(&self, context: &DosiContext) -> Option<String> {

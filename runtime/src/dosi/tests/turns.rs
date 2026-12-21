@@ -79,7 +79,7 @@ impl Runners for Stub {
         })
     }
 
-    fn runner(&self, _: Agent, _: Option<String>) -> Answer<Result<Runner, String>> {
+    fn runner(&self, _: Agent, _: String) -> Answer<Result<Runner, String>> {
         let program = self.program.clone();
         Box::pin(async move {
             Ok(Runner {
@@ -1277,7 +1277,7 @@ async fn a_terminal_answer_types_its_keys_and_own_words_go_to_dosi() {
     assert_eq!(rig.snapshot()["state"], "working");
     rig.idle().await;
     let input = rig.file("input");
-    assert!(input.contains(r#"with Yes. Kodosi typed \"y\" and Enter in the session notes."#));
+    assert!(input.contains(r#"with Yes. Kodosi requested \"y\" and Enter in the session notes. Delivery is unconfirmed."#));
     assert!(input.contains(r#"in their own words: \"Wait for the review\". Kodosi typed nothing"#));
     let items = rig.items();
     rig.engine.shutdown();
@@ -2595,7 +2595,7 @@ impl Runners for CopilotStub {
         })
     }
 
-    fn runner(&self, _: Agent, _: Option<String>) -> Answer<Result<Runner, String>> {
+    fn runner(&self, _: Agent, _: String) -> Answer<Result<Runner, String>> {
         let program = self.program.clone();
         Box::pin(async move {
             Ok(Runner {

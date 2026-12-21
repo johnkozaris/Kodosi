@@ -1757,11 +1757,8 @@ impl Runtime {
             }
             #[cfg(feature = "host")]
             Completion::Input { result } => {
-                if current
-                    && let Err(error) = result
-                    && !matches!(error, Error::Stopped | Error::NotFound)
-                {
-                    tracing::warn!(%error, "an answer of Dosi did not reach its terminal");
+                if current && let Err(error) = result {
+                    self.dosi_input_failed(&error);
                 }
             }
             Completion::Typed {
