@@ -17,7 +17,7 @@ cargo-machete --version 2>/dev/null | grep -F "$CARGO_MACHETE_VERSION" >/dev/nul
 }
 
 python3 "$root/scripts/dev/build-desktop-helper.py" --prepare
-for workspace in runtime libs/screen libs/desktop libs/desktop/worker libs/documents/app; do
+for workspace in runtime libs/{browser/crate,desktop,desktop/worker,documents,notes,screen,stream}; do
     cargo deny --manifest-path "$root/$workspace/Cargo.toml" --workspace --all-features --locked check --hide-inclusion-graph bans licenses sources
 done
 engine="$root/libs/browser/engine/Cargo.toml"

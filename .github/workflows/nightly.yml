@@ -74,7 +74,7 @@ jobs:
           cargo test --manifest-path "$MANIFEST" --locked --workspace --tests --no-fail-fast
 
   documents:
-    name: Documents and standalone app
+    name: Document engine and views
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -82,11 +82,8 @@ jobs:
       - *rustup
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            libs/documents
-            libs/documents/app
+          workspaces: libs/documents
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev
       - run: |
           bun=$(python3 scripts/dev/bun.py)
           export PATH="${bun%/*}:$PATH"
@@ -94,8 +91,6 @@ jobs:
           cargo fmt --manifest-path libs/documents/Cargo.toml --all -- --check
           cargo clippy --manifest-path libs/documents/Cargo.toml --locked --workspace --lib --bins -- -D warnings
           cargo test --manifest-path libs/documents/Cargo.toml --locked --workspace --tests --no-fail-fast
-          cargo fmt --manifest-path libs/documents/app/Cargo.toml --all -- --check
-          cargo clippy --manifest-path libs/documents/app/Cargo.toml --locked --bins -- -D warnings
 
   browser:
     name: Browser

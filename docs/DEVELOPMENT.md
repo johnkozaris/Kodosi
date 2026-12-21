@@ -8,7 +8,7 @@ See [AGENTS.md](../AGENTS.md) for contribution rules and [ARCHITECTURE.md](ARCHI
 |---|---|
 | [clients/](../clients/) | Native apps: `macos`, `ios`, `android` and `qt` (Linux/Windows). `apple` is shared Swift; `assets` holds shared fonts, icons and voice-model notices and pins. |
 | [runtime/](../runtime/) and [protocol/](../protocol/) | The Rust host, viewer, CLI and C interface; the protocol files are shared contracts. |
-| [libs/](../libs/) | Standalone product code: the document editor (including its own desktop app), notebook, shared browser, window control, screen sharing and video streaming. `libs/documents` edits files; `docs` explains Kodosi. |
+| [libs/](../libs/) | Standalone product code: the collaborative document editor, notebook, shared browser, window control, screen sharing and video streaming. `libs/documents` edits files; `docs` explains Kodosi. |
 | [server/](../server/) | `backend` is the ASP.NET Core service and its local Compose stack. `sign-in` is the Keycloak theme and extension. |
 | [third_party/](../third_party/) | External integrations and pins: Ghostty, ConPTY, agent-browser and Cua Driver. |
 | [scripts/](../scripts/) and [.github/workflows/](../.github/workflows/) | Shared build/developer tools in `dev`, verification in `ci`, publishing in `release`, license evidence in `licenses`. Tooling specific to one client or library stays beside it. GitHub Actions invokes these tools or the native commands below. |
