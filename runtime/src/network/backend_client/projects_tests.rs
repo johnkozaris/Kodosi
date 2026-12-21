@@ -910,6 +910,27 @@ async fn reading_older_messages_also_delivers_new_posts_consumed_by_the_sync() {
     let unchanged = network.act_in_project(&read()).await.unwrap();
     assert_eq!(unchanged.len(), 1);
     assert_eq!(unchanged[0]["type"], "project.result");
+
+    // A reply already in flight can contain the message as it was before deletion.
+    let old = fake.items.lock().unwrap().clone();
+    let id = Uuid::parse_str(&page.messages[0].id).unwrap();
+    fake.add(id, 2, &Payload::DeletedMessage { agent: None });
+    network
+        .sync_project(&credentials, project, None)
+        .await
+        .unwrap();
+    let deleted = std::mem::replace(&mut *fake.items.lock().unwrap(), old);
+    let stale = network.older_messages(&credentials, project, before).await;
+    assert!(
+        matches!(stale, Err(Error::Busy)),
+        "an earlier reply exposed deleted text: {stale:?}"
+    );
+    *fake.items.lock().unwrap() = deleted;
+    let latest = network
+        .older_messages(&credentials, project, before)
+        .await
+        .unwrap();
+    assert_eq!(kept(&latest), [(1, "", true, None)]);
 }
 
 #[tokio::test]

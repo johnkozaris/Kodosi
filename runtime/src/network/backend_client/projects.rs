@@ -33,6 +33,7 @@ struct CachedProject {
 #[derive(Default)]
 struct Content {
     sequence: u64,
+    last_deletion: u64,
     messages: BTreeMap<u64, projects::Message>,
     replacements: BTreeMap<u64, projects::Message>,
     shown_older: BTreeMap<u64, (String, String)>,
@@ -326,6 +327,7 @@ impl Content {
                 self.keep(message(author_name, agent, terminal_id, text, false));
             }
             Payload::DeletedMessage { agent } if item.kind == "message" => {
+                self.last_deletion = self.last_deletion.max(item.sequence);
                 self.keep(message(String::new(), agent, None, String::new(), true));
             }
             Payload::Task { mut task } if item.kind == "task" => {
@@ -1671,22 +1673,30 @@ impl BackendClient {
         project: Uuid,
         before: u64,
     ) -> Result<Snapshot> {
-        let page = self
-            .read_page(
-                credentials,
-                project,
-                &format!("kind=message&limit={SHOWN_MESSAGES}&before={before}"),
-            )
-            .await?;
-        let mut older = Content::default();
-        let mut cache = self.inner.projects.lock().await;
-        cache.decrypt(credentials, project, &mut older, &page.items)?;
-        cache.remember_older(project, &older);
-        let mut view = cache.view(credentials, project)?;
-        view.messages = older.messages.into_values().collect();
-        view.has_older = page.has_more;
-        view.history_trimmed |= page.history_trimmed;
-        Ok(view)
+        let query = format!("kind=message&limit={SHOWN_MESSAGES}&before={before}");
+        for _ in 0..2 {
+            let page = self.read_page(credentials, project, &query).await?;
+            let mut cache = self.inner.projects.lock().await;
+            cache.current(credentials)?;
+            let current = cache.contents.get(&project).ok_or(Error::Stale)?;
+            // A deletion can arrive before we know which messages this reader
+            // will see. Re-read once if the page predates that deletion.
+            if page.sequence < current.last_deletion {
+                continue;
+            }
+            let cleared = current.cleared_position.max(page.cleared_position);
+            let mut older = Content::default();
+            cache.decrypt(credentials, project, &mut older, &page.items)?;
+            older.clear(cleared);
+            cache.remember_older(project, &older);
+            let mut view = cache.view(credentials, project)?;
+            view.cleared_position = cleared;
+            view.has_older = page.has_more && !older.messages.is_empty();
+            view.history_trimmed |= page.history_trimmed;
+            view.messages = older.messages.into_values().collect();
+            return Ok(view);
+        }
+        Err(Error::Busy)
     }
 
     pub(super) fn listed_projects(catalog: &Value) -> Result<(BTreeSet<Uuid>, bool)> {
