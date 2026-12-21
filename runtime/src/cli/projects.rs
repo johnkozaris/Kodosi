@@ -356,7 +356,28 @@ async fn repository(
         } if !name.contains(':') => {
             chosen(&repository_choices(client, context, project).await?, &name)?
         }
-        action => repository_action(action, snapshot)?,
+        RepoAction::Issues { repository } => Action::Issues {
+            repository_id: repo_id(snapshot, &repository)?,
+        },
+        RepoAction::Add {
+            repository,
+            directory,
+            provider,
+        } => {
+            let url = match repository {
+                Some(url) => url,
+                None => {
+                    crate::git::origin(directory.as_deref().unwrap_or(std::path::Path::new(".")))
+                        .await
+                        .ok_or_else(|| {
+                            Error::Invalid(
+                        "Choose a repository URL or a working folder with an origin remote.".into(),
+                    )
+                        })?
+                }
+            };
+            Action::AddRepository { url, provider }
+        }
     };
     done(&call(client, context, project, action).await?, json_output)
 }
@@ -610,40 +631,6 @@ fn task_action(action: TaskAction, snapshot: &Snapshot) -> Result<Action> {
         note,
         terminal_id: this_session(),
     })
-}
-
-fn repository_action(action: RepoAction, snapshot: &Snapshot) -> Result<Action> {
-    match action {
-        RepoAction::Issues { repository } => Ok(Action::Issues {
-            repository_id: repo_id(snapshot, &repository)?,
-        }),
-        RepoAction::Add {
-            repository,
-            directory,
-            provider,
-        } => {
-            let url = if let Some(url) = repository {
-                url
-            } else {
-                let mut command = std::process::Command::new("git");
-                if let Some(directory) = directory {
-                    command.arg("-C").arg(directory);
-                }
-                let result = command.args(["remote", "get-url", "origin"]).output()?;
-                if !result.status.success() {
-                    return Err(Error::Invalid(
-                        "Choose a repository URL or a working folder with an origin remote.".into(),
-                    ));
-                }
-                String::from_utf8(result.stdout)
-                    .map_err(|_| Error::Invalid("Repository address is not UTF-8.".into()))?
-                    .trim()
-                    .to_owned()
-            };
-            Ok(Action::AddRepository { url, provider })
-        }
-        RepoAction::List { .. } => Err(Error::Invalid("Expected a repository action.".into())),
-    }
 }
 
 async fn repository_choices(

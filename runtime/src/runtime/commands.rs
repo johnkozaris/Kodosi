@@ -1577,12 +1577,14 @@ impl Runtime {
         let launcher = Arc::clone(&self.launcher);
         let services = self.services.clone();
         let room = self.links.room(id, folder.clone());
+        let cleanup = self.cleanup.clone();
         let look = self.look.watch();
         self.postpone_restart();
         self.creating.insert(id, command.clone());
         self.spawn(async move {
             let result = create_session(
                 id,
+                cleanup,
                 config,
                 services,
                 room,
@@ -2235,28 +2237,46 @@ impl Runtime {
                 {
                     self.recent.remember(folder);
                 }
-                if let Some(saved) = &restored {
+                let files = restored
+                    .as_ref()
+                    .map_or(id, |saved| saved.files.unwrap_or(saved.id));
+                let folder =
+                    crate::terminal::files_root(&self.config.data_root).join(files.to_string());
+                let (kept, wanted) = restored.map_or((None, None), |mut saved| {
+                    let kept = saved
+                        .worktree
+                        .filter(|tree| started.directory.starts_with(&tree.path));
+                    // A shared cache name is ambiguous across checkouts. Regenerate
+                    // the preview in this session without reading that old file.
+                    let old = self.config.data_root.join("changes");
+                    for key in &mut saved.canvas {
+                        let path = Path::new(key);
+                        if path.parent() == Some(old.as_path())
+                            && path.extension().is_some_and(|ext| ext == "diff")
+                            && let Some(name) = path.file_name()
+                        {
+                            *key = super::canvas_folder(&folder)
+                                .join(name)
+                                .to_string_lossy()
+                                .into_owned();
+                        }
+                    }
                     terminal.canvas.restore(
                         crate::canvas::SavedCanvas {
-                            paths: saved.canvas.clone(),
+                            paths: saved.canvas,
                             preferred: saved.canvas_pick,
-                            browser: saved.browser.clone(),
+                            browser: saved.browser,
                             screen: saved.screen,
                         },
                         saved.id,
                     );
-                }
-                let files = restored
-                    .as_ref()
-                    .map_or(id, |saved| saved.files.unwrap_or(saved.id));
-                let (kept, wanted) = restored.map_or((None, None), |saved| {
-                    (
-                        saved
-                            .worktree
-                            .filter(|worktree| started.directory.starts_with(&worktree.path)),
-                        saved.sharing,
-                    )
+                    (kept, saved.sharing)
                 });
+                let branch = started
+                    .worktree
+                    .take()
+                    .or(kept)
+                    .map(|tree| super::branch::Branch::new(tree, &folder));
                 self.local.insert(
                     id,
                     Local {
@@ -2265,20 +2285,14 @@ impl Runtime {
                         creation: command,
                         published: false,
                         project_sequence: 0,
-                        worktree: started.worktree.take().or(kept),
+                        branch,
                         wanted,
                         conversation: super::restore::Conversation::default(),
                         changed: crate::agents::AgentSettings::default(),
                         runs: None,
                         account_folder: None,
                         marked: tokio::sync::watch::channel(None).0,
-                        counted: None,
-                        counting: false,
-                        files: (
-                            files,
-                            crate::terminal::files_root(&self.config.data_root)
-                                .join(files.to_string()),
-                        ),
+                        files: (files, folder),
                     },
                 );
                 match unfinished {
@@ -2579,6 +2593,7 @@ struct Restored {
 #[cfg(feature = "host")]
 async fn create_session(
     id: Uuid,
+    cleanup: tokio_util::task::TaskTracker,
     config: Config,
     services: crate::canvas::CanvasServices,
     chat: crate::chat::SessionChat,
@@ -2669,6 +2684,15 @@ async fn create_session(
         let directory = worktree
             .as_ref()
             .map_or_else(|| directory.clone(), |worktree| worktree.path.clone());
+        // From here on one owner handles failed launch, cancellation and a late result.
+        let mut started = StartedSession {
+            cleanup,
+            terminal: None,
+            opens_chat: false,
+            repository_dir: crate::worktree::main_repository(&directory),
+            directory,
+            worktree,
+        };
         let screen = match screen {
             Some(file) => {
                 tokio::task::spawn_blocking(move || super::restore::earlier_screen(&file))
@@ -2677,45 +2701,30 @@ async fn create_session(
             }
             None => Vec::new(),
         };
-        match TerminalSession::spawn(
-            id,
-            Uuid::now_v7(),
-            program,
-            arguments,
-            directory.clone(),
-            Some(config.data_root.join("shell")),
-            Some(notes),
-            screen,
-            grid,
-            crate::canvas::CanvasHandle::spawn(id, &super::canvas_folder(&files), services),
-            chat,
-            look,
-            files,
-            changes,
-        )
-        .await
-        {
-            Ok(terminal) => Ok((terminal, worktree, directory)),
-            Err(error) => {
-                if let Some(worktree) = worktree {
-                    crate::worktree::remove_unchanged(worktree).await;
-                }
-                Err(error)
-            }
-        }
+        started.terminal = Some(
+            TerminalSession::spawn(
+                id,
+                Uuid::now_v7(),
+                program,
+                arguments,
+                started.directory.clone(),
+                Some(config.data_root.join("shell")),
+                Some(notes),
+                screen,
+                grid,
+                crate::canvas::CanvasHandle::spawn(id, &super::canvas_folder(&files), services),
+                chat,
+                look,
+                files,
+                changes,
+            )
+            .await?,
+        );
+        Ok::<_, Error>(started)
     });
     let (start, opened) = tokio::join!(planned, opened);
-    let (terminal, worktree, directory) = opened?;
-    let start = match start {
-        Ok(start) => start,
-        Err(error) => {
-            drop(terminal.close().await);
-            if let Some(worktree) = worktree {
-                crate::worktree::remove_unchanged(worktree).await;
-            }
-            return Err(error);
-        }
-    };
+    let mut started = opened?;
+    let start = start?;
     let opens_chat = start
         .as_ref()
         .and_then(|start| start.opens_in)
@@ -2733,8 +2742,9 @@ async fn create_session(
             launcher.hold_quiet(id, settings).await;
         }
         if let Some(home) = start.copilot_home {
-            allow_copilot_link(home, directory.clone()).await;
+            allow_copilot_link(home, started.directory.clone()).await;
         }
+        let terminal = started.terminal.as_ref().ok_or(Error::Stopped)?;
         if let Err(error) = terminal.start(start.line) {
             if let Some(settings) = held_quiet {
                 launcher.release_quiet_hold(id, settings).await;
@@ -2742,14 +2752,8 @@ async fn create_session(
             return Err(error);
         }
     }
-    let repository_dir = crate::worktree::main_repository(&directory);
-    Ok(StartedSession {
-        terminal: Some(terminal),
-        opens_chat: opens_chat.is_some(),
-        repository_dir,
-        directory,
-        worktree,
-    })
+    started.opens_chat = opens_chat.is_some();
+    Ok(started)
 }
 
 #[cfg(feature = "host")]

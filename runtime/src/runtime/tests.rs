@@ -198,18 +198,11 @@ async fn a_terminal_on_a_new_branch_keeps_its_folder_until_it_closes_unchanged()
             expected_runtime_incarnation_id: entry["incarnationId"].as_str().unwrap().to_owned(),
         })
         .await;
-    timeout(Duration::from_secs(12), async {
-        while branch_folder.exists() {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
-
     start(&runtime, &folder, "open").await;
     let open_folder = folder.with_file_name("Project-open");
     assert!(open_folder.exists());
     runtime.shutdown().await;
+    assert!(!branch_folder.exists());
     assert!(open_folder.exists());
     drop(runtime);
 }
@@ -560,6 +553,8 @@ pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
             unpublishing: BTreeSet::new(),
             administering: BTreeSet::new(),
             jobs: JoinSet::new(),
+            #[cfg(feature = "host")]
+            cleanup: tokio_util::task::TaskTracker::new(),
             changes,
             initializing: false,
             auth_pending: false,
@@ -2741,15 +2736,13 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
             },
             published: false,
             project_sequence: 0,
-            worktree: None,
+            branch: None,
             wanted: restore::Sharing::of(Some(&"owner".to_owned()), Some(&chosen), &[]),
             conversation: restore::Conversation::default(),
             changed: crate::agents::AgentSettings::default(),
             runs: None,
             account_folder: None,
             marked: watch::channel(None).0,
-            counted: None,
-            counting: false,
             files: (Uuid::now_v7(), PathBuf::new()),
         },
     );
@@ -2923,15 +2916,13 @@ async fn shared_agent(runtime: &mut Runtime, storage: &Path) -> (Uuid, TerminalS
             },
             published: true,
             project_sequence: 0,
-            worktree: None,
+            branch: None,
             wanted: None,
             conversation: restore::Conversation::default(),
             changed: crate::agents::AgentSettings::default(),
             runs: None,
             account_folder: None,
             marked: watch::channel(None).0,
-            counted: None,
-            counting: false,
             files: (Uuid::now_v7(), PathBuf::new()),
         },
     );

@@ -34,6 +34,8 @@ mod documents;
 pub mod dosi;
 #[cfg(feature = "host")]
 mod folders;
+#[cfg(feature = "host")]
+mod git;
 mod hex;
 pub(crate) mod identity;
 pub mod links;

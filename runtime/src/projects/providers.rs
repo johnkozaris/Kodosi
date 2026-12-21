@@ -458,7 +458,7 @@ async fn folder_choices(folders: Vec<String>) -> Vec<RepositoryChoice> {
 
     let candidates: Vec<String> = folders.into_iter().take(CHOICE_FOLDERS).collect();
     let probed: Vec<_> = stream::iter(candidates.into_iter().map(|folder| async move {
-        let repo = origin(&folder)
+        let repo = crate::git::origin(std::path::Path::new(&folder))
             .await
             .and_then(|remote| repository(&remote, None).ok());
         (folder, repo)
@@ -485,25 +485,6 @@ async fn folder_choices(folders: Vec<String>) -> Vec<RepositoryChoice> {
         }
     }
     repositories
-}
-
-#[cfg(feature = "host")]
-async fn origin(folder: &str) -> Option<String> {
-    let output = tokio::time::timeout(
-        Duration::from_secs(3),
-        tokio::process::Command::new("git")
-            .args(["-C", folder, "remote", "get-url", "origin"])
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .output(),
-    )
-    .await
-    .ok()?
-    .ok()?;
-    let remote = String::from_utf8(output.stdout).ok()?.trim().to_owned();
-    (output.status.success() && !remote.is_empty()).then_some(remote)
 }
 
 #[cfg(feature = "host")]

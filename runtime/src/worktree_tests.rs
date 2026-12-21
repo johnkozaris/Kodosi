@@ -149,6 +149,9 @@ async fn an_unchanged_branch_goes_away_and_a_branch_with_work_stays() {
     );
 
     let edited = create(&folder, "edited", None).await.expect("edited");
+    git(&edited.path, &["config", "status.showUntrackedFiles", "no"])
+        .await
+        .unwrap();
     tokio::fs::write(edited.path.join("note.txt"), "work")
         .await
         .expect("file");
@@ -189,22 +192,6 @@ async fn an_unchanged_branch_goes_away_and_a_branch_with_work_stays() {
     git(&switched.path, &["checkout", "--quiet", "-b", "other"])
         .await
         .expect("other branch");
-    git(
-        &switched.path,
-        &[
-            "-c",
-            "user.name=Test",
-            "-c",
-            "user.email=test@example.invalid",
-            "commit",
-            "--quiet",
-            "--allow-empty",
-            "-m",
-            "Work",
-        ],
-    )
-    .await
-    .expect("commit");
     remove_unchanged(switched.clone()).await;
     assert!(switched.path.exists());
 }
@@ -274,7 +261,7 @@ async fn a_branch_counts_its_commits_edits_and_new_files_but_not_links() {
     };
     commit(folder.clone(), "App").await;
     let branch = create(&folder, "fix", None).await.expect("worktree");
-    assert_eq!(branch.changes().await.expect("count"), None);
+    assert_eq!(branch.inspect(false).await.expect("count").0, None);
 
     tokio::fs::write(branch.path.join("app.py"), "one\n2\nthree\nfour\n")
         .await
@@ -283,27 +270,33 @@ async fn a_branch_counts_its_commits_edits_and_new_files_but_not_links() {
     tokio::fs::write(branch.path.join("app.py"), "one\n2\nthree\nfour\nfive\n")
         .await
         .expect("edit");
+    tokio::fs::write(branch.path.join(" test_app.py"), "extra\n")
+        .await
+        .unwrap();
     tokio::fs::write(branch.path.join("test_app.py"), "assert True\nassert 1\n")
         .await
         .expect("new file");
     #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/hosts", branch.path.join("hosts")).expect("link");
 
+    let counts = branch.inspect(false).await.unwrap().0;
+    let (shown, diff) = branch.inspect(true).await.unwrap();
     assert_eq!(
-        branch.changes().await.expect("count"),
+        counts,
         Some(WorktreeChanges {
-            added: 5,
+            added: 6,
             removed: 1
         })
     );
-    let diff = branch.diff().await.expect("diff");
+    assert_eq!(counts, shown);
+    assert!(diff.contains("+++ b/ test_app.py\n@@ -0,0 +1,1 @@\n+extra"));
     assert!(diff.contains("+five"));
     assert!(diff.contains("+++ b/test_app.py\n@@ -0,0 +1,2 @@\n+assert True"));
     assert!(!diff.contains("hosts"));
     assert_eq!(
-        git_at_most(&branch.path, &["diff", &branch.base], 10)
+        crate::git::read(&branch.path, &["diff", &branch.base], 10)
             .await
             .expect("cut diff"),
-        "diff --git"
+        b"diff --git "
     );
 }

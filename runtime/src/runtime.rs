@@ -605,32 +605,34 @@ struct Local {
     creation: Command,
     published: bool,
     project_sequence: u64,
-    worktree: Option<crate::worktree::Worktree>,
+    branch: Option<branch::Branch>,
     wanted: Option<restore::Sharing>,
     conversation: restore::Conversation,
     changed: crate::agents::AgentSettings,
     runs: Option<crate::terminal::AgentRuns>,
     account_folder: Option<PathBuf>,
     marked: watch::Sender<Option<crate::terminal::Waiting>>,
-    counted: Option<tokio::time::Instant>,
-    counting: bool,
     files: (Uuid, PathBuf),
 }
 
 #[cfg(feature = "host")]
 impl Local {
-    fn stop(&self, comes_back: bool) -> impl Future<Output = ()> + use<> {
+    fn stop(&self, comes_back: bool, remove_branch: bool) -> impl Future<Output = ()> + use<> {
         let terminal = self.terminal.clone();
         let canvas = terminal.canvas.end(!comes_back);
-        let worktree = self.worktree.clone().filter(|_| !comes_back);
+        let branch = self
+            .branch
+            .as_ref()
+            .map(|branch| branch.finish(remove_branch));
         let files = (!comes_back).then(|| self.files.1.clone());
         async move {
-            if terminal.close().await.is_err() {
-                terminal.cancel();
-            }
+            let stopped = terminal.close().await;
             canvas.await;
-            if let Some(worktree) = worktree {
-                crate::worktree::remove_unchanged(worktree).await;
+            if stopped.is_err() {
+                return;
+            }
+            if let Some(branch) = branch {
+                branch.await;
             }
             if let Some(files) = files {
                 remove_session_files(files).await;
@@ -734,6 +736,7 @@ impl Local {
 
 #[cfg(feature = "host")]
 struct StartedSession {
+    cleanup: tokio_util::task::TaskTracker,
     terminal: Option<TerminalSession>,
     opens_chat: bool,
     directory: PathBuf,
@@ -744,13 +747,19 @@ struct StartedSession {
 #[cfg(feature = "host")]
 impl Drop for StartedSession {
     fn drop(&mut self) {
-        if let Some(terminal) = &self.terminal {
-            terminal.cancel();
-        }
-        if let Some(worktree) = self.worktree.take()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            runtime.spawn(crate::worktree::remove_unchanged(worktree));
+        let terminal = self.terminal.take();
+        let worktree = self.worktree.take();
+        if terminal.is_some() || worktree.is_some() {
+            self.cleanup.spawn(async move {
+                if let Some(terminal) = terminal
+                    && terminal.close().await.is_err()
+                {
+                    return;
+                }
+                if let Some(worktree) = worktree {
+                    crate::worktree::remove_unchanged(worktree).await;
+                }
+            });
         }
     }
 }
@@ -1695,6 +1704,8 @@ struct Runtime {
     unpublishing: BTreeSet<Uuid>,
     administering: BTreeSet<Uuid>,
     jobs: JoinSet<Job>,
+    #[cfg(feature = "host")]
+    cleanup: tokio_util::task::TaskTracker,
     changes: mpsc::Sender<SessionChange>,
     initializing: bool,
     auth_pending: bool,
@@ -1911,6 +1922,8 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         unpublishing: BTreeSet::new(),
         administering: BTreeSet::new(),
         jobs: JoinSet::new(),
+        #[cfg(feature = "host")]
+        cleanup: tokio_util::task::TaskTracker::new(),
         changes,
         initializing: true,
         auth_pending: false,
@@ -2851,11 +2864,13 @@ impl Runtime {
 
     #[cfg(feature = "host")]
     async fn stop_locals(&self) {
-        let mut stopping = JoinSet::new();
-        for local in self.local.values() {
-            stopping.spawn(local.stop(local.comes_back()));
+        for (&id, local) in &self.local {
+            let returning = local.comes_back();
+            self.cleanup
+                .spawn(local.stop(returning, !returning && self.unused_branch(id, local)));
         }
-        while stopping.join_next().await.is_some() {}
+        self.cleanup.close();
+        self.cleanup.wait().await;
     }
 
     #[cfg(feature = "host")]
@@ -2992,7 +3007,7 @@ impl Runtime {
                     }),
                     owner: self.terminals_owner.clone(),
                     line,
-                    worktree: local.worktree.clone(),
+                    worktree: local.branch.as_ref().map(|branch| branch.tree.clone()),
                     files: (local.files.0 != id).then_some(local.files.0),
                     canvas: canvas.paths,
                     canvas_pick: canvas.preferred,
@@ -4211,42 +4226,12 @@ impl Runtime {
         self.drafts.forget(&id.to_string());
         self.mentions.forget(id);
         self.agent_changes.forget(id);
-        if let Some(worktree) = self
-            .local
-            .get(&id)
-            .and_then(|local| local.worktree.as_ref())
-        {
-            self.forget_diff(worktree);
-        }
         self.launcher.release_quiet(id);
-        let (published, worktree) = self.local.remove(&id).map_or((false, None), |local| {
-            let canvas = local.terminal.canvas.clone();
-            let files = local.files.1;
-            tokio::spawn(async move {
-                canvas.end(true).await;
-                remove_session_files(files).await;
-            });
-            (local.published, local.worktree)
-        });
-        if published || self.publishing.contains(&id) {
-            self.retiring.insert(id);
-        }
-        if let Some(worktree) = worktree {
-            let inside = |directory: &Option<String>| {
-                directory
-                    .as_deref()
-                    .is_some_and(|directory| Path::new(directory).starts_with(&worktree.path))
-            };
-            let starting = self.creating.values().any(|command| {
-                matches!(command, Command::CreateSession { working_dir, .. } if inside(working_dir))
-            });
-            if !starting
-                && !self
-                    .local
-                    .values()
-                    .any(|other| inside(&other.entry.working_dir))
-            {
-                tokio::spawn(crate::worktree::remove_unchanged(worktree));
+        if let Some(local) = self.local.remove(&id) {
+            self.cleanup
+                .spawn(local.stop(false, self.unused_branch(id, &local)));
+            if local.published || self.publishing.contains(&id) {
+                self.retiring.insert(id);
             }
         }
         self.publish_catalog();
