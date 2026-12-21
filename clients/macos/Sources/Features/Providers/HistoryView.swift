@@ -49,7 +49,7 @@ struct HistoryView: View {
             }
             .padding(.leading, 22).padding(.trailing, 14).frame(height: 60)
             HStack(spacing: 0) {
-                if browser.loading || !browser.conversations.isEmpty {
+                if browser.hasList {
                     conversationList(browser)
                 }
                 preview(browser)
@@ -59,12 +59,12 @@ struct HistoryView: View {
             }
             HStack(spacing: 8) {
                 if browser.selected != nil {
-                    IconButton(title: "Earlier", symbol: .arrowUp, identifier: "panel.resume.earlier", size: 26) { browser.read(older: true) }
+                    IconButton(title: "Earlier", symbol: .arrowUp, identifier: "panel.resume.earlier", size: 26) { browser.read(.older) }
                         .disabled(browser.nextBeforeByte == nil || browser.reading)
-                    IconButton(title: "Later", symbol: .arrowDown, identifier: "panel.resume.later", size: 26) { browser.newer() }
+                    IconButton(title: "Later", symbol: .arrowDown, identifier: "panel.resume.later", size: 26) { browser.read(.newer) }
                         .disabled(!browser.canReadNewer || browser.reading)
                     if browser.canReadNewer {
-                        Button("Latest") { browser.latest() }.buttonStyle(.kodosi(.ghost, size: .small)).disabled(browser.reading)
+                        Button("Latest") { browser.read(.latest) }.buttonStyle(.kodosi(.ghost, size: .small)).disabled(browser.reading)
                     }
                     Text(Int64(clamping: browser.sourceFileBytes).formatted(.byteCount(style: .file)))
                         .appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
@@ -116,7 +116,7 @@ struct HistoryView: View {
     private func conversationList(_ browser: ConversationBrowser) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
-                if browser.loading {
+                if browser.loading, browser.conversations.isEmpty {
                     ForEach(0 ..< 5, id: \.self) { _ in
                         VStack(alignment: .leading, spacing: 7) { SkeletonBlock(height: 10); SkeletonBlock(width: 110, height: 8) }.padding(12)
                     }
@@ -165,10 +165,17 @@ struct HistoryView: View {
 
     private func preview(_ browser: ConversationBrowser) -> some View {
         Group {
-            if browser.selected == nil {
+            if browser.canSearchEarlier {
+                VStack(spacing: 18) {
+                    AgentMark(kind: browser.provider.agent, size: 52, activity: .asleep)
+                    Button("Look for older conversations") { browser.load(more: true) }
+                        .disabled(browser.loading)
+                        .accessibilityIdentifier("panel.resume.more")
+                }
+            } else if browser.selected == nil {
                 EmptyState(
-                    title: browser.conversations.isEmpty && !browser.loading ? "Nothing saved here" : "Pick a conversation",
-                    message: browser.conversations.isEmpty && !browser.loading
+                    title: !browser.hasList ? "Nothing saved here" : "Pick a conversation",
+                    message: !browser.hasList
                         ? "Choose another folder, or switch the agent." : "You see it here before you resume it.",
                 ) {
                     AgentMark(kind: browser.provider.agent, size: 52, activity: .asleep)

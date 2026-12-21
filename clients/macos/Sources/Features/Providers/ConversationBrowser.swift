@@ -11,20 +11,20 @@ final class ConversationBrowser {
     private(set) var entries: [ConversationEntry] = []
     private(set) var nextCursor: String?
     private(set) var nextBeforeByte: UInt64?
-    private(set) var loading = false
-    private(set) var reading = false
     private(set) var sourceFileBytes: UInt64 = 0
-    private(set) var pageNumber = 1
-    private var pageEnds: [UInt64?] = [nil]
-    var canReadNewer: Bool {
-        pageNumber > 1
-    }
-
     var message: String?
-    private var generation: UInt64 = 0
-    private var readGeneration: UInt64 = 0
+
+    private var pageEnds: [UInt64?] = [nil]
+    var pageNumber: Int { pageEnds.count }
+    var canReadNewer: Bool { pageNumber > 1 }
+
     private var task: Task<Void, Never>?
     private var readTask: Task<Void, Never>?
+    var loading: Bool { task != nil }
+    var reading: Bool { readTask != nil }
+    var canSearchEarlier: Bool { conversations.isEmpty && nextCursor != nil }
+    var hasList: Bool { !conversations.isEmpty || (loading && nextCursor == nil) }
+
     private let commands: CommandSink
 
     init(commands: CommandSink, directory: String) {
@@ -32,7 +32,14 @@ final class ConversationBrowser {
         self.directory = directory
     }
 
-    private func discoveryFields(more: Bool) -> [String: JSONValue] {
+    func load(more: Bool = false) {
+        guard !more || (nextCursor != nil && !loading) else { return }
+        task?.cancel()
+        if !more {
+            conversations.removeAll()
+            nextCursor = nil
+            clearPreview()
+        }
         var fields: [String: JSONValue] = [
             "provider": .string(provider.rawValue),
             "limit": .int(50), "maxBytes": .int(131_072),
@@ -40,41 +47,19 @@ final class ConversationBrowser {
         if !directory.isEmpty {
             fields["workingDirectory"] = .string(directory)
         }
-        if more, let nextCursor {
+        if let nextCursor {
             fields["cursor"] = .string(nextCursor)
         }
-        return fields
-    }
-
-    func load(more: Bool = false) {
-        guard !more || nextCursor != nil else { return }
-        task?.cancel()
-        generation &+= 1
-        let generation = generation
-        let fields = discoveryFields(more: more)
-        if !more {
-            conversations.removeAll(); selected = nil; entries.removeAll(); nextCursor = nil; cancelRead()
-        }
-        loading = true
         message = nil
-        task = Task { [weak self] in
-            guard let self else { return }
-            defer {
-                if self.generation == generation {
-                    loading = false
-                }
-            }
+        task = Task { [weak self, commands] in
+            defer { if !Task.isCancelled { self?.task = nil } }
             do {
                 let reply = try await commands.request("provider.discoverConversations", fields)
+                guard let self, !Task.isCancelled else { return }
                 let page: ProviderConversationPage = try reply.value("result")
-                guard !Task.isCancelled, self.generation == generation else { return }
-                if more {
-                    let existing = Set(conversations.map(\.id))
-                    conversations.append(contentsOf: page.items.filter { !existing.contains($0.id) })
-                } else {
-                    conversations = page.items
-                }
-                if conversations.count >= 1000 {
+                var seen = Set(conversations.map(\.id))
+                conversations.append(contentsOf: page.items.filter { seen.insert($0.id).inserted })
+                if conversations.count > 1000 || (conversations.count == 1000 && page.nextCursor != nil) {
                     conversations = Array(conversations.prefix(1000))
                     nextCursor = nil
                     message = String(localized: "The list shows the first 1,000 conversations. Choose a folder to narrow it.")
@@ -82,91 +67,76 @@ final class ConversationBrowser {
                     nextCursor = page.nextCursor
                 }
             } catch {
-                guard !Task.isCancelled, self.generation == generation else { return }
-                message = error.localizedDescription
+                if !Task.isCancelled { self?.message = error.localizedDescription }
             }
         }
     }
 
     func select(_ conversation: ProviderConversation) {
-        cancelRead()
+        clearPreview()
         selected = conversation
         message = nil
-        pageEnds = [nil]
-        pageNumber = 1
-        sourceFileBytes = 0
-        entries.removeAll()
-        nextBeforeByte = nil
-        read(older: false)
+        read(.latest)
     }
 
-    func read(older: Bool) {
-        guard !reading else { return }
-        var ends = pageEnds
-        var number = pageNumber
-        if older {
+    enum Direction { case older, newer, latest }
+
+    func read(_ direction: Direction) {
+        guard let selected, !reading else { return }
+        let end: UInt64?
+        switch direction {
+        case .older:
             guard let nextBeforeByte else { return }
-            ends = Array(ends.prefix(number)) + [nextBeforeByte]
-            number += 1
+            end = nextBeforeByte
+        case .newer:
+            guard canReadNewer else { return }
+            end = pageEnds[pageNumber - 2]
+        case .latest:
+            end = nil
         }
-        loadPage(ends: ends, number: number)
-    }
-
-    private func loadPage(ends: [UInt64?], number: Int) {
-        guard let selected else { return }
-        readTask?.cancel()
-        readGeneration &+= 1
-        let generation = readGeneration
         var fields: [String: JSONValue] = [
             "provider": .string(selected.provider.rawValue),
             "workingDirectory": .string(selected.workingDirectory),
             "nativeConversationId": .string(selected.nativeConversationId),
             "limit": .int(50), "maxBytes": .int(131_072),
         ]
-        if let end = ends[number - 1] {
+        if let end {
             fields["beforeByte"] = .uint(end)
         }
-        reading = true
-        readTask = Task { [weak self] in
-            guard let self else { return }
-            defer {
-                if readGeneration == generation {
-                    reading = false
-                }
-            }
+        readTask = Task { [weak self, commands] in
+            defer { if !Task.isCancelled { self?.readTask = nil } }
             do {
                 let reply = try await commands.request("provider.readConversation", fields)
+                guard let self, !Task.isCancelled else { return }
                 let page: ConversationPage = try reply.value("result")
-                guard !Task.isCancelled, readGeneration == generation, self.selected?.id == selected.id else { return }
-                pageEnds = ends
-                pageNumber = number
+                switch direction {
+                case .older: pageEnds.append(end)
+                case .newer: pageEnds.removeLast()
+                case .latest: pageEnds = [nil]
+                }
                 entries = page.entries
                 sourceFileBytes = page.sourceFileBytes
                 nextBeforeByte = page.nextBeforeByte
                 message = page.degradedReason
-
             } catch {
-                guard !Task.isCancelled, readGeneration == generation else { return }
-                message = error.localizedDescription
+                if !Task.isCancelled { self?.message = error.localizedDescription }
             }
         }
     }
 
-    func newer() {
-        guard canReadNewer, !reading else { return }
-        loadPage(ends: pageEnds, number: pageNumber - 1)
-    }
-
-    func latest() {
-        guard !reading else { return }
-        loadPage(ends: [nil], number: 1)
-    }
-
     func cancel() {
-        task?.cancel(); task = nil; generation &+= 1; loading = false; cancelRead()
+        task?.cancel()
+        task = nil
+        clearPreview()
     }
 
-    private func cancelRead() {
-        readTask?.cancel(); readTask = nil; readGeneration &+= 1; reading = false
+    private func clearPreview() {
+        readTask?.cancel()
+        readTask = nil
+        selected = nil
+        entries.removeAll()
+        nextBeforeByte = nil
+        sourceFileBytes = 0
+        pageEnds = [nil]
     }
 }
