@@ -10,36 +10,19 @@ Item {
 
     readonly property var presentation: Models.Projects.presentation
     readonly property var repositories: Models.Projects.content.repositories || []
-    readonly property string selected: presentation.repository || ""
-    readonly property var issues: Models.Projects.issueRepository === selected ? Models.Projects.issues : []
-    property string requested: ""
+    readonly property string selected: repositories.some(repo => repo.id === presentation.repository)
+        ? presentation.repository : repositories[0]?.id || ""
+    readonly property var issueList: Models.Projects.issuesByRepository[selected] || ({})
 
-    function select(id: string): void {
-        Models.Projects.setPresentation("repository", id);
-        requested = id;
-        Models.Projects.act({ type: "issues", repositoryId: id });
+    function loadSelected(): void {
+        if (visible && selected)
+            Models.Projects.act({ type: "issues", repositoryId: selected });
     }
     objectName: "project.repositories"
     Accessible.id: objectName
-    onRepositoriesChanged: {
-        if (visible && !selected && repositories.length)
-            Qt.callLater(select, repositories[0].id);
-    }
-    Component.onCompleted: {
-        if (!visible)
-            return;
-        if (selected)
-            select(selected);
-        else if (repositories.length)
-            select(repositories[0].id);
-    }
-    onVisibleChanged: {
-        if (!visible)
-            return;
-        const repository = selected || (repositories.length ? repositories[0].id : "");
-        if (repository && requested !== repository)
-            select(repository);
-    }
+    onSelectedChanged: Qt.callLater(loadSelected)
+    onVisibleChanged: if (!Models.Projects.issuesByRepository[selected]) Qt.callLater(loadSelected)
+    Component.onCompleted: Qt.callLater(loadSelected)
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -118,7 +101,12 @@ Item {
                                 Raised { anchors.fill: parent; radius: 15; visible: chip.current }
                                 Rectangle { anchors.fill: parent; radius: 15; visible: !chip.current; color: KodosiTheme.alpha(KodosiTheme.ink, chip.hovered ? 0.08 : 0.04) }
                             }
-                            onClicked: root.select(modelData.id)
+                            onClicked: {
+                                if (chip.current)
+                                    root.loadSelected();
+                                else
+                                    Models.Projects.setPresentation("repository", modelData.id);
+                            }
                         }
                     }
                 }
@@ -136,19 +124,19 @@ Item {
         ProjectSkeleton {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: Models.Projects.busy && root.issues.length === 0
+            visible: !!root.issueList.loading
         }
         ListView {
             id: list
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !(Models.Projects.busy && root.issues.length === 0)
+            visible: !root.issueList.loading
             leftMargin: 14
             rightMargin: 14
             bottomMargin: 14
             spacing: 6
             clip: true
-            model: root.issues
+            model: root.issueList.entries || []
             ScrollBar.vertical: KScrollBar {}
             delegate: Item {
                 id: entry
@@ -184,10 +172,10 @@ Item {
                 anchors.centerIn: parent
                 width: Math.min(340, parent.width - 40)
                 visible: list.count === 0
-                title: root.presentation.failure ? qsTr("The issues did not load") : qsTr("No open issues")
-                message: root.presentation.failure || ""
+                title: root.issueList.failure ? qsTr("The issues did not load") : qsTr("No open issues")
+                message: root.issueList.failure || ""
 
-                KButton { compact: true; iconName: "refresh"; text: qsTr("Refresh"); onClicked: root.select(root.selected || root.repositories[0].id) }
+                KButton { compact: true; iconName: "refresh"; text: qsTr("Refresh"); onClicked: root.loadSelected() }
             }
         }
     }

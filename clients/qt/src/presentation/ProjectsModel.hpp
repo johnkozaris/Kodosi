@@ -19,9 +19,7 @@ class ProjectsModel final : public QObject {
     Q_PROPERTY(QVariantMap content READ content NOTIFY contentChanged FINAL)
     Q_PROPERTY(QVariantList messages READ messages NOTIFY messagesChanged FINAL)
     Q_PROPERTY(QVariantMap presentation READ presentation NOTIFY presentationChanged FINAL)
-    Q_PROPERTY(QString issueRepository READ issueRepository NOTIFY contentChanged FINAL)
-    Q_PROPERTY(QVariantList issues READ issues NOTIFY contentChanged FINAL)
-    Q_PROPERTY(QVariantMap issuesByRepository READ issuesByRepository NOTIFY contentChanged FINAL)
+    Q_PROPERTY(QVariantMap issuesByRepository READ issuesByRepository NOTIFY issuesChanged FINAL)
     Q_PROPERTY(QVariantMap repositoryChoices READ repositoryChoices NOTIFY repositoryChoicesChanged FINAL)
     Q_PROPERTY(QVariantList projects READ projects NOTIFY catalogChanged FINAL)
     Q_PROPERTY(QVariantList invitations READ invitations NOTIFY catalogChanged FINAL)
@@ -42,14 +40,13 @@ public:
     QVariantList messages() const { return m_messages; }
     void refreshSessions();
     QVariantMap presentation() const { return m_presentations.value(m_selectedId); }
-    QString issueRepository() const { return m_issueRepository; }
     Q_INVOKABLE void setPresentation(const QString& key, const QVariant& value);
     void followTerminal(const QString& replaced, const QString& id);
-    QVariantList issues() const { return m_issues; }
     QVariantMap issuesByRepository() const { return m_issuesByRepository; }
     QVariantMap repositoryChoices() const { return m_repositoryChoices; }
     Q_INVOKABLE void listRepositories();
     Q_INVOKABLE void act(const QVariantMap& action);
+    Q_INVOKABLE void submitTask(const QVariantMap& action);
     Q_INVOKABLE void resolvePost(bool restore);
     Q_INVOKABLE void copyAgentInstructions();
     QVariantList projects() const { return m_projects; }
@@ -76,6 +73,7 @@ signals:
     void busyChanged();
     void contentChanged();
     void messagesChanged();
+    void issuesChanged();
     void presentationChanged();
     void created(const QString& projectId);
     void catalogChanged();
@@ -94,8 +92,6 @@ private:
     QString m_selectedId;
     QStringList m_sessionIds;
     QVariantList m_messages;
-    QVariantList m_issues;
-    QString m_issueRepository;
     QVariantMap m_issuesByRepository;
     QVariantMap m_repositoryChoices;
     QString m_repositoryRequest;
@@ -112,7 +108,8 @@ private:
     void clearSelection();
     void completeAction(const QString& projectId, const QJsonObject& event, const QVariantMap& submitted);
     void refreshMessages();
-    void applyContent(const QJsonObject& content);
+    void applyContent(const QJsonObject& content, bool earlier = false);
+    void submit(const QVariantMap& action, QVariantMap context);
     bool watching(const QString& projectId) const;
     void see(const QString& projectId, bool startedReading);
     void seeSection();

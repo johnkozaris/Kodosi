@@ -31,7 +31,7 @@ Item {
             repositoryIds: root.chosen.filter(id => root.repositories.some(repository => repository.id === id)) };
         if (root.repositories.some(repository => repository.id === root.issueRepository))
             action.issueRepositoryId = root.issueRepository;
-        Models.Projects.act(action);
+        Models.Projects.submitTask(action);
     }
     function toggle(id: string): void {
         const next = root.chosen.indexOf(id) >= 0 ? root.chosen.filter(entry => entry !== id) : root.chosen.concat([id]);
@@ -95,6 +95,7 @@ Item {
         required property var modelData
         readonly property bool expanded: root.presentation.expandedTask === modelData.id
         readonly property string note: root.presentation["note." + modelData.id] ?? modelData.note ?? ""
+        readonly property bool edited: note.trim().length > 0 && note.trim() !== (modelData.note || "").trim()
         readonly property bool mine: !!modelData.assignedTo && modelData.assignedTo === Models.Account.userId
         readonly property var terminal: modelData.terminalId ? Models.Sessions.sessions.find(session => session.id === modelData.terminalId) || null : null
         readonly property var version: modelData.version
@@ -319,8 +320,8 @@ Item {
                         compact: true
                         variant: KButton.Primary
                         text: card.modelData.closed ? qsTr("Save note") : qsTr("Complete")
-                        enabled: !Models.Projects.busy
-                        onClicked: root.change(card.modelData, "close", card.note)
+                        enabled: !Models.Projects.busy && (!card.modelData.closed || card.edited)
+                        onClicked: root.change(card.modelData, "close", card.edited ? card.note : "")
                     }
                 }
             }

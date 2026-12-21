@@ -9,6 +9,7 @@ ColumnLayout {
     id: root
 
     readonly property var repositories: Models.Projects.content.repositories || []
+    readonly property string repositoryIds: repositories.map(repo => repo.id).join(",")
     readonly property var tasks: Models.Projects.content.tasks || []
     readonly property string words: search.text.trim().toLowerCase()
     readonly property int number: {
@@ -18,8 +19,10 @@ ColumnLayout {
     readonly property var rows: {
         const result = []
         for (const repository of repositories) {
-            result.push({ header: true, name: repository.name, id: repository.id })
-            const issues = (Models.Projects.issuesByRepository[repository.id] || [])
+            const list = Models.Projects.issuesByRepository[repository.id] || ({})
+            const title = list.failure ? repository.name + "\n" + list.failure : repository.name
+            result.push({ header: true, name: title, id: repository.id, failed: !!list.failure, loading: list.loading })
+            const issues = (list.entries || [])
                 .filter(issue => !issue.closed && (words.length === 0 || issue.title.toLowerCase().indexOf(words) >= 0 || ("#" + issue.number).indexOf(words) >= 0))
             for (const issue of issues)
                 result.push(Object.assign({ repositoryId: repository.id }, issue))
@@ -35,7 +38,8 @@ ColumnLayout {
     }
 
     spacing: 8
-    Component.onCompleted: load()
+    Component.onCompleted: Qt.callLater(load)
+    onRepositoryIdsChanged: Qt.callLater(load)
 
     PlainLabel {
         visible: root.repositories.length === 0
@@ -70,7 +74,7 @@ ColumnLayout {
             readonly property bool imported: !modelData.header && root.tasks.some(task => task.issue && task.issue.url === modelData.url)
 
             width: ListView.view.width
-            height: modelData.header ? 28 : 34
+            height: modelData.failed ? caption.implicitHeight + 10 : modelData.header ? 28 : 34
             hoverEnabled: !modelData.header
             enabled: !modelData.header && !imported
             Accessible.name: modelData.header ? modelData.name : imported ? qsTr("%1 is a task").arg(modelData.title) : qsTr("Add %1 to tasks").arg(modelData.title)
@@ -84,12 +88,15 @@ ColumnLayout {
                     color: row.modelData.header ? KodosiTheme.inkFaint : row.modelData.byNumber ? KodosiTheme.inkMuted : KodosiTheme.ready
                 }
                 PlainLabel {
+                    id: caption
                     Layout.fillWidth: true
                     text: row.modelData.header ? row.modelData.name : row.modelData.title || ""
-                    color: row.modelData.header ? KodosiTheme.inkFaint : KodosiTheme.ink
+                    color: row.modelData.failed ? KodosiTheme.danger : row.modelData.header ? KodosiTheme.inkFaint : KodosiTheme.ink
                     font.pixelSize: row.modelData.header ? KodosiTheme.fontCaption : KodosiTheme.fontBody
+                    wrapMode: row.modelData.failed ? Text.Wrap : Text.NoWrap
                     elide: Text.ElideRight
                 }
+                Spinner { visible: !!row.modelData.loading }
                 PlainLabel {
                     visible: !row.modelData.header && !row.modelData.byNumber
                     text: "#" + (row.modelData.number || "")

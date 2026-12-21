@@ -81,7 +81,7 @@ private:
         QString sessionId;
         QString projectId;
         QString action;
-        QVariantMap draft;
+        QVariantMap context;
         bool quiet = false;
     };
 
@@ -110,8 +110,7 @@ private:
     QString sendRequest(QString type, QJsonObject values = {});
     bool sendUntracked(QString type, QJsonObject values = {});
     QString sendTracked(PendingDomain domain, QString type, QJsonObject values = {},
-        QString sessionId = {}, QString projectId = {}, bool quiet = false);
-    bool hasPending(PendingDomain domain) const;
+        QString sessionId = {}, QString projectId = {}, bool quiet = false, QVariantMap context = {});
     void notifyBusy();
     void reportVisible();
     void reportLook();
