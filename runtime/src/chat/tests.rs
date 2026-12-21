@@ -3229,19 +3229,41 @@ fn copilot_steps_cannot_push_the_conversation_out_of_live_or_replayed_chat() {
 }
 
 #[test]
+fn a_copilot_user_event_at_the_history_boundary_is_shown_once_by_id() {
+    let mut play = Play::new(Box::new(Copilot::default()));
+    let record = json!({"id":"first","type":"user.message","data":{"content":"again"}});
+    play.take(&json!({"k":"history","events":[record]}));
+    for id in ["first", "second"] {
+        play.take(&json!({"k":"event","id":id,"type":"user.message","data":{"content":"again"}}));
+    }
+    assert_eq!(play.people(), ["again", "again"]);
+}
+
+#[test]
 fn heavy_tool_previews_are_bounded_without_aging_out_the_dialogue() {
     let mut chat = Chat::default();
     let first = chat.push(0, agent::person("Keep this question", None));
     let answer = chat.push(1, agent::answer("Keep the reply", false));
+    let reads: Vec<_> = (0..200)
+        .map(|_| {
+            chat.push(
+                2,
+                ChatBody::Tool {
+                    tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
+                },
+            )
+        })
+        .collect();
     let mut last = String::new();
     for _ in 0..240 {
-        last = chat.push(2, agent::reasoning(&"a".repeat(MOST_TEXT), false));
+        last = chat.push(3, agent::reasoning(&"a".repeat(MOST_TEXT), false));
         chat.take();
     }
     assert!(chat.body(&first).is_some() && chat.body(&answer).is_some());
     assert!(chat.body(&last).is_some());
     let partial = chat.snapshot();
-    assert!(partial.items.len() < 242);
+    assert!(reads.iter().all(|id| chat.body(id).is_some()));
+    assert!(partial.items.len() < 242 + reads.len());
     assert!(serde_json::to_vec(&partial).unwrap().len() < crate::canvas::MOST_PIPE_FRAME);
 }
 

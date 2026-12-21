@@ -1,9 +1,8 @@
 import { joinSession } from '@microsoft/copilot-sdk/extension'
-import fs from 'node:fs'
 import http from 'node:http'
 
 import { MOST_BATCH, brief, commandList, display, mcpInput, nextBatch, optional } from './chat.mjs'
-import { KEPT_PICTURE, MOST_HISTORY_PICTURES, MOST_PICTURE, copilotHistory, restorePictures } from './copilot-history.mjs'
+import { MOST_PICTURE, READABLE_PICTURE, copilotHistory, pictureJournal, restoredHistory, within } from './copilot-history.mjs'
 
 const VERSION = 1
 const QUICK_MS = 200
@@ -11,8 +10,6 @@ const STOP_MS = 5000
 const FAILURES = 3
 const HISTORY = 2048
 const HISTORY_PART = 40
-const MOST_EVENT_PICTURES = 6 * 1024 * 1024
-const READABLE_PICTURE = /\.(png|jpe?g|gif|webp)$/i
 const MOST_RECENT_ASSETS = 32 * 1024 * 1024
 const MOST_MISSING = 400
 const recent = new Map()
@@ -195,17 +192,6 @@ function shaped(event, assets) {
   return { type: event.type, data, id: event.id, agent: event.agentId, at: Date.parse(event.timestamp) || undefined }
 }
 
-function pictureFile(path, left) {
-  if (typeof path !== 'string' || !READABLE_PICTURE.test(path)) return undefined
-  try {
-    const stat = fs.statSync(path)
-    if (!stat.isFile() || Math.ceil(stat.size / 3) * 4 > Math.min(left, MOST_PICTURE)) return undefined
-    return fs.readFileSync(path).toString('base64')
-  } catch (error) {
-    return undefined
-  }
-}
-
 function bytesOf(blob, assets) {
   if (!blob || typeof blob !== 'object') return undefined
   const data = typeof blob.data === 'string' && blob.data ? blob.data : assets.get(blob.assetId)
@@ -231,23 +217,6 @@ function picturesOf(result, assets) {
     }
     return refs.length ? { refs, shown } : { shown }
   })
-}
-
-function within(items, available = MOST_EVENT_PICTURES) {
-  const budget = Math.min(available, MOST_EVENT_PICTURES)
-  let left = budget
-  for (const item of items) {
-    // Defer file reads until we know how much room later messages left.
-    if (item.type === 'file' && left && !KEPT_PICTURE.test(item.path)) item.picture ??= pictureFile(item.path, left)
-    if (item.refs) {
-      // Only one version can fill the slot. Reserve the largest that still fits.
-      item.refs = item.refs.filter(ref => ref.size <= left)
-      if (item.refs.length) left -= Math.max(...item.refs.map(ref => ref.size))
-      else delete item.refs
-    } else if (item.picture?.length > left) delete item.picture
-    else left -= item.picture?.length ?? 0
-  }
-  return available - budget + left
 }
 
 // Resolve what arrived during restore before committing the remaining slots to the late queue.
@@ -390,24 +359,22 @@ async function restore(facts) {
       events = retrying ? [] : null
     }
   } while (!events || arriving !== early)
-  const live = new Set(arriving.map(event => event.id).filter(Boolean))
   const assets = new Map()
-  const replay = new Map()
   for (const event of events) {
     if (event.type === 'session.binary_asset' && event.data) assets.set(event.data.assetId, event.data.data)
-    if (event.type === 'tool.execution_complete' && live.has(event.id)) replay.set(event.id, event)
   }
-  const recorded = events
-    .filter(event => !live.has(event.id) && READ[event.type] && event.type !== 'assistant.message_delta' && event.type !== 'assistant.reasoning_delta')
-  const earlier = copilotHistory(recorded, HISTORY)
-    .map(event => shaped(event, assets))
-    .filter(Boolean)
-  await optional(() => restorePictures(session, sessionId, earlier))
+  const recorded = events.filter(event =>
+    READ[event.type] && event.type !== 'assistant.message_delta' && event.type !== 'assistant.reasoning_delta')
+  const history = copilotHistory(recorded, HISTORY).map(event => shaped(event, assets)).filter(Boolean)
+  const journal = await pictureJournal(session, sessionId, history, arriving)
   if (arriving !== early) return restore(facts)
-  let left = MOST_HISTORY_PICTURES
-  for (let at = earlier.length - 1; at >= 0; at -= 1) {
-    const { attachments, pictures } = earlier[at].data
-    if (attachments || pictures) left = within(attachments ?? pictures, left)
+  // The listener appends to this same array while reading the journal. From here
+  // through switching to live delivery there must be no more awaits.
+  const earlier = restoredHistory(history, arriving, journal)
+  const pending = new Set(arriving.filter(event => event.type === 'tool.execution_complete').map(event => event.id))
+  const replay = new Map()
+  for (const event of recorded) {
+    if (event.type === 'tool.execution_complete' && pending.has(event.id)) replay.set(event.id, event)
   }
   if (facts) tell('hello', facts)
   let part = []

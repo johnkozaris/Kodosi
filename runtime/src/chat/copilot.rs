@@ -37,6 +37,7 @@ pub(super) struct Copilot {
     turn: Option<Turn>,
     compacting: Option<String>,
     items: HashMap<String, String>,
+    people: HashMap<String, String>,
     picture_rows: HashMap<String, String>,
     thoughts: HashMap<String, String>,
     helpers: HashMap<String, Helper>,
@@ -230,11 +231,17 @@ impl Copilot {
                 }
             }
             "user.message" => {
+                // A history event can be redelivered after the extension hands
+                // over to live input. Identical words with a fresh ID are new.
+                let id = text(event, "id");
+                if self.people.contains_key(id) {
+                    return Vec::new();
+                }
                 self.turn.get_or_insert_with(|| Turn {
                     began: at,
                     ..Turn::default()
                 });
-                self.said_by_person(chat, text(event, "id"), data, at);
+                self.said_by_person(chat, id, data, at);
             }
             "assistant.turn_start" => {
                 let turn = self.turn.get_or_insert_with(|| Turn {
@@ -566,7 +573,7 @@ impl Copilot {
         if said.is_empty() && pictures.is_empty() {
             return;
         }
-        if let Some(handed) = self.handed.take_if(|handed| handed.text == said) {
+        let row = if let Some(handed) = self.handed.take_if(|handed| handed.text == said) {
             if let Some(author) = &handed.by
                 && !id.is_empty()
                 && id.len() <= MOST_TARGET
@@ -576,7 +583,12 @@ impl Copilot {
                 }
                 self.senders.push_back((id.to_owned(), author.clone()));
             }
-            chat.read_queued(handed.queued, at, pictured(said, handed.by, pictures));
+            chat.read_queued(
+                handed.queued.clone(),
+                at,
+                pictured(said, handed.by, pictures),
+            );
+            handed.queued
         } else {
             self.held = false;
             let by = if self.restoring {
@@ -588,7 +600,10 @@ impl Copilot {
             } else {
                 None
             };
-            chat.push(at, pictured(said, by, pictures));
+            chat.push(at, pictured(said, by, pictures))
+        };
+        if !id.is_empty() && id.len() <= MOST_TARGET {
+            remember(&mut self.people, chat, id, row);
         }
     }
 

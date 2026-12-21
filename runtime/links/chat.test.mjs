@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { MOST_BATCH, brief, commandList, display, nextBatch } from './chat.mjs'
-import { copilotHistory, restorePictures } from './copilot-history.mjs'
+import { copilotHistory, pictureJournal, restoredHistory } from './copilot-history.mjs'
 
 test('duplicate provider commands cannot displace a later plugin command or change its first definition', () => {
   const first = { name: 'plan', description: 'Plan' }
@@ -60,8 +60,12 @@ test('replaying earlier conversation does not surface discarded replies or helpe
 })
 
 test('Copilot reopens only a matching picture from the current conversation', async t => {
-  const folder = await mkdtemp(path.join(await realpath(tmpdir()), 'copilot-'))
-  t.after(() => rm(folder, { recursive: true, force: true }))
+  const root = await mkdtemp(path.join(tmpdir(), 'copilot-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const folder = path.join(root, 'real', 'chosen')
+  await mkdir(folder, { recursive: true })
+  const restore = async (session, rows) =>
+    restoredHistory(rows, [], await pictureJournal(session, 'new', rows, []))
   const session = { workspacePath: folder, sessionId: path.basename(folder) }
   const bytes = await readFile(new URL('../src/terminal/fixtures/screenshot.png', import.meta.url))
   const digest = createHash('sha256').update(bytes).digest('hex')
@@ -75,8 +79,16 @@ test('Copilot reopens only a matching picture from the current conversation', as
   await writeFile(path.join(folder, 'events.jsonl'), journal.map(e => JSON.stringify(e)).join('\n'))
   const rows = [message('one', picture), message('two', other), message('unrelated', picture)]
   const shown = () => rows.map(e => e.data.attachments[0].picture)
-  await restorePictures({ ...session, sessionId: 'other' }, 'new', rows)
+  await restore({ ...session, sessionId: 'other' }, rows)
   assert.deepEqual(shown(), [undefined, undefined, undefined])
-  await restorePictures(session, 'new', rows)
+  await restore(session, rows)
   assert.deepEqual(shown(), [asset.data.data, undefined, undefined])
+  const alias = path.join(root, 'parent')
+  await symlink(path.dirname(folder), alias, 'junction')
+  const again = message('one', picture)
+  const linked = { ...session, workspacePath: path.join(alias, session.sessionId) }
+  const lookup = pictureJournal(linked, 'new', [again], [])
+  const arriving = message('one', picture)
+  assert.deepEqual(restoredHistory([again], [arriving], await lookup), [])
+  assert.equal(arriving.data.attachments[0].picture, asset.data.data)
 })
