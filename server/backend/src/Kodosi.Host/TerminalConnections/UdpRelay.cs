@@ -80,10 +80,12 @@ internal sealed partial class UdpRelay(RelaySettings settings, RelayAllocations 
         switch (packet[0])
         {
             case Data:
-                Forward(socket, packet, from);
+                if (Recipient(packet, from) is { } to && Send(socket, packet, to))
+                    metrics.Relayed(packet.Length - HeaderBytes);
                 break;
-            case Bind:
-                TakeBind(socket, packet, from);
+            case Bind when TryBind(packet, from):
+                packet[0] = Bound;
+                Send(socket, packet[..BoundBytes], from);
                 break;
             case StunRequest when stun.TryTake(from):
                 AnswerStun(socket, packet, from);
@@ -91,24 +93,19 @@ internal sealed partial class UdpRelay(RelaySettings settings, RelayAllocations 
         }
     }
 
-    private void Forward(Socket socket, ReadOnlySpan<byte> packet, SocketAddress from)
-    {
-        if (packet.Length <= HeaderBytes || allocations.Find(Id(packet)) is not { } allocation) return;
-        if (allocation.Peer(from, packet.Length) is not { } to || !Send(socket, packet, to)) return;
-        metrics.Relayed(packet.Length - HeaderBytes);
-    }
+    internal SocketAddress? Recipient(ReadOnlySpan<byte> packet, SocketAddress from) =>
+        packet.Length <= HeaderBytes ? null : allocations.Find(Id(packet))?.Peer(from, packet.Length);
 
-    private void TakeBind(Socket socket, Span<byte> packet, SocketAddress from)
+    internal bool TryBind(ReadOnlySpan<byte> packet, SocketAddress from)
     {
-        if (packet.Length != BindBytes || allocations.Find(Id(packet)) is not { } allocation) return;
+        if (packet.Length != BindBytes || allocations.Find(Id(packet)) is not { } allocation) return false;
         var slot = packet[HeaderBytes];
-        if (slot > 1) return;
+        if (slot > 1) return false;
         var time = BinaryPrimitives.ReadInt64BigEndian(packet[(HeaderBytes + 1)..]);
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
         var skew = (long)BindSkew.TotalMilliseconds;
-        if (time < now - skew || time > now + skew || !Signed(packet, allocation.Secrets[slot]) || !allocation.MayBind() || !allocation.Bind(slot, time, from)) return;
-        packet[0] = Bound;
-        Send(socket, packet[..BoundBytes], from);
+        return time >= now - skew && time <= now + skew && Signed(packet, allocation.Secrets[slot])
+            && allocation.MayBind() && allocation.Bind(slot, time, from);
     }
 
     internal static bool Signed(ReadOnlySpan<byte> bind, byte[] secret)

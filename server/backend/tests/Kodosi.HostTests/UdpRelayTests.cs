@@ -14,18 +14,19 @@ namespace Kodosi.HostTests;
 
 public sealed class UdpRelayTests : IAsyncDisposable
 {
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan Silence = TimeSpan.FromMilliseconds(300);
+    private readonly ManualClock clock = new();
+    private readonly ServiceProvider services = new ServiceCollection().AddMetrics().BuildServiceProvider();
+    private readonly UdpRelay relay;
     private readonly CancellationTokenSource stop = new();
     private readonly Socket server = UdpRelay.Open(0);
-    private readonly RelayAllocations allocations = new(TimeProvider.System);
+    private readonly RelayAllocations allocations;
     private readonly Task running;
 
     public UdpRelayTests()
     {
-        var meters = new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
-        var metrics = new ServerMetrics(meters, new ConnectionDirectory(TimeProvider.System), new DeviceSessions(TimeProvider.System));
-        var relay = new UdpRelay(new RelaySettings("127.0.0.1", 0), allocations, metrics, TimeProvider.System, NullLogger<UdpRelay>.Instance);
+        allocations = new RelayAllocations(clock);
+        var metrics = new ServerMetrics(services.GetRequiredService<IMeterFactory>(), new ConnectionDirectory(clock), new DeviceSessions(clock));
+        relay = new UdpRelay(new RelaySettings("127.0.0.1", 0), allocations, metrics, clock, NullLogger<UdpRelay>.Instance);
         running = relay.RunAsync(server, stop.Token);
     }
 
@@ -40,8 +41,7 @@ public sealed class UdpRelayTests : IAsyncDisposable
         BinaryPrimitives.WriteUInt32BigEndian(request.AsSpan(4), 0x2112A442);
         RandomNumberGenerator.Fill(request.AsSpan(8));
         await device.SendToAsync(request, Relay);
-        var answer = await ReceiveAsync(device, Wait);
-        Assert.NotNull(answer);
+        var answer = await ReceiveAsync(device);
         Assert.Equal([0x01, 0x01], answer[..2]);
         Assert.Equal(request[4..], answer[4..20]);
         Assert.Equal(0x0020, BinaryPrimitives.ReadUInt16BigEndian(answer.AsSpan(20)));
@@ -52,48 +52,44 @@ public sealed class UdpRelayTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task TheRelayForwardsOnlyBetweenTheTwoBoundSlotsAndOnlyWhileTheAllocationLasts()
+    public async Task TheRelayAcknowledgesBothSlotsAndForwardsTheirPackets()
     {
         var allocation = allocations.Open();
-        using var first = Device(); using var second = Device(); using var stranger = Device();
+        using var first = Device(); using var second = Device();
         await BindAsync(first, allocation, 0);
         await BindAsync(second, allocation, 1);
         await first.SendToAsync(Data(allocation, "hello"), Relay);
-        Assert.Equal(Data(allocation, "hello"), await ReceiveAsync(second, Wait));
+        Assert.Equal(Data(allocation, "hello"), await ReceiveAsync(second));
         await second.SendToAsync(Data(allocation, "back"), Relay);
-        Assert.Equal(Data(allocation, "back"), await ReceiveAsync(first, Wait));
-        await stranger.SendToAsync(Data(allocation, "in between"), Relay);
-        Assert.Null(await ReceiveAsync(second, Silence));
-        allocations.Close(allocation.Id);
-        await first.SendToAsync(Data(allocation, "late"), Relay);
-        Assert.Null(await ReceiveAsync(second, Silence));
+        Assert.Equal(Data(allocation, "back"), await ReceiveAsync(first));
     }
 
     [Fact]
-    public async Task ABindTakesASlotOnlyWithTheSlotsSecretAFreshTimeAndNoReplay()
+    public void OnlyTheTwoBoundSlotsHaveRecipientsUntilTheAllocationCloses()
     {
         var allocation = allocations.Open();
-        using var device = Device(); using var stranger = Device(); using var peer = Device();
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var first = new IPEndPoint(IPAddress.Loopback, 40001).Serialize();
+        var second = new IPEndPoint(IPAddress.Loopback, 40002).Serialize();
+        var stranger = new IPEndPoint(IPAddress.Loopback, 40003).Serialize();
+        var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
         for (var i = 0; i < 12; i++)
-            await stranger.SendToAsync(Bind(allocation, 0, now, allocation.Secrets[1]), Relay);
-        await stranger.SendToAsync(Bind(allocation, 0, now - (long)TimeSpan.FromMinutes(2).TotalMilliseconds), Relay);
-        Assert.Null(await ReceiveAsync(stranger, Silence));
+            Assert.False(relay.TryBind(Bind(allocation, 0, now, allocation.Secrets[1]), stranger));
+        Assert.False(relay.TryBind(Bind(allocation, 0, now - (long)TimeSpan.FromMinutes(2).TotalMilliseconds), stranger));
         var bind = Bind(allocation, 0, now);
-        await device.SendToAsync(bind, Relay);
-        var bound = await ReceiveAsync(device, Wait);
-        Assert.Equal((byte[])[UdpRelay.Bound, .. bind[1..UdpRelay.BoundBytes]], bound);
-        await stranger.SendToAsync(bind, Relay);
-        Assert.Null(await ReceiveAsync(stranger, Silence));
-        await BindAsync(peer, allocation, 1);
-        await peer.SendToAsync(Data(allocation, "still yours"), Relay);
-        Assert.Equal(Data(allocation, "still yours"), await ReceiveAsync(device, Wait));
+        Assert.True(relay.TryBind(bind, first));
+        Assert.False(relay.TryBind(bind, stranger));
+        Assert.True(relay.TryBind(Bind(allocation, 1, now), second));
+
+        var data = Data(allocation, "back");
+        Assert.Equal(first, relay.Recipient(data, second));
+        Assert.Null(relay.Recipient(data, stranger));
+        allocations.Close(allocation.Id);
+        Assert.Null(relay.Recipient(data, second));
     }
 
     [Fact]
     public void SourceLimitAndBindBudgetBoundOneFlooderWithoutBlockingOthers()
     {
-        var clock = new ManualClock();
         var limit = new SourceLimit(burst: 10, eachSecond: 2, clock);
         var flood = new IPEndPoint(IPAddress.Loopback, 40001).Serialize();
         var other = new IPEndPoint(IPAddress.IPv6Loopback, 40002).Serialize();
@@ -115,13 +111,16 @@ public sealed class UdpRelayTests : IAsyncDisposable
         await stop.CancelAsync();
         try { await running; } catch (OperationCanceledException) { }
         server.Dispose();
+        relay.Dispose();
         stop.Dispose();
+        await services.DisposeAsync();
     }
 
     private async Task BindAsync(Socket device, Allocation allocation, int slot)
     {
-        await device.SendToAsync(Bind(allocation, slot, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()), Relay);
-        Assert.Equal(UdpRelay.Bound, (await ReceiveAsync(device, Wait))?[0]);
+        var bind = Bind(allocation, slot, clock.GetUtcNow().ToUnixTimeMilliseconds());
+        await device.SendToAsync(bind, Relay);
+        Assert.Equal((byte[])[UdpRelay.Bound, .. bind[1..UdpRelay.BoundBytes]], await ReceiveAsync(device));
     }
 
     private static Socket Device()
@@ -131,21 +130,13 @@ public sealed class UdpRelayTests : IAsyncDisposable
         return socket;
     }
 
-    private static async Task<byte[]?> ReceiveAsync(Socket socket, TimeSpan wait)
+    private static async Task<byte[]> ReceiveAsync(Socket socket)
     {
         var buffer = new byte[2048];
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        timeout.CancelAfter(wait);
-        try
-        {
-            var any = socket.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any;
-            var received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(any, 0), timeout.Token);
-            return buffer[..received.ReceivedBytes];
-        }
-        catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
-        {
-            return null;
-        }
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        var received = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), deadline.Token);
+        return buffer[..received.ReceivedBytes];
     }
 
     private static byte[] Header(byte kind, Allocation allocation, int length)
