@@ -56,9 +56,9 @@ class CommandSink(private val words: Words) {
         return transport(command.toString().encodeToByteArray())
     }
 
-    fun perform(type: String, fields: Map<String, JsonElement> = emptyMap()) {
+    fun perform(type: String, fields: Map<String, JsonElement> = emptyMap(), accepted: () -> Unit = {}) {
         val result = send(type, fields)
-        if (result != Ffi.OK) onFailure(failure(result).message.orEmpty())
+        if (result == Ffi.OK) accepted() else onFailure(failure(result).message.orEmpty())
     }
 
     suspend fun request(type: String, fields: Map<String, JsonElement> = emptyMap()): RuntimeEvent {

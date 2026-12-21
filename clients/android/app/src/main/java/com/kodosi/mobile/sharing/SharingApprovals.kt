@@ -36,9 +36,9 @@ class SharingApprovals(private val commands: CommandSink) {
     }
 
     fun answer(approval: SharingApproval, allow: Boolean) {
-        if (waiting.value.none { it.approvalId == approval.approvalId }) return
-        drop(approval.approvalId)
-        commands.perform("sharing.answer", fields("approvalId" to approval.approvalId, "allow" to allow))
+        if (waiting.value.firstOrNull() !== approval) return
+        val answer = fields("approvalId" to approval.approvalId, "allow" to allow)
+        commands.perform("sharing.answer", answer) { drop(approval.approvalId) }
     }
 
     fun reset() {
