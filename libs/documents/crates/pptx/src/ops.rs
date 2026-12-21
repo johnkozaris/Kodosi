@@ -259,22 +259,21 @@ fn set_text(model: &Model, slide: &str, shape: &str, text: &str) -> Result<Chang
 }
 
 fn places_in(tree: &Node, find: &str) -> Vec<(usize, usize)> {
-    let needle: Vec<u16> = find.encode_utf16().collect();
+    let width = find.encode_utf16().count();
     let mut places = Vec::new();
     let mut paragraph_start = 1;
     for paragraph in tree.content().children() {
         let mut position = paragraph_start;
         for child in paragraph.content().children() {
             if let Some(text) = child.text_of() {
-                let units: Vec<u16> = text.encode_utf16().collect();
-                let mut index = 0;
-                while index + needle.len() <= units.len() {
-                    if units[index..index + needle.len()] == needle[..] {
-                        places.push((position + index, position + index + needle.len()));
-                        index += needle.len();
-                    } else {
-                        index += 1;
-                    }
+                // Matches use byte offsets, and text steps use UTF-16 offsets.
+                let mut byte = 0;
+                let mut from = position;
+                for (start, matched) in text.match_indices(find) {
+                    from += text[byte..start].encode_utf16().count();
+                    places.push((from, from + width));
+                    from += width;
+                    byte = start + matched.len();
                 }
             }
             position += child.node_size();
@@ -316,6 +315,9 @@ fn replace_everywhere(
     with: &str,
     only: Option<&str>,
 ) -> Result<Vec<Change>, String> {
+    if find.is_empty() {
+        return Err("The text to find is empty.".to_owned());
+    }
     let mut changes = Vec::new();
     for slide in &model.slides {
         if only.is_some_and(|only| only != slide.id) {
@@ -396,16 +398,22 @@ fn new_slide_id(model: &Model, taken: u64) -> String {
         .map_or_else(String::new, |id| id.to_string())
 }
 
-pub(crate) fn to_changes(model: &Model, ops: &[Op]) -> Result<Vec<Change>, String> {
-    let mut changes = Vec::with_capacity(ops.len());
-    let mut taken = 0;
-    for op in ops {
-        match op {
+impl Op {
+    // Keep IDs and slide positions relative to the original deck. Text offsets
+    // must use the tree left by the preceding edits in this batch.
+    pub(crate) fn changes(
+        &self,
+        model: &Model,
+        staged: &Model,
+        taken: &mut u64,
+    ) -> Result<Vec<Change>, String> {
+        let mut changes = Vec::new();
+        match self {
             Op::SetText { slide, shape, text } => {
-                changes.push(set_text(model, slide, shape, text)?);
+                changes.push(set_text(staged, slide, shape, text)?);
             }
             Op::ReplaceText { find, with, slide } => {
-                changes.extend(replace_everywhere(model, find, with, slide.as_deref())?);
+                return replace_everywhere(staged, find, with, slide.as_deref());
             }
             Op::MoveShape {
                 slide,
@@ -452,8 +460,8 @@ pub(crate) fn to_changes(model: &Model, ops: &[Op]) -> Result<Vec<Change>, Strin
                 width,
                 height,
             } => {
-                let id = new_shape_id(model, slide, taken)?;
-                taken += 1;
+                let id = new_shape_id(model, slide, *taken)?;
+                *taken += 1;
                 let order = model.slide(slide).map_or(0, |known| known.shapes.len());
                 let shape = Shape {
                     name: format!("Text {id}"),
@@ -489,8 +497,8 @@ pub(crate) fn to_changes(model: &Model, ops: &[Op]) -> Result<Vec<Change>, Strin
                 });
             }
             Op::AddSlide { after } => {
-                let slide = new_slide_id(model, taken);
-                taken += 1;
+                let slide = new_slide_id(model, *taken);
+                *taken += 1;
                 changes.push(Change::AddSlide {
                     slide,
                     position: next_position(model, after.as_deref())?,
@@ -511,8 +519,8 @@ pub(crate) fn to_changes(model: &Model, ops: &[Op]) -> Result<Vec<Change>, Strin
                 });
             }
         }
+        Ok(changes)
     }
-    Ok(changes)
 }
 
 fn shape_json(shape: &Shape) -> Value {

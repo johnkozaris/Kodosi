@@ -157,6 +157,54 @@ fn new_text_keeps_the_look_of_the_run() {
 }
 
 #[test]
+fn replacements_in_a_batch_use_the_text_left_by_the_previous_edit() {
+    let file = deck();
+    let mut model = read(&file);
+    let replace = |find: &str, with: &str| Op::ReplaceText {
+        find: find.to_owned(),
+        with: with.to_owned(),
+        slide: Some("256".to_owned()),
+    };
+    let change = Change::Ops {
+        ops: vec![replace("F", "🌿 F"), replace("st", "st!")],
+    };
+    let applied = apply_change(&mut model, change).unwrap();
+    let reopened = read(&saved(&model, &file));
+    assert_eq!(
+        listing(&reopened)["slides"][0]["shapes"][0]["text"],
+        "🌿 First!"
+    );
+    let mut peer = read(&file);
+    apply_change(&mut peer, applied).unwrap();
+    assert_eq!(peer, model);
+}
+
+#[test]
+fn an_empty_search_refuses_the_whole_batch() {
+    let file = deck();
+    let mut model = read(&file);
+    let change = Change::Ops {
+        ops: vec![
+            Op::SetText {
+                slide: "256".to_owned(),
+                shape: "2".to_owned(),
+                text: "Updated".to_owned(),
+            },
+            Op::ReplaceText {
+                find: String::new(),
+                with: "x".to_owned(),
+                slide: None,
+            },
+        ],
+    };
+    assert!(matches!(
+        apply_change(&mut model, change),
+        Err(Refused::Invalid(_))
+    ));
+    assert_eq!(saved(&model, &file), file);
+}
+
+#[test]
 fn slides_can_be_added_moved_and_removed() {
     let file = deck();
     let mut model = read(&file);

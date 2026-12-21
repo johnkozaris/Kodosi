@@ -54,25 +54,37 @@ pub(crate) fn apply(
     change: Change,
     since: &[Ordered<Change>],
 ) -> Result<Change, Refused> {
+    let mut copy = model.clone();
+    let change = if let Change::Ops { ops } = change {
+        ops::check_conflicts(&ops, since)?;
+        let mut changes = Vec::with_capacity(ops.len());
+        let mut taken = 0;
+        for op in ops {
+            let next = op
+                .changes(model, &copy, &mut taken)
+                .map_err(Refused::Invalid)?;
+            for change in next {
+                changes.push(stage(&mut copy, change, since)?);
+            }
+        }
+        Change::Group { changes }
+    } else {
+        stage(&mut copy, change, since)?
+    };
+    writable_change(model, &copy).map_err(Refused::Invalid)?;
+    *model = copy;
+    Ok(change)
+}
+
+fn stage(model: &mut Model, change: Change, since: &[Ordered<Change>]) -> Result<Change, Refused> {
     if is_behind(&change, since) {
         return Err(Refused::Behind(
             "The text moved. Move the steps and send them again.".to_owned(),
         ));
     }
-    let change = if let Change::Ops { ops } = change {
-        ops::check_conflicts(&ops, since)?;
-        Change::Group {
-            changes: ops::to_changes(model, &ops).map_err(Refused::Invalid)?,
-        }
-    } else {
-        change
-    };
     let change = past_removals(model, change, since);
     let change = returning(model, change);
-    let mut copy = model.clone();
-    apply_one(&mut copy, &change)?;
-    writable_change(model, &copy).map_err(Refused::Invalid)?;
-    *model = copy;
+    apply_one(model, &change)?;
     Ok(change)
 }
 
