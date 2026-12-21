@@ -4,14 +4,9 @@ public struct KodosiIcon: Hashable, Sendable {
     let name: String
     private let solid: String
 
-    init(key: String) {
+    init(key: String, hasFill: Bool = false) {
         name = "kodosi.\(key)"
-        solid = "kodosi.\(key).fill"
-    }
-
-    init(place: String) {
-        name = "kodosi.place.\(place)"
-        solid = name
+        solid = hasFill ? "\(name).fill" : name
     }
 
     private init(solid: String) {
