@@ -880,12 +880,16 @@ async fn input_stays_whole_and_in_order_when_its_caller_stops_waiting() {
 async fn a_pasted_picture_is_kept_once_and_its_path_and_those_of_files_go_in_as_the_program_asked()
 {
     let (session, _changes, _root) = shell(
-        r"stty raw -echo
+        r"read -r start; stty raw -echo
 printf '\033[?2004hPASTE-READY'
 exec /bin/cat",
     )
     .await;
     let mut subscription = session.subscribe().await.expect("subscribe");
+    session
+        .write_input(subscription.connection_id, Bytes::from_static(b"start\n"))
+        .await
+        .expect("release shell");
     wait_text(&mut subscription, b"PASTE-READY").await;
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     bytes.resize(70_000, 5);
