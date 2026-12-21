@@ -1,7 +1,7 @@
 use std::{path::Path, process::Stdio, time::Duration};
 
 use serde_json::Value;
-use tokio::io::AsyncReadExt as _;
+use tokio::io::{AsyncRead, AsyncReadExt as _};
 
 use super::{
     Agent, AgentModel, AgentModels, AgentOption, ModelContext, Runner,
@@ -97,28 +97,33 @@ pub(super) async fn run(
     let group = child
         .id()
         .and_then(|pid| kodosi_os::process::Group::of(pid).ok());
-    let stdout = child.stdout.take()?;
-    let mut output = Vec::new();
-    let succeeded = tokio::time::timeout(RUN_TIME, async {
-        stdout
-            .take(MAX_OUTPUT as u64 + 1)
-            .read_to_end(&mut output)
-            .await
-            .ok()?;
-        if output.len() > MAX_OUTPUT {
-            return None;
-        }
-        child.wait().await.ok().map(|status| status.success())
+    let mut stdout = child.stdout.take()?;
+    let result = tokio::time::timeout(RUN_TIME, async {
+        let output = bounded_output(&mut stdout).await?;
+        Some((child.wait().await.ok()?, output))
     })
     .await
     .ok()
     .flatten();
-    if succeeded.is_none()
+    if result.is_none()
         && let Some(group) = &group
     {
         group.end(true);
     }
-    succeeded?.then(|| without_escapes(&String::from_utf8_lossy(&output)))
+    let (status, output) = result?;
+    status
+        .success()
+        .then(|| without_escapes(&String::from_utf8_lossy(&output)))
+}
+
+pub(super) async fn bounded_output(stdout: &mut (impl AsyncRead + Unpin)) -> Option<Vec<u8>> {
+    let mut output = Vec::new();
+    stdout
+        .take(MAX_OUTPUT as u64 + 1)
+        .read_to_end(&mut output)
+        .await
+        .ok()?;
+    (output.len() <= MAX_OUTPUT).then_some(output)
 }
 
 async fn copilot_server(facts: &Facts, program: Option<&Path>, home: &Path) -> Option<Value> {

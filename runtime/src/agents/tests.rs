@@ -276,19 +276,20 @@ fn antigravity_shows_its_quota_only_while_it_is_signed_in() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn an_oversized_model_list_is_refused() {
-    let facts = Facts {
-        path: None,
-        variables: Vec::new(),
-        definitions: Vec::new(),
-    };
-    let output = tempfile::NamedTempFile::new().unwrap();
-    output.as_file().set_len(5 * 1024 * 1024).unwrap();
-    let file = output.path().to_str().unwrap();
-    assert_eq!(
-        models::run(&facts, Some(Path::new("/bin/cat")), &[file]).await,
-        None
-    );
+async fn endless_model_output_is_refused_while_the_producer_is_still_running() {
+    use tokio::io::AsyncReadExt as _;
+
+    let mut child = tokio::process::Command::new("/usr/bin/yes")
+        .stdout(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    // Bound the test itself even if the production limit regresses.
+    let mut output = child.stdout.take().unwrap().take(5 * 1024 * 1024);
+    assert!(models::bounded_output(&mut output).await.is_none());
+    assert!(output.limit() > 0);
+    assert!(child.try_wait().unwrap().is_none());
+    child.kill().await.unwrap();
 }
 
 #[cfg(unix)]
