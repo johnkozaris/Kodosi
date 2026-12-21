@@ -57,21 +57,22 @@ pub(super) trait Transport: Send {
 }
 
 pub(super) const INCOMING_BYTES: usize = 16 * 1024 * 1024;
+const INCOMING_FRAMES: usize = 16 * 1024;
 
 pub(super) struct Delivery {
-    frames: mpsc::UnboundedSender<Result<Bytes>>,
+    frames: mpsc::Sender<Result<Bytes>>,
     waiting: Arc<AtomicUsize>,
 }
 
 pub(super) struct Inbox {
-    frames: mpsc::UnboundedReceiver<Result<Bytes>>,
+    frames: mpsc::Receiver<Result<Bytes>>,
     waiting: Arc<AtomicUsize>,
 }
 
-// The device pipe and the ordered route each have their own byte budget.
-// Dropping the sole sender drains admitted frames before reporting EOF.
+// Bound both tiny frames and large payloads. The sole sender reserves the
+// last slot for a refusal, delivered after all previously admitted frames.
 pub(super) fn inbox() -> (Delivery, Inbox) {
-    let (send, receive) = mpsc::unbounded_channel();
+    let (send, receive) = mpsc::channel(INCOMING_FRAMES + 1);
     let waiting = Arc::new(AtomicUsize::new(0));
     (
         Delivery {
@@ -87,7 +88,9 @@ pub(super) fn inbox() -> (Delivery, Inbox) {
 
 impl Delivery {
     pub(super) fn push(&mut self, bytes: Bytes, optional: bool) -> Result<bool> {
-        if self.waiting.load(Ordering::Acquire) + bytes.len() > INCOMING_BYTES {
+        if self.frames.capacity() <= 1
+            || self.waiting.load(Ordering::Acquire) + bytes.len() > INCOMING_BYTES
+        {
             return if optional {
                 Ok(false)
             } else {
@@ -95,12 +98,12 @@ impl Delivery {
             };
         }
         self.waiting.fetch_add(bytes.len(), Ordering::AcqRel);
-        self.frames.send(Ok(bytes)).map_err(|_| Error::Closed)?;
+        self.frames.try_send(Ok(bytes)).map_err(|_| Error::Closed)?;
         Ok(true)
     }
 
     pub(super) fn fail(self, error: Error) {
-        drop(self.frames.send(Err(error)));
+        drop(self.frames.try_send(Err(error)));
     }
 }
 
@@ -635,6 +638,21 @@ pub(super) mod tests {
         async fn receive(&mut self) -> Result<Option<Bytes>> {
             Ok(self.incoming.recv().await.map(Bytes::from))
         }
+    }
+
+    #[tokio::test]
+    async fn empty_frames_cannot_crowd_out_the_final_refusal() {
+        let (mut delivery, mut inbox) = inbox();
+        for _ in 0..INCOMING_FRAMES {
+            assert!(delivery.push(Bytes::new(), true).unwrap());
+        }
+        assert!(!delivery.push(Bytes::new(), true).unwrap());
+        assert!(delivery.push(Bytes::new(), false).is_err());
+        delivery.fail(Error::Closed);
+        for _ in 0..INCOMING_FRAMES {
+            assert_eq!(inbox.receive().await.unwrap(), Some(Bytes::new()));
+        }
+        assert!(matches!(inbox.receive().await, Err(Error::Closed)));
     }
 
     #[test]

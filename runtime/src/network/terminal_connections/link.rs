@@ -1,6 +1,6 @@
 use std::{mem::DropGuard, sync::atomic::AtomicU64};
 
-use tokio::sync::watch;
+use tokio::{runtime::Handle, sync::watch};
 
 use super::{channel::Transport, *};
 use crate::{
@@ -63,6 +63,7 @@ struct Hosting {
 
 #[derive(Clone)]
 struct Outgoing {
+    runtime: Handle,
     control: mpsc::UnboundedSender<Message>,
     frames: mpsc::Sender<Message>,
 }
@@ -165,7 +166,7 @@ impl Drop for Hosted {
 pub(crate) struct Pipe {
     id: Uuid,
     link: Arc<Link>,
-    frames: mpsc::Sender<Message>,
+    outgoing: Outgoing,
     incoming: channel::Inbox,
 }
 
@@ -180,7 +181,7 @@ impl Transport for Pipe {
         &self,
         bytes: &'a mut Option<Vec<u8>>,
     ) -> impl Future<Output = Result<()>> + Send + use<'a> {
-        let frames = self.frames.clone();
+        let frames = self.outgoing.frames.clone();
         let id = self.id;
         async move {
             let permit = tokio::time::timeout(SEND, frames.reserve())
@@ -210,13 +211,16 @@ impl Drop for Pipe {
             .lock()
             .is_ok_and(|mut shared| shared.routes.remove(&self.id).is_some());
         if open {
-            let (frames, close) = (
-                self.frames.clone(),
-                text(&json!({"type":"close","pipe":self.id})),
-            );
-            tokio::spawn(async move {
-                let _sent = tokio::time::timeout(SEND, frames.send(close)).await;
-            });
+            // Close follows this pipe’s final frames, even when a client thread drops it.
+            let close = text(&json!({"type":"close","pipe":self.id}));
+            if let Err(mpsc::error::TrySendError::Full(close)) =
+                self.outgoing.frames.try_send(close)
+            {
+                let frames = self.outgoing.frames.clone();
+                self.outgoing.runtime.spawn(async move {
+                    let _sent = tokio::time::timeout(SEND, frames.send(close)).await;
+                });
+            }
         }
     }
 }
@@ -433,7 +437,7 @@ impl Link {
         Pipe {
             id,
             link: Arc::clone(self),
-            frames: outgoing.frames.clone(),
+            outgoing: outgoing.clone(),
             incoming: received,
         }
     }
@@ -734,6 +738,7 @@ pub(crate) async fn run(
     let (frames, mut waiting) = mpsc::channel(WAITING_FRAMES);
     let link = Arc::clone(&network.inner.link);
     link.connected(Outgoing {
+        runtime: Handle::current(),
         control: control.clone(),
         frames,
     });
@@ -831,7 +836,11 @@ mod tests {
     fn connect(link: &Arc<Link>) -> mpsc::UnboundedReceiver<Message> {
         let (control, controls) = mpsc::unbounded_channel();
         let (frames, _waiting) = mpsc::channel(1);
-        link.connected(Outgoing { control, frames });
+        link.connected(Outgoing {
+            runtime: Handle::current(),
+            control,
+            frames,
+        });
         controls
     }
 
@@ -843,8 +852,8 @@ mod tests {
         messages
     }
 
-    #[test]
-    fn each_new_device_connection_hears_the_terminal_and_then_its_status() {
+    #[tokio::test]
+    async fn each_new_device_connection_hears_the_terminal_and_then_its_status() {
         let link = Arc::new(Link::default());
         let hosted = link.host(Uuid::now_v7(), Uuid::now_v7());
         let status = TerminalStatus {
@@ -891,6 +900,28 @@ mod tests {
         let sent = messages(&mut controls);
         assert_eq!(sent[1]["type"], "open");
         assert_eq!(sent[1]["pipe"], pipe.to_string());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dropping_a_pipe_on_another_thread_closes_it_after_queued_data() {
+        let link = Arc::new(Link::default());
+        let (control, _controls) = mpsc::unbounded_channel();
+        let (frames, mut waiting) = mpsc::channel(1);
+        link.connected(Outgoing {
+            runtime: Handle::current(),
+            control,
+            frames,
+        });
+        let pipe = link.call("computer").await.unwrap();
+        let id = pipe.id();
+        pipe.send(&mut Some(vec![1])).await.unwrap();
+        std::thread::spawn(move || drop(pipe)).join().unwrap();
+        assert!(waiting.try_recv().unwrap().is_binary());
+        let closed = tokio::time::timeout(SEND, waiting.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(closed, text(&json!({"type":"close","pipe":id})));
     }
 
     #[tokio::test]
