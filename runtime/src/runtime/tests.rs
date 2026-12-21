@@ -237,24 +237,30 @@ async fn slow_login_does_not_block_local_terminal_or_runtime_observation() {
             request_id: Uuid::now_v7().to_string(),
         })
         .await;
-    let (_socket, _) = timeout(Duration::from_secs(3), listener.accept())
+    let (mut socket, _) = timeout(Duration::from_secs(10), listener.accept())
         .await
         .unwrap()
         .unwrap();
-    let (_, _) = timeout(Duration::from_millis(500), runtime.handle.observe())
-        .await
-        .expect("login blocked registry")
-        .unwrap();
-    runtime
-        .handle
-        .input(
-            session,
-            incarnation,
-            terminal.connection_id,
-            Bytes::from_static(b"printf 'during-%s\\n' login\n"),
-        )
-        .unwrap();
-    receive_text(&mut terminal, b"during-login").await;
+    // Require real terminal output while the identity provider still has the
+    // request open. Scheduling speed on the test machine is irrelevant.
+    let mut sink = tokio::io::sink();
+    tokio::select! {
+        biased;
+        _ = tokio::io::copy(&mut socket, &mut sink) => panic!("login ended before the terminal responded"),
+        () = async {
+            runtime.handle.observe().await.unwrap();
+            runtime
+                .handle
+                .input(
+                    session,
+                    incarnation,
+                    terminal.connection_id,
+                    Bytes::from_static(b"printf 'during-%s\\n' login\n"),
+                )
+                .unwrap();
+            receive_text(&mut terminal, b"during-login").await;
+        } => {}
+    }
     timeout(Duration::from_secs(12), runtime.shutdown())
         .await
         .expect("shutdown waited for login HTTP timeout");
@@ -332,12 +338,14 @@ async fn a_stale_epoch_creates_nothing_and_hears_why() {
 
 #[cfg(feature = "host")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn create_retry_is_exact_and_does_not_launch_a_second_process() {
+async fn session_creation_reuses_only_an_identical_request_and_publishes_before_reply() {
     let runtime = TestRuntime::new().await;
-    let command = Command::CreateSession {
-        request_id: Uuid::now_v7().to_string(),
-        name: "same".to_owned(),
-        working_dir: None,
+    let (_, mut events) = runtime.handle.observe().await.unwrap();
+    let request_id = Uuid::now_v7().to_string();
+    let create = |working_dir| Command::CreateSession {
+        request_id: request_id.clone(),
+        name: "ordered".to_owned(),
+        working_dir,
         project_id: None,
         resume: None,
         branch: None,
@@ -348,30 +356,54 @@ async fn create_retry_is_exact_and_does_not_launch_a_second_process() {
         like: None,
         size: None,
     };
-    let (_, mut events) = runtime.handle.observe().await.unwrap();
-    runtime.send(command.clone()).await;
-    for _ in 0..2 {
-        runtime.send(command.clone()).await;
-        timeout(Duration::from_secs(5), async {
-            while events.recv().await.unwrap().event.kind() != "session.result" {}
-        })
-        .await
-        .expect("session receipt");
-    }
+    // The duplicate may arrive while the first request is still in progress.
+    // Once creation finishes, the same request must return the very same id.
+    runtime.send(create(None)).await;
+    runtime.send(create(None)).await;
+    let mut listed = None;
+    let mut created = None;
+    timeout(Duration::from_secs(10), async {
+        for attempt in 0..4 {
+            match attempt {
+                2 => runtime.send(create(None)).await,
+                3 => runtime.send(create(Some(ROOT.into()))).await,
+                _ => {}
+            }
+            loop {
+                let event = events.recv().await.unwrap().event;
+                if let crate::EventBody::SessionsSnapshot { sessions } = &event {
+                    listed = sessions
+                        .iter()
+                        .find(|s| s.name == "ordered")
+                        .map(|s| s.id.clone());
+                }
+                if event.request_id() != Some(&request_id) || !event.is_answer() {
+                    continue;
+                }
+                match event {
+                    crate::EventBody::SessionResult {
+                        session_id: Some(id),
+                        ..
+                    } if attempt < 3 => {
+                        assert_eq!(listed.as_ref(), Some(&id));
+                        assert_eq!(created.get_or_insert(id.clone()), &id);
+                    }
+                    crate::EventBody::SessionError { .. } if attempt == 0 || attempt == 3 => {}
+                    _ => panic!("unexpected creation receipt for attempt {attempt}"),
+                }
+                break;
+            }
+        }
+    })
+    .await
+    .expect("missing creation receipt");
     let snapshot = runtime.handle.snapshot().await.unwrap();
-    let sessions = snapshot
-        .iter()
-        .find(|event| event.event.kind() == "sessions.snapshot")
-        .unwrap();
-    assert_eq!(
-        serde_json::to_value(sessions).unwrap()["sessions"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    let count = snapshot.iter().find_map(|event| match &event.event {
+        crate::EventBody::SessionsSnapshot { sessions } => Some(sessions.len()),
+        _ => None,
+    });
+    assert_eq!(count, Some(1));
     runtime.shutdown().await;
-    drop(runtime);
 }
 
 #[cfg(feature = "host")]
@@ -1809,58 +1841,6 @@ async fn closed_remote_is_not_reported_connected_and_old_close_cannot_replace_ne
     });
     assert_eq!(runtime.remote(id).unwrap().instance_id, new_instance);
     runtime.remote(id).unwrap().disconnect();
-}
-
-#[cfg(feature = "host")]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn create_completion_publishes_catalog_before_its_result_and_retry_checks_directory() {
-    let runtime = TestRuntime::new().await;
-    let (_, mut events) = runtime.handle.observe().await.unwrap();
-    let request_id = Uuid::now_v7().to_string();
-    let command = Command::CreateSession {
-        request_id: request_id.clone(),
-        name: "ordered".to_owned(),
-        working_dir: None,
-        project_id: None,
-        resume: None,
-        branch: None,
-        worktrees: None,
-        command: None,
-        agent: None,
-        prompt: None,
-        like: None,
-        size: None,
-    };
-    runtime.send(command).await;
-    assert_eq!(created(&mut events, &request_id).await["name"], "ordered");
-    runtime
-        .send(Command::CreateSession {
-            request_id: request_id.clone(),
-            name: "ordered".to_owned(),
-            working_dir: Some(ROOT.to_owned()),
-            project_id: None,
-            resume: None,
-            branch: None,
-            worktrees: None,
-            command: None,
-            agent: None,
-            prompt: None,
-            like: None,
-            size: None,
-        })
-        .await;
-    timeout(Duration::from_secs(2), async {
-        loop {
-            let event = serde_json::to_value(events.recv().await.unwrap()).unwrap();
-            if event["type"] == "session.error" && event["requestId"] == request_id {
-                break;
-            }
-        }
-    })
-    .await
-    .unwrap();
-    runtime.shutdown().await;
-    drop(runtime);
 }
 
 fn first_snapshot() -> crate::network::RemoteUpdate {
