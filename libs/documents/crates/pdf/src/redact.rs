@@ -321,6 +321,39 @@ fn unsure(name: &[u8]) -> String {
     )
 }
 
+fn check_text(
+    document: &Document,
+    resources: &Dictionary,
+    operation: &Operation,
+) -> Result<(), String> {
+    let operands = operation.operands.as_slice();
+    match operation.operator.as_str() {
+        // State::advance_text estimates glyph bounds at the baseline.
+        "Ts" if !matches!(operands, [rise] if number_of(rise) == Some(0.0)) => {
+            return Err(unsure(b"raised or lowered text"));
+        }
+        "BDC" | "DP" => {
+            // These properties survive removal of both the glyphs and StructTreeRoot.
+            let properties = match operands {
+                [Object::Name(_), Object::Dictionary(inline)] => Some(inline),
+                [Object::Name(_), Object::Name(name)] => resources
+                    .get_deref(b"Properties", document)
+                    .and_then(Object::as_dict)
+                    .and_then(|names| names.get_deref(name, document))
+                    .and_then(Object::as_dict)
+                    .ok(),
+                _ => None,
+            }
+            .ok_or_else(|| unsure(b"marked content with unreadable properties"))?;
+            if properties.has(b"ActualText") || properties.has(b"Alt") {
+                return Err(unsure(b"marked content with alternate text"));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 fn failed(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
@@ -409,6 +442,7 @@ impl Redaction<'_> {
         let mut path_has_clip = false;
 
         for operation in operations {
+            check_text(self.document, resources, &operation)?;
             if path_points_of(&operation, state.graphics, &mut path_points) {
                 path_ops.push(operation);
                 continue;

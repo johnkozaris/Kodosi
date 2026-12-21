@@ -404,6 +404,58 @@ fn a_redaction_refuses_a_page_that_draws_what_it_cannot_look_into() {
 }
 
 #[test]
+fn redaction_refuses_text_it_cannot_locate_or_remove() {
+    let file_with = |content: &str, tag: Dictionary| {
+        let mut document = Document::load_mem(&pdf_file()).unwrap();
+        let page = document.get_pages()[&1];
+        let resources = document.get_page_resources(page).unwrap().1[0];
+        let property = document.add_object(tag);
+        let properties = document.add_object(dictionary! { "Tag" => property });
+        document
+            .get_dictionary_mut(resources)
+            .unwrap()
+            .set("Properties", properties);
+        document
+            .change_page_content(page, content.as_bytes().to_vec())
+            .unwrap();
+        let mut file = Vec::new();
+        document.save_to(&mut file).unwrap();
+        file
+    };
+    for content in [
+        "/Span << /ActualText (secret number public) >> BDC BT /F1 12 Tf 72 600 Td (secret number) Tj 380 0 Td (public) Tj ET EMC",
+        "/Span << /Alt (secret number) >> DP BT /F1 12 Tf 72 600 Td (secret number) Tj ET",
+        "/Span /Missing BDC BT /F1 12 Tf 72 600 Td (secret number) Tj ET EMC",
+        "BT /F1 12 Tf 72 500 Td 100 Ts (secret number) Tj ET",
+        "BT /F1 12 Tf 72 700 Td -100 Ts (secret number) Tj ET",
+    ] {
+        let file = file_with(content, Dictionary::new());
+        let mut model = read(&file);
+        assert!(
+            matches!(redacted(&mut model), Err(Refused::Invalid(_))),
+            "{content}"
+        );
+        assert_eq!(saved(&model, &file), file);
+    }
+
+    let tagged = "/Span /Tag BDC BT /F1 12 Tf 72 600 Td 0 Ts (secret number) Tj ET EMC";
+    let file = file_with(
+        tagged,
+        dictionary! { "Alt" => Object::string_literal("secret number") },
+    );
+    let mut model = read(&file);
+    assert!(matches!(redacted(&mut model), Err(Refused::Invalid(_))));
+    assert_eq!(saved(&model, &file), file);
+
+    let file = file_with(tagged, dictionary! { "MCID" => 1 });
+    let mut model = read(&file);
+    redacted(&mut model).unwrap();
+    let result = saved(&model, &file);
+    assert!(!contains_bytes(&result, b"secret number"));
+    assert!(!text_of(&result, 1).contains("secret number"));
+}
+
+#[test]
 fn a_redaction_removes_shifted_tj_text_vectors_and_preserves_shared_forms_on_other_pages() {
     let mut document = Document::with_version("1.7");
     let pages = document.new_object_id();
