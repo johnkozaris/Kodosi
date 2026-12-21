@@ -76,6 +76,10 @@ impl Viewing {
         self.asked_at = Some(now);
     }
 
+    pub(crate) const fn has_received_frame(&self) -> bool {
+        self.last.is_some()
+    }
+
     pub(crate) fn arrived(&mut self, id: u32, kind: FrameKind, now: Instant) -> Arrival {
         self.heard_at = Some(now);
         if self.holds == Holds::Stream && self.last.map(|last| last.wrapping_add(1)) != Some(id) {

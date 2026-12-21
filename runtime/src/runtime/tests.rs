@@ -1444,7 +1444,9 @@ fn picture(id: u32, kind: stream::FrameKind) -> Vec<u8> {
 }
 
 async fn said(requests: &mut mpsc::Receiver<crate::network::TestRemoteRequest>) -> Value {
-    let part = pipe_part(requests).await;
+    let part = timeout(Duration::from_secs(5), pipe_part(requests))
+        .await
+        .expect("the viewer never sent the expected receipt or request");
     serde_json::from_slice(&part[1..]).unwrap()
 }
 
@@ -1470,7 +1472,7 @@ async fn a_full_display_does_not_block_replacing_the_viewer_or_closing_the_strea
         drop(frames.reserve_many(frames.max_capacity()).await.unwrap());
         assert_eq!(display.shown.capacity(), 0);
     };
-    fill(&watch).await;
+    timeout(Duration::from_secs(5), fill(&watch)).await.unwrap();
     let mut replacement = watched(&mut runtime, &video).await;
     timeout(Duration::from_secs(5), async {
         watch.took.closed().await;
@@ -1481,7 +1483,9 @@ async fn a_full_display_does_not_block_replacing_the_viewer_or_closing_the_strea
     })
     .await
     .expect("stalled display kept the replacement from watching");
-    fill(&replacement).await;
+    timeout(Duration::from_secs(5), fill(&replacement))
+        .await
+        .unwrap();
     runtime
         .close_document(&Command::DocumentClose {
             request_id: Uuid::now_v7().to_string(),
@@ -1492,6 +1496,42 @@ async fn a_full_display_does_not_block_replacing_the_viewer_or_closing_the_strea
         .await
         .expect("a closed pipe retained the stream");
     assert!(replacement.took.is_closed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_viewer_after_unwatch_cannot_decode_against_the_previous_picture() {
+    use crate::video::{Shown, Took};
+    use stream::FrameKind::{Delta, Key};
+    let (mut runtime, _root) = registry_fixture();
+    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
+    let video = open_pipe(&mut runtime, remote.id, "browser");
+    let mut watch = watched(&mut runtime, &video).await;
+    attempt_finished(&mut runtime).await;
+    let frames = pipe_opened(&mut requests).await;
+    timeout(Duration::from_secs(5), async {
+        frames.send(picture(1, Key)).await.unwrap();
+        assert_eq!(
+            watch.shown.recv().await,
+            Some(Shown::Frame(picture(1, Key).into()))
+        );
+        watch.took.send(Took::Taken).await.unwrap();
+        assert_eq!(said(&mut requests).await, acknowledged(1));
+        drop(watch.took);
+        assert_eq!(watch.shown.recv().await, None);
+
+        let mut next = watched(&mut runtime, &video).await;
+        frames.send(picture(2, Delta)).await.unwrap();
+        assert_eq!(said(&mut requests).await, json!({"type":"keyframe"}));
+        assert_eq!(said(&mut requests).await, acknowledged(2));
+        frames.send(picture(3, Key)).await.unwrap();
+        assert_eq!(
+            next.shown.recv().await,
+            Some(Shown::Frame(picture(3, Key).into()))
+        );
+    })
+    .await
+    .expect("a new decoder waited on the previous viewer");
 }
 
 #[tokio::test(start_paused = true)]

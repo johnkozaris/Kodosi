@@ -831,7 +831,9 @@ impl Video {
 
     fn watched(&mut self, outlet: Outlet) {
         self.at_app = None;
-        if self.outlet.replace(outlet).is_some() {
+        self.outlet = Some(outlet);
+        // FFI can retire the previous outlet before the new decoder arrives.
+        if self.viewing.has_received_frame() {
             self.viewing.failed(Instant::now());
             self.ask();
         }
