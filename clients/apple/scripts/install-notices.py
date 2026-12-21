@@ -27,7 +27,7 @@ MAC_GHOSTTY_FILES = (
     "LICENSE",
     "LICENSE-GHOSTTY",
     "THIRD_PARTY_NOTICES.md",
-    "scripts/relink-libintl.sh",
+    "ThirdPartyNotices/inventory.json",
     "Vendor/GhosttyKit.xcframework/macos-arm64/libghostty.a",
 )
 SOURCE_ARCHIVES = PurePosixPath("ThirdPartyNotices/corresponding-source")
@@ -59,10 +59,16 @@ def notice_files(platform: str, ghostty: Path) -> dict[str, Path]:
         files = {source.name: source for source in [*artwork, *mac]}
         fonts = sorted((repository_root() / "clients/assets/fonts").glob("*.txt"))
         files.update({f"Fonts/{source.name}": source for source in fonts})
-        files.update({f"GhosttyNativeNotices/{name}": ghostty / name for name in MAC_GHOSTTY_FILES})
-        for source in sorted((ghostty / "ThirdPartyNotices").rglob("*")):
-            if source.is_file():
-                files[f"GhosttyNativeNotices/{source.relative_to(ghostty).as_posix()}"] = source
+        # The inventory lists the source archives, their manifests and the relinking script.
+        # The unpacked sources beside the archives are build inputs only.
+        inventory = json.loads((ghostty / "ThirdPartyNotices/inventory.json").read_text(encoding="utf-8"))
+        names = {*MAC_GHOSTTY_FILES, *inventory["complianceArtifacts"]}
+        names.update(notice["path"] for notice in inventory["notices"].values())
+        for name in sorted(names):
+            source = ghostty / name
+            if Path(name).is_absolute() or ".." in Path(name).parts or not source.resolve().is_relative_to(ghostty.resolve()):
+                raise SystemExit(f"[!] notices: unexpected Ghostty resource {name}")
+            files[f"GhosttyNativeNotices/{name}"] = source
         return files
     absent = absent_files(ghostty, IOS_SLICES[platform])
     files = {f"Notices/{source.name}": source for source in artwork}
