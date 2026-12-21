@@ -52,6 +52,7 @@ class SessionChat final : public QObject {
     Q_PROPERTY(QVariantList settings READ settings NOTIFY settingsChanged FINAL)
     Q_PROPERTY(QVariantList peers READ peers NOTIFY peersChanged FINAL)
     Q_PROPERTY(QString draft READ draft WRITE setDraft NOTIFY draftChanged FINAL)
+    Q_PROPERTY(quint64 draftVersion READ draftVersion NOTIFY attachedChanged FINAL)
     Q_PROPERTY(bool literalDraft READ literalDraft NOTIFY draftChanged FINAL)
     Q_PROPERTY(QVariantList pictures READ pictures NOTIFY attachedChanged FINAL)
     Q_PROPERTY(QVariantList files READ files NOTIFY attachedChanged FINAL)
@@ -91,6 +92,7 @@ public:
     [[nodiscard]] QVariantList settings() const { return m_settings; }
     [[nodiscard]] QVariantList peers() const { return m_peers; }
     [[nodiscard]] QString draft() const;
+    [[nodiscard]] quint64 draftVersion() const { return m_draftVersion; }
     [[nodiscard]] bool literalDraft() const { return m_literalDraft; }
     void setDraft(const QString& draft);
     Q_INVOKABLE void write(const QString& words, bool replace = false);
@@ -222,6 +224,8 @@ private:
         quint64 draftVersion = 0;
         QString request;
         QString draft;
+        QString draftKey;
+        bool literal = false;
         QStringList pictures;
         QStringList files;
     };
@@ -243,7 +247,8 @@ private:
     void finishDraft(const QJsonObject& event);
     void recoverReply(const QString& words);
     void saveDraft();
-    void storeDraft(const QString& operation, QJsonObject fields);
+    bool sendingCurrentDraft() const { return sending() && m_sent.draftVersion == m_draftVersion; }
+    void storeDraft(const QString& key, const QString& operation, QJsonObject fields);
     [[nodiscard]] bool addFilesOf(const QMimeData& mime);
     void clearAttachments();
     void prepare(Waiting waiting);

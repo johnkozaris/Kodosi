@@ -2402,6 +2402,7 @@ async fn only_the_app_that_asks_for_its_chat_draft_can_read_it() {
         request_id: Uuid::now_v7().to_string(),
         session_id: session_id.clone(),
         key: key.clone(),
+        expected: None,
         draft: crate::protocol::ChatDraft {
             text: text.to_owned(),
             literal: true,

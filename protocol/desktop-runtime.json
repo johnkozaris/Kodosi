@@ -12848,6 +12848,38 @@
             ],
             "type": "object"
           },
+          "expected": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "literal": {
+                    "type": "boolean"
+                  },
+                  "quote": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "key": {
             "type": "string"
           },

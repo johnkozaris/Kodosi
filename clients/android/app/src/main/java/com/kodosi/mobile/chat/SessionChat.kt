@@ -298,7 +298,8 @@ class SessionChat internal constructor(
     }
 
     private val messageBegun: Boolean
-        get() = sending.value || attachments.items.isNotEmpty() || attachments.preparing > 0 || attempt.value != null
+        get() = sendingDraft === attachments || attachments.items.isNotEmpty() ||
+            attachments.preparing > 0 || attempt.value != null
 
     private fun followDraft(key: String?, snapshot: Boolean) {
         if (key == draftKey) {
@@ -349,6 +350,20 @@ class SessionChat internal constructor(
                 draft.setTextAndPlaceCursorAtEnd(saved)
             }
             if (fallback != null) recoverWords(fallback)
+        }
+    }
+
+    private fun acknowledgeDraft(key: String?, submitted: String, literal: Boolean) {
+        if (key == null) return
+        store.acknowledgeDraft(session, key, submitted, literal)
+        if (key != draftKey) return
+        if (readingDraft?.isActive == true) {
+            readingDraft?.cancel()
+            readDraft(key)
+        } else if (draft.text.toString() == submitted && literalDraft == literal) {
+            savedText = ""
+            literalText = null
+            draft.clearText()
         }
     }
 
@@ -509,6 +524,7 @@ class SessionChat internal constructor(
             return true
         }
         val batch = attachments
+        val submittedLiteral = literalDraft
         val sent = batch.items
         val pipe = link?.pipe ?: return false
         if ((words.isEmpty() && sent.isEmpty()) || attachments.preparing > 0 || missingFiles.isNotEmpty()) return false
@@ -532,7 +548,9 @@ class SessionChat internal constructor(
                     literal = message.literal
                 )
                 val currentText = draft.text
-                if (sameDraft(target) && typed.isNotEmpty() && currentText.startsWith(typed)) {
+                if (batch !== attachments || !sameDraft(target)) {
+                    acknowledgeDraft(target.draftKey, typed, submittedLiteral)
+                } else if (typed.isNotEmpty() && currentText.startsWith(typed)) {
                     val space = currentText.getOrNull(typed.length) == ' ' &&
                         currentText.getOrNull(typed.length + 1)?.isWhitespace() != true
                     draft.edit { replace(0, if (space) typed.length + 1 else typed.length, "") }

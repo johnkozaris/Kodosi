@@ -110,16 +110,23 @@ impl Drafts {
         }
         draft.text.push_str(words);
         draft.literal |= draft.text.trim_start().starts_with('/');
-        self.put(key, &draft);
+        self.put(key, &draft, None);
     }
 
-    pub(super) fn put(&mut self, key: Key, draft: &ChatDraft) {
-        if self.get(&key) == Some(draft) {
+    // A receipt that outlives the editor may clear only the draft it submitted.
+    // An oversized edit is not a request to delete the last saved copy.
+    pub(super) fn put(&mut self, key: Key, draft: &ChatDraft, expected: Option<&ChatDraft>) {
+        let saved = self.get(&key);
+        let length = size(draft);
+        if length > crate::chat::MOST_MESSAGE
+            || saved == Some(draft)
+            || (expected.is_some() && saved != expected)
+        {
             return;
         }
         let before = self.entries.len();
         self.entries.retain(|saved| saved.key != key);
-        if !(1..=crate::chat::MOST_MESSAGE).contains(&size(draft)) {
+        if length == 0 {
             if before != self.entries.len() {
                 self.save();
             }
@@ -209,7 +216,7 @@ mod tests {
             literal: true,
             quote: None,
         };
-        runtime.drafts.put(key, &draft);
+        runtime.drafts.put(key, &draft, None);
         runtime.drafts.saved().await;
         let mut again = Drafts::load(&data);
         let mut restart = session(&next.to_string(), json!({"restoredFrom":id}));
@@ -230,8 +237,22 @@ mod tests {
                 .get(&runtime.draft_key(&next.to_string(), "two").unwrap())
                 .is_none()
         );
-        draft.text.clear();
-        again.put(key, &draft);
+        let current = || runtime.draft_key(&next.to_string(), "one").unwrap();
+        let oversize = ChatDraft {
+            text: "x".repeat(crate::chat::MOST_MESSAGE - 1),
+            quote: Some("ab".into()),
+            literal: false,
+        };
+        again.put(current(), &oversize, None);
+        again.saved().await;
+        assert_eq!(Drafts::load(&data).get(&key), Some(&draft));
+
+        let sent = draft.clone();
+        draft.text.push_str("edited later");
+        again.put(current(), &draft, None);
+        again.put(current(), &ChatDraft::default(), Some(&sent));
+        assert_eq!(again.get(&key), Some(&draft));
+        again.put(key, &ChatDraft::default(), Some(&draft));
         again.saved().await;
         assert!(Drafts::load(&data).entries.is_empty());
     }

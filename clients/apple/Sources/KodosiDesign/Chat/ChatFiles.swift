@@ -103,6 +103,7 @@ public struct ChatDraftFiles: View {
                         .accessibilityIdentifier("\(identifier).draft.picture.\(index)")
                         .overlay(alignment: .topTrailing) {
                             removeKey("\(identifier).draft.picture.remove.\(index)") { attachments.remove(picture) }
+                                .disabled(attachments.inFlight.contains(picture.id))
                         }
                 }
                 ForEach(Array(attachments.files.enumerated()), id: \.element.id) { index, file in
@@ -110,6 +111,7 @@ public struct ChatDraftFiles: View {
                         .accessibilityIdentifier("\(identifier).draft.file.\(index)")
                         .overlay(alignment: .topTrailing) {
                             removeKey("\(identifier).draft.file.remove.\(index)") { attachments.remove(file) }
+                                .disabled(attachments.inFlight.contains(file.id))
                         }
                 }
                 ForEach(0 ..< attachments.preparing, id: \.self) { index in

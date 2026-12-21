@@ -254,10 +254,11 @@ impl Runtime {
                 session_id,
                 key,
                 draft,
+                expected,
                 ..
             } => {
                 let key = self.draft_key(session_id, key)?;
-                self.drafts.put(key, draft);
+                self.drafts.put(key, draft, expected.as_ref());
             }
             Command::AppendDraft {
                 session_id,

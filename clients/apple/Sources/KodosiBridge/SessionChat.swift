@@ -62,6 +62,12 @@ public final class SessionChat {
         var literal = false
         var quote: String?
 
+        var stored: JSONValue {
+            var fields: [String: JSONValue] = ["text": .string(text), "literal": .bool(literal)]
+            if let quote { fields["quote"] = .string(quote) }
+            return .object(fields)
+        }
+
         func appending(_ words: String) -> Self {
             let joined = TalkWords.joined(text, words)
             return Self(text: joined, literal: joined.drop(while: \.isWhitespace).first == "/", quote: quote)
@@ -326,7 +332,8 @@ public final class SessionChat {
         } else {
             text
         }
-        let typed = message.text
+        let submitted = message
+        let typed = submitted.text
         let sentPictures = attachments.pictures
         let sentFiles = attachments.files
         let ids = sentPictures.map(\.id) + sentFiles.map(\.id)
@@ -334,11 +341,12 @@ public final class SessionChat {
         let literal = literalDraft && words.hasPrefix("/")
         draftMessage = (messageId, ids)
         sendingAttachments = attachments
+        attachments.holdForSend()
         attach()
         attachments.refusal = nil
         Task { [attachments] in
             defer {
-                if attachments !== self.attachments { attachments.discard() }
+                attachments.finishSend()
                 sendingAttachments = nil
                 detach()
             }
@@ -346,8 +354,11 @@ public final class SessionChat {
                 try await link.sendMessage(messageId, words, destination: target.destination, pictures: sentPictures.map(\.data),
                                            files: sentFiles.map(\.url), literal: literal)
                 attachments.sent(sentPictures, sentFiles)
+                guard attachments === self.attachments, sameDraft(as: target) else {
+                    acknowledge(submitted, for: target.draftKey)
+                    return
+                }
                 draftMessage = nil
-                guard sameDraft(as: target) else { return }
                 var next = message
                 if next.quote == sentQuote { next.quote = nil }
                 if !typed.isEmpty, next.text.hasPrefix(typed) {
@@ -397,7 +408,9 @@ public final class SessionChat {
         guard messageDestination == expected, let link else { throw RuntimeError.unavailable }
         attach()
         sendingAttachments = attachments
+        attachments.holdForSend()
         defer {
+            attachments.finishSend()
             sendingAttachments = nil
             detach()
         }
@@ -443,22 +456,37 @@ public final class SessionChat {
             write(held, focus: false)
             return
         }
-        guard let draftKey, let commands = store?.draftCommands(for: self) else { return }
-        var value: [String: JSONValue] = ["text": .string(message.text), "literal": .bool(literalDraft)]
-        if let quote { value["quote"] = .string(quote) }
-        commands.send("chat.saveDraft", ["sessionId": .string(session), "key": .string(draftKey), "draft": .object(value)])
+        if let draftKey { save(message, for: draftKey) }
+    }
+
+    private func save(_ value: Message, for key: String, expected: Message? = nil) {
+        guard let commands = store?.draftCommands(for: self) else { return }
+        var fields: [String: JSONValue] = ["sessionId": .string(session), "key": .string(key), "draft": value.stored]
+        if let expected { fields["expected"] = expected.stored }
+        commands.send("chat.saveDraft", fields)
+    }
+
+    private func acknowledge(_ submitted: Message, for key: String?) {
+        guard let key else { return }
+        save(Message(), for: key, expected: submitted)
+        // The conversation may already be open again in a new editor.
+        guard key == draftKey else { return }
+        if case let .pending(_, fallback) = readingDraft {
+            readDraft(key, fallback: fallback)
+        } else if draftRestored, message == submitted {
+            message = Message()
+            draftRestored = false
+        }
     }
 
     private func replaceAttachments() {
-        // Keep files in use by a send until its own receipt. A late picker
-        // belongs to the old collection and cannot add to the new message.
-        if sendingAttachments !== attachments { attachments.discard() }
+        attachments.discard()
         attachments = DraftAttachments()
         draftMessage = nil
     }
 
     private var messageBegun: Bool {
-        sending || quote != nil || !attachments.isEmpty
+        sendingAttachments === attachments || quote != nil || !attachments.isEmpty
     }
 
     private func followDraft(_ key: String?, snapshot: Bool = false) {
@@ -472,14 +500,19 @@ public final class SessionChat {
             draftRestored = false
             message = Message()
         }
-        guard let key, let commands = store?.draftCommands(for: self) else { return }
+        guard let key else { return }
         draftKey = key
         guard message.text.isEmpty, quote == nil else {
             saveDraft()
             return
         }
+        readDraft(key)
+    }
+
+    private func readDraft(_ key: String, fallback: String? = nil) {
+        guard let commands = store?.draftCommands(for: self) else { return }
         let read = UUID()
-        readingDraft = .pending(read, fallback: nil)
+        readingDraft = .pending(read, fallback: fallback)
         commands.request("chat.draft", ["sessionId": .string(session), "key": .string(key)]) { [weak self] result in
             guard let self, case let .pending(id, fallback) = readingDraft, id == read else { return }
             readingDraft = nil

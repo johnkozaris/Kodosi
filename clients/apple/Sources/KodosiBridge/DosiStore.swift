@@ -235,7 +235,9 @@ public final class DosiStore {
         let pictures = attachments.pictures
         let files = attachments.files
         sending = true
+        attachments.holdForSend()
         defer {
+            attachments.finishSend()
             if attachments === self.attachments {
                 sending = false
             }

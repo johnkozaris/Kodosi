@@ -57,6 +57,18 @@ class ChatStore(
         )
     }
 
+    internal fun acknowledgeDraft(session: String, key: String, text: String, literal: Boolean) {
+        commands.send(
+            "chat.saveDraft",
+            fields(
+                "sessionId" to session,
+                "key" to key,
+                "draft" to fields("text" to ""),
+                "expected" to fields("text" to text, "literal" to literal)
+            )
+        )
+    }
+
     internal fun appendDraft(session: String, key: String, words: String) {
         commands.send("chat.appendDraft", fields("sessionId" to session, "key" to key, "text" to words))
     }

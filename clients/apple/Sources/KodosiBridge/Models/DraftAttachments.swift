@@ -15,6 +15,7 @@ public final class DraftAttachments {
     public private(set) var pictures: [ChatDraftPicture] = []
     public private(set) var files: [ChatDraftFile] = []
     public private(set) var preparing = 0
+    public private(set) var inFlight: Set<UUID> = []
     public internal(set) var refusal: Refusal?
     @ObservationIgnored private var readying: Task<Void, Never>?
     @ObservationIgnored private var discarded = false
@@ -114,12 +115,25 @@ public final class DraftAttachments {
         }
     }
 
+    /// Keep the staged files alive while the host is reading them. New additions
+    /// remain independently editable during that send.
+    func holdForSend() {
+        inFlight = Set(pictures.map(\.id) + files.map(\.id))
+    }
+
+    func finishSend() {
+        inFlight.removeAll()
+        if discarded { sent(pictures, files) }
+    }
+
     public func remove(_ picture: ChatDraftPicture) {
+        guard !inFlight.contains(picture.id) else { return }
         pictures.removeAll { $0 == picture }
         refusal = nil
     }
 
     public func remove(_ file: ChatDraftFile) {
+        guard !inFlight.contains(file.id), files.contains(file) else { return }
         files.removeAll { $0 == file }
         ChatDraftFile.discard([file])
         refusal = nil
@@ -136,6 +150,6 @@ public final class DraftAttachments {
         preparing = 0
         readying = nil
         refusal = nil
-        sent(pictures, files)
+        if inFlight.isEmpty { sent(pictures, files) }
     }
 }

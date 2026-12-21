@@ -834,6 +834,8 @@ pub enum Command {
         session_id: String,
         key: String,
         draft: ChatDraft,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expected: Option<ChatDraft>,
     },
     #[serde(rename = "chat.appendDraft", rename_all = "camelCase")]
     AppendDraft {

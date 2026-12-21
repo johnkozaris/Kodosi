@@ -221,6 +221,41 @@ final class SessionChatTests {
         #expect(!chat.sending && chat.draft == "  indented")
     }
 
+    @Test(arguments: [false, true])
+    func `a late receipt never consumes the replacement editor or revives an accepted draft`(edit: Bool) async throws {
+        try await open()
+        let key = String(repeating: "ab", count: 32)
+        func show(_ destination: String, _ key: String) throws -> Any {
+            chat.receive(Data("""
+            {"snapshot":{"destination":"\(destination)","revision":1,"state":"idle","facts":{"draftKey":"\(key)"},"items":[]}}
+            """.utf8))
+            return try #require(log.take("chat.draft")?["requestId"])
+        }
+
+        _ = try show(UUIDv7.generate(), key)
+        chat.draft = "plan"
+        _ = log.take("chat.saveDraft")
+        try #require(chat.submit())
+        let sent = try await log.next("chat.send")
+        let other = try show(UUIDv7.generate(), String(repeating: "cd", count: 32))
+        let saved = try documentEvent("chat.result", ["requestId": other, "operation": "chat.draft", "draft": ["text": "Other"]])
+        #expect(commands.receive(saved) == .caller)
+        #expect(chat.draft == "Other")
+        let pending = try show(UUIDv7.generate(), key)
+        if edit {
+            chat.draft = "planet"
+            _ = log.take("chat.saveDraft")
+        }
+        let accepted = try documentEvent("chat.result", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
+        #expect(commands.receive(accepted) == .caller)
+        let clear = try await log.next("chat.saveDraft")
+        #expect(clear["key"] as? String == key)
+        #expect((clear["expected"] as? [String: Any])?["text"] as? String == "plan")
+        let outdated = try documentEvent("chat.result", ["requestId": pending, "operation": "chat.draft", "draft": ["text": "plan"]])
+        #expect(commands.receive(outdated) == .caller)
+        #expect(chat.draft == (edit ? "planet" : ""))
+    }
+
     @Test func `answers go only to the current question and never consume the draft`() async throws {
         try await open()
         chat.receive(Data(#"""
