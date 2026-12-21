@@ -26,36 +26,8 @@ struct Area {
     height: f64,
 }
 
-trait Page: Send {
-    fn run(&mut self, script: &str) -> impl Future<Output = Result<(), Text>> + Send;
-    fn message(&mut self) -> impl Future<Output = Option<String>> + Send;
-    fn hold(&mut self, width: f64, height: f64) -> impl Future<Output = Result<bool, Text>> + Send;
-    fn picture(&self, area: &Area) -> impl Future<Output = Result<Vec<u8>, Text>> + Send;
-}
-
-impl Page for HostPage {
-    async fn run(&mut self, script: &str) -> Result<(), Text> {
-        Self::run(self, script)
-            .await
-            .map(drop)
-            .map_err(|problem| Text::plain(problem.to_string()))
-    }
-
-    async fn message(&mut self) -> Option<String> {
-        Self::message(self).await
-    }
-
-    async fn hold(&mut self, width: f64, height: f64) -> Result<bool, Text> {
-        Self::hold(self, width, height)
-            .await
-            .map_err(|problem| Text::plain(problem.to_string()))
-    }
-
-    async fn picture(&self, area: &Area) -> Result<Vec<u8>, Text> {
-        Self::picture(self, area.x, area.y, area.width, area.height)
-            .await
-            .map_err(|problem| Text::plain(problem.to_string()))
-    }
+fn render_error(problem: shared_browser::Error) -> Text {
+    Text::plain(problem.to_string())
 }
 
 const fn page_size(view: DocumentView) -> (u32, u32) {
@@ -142,7 +114,7 @@ pub(super) async fn render(
             &script(view.name()),
         )
         .await
-        .map_err(|problem| Text::plain(problem.to_string()))?;
+        .map_err(render_error)?;
     let drawn = tokio::time::timeout(
         RENDER_LIMIT,
         draw(&mut page, &documents, viewer, &file, &out),
@@ -172,8 +144,8 @@ async fn draw(
     bridge.save(file, out).await
 }
 
-struct Bridge<'a, P> {
-    page: &'a mut P,
+struct Bridge<'a> {
+    page: &'a mut HostPage,
     pipe: PipeEnds,
 }
 
@@ -182,7 +154,7 @@ enum Step {
     Sent(Option<Vec<u8>>),
 }
 
-impl<P: Page> Bridge<'_, P> {
+impl Bridge<'_> {
     async fn save(&mut self, file: &Path, out: &Path) -> Result<Vec<PathBuf>, Text> {
         let mut count = self.count().await?;
         let (mut width, mut height) = (0.0_f64, 0.0_f64);
@@ -191,7 +163,7 @@ impl<P: Page> Bridge<'_, P> {
             width = width.max(area.width);
             height = height.max(area.height);
         }
-        if self.page.hold(width, height).await? {
+        if self.page.hold(width, height).await.map_err(render_error)? {
             count = self.count().await?;
         }
         tokio::fs::create_dir_all(out)
@@ -200,7 +172,11 @@ impl<P: Page> Bridge<'_, P> {
         let mut saved = Vec::new();
         for (index, name) in picture_names(file, count).into_iter().enumerate() {
             let area = self.area(index).await?;
-            let picture = self.page.picture(&area).await?;
+            let picture = self
+                .page
+                .picture(area.x, area.y, area.width, area.height)
+                .await
+                .map_err(render_error)?;
             let path = out.join(name);
             tokio::fs::write(&path, picture)
                 .await
@@ -212,11 +188,13 @@ impl<P: Page> Bridge<'_, P> {
 
     async fn count(&mut self) -> Result<usize, Text> {
         self.ask("kodosiRender.pictures()").await?;
-        let count: usize = self
+        let count = self
             .answer("pictures")
             .await?
-            .parse()
-            .map_err(|_| Text::plain("The view gave no pictures."))?;
+            .parse::<usize>()
+            .ok()
+            .filter(|count| *count > 0)
+            .ok_or_else(|| Text::plain("The view gave no pictures."))?;
         Ok(count.min(MOST_PICTURES))
     }
 
@@ -227,7 +205,7 @@ impl<P: Page> Bridge<'_, P> {
     }
 
     async fn ask(&mut self, script: &str) -> Result<(), Text> {
-        self.page.run(script).await
+        self.page.run(script).await.map(drop).map_err(render_error)
     }
 
     async fn answer(&mut self, word: &str) -> Result<String, Text> {

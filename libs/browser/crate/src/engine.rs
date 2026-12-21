@@ -132,7 +132,6 @@ impl Drop for Opening {
 
 pub(crate) struct OpenedPage {
     pub page: i64,
-    pub target: String,
     pub session: String,
     pub events: mpsc::UnboundedReceiver<devtools::Event>,
 }
@@ -399,23 +398,32 @@ impl Engine {
         self.routes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn opening_slot(&self) -> Result<mpsc::Permit<'_, ToEngine>, Error> {
+        self.commands.try_reserve().map_err(|error| match error {
+            mpsc::error::TrySendError::Full(()) => Error::Engine("the browser is busy".to_owned()),
+            mpsc::error::TrySendError::Closed(()) => Error::Stopped,
+        })
+    }
+
     pub(crate) fn open_window(
         &self,
         address: &str,
         size: Size,
         events: mpsc::Sender<Event>,
-    ) -> i64 {
+    ) -> Result<i64, Error> {
+        let slot = self.opening_slot()?;
         let window = self.next_window.fetch_add(1, Ordering::Relaxed);
         self.routes().windows.insert(window, events);
-        self.command(ToEngine::OpenWindow {
+        slot.send(ToEngine::OpenWindow {
             window,
             address: address.to_owned(),
             size,
         });
-        window
+        Ok(window)
     }
 
     pub(crate) async fn open_page(&self, width: u32, height: u32) -> Result<OpenedPage, Error> {
+        let slot = self.opening_slot()?;
         let page = self.next_page.fetch_add(1, Ordering::Relaxed);
         let (named, target) = oneshot::channel();
         self.routes().opening.insert(page, named);
@@ -423,33 +431,36 @@ impl Engine {
             self.routes().opening.remove(&page);
             self.command(ToEngine::ClosePage { page });
         });
-        self.command(ToEngine::OpenPage {
+        slot.send(ToEngine::OpenPage {
             page,
             width,
             height,
         });
-        let target = tokio::time::timeout(ATTACH_LIMIT, target).await;
-        let Ok(Ok(target)) = target else {
-            drop(opening);
-            self.stop_if_idle().await;
-            return Err(Error::Engine("the page did not open".to_owned()));
-        };
-        let Some(session) = self.attach(&target).await else {
-            DropGuard::dismiss(opening);
-            self.close_page(page, Some(&target)).await;
-            return Err(Error::Engine("the page did not attach".to_owned()));
-        };
+        let target = tokio::time::timeout(ATTACH_LIMIT, target)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or_else(|| Error::Engine("the page did not open".to_owned()))?;
+        let session = self
+            .attach(&target)
+            .await
+            .ok_or_else(|| Error::Engine("the page did not attach".to_owned()))?;
+        let (sender, events) = mpsc::unbounded_channel();
+        {
+            let mut routes = self.routes();
+            if routes.session_of_target.get(&target) != Some(&session) {
+                return Err(Error::Stopped);
+            }
+            routes.pages.insert(session.clone(), sender);
+        }
         self.devtools.send(
             "Emulation.setFocusEmulationEnabled",
             &json!({ "enabled": true }),
             Some(&session),
         );
         DropGuard::dismiss(opening);
-        let (sender, events) = mpsc::unbounded_channel();
-        self.routes().pages.insert(session.clone(), sender);
         Ok(OpenedPage {
             page,
-            target,
             session,
             events,
         })
@@ -504,15 +515,8 @@ impl Engine {
         session
     }
 
-    pub(crate) async fn close_page(&self, page: i64, target: Option<&str>) {
-        self.forget_page(page, target);
-        self.stop_if_idle().await;
-    }
-
-    pub(crate) fn forget_page(&self, page: i64, target: Option<&str>) {
-        if let Some(session) = target.and_then(|target| self.session_of(target)) {
-            self.routes().pages.remove(&session);
-        }
+    pub(crate) fn forget_page(&self, page: i64, session: &str) {
+        self.routes().pages.remove(session);
         self.command(ToEngine::ClosePage { page });
     }
 
@@ -586,6 +590,7 @@ impl Engine {
                     return;
                 }
                 routes.sessions.remove(&previous);
+                routes.pages.remove(&previous);
             }
             routes
                 .sessions
@@ -609,6 +614,7 @@ impl Engine {
             return;
         };
         let mut routes = self.routes();
+        routes.pages.remove(session);
         if let Some(target) = routes.sessions.remove(session) {
             routes.session_of_target.remove(&target);
         }
@@ -857,6 +863,7 @@ async fn follow(
             }
         }
     }
+    engine.routes().pages.clear();
     engine.stopped.send_replace(true);
 }
 
@@ -1155,12 +1162,20 @@ mod tests {
     #[tokio::test]
     async fn detaching_an_old_page_session_keeps_the_replacement_attached() {
         let engine = Engine::idle();
-        for id in ["first", "second"] {
+        let attach = |id: &str| {
             engine.attached(&json!({"sessionId":id,"targetInfo":{"targetId":"tab"}}));
-        }
+            let (send, receive) = mpsc::unbounded_channel();
+            engine.routes().pages.insert(id.to_owned(), send);
+            receive
+        };
+        let first = attach("first");
+        let second = attach("second");
+        assert!(first.is_closed());
         engine.detached(&json!({"sessionId":"first"}));
         assert_eq!(engine.session_of("tab").as_deref(), Some("second"));
+        assert!(!second.is_closed());
         engine.detached(&json!({"sessionId":"second"}));
+        assert!(second.is_closed());
         assert!(engine.session_of("tab").is_none());
     }
 

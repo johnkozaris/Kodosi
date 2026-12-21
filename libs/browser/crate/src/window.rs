@@ -194,6 +194,7 @@ impl Window {
             .await
             .map_err(|_| Error::Stopped)?;
         Ok(Pipe {
+            runtime: tokio::runtime::Handle::current(),
             viewer: id,
             seat,
             closed,
@@ -281,6 +282,7 @@ impl Window {
 }
 
 pub struct Pipe {
+    runtime: tokio::runtime::Handle,
     viewer: String,
     seat: u64,
     closed: oneshot::Receiver<()>,
@@ -445,19 +447,14 @@ impl Pipe {
 
 impl Drop for Pipe {
     fn drop(&mut self) {
-        let viewer = std::mem::take(&mut self.viewer);
-        let seat = self.seat;
-        let events = self.events.clone();
-        if events
-            .try_send(Event::Leave {
-                viewer: viewer.clone(),
-                seat,
-            })
-            .is_err()
-        {
-            tokio::spawn(async move {
-                drop(events.send(Event::Leave { viewer, seat }).await);
-            });
+        let leave = Event::Leave {
+            viewer: std::mem::take(&mut self.viewer),
+            seat: self.seat,
+        };
+        if let Err(mpsc::error::TrySendError::Full(leave)) = self.events.try_send(leave) {
+            let events = self.events.clone();
+            self.runtime
+                .spawn(async move { drop(events.send(leave).await) });
         }
     }
 }
@@ -470,7 +467,7 @@ pub(crate) fn open(
 ) -> Result<Window, Error> {
     let driver = driver::Listener::bind()?;
     let (events_in, events) = mpsc::channel(EVENTS);
-    let id = engine.open_window(address, FIRST_SIZE, events_in.clone());
+    let id = engine.open_window(address, FIRST_SIZE, events_in.clone())?;
     let adblock_watch = adblock.watch();
     let initial_adblock = adblock_watch.borrow().state_for(Some(address));
     let (state_in, state) = watch::channel(State {
@@ -2475,6 +2472,7 @@ mod tests {
         })
         .await;
         Pipe {
+            runtime: tokio::runtime::Handle::current(),
             viewer: id.to_owned(),
             seat,
             closed,

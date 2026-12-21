@@ -31,7 +31,6 @@ const RESIZE_LIMIT: Duration = Duration::from_secs(5);
 pub struct HostPage {
     engine: Arc<Engine>,
     page: i64,
-    target: String,
     session: String,
     messages: mpsc::Receiver<String>,
     width: u32,
@@ -58,7 +57,6 @@ impl HostPage {
         let page = Self {
             engine,
             page: opened.page,
-            target: opened.target,
             session: opened.session,
             messages,
             width,
@@ -123,7 +121,11 @@ impl HostPage {
         });
         let script = format!(
             "new Promise((done) => {{
-               const check = () => innerWidth >= {} && innerHeight >= {} && done(true);
+               const check = () => {{
+                 if (innerWidth < {} || innerHeight < {}) return;
+                 removeEventListener('resize', check);
+                 done(true);
+               }};
                addEventListener('resize', check);
                check();
              }})",
@@ -169,7 +171,7 @@ impl HostPage {
 
 impl Drop for HostPage {
     fn drop(&mut self) {
-        self.engine.forget_page(self.page, Some(&self.target));
+        self.engine.forget_page(self.page, &self.session);
     }
 }
 
