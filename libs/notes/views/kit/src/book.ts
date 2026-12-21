@@ -17,7 +17,7 @@ import {
   type ToNotes,
   type ToView,
 } from "@notes/contract";
-import { changes, compose, sameFiles, splice, type TextStep } from "./changes";
+import { changes, compose, splice, type TextStep } from "./changes";
 import { mondayOf } from "./dates";
 import { PAGE, sameInk, sameInks } from "./ink";
 import { parse, printSingleLine } from "./lines";
@@ -99,12 +99,6 @@ interface Hooks {
 }
 
 const BLANK: Body = { text: "", ink: {}, files: {} };
-
-function same(one: Body | undefined, other: Body): boolean {
-  return (
-    one?.text === other.text && sameInks(one.ink, other.ink) && sameFiles(one.files, other.files)
-  );
-}
 
 function canRollBack(before: Body, after: Body, change: Changes): boolean {
   if (!change.ink) return true;
@@ -348,13 +342,7 @@ export class Book {
     for (const leaf of this.drafts.keys()) this.flush(leaf, true, true);
     this.requestedLeaves.clear();
     this.requestedFiles.clear();
-    for (const [leaf, waiters] of this.pendingLeafLoads) {
-      for (const w of waiters) {
-        clearTimeout(w.timer);
-        w.resolve(false);
-      }
-      this.pendingLeafLoads.delete(leaf);
-    }
+    for (const leaf of this.pendingLeafLoads.keys()) this.settleLeafWaiters(leaf, false);
     if (this.transfers) {
       this.closing ??= setTimeout(() => this.unsubscribe(), CLOSE_WITHIN);
     } else {
@@ -416,12 +404,17 @@ export class Book {
     return this.leaves.has(leaf) || this.drafts.has(leaf);
   }
 
+  private hasPage(leaf: string): boolean {
+    const id = leaf.slice(5);
+    return this.pages.some((page) => page.id === id);
+  }
+
   has(leaf: string): boolean {
     if (!this.ready) return false;
     if (this.isLoaded(leaf)) return true;
     if (leaf.startsWith("day:")) {
       if (!this.weeks.get(mondayOf(leaf.slice(4)))) return false;
-    } else if (!this.pages.some((p) => p.id === leaf.slice(5))) return false;
+    } else if (!this.hasPage(leaf)) return false;
     if (!this.requestedLeaves.has(leaf)) {
       this.requestedLeaves.add(leaf);
       this.post({ type: "getLeaf", view: this.view, leaf });
@@ -433,12 +426,9 @@ export class Book {
   ensureLoaded(leaf: string, timeoutMs = 4000): Promise<boolean> {
     if (this.isLoaded(leaf)) return Promise.resolve(true);
     if (!this.ready) return Promise.resolve(false);
-    if (leaf.startsWith("day:")) {
-      this.week(mondayOf(leaf.slice(4)));
-      this.has(leaf);
-    } else if (!this.has(leaf) && !this.pages.some((p) => `page:${p.id}` === leaf)) {
-      return Promise.resolve(false);
-    }
+    if (leaf.startsWith("day:")) this.week(mondayOf(leaf.slice(4)));
+    else if (!this.hasPage(leaf)) return Promise.resolve(false);
+    this.has(leaf);
     return new Promise((resolve) => {
       const entry = {
         resolve,
@@ -486,12 +476,11 @@ export class Book {
   }
 
   discardDraft(leaf: string): void {
+    const failed = this.hasFailed(leaf);
     const draft = this.drafts.get(leaf);
-    if (draft) {
-      this.forget(leaf);
-      this.settleSaveWaiters(leaf, draft.version, false);
-    }
-    if (this.failed.delete(leaf)) this.hooks.unsaved(leaf);
+    this.forget(leaf);
+    if (draft) this.settleSaveWaiters(leaf, draft.version, false);
+    if (failed) this.hooks.unsaved(leaf);
   }
 
   private settleSaveWaiters(leaf: string, version: number, ok: boolean): void {
@@ -732,7 +721,7 @@ export class Book {
         } else if (this.timestampFlush === undefined) {
           this.timestampFlush = setTimeout(() => {
             this.timestampFlush = undefined;
-            this.syncedUpdatedAt.set(id, Date.now());
+            if (this.hasPage(leaf)) this.syncedUpdatedAt.set(id, Date.now());
             this.list(this.pages, true);
           }, TIMESTAMP_SYNC_GAP);
         }
@@ -852,14 +841,21 @@ export class Book {
     });
   }
 
-  private keepPages(pages: PageEntry[]): void {
-    this.pages = pages;
-    const kept = new Set(pages.map((page) => `page:${page.id}`));
-    for (const leaf of new Set([...this.leaves.keys(), ...this.drafts.keys()])) {
-      if (!leaf.startsWith("page:") || kept.has(leaf)) continue;
+  private keepPages(pages: PageEntry[], reopening = false): void {
+    const kept = new Set(pages.map((page) => page.id));
+    for (const { id } of this.pages) {
+      if (kept.has(id)) continue;
+      const leaf = `page:${id}`;
+      this.requestedLeaves.delete(leaf);
+      this.settleLeafWaiters(leaf, false);
+      this.syncedUpdatedAt.delete(id);
+      delete this.previews[leaf];
+      // On reconnect a pending edit can still receive a rebase from the host.
+      if (reopening && this.drafts.has(leaf)) continue;
       this.forget(leaf);
       this.leaves.delete(leaf);
     }
+    this.pages = pages;
   }
 
   private forget(leaf: string): void {
@@ -900,7 +896,7 @@ export class Book {
       case "book": {
         this.sendList();
         this.epoch = message.epoch;
-        this.pages = message.pages;
+        this.keepPages(message.pages, true);
         this.categories = message.categories ?? [];
         this.days = message.days;
         this.previews = message.previews ?? {};
@@ -916,7 +912,7 @@ export class Book {
         this.full = message.full;
         this.oversized = message.oversized;
         this.held = message.unsent ? message.reach : undefined;
-        this.keep(message.leaves, true);
+        this.keep(message.leaves);
         if (message.week !== this.thisWeek) this.week(this.thisWeek);
         this.hooks.listed();
         break;
@@ -925,7 +921,7 @@ export class Book {
         if (!this.ready || this.weeks.get(message.monday) !== false) break;
         this.weeks.set(message.monday, true);
         for (const leaf of message.deferred) this.deferred.add(leaf);
-        this.keep(message.leaves, true);
+        this.keep(message.leaves);
         for (const leaf of [...this.pendingLeafLoads.keys()]) {
           if (
             leaf.startsWith("day:") &&
@@ -940,6 +936,7 @@ export class Book {
       case "leaf": {
         this.requestedLeaves.delete(message.leaf);
         const draft = this.drafts.get(message.leaf);
+        if (!draft && message.leaf.startsWith("page:") && !this.hasPage(message.leaf)) break;
         const known = this.leaves.get(message.leaf);
         if (known?.epoch === this.epoch && known.rev >= message.rev) {
           this.settleLeafWaiters(message.leaf, true);
@@ -1102,18 +1099,11 @@ export class Book {
     this.checkSaves();
   }
 
-  private keep(leaves: readonly LeafState[], silent = false): void {
+  private keep(leaves: readonly LeafState[]): void {
     for (const { leaf, rev, body } of leaves) {
       this.requestedLeaves.delete(leaf);
-      const draft = this.drafts.get(leaf);
-      const shown = this.leaves.get(leaf)?.body;
       this.leaves.set(leaf, { epoch: this.epoch, rev, body });
-      if (draft) {
-        this.settleLeafWaiters(leaf, true);
-        continue;
-      }
       this.settleLeafWaiters(leaf, true);
-      if (!silent && !same(shown, body)) this.hooks.changed(leaf);
     }
   }
 }

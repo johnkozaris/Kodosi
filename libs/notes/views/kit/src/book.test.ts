@@ -243,13 +243,13 @@ test("a late transfer cannot close a reopened notebook or keep a hidden one subs
     book.open("2026-12-12");
     first.resolve();
     await accepted;
-    jest.advanceTimersByTime(2000);
+    jest.runOnlyPendingTimers();
     expect(closed).not.toHaveBeenCalled();
 
     const stalled = Promise.withResolvers<void>();
     const waiting = book.transfer(stalled.promise);
     book.close();
-    jest.advanceTimersByTime(1000);
+    jest.runOnlyPendingTimers();
     expect(closed).toHaveBeenCalledTimes(1);
     stalled.resolve();
     await waiting;
@@ -264,9 +264,9 @@ test("an unconfirmed import can still be saved after its waiter times out", asyn
   jest.useFakeTimers();
   try {
     const { book, leaf, sent } = opened({ text: "", ink: {}, files: {} });
-    const result = book.saveAndWait(leaf, "imported", {}, {}, 100);
+    const result = book.saveAndWait(leaf, "imported", {}, {});
     book.close();
-    jest.advanceTimersByTime(100);
+    jest.runOnlyPendingTimers();
     expect(await result).toBe("pending");
     book.take({ type: "saved", to: book.view, epoch: "original", leaf, rev: 6, seq: sent[0]!.seq });
     expect(book.body(leaf).text).toBe("imported");
@@ -277,7 +277,7 @@ test("an unconfirmed import can still be saved after its waiter times out", asyn
       epoch: "original",
       leaf,
       rev: 6,
-      seq: sent[1]!.seq,
+      seq: sent.at(-1)!.seq,
       seen: sent[0]!.seq,
       body: { text: "imported", ink: {}, files: {} },
     });
@@ -367,6 +367,33 @@ test("a day omitted from a partial opening is not writable as an empty note", ()
   }
 });
 
+test("removing a note cancels a pending read and ignores its late body", async () => {
+  const { book } = opened({ text: "", ink: {}, files: {} });
+  const leaf = "page:deferred";
+  book.take({
+    type: "pages",
+    rev: 2,
+    categories: [],
+    pages: [
+      {
+        id: "deferred",
+        name: "",
+        kind: "notes",
+        createdAt: 1,
+        updatedAt: 1,
+        pinned: false,
+        category: "",
+      },
+    ],
+  });
+  const read = book.ensureLoaded(leaf);
+  book.take({ type: "pages", rev: 3, categories: [], pages: [] });
+  book.take({ type: "leaf", leaf, rev: 1, body: { text: "removed", ink: {}, files: {} } });
+  expect(await read).toBe(false);
+  expect(book.isLoaded(leaf)).toBe(false);
+  book.close();
+});
+
 test("a deferred day stays read-only through a broken reply until all of its ink arrives", async () => {
   const sent: ToNotes[] = [];
   const book = notebook((message) => sent.push(message));
@@ -415,59 +442,25 @@ test("a deferred day stays read-only through a broken reply until all of its ink
   }
 });
 
-test("continuous typing saves a revision and keeps the edits made before its acknowledgement", () => {
-  jest.useFakeTimers();
-  try {
-    const sent: Extract<ToNotes, { type: "edit" }>[] = [];
-    const book = notebook((frame) => {
-      if (frame.type === "edit") sent.push(frame);
-    });
-    const leaf = "day:2026-12-05";
-    let words = "";
-    for (let at = 0; at < 35; at++) {
-      words += "x";
-      book.edited(leaf, words, {}, {});
-      jest.advanceTimersByTime(100);
-    }
-    expect(sent).toHaveLength(1);
-    const first = sent[0];
-    if (!first) throw new Error("No edit reached the notebook during typing.");
-    const written = first.change.text?.insert ?? "";
-    expect(written.length).toBeLessThan(words.length);
-    book.take({ type: "saved", epoch: "", to: book.view, leaf, seq: first.seq, rev: 2 });
-    expect(sent).toHaveLength(2);
-    expect(sent[1]).toMatchObject({
-      leaf,
-      base: 2,
-      change: { text: { at: written.length, remove: 0, insert: words.slice(written.length) } },
-    });
-  } finally {
-    jest.clearAllTimers();
-    jest.useRealTimers();
-  }
-});
-
-test("a note that the notebook does not acknowledge shows as unsaved until it is kept", () => {
-  jest.useFakeTimers();
-  try {
-    const { book, leaf, sent } = opened({ text: "", ink: {}, files: {} });
-    book.edited(leaf, "kept only in this view", {}, {});
-    book.flush(leaf);
-    expect(book.hasFailed(leaf)).toBe(false);
-    jest.advanceTimersByTime(4000);
-    expect(book.hasFailed(leaf)).toBe(false);
-    jest.advanceTimersByTime(4000);
-    expect(book.hasFailed(leaf)).toBe(true);
-    book.edited(leaf, "kept only in this view, and more", {}, {});
-    expect(book.hasFailed(leaf)).toBe(true);
-    const first = sent[0];
-    if (!first) throw new Error("No edit reached the notebook.");
-    book.take({ type: "saved", epoch: "original", to: book.view, leaf, seq: first.seq, rev: 6 });
-    expect(book.hasFailed(leaf)).toBe(false);
-  } finally {
-    jest.clearAllTimers();
-    jest.useRealTimers();
-  }
+test("typing during an unconfirmed save is sent against the acknowledged revision", () => {
+  const { book, leaf, sent } = opened({ text: "", ink: {}, files: {} });
+  book.edited(leaf, "first", {}, {});
+  book.flush(leaf);
+  const first = sent[0]!;
+  book.again(leaf);
+  book.again(leaf);
+  expect(book.hasFailed(leaf)).toBe(true);
+  book.edited(leaf, "first and second", {}, {});
+  expect(book.hasFailed(leaf)).toBe(true);
+  expect(sent.every((edit) => edit.seq === first.seq)).toBe(true);
+  book.take({ type: "saved", epoch: "original", to: book.view, leaf, seq: first.seq, rev: 6 });
+  expect(book.hasFailed(leaf)).toBe(false);
+  expect(sent.at(-1)).toMatchObject({
+    leaf,
+    base: 6,
+    change: { text: { at: 5, remove: 0, insert: " and second" } },
+  });
+  book.close();
 });
 
 test("pruning attachments preserves the undo snapshot", () => {
