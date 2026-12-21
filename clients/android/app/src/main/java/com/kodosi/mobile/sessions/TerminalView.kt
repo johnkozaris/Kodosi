@@ -81,13 +81,14 @@ class TerminalView(
     private val line = max(1, (resources.displayMetrics.density).toInt())
     private val run = StringBuilder()
     private var scrolled = 0f
+    private var wheelRows = 0f
     private var accent = 0
     private var issuedEditor = 0L
     private var activeEditor = 0L
     private var composing = ""
     private var selection: ActionMode? = null
     private var selecting = false
-    private var mouseButton = 1
+    private var mouseButton = 0
     private val clipboardWrites = Channel<ByteArray>(Channel.CONFLATED)
     private var clipboardJob: Job? = null
     private val changeListener: () -> Unit = {
@@ -208,7 +209,7 @@ class TerminalView(
                 val frame = shown
                 val column = (event.x / cellWidth).toInt()
                 val row = ((event.y + (frame?.let(::top) ?: 0)) / cellHeight).toInt()
-                if (frame?.mouseTracking == true && event.metaState and KeyEvent.META_SHIFT_ON == 0) {
+                if (tracksMouse(event)) {
                     mouse(0, event, 1)
                     mouse(1, event, 1)
                     return true
@@ -224,7 +225,7 @@ class TerminalView(
 
             override fun onLongPress(event: MotionEvent) {
                 val frame = shown ?: return
-                if (frame.mouseTracking && event.metaState and KeyEvent.META_SHIFT_ON == 0) {
+                if (tracksMouse(event)) {
                     mouse(0, event, 2)
                     mouse(1, event, 2)
                     return
@@ -234,32 +235,17 @@ class TerminalView(
                     ((event.y + top(frame)) / cellHeight).toInt(),
                     word = true
                 )
-                selecting = true
                 showSelection()
+                selecting = selection != null
                 changed()
             }
 
             override fun onScroll(first: MotionEvent?, event: MotionEvent, dx: Float, dy: Float): Boolean {
-                if (selecting) {
-                    val frame = shown ?: return true
-                    connection.kernel.select(
-                        (event.x / cellWidth).toInt(),
-                        ((event.y + top(frame)) / cellHeight).toInt(),
-                        word = false
-                    )
-                    changed()
-                    return true
-                }
                 scrolled += dy
                 val rows = (scrolled / cellHeight).toInt()
                 if (rows != 0) {
                     scrolled -= rows * cellHeight
-                    val frame = shown
-                    if (frame?.mouseTracking == true && event.metaState and KeyEvent.META_SHIFT_ON == 0) {
-                        repeat(kotlin.math.abs(rows).coerceAtMost(32)) { mouse(0, event, if (rows < 0) 4 else 5) }
-                    } else if (connection.kernel.scroll(rows)) {
-                        changed()
-                    }
+                    scrollRows(event, rows, tracksMouse(event))
                 }
                 return true
             }
@@ -421,6 +407,8 @@ class TerminalView(
     }
 
     override fun onDetachedFromWindow() {
+        mouseButton = 0
+        wheelRows = 0f
         endEditing()
         endSelection()
         if (connection.onChange === changeListener) connection.onChange = {}
@@ -502,29 +490,47 @@ class TerminalView(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_UP) selecting = false
-        val frame = shown
-        if (event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE &&
-            frame?.mouseTracking == true && event.metaState and KeyEvent.META_SHIFT_ON == 0
-        ) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            scrolled = 0f
+            selecting = false
+            mouseButton = when {
+                event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE || !tracksMouse(event) -> 0
+                event.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> 2
+                event.buttonState and MotionEvent.BUTTON_TERTIARY != 0 -> 3
+                else -> 1
+            }
+        }
+        val button = mouseButton
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            selecting = false
+            mouseButton = 0
+        }
+        if (button != 0) {
             val action = when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> 0
-                MotionEvent.ACTION_UP -> 1
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 1
                 MotionEvent.ACTION_MOVE -> 2
                 else -> return true
             }
-            if (action == 0) {
-                mouseButton = when {
-                    event.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> 2
-                    event.buttonState and MotionEvent.BUTTON_TERTIARY != 0 -> 3
-                    else -> 1
-                }
-            }
-            mouse(action, event, mouseButton)
+            mouse(action, event, button)
+            return true
+        }
+        // GestureDetector stops producing scroll callbacks after a long press.
+        if (selecting && event.actionMasked == MotionEvent.ACTION_MOVE) {
+            val frame = shown ?: return true
+            connection.kernel.select(
+                (event.x / cellWidth).toInt(),
+                ((event.y + top(frame)) / cellHeight).toInt(),
+                word = false
+            )
+            changed()
             return true
         }
         return gestures.onTouchEvent(event) || super.onTouchEvent(event)
     }
+
+    private fun tracksMouse(event: MotionEvent) =
+        shown?.mouseTracking == true && event.metaState and KeyEvent.META_SHIFT_ON == 0
 
     private fun mouse(action: Int, event: MotionEvent, button: Int) {
         typedAt = SystemClock.uptimeMillis()
@@ -540,14 +546,24 @@ class TerminalView(
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.actionMasked != MotionEvent.ACTION_SCROLL) return super.onGenericMotionEvent(event)
-        val rows = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        val frame = shown ?: return false
-        if (frame.mouseTracking) {
-            repeat(kotlin.math.abs(rows).toInt().coerceIn(1, 32)) { mouse(0, event, if (rows > 0) 4 else 5) }
-        } else if (connection.kernel.scroll((-rows * 3).toInt())) {
+        val delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        if (shown == null || delta == 0f || !delta.isFinite()) return false
+        val tracking = tracksMouse(event)
+        wheelRows -= if (tracking) delta.coerceIn(-32f, 32f) else delta * 3f
+        val rows = wheelRows.toInt()
+        wheelRows -= rows
+        scrollRows(event, rows, tracking)
+        return true
+    }
+
+    private fun scrollRows(event: MotionEvent, rows: Int, tracking: Boolean) {
+        // The terminal reserves a zero-row scroll for jumping to the bottom.
+        if (rows == 0) return
+        if (tracking) {
+            repeat(kotlin.math.abs(rows.coerceIn(-32, 32))) { mouse(0, event, if (rows < 0) 4 else 5) }
+        } else if (connection.kernel.scroll(rows)) {
             changed()
         }
-        return true
     }
 
     override fun onFocusChanged(gained: Boolean, direction: Int, previous: Rect?) {
