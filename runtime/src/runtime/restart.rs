@@ -169,7 +169,7 @@ impl Runtime {
         )
     }
 
-    pub(super) fn allow_host_stop(&self, force: bool) -> Result<()> {
+    pub(super) fn allow_host_stop(&mut self, force: bool, update: bool) -> Result<()> {
         if self.config.host == HostKind::Foreground {
             return Err(Error::HostBusy(text!(
                 "You started this host with `kodosi host`. Stop it from its terminal."
@@ -177,6 +177,11 @@ impl Runtime {
         }
         if force {
             return Ok(());
+        }
+        if update {
+            // The desktop saw an earlier snapshot. Check again at the stop decision,
+            // while its presence and session subscriptions are still connected.
+            return self.tell_restart().then_some(()).ok_or(Error::Busy);
         }
         if !self.local.is_empty() {
             return Err(Error::HostBusy(text!(
@@ -200,7 +205,7 @@ impl Runtime {
             || self.power.installing()
     }
 
-    pub(super) fn tell_restart(&mut self) {
+    pub(super) fn tell_restart(&mut self) -> bool {
         let now = Instant::now();
         let (stopping, used) = self.restart_cost();
         let quiet = if stopping == 0 && !used && !self.host_busy() && self.attention.away() {
@@ -210,7 +215,9 @@ impl Runtime {
             self.restart.quiet_since = None;
             false
         };
-        self.publish_restart(quiet && self.restore.ready_for_update(), stopping);
+        let ready = quiet && self.restore.ready_for_update();
+        self.publish_restart(ready, stopping);
+        ready
     }
 
     fn publish_restart(&mut self, quiet: bool, stopping: u32) {

@@ -199,7 +199,7 @@ extension AppDependencies {
             let stops: Int = try event.value("stops")
             let quiet: Bool = try event.value("quiet")
             restartStops = stops
-            updater.quiet = quiet && stops == 0
+            updater.quiet = quiet && stops == 0 && !hostForeground
             return
         }
         guard event.type == "system.ready" else { return }
@@ -215,6 +215,7 @@ extension AppDependencies {
         chats.reopenWatched()
         notes.renewAfterLoss()
         approvals.reset()
+        updater.quiet = false
         hostForeground = event.string("host") == "foreground"
         presence.connected(awaySeconds: TimeInterval(awaySeconds))
         reportedLook = nil

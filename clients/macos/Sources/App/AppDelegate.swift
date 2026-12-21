@@ -164,11 +164,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let stops = dependencies.restartStops
         let listening = dependencies.listener.busy || (stopsHost && dependencies.listener.recordingOnHost)
         if dependencies.updater.restartingQuietly {
-            guard dependencies.updater.canRestartQuietly else {
+            guard stopsHost, dependencies.updater.canRestartQuietly else {
                 dependencies.updater.restartCancelled()
                 return .terminateCancel
             }
-            storageBootstrap.defaults.set(Date().timeIntervalSince1970, forKey: Self.reopensQuietly)
+            terminating = true
+            Task {
+                // Keep the app connected until the host commits. A refusal must
+                // leave windows, drafts, subscriptions and the updater usable.
+                guard dependencies.updater.canRestartQuietly,
+                      await HostStopResult.stopHost(force: false, update: true) == .accepted
+                else {
+                    terminating = false
+                    dependencies.updater.restartCancelled()
+                    application.reply(toApplicationShouldTerminate: false)
+                    return
+                }
+                storageBootstrap.defaults.set(Date().timeIntervalSince1970, forKey: Self.reopensQuietly)
+                shutDown(application, stopsHost: false, restarting: true)
+            }
+            return .terminateLater
         }
         let guiding = PrivacyGuide.shared.isActive && !restarting
         if !quitChosen, !storageBootstrap.isIsolated,
@@ -194,6 +209,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
         terminating = true
+        shutDown(application, stopsHost: stopsHost, restarting: restarting)
+        return .terminateLater
+    }
+
+    private func shutDown(_ application: NSApplication, stopsHost: Bool, restarting: Bool) {
         desktopPointer.stop()
         Task { [weak self] in
             guard let self else { return }
@@ -215,7 +235,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             Logger.app.error("Runtime shutdown exceeded its deadline; quitting anyway.")
             finishTermination(application)
         }
-        return .terminateLater
     }
 
     struct QuitWarning: Equatable {

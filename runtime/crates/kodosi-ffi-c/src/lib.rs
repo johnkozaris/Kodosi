@@ -354,6 +354,24 @@ pub extern "C" fn kodosi_host_stop(force: i32, update: i32) -> i32 {
 
 #[cfg(feature = "host")]
 fn stop_host(force: bool, update: bool) -> i32 {
+    if update && !force {
+        let active = {
+            let handles = lock(handles());
+            let mut active = handles
+                .values()
+                .filter(|app| !app.state.cancel.is_cancelled());
+            match (active.next(), active.next()) {
+                (Some(app), None) => Some(Arc::clone(app)),
+                _ => None,
+            }
+        };
+        return match active {
+            Some(app) if app.executor.block_on(app.link.stop_if_quiet()) => {
+                KODOSI_HOST_STOP_ACCEPTED
+            }
+            _ => KODOSI_HOST_STOP_REFUSED,
+        };
+    }
     let Ok(config) = app::config() else {
         return KODOSI_HOST_STOP_FAILED;
     };

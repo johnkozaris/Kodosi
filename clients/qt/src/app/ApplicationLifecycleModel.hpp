@@ -32,7 +32,7 @@ public:
     using Completion = std::function<void(RuntimeBridge::Result)>;
     using StartOperation = std::function<void(Completion)>;
     using StopOperation = std::function<void(bool update)>;
-    using StopHostOperation = std::function<void(bool force, std::function<void(HostStop)>)>;
+    using StopHostOperation = std::function<void(StopPolicy policy, std::function<void(HostStop)>)>;
 
     explicit ApplicationLifecycleModel(
         RuntimeBridge& runtime,
@@ -50,8 +50,8 @@ public:
     [[nodiscard]] bool hostForeground() const noexcept;
     [[nodiscard]] int hostSessions() const noexcept;
     [[nodiscard]] bool updateInstalled() const noexcept { return m_updateInstalled; }
-    [[nodiscard]] bool restartRequested() const noexcept { return m_restartRequested; }
-    [[nodiscard]] bool restartsQuietly() const noexcept { return m_restartsQuietly; }
+    [[nodiscard]] bool restartRequested() const noexcept { return m_restart == Restart::Manual || restartsQuietly(); }
+    [[nodiscard]] bool restartsQuietly() const noexcept { return m_restart == Restart::Quiet; }
     [[nodiscard]] int restartStops() const noexcept { return m_restartStops; }
     void setQuietRestartCheck(std::function<bool()> check);
     void applyRestart(bool quiet, int stops);
@@ -90,11 +90,11 @@ private:
     bool m_attemptInFlight = false;
     bool m_stopping = false;
     bool m_updateInstalled = false;
-    bool m_restartRequested = false;
+    enum class Restart { Idle, Checking, Manual, Quiet };
+    Restart m_restart = Restart::Idle;
     std::function<bool()> m_locallyQuiet;
     std::function<bool()> m_updateCheck;
     bool m_restartQuiet = false;
-    bool m_restartsQuietly = false;
     bool m_updatesAutomatically = true;
     int m_restartStops = 0;
     bool m_outdatedHostRestarted = false;

@@ -22,8 +22,15 @@ void ApplicationLifecycleModelTest::quietRestartChecksTheDesktopWhenThePackageAr
 {
     kodosi::RuntimeBridge runtime;
     bool quiet = false;
+    std::function<void(kodosi::HostStop)> answer;
     kodosi::ApplicationLifecycleModel model(
-        runtime, [](auto complete) { complete(kodosi::RuntimeBridge::Result {}); }, [](bool) {});
+        runtime, [](auto complete) { complete(kodosi::RuntimeBridge::Result {}); },
+        [](bool) { QFAIL("a committed quiet update must not force another host to stop"); },
+        [&](kodosi::StopPolicy policy, auto completion) {
+            QCOMPARE(policy, kodosi::StopPolicy::QuietUpdate);
+            QVERIFY(!answer);
+            answer = std::move(completion);
+        });
     model.setQuietRestartCheck([&] { return quiet; });
     model.beginInitialStart();
     QTRY_COMPARE(model.state(), kodosi::ApplicationLifecycleModel::State::Ready);
@@ -38,7 +45,16 @@ void ApplicationLifecycleModelTest::quietRestartChecksTheDesktopWhenThePackageAr
     model.setUpdatesAutomatically(true);
     QVERIFY(!model.restartRequested());
     model.applyRestart(true, 0);
+    QVERIFY(answer);
+    QVERIFY(!model.restartRequested());
+    model.applyRestart(false, 1);
+    std::exchange(answer, {})(kodosi::HostStop::Refused);
+    QVERIFY(!model.restartRequested());
+    model.applyRestart(true, 0);
+    QVERIFY(answer);
+    std::exchange(answer, {})(kodosi::HostStop::Stopped);
     QVERIFY(model.restartsQuietly());
+    model.stop();
 }
 
 void ApplicationLifecycleModelTest::rollbackCancelsBothManualAndAutomaticRestarts()
@@ -102,8 +118,8 @@ void ApplicationLifecycleModelTest::anOutdatedHostRestartsOnlyWhenItRunsInTheBac
             }
         },
         [](bool) {},
-        [&](bool force, std::function<void(kodosi::HostStop)> completion) {
-            QVERIFY(force);
+        [&](kodosi::StopPolicy policy, std::function<void(kodosi::HostStop)> completion) {
+            QCOMPARE(policy, kodosi::StopPolicy::Force);
             stopping = std::move(completion);
         });
 
@@ -151,8 +167,8 @@ void ApplicationLifecycleModelTest::anOutdatedHostThatComesBackIsRestartedOnlyOn
                 kodosi::RuntimeFailure { .ffiResult = -1, .message = QStringLiteral("old"), .outdatedHost = outdated }));
         },
         [](bool) {},
-        [&](bool force, std::function<void(kodosi::HostStop)> completion) {
-            QVERIFY(!force);
+        [&](kodosi::StopPolicy policy, std::function<void(kodosi::HostStop)> completion) {
+            QCOMPARE(policy, kodosi::StopPolicy::IfEmpty);
             ++stops;
             completion(kodosi::HostStop::Stopped);
         });

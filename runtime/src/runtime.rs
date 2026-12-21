@@ -2671,7 +2671,10 @@ impl Runtime {
                         }
                         #[cfg(feature = "host")]
                         Some(Request::StopHost { force, update, reply }) => {
-                            if let Err(error) = self.allow_host_stop(force) {
+                            if update && !force && (!changes.is_empty() || !network_events.is_empty() || !dosi_messages.is_empty()) {
+                                self.postpone_restart();
+                            }
+                            if let Err(error) = self.allow_host_stop(force, update) {
                                 drop(reply.send(Err(error)));
                                 continue;
                             }

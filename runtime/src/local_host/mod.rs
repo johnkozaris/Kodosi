@@ -148,6 +148,7 @@ pub use app::{
 };
 pub use client::{
     Client, Commands, Events, TerminalClient, VideoClient, connect_or_start, stop_other_host,
+    wait_until_stopped,
 };
 use framing::{
     CONTROL, INPUT, REFRESH, RESIZE, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, control_frame,

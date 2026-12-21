@@ -42,6 +42,22 @@ impl Events {
     }
 }
 impl Commands {
+    pub async fn stop_if_quiet(
+        &mut self,
+        events: &mut Events,
+        forward: impl FnMut(Value),
+    ) -> Result<()> {
+        write_json(
+            &mut self.0,
+            &ClientRequest::Stop {
+                force: false,
+                update: true,
+            },
+        )
+        .await?;
+        stop_reply(&mut events.0, forward).await
+    }
+
     pub async fn command(&mut self, command: Box<CommandEnvelope>) -> Result<()> {
         let bytes = serde_json::to_vec(&ClientRequest::Command { command })?;
         if bytes.len() > crate::protocol::MAX_COMMAND_BYTES {
@@ -59,11 +75,19 @@ pub async fn stop_other_host(root: &Path, force: bool, update: bool) -> Result<(
         return Err(Error::Other(error));
     }
     write_json(&mut stream, &ClientRequest::Stop { force, update }).await?;
-    let mut replies = FrameReader::new(&mut stream);
+    stop_reply(&mut FrameReader::new(&mut stream), |_| {}).await?;
+    drop(stream);
+    wait_until_stopped(root).await
+}
+
+async fn stop_reply<R: AsyncRead + Unpin>(
+    replies: &mut FrameReader<R>,
+    mut forward: impl FnMut(Value),
+) -> Result<()> {
     loop {
-        let reply: Value = read_json(&mut replies).await?;
+        let reply: Value = read_json(replies).await?;
         match reply.get("kind").and_then(Value::as_str) {
-            Some("stopping") => break,
+            Some("stopping") => return Ok(()),
             Some("rejected")
                 if reply.get("operation").and_then(Value::as_str) == Some("host.stop") =>
             {
@@ -76,10 +100,12 @@ pub async fn stop_other_host(root: &Path, force: bool, update: bool) -> Result<(
                         }),
                 ));
             }
-            _ => {}
+            _ => forward(reply),
         }
     }
-    drop(stream);
+}
+
+pub async fn wait_until_stopped(root: &Path) -> Result<()> {
     let root = kodosi_os::fs::canonicalize(root)?;
     let deadline = tokio::time::Instant::now() + STOP_WAIT;
     while lock_root(&root).is_err() {

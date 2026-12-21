@@ -20,8 +20,8 @@ ApplicationLifecycleModel::ApplicationLifecycleModel(
               runtime.startAsync(std::move(completion));
           },
           [&runtime](bool update) { runtime.quit(update); },
-          [&runtime](bool force, std::function<void(HostStop)> completion) {
-              runtime.stopHostAsync(force, std::move(completion));
+          [&runtime](StopPolicy policy, std::function<void(HostStop)> completion) {
+              runtime.stopHostAsync(policy, std::move(completion));
           },
           parent)
 {
@@ -89,7 +89,10 @@ void ApplicationLifecycleModel::stop() noexcept
     m_stopping = true;
     ++m_attemptToken;
     m_attemptInFlight = false;
-    m_stopOperation(m_restartRequested && m_updateInstalled);
+    if (restartsQuietly())
+        m_runtime.stop(); // The live host link already committed this update.
+    else
+        m_stopOperation(restartRequested() && m_updateInstalled);
 }
 
 void ApplicationLifecycleModel::retry()
@@ -143,7 +146,7 @@ void ApplicationLifecycleModel::setUpdatesAutomatically(bool automatic)
 
 void ApplicationLifecycleModel::restartIfQuiet()
 {
-    if (!m_updatesAutomatically || !m_updateInstalled || !m_restartQuiet || m_state != State::Ready || m_restartRequested || m_stopping)
+    if (!m_updatesAutomatically || !m_updateInstalled || !m_restartQuiet || m_state != State::Ready || m_restart != Restart::Idle || m_stopping)
         return;
     if (m_locallyQuiet && m_locallyQuiet())
         requestRestart(true);
@@ -164,15 +167,28 @@ void ApplicationLifecycleModel::restart()
 
 void ApplicationLifecycleModel::requestRestart(bool quiet)
 {
-    if (m_restartRequested || m_stopping || !m_updateInstalled)
+    if (m_restart != Restart::Idle || m_stopping || !m_updateInstalled)
         return;
     if (m_updateCheck && !m_updateCheck()) {
         setUpdateInstalled(false);
         return;
     }
-    m_restartsQuietly = quiet;
-    m_restartRequested = true;
-    QCoreApplication::quit();
+    if (!quiet) {
+        m_restart = Restart::Manual;
+        QCoreApplication::quit();
+        return;
+    }
+    if (!m_stopHostOperation || hostForeground())
+        return;
+    m_restart = Restart::Checking;
+    QPointer<ApplicationLifecycleModel> guard(this);
+    m_stopHostOperation(StopPolicy::QuietUpdate, [guard](HostStop result) {
+        if (!guard || guard->m_stopping)
+            return;
+        guard->m_restart = result == HostStop::Stopped ? Restart::Quiet : Restart::Idle;
+        if (guard->restartsQuietly())
+            QCoreApplication::exit();
+    });
 }
 
 void ApplicationLifecycleModel::restartHost()
@@ -190,7 +206,7 @@ void ApplicationLifecycleModel::restartHost()
     emit stateChanged();
     QPointer<ApplicationLifecycleModel> guard(this);
     // Only the explicit “end its sessions” action may force a stop.
-    m_stopHostOperation(m_outdatedHost->terminals > 0, [guard, token](HostStop result) {
+    m_stopHostOperation(m_outdatedHost->terminals > 0 ? StopPolicy::Force : StopPolicy::IfEmpty, [guard, token](HostStop result) {
         if (guard != nullptr)
             guard->completeHostStop(token, result);
     });

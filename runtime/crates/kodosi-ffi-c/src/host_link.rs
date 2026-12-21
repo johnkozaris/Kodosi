@@ -10,7 +10,10 @@ use kodosi_runtime::{
     text::Text,
 };
 use serde_json::{Value, json};
-use tokio::sync::mpsc::{self, error::TrySendError};
+use tokio::sync::{
+    mpsc::{self, error::TrySendError},
+    oneshot,
+};
 
 use super::pending::Pending;
 use super::{
@@ -31,16 +34,21 @@ fn lost() -> Text {
     )
 }
 
+enum ToHost {
+    Command(Box<CommandEnvelope>),
+    QuietStop(tokio::time::Instant, oneshot::Sender<bool>),
+}
+
 #[derive(Clone)]
 pub(super) struct Link {
-    queue: Arc<Mutex<mpsc::Sender<Box<CommandEnvelope>>>>,
+    queue: Arc<Mutex<mpsc::Sender<ToHost>>>,
     pending: Arc<Pending>,
     root: PathBuf,
 }
 
 pub(super) struct Runner {
     client: local_host::Client,
-    queue: mpsc::Receiver<Box<CommandEnvelope>>,
+    queue: mpsc::Receiver<ToHost>,
 }
 
 pub(super) struct Connected {
@@ -85,9 +93,27 @@ impl Link {
         ))
     }
 
+    pub(super) async fn stop_if_quiet(&self) -> bool {
+        let (reply, result) = oneshot::channel();
+        let deadline = tokio::time::Instant::now() + super::STOP_BUDGET;
+        if lock(&self.queue)
+            .try_send(ToHost::QuietStop(deadline, reply))
+            .is_err()
+        {
+            return false;
+        }
+        let accepted = result.await.unwrap_or(false);
+        // At this point the host has committed. Even if another process acquires
+        // the lock first, never force a second stop or restart the old host.
+        if accepted && let Err(error) = local_host::wait_until_stopped(&self.root).await {
+            tracing::warn!(%error, "the update did not see the host lock released");
+        }
+        accepted
+    }
+
     pub(super) fn command(&self, envelope: CommandEnvelope) -> i32 {
         self.pending.submit(envelope, |command| {
-            match lock(&self.queue).try_send(Box::new(command)) {
+            match lock(&self.queue).try_send(ToHost::Command(Box::new(command))) {
                 Ok(()) => KODOSI_FFI_OK,
                 Err(TrySendError::Full(_)) => KODOSI_FFI_BUSY,
                 Err(TrySendError::Closed(_)) => KODOSI_FFI_RUNTIME_STOPPED,
@@ -202,7 +228,11 @@ impl Runner {
             mut queue,
         } = self;
         loop {
-            serve(client, queue, &link.pending, state).await;
+            if serve(client, queue, &link.pending, state).await {
+                // Acknowledged updates retire this link. Reconnecting would start
+                // another copy of the old host while the desktop is quitting.
+                return;
+            }
             link.pending.fail_all(state, &json!(lost()));
             client = reconnect(&link.root).await;
             let (sender, receiver) = mpsc::channel(COMMAND_QUEUE);
@@ -214,46 +244,72 @@ impl Runner {
 
 async fn serve(
     mut client: local_host::Client,
-    mut queue: mpsc::Receiver<Box<CommandEnvelope>>,
+    mut queue: mpsc::Receiver<ToHost>,
     pending: &Pending,
     state: &State,
-) {
+) -> bool {
     for event in std::mem::take(&mut client.initial_events) {
         pending.deliver(state, event);
     }
     let (mut events, mut commands) = client.split();
-    let reading = async {
-        loop {
-            match events.next().await {
-                Ok(frame) => receive(frame, pending, state),
-                Err(error) => {
-                    tracing::warn!(%error, "the connection to the Kodosi host closed; reconnecting");
-                    return;
+    loop {
+        let reading = async {
+            loop {
+                match events.next().await {
+                    Ok(frame) => receive(frame, pending, state),
+                    Err(error) => {
+                        tracing::warn!(%error, "the connection to the Kodosi host closed; reconnecting");
+                        return;
+                    }
                 }
             }
+        };
+        let writing = async {
+            while let Some(request) = queue.recv().await {
+                let command = match request {
+                    ToHost::Command(command) => command,
+                    ToHost::QuietStop(deadline, reply) => return Some((deadline, reply)),
+                };
+                if !pending.waiting(&command) {
+                    continue;
+                }
+                let request = command.command.request_id().to_owned();
+                match commands.command(command).await {
+                    Ok(()) => {}
+                    Err(Error::Invalid(message)) => {
+                        pending.fail(state, &request, &json!(Text::plain(message)));
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "could not write to the Kodosi host; reconnecting");
+                        return None;
+                    }
+                }
+            }
+            None
+        };
+        let (deadline, reply) = tokio::select! {
+            () = reading => return false,
+            result = writing => match result {
+                Some(reply) => reply,
+                None => return false,
+            },
+        };
+        if reply.is_closed() || tokio::time::Instant::now() >= deadline {
+            continue;
         }
-    };
-    let writing = async {
-        while let Some(command) = queue.recv().await {
-            if !pending.waiting(&command) {
-                continue;
+        // Preserve the command order and drain intervening events until this host
+        // accepts or refuses. A refusal leaves the same link and UI in place.
+        let stop = commands.stop_if_quiet(&mut events, |frame| receive(frame, pending, state));
+        match tokio::time::timeout_at(deadline, stop).await {
+            Ok(Ok(())) => {
+                let _ = reply.send(true);
+                return true;
             }
-            let request = command.command.request_id().to_owned();
-            match commands.command(command).await {
-                Ok(()) => {}
-                Err(Error::Invalid(message)) => {
-                    pending.fail(state, &request, &json!(Text::plain(message)));
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "could not write to the Kodosi host; reconnecting");
-                    return;
-                }
+            Ok(Err(Error::HostBusy(_))) => {
+                let _ = reply.send(false);
             }
+            _ => return false,
         }
-    };
-    tokio::select! {
-        () = reading => {},
-        () = writing => {},
     }
 }
 

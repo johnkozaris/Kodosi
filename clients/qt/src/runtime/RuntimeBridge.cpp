@@ -167,14 +167,15 @@ void RuntimeBridge::quit(bool update) noexcept
         kodosi_host_stop(1, update ? 1 : 0);
 }
 
-void RuntimeBridge::stopHostAsync(bool force, std::function<void(HostStop)> completion)
+void RuntimeBridge::stopHostAsync(StopPolicy policy, std::function<void(HostStop)> completion)
 {
     Q_ASSERT(thread() == QThread::currentThread());
-    std::thread([context = m_callbacks, force, completion = std::move(completion)]() mutable {
-        const auto code = kodosi_host_stop(force ? 1 : 0, 0);
-        const auto result = code == KODOSI_HOST_STOP_ACCEPTED || code == KODOSI_HOST_STOP_UNREACHABLE ? HostStop::Stopped
-            : code == KODOSI_HOST_STOP_REFUSED                                                        ? HostStop::Refused
-                                                                                                      : HostStop::Failed;
+    std::thread([context = m_callbacks, policy, completion = std::move(completion)]() mutable {
+        const auto quiet = policy == StopPolicy::QuietUpdate;
+        const auto code = kodosi_host_stop(policy == StopPolicy::Force, quiet);
+        const bool stopped = code == KODOSI_HOST_STOP_ACCEPTED || (!quiet && code == KODOSI_HOST_STOP_UNREACHABLE);
+        const auto result = stopped ? HostStop::Stopped
+            : code == KODOSI_HOST_STOP_REFUSED ? HostStop::Refused : HostStop::Failed;
         std::lock_guard lock(context->mutex);
         if (auto* bridge = context->bridge) {
             QMetaObject::invokeMethod(
