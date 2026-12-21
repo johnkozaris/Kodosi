@@ -1483,6 +1483,7 @@ async fn closing_a_full_display_releases_the_stream_without_waiting_for_the_view
 async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_has_once_it_took_it()
 {
     use crate::video::{Shown, Took};
+    use base64::Engine as _;
     use stream::FrameKind::{Anchor, Delta, Key};
     let (mut runtime, _root) = registry_fixture();
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
@@ -1514,11 +1515,18 @@ async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_h
         Some(Shown::Frame(picture(1, Key).into()))
     );
     assert_eq!(watch.shown.recv().await, Some(Shown::Sound(sound)));
-    assert!(
-        std::iter::from_fn(|| requests.try_recv().ok())
-            .all(|request| !matches!(request, crate::network::TestRemoteRequest::PipeData { .. })),
-        "a frame that the app has is acknowledged only once its decoder took it"
-    );
+    // The sound follows the frame. A marker on the same outbound pipe must
+    // reach the host before any acknowledgement for the still-held frame.
+    let marker = json!({"type":"marker"});
+    runtime
+        .send_to_document(&Command::DocumentSend {
+            request_id: Uuid::now_v7().to_string(),
+            pipe: video.pipe.to_string(),
+            more: false,
+            data: base64::engine::general_purpose::STANDARD.encode(stream::viewer::json(&marker)),
+        })
+        .unwrap();
+    assert_eq!(said(&mut requests).await, marker);
     watch.took.send(Took::Taken).await.unwrap();
     assert_eq!(said(&mut requests).await, acknowledged(1));
     assert_eq!(
@@ -1695,32 +1703,33 @@ async fn a_video_keeps_each_acknowledgement_while_the_way_to_the_stream_is_full(
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
     let video = open_pipe(&mut runtime, remote.id, "browser");
-    let _watch = watched(&mut runtime, &video).await;
+    let mut watch = watched(&mut runtime, &video).await;
     attempt_finished(&mut runtime).await;
     let frames = pipe_opened(&mut requests).await;
-    let count: u32 = 400;
-    let sending = tokio::spawn(async move {
+    // Saturate both queues and the one request that the carrier can hold
+    // between them. The viewer must save the remaining ACKs until we drain.
+    let count = u32::try_from(requests.max_capacity() + crate::canvas::PIPE_QUEUE + 4).unwrap();
+    timeout(Duration::from_secs(5), async {
         for id in 1..=count {
             frames
                 .send(picture(id, stream::FrameKind::Delta))
                 .await
                 .unwrap();
         }
-        frames
-    });
-    let mut acknowledged = Vec::new();
-    while acknowledged.last() != Some(&u64::from(count)) {
-        let message = said(&mut requests).await;
-        if message["type"] == "ack" {
-            acknowledged.push(message["frame"].as_u64().unwrap());
+        // This FIFO marker reaches the display only after all the deltas.
+        // No ACK has been drained, so the two bounded queues cannot hold them all.
+        let barrier = stream::viewer::json(&json!({"tabs": []}));
+        frames.send(barrier.to_vec()).await.unwrap();
+        assert_eq!(
+            watch.shown.recv().await,
+            Some(crate::video::Shown::Message(barrier))
+        );
+        for id in 1..=count {
+            assert_eq!(said(&mut requests).await, acknowledged(id));
         }
-    }
-    assert_eq!(
-        acknowledged,
-        (1..=u64::from(count)).collect::<Vec<_>>(),
-        "a frame without an acknowledgement would be a loss to the host"
-    );
-    drop(sending.await);
+    })
+    .await
+    .expect("the host did not receive every queued ACK");
 }
 
 #[tokio::test]
