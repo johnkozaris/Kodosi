@@ -85,13 +85,15 @@ fn callback_shutdown_waits_for_inflight_borrowed_userdata() {
     let worker = std::thread::spawn(move || {
         let _permit = callback_gate.enter().unwrap();
         callback_barrier.wait();
-        std::thread::sleep(Duration::from_millis(20));
+        callback_barrier.wait();
     });
     barrier.wait();
     gate.close();
-    gate.wait();
-    assert_eq!(lock(&gate.state).active, 0);
+    assert!(!gate.is_done());
     assert!(gate.enter().is_none());
+    barrier.wait();
+    gate.wait();
+    assert!(gate.is_done());
     worker.join().unwrap();
 }
 unsafe extern "C" fn ignore_event(_: *const u8, _: usize, _: *mut c_void) {}
@@ -305,7 +307,7 @@ fn no_video_call_runs_once_the_app_ended_its_watch() {
     ));
     let (shown, watched) = tokio::sync::mpsc::channel(4);
     let (took, mut answers) = tokio::sync::mpsc::channel(4);
-    executor.spawn(video::serve(
+    let serving = executor.spawn(video::serve(
         Arc::clone(&state),
         Arc::clone(&watch),
         watched,
@@ -322,14 +324,15 @@ fn no_video_call_runs_once_the_app_ended_its_watch() {
     .encode();
     shown.blocking_send(Shown::Frame(frame.clone())).unwrap();
     calls_entered.recv().unwrap();
+    // A second frame is already queued while the first callback borrows the decoder.
+    shown.blocking_send(Shown::Frame(frame)).unwrap();
     let ending = {
         let watch = Arc::clone(&watch);
         std::thread::spawn(move || watch.end())
     };
-    while !watch.cancel.is_cancelled() {
-        std::thread::yield_now();
-    }
-    std::thread::sleep(Duration::from_millis(50));
+    executor.block_on(watch.cancel.cancelled());
+    assert!(!watch.gate.is_done());
+    assert!(watch.gate.enter().is_none());
     assert!(
         !ending.is_finished(),
         "the watch ends only once the app's call returned, so the app may free its decoder then"
@@ -337,8 +340,8 @@ fn no_video_call_runs_once_the_app_ended_its_watch() {
     release.send(()).unwrap();
     ending.join().unwrap();
     assert_eq!(answers.blocking_recv(), Some(Took::Taken));
-    drop(shown.try_send(Shown::Frame(frame)));
-    std::thread::sleep(Duration::from_millis(50));
+    drop(shown);
+    executor.block_on(serving).unwrap();
     assert_eq!(
         calls.count.load(Ordering::SeqCst),
         1,
