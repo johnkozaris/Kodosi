@@ -12,7 +12,7 @@
 namespace kodosi {
 namespace {
 
-constexpr qreal baseMinimumTileWidth = 280;
+constexpr qreal minimumTileWidth = 280;
 constexpr qreal baseMinimumTileHeight = 170;
 constexpr qreal accessibilityMinimumTileHeight = 240;
 constexpr qreal accessibilityTextScaleThreshold = 1.3;
@@ -28,11 +28,9 @@ qreal layoutPenalty(
     const int sessionCount,
     const qreal width,
     const qreal height,
-    const qreal minimumTileWidth,
     const qreal minimumTileHeight)
 {
-    const auto rows = static_cast<int>(
-        std::ceil(static_cast<qreal>(sessionCount) / columns));
+    const auto rows = (sessionCount + columns - 1) / columns;
     const auto cellWidth =
         (width - std::max(0, columns - 1) * dividerSize) / columns;
     const auto cellHeight =
@@ -140,11 +138,6 @@ qreal SessionTilingLayoutModel::accessibilityTextScale() const noexcept
     return m_accessibilityTextScale;
 }
 
-qreal SessionTilingLayoutModel::minimumTileWidth() const noexcept
-{
-    return baseMinimumTileWidth;
-}
-
 qreal SessionTilingLayoutModel::minimumTileHeight() const noexcept
 {
     return m_accessibilityTextScale >= accessibilityTextScaleThreshold
@@ -172,37 +165,31 @@ void SessionTilingLayoutModel::setViewportHeight(const qreal height)
     rebuild();
 }
 
-void SessionTilingLayoutModel::setStagedSessionIds(QStringList sessionIds)
+void SessionTilingLayoutModel::setStage(QStringList ids, QString selected, DesktopStateModel::StageLayoutMode mode)
 {
-    sessionIds.removeDuplicates();
-    sessionIds.removeAll(QString {});
-    if (m_stagedSessionIds == sessionIds) {
-        return;
+    ids.removeDuplicates();
+    ids.removeAll(QString {});
+    const bool sessionsChanged = ids != m_stagedSessionIds;
+    if (sessionsChanged) {
+        m_stagedSessionIds = std::move(ids);
+        m_lastGridTileGeometry.removeIf([this](const auto& entry) {
+            return !m_stagedSessionIds.contains(entry.key());
+        });
     }
-    m_stagedSessionIds = std::move(sessionIds);
-    m_lastGridTileGeometry.removeIf([this](const auto& entry) {
-        return !m_stagedSessionIds.contains(entry.key());
-    });
-    rebuild();
+    const bool selectionChanged = std::exchange(m_selectedSessionId, selected) != selected;
+    const bool modeChanged = std::exchange(m_layoutMode, mode) != mode;
+    if (sessionsChanged || modeChanged || (selectionChanged && mode == DesktopStateModel::Focus))
+        rebuild(sessionsChanged);
 }
 
 QSizeF SessionTilingLayoutModel::nextTerminalSize() const
 {
-    const auto next = QStringLiteral("next");
-    SessionTilingLayoutModel stage;
-    stage.m_viewportWidth = m_viewportWidth;
-    stage.m_viewportHeight = m_viewportHeight;
-    stage.m_accessibilityTextScale = m_accessibilityTextScale;
-    stage.m_layoutMode = m_layoutMode;
-    stage.m_stagedSessionIds = m_stagedSessionIds;
-    stage.m_stagedSessionIds.append(next);
-    stage.m_selectedSessionId = next;
-    stage.rebuild();
-    const auto tile = std::ranges::find(stage.m_entries, next, &Entry::sessionId);
-    if (tile == stage.m_entries.end()) {
-        return {};
-    }
-    return {tile->width - tileSides, tile->height - tileHeaderAndEdges};
+    // A new grid starts with even spans, including any shorter last row.
+    if (m_layoutMode == DesktopStateModel::Focus)
+        return { m_grid.width - tileSides, m_grid.height - tileHeaderAndEdges };
+    const auto next = gridFor(m_grid.count + 1);
+    const auto row = next.rows - 1;
+    return { next.columnSpace(row) / next.cells(row) - tileSides, next.rowSpace / next.rows - tileHeaderAndEdges };
 }
 
 QString SessionTilingLayoutModel::neighbor(const QString& sessionId, const QString& direction) const
@@ -234,25 +221,6 @@ QString SessionTilingLayoutModel::neighbor(const QString& sessionId, const QStri
     return nearest;
 }
 
-void SessionTilingLayoutModel::setSelectedSessionId(QString sessionId)
-{
-    if (m_selectedSessionId == sessionId) {
-        return;
-    }
-    m_selectedSessionId = std::move(sessionId);
-    rebuild();
-}
-
-void SessionTilingLayoutModel::setLayoutMode(
-    const DesktopStateModel::StageLayoutMode mode)
-{
-    if (m_layoutMode == mode) {
-        return;
-    }
-    m_layoutMode = mode;
-    rebuild();
-}
-
 void SessionTilingLayoutModel::setAccessibilityTextScale(const qreal scale)
 {
     if (!std::isfinite(scale)) {
@@ -267,433 +235,170 @@ void SessionTilingLayoutModel::setAccessibilityTextScale(const qreal scale)
     rebuild();
 }
 
-qreal SessionTilingLayoutModel::adjustDivider(
-    const QString& stableId,
-    const qreal deltaPixels)
+int SessionTilingLayoutModel::Grid::cells(int row) const
 {
-    if (!std::isfinite(deltaPixels) || qFuzzyIsNull(deltaPixels)) {
+    return std::min(columns, count - row * columns);
+}
+
+qreal SessionTilingLayoutModel::Grid::columnSpace(int row) const
+{
+    return std::max(0.0, width - (cells(row) - 1) * dividerSize);
+}
+
+SessionTilingLayoutModel::Grid SessionTilingLayoutModel::gridFor(int count) const
+{
+    Grid grid;
+    grid.count = count;
+    grid.width = std::max(0.0, m_viewportWidth - stageInset * 2);
+    grid.height = std::max(0.0, m_viewportHeight - stageInset * 2);
+    if (count > 0) {
+        grid.columns = adaptiveColumnCount(count, grid.width, grid.height);
+        grid.rows = (count + grid.columns - 1) / grid.columns;
+        grid.rowSpace = std::max(grid.rows * minimumTileHeight(), grid.height - (grid.rows - 1) * dividerSize);
+    }
+    return grid;
+}
+
+qreal SessionTilingLayoutModel::adjustDivider(const QString& stableId, qreal deltaPixels)
+{
+    if (!std::isfinite(deltaPixels) || qFuzzyIsNull(deltaPixels))
         return 0;
-    }
-    const auto found = std::ranges::find(
-        m_entries,
-        stableId,
-        &Entry::stableId);
-    if (found == m_entries.end()
-        || found->type != EntryType::Divider
-        || !found->visible) {
+    const auto found = std::ranges::find(m_entries, stableId, &Entry::stableId);
+    if (found == m_entries.end() || found->type != EntryType::Divider || !found->visible)
         return 0;
+
+    const bool horizontal = found->orientation == Qt::Horizontal;
+    const auto row = found->boundaryRow;
+    const auto boundary = horizontal ? row : found->boundaryColumn;
+    if (row < 0 || row >= m_grid.rows)
+        return 0;
+    auto& spans = horizontal ? m_rowProportions : m_columnProportions[row];
+    if (boundary <= 0 || boundary >= spans.size())
+        return 0;
+    const auto total = horizontal ? m_grid.rowSpace : m_grid.columnSpace(row);
+    if (total <= 0)
+        return 0;
+    const auto previous = spans.at(boundary - 1);
+    const auto pair = previous + spans.at(boundary);
+    const auto minimum = std::min(pair / 2, (horizontal ? minimumTileHeight() : minimumTileWidth) / total);
+    const auto next = std::clamp(previous + deltaPixels / total, minimum, pair - minimum);
+    spans[boundary - 1] = next;
+    spans[boundary] = pair - next;
+    rebuild();
+    return (next - previous) * total;
+}
+
+namespace {
+
+// On resize share the excess across all spans still above the minimum.
+void fit(QVector<qreal>& spans, int count, qreal available, qreal minimum, bool reset)
+{
+    const auto even = 1.0 / count;
+    if (reset) {
+        spans.fill(even, count);
+        return;
     }
-    const auto usableWidth =
-        std::max(0.0, m_viewportWidth - stageInset * 2);
-    const auto usableViewportHeight =
-        std::max(0.0, m_viewportHeight - stageInset * 2);
-    const auto availableHeight = requiredContentHeight(
-        m_layoutRowCount,
-        usableViewportHeight,
-        minimumTileHeight())
-        - std::max(0, m_layoutRowCount - 1) * dividerSize;
-    if (found->orientation == Qt::Horizontal) {
-        const auto current = found->boundaryRow;
-        if (current <= 0 || current >= m_rowProportions.size()) {
-            return 0;
-        }
-        const auto previous = m_rowProportions.at(current - 1);
-        const auto adjusted = adjustedPair(
-            previous,
-            m_rowProportions.at(current),
-            deltaPixels,
-            availableHeight,
-            minimumTileHeight());
-        m_rowProportions[current - 1] = adjusted.first;
-        m_rowProportions[current] = adjusted.second;
-        const auto accepted =
-            (adjusted.first - previous) * availableHeight;
-        rebuild();
-        return accepted;
+    const auto floor = available > 0 ? std::min(minimum / available, even) : 0;
+    const auto sum = std::accumulate(spans.cbegin(), spans.cend(), 0.0);
+    qreal capacity = 0;
+    qreal used = 0;
+    for (auto& span : spans) {
+        span = std::max(floor, span / sum);
+        capacity += span - floor;
+        used += span;
+    }
+    if (used > 1 && capacity > 0) {
+        for (auto& span : spans)
+            span -= (used - 1) * ((span - floor) / capacity);
+    }
+}
+
+}
+
+void SessionTilingLayoutModel::rebuild(bool sessionsChanged)
+{
+    const auto columns = m_grid.columns;
+    m_grid = gridFor(static_cast<int>(m_stagedSessionIds.size()));
+    const auto reset = sessionsChanged || columns != m_grid.columns;
+    m_columnProportions.resize(m_grid.rows);
+    if (m_grid.rows == 0) {
+        m_rowProportions.clear();
     } else {
-        const auto row = found->boundaryRow;
-        const auto current = found->boundaryColumn;
-        if (row < 0 || row >= m_columnProportions.size()
-            || current <= 0
-            || current >= m_columnProportions.at(row).size()) {
-            return 0;
-        }
-        const auto columnCount = static_cast<int>(
-            m_columnProportions.at(row).size());
-        const auto availableWidth =
-            usableWidth - std::max(0, columnCount - 1) * dividerSize;
-        const auto previous =
-            m_columnProportions.at(row).at(current - 1);
-        const auto adjusted = adjustedPair(
-            previous,
-            m_columnProportions.at(row).at(current),
-            deltaPixels,
-            availableWidth,
-            minimumTileWidth());
-        m_columnProportions[row][current - 1] = adjusted.first;
-        m_columnProportions[row][current] = adjusted.second;
-        const auto accepted =
-            (adjusted.first - previous) * availableWidth;
-        rebuild();
-        return accepted;
+        fit(m_rowProportions, m_grid.rows, m_grid.rowSpace, minimumTileHeight(), reset);
+        for (int row = 0; row < m_grid.rows; ++row)
+            fit(m_columnProportions[row], m_grid.cells(row), m_grid.columnSpace(row), minimumTileWidth, reset);
     }
-}
-
-qreal SessionTilingLayoutModel::requiredContentHeight(
-    const int rowCount,
-    const qreal viewportHeight,
-    const qreal minimumTileHeight)
-{
-    if (rowCount <= 0) {
-        return std::max(0.0, viewportHeight);
-    }
-    const auto minimum = rowCount * minimumTileHeight
-        + std::max(0, rowCount - 1) * dividerSize;
-    return std::max(viewportHeight, minimum);
-}
-
-std::pair<qreal, qreal> SessionTilingLayoutModel::adjustedPair(
-    const qreal previous,
-    const qreal current,
-    const qreal deltaPixels,
-    const qreal total,
-    const qreal minimumPoints)
-{
-    if (total <= 0) {
-        return {previous, current};
-    }
-    const auto pair = previous + current;
-    const auto minimum =
-        std::min(pair / 2, minimumPoints / total);
-    const auto adjustedPrevious = std::clamp(
-        previous + deltaPixels / total,
-        minimum,
-        pair - minimum);
-    return {adjustedPrevious, pair - adjustedPrevious};
-}
-
-QVector<qreal> SessionTilingLayoutModel::clampedProportions(
-    QVector<qreal> proportions,
-    const qreal minimum)
-{
-    if (proportions.isEmpty()) {
-        return {};
-    }
-    const auto even = 1.0 / proportions.size();
-    const auto floor = std::min(std::max(0.0, minimum), even);
-    const auto sum = std::accumulate(
-        proportions.cbegin(),
-        proportions.cend(),
-        0.0);
-    if (sum <= 0) {
-        return QVector<qreal>(proportions.size(), even);
-    }
-    for (auto& proportion : proportions) {
-        proportion = std::max(floor, std::max(0.0, proportion) / sum);
-    }
-    const auto normalizedSum = std::accumulate(
-        proportions.cbegin(),
-        proportions.cend(),
-        0.0);
-    const auto excess = normalizedSum - 1.0;
-    if (excess <= 0) {
-        return proportions;
-    }
-    auto donorCapacity = 0.0;
-    for (const auto proportion : std::as_const(proportions)) {
-        donorCapacity += std::max(0.0, proportion - floor);
-    }
-    if (donorCapacity <= 0) {
-        return QVector<qreal>(proportions.size(), even);
-    }
-    for (auto& proportion : proportions) {
-        if (proportion > floor) {
-            proportion -= excess
-                * ((proportion - floor) / donorCapacity);
-        }
-    }
-    return proportions;
-}
-
-void SessionTilingLayoutModel::rebuild()
-{
-    const auto usableWidth =
-        std::max(0.0, m_viewportWidth - stageInset * 2);
-    const auto usableHeight =
-        std::max(0.0, m_viewportHeight - stageInset * 2);
-    const auto columns = m_stagedSessionIds.isEmpty()
-        ? 0
-        : adaptiveColumnCount(
-              m_stagedSessionIds.size(),
-              usableWidth,
-              usableHeight);
-    const auto rows = rowsFor(columns);
-    const auto nextTopologyKey = topologyKey(columns);
-    const auto topologyChanged = nextTopologyKey != m_topologyKey;
-    if (topologyChanged) {
-        m_topologyKey = nextTopologyKey;
-        resetProportions(rows);
-    } else {
-        clampProportions(rows);
-    }
-    const auto nextEntries = buildEntries(rows);
-    const auto nextContentHeight =
-        m_layoutMode == DesktopStateModel::StageLayoutMode::Focus
+    const auto height = m_layoutMode == DesktopStateModel::Focus || !m_grid.rows
         ? m_viewportHeight
-        : rows.isEmpty()
-        ? m_viewportHeight
-        : requiredContentHeight(
-              rows.size(),
-              usableHeight,
-              minimumTileHeight())
-            + stageInset * 2;
-    const auto geometrySummaryChanged =
-        m_contentHeight != nextContentHeight
-        || m_layoutRowCount != rows.size()
-        || m_layoutColumnCount != columns;
-    m_contentHeight = nextContentHeight;
-    m_layoutRowCount = rows.size();
-    m_layoutColumnCount = columns;
-
-    synchronizeEntries(nextEntries);
-    if (geometrySummaryChanged || !nextEntries.isEmpty()) {
+        : m_grid.rowSpace + (m_grid.rows - 1) * dividerSize + stageInset * 2;
+    const bool changed = std::exchange(m_contentHeight, height) != height;
+    synchronizeEntries(buildEntries());
+    if (changed)
         emit geometryChanged();
-    }
 }
 
-QVector<QStringList> SessionTilingLayoutModel::rowsFor(
-    const int columns) const
+QVector<SessionTilingLayoutModel::Entry> SessionTilingLayoutModel::buildEntries()
 {
-    QVector<QStringList> rows;
-    if (columns <= 0) {
-        return rows;
-    }
-    for (qsizetype index = 0;
-         index < m_stagedSessionIds.size();
-         index += columns) {
-        rows.append(
-            m_stagedSessionIds.mid(index, columns));
-    }
-    return rows;
-}
+    const bool focus = m_layoutMode == DesktopStateModel::Focus;
+    QVector<Entry> tiles, rowDividers, columnDividers;
+    qreal y = stageInset;
+    for (int row = 0; row < m_grid.rows; ++row) {
+        const auto rowHeight = m_grid.rowSpace * m_rowProportions.at(row);
+        const auto& spans = m_columnProportions.at(row);
+        qreal x = stageInset;
+        for (int column = 0; column < spans.size(); ++column) {
+            const auto& id = m_stagedSessionIds.at(row * m_grid.columns + column);
+            const auto width = m_grid.columnSpace(row) * spans.at(column);
+            QRectF rect(x, y, width, rowHeight);
+            if (!focus)
+                m_lastGridTileGeometry.insert(id, rect);
+            else if (id == m_selectedSessionId)
+                rect = QRectF(stageInset, stageInset, m_grid.width, m_grid.height);
+            else
+                rect = m_lastGridTileGeometry.value(id, rect);
 
-QString SessionTilingLayoutModel::topologyKey(
-    const int columns) const
-{
-    return QString::number(columns)
-        + QLatin1Char(':')
-        + m_stagedSessionIds.join(QChar(0x1f));
-}
-
-void SessionTilingLayoutModel::resetProportions(
-    const QVector<QStringList>& rows)
-{
-    m_rowProportions.clear();
-    m_columnProportions.clear();
-    if (rows.isEmpty()) {
-        return;
-    }
-    m_rowProportions.fill(
-        1.0 / rows.size(),
-        rows.size());
-    m_columnProportions.reserve(rows.size());
-    for (const auto& row : rows) {
-        QVector<qreal> proportions;
-        proportions.fill(1.0 / row.size(), row.size());
-        m_columnProportions.append(std::move(proportions));
-    }
-}
-
-void SessionTilingLayoutModel::clampProportions(
-    const QVector<QStringList>& rows)
-{
-    if (rows.isEmpty()) {
-        return;
-    }
-    const auto usableWidth =
-        std::max(0.0, m_viewportWidth - stageInset * 2);
-    const auto usableHeight =
-        std::max(0.0, m_viewportHeight - stageInset * 2);
-    const auto contentHeight =
-        requiredContentHeight(
-            rows.size(),
-            usableHeight,
-            minimumTileHeight());
-    const auto availableHeight =
-        contentHeight
-        - std::max<qsizetype>(0, rows.size() - 1) * dividerSize;
-    m_rowProportions = clampedProportions(
-        m_rowProportions,
-        availableHeight > 0
-            ? minimumTileHeight() / availableHeight
-            : 0);
-    for (qsizetype row = 0; row < rows.size(); ++row) {
-        const auto availableWidth =
-            usableWidth
-            - std::max<qsizetype>(
-                0,
-                rows.at(row).size() - 1)
-                * dividerSize;
-        m_columnProportions[row] = clampedProportions(
-            m_columnProportions.at(row),
-            availableWidth > 0
-                ? minimumTileWidth() / availableWidth
-                : 0);
-    }
-}
-
-QVector<SessionTilingLayoutModel::Entry>
-SessionTilingLayoutModel::buildEntries(
-    const QVector<QStringList>& rows)
-{
-    QVector<Entry> result;
-    if (rows.isEmpty()) {
-        return result;
-    }
-    const auto focusMode =
-        m_layoutMode == DesktopStateModel::StageLayoutMode::Focus;
-    const auto usableWidth =
-        std::max(0.0, m_viewportWidth - stageInset * 2);
-    const auto usableViewportHeight =
-        std::max(0.0, m_viewportHeight - stageInset * 2);
-    const auto usableContentHeight =
-        requiredContentHeight(
-            rows.size(),
-            usableViewportHeight,
-            minimumTileHeight());
-    const auto availableHeight =
-        usableContentHeight
-        - std::max<qsizetype>(0, rows.size() - 1) * dividerSize;
-
-    qreal rowY = stageInset;
-    for (qsizetype row = 0; row < rows.size(); ++row) {
-        const auto rowHeight =
-            availableHeight * m_rowProportions.at(row);
-        const auto& rowSessions = rows.at(row);
-        const auto availableWidth =
-            usableWidth
-            - std::max<qsizetype>(
-                0,
-                rowSessions.size() - 1)
-                * dividerSize;
-        qreal columnX = stageInset;
-        for (qsizetype column = 0;
-             column < rowSessions.size();
-             ++column) {
-            const auto sessionId = rowSessions.at(column);
-            const auto columnWidth =
-                availableWidth
-                * m_columnProportions.at(row).at(column);
-            Entry entry {
+            tiles.append({
                 .type = EntryType::Tile,
-                .stableId = QStringLiteral("tile:") + sessionId,
-                .sessionId = sessionId,
-                .x = columnX,
-                .y = rowY,
-                .width = columnWidth,
-                .height = rowHeight,
-                .percentage = 0,
-                .orientation = Qt::Horizontal,
-                .boundaryRow = static_cast<int>(row),
-                .boundaryColumn = static_cast<int>(column),
-                .visible = !focusMode
-                    || sessionId == m_selectedSessionId,
-            };
-            if (!focusMode) {
-                m_lastGridTileGeometry.insert(
-                    sessionId,
-                    QRectF(entry.x, entry.y, entry.width, entry.height));
-            } else if (sessionId == m_selectedSessionId) {
-                entry.x = stageInset;
-                entry.y = stageInset;
-                entry.width = usableWidth;
-                entry.height = usableViewportHeight;
-            } else if (const auto retained =
-                           m_lastGridTileGeometry.constFind(sessionId);
-                       retained != m_lastGridTileGeometry.cend()) {
-                entry.x = retained->x();
-                entry.y = retained->y();
-                entry.width = retained->width();
-                entry.height = retained->height();
-            }
-            result.append(std::move(entry));
-            columnX += columnWidth;
-            if (column + 1 < rowSessions.size()) {
-                columnX += dividerSize;
-            }
-        }
-        rowY += rowHeight;
-        if (row + 1 < rows.size()) {
-            rowY += dividerSize;
-        }
-    }
-
-    rowY = stageInset;
-    for (qsizetype row = 1; row < rows.size(); ++row) {
-        rowY += availableHeight * m_rowProportions.at(row - 1);
-        result.append({
-            .type = EntryType::Divider,
-            .stableId =
-                QStringLiteral("row.%1").arg(
-                    static_cast<qlonglong>(row)),
-            .sessionId = {},
-            .x = stageInset,
-            .y = rowY,
-            .width = usableWidth,
-            .height = dividerSize,
-            .percentage =
-                m_rowProportions.at(row - 1) * 100,
-            .orientation = Qt::Horizontal,
-            .boundaryRow = static_cast<int>(row),
-            .boundaryColumn = -1,
-            .visible = !focusMode,
-        });
-        rowY += dividerSize;
-    }
-
-    rowY = stageInset;
-    for (qsizetype row = 0; row < rows.size(); ++row) {
-        const auto rowHeight =
-            availableHeight * m_rowProportions.at(row);
-        const auto& rowSessions = rows.at(row);
-        const auto availableWidth =
-            usableWidth
-            - std::max<qsizetype>(
-                0,
-                rowSessions.size() - 1)
-                * dividerSize;
-        qreal columnX = stageInset;
-        for (qsizetype column = 1;
-             column < rowSessions.size();
-             ++column) {
-            columnX += availableWidth
-                * m_columnProportions.at(row).at(column - 1);
-            result.append({
-                .type = EntryType::Divider,
-                .stableId = QStringLiteral(
-                    "row.%1.column.%2")
-                    .arg(QString::number(row), QString::number(column)),
-                .sessionId = {},
-                .x = columnX,
-                .y = rowY,
-                .width = dividerSize,
-                .height = rowHeight,
-                .percentage =
-                    m_columnProportions.at(row).at(column - 1)
-                    * 100,
-                .orientation = Qt::Vertical,
-                .boundaryRow = static_cast<int>(row),
-                .boundaryColumn = static_cast<int>(column),
-                .visible = !focusMode,
+                .stableId = QStringLiteral("tile:") + id,
+                .sessionId = id,
+                .x = rect.x(), .y = rect.y(), .width = rect.width(), .height = rect.height(),
+                .visible = !focus || id == m_selectedSessionId,
             });
-            columnX += dividerSize;
+            x += width;
+            if (column + 1 < spans.size()) {
+                columnDividers.append({
+                    .type = EntryType::Divider,
+                    .stableId = QStringLiteral("row.%1.column.%2").arg(row).arg(column + 1),
+                    .sessionId = {},
+                    .x = x, .y = y, .width = dividerSize, .height = rowHeight,
+                    .percentage = spans.at(column) * 100,
+                    .orientation = Qt::Vertical,
+                    .boundaryRow = row,
+                    .boundaryColumn = column + 1,
+                    .visible = !focus,
+                });
+                x += dividerSize;
+            }
         }
-        rowY += rowHeight;
-        if (row + 1 < rows.size()) {
-            rowY += dividerSize;
+        y += rowHeight;
+        if (row + 1 < m_grid.rows) {
+            rowDividers.append({
+                .type = EntryType::Divider,
+                .stableId = QStringLiteral("row.%1").arg(row + 1),
+                .sessionId = {},
+                .x = stageInset, .y = y, .width = m_grid.width, .height = dividerSize,
+                .percentage = m_rowProportions.at(row) * 100,
+                .orientation = Qt::Horizontal,
+                .boundaryRow = row + 1,
+                .visible = !focus,
+            });
+            y += dividerSize;
         }
     }
-    return result;
+    // Keep tile delegates before dividers for stacking and keyboard traversal.
+    tiles.append(std::move(rowDividers));
+    tiles.append(std::move(columnDividers));
+    return tiles;
 }
 
 int SessionTilingLayoutModel::adaptiveColumnCount(
@@ -707,12 +412,11 @@ int SessionTilingLayoutModel::adaptiveColumnCount(
     if (width < singleColumnBreakpoint) {
         return 1;
     }
-    const auto minimumWidth = minimumTileWidth();
     const auto columnsThatFit = std::max(
         1,
         static_cast<int>(
             (width + dividerSize)
-            / (minimumWidth + dividerSize)));
+            / (minimumTileWidth + dividerSize)));
     const auto maximumColumns =
         std::min(sessionCount, columnsThatFit);
     auto bestColumns = 1;
@@ -723,7 +427,6 @@ int SessionTilingLayoutModel::adaptiveColumnCount(
             sessionCount,
             width,
             height,
-            minimumWidth,
             minimumTileHeight());
         if (penalty < bestPenalty) {
             bestPenalty = penalty;
@@ -733,31 +436,28 @@ int SessionTilingLayoutModel::adaptiveColumnCount(
     return bestColumns;
 }
 
-void SessionTilingLayoutModel::synchronizeEntries(QVector<Entry> entries)
+void SessionTilingLayoutModel::synchronizeEntries(const QVector<Entry>& entries)
 {
-    const auto nextTileCount = static_cast<int>(std::ranges::count(
-        entries,
-        EntryType::Tile,
-        &Entry::type));
-    auto currentTileCount = 0;
-    while (currentTileCount < m_entries.size()
-           && m_entries.at(currentTileCount).type == EntryType::Tile) {
-        ++currentTileCount;
+    // Tiles and dividers have distinct stable keys. Moving a row keeps the live terminal attached.
+    for (int row = static_cast<int>(m_entries.size()) - 1; row >= 0; --row) {
+        if (std::ranges::find(entries, m_entries.at(row).stableId, &Entry::stableId) == entries.end()) {
+            beginRemoveRows({}, row, row);
+            m_entries.removeAt(row);
+            endRemoveRows();
+        }
     }
-
-    for (auto target = 0; target < nextTileCount; ++target) {
+    for (int target = 0; target < entries.size(); ++target) {
         const auto& desired = entries.at(target);
         auto source = target;
-        while (source < currentTileCount
-               && m_entries.at(source).stableId != desired.stableId) {
+        while (source < m_entries.size() && m_entries.at(source).stableId != desired.stableId)
             ++source;
-        }
-        if (source == currentTileCount) {
+        if (source == m_entries.size()) {
             beginInsertRows({}, target, target);
             m_entries.insert(target, desired);
             endInsertRows();
-            ++currentTileCount;
-        } else if (source != target) {
+            continue;
+        }
+        if (source != target) {
             beginMoveRows({}, source, source, {}, target);
             m_entries.move(source, target);
             endMoveRows();
@@ -766,53 +466,6 @@ void SessionTilingLayoutModel::synchronizeEntries(QVector<Entry> entries)
             m_entries[target] = desired;
             emit dataChanged(index(target), index(target));
         }
-    }
-    if (currentTileCount > nextTileCount) {
-        beginRemoveRows({}, nextTileCount, currentTileCount - 1);
-        m_entries.remove(
-            nextTileCount,
-            currentTileCount - nextTileCount);
-        endRemoveRows();
-    }
-
-    const auto nextDividerCount =
-        entries.size() - nextTileCount;
-    auto currentDividerCount =
-        m_entries.size() - nextTileCount;
-    for (auto divider = 0;
-         divider < nextDividerCount;
-         ++divider) {
-        const auto target = nextTileCount + divider;
-        const auto& desired = entries.at(target);
-        auto source = target;
-        while (source < nextTileCount + currentDividerCount
-               && m_entries.at(source).stableId != desired.stableId) {
-            ++source;
-        }
-        if (source == nextTileCount + currentDividerCount) {
-            beginInsertRows({}, target, target);
-            m_entries.insert(target, desired);
-            endInsertRows();
-            ++currentDividerCount;
-        } else if (source != target) {
-            beginMoveRows({}, source, source, {}, target);
-            m_entries.move(source, target);
-            endMoveRows();
-        }
-        if (m_entries.at(target) != desired) {
-            m_entries[target] = desired;
-            emit dataChanged(index(target), index(target));
-        }
-    }
-    if (currentDividerCount > nextDividerCount) {
-        const auto first = nextTileCount + nextDividerCount;
-        const auto last =
-            nextTileCount + currentDividerCount - 1;
-        beginRemoveRows({}, first, last);
-        m_entries.remove(
-            first,
-            currentDividerCount - nextDividerCount);
-        endRemoveRows();
     }
 }
 

@@ -164,6 +164,7 @@ signals:
     void dosiTakesKeysChanged();
     void dosiOnChanged();
     void sidebarWidthChanged();
+    void stageChanged();
     void selectedSessionIdChanged();
     void stagedSessionIdsChanged();
     void pinnedSessionIdsChanged();

@@ -157,8 +157,7 @@ void Workspace::attachCanvas(CanvasModel& canvas)
     connect(&m_sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &Workspace::followCanvas,
         Qt::QueuedConnection);
     connect(&m_sessions, &SessionCatalogModel::visibleChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
-    for (const auto signal : { &DesktopStateModel::activeViewChanged, &DesktopStateModel::stagedSessionIdsChanged,
-             &DesktopStateModel::selectedSessionIdChanged, &DesktopStateModel::stageLayoutModeChanged })
+    for (const auto signal : { &DesktopStateModel::activeViewChanged, &DesktopStateModel::stageChanged })
         connect(&m_desktop, signal, this, &Workspace::followCanvas, Qt::QueuedConnection);
     connect(&m_projects, &ProjectsModel::selectionChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);
     connect(&m_projects, &ProjectsModel::presentationChanged, this, &Workspace::followCanvas, Qt::QueuedConnection);

@@ -386,6 +386,8 @@ void DesktopStateModel::show(const QJsonObject& next)
         m_sessions->setFolderOrder(m_folderOrder);
     if (canvasMoved || wideEnded)
         emit canvasChanged();
+    if (stagedChanged || selectedChanged || modeChanged)
+        emit stageChanged();
     if (stagedChanged)
         emit stagedSessionIdsChanged();
     if (selectedChanged)

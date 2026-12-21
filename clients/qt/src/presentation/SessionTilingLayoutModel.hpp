@@ -9,8 +9,6 @@
 #include <QStringList>
 #include <QVector>
 
-#include <utility>
-
 namespace kodosi {
 
 class SessionTilingLayoutModel final : public QAbstractListModel {
@@ -66,35 +64,17 @@ public:
     [[nodiscard]] qreal viewportHeight() const noexcept;
     [[nodiscard]] qreal contentHeight() const noexcept;
     [[nodiscard]] qreal accessibilityTextScale() const noexcept;
-    [[nodiscard]] qreal minimumTileWidth() const noexcept;
-    [[nodiscard]] qreal minimumTileHeight() const noexcept;
     [[nodiscard]] QSizeF nextTerminalSize() const;
 
     void setViewportWidth(qreal width);
     void setViewportHeight(qreal height);
-    void setStagedSessionIds(QStringList sessionIds);
-    void setSelectedSessionId(QString sessionId);
-    void setLayoutMode(DesktopStateModel::StageLayoutMode mode);
+    void setStage(QStringList sessionIds, QString selected, DesktopStateModel::StageLayoutMode mode);
     void setAccessibilityTextScale(qreal scale);
 
     Q_INVOKABLE [[nodiscard]] QString neighbor(const QString& sessionId, const QString& direction) const;
     Q_INVOKABLE [[nodiscard]] qreal adjustDivider(
         const QString& stableId,
         qreal deltaPixels);
-
-    [[nodiscard]] static qreal requiredContentHeight(
-        int rowCount,
-        qreal viewportHeight,
-        qreal minimumTileHeight = 170);
-    [[nodiscard]] static std::pair<qreal, qreal> adjustedPair(
-        qreal previous,
-        qreal current,
-        qreal deltaPixels,
-        qreal total,
-        qreal minimumPoints);
-    [[nodiscard]] static QVector<qreal> clampedProportions(
-        QVector<qreal> proportions,
-        qreal minimum);
 
 signals:
     void viewportChanged();
@@ -119,30 +99,37 @@ private:
         bool operator==(const Entry&) const = default;
     };
 
+    struct Grid {
+        int count = 0;
+        int columns = 0;
+        int rows = 0;
+        qreal width = 0;
+        qreal height = 0;
+        qreal rowSpace = 0;
+
+        [[nodiscard]] int cells(int row) const;
+        [[nodiscard]] qreal columnSpace(int row) const;
+    };
+
+    Grid m_grid;
     QVector<Entry> m_entries;
     QStringList m_stagedSessionIds;
     QString m_selectedSessionId;
     QVector<QVector<qreal>> m_columnProportions;
     QVector<qreal> m_rowProportions;
     QHash<QString, QRectF> m_lastGridTileGeometry;
-    QString m_topologyKey;
     qreal m_viewportWidth = 0;
     qreal m_viewportHeight = 0;
     qreal m_contentHeight = 0;
     qreal m_accessibilityTextScale = 1;
-    int m_layoutRowCount = 0;
-    int m_layoutColumnCount = 0;
     DesktopStateModel::StageLayoutMode m_layoutMode =
         DesktopStateModel::StageLayoutMode::Focus;
 
-    void rebuild();
-    [[nodiscard]] QVector<QStringList> rowsFor(int columns) const;
-    [[nodiscard]] QString topologyKey(int columns) const;
-    void resetProportions(const QVector<QStringList>& rows);
-    void clampProportions(const QVector<QStringList>& rows);
-    void synchronizeEntries(QVector<Entry> entries);
-    [[nodiscard]] QVector<Entry> buildEntries(
-        const QVector<QStringList>& rows);
+    [[nodiscard]] qreal minimumTileHeight() const noexcept;
+    [[nodiscard]] Grid gridFor(int count) const;
+    void rebuild(bool sessionsChanged = false);
+    void synchronizeEntries(const QVector<Entry>& entries);
+    [[nodiscard]] QVector<Entry> buildEntries();
     [[nodiscard]] int adaptiveColumnCount(
         int sessionCount,
         qreal width,

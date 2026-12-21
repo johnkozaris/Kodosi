@@ -226,13 +226,9 @@ int main(int argc, char* argv[])
     kodosi::DesktopFileIntegration files;
     kodosi::SessionTilingLayoutModel tiling;
     const auto followStage = [&] {
-        tiling.setStagedSessionIds(desktop.stagedSessionIds());
-        tiling.setSelectedSessionId(desktop.selectedSessionId());
-        tiling.setLayoutMode(desktop.stageLayoutMode());
+        tiling.setStage(desktop.stagedSessionIds(), desktop.selectedSessionId(), desktop.stageLayoutMode());
     };
-    for (const auto signal : { &kodosi::DesktopStateModel::stagedSessionIdsChanged,
-             &kodosi::DesktopStateModel::selectedSessionIdChanged, &kodosi::DesktopStateModel::stageLayoutModeChanged })
-        QObject::connect(&desktop, signal, &tiling, followStage);
+    QObject::connect(&desktop, &kodosi::DesktopStateModel::stageChanged, &tiling, followStage);
     followStage();
     workspace.sessionActions().setStartSize([&] {
         const auto* window = QGuiApplication::focusWindow();
