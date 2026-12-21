@@ -69,10 +69,7 @@ struct ProjectScreen: View {
         let drawsSnapshot = wide || screen.section != .sessions
         let state = projects.view(projectId)
         if drawsSnapshot, projects.snapshots[projectId] == nil {
-            if !state.loading, state.readFailure != nil || state.readAttempted {
-                return .failed(state.readFailure ?? "")
-            }
-            return .loading
+            return state.readFailure.map(ContentKind.failed) ?? .loading
         }
         return .sections
     }
@@ -107,14 +104,15 @@ struct ProjectScreen: View {
 
     @ContentBuilder
     private func sections(_ screen: ProjectScreenState) -> some View {
-        if wide {
+        let snapshot = projects.snapshots[projectId]
+        if wide, let snapshot {
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 0) {
                     dock(sections: [.sessions, .tasks], selection: screen.shownSection) { screen.shownSection = $0 }
-                    section(screen.shownSection == .conversation ? .sessions : screen.shownSection)
+                    section(screen.shownSection == .conversation ? .sessions : screen.shownSection, snapshot: snapshot)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                ProjectConversation(projectId: projectId)
+                ProjectConversation(projectId: projectId, snapshot: snapshot)
                     .frame(width: min(480, max(340, width * 0.4)))
                     .clipShape(RoundedRectangle(cornerRadius: Radius.xl, style: .continuous))
                     .raised(Radius.xl, fill: theme.colors.sheet)
@@ -122,17 +120,21 @@ struct ProjectScreen: View {
             }
             .padding(.trailing, 12)
         } else {
-            section(screen.section)
+            section(screen.section, snapshot: snapshot)
         }
     }
 
-    private func section(_ section: ProjectSection) -> some View {
+    private func section(_ section: ProjectSection, snapshot: ProjectSnapshot?) -> some View {
         ZStack {
             Group {
-                switch section {
-                case .conversation: ProjectConversation(projectId: projectId)
-                case .tasks: ProjectTasks(projectId: projectId)
-                case .sessions: ProjectSessions(projectId: projectId)
+                if section == .sessions {
+                    ProjectSessions(projectId: projectId)
+                } else if let snapshot {
+                    if section == .conversation {
+                        ProjectConversation(projectId: projectId, snapshot: snapshot)
+                    } else {
+                        ProjectTasks(projectId: projectId, snapshot: snapshot)
+                    }
                 }
             }
             .id(section)

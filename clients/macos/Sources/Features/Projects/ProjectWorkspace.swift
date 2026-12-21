@@ -1,4 +1,5 @@
 import CoreGraphics
+import KodosiBridge
 import Observation
 
 @Observable
@@ -13,23 +14,7 @@ final class ProjectWorkspace {
     var showsCanvas = false
     var canvasWide = false
     var canvasWidth: CGFloat?
-    var taskTitle = "" {
-        didSet { taskRevision += 1 }
-    }
-
-    var taskDescription = "" {
-        didSet { taskRevision += 1 }
-    }
-
-    var taskRepositories: Set<String> = [] {
-        didSet { taskRevision += 1 }
-    }
-
-    var taskIssueRepository: String? {
-        didSet { taskRevision += 1 }
-    }
-
-    var taskRevision = 0
+    var task = ProjectTaskDraft()
     var selectedRepository: String?
     var expandedTask: String?
     var showsRepositoryPicker = false

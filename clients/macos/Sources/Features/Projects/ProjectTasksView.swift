@@ -63,7 +63,7 @@ struct ProjectTasksView: View {
             HStack(spacing: 10) {
                 Image(icon: .add).font(scaled: 12, weight: .bold)
                     .foregroundStyle(adding ? theme.colors.accentStrong : theme.colors.inkFaint)
-                TextField("Add a task", text: $workspace.taskTitle)
+                TextField("Add a task", text: $workspace.task.title)
                     .textFieldStyle(.plain).appTextStyle(.callout).focused($adding)
                     .onSubmit(create).accessibilityIdentifier("project.task.title")
                 if !repositories.isEmpty {
@@ -76,7 +76,7 @@ struct ProjectTasksView: View {
                     }
                     .menuStyle(.button).buttonStyle(.kodosi(.ghost, size: .small)).fixedSize().help("Show tasks for one repository")
                 }
-                if !workspace.taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if workspace.task.canCreate {
                     Button("Add", action: create).buttonStyle(.kodosi(.primary, size: .small)).disabled(workspace.busy)
                         .accessibilityIdentifier("project.task.create").transition(AnyTransition.pop)
                 } else {
@@ -92,20 +92,20 @@ struct ProjectTasksView: View {
                 }
             }
             .padding(.leading, 14).padding(.trailing, 6).frame(height: 40)
-            if adding || !workspace.taskDescription.isEmpty || !workspace.taskRepositories.isEmpty || workspace.taskIssueRepository != nil {
+            if adding || !workspace.task.description.isEmpty || !workspace.task.repositoryIds.isEmpty || workspace.task.issueRepositoryId != nil {
                 VStack(alignment: .leading, spacing: 8) {
-                    TextField("Context for whoever picks it up", text: $workspace.taskDescription, axis: .vertical)
+                    TextField("Context for whoever picks it up", text: $workspace.task.description, axis: .vertical)
                         .textFieldStyle(.plain).appTextStyle(.body).lineLimit(2 ... 6)
                         .accessibilityIdentifier("project.task.description")
                     if !repositories.isEmpty {
                         FlowLayout(spacing: 6) {
                             ForEach(repositories) { repository in
-                                let on = workspace.taskRepositories.contains(repository.id)
+                                let on = workspace.task.repositoryIds.contains(repository.id)
                                 Button {
                                     if on {
-                                        workspace.taskRepositories.remove(repository.id)
+                                        workspace.task.repositoryIds.remove(repository.id)
                                     } else {
-                                        workspace.taskRepositories.insert(repository.id)
+                                        workspace.task.repositoryIds.insert(repository.id)
                                     }
                                 } label: { Tag(text: repository.name, symbol: on ? .check : .repository, tone: on ? .accent : .neutral) }
                                     .buttonStyle(PressScaleStyle())
@@ -123,18 +123,18 @@ struct ProjectTasksView: View {
             RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(theme.colors.accent.opacity(adding ? 0.5 : 0), lineWidth: 1.5)
         }
         .animation(theme.motion.spring, value: adding)
-        .animation(theme.motion.snappy, value: workspace.taskTitle.isEmpty)
+        .animation(theme.motion.snappy, value: workspace.task.title.isEmpty)
     }
 
     private var issueChoice: some View {
-        let chosen = repositories.first { $0.id == workspace.taskIssueRepository }
+        let chosen = repositories.first { $0.id == workspace.task.issueRepositoryId }
         return Menu {
             if chosen != nil {
-                Button("No issue") { workspace.taskIssueRepository = nil }
+                Button("No issue") { workspace.task.issueRepositoryId = nil }
                 Divider()
             }
             ForEach(repositories) { repository in
-                Button(repository.name) { workspace.taskIssueRepository = repository.id }
+                Button(repository.name) { workspace.task.issueRepositoryId = repository.id }
             }
         } label: {
             Tag(text: chosen.map { String(localized: "Issue in \($0.name)") } ?? String(localized: "Open as an issue"),
@@ -145,20 +145,16 @@ struct ProjectTasksView: View {
     }
 
     private func create() {
-        let title = workspace.taskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, !workspace.busy else { return }
-        let revision = workspace.taskRevision
-        workspace.busy = true; state.failure = nil
+        let draft = workspace.task
+        guard draft.canCreate, !workspace.busy else { return }
+        workspace.busy = true
+        state.failure = nil
         Task {
             defer { workspace.busy = false }
             do {
-                try await deps.projects.createTask(
-                    in: projectId, title: title, description: workspace.taskDescription, repositoryIds: workspace.taskRepositories,
-                    issueRepositoryId: workspace.taskIssueRepository,
-                )
-                if revision == workspace.taskRevision {
-                    workspace.taskTitle = ""; workspace.taskDescription = ""; workspace.taskRepositories.removeAll()
-                    workspace.taskIssueRepository = nil
+                try await deps.projects.createTask(draft, in: projectId)
+                if workspace.task == draft {
+                    workspace.task = ProjectTaskDraft()
                 }
             } catch { state.failure = error.localizedDescription }
         }
@@ -257,6 +253,7 @@ private struct ProjectTaskCard: View {
                 Spacer()
                 Button(task.closed ? "Save note" : "Complete") { update(.close, note: state.notes[task.id]) }
                     .buttonStyle(.kodosi(.primary, size: .small))
+                    .disabled(task.closed && !state.canSaveNote(for: task))
             }
             .disabled(workspace.busy)
         }

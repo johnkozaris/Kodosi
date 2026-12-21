@@ -34,13 +34,9 @@ public extension ProjectStore {
         }
     }
 
-    func createTask(
-        in projectId: String, title: String, description: String, repositoryIds: Set<String>, issueRepositoryId: String? = nil,
-    ) async throws {
-        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        try await act(projectId, ProjectAction.createTask(
-            title: title, description: description, repositoryIds: repositoryIds, issueRepositoryId: issueRepositoryId,
-        ))
+    func createTask(_ draft: ProjectTaskDraft, in projectId: String) async throws {
+        guard draft.canCreate else { return }
+        try await act(projectId, ProjectAction.createTask(draft))
     }
 
     func makeTask(from message: ProjectMessage, in projectId: String) async throws {
@@ -56,12 +52,40 @@ public extension ProjectStore {
     }
 
     func update(_ task: ProjectTask, in projectId: String, change: ProjectTaskChange, note: String? = nil) async throws {
+        let state = view(projectId)
         try await act(projectId, ProjectAction.updateTask(task.id, change: change, note: note))
+        if let note, state.notes[task.id] == note {
+            state.notes[task.id] = nil
+        }
     }
 
     func addRepository(_ address: String, to projectId: String) async throws {
         guard !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         try await act(projectId, ProjectAction.addRepository(address))
+    }
+
+    func loadIssues(_ repositoryId: String, in projectId: String) async {
+        guard !Task.isCancelled, snapshots[projectId]?.repositories.contains(where: { $0.id == repositoryId }) == true else { return }
+        let state = view(projectId)
+        let request = UUID()
+        var list = state.issues[repositoryId] ?? ProjectIssueList()
+        list.failure = nil
+        list.request = request
+        state.issues[repositoryId] = list
+        do {
+            let reply = try await act(projectId, ProjectAction.issues(repositoryId))
+            guard reply.string("repositoryId") == repositoryId else { throw RuntimeError.unavailable }
+            list.entries = try reply.value("issues")
+        } catch {
+            if !(error is CancellationError) { list.failure = error.localizedDescription }
+        }
+        guard state.issues[repositoryId]?.request == request else { return }
+        list.request = nil
+        state.issues[repositoryId] = list
+    }
+
+    func importIssue(_ number: UInt64, from repositoryId: String, in projectId: String) async throws {
+        try await act(projectId, ProjectAction.importIssue(repositoryId: repositoryId, number: number))
     }
 
     func create(name: String, inviting friends: [String]) async throws -> String {

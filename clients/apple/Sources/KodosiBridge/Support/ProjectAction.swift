@@ -7,18 +7,18 @@ public enum ProjectTaskChange: String, Sendable {
     case reopen
 }
 
-public enum ProjectAction {
-    public static func post(_ text: String) -> [String: JSONValue] {
+enum ProjectAction {
+    static func post(_ text: String) -> [String: JSONValue] {
         ["type": .string("post"), "text": .string(text)]
     }
 
-    public static func deleteMessage(_ messageId: String) -> [String: JSONValue] {
+    static func deleteMessage(_ messageId: String) -> [String: JSONValue] {
         ["type": .string("deleteMessage"), "messageId": .string(messageId)]
     }
 
-    public static let clearConversation: [String: JSONValue] = ["type": .string("clearConversation")]
+    static let clearConversation: [String: JSONValue] = ["type": .string("clearConversation")]
 
-    public static func read(before: UInt64? = nil) -> [String: JSONValue] {
+    static func read(before: UInt64? = nil) -> [String: JSONValue] {
         var action: [String: JSONValue] = ["type": .string("read")]
         if let before {
             action["before"] = .uint(before)
@@ -26,34 +26,31 @@ public enum ProjectAction {
         return action
     }
 
-    public static func createTask(
-        title: String, description: String, repositoryIds: some Sequence<String>, issueRepositoryId: String? = nil,
-    ) -> [String: JSONValue] {
+    static func createTask(_ draft: ProjectTaskDraft) -> [String: JSONValue] {
         var action: [String: JSONValue] = [
             "type": .string("createTask"),
-            "title": .string(ProductInput.clip(title.trimmingCharacters(in: .whitespacesAndNewlines), bytes: 256)),
-            "description": .string(ProductInput.clip(description.trimmingCharacters(in: .whitespacesAndNewlines), bytes: 16384)),
-            "repositoryIds": .array(repositoryIds.sorted().map(JSONValue.string)),
+            "title": .string(draft.title.trimmingCharacters(in: .whitespacesAndNewlines)),
+            "description": .string(draft.description.trimmingCharacters(in: .whitespacesAndNewlines)),
+            "repositoryIds": .array(draft.repositoryIds.sorted().map(JSONValue.string)),
         ]
-        if let issueRepositoryId {
+        if let issueRepositoryId = draft.issueRepositoryId {
             action["issueRepositoryId"] = .string(issueRepositoryId)
         }
         return action
     }
 
-    public static func createTask(from message: ProjectMessage) -> [String: JSONValue] {
+    static func createTask(from message: ProjectMessage) -> [String: JSONValue] {
         let line = message.text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .lazy.map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty } ?? message.text
         let author = message.agent ?? message.authorName
-        return createTask(
-            title: String(line.prefix(120)),
-            description: String(localized: "From \(author): \(message.text)", bundle: .module),
-            repositoryIds: [],
-        )
+        var draft = ProjectTaskDraft()
+        draft.title = ProductInput.clip(String(line.prefix(120)), bytes: 256)
+        draft.description = ProductInput.clip(String(localized: "From \(author): \(message.text)", bundle: .module), bytes: 16384)
+        return createTask(draft)
     }
 
-    public static func updateTask(_ taskId: String, change: ProjectTaskChange, note: String? = nil) -> [String: JSONValue] {
+    static func updateTask(_ taskId: String, change: ProjectTaskChange, note: String? = nil) -> [String: JSONValue] {
         var action: [String: JSONValue] = ["type": .string("updateTask"), "taskId": .string(taskId), "change": .string(change.rawValue)]
         if let note = note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
             action["note"] = .string(note)
@@ -61,15 +58,15 @@ public enum ProjectAction {
         return action
     }
 
-    public static func addRepository(_ address: String) -> [String: JSONValue] {
+    static func addRepository(_ address: String) -> [String: JSONValue] {
         ["type": .string("addRepository"), "url": .string(address.trimmingCharacters(in: .whitespacesAndNewlines))]
     }
 
-    public static func issues(_ repositoryId: String) -> [String: JSONValue] {
+    static func issues(_ repositoryId: String) -> [String: JSONValue] {
         ["type": .string("issues"), "repositoryId": .string(repositoryId)]
     }
 
-    public static func importIssue(repositoryId: String, number: UInt64) -> [String: JSONValue] {
+    static func importIssue(repositoryId: String, number: UInt64) -> [String: JSONValue] {
         ["type": .string("importIssue"), "repositoryId": .string(repositoryId), "number": .uint(number)]
     }
 }

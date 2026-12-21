@@ -9,18 +9,18 @@ struct ProjectRepositoriesView: View {
     let projectId: String
     let state: ProjectViewState
     @Bindable var workspace: ProjectWorkspace
-    @State private var loadingIssues = false
-    @State private var issueFailure: String?
+    @State private var refresh = 0
 
     private var repositories: [ProjectRepository] {
         deps.projects.snapshots[projectId]?.repositories ?? []
     }
 
     private var selected: ProjectRepository? {
-        repositories.first { $0.id == workspace.selectedRepository }
+        repositories.first { $0.id == workspace.selectedRepository } ?? repositories.first
     }
 
     var body: some View {
+        let selected = selected
         VStack(spacing: 0) {
             if repositories.isEmpty {
                 SteadyScrollView {
@@ -36,7 +36,7 @@ struct ProjectRepositoriesView: View {
                 HStack(spacing: 8) {
                     SteadyScrollView(.horizontal) {
                         HStack(spacing: 2) {
-                            ForEach(repositories) { repository in repositoryChip(repository) }
+                            ForEach(repositories) { repository in repositoryChip(repository, active: selected?.id == repository.id) }
                         }
                         .padding(3)
                     }
@@ -53,37 +53,37 @@ struct ProjectRepositoriesView: View {
                     }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 6)
-                if loadingIssues {
-                    ProjectSkeleton()
-                } else if let issueFailure {
-                    ProjectRecovery(message: issueFailure) {
-                        if let selected {
-                            select(selected)
+                if let selected {
+                    let list = state.issues[selected.id]
+                    if let list, !list.loading {
+                        if let failure = list.failure {
+                            ProjectRecovery(message: failure) { refresh += 1 }
+                        } else {
+                            issues(selected, entries: list.entries)
                         }
+                    } else {
+                        ProjectSkeleton()
                     }
-                } else if let selected {
-                    issues(selected)
-                } else {
-                    Spacer()
                 }
             }
         }
-        .onAppear {
-            if let repository = selected ?? repositories.first {
-                select(repository)
-            }
-        }
-        .onChange(of: repositories.map(\.id)) { _, _ in
-            if selected == nil, let repository = repositories.first {
-                select(repository)
+        .task(id: "\(selected?.id ?? ""):\(refresh)") {
+            if let selected {
+                workspace.selectedRepository = selected.id
+                await deps.projects.loadIssues(selected.id, in: projectId)
             }
         }
         .showsProjectPart(.repositories, of: state)
     }
 
-    private func repositoryChip(_ repository: ProjectRepository) -> some View {
-        let active = workspace.selectedRepository == repository.id
-        return Button { withAnimation(theme.motion.snappy) { select(repository) } } label: {
+    private func repositoryChip(_ repository: ProjectRepository, active: Bool) -> some View {
+        Button {
+            if active {
+                refresh += 1
+            } else {
+                withAnimation(theme.motion.snappy) { workspace.selectedRepository = repository.id }
+            }
+        } label: {
             HStack(spacing: 6) {
                 Image(icon: .repository).font(scaled: 10, weight: .semibold)
                 Text(repository.name).lineLimit(1)
@@ -104,9 +104,8 @@ struct ProjectRepositoriesView: View {
         .accessibilityIdentifier("project.repository.\(AccessibilityIdentifier.token(repository.id))")
     }
 
-    private func issues(_ repository: ProjectRepository) -> some View {
-        let entries = deps.projects.issues[repository.id] ?? []
-        return ScrollView {
+    private func issues(_ repository: ProjectRepository, entries: [ProjectIssue]) -> some View {
+        ScrollView {
             LazyVStack(spacing: 6) {
                 ForEach(entries) { issue in
                     let imported = deps.projects.snapshots[projectId]?.tasks.contains { $0.issue?.url == issue.url } == true
@@ -120,7 +119,7 @@ struct ProjectRepositoriesView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Button {
-                            perform(ProjectAction.importIssue(repositoryId: repository.id, number: issue.number))
+                            add(issue, from: repository)
                         } label: {
                             Label(imported ? String(localized: "In tasks") : String(localized: "Add to tasks"),
                                   icon: imported ? .check : .add)
@@ -141,30 +140,14 @@ struct ProjectRepositoriesView: View {
         }
     }
 
-    private func select(_ repository: ProjectRepository) {
-        workspace.selectedRepository = repository.id
-        issueFailure = nil; loadingIssues = true
-        Task {
-            do {
-                try await deps.projects.act(projectId, ProjectAction.issues(repository.id))
-            } catch {
-                if workspace.selectedRepository == repository.id {
-                    issueFailure = error.localizedDescription
-                }
-            }
-            if workspace.selectedRepository == repository.id {
-                loadingIssues = false
-            }
-        }
-    }
-
-    private func perform(_ action: [String: JSONValue], completed: @escaping @MainActor () -> Void = {}) {
-        workspace.busy = true; state.failure = nil
+    private func add(_ issue: ProjectIssue, from repository: ProjectRepository) {
+        guard !workspace.busy else { return }
+        workspace.busy = true
+        state.failure = nil
         Task {
             defer { workspace.busy = false }
             do {
-                try await deps.projects.act(projectId, action)
-                completed()
+                try await deps.projects.importIssue(issue.number, from: repository.id, in: projectId)
             } catch { state.failure = error.localizedDescription }
         }
     }

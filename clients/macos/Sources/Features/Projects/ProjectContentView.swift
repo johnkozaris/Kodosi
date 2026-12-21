@@ -14,9 +14,9 @@ struct ProjectContentView: View {
             if workspace.shownSection == 0 {
                 ProjectSessions(projectId: projectId, state: state, workspace: workspace)
             } else if deps.projects.snapshots[projectId] == nil {
-                if !state.loading, state.readFailure != nil || state.readAttempted {
+                if let failure = state.readFailure {
                     if !workspace.conversationVisible {
-                        ProjectRecovery(message: state.readFailure ?? "") { Task { await deps.projects.read(projectId) } }
+                        ProjectRecovery(message: failure) { Task { await deps.projects.read(projectId) } }
                     }
                 } else {
                     ProjectSkeleton()

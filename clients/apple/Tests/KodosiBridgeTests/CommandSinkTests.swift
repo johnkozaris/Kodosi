@@ -26,7 +26,7 @@ import Testing
     let snapshot: [String: Any] = [
         "type": "project.snapshot", "accountUserId": "owner", "accountEpoch": 1,
         "content": [
-            "projectId": project, "replacements": [], "clearedPosition": 0, "hasOlder": false,
+            "projectId": project, "sequence": 1, "replacements": [], "clearedPosition": 0, "hasOlder": false,
             "historyTrimmed": false, "tasks": [], "repositories": [],
             "messages": [["id": id, "authorId": "owner", "authorName": "Alex", "position": 1, "text": "First\nmessage",
                           "createdAt": "2026-12-14T10:00:00Z", "deleted": false]],

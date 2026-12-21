@@ -8,6 +8,7 @@ struct ProjectConversation: View {
     @Environment(\.onScreen) private var onScreen
     @Environment(\.scenePhase) private var scenePhase
     let projectId: String
+    let snapshot: ProjectSnapshot
     @State private var position = ScrollPosition(idType: String.self, edge: .bottom)
     @State private var touching = false
     @State private var snapScheduled = false
@@ -28,29 +29,21 @@ struct ProjectConversation: View {
     var body: some View {
         let state = projects.view(projectId)
         let targets = targets
-        Group {
-            if let snapshot = projects.snapshots[projectId] {
-                transcript(snapshot, state: state, targets: targets)
-                    .safeAreaInset(edge: .bottom) { ProjectComposer(projectId: projectId, targets: targets) }
-            } else if !state.loading, state.readFailure != nil || state.readAttempted {
-                ProjectRecovery(message: state.readFailure ?? "") { Task { await projects.read(projectId) } }
-            } else {
-                ProjectSkeleton()
+        transcript(snapshot, state: state, targets: targets)
+            .safeAreaInset(edge: .bottom) { ProjectComposer(projectId: projectId, targets: targets) }
+            .showsProjectPart(.conversation, of: state)
+            .onAppear {
+                guard !state.followsLatest else { return }
+                guard let reading = state.readingMessage, snapshot.messages.contains(where: { $0.id == reading }) else {
+                    state.followsLatest = true
+                    return
+                }
+                position.scrollTo(id: reading, anchor: .top)
             }
-        }
-        .showsProjectPart(.conversation, of: state)
-        .onAppear {
-            guard !state.followsLatest else { return }
-            guard let reading = state.readingMessage, projects.snapshots[projectId]?.messages.contains(where: { $0.id == reading }) == true else {
-                state.followsLatest = true
-                return
+            .onDisappear {
+                restoringEarlier = false
+                state.readingMessage = state.followsLatest ? nil : position.viewID(type: String.self)
             }
-            position.scrollTo(id: reading, anchor: .top)
-        }
-        .onDisappear {
-            restoringEarlier = false
-            state.readingMessage = state.followsLatest ? nil : position.viewID(type: String.self)
-        }
     }
 
     private func transcript(_ snapshot: ProjectSnapshot, state: ProjectViewState, targets: [ProjectMention]) -> some View {
@@ -184,7 +177,7 @@ struct ProjectConversation: View {
         ) { show(.sessions, in: screen) })
         steps.append(ProjectWelcome.Step(
             title: "Put up a task", symbol: .tasks, tint: TileTint.orange,
-            done: !(projects.snapshots[projectId]?.tasks.isEmpty ?? true),
+            done: !snapshot.tasks.isEmpty,
         ) { show(.tasks, in: screen) })
         return ProjectWelcome(name: projects.project(projectId)?.name ?? "", key: projectId, steps: steps)
     }

@@ -11,26 +11,18 @@ struct ProjectTasks: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     let projectId: String
+    let snapshot: ProjectSnapshot
     @State private var composing = false
     @State private var opened: ProjectTaskSelection?
     @ScaledMetric(relativeTo: .callout) private var plus: CGFloat = 12
 
     var body: some View {
-        let projects = model.projects
-        let state = projects.view(projectId)
-        Group {
-            if let snapshot = projects.snapshots[projectId] {
-                list(snapshot, state: state)
-            } else if !state.loading, state.readFailure != nil || state.readAttempted {
-                ProjectRecovery(message: state.readFailure ?? "") { Task { await projects.read(projectId) } }
-            } else {
-                ProjectSkeleton()
-            }
-        }
-        .showsProjectPart(.tasks, of: state)
-        .sheet(isPresented: $composing) { ProjectTaskComposer(projectId: projectId) }
-        .sheet(item: $opened) { ProjectTaskSheet(projectId: projectId, taskId: $0.id) }
-        .sensoryFeedback(.success, trigger: model.projectScreen(projectId).finishedTasks)
+        let state = model.projects.view(projectId)
+        list(snapshot, state: state)
+            .showsProjectPart(.tasks, of: state)
+            .sheet(isPresented: $composing) { ProjectTaskComposer(projectId: projectId) }
+            .sheet(item: $opened) { ProjectTaskSheet(projectId: projectId, taskId: $0.id) }
+            .sensoryFeedback(.success, trigger: model.projectScreen(projectId).finishedTasks)
     }
 
     private func list(_ snapshot: ProjectSnapshot, state: ProjectViewState) -> some View {

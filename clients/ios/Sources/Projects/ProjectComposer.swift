@@ -15,13 +15,17 @@ struct ProjectComposer: View {
         @Bindable var state = model.projects.view(projectId)
         let suggestions = completion.suggestions(in: state.message, focused: focused, targets: targets)
         let compact = height == .compact && focused
-        let recovering = state.returnedPost != nil || state.failure != nil
+        let recovering = state.returnedPost != nil || state.failure != nil || state.readFailure != nil
         VStack(spacing: 8) {
             if !compact {
                 if state.returnedPost != nil {
                     ProjectPostRecovery(state: state)
                 } else if let failure = state.failure {
                     failureNote(failure, state: state)
+                } else if let failure = state.readFailure {
+                    CautionNote(message: failure, lines: 3, identifier: "projects.composer.loadFailure") {
+                        state.readFailure = nil
+                    }
                 }
             }
             ComposerStack {

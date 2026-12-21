@@ -1,6 +1,14 @@
 import Foundation
 import Observation
 
+public struct ProjectIssueList {
+    public internal(set) var entries: [ProjectIssue] = []
+    public internal(set) var failure: String?
+    var request: UUID?
+
+    public var loading: Bool { request != nil }
+}
+
 public enum ProjectPart: Hashable, Sendable {
     case conversation
     case tasks
@@ -16,7 +24,6 @@ public final class ProjectViewState {
     public internal(set) var sent = 0
     public var failure: String?
     public internal(set) var loading = false
-    public internal(set) var readAttempted = false
     public var readFailure: String?
     public private(set) var shown: Set<ProjectPart> = [] {
         didSet {
@@ -41,6 +48,7 @@ public final class ProjectViewState {
     public var notes: [String: String] = [:]
     public var showsDone = false
     public var repositoryFilter: String?
+    public internal(set) var issues: [String: ProjectIssueList] = [:]
 
     @ObservationIgnored var startedReading: () -> Void = {}
     @ObservationIgnored private var showing: [ProjectPart: Int] = [:]
@@ -70,6 +78,11 @@ public final class ProjectViewState {
 
     public var canPost: Bool {
         !sending && returnedPost == nil && message.contains { !$0.isWhitespace }
+    }
+
+    public func canSaveNote(for task: ProjectTask) -> Bool {
+        guard let note = notes[task.id]?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
+        return !note.isEmpty && note != task.note
     }
 
     public func displayedMessages(_ confirmed: [ProjectMessage]) -> [ProjectMessage] {

@@ -166,7 +166,6 @@ struct IssuePicker: View {
     @Environment(\.theme) private var theme
     let projectId: String
     @State private var query = ""
-    @State private var loading: Set<String> = []
     @State private var failures: [String: String] = [:]
     @State private var adding: String?
 
@@ -195,28 +194,34 @@ struct IssuePicker: View {
                 }
                 .frame(maxHeight: 360).fixedSize(horizontal: false, vertical: true)
             }
-            .task(id: repositories.map(\.id)) { await load() }
+            .task(id: repositories.map(\.id)) {
+                for repository in repositories {
+                    guard !Task.isCancelled else { return }
+                    await deps.projects.loadIssues(repository.id, in: projectId)
+                }
+            }
         }
     }
 
     @ContentBuilder
     private func section(_ repository: ProjectRepository) -> some View {
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let issues = (deps.projects.issues[repository.id] ?? []).filter {
+        let list = deps.projects.view(projectId).issues[repository.id]
+        let issues = (list?.entries ?? []).filter {
             !$0.closed && (words.isEmpty || $0.title.localizedCaseInsensitiveContains(words) || "#\($0.number)".contains(words))
         }
         let number = Self.number(in: words).flatMap { number in issues.contains { $0.number == number } ? nil : number }
         HStack(spacing: 6) {
             Image(icon: .repository).font(scaled: 10, weight: .semibold)
             Text(repository.name).appTextStyle(.caption)
-            if loading.contains(repository.id) {
+            if list?.loading == true {
                 Spinner(size: 11)
             }
         }
         .foregroundStyle(theme.colors.inkFaint).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
-        if let failure = failures[repository.id] {
+        if let failure = failures[repository.id] ?? list?.failure {
             Text(failure).appTextStyle(.caption).foregroundStyle(theme.colors.danger).padding(.horizontal, 8)
-        } else if issues.isEmpty, number == nil, !loading.contains(repository.id) {
+        } else if issues.isEmpty, number == nil, list?.loading == false {
             Text(words.isEmpty ? "No open issues" : "No match").appTextStyle(.caption)
                 .foregroundStyle(theme.colors.inkFaint).padding(.horizontal, 8).padding(.bottom, 4)
         }
@@ -271,27 +276,18 @@ struct IssuePicker: View {
         .accessibilityLabel(imported ? Text("\(issue.title) is a task") : Text("Add \(issue.title) to tasks"))
     }
 
-    private func load() async {
-        for repository in repositories {
-            loading.insert(repository.id)
-            failures[repository.id] = nil
-            do {
-                try await deps.projects.act(projectId, ProjectAction.issues(repository.id))
-            } catch { failures[repository.id] = error.localizedDescription }
-            loading.remove(repository.id)
-        }
-    }
-
     private func key(_ number: UInt64, in repository: ProjectRepository) -> String {
         "\(repository.id)#\(number)"
     }
 
     private func add(_ number: UInt64, from repository: ProjectRepository) {
+        guard adding == nil else { return }
+        failures[repository.id] = nil
         adding = key(number, in: repository)
         Task {
             defer { adding = nil }
             do {
-                try await deps.projects.act(projectId, ProjectAction.importIssue(repositoryId: repository.id, number: number))
+                try await deps.projects.importIssue(number, from: repository.id, in: projectId)
                 query = ""
             } catch { failures[repository.id] = error.localizedDescription }
         }

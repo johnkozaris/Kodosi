@@ -57,8 +57,8 @@ struct ProjectConversationView: View {
             }
             .padding(.leading, 16).padding(.trailing, 8).frame(height: 46)
             if deps.projects.snapshots[projectId] == nil {
-                if !state.loading, state.readFailure != nil || state.readAttempted {
-                    ProjectRecovery(message: state.readFailure ?? "") { Task { await deps.projects.read(projectId) } }
+                if let failure = state.readFailure {
+                    ProjectRecovery(message: failure) { Task { await deps.projects.read(projectId) } }
                 } else {
                     ProjectSkeleton()
                 }

@@ -110,7 +110,6 @@ struct ProjectTaskSheet: View {
     private func controls(_ task: ProjectTask) -> some View {
         let state = model.projects.view(projectId)
         let note = Binding(get: { state.notes[task.id] ?? task.note ?? "" }, set: { state.notes[task.id] = $0 })
-        let edited = (state.notes[task.id].map { $0 != (task.note ?? "") }) ?? false
         return VStack(alignment: .leading, spacing: 12) {
             TextField("Result or pull request link", text: note, axis: .vertical)
                 .lineLimit(1 ... 4)
@@ -126,7 +125,7 @@ struct ProjectTaskSheet: View {
                 Spacer(minLength: 0)
                 if task.closed {
                     action("Save note", .close, kind: .primary, task: task, note: state.notes[task.id])
-                        .disabled(!edited || busy != nil)
+                        .disabled(!state.canSaveNote(for: task))
                 } else {
                     action("Complete", .close, kind: .primary, task: task, note: state.notes[task.id])
                 }
@@ -157,9 +156,8 @@ struct ProjectTaskSheet: View {
             defer { busy = nil }
             do {
                 try await projects.update(task, in: projectId, change: change, note: note)
-                projects.view(projectId).notes[task.id] = nil
                 saved += 1
-                if change == .close, !task.closed {
+                if change == .close, !task.closed, projects.view(projectId).notes[task.id] == nil {
                     dismiss()
                 }
             } catch is CancellationError {
@@ -176,17 +174,11 @@ struct ProjectTaskComposer: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     let projectId: String
-    @State private var title = ""
-    @State private var details = ""
-    @State private var repositories: Set<String> = []
+    @State private var draft = ProjectTaskDraft()
     @State private var busy = false
     @State private var failure: String?
     @State private var added = 0
     @FocusState private var focused: Bool
-
-    private var valid: Bool {
-        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
 
     var body: some View {
         let linkable = model.projects.snapshots[projectId]?.repositories ?? []
@@ -197,7 +189,7 @@ struct ProjectTaskComposer: View {
                         HStack(spacing: 10) {
                             Image(icon: .add).font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(focused ? theme.colors.accentStrong : theme.colors.inkFaint)
-                            TextField("Add a task", text: $title, axis: .vertical)
+                            TextField("Add a task", text: $draft.title, axis: .vertical)
                                 .textFieldStyle(.plain)
                                 .tint(theme.colors.accent)
                                 .lineLimit(1 ... 3)
@@ -205,7 +197,7 @@ struct ProjectTaskComposer: View {
                                 .focused($focused)
                                 .accessibilityIdentifier("projects.task.title")
                         }
-                        TextField("Context for whoever picks it up", text: $details, axis: .vertical)
+                        TextField("Context for whoever picks it up", text: $draft.description, axis: .vertical)
                             .textFieldStyle(.plain)
                             .tint(theme.colors.accent)
                             .lineLimit(3 ... 8)
@@ -244,6 +236,7 @@ struct ProjectTaskComposer: View {
                     Button("Cancel") { dismiss() }
                         .buttonStyle(.kodosi(.ghost, size: .small))
                         .fixedSize()
+                        .disabled(busy)
                         .accessibilityIdentifier("projects.task.cancel")
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -253,7 +246,7 @@ struct ProjectTaskComposer: View {
                     }
                     .buttonStyle(.kodosi(.primary, size: .small))
                     .fixedSize()
-                    .disabled(!valid || busy)
+                    .disabled(!draft.canCreate || busy)
                     .accessibilityIdentifier("projects.task.create")
                 }
                 .sharedBackgroundVisibility(.hidden)
@@ -267,12 +260,12 @@ struct ProjectTaskComposer: View {
     }
 
     private func repositoryToggle(_ repository: ProjectRepository) -> some View {
-        let on = repositories.contains(repository.id)
+        let on = draft.repositoryIds.contains(repository.id)
         return Button {
             if on {
-                repositories.remove(repository.id)
+                draft.repositoryIds.remove(repository.id)
             } else {
-                repositories.insert(repository.id)
+                draft.repositoryIds.insert(repository.id)
             }
         } label: {
             Tag(text: repository.name, symbol: on ? .check : .repository, tone: on ? .accent : .neutral)
@@ -284,7 +277,8 @@ struct ProjectTaskComposer: View {
     }
 
     private func create() {
-        guard valid, !busy else { return }
+        let submitted = draft
+        guard submitted.canCreate, !busy else { return }
         busy = true
         failure = nil
         let projects = model.projects
@@ -292,9 +286,9 @@ struct ProjectTaskComposer: View {
         Task {
             defer { busy = false }
             do {
-                try await projects.createTask(in: projectId, title: title, description: details, repositoryIds: repositories)
+                try await projects.createTask(submitted, in: projectId)
                 added += 1
-                dismiss()
+                if draft == submitted { dismiss() }
             } catch is CancellationError {
                 return
             } catch {
