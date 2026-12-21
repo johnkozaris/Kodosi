@@ -1,4 +1,3 @@
-use super::Reconnect;
 use bytes::Bytes;
 use serde_json::{Value, json};
 #[cfg(feature = "host")]
@@ -12,20 +11,21 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Completion, Job, MAX_SESSIONS, Opening, Runtime, Scope};
+#[cfg(feature = "host")]
+use super::MAX_SESSIONS;
+use super::{Completion, Job, Runtime, Scope};
 #[cfg(feature = "host")]
 use super::{Local, StartedSession};
 use crate::{
     Command, Error, Result,
-    network::{BackendReply, RemoteConnection},
-    protocol::{AppLifecycle, ConnectionState, PowerBusy, SessionStatus, parse_id},
-    terminal::RemoteTerminal,
+    network::BackendReply,
+    protocol::{AppLifecycle, PowerBusy, parse_id},
 };
 #[cfg(feature = "host")]
 use crate::{
     Config,
     agents::{AgentStart, Launch, Launcher, RunningAgent},
-    protocol::SessionEntry,
+    protocol::{SessionEntry, SessionStatus},
     provider::{self, ConversationIdentity},
     terminal::{SessionChange, TerminalSession},
 };
@@ -52,27 +52,7 @@ impl Runtime {
     ) -> Result<()> {
         match command {
             Command::OpenRemote { session_id, .. } => {
-                let id = parse_id(session_id)?;
-                if self.views.len() >= MAX_SESSIONS && !self.views.contains_key(&id) {
-                    return Err(Error::Busy);
-                }
-                let consumers = self.views.entry(id).or_default();
-                consumers.retain(|_, token| !token.is_cancelled());
-                if consumers.len() >= 64 && !consumers.contains_key(&consumer) {
-                    return Err(Error::Busy);
-                }
-                consumers.insert(consumer, lifetime);
-                if !self.shown(id) {
-                    self.follow_view(id);
-                    self.result(command);
-                    return Ok(());
-                }
-                if let Err(error) = self.open_remote(id, command.clone()) {
-                    self.release_view(id, consumer);
-                    return Err(error);
-                }
-                self.follow_view(id);
-                Ok(())
+                self.open_view(parse_id(session_id)?, command, consumer, lifetime)
             }
             Command::DocumentOpen { .. } => self.open_document(command, consumer, lifetime),
             Command::SpeechOpen { .. }
@@ -130,28 +110,6 @@ impl Runtime {
             }
             _ => self.apply(command),
         }
-    }
-
-    fn release_view(&mut self, id: Uuid, consumer: Uuid) {
-        if let Some(consumers) = self.views.get_mut(&id) {
-            consumers.remove(&consumer);
-        }
-        self.prune_views();
-    }
-
-    pub(super) fn prune_views(&mut self) {
-        let expired = self
-            .views
-            .iter_mut()
-            .filter_map(|(id, consumers)| {
-                consumers.retain(|_, token| !token.is_cancelled());
-                consumers.is_empty().then_some(*id)
-            })
-            .collect::<Vec<_>>();
-        for id in expired {
-            self.disconnect_remote(id);
-        }
-        self.follow_views();
     }
 
     pub(super) fn apply(&mut self, command: &Command) -> Result<()> {
@@ -1055,6 +1013,20 @@ impl Runtime {
         Ok(())
     }
 
+    fn terminal_job(
+        &mut self,
+        command: &Command,
+        response: impl Future<Output = Result<()>> + Send + 'static,
+    ) {
+        let command = command.clone();
+        self.spawn(async move {
+            Completion::Terminal {
+                command,
+                result: response.await,
+            }
+        });
+    }
+
     fn send_input(&mut self, command: &Command) -> Result<()> {
         let Command::Input {
             session_id,
@@ -1076,13 +1048,7 @@ impl Runtime {
         } else {
             target.send_input(Bytes::from(text.clone().into_bytes()))
         };
-        let command = command.clone();
-        self.spawn(async move {
-            Completion::Terminal {
-                command,
-                result: input.await,
-            }
-        });
+        self.terminal_job(command, input);
         Ok(())
     }
 
@@ -1107,13 +1073,7 @@ impl Runtime {
         }
         self.job_capacity()?;
         let change = self.target(id)?.change_agent(change.clone());
-        let command = command.clone();
-        self.spawn(async move {
-            Completion::Terminal {
-                command,
-                result: change.await,
-            }
-        });
+        self.terminal_job(command, change);
         Ok(())
     }
 
@@ -1172,13 +1132,7 @@ impl Runtime {
         }
         let line = crate::chat::relay::message_line(&self.sender(from, agent.as_deref()), text);
         let delivery = self.target(id)?.type_line(line, true);
-        let command = command.clone();
-        self.spawn(async move {
-            Completion::Terminal {
-                command,
-                result: delivery.await,
-            }
-        });
+        self.terminal_job(command, delivery);
         Ok(())
     }
 
@@ -1350,16 +1304,12 @@ impl Runtime {
             return self.administer(id, command.clone());
         }
         self.reachable(id)?;
-        if !self.hosts(&id)
-            && self
-                .connections
-                .get(&id)
-                .is_none_or(RemoteTerminal::is_closed)
-        {
-            return self.open_remote(id, command.clone());
+        if !self.hosts(&id) && self.remote(id).is_none() {
+            return self.open_for_action(id, command);
         }
         self.job_capacity()?;
         let response = self.target(id)?.end(closing);
+        self.hold_action(id, command);
         if closing {
             let key = id.to_string();
             let chat = self.session_entries().any(|entry| {
@@ -1376,36 +1326,20 @@ impl Runtime {
             }
             self.publish_catalog();
         }
-        let command = command.clone();
-        self.spawn(async move {
-            Completion::Terminal {
-                command,
-                result: response.await,
-            }
-        });
+        self.terminal_job(command, response);
         Ok(())
     }
 
     fn continue_session(&mut self, command: &Command) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
-        if !self.hosts(&id)
-            && self
-                .connections
-                .get(&id)
-                .is_none_or(RemoteTerminal::is_closed)
-        {
-            return self.open_remote(id, command.clone());
+        if !self.hosts(&id) && self.remote(id).is_none() {
+            return self.open_for_action(id, command);
         }
         self.job_capacity()?;
         let typed = self.target(id)?.type_line(GO_ON.to_owned(), true);
-        let command = command.clone();
-        self.spawn(async move {
-            Completion::Terminal {
-                command,
-                result: typed.await,
-            }
-        });
+        self.hold_action(id, command);
+        self.terminal_job(command, typed);
         Ok(())
     }
 
@@ -1424,18 +1358,17 @@ impl Runtime {
             self.unread.marking(key, looked);
         } else {
             if self.attention.reported_marked(key) && self.host_online(id) {
-                let Some(terminal) = self
-                    .connections
-                    .get(&id)
-                    .filter(|terminal| !terminal.is_closed())
-                else {
-                    return self.open_remote(id, command.clone());
+                let Some(terminal) = self.remote(id) else {
+                    return self.open_for_action(id, command);
                 };
                 let seen = terminal.control(None, crate::network::TerminalControl::Seen);
+                self.hold_action(id, command);
+                let request = command.request_id().to_owned();
                 self.attention.told(key, tokio::time::Instant::now());
                 self.spawn(async move {
                     Completion::Seen {
                         id,
+                        request,
                         result: seen.await.map(|_| ()),
                     }
                 });
@@ -1460,30 +1393,15 @@ impl Runtime {
         #[cfg(feature = "host")]
         if self.hosts(&id) {
             let shown = self.changes_shown(id)?;
-            let command = command.clone();
-            self.spawn(async move {
-                Completion::Terminal {
-                    command,
-                    result: shown.await,
-                }
-            });
+            self.terminal_job(command, shown);
             return Ok(());
         }
-        if self
-            .connections
-            .get(&id)
-            .is_none_or(RemoteTerminal::is_closed)
-        {
-            return self.open_remote(id, command.clone());
+        if self.remote(id).is_none() {
+            return self.open_for_action(id, command);
         }
         let asked = self.target(id)?.ask_changes();
-        let command = command.clone();
-        self.spawn(async move {
-            Completion::Terminal {
-                command,
-                result: asked.await,
-            }
-        });
+        self.hold_action(id, command);
+        self.terminal_job(command, asked);
         Ok(())
     }
 
@@ -1686,107 +1604,6 @@ impl Runtime {
         Ok(id)
     }
 
-    pub(super) fn open_remote(&mut self, id: Uuid, command: Command) -> Result<()> {
-        if self
-            .connections
-            .get(&id)
-            .is_some_and(RemoteTerminal::is_closed)
-        {
-            self.connections.remove(&id);
-        }
-        if self.hosts(&id)
-            || self
-                .connections
-                .get(&id)
-                .is_some_and(|connection| !connection.is_interrupted())
-        {
-            self.result(&command);
-            return Ok(());
-        }
-        if !self.host_online(id) {
-            return self.await_host(id, &command);
-        }
-        if let Some(opening) = self.opening.get_mut(&id) {
-            if !opening.commands.iter().any(|waiting| waiting == &command) {
-                if opening.commands.len() >= 32 {
-                    return Err(Error::Busy);
-                }
-                opening.commands.push(command);
-            }
-            return Ok(());
-        }
-        self.job_capacity()?;
-        let attempt = Uuid::now_v7();
-        let cancellation = CancellationToken::new();
-        self.opening.insert(
-            id,
-            Opening {
-                attempt,
-                cancellation: cancellation.clone(),
-                commands: vec![command],
-            },
-        );
-        let keeps_screen = self.keeps_screen(id);
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            if let Ok(incarnation) = Uuid::parse_str(&entry.incarnation_id)
-                && self.views.contains_key(&id)
-            {
-                self.reconnect.entry(id).or_insert_with(|| Reconnect {
-                    incarnation,
-                    failures: 0,
-                    next: tokio::time::Instant::now() + Duration::from_secs(2),
-                    connected: None,
-                    failure: crate::diagnostics::Repeats::new(),
-                });
-            }
-            if !keeps_screen {
-                entry.connection_state = ConnectionState::Connecting;
-            }
-            entry.message = None;
-        }
-        self.publish_catalog();
-        let network = self.network.clone();
-        let generation = self.scope.network_generation;
-        self.spawn(async move {
-            let result = if network.generation() == generation {
-                tokio::select! {
-                    () = cancellation.cancelled() => Err(Error::Stale),
-                    result = network.connect_remote(id) => result.map_err(Error::from),
-                }
-            } else {
-                Err(Error::Stale)
-            };
-            Completion::Connected {
-                id,
-                attempt,
-                result,
-            }
-        });
-        Ok(())
-    }
-
-    fn await_host(&mut self, id: Uuid, command: &Command) -> Result<()> {
-        if !matches!(command, Command::OpenRemote { .. }) {
-            return Err(self.offline(id));
-        }
-        if self.views.contains_key(&id)
-            && let Some(incarnation) = self
-                .remotes
-                .get(&id)
-                .and_then(|entry| Uuid::parse_str(&entry.incarnation_id).ok())
-        {
-            self.reconnect.entry(id).or_insert_with(|| Reconnect {
-                incarnation,
-                failures: 0,
-                next: tokio::time::Instant::now(),
-                connected: None,
-                failure: crate::diagnostics::Repeats::new(),
-            });
-        }
-        self.result(command);
-        Ok(())
-    }
-
     pub(super) fn reachable(&self, id: Uuid) -> Result<()> {
         self.host_online(id).ok_or_else(|| self.offline(id))
     }
@@ -1805,31 +1622,6 @@ impl Runtime {
             (Some(host), false) => text!("{computer} is offline.", computer = host),
             (None, true) => text!("Its computer is online."),
             (None, false) => text!("Its computer is offline."),
-        }
-    }
-
-    fn disconnect_remote(&mut self, id: Uuid) {
-        self.views.remove(&id);
-        self.reconnect.remove(&id);
-        let waiting = self.opening.remove(&id).map_or_else(Vec::new, |opening| {
-            opening.cancellation.cancel();
-            opening.commands
-        });
-        if let Some(connection) = self.connections.remove(&id) {
-            connection.disconnect();
-        }
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connection_state = ConnectionState::Offline;
-            entry.connected_users.clear();
-        }
-        self.show_shared_status(id);
-        self.publish_catalog();
-        for command in waiting {
-            if matches!(command, Command::OpenRemote { .. }) {
-                self.result(&command);
-            } else if let Err(error) = self.apply(&command) {
-                self.error(&command, &error);
-            }
         }
     }
 
@@ -2159,13 +1951,15 @@ impl Runtime {
                     tracing::debug!(%error, ?marked, "an unread mark stays until its next take-back");
                 }
             },
-            Completion::Seen { id, result } if current => {
+            Completion::Seen {
+                id,
+                request,
+                result,
+            } if current => {
                 if let Err(error) = result {
                     tracing::debug!(%error, "a session did not hear that its person read it");
                 }
-                if !self.hosts(&id) && !self.views.contains_key(&id) {
-                    self.disconnect_remote(id);
-                }
+                self.action_finished(id, &request);
             }
             Completion::Terminal { command, result } if current => {
                 if result.is_err()
@@ -2179,14 +1973,8 @@ impl Runtime {
                     Err(_) if self.closed_and_gone(&command) => self.result(&command),
                     Err(error) => self.error(&command, &error),
                 }
-                if matches!(
-                    command,
-                    Command::CloseSession { .. } | Command::InterruptSession { .. }
-                ) && let Some(id) = command.session_id().and_then(|id| Uuid::parse_str(id).ok())
-                    && !self.hosts(&id)
-                    && !self.views.contains_key(&id)
-                {
-                    self.disconnect_remote(id);
+                if let Some(id) = command.session_id().and_then(|id| Uuid::parse_str(id).ok()) {
+                    self.action_finished(id, command.request_id());
                 }
             }
             #[cfg(feature = "host")]
@@ -2566,136 +2354,6 @@ impl Runtime {
         }
     }
 
-    fn connected(
-        &mut self,
-        id: Uuid,
-        attempt: Uuid,
-        result: Result<RemoteConnection>,
-        current: bool,
-    ) {
-        if !current
-            || self
-                .opening
-                .get(&id)
-                .is_none_or(|opening| opening.attempt != attempt)
-        {
-            return;
-        }
-        let Some(opening) = self.opening.remove(&id) else {
-            return;
-        };
-        match result {
-            Ok(connection) => {
-                if opening.commands.is_empty()
-                    && self
-                        .reconnect
-                        .get(&id)
-                        .is_none_or(|retry| retry.incarnation != connection.session.incarnation_id)
-                {
-                    connection.disconnect();
-                    self.reconnect.remove(&id);
-                    return;
-                }
-                if self.views.contains_key(&id) {
-                    let failures = self.reconnect.get(&id).map_or(0, |retry| retry.failures);
-                    self.reconnect.insert(
-                        id,
-                        Reconnect {
-                            incarnation: connection.session.incarnation_id,
-                            failures,
-                            next: tokio::time::Instant::now() + Duration::from_secs(2),
-                            connected: Some(tokio::time::Instant::now()),
-                            failure: crate::diagnostics::Repeats::new(),
-                        },
-                    );
-                }
-                let mut entry = self.remote_entry(self.listed_remote(&connection.session));
-                entry.connection_state = ConnectionState::Connected;
-                entry.status = SessionStatus::Running;
-                entry.stalled = false;
-                entry.direct = false;
-                entry.message = None;
-                let resumed = self.connections.get(&id).is_some_and(|existing| {
-                    existing.is_interrupted()
-                        && existing.incarnation_id == connection.session.incarnation_id
-                });
-                if resumed {
-                    if let Some(existing) = self.connections.get(&id) {
-                        existing.resume(connection);
-                    }
-                } else {
-                    self.connections
-                        .insert(id, RemoteTerminal::spawn(connection, self.changes.clone()));
-                }
-                if let Some(connection) = self.connections.get(&id) {
-                    connection.show(!self.views.contains_key(&id) || self.shown(id));
-                }
-                self.remotes.insert(id, entry);
-                self.publish_catalog();
-                for command in opening.commands {
-                    if matches!(command, Command::OpenRemote { .. }) {
-                        self.result(&command);
-                    } else if let Err(error) = self.apply(&command) {
-                        self.error(&command, &error);
-                    }
-                }
-            }
-            Err(error) => self.connection_failed(id, opening.commands, error),
-        }
-    }
-
-    fn connection_failed(&mut self, id: Uuid, commands: Vec<Command>, error: Error) {
-        if self
-            .reconnect
-            .get_mut(&id)
-            .is_none_or(|retry| retry.failure.new_failure(&error))
-        {
-            tracing::warn!(%id, %error, "remote terminal connection failed");
-        }
-        let blocked = matches!(error, Error::Invalid(_) | Error::Refused(_));
-        if blocked {
-            self.reconnect.remove(&id);
-            if let Some(connection) = self.connections.remove(&id) {
-                connection.disconnect();
-            }
-        }
-        if let Some(retry) = self.reconnect.get_mut(&id) {
-            retry.failures = retry.failures.saturating_add(1);
-            retry.next = tokio::time::Instant::now() + Reconnect::delay(retry.failures);
-            retry.connected = None;
-        }
-        let kept = self.reconnect.contains_key(&id)
-            && self.views.contains_key(&id)
-            && self.keeps_screen(id);
-        let online = self.host_online(id);
-        let status = self.remote_status(id, online);
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            if kept {
-                entry.status = status;
-            } else {
-                entry.connection_state = if blocked {
-                    ConnectionState::Blocked
-                } else {
-                    ConnectionState::Offline
-                };
-                entry.message = (blocked || online).then(|| error.text());
-            }
-        }
-        self.publish_catalog();
-        let error = if blocked || online {
-            error
-        } else {
-            self.offline(id)
-        };
-        for command in commands {
-            if !blocked && !online && matches!(command, Command::OpenRemote { .. }) {
-                self.result(&command);
-            } else {
-                self.error(&command, &error);
-            }
-        }
-    }
-
     #[cfg(feature = "host")]
     pub(super) fn published(
         &mut self,
@@ -2764,7 +2422,7 @@ impl Runtime {
             Command::LeaveSession { session_id, .. } | Command::CloseSession { session_id, .. } => {
                 self.drafts.forget(session_id);
                 self.remotes.remove(&id);
-                self.disconnect_remote(id);
+                self.forget_view(id);
             }
             Command::HideSession { .. } => {
                 if let Some(entry) = self.remotes.get_mut(&id) {

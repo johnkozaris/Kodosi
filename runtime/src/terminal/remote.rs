@@ -44,15 +44,28 @@ const INITIAL_CHECKPOINT_MAX_AGE: Duration = Duration::from_secs(30);
 const MERGED_INPUT_BYTES: usize = 64 * 1024;
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
+struct LinkState {
+    link: AtomicU8,
+    stalled: AtomicBool,
+    direct: AtomicBool,
+}
+
+impl LinkState {
+    fn route(&self) -> (bool, bool) {
+        (
+            self.stalled.load(Ordering::Acquire),
+            self.direct.load(Ordering::Acquire),
+        )
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct RemoteTerminal {
     requests: mpsc::Sender<Request>,
     cancellation: CancellationToken,
     input_budget: Arc<Semaphore>,
-    link: Arc<AtomicU8>,
+    state: Arc<LinkState>,
     hidden: watch::Sender<bool>,
-    stalled: Arc<AtomicBool>,
-    direct: Arc<AtomicBool>,
     pub incarnation_id: Uuid,
     pub instance_id: Uuid,
 }
@@ -117,33 +130,24 @@ impl RemoteTerminal {
         let instance_id = Uuid::now_v7();
         let (requests, receiver) = mpsc::channel(CONTROL_CAPACITY);
         let cancellation = CancellationToken::new();
-        let input_budget = Arc::new(Semaphore::new(INPUT_BUDGET));
-        let link = Arc::new(AtomicU8::new(Link::Open as u8));
         let (hidden, hidden_seen) = watch::channel(false);
-        let stalled = Arc::new(AtomicBool::new(false));
-        let direct = Arc::new(AtomicBool::new(false));
-        let terminal = Self {
-            requests,
-            cancellation: cancellation.clone(),
-            input_budget,
-            link: Arc::clone(&link),
-            hidden,
-            stalled: Arc::clone(&stalled),
-            direct: Arc::clone(&direct),
-            incarnation_id,
-            instance_id,
-        };
-        let mut actor = RemoteActor::new(
+        let actor = RemoteActor::new(
             connection,
             receiver,
-            cancellation,
+            cancellation.clone(),
             changes,
             instance_id,
             hidden_seen,
         );
-        actor.shared_link = link;
-        actor.stalled = stalled;
-        actor.direct = direct;
+        let terminal = Self {
+            requests,
+            cancellation,
+            input_budget: Arc::new(Semaphore::new(INPUT_BUDGET)),
+            state: Arc::clone(&actor.state),
+            hidden,
+            incarnation_id,
+            instance_id,
+        };
         tokio::spawn(actor.run());
         terminal
     }
@@ -153,19 +157,15 @@ impl RemoteTerminal {
     }
 
     pub(crate) fn is_interrupted(&self) -> bool {
-        self.link.load(Ordering::Acquire) != Link::Open as u8
+        self.state.link.load(Ordering::Acquire) != Link::Open as u8
     }
 
-    pub(crate) fn is_stalled(&self) -> bool {
-        self.stalled.load(Ordering::Acquire)
-    }
-
-    pub(crate) fn is_direct(&self) -> bool {
-        self.direct.load(Ordering::Acquire)
+    pub(crate) fn route(&self) -> (bool, bool) {
+        self.state.route()
     }
 
     pub(crate) fn is_paused(&self) -> bool {
-        let link = self.link.load(Ordering::Acquire);
+        let link = self.state.link.load(Ordering::Acquire);
         link == Link::Paused as u8 || link == Link::Waking as u8
     }
 
@@ -601,10 +601,8 @@ struct RemoteActor {
     future_checkpoint: Option<CheckpointCut>,
     initial_checkpoint: Option<(CheckpointCut, tokio::time::Instant)>,
     resyncing: bool,
-    shared_link: Arc<AtomicU8>,
+    state: Arc<LinkState>,
     hidden: watch::Receiver<bool>,
-    stalled: Arc<AtomicBool>,
-    direct: Arc<AtomicBool>,
     told_route: (bool, bool),
     link: Link,
     held: VecDeque<Request>,
@@ -655,10 +653,12 @@ impl RemoteActor {
             future_checkpoint: None,
             initial_checkpoint: None,
             resyncing: false,
-            shared_link: Arc::new(AtomicU8::new(Link::Open as u8)),
+            state: Arc::new(LinkState {
+                link: AtomicU8::new(Link::Open as u8),
+                stalled: AtomicBool::new(false),
+                direct: AtomicBool::new(false),
+            }),
             hidden,
-            stalled: Arc::new(AtomicBool::new(false)),
-            direct: Arc::new(AtomicBool::new(false)),
             told_route: (false, false),
             link: Link::Open,
             held: VecDeque::new(),
@@ -757,7 +757,15 @@ impl RemoteActor {
         self.connection = connection;
         self.set_link(Link::Open);
         self.lost_at = None;
-        drop(self.changes.send(SessionChange::RemoteResumed).await);
+        drop(
+            self.changes
+                .send(SessionChange::RemoteResumed {
+                    id: self.connection.session.id,
+                    incarnation: self.connection.session.incarnation_id,
+                    instance_id: self.instance_id,
+                })
+                .await,
+        );
     }
 
     fn hold(&mut self, request: Request) {
@@ -803,11 +811,7 @@ impl RemoteActor {
 
     fn set_link(&mut self, link: Link) {
         self.link = link;
-        self.shared_link.store(link as u8, Ordering::Release);
-    }
-
-    fn dormant(&self) -> bool {
-        matches!(self.link, Link::Paused | Link::Waking)
+        self.state.link.store(link as u8, Ordering::Release);
     }
 
     fn lost_too_long(&self) -> bool {
@@ -1125,11 +1129,11 @@ impl RemoteActor {
             RemoteUpdate::Resync => self.reset(),
             RemoteUpdate::File { sent, total } => self.file_progress(sent, total),
             RemoteUpdate::Stalled(stalled) => {
-                self.stalled.store(stalled, Ordering::Release);
+                self.state.stalled.store(stalled, Ordering::Release);
                 self.tell_route();
             }
             RemoteUpdate::Direct(direct) => {
-                self.direct.store(direct, Ordering::Release);
+                self.state.direct.store(direct, Ordering::Release);
                 self.tell_route();
             }
             RemoteUpdate::Ended(_) | RemoteUpdate::Closed(_) => return Err(Error::Stopped),
@@ -1137,21 +1141,14 @@ impl RemoteActor {
         Ok(())
     }
 
-    fn route(&self) -> (bool, bool) {
-        (
-            self.stalled.load(Ordering::Acquire),
-            self.direct.load(Ordering::Acquire),
-        )
-    }
-
     fn leave_route(&mut self) {
-        self.stalled.store(false, Ordering::Release);
-        self.direct.store(false, Ordering::Release);
+        self.state.stalled.store(false, Ordering::Release);
+        self.state.direct.store(false, Ordering::Release);
         self.tell_route();
     }
 
     fn tell_route(&mut self) {
-        let route = self.route();
+        let route = self.state.route();
         if route != self.told_route && self.changes.try_send(self.route_change()).is_ok() {
             self.told_route = route;
         }
@@ -1635,14 +1632,15 @@ impl RemoteActor {
     }
 
     fn unsent(&self) -> bool {
-        (self.metadata.is_some() || self.route() != self.told_route) && !self.changes.is_closed()
+        (self.metadata.is_some() || self.state.route() != self.told_route)
+            && !self.changes.is_closed()
     }
 
     fn tell_unsent(&mut self, room: mpsc::OwnedPermit<SessionChange>) {
         if let Some(metadata) = self.metadata.take() {
             drop(room.send(self.metadata_change(metadata)));
-        } else if self.route() != self.told_route {
-            self.told_route = self.route();
+        } else if self.state.route() != self.told_route {
+            self.told_route = self.state.route();
             drop(room.send(self.route_change()));
         }
     }
@@ -1835,7 +1833,7 @@ impl RemoteActor {
                 step => return step,
             },
             request = self.requests.recv() => {
-                if request.as_ref().is_some_and(wakes) && self.dormant() {
+                if request.as_ref().is_some_and(wakes) && matches!(self.link, Link::Paused | Link::Waking) {
                     self.wake().await;
                 }
                 match request {

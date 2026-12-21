@@ -89,11 +89,7 @@ impl Runtime {
             })
             .ok_or_else(unreachable)?;
         self.reachable(*id).map_err(|_| unreachable())?;
-        let remote = self
-            .connections
-            .get(id)
-            .filter(|remote| !remote.is_closed())
-            .ok_or_else(unreachable)?;
+        let remote = self.remote(*id).ok_or_else(unreachable)?;
         Ok((*id, FileTarget::There(remote.clone())))
     }
 

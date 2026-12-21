@@ -492,10 +492,7 @@ pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
             listed: HashMap::new(),
             remotes: HashMap::new(),
             starting: HashMap::new(),
-            connections: HashMap::new(),
-            opening: HashMap::new(),
             views: HashMap::new(),
-            reconnect: HashMap::new(),
             typing: HashMap::new(),
             inputs: 0,
             input_notices: HashMap::new(),
@@ -656,7 +653,7 @@ async fn a_client_that_goes_lets_go_of_the_terminals_that_it_opened_at_once() {
     runtime.replace_remotes(vec![remote.clone()]);
     let (client, lifetime) = (Uuid::now_v7(), CancellationToken::new());
     let (_view, updates) = open_shown(&mut runtime, &remote, client, &lifetime).await;
-    let terminal = runtime.connections[&remote.id].clone();
+    let terminal = runtime.remote(remote.id).unwrap().clone();
     let shows = CommandEnvelope {
         account_user_id: runtime.scope.user.clone(),
         account_epoch: runtime.scope.epoch,
@@ -1223,8 +1220,8 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
     let mut remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     let device = Uuid::now_v7().to_string();
     remote.host_device_id.clone_from(&device);
-    let owner = Uuid::now_v7().to_string();
-    runtime.scope.user = Some(owner.clone());
+    sign_in(&mut runtime, true);
+    let owner = runtime.scope.user.clone().unwrap();
     let _changes = changes_of(&mut runtime);
     let path = root.path().join("chosen.txt");
     std::fs::write(&path, "selected file").unwrap();
@@ -1242,10 +1239,8 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
     remote.owner_user_id = owner;
     let (link, mut dosi_requests, _updates) =
         crate::network::test_remote_connection(remote.clone());
-    runtime.connections.insert(
-        remote.id,
-        crate::terminal::RemoteTerminal::spawn(link, runtime.changes.clone()),
-    );
+    install_remote(&mut runtime, link);
+    runtime.jobs.shutdown().await;
     runtime.replace_remotes(vec![friend]);
     assert!(
         runtime.dosi_command(&send).is_err(),
@@ -1794,30 +1789,26 @@ async fn closed_remote_is_not_reported_connected_and_old_close_cannot_replace_ne
     let incarnation = Uuid::now_v7();
     let remote = remote_session(id, incarnation);
     let (old, _requests, _updates) = crate::network::test_remote_connection(remote.clone());
-    runtime
-        .connections
-        .insert(id, RemoteTerminal::spawn(old, runtime.changes.clone()));
-    let old_instance = runtime.connections[&id].instance_id;
-    runtime.connections[&id].disconnect();
+    install_remote(&mut runtime, old);
+    let old_instance = runtime.remote(id).unwrap().instance_id;
+    runtime.remote(id).unwrap().disconnect();
     runtime.replace_remotes(vec![remote.clone()]);
     assert_eq!(
         runtime.remotes[&id].connection_state,
         ConnectionState::Offline
     );
-    assert!(!runtime.connections.contains_key(&id));
+    assert!(runtime.remote(id).is_none());
     let (new, _requests, _updates) = crate::network::test_remote_connection(remote);
-    runtime
-        .connections
-        .insert(id, RemoteTerminal::spawn(new, runtime.changes.clone()));
-    let new_instance = runtime.connections[&id].instance_id;
+    install_remote(&mut runtime, new);
+    let new_instance = runtime.remote(id).unwrap().instance_id;
     runtime.change(SessionChange::RemoteClosed {
         id,
         incarnation,
         instance_id: old_instance,
         loss: crate::text::Text::plain("old connection").into(),
     });
-    assert_eq!(runtime.connections[&id].instance_id, new_instance);
-    runtime.connections[&id].disconnect();
+    assert_eq!(runtime.remote(id).unwrap().instance_id, new_instance);
+    runtime.remote(id).unwrap().disconnect();
 }
 
 #[cfg(feature = "host")]
@@ -1891,8 +1882,16 @@ fn remote_state(runtime: &Runtime, id: Uuid) -> RemoteState {
     (entry.connection_state, entry.status, entry.message.clone())
 }
 
+fn install_remote(runtime: &mut Runtime, link: RemoteConnection) {
+    let id = link.session.id;
+    runtime
+        .apply_for_consumer(&open_remote(id), Uuid::now_v7(), CancellationToken::new())
+        .unwrap();
+    connected(runtime, id, Ok(link));
+}
+
 fn connected(runtime: &mut Runtime, id: Uuid, result: Result<RemoteConnection>) {
-    let attempt = runtime.opening[&id].attempt;
+    let (attempt, _) = runtime.views[&id].attempt().unwrap();
     runtime.complete(Job {
         scope: runtime.scope.clone(),
         completion: Completion::Connected {
@@ -1930,7 +1929,7 @@ async fn open_view(
         remote_state(runtime, id),
         (ConnectionState::Connected, SessionStatus::Running, None)
     );
-    let view = runtime.connections[&id].subscribe();
+    let view = runtime.remote(id).unwrap().subscribe();
     requests.recv().await.unwrap();
     updates.send(first_snapshot()).await.unwrap();
     (view.await.unwrap(), requests, updates)
@@ -1976,14 +1975,29 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
         }))
         .await
         .unwrap();
-    runtime.change(changes.recv().await.unwrap());
-    let notice = runtime.entries()[0].message.clone().unwrap();
-    assert!(notice.to_string().contains("unconfirmed"));
-
-    runtime.connect(remote.id);
+    // The transport can be replaced while its interruption is still in the actor mailbox.
+    let loss = changes.recv().await.unwrap();
+    let consumer = Uuid::now_v7();
+    let lifetime = CancellationToken::new();
+    let open = open_remote(remote.id);
+    runtime.command(
+        &as_client(&runtime, open.clone()),
+        consumer,
+        lifetime.clone(),
+        Origin::App,
+    );
     let (connection, mut requests, updates) =
         crate::network::test_remote_connection(remote.clone());
     connected(&mut runtime, remote.id, Ok(connection));
+    runtime.change(loss);
+    let notice = runtime.entries()[0].message.clone().unwrap();
+    assert!(notice.to_string().contains("unconfirmed"));
+    show(&mut runtime, consumer, &lifetime, &[remote.id]);
+    assert!(runtime.answers().contains_key(open.request_id()));
+    runtime.change(changes.recv().await.unwrap());
+    assert!(!runtime.answers().contains_key(open.request_id()));
+    assert!(runtime.reconnect_due().is_none());
+    assert_eq!(remote_state(&runtime, remote.id).1, SessionStatus::Running);
     updates.send(first_snapshot()).await.unwrap();
     assert_eq!(runtime.entries()[0].message.as_ref(), Some(&notice));
     let (reply, result) = oneshot::channel();
@@ -2056,14 +2070,10 @@ async fn remote_demand_is_released_only_by_its_consumer() {
             CancellationToken::new(),
         )
         .unwrap();
-    assert!(runtime.reconnect.contains_key(&id));
-    assert_eq!(runtime.views[&id].len(), 1);
-    assert!(runtime.opening.contains_key(&id));
+    assert!(runtime.views[&id].attempt().is_some());
     cli_lifetime.cancel();
     runtime.prune_views();
     assert!(!runtime.views.contains_key(&id));
-    assert!(!runtime.reconnect.contains_key(&id));
-    assert!(!runtime.opening.contains_key(&id));
 }
 
 #[tokio::test]
@@ -2087,31 +2097,88 @@ async fn sessions_hosted_by_an_earlier_run_are_ended_instead_of_listed() {
 }
 
 #[tokio::test]
+async fn a_late_explicit_open_cannot_restore_an_old_terminal() {
+    let (mut runtime, _root) = registry_fixture();
+    let id = Uuid::now_v7();
+    let old = remote_session(id, Uuid::now_v7());
+    let replacement = remote_session(id, Uuid::now_v7());
+    runtime.replace_remotes(vec![old.clone()]);
+    let command = open_remote(id);
+    runtime.command(
+        &as_client(&runtime, command.clone()),
+        Uuid::now_v7(),
+        CancellationToken::new(),
+        Origin::App,
+    );
+    let (attempt, _) = runtime.views[&id].attempt().unwrap();
+    runtime.replace_remotes(vec![replacement.clone()]);
+    let (late, _requests, _updates) = crate::network::test_remote_connection(old);
+    runtime.complete(Job {
+        scope: runtime.scope.clone(),
+        completion: Completion::Connected {
+            id,
+            attempt,
+            result: Ok(late),
+        },
+    });
+    assert_eq!(
+        runtime.remotes[&id].incarnation_id,
+        replacement.incarnation_id.to_string()
+    );
+    assert!(runtime.remote(id).is_none());
+    assert!(!runtime.answers().contains_key(command.request_id()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn unviewed_commands_share_one_connection_until_the_last_answer() {
+    let (mut runtime, _root) = registry_fixture();
+    let id = Uuid::now_v7();
+    let remote = remote_session(id, Uuid::now_v7());
+    runtime.replace_remotes(vec![remote.clone()]);
+    let command = || Command::ShowChanges {
+        request_id: Uuid::now_v7().to_string(),
+        session_id: id.to_string(),
+        expected_runtime_incarnation_id: remote.incarnation_id.to_string(),
+    };
+    runtime.apply(&command()).unwrap();
+    runtime.apply(&command()).unwrap();
+    runtime.jobs.shutdown().await;
+    let (link, mut requests, updates) = crate::network::test_remote_connection(remote.clone());
+    connected(&mut runtime, id, Ok(link));
+    updates.send(first_snapshot()).await.unwrap();
+    for left in [true, false] {
+        let Some(crate::network::TestRemoteRequest::Control {
+            control: TerminalControl::Changes,
+            reply,
+        }) = timeout(Duration::from_secs(5), requests.recv())
+            .await
+            .unwrap()
+        else {
+            panic!("missing changes request")
+        };
+        reply.send(Ok(Value::Null)).unwrap();
+        complete_next_job(&mut runtime).await;
+        runtime.prune_views();
+        assert_eq!(runtime.remote(id).is_some(), left);
+    }
+}
+
+#[tokio::test]
 async fn catalog_replacement_cancels_inflight_automatic_recovery() {
     let (mut runtime, _root) = registry_fixture();
     let id = Uuid::now_v7();
     let incarnation = Uuid::now_v7();
     runtime.replace_remotes(vec![remote_session(id, incarnation)]);
-    runtime.views.insert(
-        id,
-        HashMap::from([(Uuid::now_v7(), CancellationToken::new())]),
-    );
-    runtime.reconnect.insert(
-        id,
-        Reconnect {
-            incarnation,
-            failures: 0,
-            next: Instant::now(),
-            connected: None,
-            failure: crate::diagnostics::Repeats::new(),
-        },
-    );
+    runtime
+        .apply_for_consumer(&open_remote(id), Uuid::now_v7(), CancellationToken::new())
+        .unwrap();
+    connected(&mut runtime, id, Err(Error::Busy));
+    runtime.retry_views_now();
     runtime.reconnect_views();
-    let cancellation = runtime.opening[&id].cancellation.clone();
+    let (_, cancellation) = runtime.views[&id].attempt().unwrap();
     runtime.replace_remotes(vec![remote_session(id, Uuid::now_v7())]);
     assert!(cancellation.is_cancelled());
-    assert!(!runtime.opening.contains_key(&id));
-    assert!(!runtime.reconnect.contains_key(&id));
+    assert!(!runtime.views.contains_key(&id));
 }
 
 pub(super) fn sign_in(runtime: &mut Runtime, enrolled: bool) {
@@ -2329,14 +2396,11 @@ async fn details_from_another_computer_fill_only_its_sessions_and_an_open_view_k
     );
 
     let (connection, _requests, _updates) = crate::network::test_remote_connection(web.clone());
-    runtime.connections.insert(
-        web.id,
-        RemoteTerminal::spawn(connection, runtime.changes.clone()),
-    );
+    install_remote(&mut runtime, connection);
     runtime.change(SessionChange::Metadata {
         id: web.id,
         incarnation: web.incarnation_id,
-        instance_id: runtime.connections[&web.id].instance_id,
+        instance_id: runtime.remote(web.id).unwrap().instance_id,
         metadata: crate::terminal::TerminalMetadata {
             directory: Some("/srv/web/docs".to_owned()),
             title: Some("Ship the release".to_owned()),
@@ -2398,14 +2462,11 @@ async fn only_the_owners_devices_offer_the_screen_and_only_of_a_computer_that_ca
         |(terminal, screen_available)| {
             let (connection, requests, updates) =
                 crate::network::test_remote_connection(terminal.clone());
-            runtime.connections.insert(
-                terminal.id,
-                RemoteTerminal::spawn(connection, runtime.changes.clone()),
-            );
+            install_remote(&mut runtime, connection);
             runtime.change(SessionChange::Metadata {
                 id: terminal.id,
                 incarnation: terminal.incarnation_id,
-                instance_id: runtime.connections[&terminal.id].instance_id,
+                instance_id: runtime.remote(terminal.id).unwrap().instance_id,
                 metadata: crate::terminal::TerminalMetadata {
                     screen_available,
                     ..Default::default()
@@ -3139,7 +3200,7 @@ async fn open_shown(
     let (connection, mut requests, updates) =
         crate::network::test_remote_connection(remote.clone());
     connected(runtime, id, Ok(connection));
-    let view = runtime.connections[&id].subscribe();
+    let view = runtime.remote(id).unwrap().subscribe();
     requests.recv().await.unwrap();
     updates.send(first_snapshot()).await.unwrap();
     (view.await.unwrap(), updates)
@@ -3176,9 +3237,10 @@ async fn a_blocked_terminal_is_not_connected_again_when_it_shows() {
             .unwrap();
         connected(&mut runtime, id, Err(refusal));
         assert_eq!(remote_state(&runtime, id).0, ConnectionState::Blocked);
+        runtime.replace_remotes(vec![runtime.listed[&id].clone()]);
         show(&mut runtime, consumer, &lifetime, &[]);
         show(&mut runtime, consumer, &lifetime, &[id]);
-        assert!(!runtime.opening.contains_key(&id));
+        assert_eq!(runtime.remote_state(id), ConnectionState::Blocked);
     }
 }
 

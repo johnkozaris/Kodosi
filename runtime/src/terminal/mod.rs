@@ -190,7 +190,11 @@ pub(crate) enum SessionChange {
         incarnation: Uuid,
         instance_id: Uuid,
     },
-    RemoteResumed,
+    RemoteResumed {
+        id: Uuid,
+        incarnation: Uuid,
+        instance_id: Uuid,
+    },
     PipeEnded {
         pipe: Uuid,
         attempt: Uuid,

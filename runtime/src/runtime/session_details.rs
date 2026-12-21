@@ -220,7 +220,7 @@ impl Runtime {
         let mut changed = false;
         for id in ids {
             let detail = told.remove(&id);
-            let viewed = self.holds_view(id);
+            let viewed = self.remote(id).is_some();
             let shared = self
                 .listed
                 .get(&id)

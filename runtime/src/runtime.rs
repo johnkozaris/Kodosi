@@ -60,6 +60,7 @@ mod pipes;
 #[cfg(feature = "host")]
 mod power;
 mod project_seen;
+mod remote_views;
 #[cfg(feature = "host")]
 mod restart;
 #[cfg(feature = "host")]
@@ -107,7 +108,6 @@ const HOLD: Duration = Duration::from_secs(15);
 const AGENT_ANSWER: Duration = Duration::from_secs(2);
 const ENTER_PAUSE: Duration = Duration::from_millis(500);
 const STARTING: Duration = Duration::from_secs(20);
-const RECONNECT_PACE: Duration = Duration::from_millis(100);
 // Android cuts an app's network access five seconds after the app moves to the background.
 const BACKGROUND_GRACE: Duration = Duration::from_secs(3);
 const DIRECT_QUEUE: usize = 256;
@@ -755,12 +755,6 @@ impl Drop for StartedSession {
     }
 }
 
-struct Opening {
-    attempt: Uuid,
-    cancellation: CancellationToken,
-    commands: Vec<Command>,
-}
-
 struct Answer {
     consumer: Uuid,
     lifetime: CancellationToken,
@@ -953,6 +947,7 @@ enum Completion {
     },
     Seen {
         id: Uuid,
+        request: String,
         result: Result<()>,
     },
     Terminal {
@@ -1585,24 +1580,10 @@ struct Shown {
     on_screen: bool,
 }
 
-struct Reconnect {
-    incarnation: Uuid,
-    failures: u32,
-    next: tokio::time::Instant,
-    connected: Option<tokio::time::Instant>,
-    failure: crate::diagnostics::Repeats,
-}
-
 struct Starting {
     answer: Value,
     until: tokio::time::Instant,
     opens_chat: bool,
-}
-
-impl Reconnect {
-    fn delay(failures: u32) -> Duration {
-        crate::network::stagger(Duration::from_millis(250 << failures.min(7)))
-    }
 }
 
 #[derive(serde::Deserialize)]
@@ -1666,9 +1647,7 @@ struct Runtime {
     direct: HashMap<Uuid, mpsc::Sender<Event>>,
     remotes: HashMap<Uuid, SessionEntry>,
     starting: HashMap<Uuid, Starting>,
-    connections: HashMap<Uuid, RemoteTerminal>,
-    opening: HashMap<Uuid, Opening>,
-    views: HashMap<Uuid, HashMap<Uuid, CancellationToken>>,
+    views: HashMap<Uuid, remote_views::View>,
     visible: HashMap<Uuid, Shown>,
     attention: attention::Attention,
     unread: unread::UnreadMarks,
@@ -1680,7 +1659,6 @@ struct Runtime {
     drafts: drafts::Drafts,
     order: order::Order,
     wakes: wake::Wakes,
-    reconnect: HashMap<Uuid, Reconnect>,
     typing: HashMap<Uuid, usize>,
     inputs: u64,
     input_notices: HashMap<Uuid, InputNotice>,
@@ -1878,8 +1856,6 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         listed: HashMap::new(),
         remotes: HashMap::new(),
         starting: HashMap::new(),
-        connections: HashMap::new(),
-        opening: HashMap::new(),
         views: HashMap::new(),
         visible: HashMap::new(),
         attention: attention::Attention::default(),
@@ -1892,7 +1868,6 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         drafts,
         order,
         wakes,
-        reconnect: HashMap::new(),
         typing: HashMap::new(),
         inputs: 0,
         input_notices: HashMap::new(),
@@ -2164,6 +2139,7 @@ impl Runtime {
     }
 
     fn consumer_left(&mut self) {
+        self.prune_views();
         self.consumers
             .retain(|_, joined| !joined.lifetime.is_cancelled());
         #[cfg(feature = "host")]
@@ -2433,124 +2409,8 @@ impl Runtime {
     }
 
     fn streaming(&self, id: &str) -> Option<&RemoteTerminal> {
-        Uuid::parse_str(id)
-            .ok()
-            .filter(|terminal| self.streams(*terminal))
-            .and_then(|terminal| self.connections.get(&terminal))
-    }
-
-    fn shown(&self, id: Uuid) -> bool {
-        let key = id.to_string();
-        self.views.get(&id).is_some_and(|consumers| {
-            consumers.iter().any(|(consumer, lifetime)| {
-                !lifetime.is_cancelled()
-                    && self
-                        .visible
-                        .get(consumer)
-                        .is_none_or(|shown| shown.ids.contains(&key))
-            })
-        })
-    }
-
-    fn follow_views(&self) {
-        for id in self.views.keys() {
-            self.follow_view(*id);
-        }
-    }
-
-    fn follow_view(&self, id: Uuid) {
-        if let Some(connection) = self
-            .connections
-            .get(&id)
-            .filter(|connection| !connection.is_closed())
-        {
-            connection.show(self.shown(id));
-        }
-    }
-
-    fn connect_shown(&mut self) {
-        let due = self
-            .views
-            .keys()
-            .copied()
-            .filter(|id| self.shown(*id) && self.due(*id))
-            .collect::<Vec<_>>();
-        for id in due {
-            self.connect(id);
-        }
-    }
-
-    fn due(&self, id: Uuid) -> bool {
-        let blocked = self
-            .remotes
-            .get(&id)
-            .is_some_and(|entry| entry.connection_state == ConnectionState::Blocked);
-        if blocked || self.serves(&id) || self.opening.contains_key(&id) {
-            return false;
-        }
-        self.connections
-            .get(&id)
-            .filter(|connection| !connection.is_closed())
-            .map_or_else(
-                || !self.reconnect.contains_key(&id),
-                RemoteTerminal::is_paused,
-            )
-    }
-
-    fn current(&self, id: Uuid, incarnation: Uuid, instance_id: Uuid) -> bool {
-        self.connections.get(&id).is_some_and(|connection| {
-            connection.incarnation_id == incarnation && connection.instance_id == instance_id
-        })
-    }
-
-    fn connect(&mut self, id: Uuid) {
-        let command = Command::OpenRemote {
-            request_id: Uuid::now_v7().to_string(),
-            session_id: id.to_string(),
-        };
-        match self.open_remote(id, command) {
-            Ok(()) => {
-                if let Some(opening) = self.opening.get_mut(&id) {
-                    opening.commands.clear();
-                }
-            }
-            Err(_) => {
-                if let Some(retry) = self.reconnect.get_mut(&id) {
-                    retry.failures = retry.failures.saturating_add(1);
-                    retry.next = tokio::time::Instant::now() + Reconnect::delay(retry.failures);
-                }
-            }
-        }
-    }
-
-    fn see(&mut self, consumer: Uuid, shown: Shown) {
-        self.visible.insert(consumer, shown);
-        self.follow_views();
-        self.connect_shown();
-        if self.restate_kept() {
-            self.publish_catalog();
-        }
-        self.attend();
-    }
-
-    fn restate_kept(&mut self) -> bool {
-        let kept = self
-            .views
-            .keys()
-            .copied()
-            .filter(|id| self.keeps_screen(*id))
-            .collect::<Vec<_>>();
-        let mut changed = false;
-        for id in kept {
-            let status = self.remote_status(id, self.host_online(id));
-            if let Some(entry) = self.remotes.get_mut(&id)
-                && entry.status != status
-            {
-                entry.status = status;
-                changed = true;
-            }
-        }
-        changed
+        self.remote(Uuid::parse_str(id).ok()?)
+            .filter(|terminal| !terminal.is_interrupted())
     }
 
     fn ready_event(&self) -> Value {
@@ -2717,16 +2577,13 @@ impl Runtime {
         if self.faces.expire(tokio::time::Instant::now()) {
             self.publish_catalog();
         }
-        self.prune_views();
         self.prune_answers();
         self.expire_approvals();
         self.advance_lane();
         self.keep_pipes();
         self.expire_messages();
         self.expire_pictures();
-        if tokio::time::Instant::now() >= self.next_reconnects {
-            self.reconnect_views();
-        }
+        self.reconnect_views();
         self.publish_connection();
         self.attend();
         self.watch_details();
@@ -2738,11 +2595,6 @@ impl Runtime {
 
     fn next_deadline(&self) -> Option<tokio::time::Instant> {
         let link = &self.network.inner.link;
-        let reconnects = if link.connects() == self.link_connects {
-            self.waiting_views().map(|(_, next)| next).min()
-        } else {
-            Some(self.next_reconnects)
-        };
         let offline = link
             .down_since()
             .filter(|_| self.online)
@@ -2752,7 +2604,7 @@ impl Runtime {
             .attention
             .due(&watched, |id| self.streaming(id).is_some());
         [
-            reconnects.map(|at| at.max(self.next_reconnects)),
+            self.reconnect_due(),
             offline,
             attention,
             self.unread.due(&watched),
@@ -2928,13 +2780,7 @@ impl Runtime {
             #[cfg(not(feature = "host"))]
             drop(job);
         }
-        for opening in self.opening.values() {
-            opening.cancellation.cancel();
-        }
-        for terminal in self.connections.values() {
-            terminal.disconnect();
-        }
-        self.connections.clear();
+        self.views.clear();
         #[cfg(feature = "host")]
         {
             self.finish_meeting(false);
@@ -3677,9 +3523,7 @@ impl Runtime {
         if let Some(local) = self.local.get(&id) {
             return Ok(TerminalTarget::Local(local.terminal.clone()));
         }
-        self.connections
-            .get(&id)
-            .filter(|terminal| !terminal.is_closed())
+        self.remote(id)
             .cloned()
             .map(TerminalTarget::Remote)
             .ok_or(Error::NotFound)
@@ -3794,18 +3638,9 @@ impl Runtime {
             network_generation: generation,
             epoch: self.scope.epoch.checked_add(1).ok_or(Error::Stopped)?,
         };
-        for connection in self.connections.values() {
-            connection.disconnect();
+        for id in self.views.keys().copied().collect::<Vec<_>>() {
+            self.forget_view(id);
         }
-        self.connections.clear();
-        for opening in std::mem::take(&mut self.opening).into_values() {
-            opening.cancellation.cancel();
-            for command in opening.commands {
-                self.error(&command, &Error::Stale);
-            }
-        }
-        self.views.clear();
-        self.reconnect.clear();
         self.details.watches.clear();
         self.dosi_watch = dosi::Watch::default();
         self.speech = speech::Speech::default();
@@ -4061,37 +3896,11 @@ impl Runtime {
             .filter(|remote| remote.online && !self.host_online(remote.id))
             .map(|remote| remote.id)
             .collect::<Vec<_>>();
-        let retired = self
-            .reconnect
-            .iter()
-            .filter(|(id, retry)| desired.get(id) != Some(&retry.incarnation))
-            .map(|(id, _)| *id)
-            .collect::<Vec<_>>();
-        for id in retired {
-            self.reconnect.remove(&id);
-            if self
-                .opening
-                .get(&id)
-                .is_some_and(|opening| opening.commands.is_empty())
-                && let Some(opening) = self.opening.remove(&id)
-            {
-                opening.cancellation.cancel();
-            }
-        }
-        self.views
-            .retain(|id, _| desired.contains_key(id) || self.opening.contains_key(id));
+        self.reconcile_views(&desired);
         self.input_notices.retain(|id, _| {
             self.listed
                 .get(id)
                 .is_some_and(|old| desired.get(id) == Some(&old.incarnation_id))
-        });
-        self.connections.retain(|id, connection| {
-            let keep =
-                desired.get(id) == Some(&connection.incarnation_id) && !connection.is_closed();
-            if !keep {
-                connection.disconnect();
-            }
-            keep
         });
         let marked = remotes
             .iter()
@@ -4223,21 +4032,6 @@ impl Runtime {
         }
     }
 
-    fn reconnect_now(&mut self, id: Uuid) {
-        if let Some(retry) = self.reconnect.get_mut(&id) {
-            retry.failures = 0;
-            retry.next = tokio::time::Instant::now();
-        }
-    }
-
-    fn listed_remote(&self, remote: &RemoteSession) -> RemoteSession {
-        self.listed
-            .get(&remote.id)
-            .filter(|listed| listed.incarnation_id == remote.incarnation_id)
-            .cloned()
-            .unwrap_or_else(|| remote.clone())
-    }
-
     fn show_shared_status(&mut self, id: Uuid) {
         let shared = self
             .listed
@@ -4291,58 +4085,10 @@ impl Runtime {
         remotes
     }
 
-    pub(crate) fn recovering(&self, id: Uuid) -> bool {
-        let resuming = self.opening.contains_key(&id)
-            && self
-                .connections
-                .get(&id)
-                .is_some_and(RemoteTerminal::is_paused);
-        self.shown(id) && self.keeps_screen(id) && !resuming
-    }
-
-    fn streams(&self, id: Uuid) -> bool {
-        self.connections
-            .get(&id)
-            .is_some_and(|connection| !connection.is_closed() && !connection.is_interrupted())
-    }
-
-    fn stalls(&self, id: Uuid) -> bool {
-        self.streams(id)
-            && self
-                .connections
-                .get(&id)
-                .is_some_and(RemoteTerminal::is_stalled)
-    }
-
-    fn goes_direct(&self, id: Uuid) -> bool {
-        self.streams(id)
-            && self
-                .connections
-                .get(&id)
-                .is_some_and(RemoteTerminal::is_direct)
-    }
-
-    fn keeps_screen(&self, id: Uuid) -> bool {
-        self.connections
-            .get(&id)
-            .is_some_and(|connection| connection.is_interrupted() && !connection.is_closed())
-    }
-
-    fn holds_view(&self, id: Uuid) -> bool {
-        self.connections
-            .get(&id)
-            .is_some_and(|connection| !connection.is_closed())
-    }
-
     fn remote_entry(&self, remote: RemoteSession) -> SessionEntry {
         let is_owner = self.scope.user.as_deref() == Some(remote.owner_user_id.as_str());
-        let connection_state = if self.holds_view(remote.id) {
-            ConnectionState::Connected
-        } else if self.opening.contains_key(&remote.id) {
-            ConnectionState::Connecting
-        } else {
-            ConnectionState::Offline
-        };
+        let connection_state = self.remote_state(remote.id);
+        let (stalled, direct) = self.route(remote.id);
         let previous = self
             .remotes
             .get(&remote.id)
@@ -4420,8 +4166,8 @@ impl Runtime {
             is_owner,
             status: self.remote_status(remote.id, remote.online),
             connection_state,
-            stalled: self.stalls(remote.id),
-            direct: self.goes_direct(remote.id),
+            stalled,
+            direct,
             shows_screen: previous
                 .filter(|_| live)
                 .is_some_and(|entry| entry.shows_screen),
@@ -4494,13 +4240,12 @@ impl Runtime {
         match change {
             SessionChange::RemoteEnded { id, instance_id } => {
                 if self
-                    .connections
+                    .views
                     .get(&id)
-                    .is_some_and(|connection| connection.instance_id == instance_id)
+                    .is_some_and(|view| view.instance() == Some(instance_id))
                 {
-                    self.connections.remove(&id);
-                    self.views.remove(&id);
-                    self.reconnect.remove(&id);
+                    self.forget_view(id);
+                    self.listed.remove(&id);
                     self.remotes.remove(&id);
                     self.publish_catalog();
                 }
@@ -4731,10 +4476,8 @@ impl Runtime {
                 instance_id,
                 metadata,
             } => {
-                if self.connections.get(&id).is_some_and(|connection| {
-                    connection.incarnation_id == incarnation
-                        && connection.instance_id == instance_id
-                }) && let Some(entry) = self.remotes.get_mut(&id)
+                if self.current(id, incarnation, instance_id)
+                    && let Some(entry) = self.remotes.get_mut(&id)
                 {
                     entry.connected_users = metadata.connected_users;
                     entry.working_dir = metadata.directory;
@@ -4778,7 +4521,11 @@ impl Runtime {
                 incarnation,
                 instance_id,
             } => self.remote_paused(id, incarnation, instance_id),
-            SessionChange::RemoteResumed => {}
+            SessionChange::RemoteResumed {
+                id,
+                incarnation,
+                instance_id,
+            } => self.remote_resumed(id, incarnation, instance_id),
             SessionChange::PipeEnded {
                 pipe,
                 attempt,
@@ -4802,7 +4549,7 @@ impl Runtime {
                 incarnation,
                 instance_id,
             } => {
-                let route = (self.stalls(id), self.goes_direct(id));
+                let route = self.route(id);
                 if self.current(id, incarnation, instance_id)
                     && let Some(entry) = self
                         .remotes
@@ -4817,11 +4564,7 @@ impl Runtime {
                 id,
                 incarnation,
                 instance_id,
-            } => {
-                if self.current(id, incarnation, instance_id) && self.due(id) {
-                    self.connect(id);
-                }
-            }
+            } => self.remote_wanted(id, incarnation, instance_id),
             SessionChange::RemoteClosed {
                 id,
                 incarnation,
@@ -4838,144 +4581,12 @@ impl Runtime {
                 total,
                 message,
             } => {
-                if self.connections.get(&id).is_some_and(|connection| {
-                    connection.incarnation_id == incarnation
-                        && connection.instance_id == instance_id
-                }) {
+                if self.current(id, incarnation, instance_id) {
                     self.emit(json!({"type":"session.file", "sessionId":id, "name":name,
                         "state":state, "sent":sent, "total":total, "message":message}));
                 }
             }
         }
-    }
-
-    fn remote_lost(
-        &mut self,
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-        loss: crate::network::RemoteLoss,
-        interrupted: bool,
-    ) {
-        if !self.current(id, incarnation, instance_id) {
-            return;
-        }
-        let crate::network::RemoteLoss {
-            reason,
-            input_unconfirmed,
-        } = loss;
-        tracing::warn!(%id, %reason, interrupted, input_unconfirmed, "remote terminal connection lost");
-        if interrupted && self.views.contains_key(&id) {
-            let previous = self.reconnect.get(&id);
-            let stable = previous
-                .and_then(|retry| retry.connected)
-                .is_some_and(|at| at.elapsed() >= crate::network::STABLE_CONNECTION);
-            let failures = if stable {
-                0
-            } else {
-                previous.map_or(0, |retry| retry.failures.saturating_add(1))
-            };
-            self.reconnect.insert(
-                id,
-                Reconnect {
-                    incarnation,
-                    failures,
-                    next: tokio::time::Instant::now() + Reconnect::delay(failures),
-                    connected: None,
-                    failure: crate::diagnostics::Repeats::new(),
-                },
-            );
-        } else if let Some(connection) = self.connections.remove(&id) {
-            connection.disconnect();
-        }
-        let kept = self.views.contains_key(&id) && self.keeps_screen(id);
-        let online = self.host_online(id);
-        let status = self.remote_status(id, online);
-        if input_unconfirmed {
-            self.note_input_failure(id, true);
-        }
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connected_users.clear();
-            entry.direct = false;
-            if kept {
-                entry.status = status;
-                entry.message = None;
-            } else {
-                entry.connection_state = ConnectionState::Offline;
-                entry.message = online.then_some(reason);
-            }
-        }
-        if !kept {
-            self.show_shared_status(id);
-        }
-        self.publish_catalog();
-    }
-
-    fn remote_paused(&mut self, id: Uuid, incarnation: Uuid, instance_id: Uuid) {
-        if !self.current(id, incarnation, instance_id) {
-            return;
-        }
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connected_users.clear();
-        }
-        self.show_shared_status(id);
-        self.publish_catalog();
-        if self.shown(id) && self.due(id) {
-            self.connect(id);
-        }
-    }
-
-    fn retry_views_now(&mut self) {
-        let now = tokio::time::Instant::now();
-        for retry in self.reconnect.values_mut() {
-            retry.failures = 0;
-            retry.next = now;
-        }
-    }
-
-    fn reconnect_views(&mut self) {
-        let connects = self.network.inner.link.connects();
-        if connects != self.link_connects {
-            self.link_connects = connects;
-            let waiting = self
-                .reconnect
-                .keys()
-                .copied()
-                .filter(|id| self.shown(*id))
-                .collect::<Vec<_>>();
-            for id in waiting {
-                self.reconnect_now(id);
-            }
-        }
-        let now = tokio::time::Instant::now();
-        let ids = self
-            .waiting_views()
-            .filter(|(_, next)| *next <= now)
-            .map(|(id, _)| id)
-            .take(4)
-            .collect::<Vec<_>>();
-        if !ids.is_empty() {
-            self.next_reconnects = now + RECONNECT_PACE;
-        }
-        for id in ids {
-            self.connect(id);
-        }
-    }
-
-    fn waiting_views(&self) -> impl Iterator<Item = (Uuid, tokio::time::Instant)> {
-        self.reconnect
-            .iter()
-            .filter(|(id, _)| {
-                self.shown(**id)
-                    && self.host_online(**id)
-                    && self
-                        .connections
-                        .get(id)
-                        .is_none_or(RemoteTerminal::is_interrupted)
-                    && !self.opening.contains_key(id)
-                    && !self.network.inner.link.in_background()
-            })
-            .map(|(id, retry)| (*id, retry.next))
     }
 
     #[cfg(feature = "host")]
