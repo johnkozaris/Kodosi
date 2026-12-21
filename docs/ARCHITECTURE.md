@@ -86,9 +86,10 @@ interface reads the agent's own record back. Pictures and files travel with mess
 session's computer, and pictures lose their metadata before they leave a device.
 
 Each provider reads its own history and live events. The host turns both into an ordered view.
-Dialogue and step previews have separate limits. A long run of commands can replace earlier
-step details without evicting questions and replies. The host bounds text as well as row count
-and keeps references with their parent. A provider can supply less history than the view holds.
+Dialogue and step previews have separate limits. When previews fill their byte allowance,
+the host releases old optional output before removing steps. An empty preview costs no bytes.
+The step count has its own limit. References stay with their parent. A provider can supply
+less history than the view holds.
 Only the newest history page can recover an active turn. Older pages belong to the same live
 destination and cannot reopen an approval or send input.
 
@@ -99,6 +100,11 @@ Each client owns its scroll position, expanded details and editor. A provider qu
 separate reply, not a replacement for the message draft. If the question is still open after
 reconnecting, the person checks the answer before sending again. The client never retries it
 on its own.
+
+A send owns its staged files until the host replies. If the editor changes in the meantime, the
+receipt can clear the original saved draft only if its text, quote and literal flag still match.
+The device keeps up to 32 drafts and 128 KiB of text and quotes in total. An edit above 64 KiB
+leaves the previous saved copy in place. These limits apply to recovery on that device.
 
 Words from agents and people can come from anyone, so the runtime reads them into the blocks and
 runs that clients draw, finds links, paths, and mentions in them, and bounds what a client gets.

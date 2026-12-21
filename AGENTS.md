@@ -14,7 +14,7 @@ A Kodosi session has a terminal. A provider owns a conversation. A device sessio
   identity continuity, bounded resource use and ordered terminal state.
 - Leave execution, permissions, settings and conversation storage to the provider. Use disposable
   data for validation. Never reset live databases or touch real provider data or working files.
-- Devices update together. Avoid speculative support for old builds. Preserve user data,
+- Plan coordinated device updates. Account for offline devices and preserve user data,
   supported upgrade paths and external contracts. Verify changes with a real consumer and add
   a new EF Core migration for live database changes.
 
