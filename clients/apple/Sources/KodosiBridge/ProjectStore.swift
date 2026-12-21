@@ -121,6 +121,7 @@ public final class ProjectStore {
         case "project.snapshot":
             try receiveSnapshot(event.value("content"))
         case "project.result":
+            if let project = event.string("projectId"), departed.contains(project) { return }
             if let repository = event.string("repositoryId") {
                 issues[repository] = try event.value("issues")
             }
@@ -156,6 +157,7 @@ public final class ProjectStore {
     }
 
     public func loadDetail(_ projectId: String) async throws {
+        guard !departed.contains(projectId) else { return }
         let generation = generation
         loads += 1
         let load = loads
@@ -252,9 +254,15 @@ public final class ProjectStore {
 
     private func forget(_ projects: Set<String>) {
         for project in projects {
-            snapshots[project] = nil
+            if let snapshot = snapshots.removeValue(forKey: project) {
+                for repository in snapshot.repositories {
+                    issues[repository.id] = nil
+                }
+            }
+            detailLoads[project] = nil
             details[project] = nil
             detailFailures[project] = nil
+            seen[project] = nil
             views[project]?.unread = 0
         }
     }
@@ -262,6 +270,7 @@ public final class ProjectStore {
     private func receiveSnapshot(_ received: ProjectSnapshot) {
         var next = received
         let projectId = next.projectId
+        guard !departed.contains(projectId) else { return }
         let state = view(projectId)
         if let post = state.pendingPost, received.messages.contains(where: { $0.id == post.id && isOwn($0) }) {
             state.confirmPost(post.id)
@@ -288,6 +297,7 @@ public final class ProjectStore {
     }
 
     private func receivePage(_ page: ProjectSnapshot) {
+        guard !departed.contains(page.projectId) else { return }
         var next = page
         if let previous = snapshots[page.projectId] {
             next.merge(previous)

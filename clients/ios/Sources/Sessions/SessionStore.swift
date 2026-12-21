@@ -170,8 +170,10 @@ final class SessionStore {
     }
 
     private func observe(_ listed: [RuntimeSession]) {
+        let ids = Set(listed.map(\.id))
         canvas.observe(listed)
-        chats.keep(Set(listed.map(\.id)))
+        documentPages.keep(ids)
+        chats.keep(ids)
     }
 
     func list() {

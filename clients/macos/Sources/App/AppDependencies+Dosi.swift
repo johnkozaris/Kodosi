@@ -147,8 +147,10 @@ extension AppDependencies {
 
     func observeCanvases() {
         let listed = sessions + dosi.canvases
+        let ids = Set(listed.map(\.id))
         canvas.observe(listed)
-        chats.keep(Set(listed.map(\.id)))
+        documentPages.keep(ids)
+        chats.keep(ids)
     }
 
     func toggleDosiCanvas() {

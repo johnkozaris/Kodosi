@@ -56,7 +56,7 @@ struct CanvasDocumentView: View {
         .onDisappear {
             if let page {
                 page.watch(false)
-                pages.leave(page, key: item.key, in: session)
+                pages.leave(page)
             }
             page = nil
         }
@@ -75,81 +75,81 @@ public final class CanvasDocumentPages {
     private static let kept = Duration.seconds(300)
     private static let mostOpen = 4
 
-    private var pages: [String: CanvasDocumentPage] = [:]
-    private var held: Set<String> = []
-    private var waiting: [(place: String, closing: Task<Void, Never>)] = []
+    private struct Entry {
+        let session: String
+        let key: String
+        let page: CanvasDocumentPage
+        var closing: Task<Void, Never>?
+    }
+
+    /// An entry is either in use or waiting to close, oldest idle page first.
+    private var pages: [Entry] = []
 
     public init() {}
 
+    isolated deinit { closeAll() }
+
     fileprivate func enter(_ key: String, in session: String, open: () -> CanvasDocumentPage) -> CanvasDocumentPage {
-        let place = "\(session)/\(key)"
-        guard held.insert(place).inserted else { return open() }
-        stopWaiting(place)
-        if let page = pages[place] {
-            return page
+        if let index = pages.firstIndex(where: { $0.session == session && $0.key == key }) {
+            guard let closing = pages[index].closing else { return open() }
+            closing.cancel()
+            pages[index].closing = nil
+            return pages[index].page
         }
         let page = open()
-        pages[place] = page
+        pages.append(Entry(session: session, key: key, page: page))
         closeOldest()
         return page
     }
 
     public func selectedWords(of key: String, in session: String) async -> String? {
-        await pages["\(session)/\(key)"]?.selectedWords()
+        await pages.first { $0.session == session && $0.key == key }?.page.selectedWords()
+    }
+
+    public func keep(_ sessions: Set<String>) {
+        close { !sessions.contains($0.session) }
     }
 
     public func closeAll() {
-        for entry in waiting {
-            entry.closing.cancel()
-        }
-        waiting.removeAll()
-        held.removeAll()
-        for page in pages.values {
-            page.close()
-        }
-        pages.removeAll()
+        close { _ in true }
     }
 
     public func trimUnused() {
-        let places = waiting.map(\.place)
-        for place in places {
-            close(place)
-        }
+        close { $0.closing != nil }
     }
 
-    fileprivate func leave(_ page: CanvasDocumentPage, key: String, in session: String) {
-        let place = "\(session)/\(key)"
-        guard pages[place] === page else {
+    fileprivate func leave(_ page: CanvasDocumentPage) {
+        guard let index = pages.firstIndex(where: { $0.page === page }) else {
             page.close()
             return
         }
-        held.remove(place)
-        if page.failure != nil {
-            close(place)
+        var entry = pages.remove(at: index)
+        guard page.failure == nil else {
+            page.close()
             return
         }
-        waiting.append((place, Task { [weak self] in
-            guard await (try? Task.sleep(for: Self.kept)) != nil else { return }
-            self?.close(place)
-        }))
+        entry.closing = Task { [weak self, weak page] in
+            try? await Task.sleep(for: Self.kept)
+            guard !Task.isCancelled else { return }
+            self?.close { $0.page === page }
+        }
+        pages.append(entry)
         closeOldest()
     }
 
     private func closeOldest() {
-        while pages.count > Self.mostOpen, let oldest = waiting.first {
-            close(oldest.place)
+        while pages.count > Self.mostOpen, let oldest = pages.first(where: { $0.closing != nil }) {
+            close { $0.page === oldest.page }
         }
     }
 
-    private func stopWaiting(_ place: String) {
-        if let index = waiting.firstIndex(where: { $0.place == place }) {
-            waiting.remove(at: index).closing.cancel()
+    private func close(where remove: (Entry) -> Bool) {
+        pages.removeAll {
+            guard remove($0) else { return false }
+            $0.closing?.cancel()
+            $0.page.close()
+            return true
         }
-    }
-
-    private func close(_ place: String) {
-        stopWaiting(place)
-        pages.removeValue(forKey: place)?.close()
     }
 }
 
@@ -170,7 +170,7 @@ final class CanvasDocumentPage {
     @ObservationIgnored private var look: [String: String]
     @ObservationIgnored private var preferences: [String: Bool]
     @ObservationIgnored private var inbound: AsyncStream<Inbound>.Continuation?
-    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var receiver: Task<Void, Never>?
     @ObservationIgnored private var opener: Task<Void, Never>?
     private(set) var joined = false
     private(set) var shown = false
@@ -196,13 +196,12 @@ final class CanvasDocumentPage {
         link.onNews = { inbound.yield(.news($0)) }
         messages.frame = { link.send($0) }
         messages.ready = { [weak self] in self?.joined = true }
-        tasks = [
-            Task { [weak self] in
-                for await item in stream {
-                    await self?.take(item)
-                }
-            },
-        ]
+        receiver = Task { [weak self] in
+            for await item in stream {
+                guard !Task.isCancelled, let self else { return }
+                await take(item)
+            }
+        }
         opener = Task { [weak self] in await self?.stayOpen() }
     }
 
@@ -232,8 +231,8 @@ final class CanvasDocumentPage {
     func close() {
         opener?.cancel()
         opener = nil
-        tasks.forEach { $0.cancel() }
-        tasks = []
+        receiver?.cancel()
+        receiver = nil
         inbound?.finish()
         inbound = nil
         link.close()
@@ -265,6 +264,7 @@ final class CanvasDocumentPage {
         while !Task.isCancelled {
             do {
                 for try await _ in page.load(URLRequest(url: start)) {}
+                guard !Task.isCancelled else { return }
                 _ = try await page.callJavaScript(
                     """
                     window.documentHost = window.documentView.hosted(
@@ -279,12 +279,14 @@ final class CanvasDocumentPage {
                     contentWorld: .page,
                 )
             } catch {
+                guard !Task.isCancelled else { return }
                 joined = false
                 shown = false
                 failures += 1
                 await pause.wait(after: failures)
                 continue
             }
+            guard !Task.isCancelled else { return }
             do {
                 try await link.open()
             } catch {
@@ -297,6 +299,7 @@ final class CanvasDocumentPage {
             do {
                 for try await _ in page.navigations {}
             } catch {}
+            guard !Task.isCancelled else { return }
             joined = false
             shown = false
             link.close()

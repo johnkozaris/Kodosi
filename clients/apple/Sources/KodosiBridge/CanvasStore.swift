@@ -60,6 +60,7 @@ public final class CanvasStore {
     }
 
     private static let mostStoredBytes = 64 * 1024 * 1024
+    private static let mostStoredFiles = 64
 
     let commands: CommandSink
     let links: DocumentLinks
@@ -69,8 +70,7 @@ public final class CanvasStore {
     @ObservationIgnored private var observed: [String: Observed] = [:]
     public private(set) var reads: [String: Double] = [:]
     private let started: UInt64
-    @ObservationIgnored private var stored: [Stored: Data] = [:]
-    @ObservationIgnored private var storedOrder: [Stored] = []
+    @ObservationIgnored private var stored: [(key: Stored, data: Data)] = []
     @ObservationIgnored private var reading: [Stored: Reading] = [:]
     @ObservationIgnored private var feeds: [String: BrowserFeed] = [:]
     @ObservationIgnored private var screens: [String: ScreenFeed] = [:]
@@ -133,7 +133,6 @@ public final class CanvasStore {
 
     private func releaseCachedContent() {
         stored.removeAll()
-        storedOrder.removeAll()
         for feed in feeds.values {
             feed.still = nil
         }
@@ -204,8 +203,9 @@ public final class CanvasStore {
                 screens[id] = nil
             }
         }
-        for key in stored.keys where !ids.contains(key.session) {
-            forget(key)
+        stored.removeAll { !keeps($0.key) }
+        for (key, read) in reading where !ids.contains(key.session) {
+            read.task.cancel()
         }
     }
 
@@ -369,7 +369,8 @@ public final class CanvasStore {
     }
 
     public func stored(_ item: CanvasItem, in session: String) -> Data? {
-        stored[Stored(session: session, key: item.key, revision: item.revision)]
+        let key = Stored(session: session, key: item.key, revision: item.revision)
+        return stored.last { $0.key == key }?.data
     }
 
     public func read(_ key: String, in session: String) -> Double? {
@@ -383,10 +384,10 @@ public final class CanvasStore {
     public func content(of item: CanvasItem, in session: String) async throws -> (revision: UInt64, data: Data) {
         try Task.checkCancellation()
         let key = Stored(session: session, key: item.key, revision: item.revision)
-        if let data = stored[key] {
-            storedOrder.removeAll { $0 == key }
-            storedOrder.append(key)
-            return (item.revision, data)
+        if let index = stored.lastIndex(where: { $0.key == key }) {
+            let entry = stored.remove(at: index)
+            stored.append(entry)
+            return (item.revision, entry.data)
         }
         let task: Task<(UInt64, Data), any Error>
         if let current = reading[key], !current.task.isCancelled {
@@ -528,19 +529,21 @@ public final class CanvasStore {
         throw CanvasError.unreadable
     }
 
-    private func store(_ key: Stored, _ data: Data) {
-        forget(key)
-        stored[key] = data
-        storedOrder.append(key)
-        var bytes = stored.values.reduce(0) { $0 + $1.count }
-        while bytes > Self.mostStoredBytes, storedOrder.count > 1 {
-            let oldest = storedOrder.removeFirst()
-            bytes -= stored.removeValue(forKey: oldest)?.count ?? 0
-        }
+    private func keeps(_ key: Stored) -> Bool {
+        guard let session = observed[key.session] else { return false }
+        // A disconnected computer can temporarily omit its files.
+        return !session.connected || session.canvas?.items.contains {
+            $0.key == key.key && $0.revision == key.revision && !$0.missing
+        } == true
     }
 
-    private func forget(_ key: Stored) {
-        stored[key] = nil
-        storedOrder.removeAll { $0 == key }
+    private func store(_ key: Stored, _ data: Data) {
+        guard keeps(key), data.count <= Self.mostStoredBytes else { return }
+        stored.removeAll { $0.key == key }
+        stored.append((key, data))
+        var bytes = stored.reduce(0) { $0 + $1.data.count }
+        while bytes > Self.mostStoredBytes || stored.count > Self.mostStoredFiles {
+            bytes -= stored.removeFirst().data.count
+        }
     }
 }

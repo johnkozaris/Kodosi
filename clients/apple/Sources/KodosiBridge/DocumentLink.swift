@@ -24,11 +24,19 @@ public final class DocumentLink: Sendable {
         var onFrame: @Sendable (Data) -> Void = { _ in }
         var onNews: @Sendable (News) -> Void = { _ in }
 
-        mutating func prepare() -> String {
-            let opening = UUIDv7.generate()
-            pipe = opening
+        @discardableResult
+        mutating func close() -> String? {
+            let previous = pipe
+            pipe = nil
             filling = Data()
             next = nil
+            return previous
+        }
+
+        mutating func prepare() -> String {
+            close()
+            let opening = UUIDv7.generate()
+            pipe = opening
             return opening
         }
     }
@@ -188,15 +196,7 @@ public final class DocumentLink: Sendable {
     }
 
     public func close() {
-        let pipe = state.withLock { state in
-            defer {
-                state.pipe = nil
-                state.filling = Data()
-                state.next = nil
-            }
-            return state.pipe
-        }
-        guard let pipe else { return }
+        guard let pipe = state.withLock({ $0.close() }) else { return }
         retire(pipe)
     }
 
@@ -249,7 +249,7 @@ public final class DocumentLink: Sendable {
                 state.next = nil
                 return .news(.lost(event.string("message")), state.onNews)
             case "document.closed":
-                state.pipe = nil
+                state.close()
                 return .news(.closed, state.onNews)
             default:
                 return .nothing
@@ -321,7 +321,7 @@ public final class DocumentLink: Sendable {
     private func forget(_ pipe: String) -> Bool {
         state.withLock { state in
             guard state.pipe == pipe else { return false }
-            state.pipe = nil
+            state.close()
             return true
         }
     }
