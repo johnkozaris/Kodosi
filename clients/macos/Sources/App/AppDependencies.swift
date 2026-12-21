@@ -120,7 +120,16 @@ final class AppDependencies {
     @ObservationIgnored var otherLaunchers: [String: LauncherState] = [:]
     @ObservationIgnored private var outdatedHostRestarted = false
     @ObservationIgnored private var network: NetworkWatch?
-    var activationTasks: [String: Task<Void, Never>] = [:]
+    private struct DeferredSelection {
+        let id: String
+        let project: String?
+        let picks: Int
+        let section: WorkbenchState.Section
+        let selectedProject: String?
+    }
+
+    @ObservationIgnored private var deferredSelection: DeferredSelection?
+    @ObservationIgnored private(set) var activationTasks: [String: Task<Void, Never>] = [:]
     let runtimeHandle: RuntimeHandle
     let terminalManager: TerminalSessionManager
     let terminalFocus: TerminalProcessFocusCoordinator
@@ -277,12 +286,13 @@ final class AppDependencies {
     }
 
     func resetStores(userId: String?) {
+        deferredSelection = nil
         activationTasks.values.forEach { $0.cancel() }
         activationTasks.removeAll()
         for session in sessions {
             terminalFocus.releaseSession(sessionId: session.id)
-            terminalManager.releaseSession(for: session.id)
         }
+        terminalManager.reconcile(with: [])
         sessions.removeAll()
         arrangement = nil
         typeAhead.drop()
@@ -356,6 +366,7 @@ final class AppDependencies {
 
     @discardableResult
     func activateSession(_ id: String, inProject projectId: String? = nil) -> Bool {
+        deferredSelection = nil
         guard workbench.hasRoom(for: id) else {
             errorMessage = stageFullMessage
             return false
@@ -366,17 +377,24 @@ final class AppDependencies {
                 return false
             }
             stage(id, inProject: projectId)
-            if let projectId {
-                projectWorkspace(projectId).selectedTerminal = id
-            }
-            reportVisible()
-            if current.kind == .remote, activationTasks[id] == nil {
-                openRemote(id, inProject: projectId)
-            }
-        } else if account.userId != nil, activationTasks[id] == nil {
-            openRemote(id, inProject: projectId)
+            if current.kind == .remote { openRemote(id) }
+        } else if account.userId != nil {
+            // Multiple connections can finish in any order. Only the last choice owns selection.
+            deferredSelection = DeferredSelection(id: id, project: projectId, picks: workbench.picks,
+                                                  section: workbench.section, selectedProject: workbench.selectedProjectId)
+            openRemote(id)
         }
         return workbench.stagedSessionIds.contains(id)
+    }
+
+    private func stage(_ id: String, inProject projectId: String?) {
+        if let leaving = workbench.showSession(id, inProject: projectId) {
+            release(leaving)
+        }
+        if let projectId, workbench.stagedSessionIds.contains(id) {
+            projectWorkspace(projectId).selectedTerminal = id
+        }
+        reportVisible()
     }
 
     var stageFullMessage: String {
@@ -389,6 +407,7 @@ final class AppDependencies {
     }
 
     func release(_ id: String) {
+        if deferredSelection?.id == id { deferredSelection = nil }
         activationTasks.removeValue(forKey: id)?.cancel()
         terminalFocus.releaseSession(sessionId: id)
         terminalManager.releaseSession(for: id)
@@ -545,37 +564,38 @@ extension AppDependencies {
                 workspace.selectedTerminal = id
             }
         }
-        guard current.kind == .remote, current.canOpen, activationTasks[id] == nil else { return }
-        openRemote(id, inProject: nil, asked: false)
+        guard current.kind == .remote, current.canOpen else { return }
+        openRemote(id)
     }
 
-    private func openRemote(_ id: String, inProject projectId: String?, asked: Bool = true) {
+    private func openRemote(_ id: String) {
+        guard activationTasks[id] == nil else { return }
         let epoch = accountEpoch
-        let section = workbench.section
-        let selectedProject = workbench.selectedProjectId
         activationTasks[id] = Task { [weak self] in
-            guard let self else { return }
-            defer {
-                if !Task.isCancelled {
-                    activationTasks.removeValue(forKey: id)
-                }
-            }
+            guard let self, !Task.isCancelled, accountEpoch == epoch else { return }
+            let failure: String?
             do {
                 _ = try await commandSink.request("session.openRemote", ["sessionId": .string(id)])
-                guard !Task.isCancelled, accountEpoch == epoch, session(id) != nil else { return }
-                if asked, workbench.section == section, workbench.selectedProjectId == selectedProject {
-                    stage(id, inProject: projectId)
-                }
-                guard workbench.stagedSessionIds.contains(id) else {
-                    commandSink.perform("session.disconnect", ["sessionId": .string(id)])
-                    return
-                }
-                if let projectId {
-                    projectWorkspace(projectId).selectedTerminal = id
-                }
+                failure = nil
             } catch {
-                guard session(id) == nil, !Task.isCancelled, accountEpoch == epoch else { return }
-                errorMessage = error.localizedDescription
+                failure = error.localizedDescription
+            }
+            guard !Task.isCancelled, accountEpoch == epoch else { return }
+            activationTasks.removeValue(forKey: id)
+            if let choice = deferredSelection, choice.id == id {
+                deferredSelection = nil
+                if workbench.picks == choice.picks, workbench.section == choice.section,
+                   workbench.selectedProjectId == choice.selectedProject
+                {
+                    if let failure {
+                        errorMessage = failure
+                    } else if session(id)?.canOpen == true {
+                        stage(id, inProject: choice.project)
+                    }
+                }
+            }
+            if !workbench.stagedSessionIds.contains(id) {
+                commandSink.perform("session.disconnect", ["sessionId": .string(id)])
             }
         }
     }

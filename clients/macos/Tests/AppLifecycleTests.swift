@@ -55,39 +55,71 @@ private func testApp(prefix: String) throws -> AppDependencies {
     #expect(bench.launcherDraft.computer(preferred: "studio", online: []) == nil)
 }
 
-@Test func `a remote terminal that is not on the stage when it opens is disconnected`() async throws {
+private enum RemoteChoice: CaseIterable {
+    case listed, pickedWhileOpening, settings, firstArrivesFirst, lastArrivesFirst, reselectFirst
+}
+
+@Test(.timeLimit(.minutes(1)), arguments: RemoteChoice.allCases)
+private func `a late remote open cannot take the stage back from a newer choice`(choice: RemoteChoice) async throws {
     let app = try testApp(prefix: "OpenedOffStage")
     defer { app.shutdownProcess() }
-    var sent: [[String: JSONValue]] = []
+    let (stream, commands) = AsyncStream<[String: JSONValue]>.makeStream()
+    var sent = stream.makeAsyncIterator()
     app.commandSink.transport { data in
-        if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data) {
-            sent.append(command)
+        if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
+           command["type"] == .string("session.openRemote") || command["type"] == .string("session.disconnect")
+        {
+            commands.yield(command)
         }
         return 0
     }
     try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
-    let id = "01992e43-53db-7040-8e02-f6ebf4149b28"
-    app.activateSession(id)
-    for _ in 0 ..< 100 where !sent.contains(where: { $0["type"] == .string("session.openRemote") }) {
-        await Task.yield()
+    let first = UUIDv7.generate()
+    let last = UUIDv7.generate()
+    let catalog = try runtimeEvent("sessions.snapshot", fields: ["sessions": .array([first, last].map { id in
+        .object([
+            "id": .string(id), "incarnationId": .string(UUIDv7.generate()),
+            "kind": .string("remote"), "name": .string("Remote terminal"), "isOwner": .bool(true),
+            "status": .string("running"), "attention": .bool(false), "hidden": .bool(false), "working": .bool(false),
+            "connectionState": .string("connected"), "sharedWith": .array([]), "shownFace": .string("terminal"),
+        ])
+    })])
+    if choice == .listed { try app.receive(catalog) }
+    app.pendingDeepLink = DeepLinkDestination(sessionId: first)
+    let firstRequest = try #require(await sent.next())
+    var results = [(first, firstRequest)]
+    let selected: String?
+    switch choice {
+    case .listed, .pickedWhileOpening:
+        #expect(app.workbench.selectedSessionId == (choice == .listed ? first : nil))
+        app.workbench.showSession(last)
+        selected = last
+    case .settings:
+        app.workbench.section = .settings
+        selected = nil
+    case .firstArrivesFirst, .lastArrivesFirst, .reselectFirst:
+        app.pendingDeepLink = DeepLinkDestination(sessionId: last)
+        let lastRequest = try #require(await sent.next())
+        results.append((last, lastRequest))
+        if choice != .firstArrivesFirst { results.reverse() }
+        if choice == .reselectFirst { app.pendingDeepLink = DeepLinkDestination(sessionId: first) }
+        selected = choice == .reselectFirst ? first : last
     }
-    let open = try #require(sent.first { $0["type"] == .string("session.openRemote") })
-    app.workbench.section = .settings
-    try app.receive(runtimeEvent("sessions.snapshot", fields: ["sessions": .array([.object([
-        "id": .string(id), "incarnationId": .string("01992e43-53db-7040-8e02-f6ebf4149b29"),
-        "kind": .string("remote"), "name": .string("Remote terminal"), "isOwner": .bool(true),
-        "status": .string("running"), "attention": .bool(false), "hidden": .bool(false), "working": .bool(false),
-        "connectionState": .string("connected"), "sharedWith": .array([]), "shownFace": .string("terminal"),
-    ])])]))
-    try app.receive(runtimeEvent("session.result", fields: [
-        "requestId": #require(open["requestId"]), "operation": .string("session.openRemote"), "sessionId": .string(id),
-    ]))
-    for _ in 0 ..< 100 where !sent.contains(where: { $0["type"] == .string("session.disconnect") }) {
-        await Task.yield()
+    if choice != .listed { try app.receive(catalog) }
+    for (id, command) in results {
+        let opening = try #require(app.activationTasks[id])
+        try #require(command["type"] == .string("session.openRemote"))
+        try app.receive(runtimeEvent("session.result", fields: [
+            "requestId": #require(command["requestId"]), "operation": .string("session.openRemote"), "sessionId": .string(id),
+        ]))
+        await opening.value
+        if id != selected { #expect(app.workbench.selectedSessionId != id) }
     }
-    #expect(sent.last?["type"] == .string("session.disconnect"))
-    #expect(sent.last?["sessionId"] == .string(id))
-    #expect(app.workbench.stagedSessionIds.isEmpty)
+    commands.finish()
+    let disconnect = await sent.next()
+    #expect(disconnect?["type"] == .string("session.disconnect"))
+    #expect(disconnect?["sessionId"] == .string(selected == first ? last : first))
+    #expect(app.workbench.selectedSessionId == selected)
 }
 
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])

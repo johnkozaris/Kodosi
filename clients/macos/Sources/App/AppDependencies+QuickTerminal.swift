@@ -40,10 +40,4 @@ extension AppDependencies {
             }
         }
     }
-
-    func stage(_ id: String, inProject projectId: String? = nil) {
-        if let leaving = workbench.showSession(id, inProject: projectId) {
-            release(leaving)
-        }
-    }
 }
