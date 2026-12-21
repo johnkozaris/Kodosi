@@ -142,6 +142,8 @@ impl Conversation {
 }
 
 pub fn plan(items: &[Item], busy: bool) -> Vec<Row> {
+    // Synced items from another computer can interrupt an active turn.
+    let live_turn = items.last().filter(|_| busy).map(|item| &item.turn);
     let mut conversation = Conversation::default();
     let mut start = 0;
     while let Some(first) = items.get(start) {
@@ -155,7 +157,7 @@ pub fn plan(items: &[Item], busy: bool) -> Vec<Row> {
                 end += 1;
             }
         }
-        conversation.turn(start, &items[start..end], busy && end == items.len());
+        conversation.turn(start, &items[start..end], live_turn == Some(&first.turn));
         start = end;
     }
     conversation.rows

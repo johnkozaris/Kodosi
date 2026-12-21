@@ -557,7 +557,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_runtime_NativeRuntime_dosiRo
                                                                                    jbyteArray items, jboolean busy) {
     (void)type;
     const jbyteArray arrays[] = {items};
-    return call_written(env, dosi_rows, arrays, 1, busy, 0);
+    return call_written(env, dosi_rows, arrays, 1, busy, (*env)->GetArrayLength(env, items));
 }
 
 JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_runtime_NativeRuntime_canvasStep(JNIEnv *env, jclass type,
