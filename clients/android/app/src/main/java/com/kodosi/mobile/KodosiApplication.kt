@@ -37,6 +37,7 @@ class KodosiApplication : Application() {
             model.video.trim()
             model.documents.trim()
             model.chats.pictures.clear()
+            model.chats.prose.clear()
             model.releaseKeptTerminals()
         }
     }

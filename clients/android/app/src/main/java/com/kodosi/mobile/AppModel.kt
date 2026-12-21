@@ -248,7 +248,7 @@ class AppModel(
             sessions = sessions.state.value.sessions
         )
     }
-    internal val dosiTalk = DosiTalk(application, commands, scope, ::notify).also { it.changed = ::talkChanged }
+    internal val dosiTalk = DosiTalk(application, commands, scope, ::notify).also { it.changed = ::reportLifecycle }
 
     internal fun startDosiTalk(device: String) {
         if (!inFront || lock.locked.value || incomingShare != null || !dosiTalk.available || !dosiTalk.permitted) return
@@ -292,6 +292,8 @@ class AppModel(
     private var accountKnown = false
     private var accountEpoch = 0L
     private var inFront = false
+    var updateRequired by mutableStateOf(false)
+        private set
     private var channelLanguage = AppLanguage.tag(application)
     private val network = NetworkWatch(application) { networkChanged() }
 
@@ -304,7 +306,9 @@ class AppModel(
             combine(deviceJoin, account.state) { code, state -> code?.let { it to state.stage } }
                 .filterNotNull()
                 .collect { (code, stage) ->
-                    if (account.joinDevice(code) || stage == SignInStage.SignedIn) deviceJoin.value = null
+                    if (deviceJoin.value == code && (account.joinDevice(code) || stage == SignInStage.SignedIn)) {
+                        deviceJoin.value = null
+                    }
                 }
         }
     }
@@ -342,12 +346,8 @@ class AppModel(
     }
 
     fun retry() {
-        stop()
+        if (runtime != null) stop()
         phase.value = Phase.Launching
-        accountKnown = false
-        accountEpoch = 0
-        commands.setAccount(null, 0)
-        resetStores(null)
         start()
     }
 
@@ -355,7 +355,6 @@ class AppModel(
         notifications.foreground = inFront
         if (this.inFront == inFront) return
         this.inFront = inFront
-        network.watch(awake)
         reportPresence()
         reportLifecycle()
     }
@@ -364,11 +363,6 @@ class AppModel(
 
     private val awake: Boolean get() = inFront || dosiTalk.phase != DosiTalk.Phase.OFF
 
-    private fun talkChanged() {
-        network.watch(awake)
-        reportLifecycle()
-    }
-
     private fun reportPresence() {
         if (phase.value != Phase.Ready) return
         presence.report(if (inFront) "kodosi" else "away")
@@ -376,6 +370,7 @@ class AppModel(
 
     private fun reportLifecycle() {
         if (phase.value != Phase.Ready) return
+        network.watch(awake)
         lifecycle.report(if (awake) "foreground" else "background")
     }
 
@@ -559,13 +554,26 @@ class AppModel(
         DosiTalkStartActivity.offer(application, dosiTalk.available)
         if (!restoring) incomingShare?.takeIf { it.account != userId }?.let(::dismissShare)
         resetTerminals()
-        if (account.state.value.userId != null) cancelTalkWish()
+        // An invite opened while signed out should survive enrollment. Work waiting for an
+        // existing user must end with that account, even while the app is locked.
+        val previous = account.state.value.userId
+        if (previous != null) {
+            cancelTalkWish()
+            if (previous != userId) {
+                friendInvite.value = null
+                deviceJoin.value = null
+            }
+        }
+        if (userId != null || previous != null) {
+            if (sessionTarget.value?.account != userId) sessionTarget.value = null
+        }
         dosiTalk.end()
         account.reset(userId)
         sessions.reset()
         launchers.clear()
         notificationJob?.cancel()
-        notificationJob = scope.launch(notificationIo) { notifications.reset() }
+        notificationJob = null
+        if (!restoring) notifications.account(null)
         projects.reset(userId)
         people.reset()
         sharing.reset()
@@ -596,6 +604,10 @@ class AppModel(
             } else if (!account.absorb(event, message)) {
                 notify(message)
             }
+            return
+        }
+        if (event.type == "system.updateRequired") {
+            updateRequired = true
             return
         }
         when (event.type.substringBefore('.')) {
@@ -707,20 +719,15 @@ class AppModel(
     private var notificationJob: Job? = null
 
     private fun stop() {
-        notificationJob?.cancel()
-        notificationJob = null
-        resetTerminals()
         cancelTalkWish()
-        dosiTalk.end()
+        push.stop()
+        resetStores(null)
         dosiTalk.runtime = null
-        speech.reset()
-        DosiTalkStartActivity.offer(application, dosiTalk.available)
-        MessageReader.stop()
-        documents.reset()
-        canvas.reset()
-        chats.reset()
-        links.closeAll()
-        video.reset()
+        network.watch(false)
+        accountKnown = false
+        accountEpoch = 0
+        updateRequired = false
+        commands.setAccount(null, 0)
         notes.reset()
         presence.reset()
         lifecycle.reset()

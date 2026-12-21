@@ -35,7 +35,7 @@ class SessionNotificationsTest {
 
     @Test
     fun aColdReceiverUsesOnlyItsAccountCacheForTheTextAndTheTap() {
-        SessionNotifications(application, preferences).observe(listOf(review), "ana")
+        signedIn(review)
         val receiver = SessionNotifications(application, preferences)
         receiver.receive(PushedSession.list("${review.id}:claude:blocked:permission:1"))
 
@@ -66,6 +66,7 @@ class SessionNotificationsTest {
     fun changingAccountsCannotReuseThePreviousPersonsSessionNames() {
         val receiver = signedIn()
         receiver.account("bob")
+        receiver.observe(listOf(review), "ana")
         receiver.receive(PushedSession.list("${review.id}:claude:blocked:permission:1"))
 
         val notification = posted(review.id)!!
@@ -82,6 +83,7 @@ class SessionNotificationsTest {
     private val Notification.isSummary: Boolean get() = flags and Notification.FLAG_GROUP_SUMMARY != 0
 
     private fun signedIn(vararg sessions: RuntimeSession) = SessionNotifications(application, preferences).also {
+        it.account("ana")
         it.observe(sessions.toList().ifEmpty { listOf(review, build) }, "ana")
     }
 

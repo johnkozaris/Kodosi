@@ -148,8 +148,9 @@ private fun Thought(text: String, live: Boolean, writing: ChatWriting?) {
 private fun ThoughtWords(words: String, style: TextStyle) {
     val colors = KodosiTheme.colors
     val links = LocalLinkOpener.current
-    val shown = remember(words, colors, links) {
-        buildAnnotatedString { PersonRuns.of(words).forEach { appendRun(it, colors, links) } }
+    val cache = LocalChatProse.current
+    val shown = remember(cache, words, colors, links) {
+        buildAnnotatedString { cache.runs(words).forEach { appendRun(it, colors, links) } }
     }
     Text(shown, Modifier.graphicsLayer(), style = style, color = colors.inkMuted)
 }

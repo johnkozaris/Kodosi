@@ -197,7 +197,7 @@ private fun PeerLine(peer: ChatPeer, pick: () -> Unit, handOff: (() -> Unit)?) {
     }
 }
 
-private val PlaceWords = KodosiType.caption.copy(fontWeight = FontWeight.Normal)
+private val PlaceWords get() = KodosiType.caption.copy(fontWeight = FontWeight.Normal)
 
 @Immutable
 internal data class MentionTarget(val names: List<String>, val ink: Color, val session: String? = null)
@@ -214,7 +214,8 @@ internal fun PersonWords(
     val links = LocalLinkOpener.current
     val opening by rememberUpdatedState(open)
     val names = remember(targets) { targets.map { it.names } }
-    val runs = remember(text, names) { PersonRuns.of(text, names) }
+    val cache = LocalChatProse.current
+    val runs = remember(cache, text, names) { cache.runs(text, names) }
     val shown = remember(runs, targets, fill, colors, links) {
         mentionChips(runs, targets, fill, colors, links) { opening(it) }
     }

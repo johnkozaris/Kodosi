@@ -1,5 +1,8 @@
 package com.kodosi.mobile.chat
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.kodosi.mobile.canvas.DocumentLink
 import com.kodosi.mobile.canvas.DocumentLinks
 import com.kodosi.mobile.runtime.CommandSink
@@ -21,7 +24,10 @@ class ChatStore(
     private val scope: CoroutineScope
 ) {
     private val chats = mutableMapOf<String, SessionChat>()
-    internal val pictures = ChatPictureCache()
+    internal var pictures = ChatPictureCache()
+        private set
+    internal var prose by mutableStateOf(ChatProseCache())
+        private set
     private val pictureRequests = Semaphore(PICTURE_REQUESTS)
 
     var unreadableChatFrame: (String) -> Unit = {}
@@ -38,7 +44,9 @@ class ChatStore(
 
     fun reset() {
         keep(emptySet())
-        pictures.clear()
+        // Retiring the caches also isolates in-flight decodes from the next account.
+        pictures = ChatPictureCache()
+        prose = ChatProseCache()
     }
 
     internal fun link(session: String, key: String): DocumentLink = links.link(session, key)

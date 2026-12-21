@@ -1,5 +1,6 @@
 package com.kodosi.mobile.chat
 
+import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -245,68 +246,44 @@ internal data class ProseRun(
     }
 }
 
-internal object ProseBlocks {
-    private const val ROOM = 1 shl 22
-    private const val BLOCK = 128
+private typealias BlockKey = Triple<String, String?, List<String>>
+private typealias RunKey = Pair<String, List<List<String>>>
 
-    private class Kept(val blocks: List<ProseBlock>, val cost: Int)
-
-    private val read = LinkedHashMap<Triple<String, String?, List<String>>, Kept>(16, 0.75f, true)
-    private var spent = 0
-
-    fun cached(text: String, folder: String?, shown: List<String>): List<ProseBlock>? =
-        synchronized(read) { read[Triple(text, folder, shown)]?.blocks }
-
-    fun remember(text: String, folder: String?, shown: List<String>, blocks: List<ProseBlock>) {
-        val key = Triple(text, folder, shown)
-        val cost = text.length + (folder?.length ?: 0) + shown.sumOf { it.length } + BLOCK * blocks.size
-        if (cost > ROOM) return
-        synchronized(read) {
-            read.put(key, Kept(blocks, cost))?.let { spent -= it.cost }
-            spent += cost
-            val eldest = read.values.iterator()
-            while (spent > ROOM) {
-                spent -= eldest.next().cost
-                eldest.remove()
-            }
+internal class ChatProseCache {
+    private val blocks by lazy {
+        object : LruCache<BlockKey, List<ProseBlock>>(1 shl 22) {
+            override fun sizeOf(key: BlockKey, value: List<ProseBlock>) =
+                1 + key.first.length + (key.second?.length ?: 0) + key.third.sumOf { it.length } + 128 * value.size
         }
     }
 
-    fun of(text: String, folder: String?, shown: List<String> = emptyList()): List<ProseBlock> {
-        cached(text, folder, shown)?.let { return it }
-        val blocks = ProseBlock.of(text, folder, shown)
-        remember(text, folder, shown, blocks)
-        return blocks
-    }
-}
-
-internal object PersonRuns {
-    private const val ROOM = 1 shl 21
-    private const val RUN = 64
-
-    private class Kept(val runs: List<ProseRun>, val cost: Int)
-
-    private val read = LinkedHashMap<Pair<String, List<List<String>>>, Kept>(16, 0.75f, true)
-    private var spent = 0
-
-    fun of(text: String, names: List<List<String>> = emptyList()): List<ProseRun> {
-        val words = text to names
-        synchronized(read) { read[words] }?.let { return it.runs }
-        val runs = ProseRun.of(text, names)
-        val cost = text.length + names.sumOf { group -> group.sumOf { it.length } } + RUN * runs.size
-        if (cost > ROOM) return runs
-        synchronized(read) {
-            read.put(words, Kept(runs, cost))?.let { spent -= it.cost }
-            spent += cost
-            val eldest = read.values.iterator()
-            while (spent > ROOM) {
-                spent -= eldest.next().cost
-                eldest.remove()
-            }
+    private val runs by lazy {
+        object : LruCache<RunKey, List<ProseRun>>(1 shl 21) {
+            override fun sizeOf(key: RunKey, value: List<ProseRun>) =
+                1 + key.first.length + key.second.sumOf { names -> names.sumOf { it.length } } + 64 * value.size
         }
-        return runs
+    }
+
+    fun clear() {
+        blocks.evictAll()
+        runs.evictAll()
+    }
+
+    fun cached(key: BlockKey): List<ProseBlock>? = blocks[key]
+
+    fun keep(key: BlockKey, result: List<ProseBlock>) {
+        blocks.put(key, result)
+    }
+
+    fun of(key: BlockKey) = cached(key) ?: ProseBlock.of(key.first, key.second, key.third).also { keep(key, it) }
+
+    fun runs(text: String, names: List<List<String>> = emptyList()): List<ProseRun> {
+        val key = text to names
+        return runs[key] ?: ProseRun.of(text, names).also { runs.put(key, it) }
     }
 }
+
+internal val LocalChatProse = staticCompositionLocalOf<ChatProseCache> { error("Missing chat store") }
 
 internal val List<ProseRun>.plain: String get() = joinToString("") { it.text }
 
@@ -324,8 +301,9 @@ internal fun ChatProse(text: String, live: Boolean, modifier: Modifier = Modifie
         val version = if (paper && live) stepped(writing) else writing.version
         val current = growing.read(version)
         if (!live) {
-            LaunchedEffect(version, folder, shown) {
-                ProseBlocks.remember(version.text, folder, shown, current)
+            val cache = LocalChatProse.current
+            LaunchedEffect(cache, version, folder, shown) {
+                cache.keep(Triple(version.text, folder, shown), current)
             }
         }
         current
@@ -370,18 +348,17 @@ private const val SYNC_PROSE_LIMIT = 2048
 @Composable
 private fun rememberBlocks(text: String, folder: String?, shown: List<String>): List<ProseBlock> {
     val words = Triple(text, folder, shown)
-    var read by remember {
-        val initial = ProseBlocks.cached(text, folder, shown)
-            ?: if (text.length <= SYNC_PROSE_LIMIT) ProseBlocks.of(text, folder, shown) else null
+    val cache = LocalChatProse.current
+    var read by remember(cache) {
+        val initial = if (text.length <= SYNC_PROSE_LIMIT) cache.of(words) else cache.cached(words)
         mutableStateOf(
             initial?.let { words to it }
                 ?: (null to listOf(ProseBlock(ProseBlock.Kind.TEXT, runs = listOf(ProseRun(text)))))
         )
     }
-    LaunchedEffect(words) {
+    LaunchedEffect(cache, words) {
         if (read.first != words) {
-            val cached = ProseBlocks.cached(text, folder, shown)
-            read = words to (cached ?: withContext(Dispatchers.Default) { ProseBlocks.of(text, folder, shown) })
+            read = words to (cache.cached(words) ?: withContext(Dispatchers.Default) { cache.of(words) })
         }
     }
     return read.second
@@ -724,8 +701,8 @@ private fun TableCell(runs: List<ProseRun>, side: ProseBlock.Side, title: Boolea
     )
 }
 
-private val MarkType = KodosiType.body.copy(fontFeatureSettings = "tnum")
-private val CellType = KodosiType.subhead.copy(fontWeight = FontWeight.Normal)
+private val MarkType get() = KodosiType.body.copy(fontFeatureSettings = "tnum")
+private val CellType get() = KodosiType.subhead.copy(fontWeight = FontWeight.Normal)
 
 private val MajorHeadingSpace = 18.dp
 private val MinorHeadingSpace = 14.dp

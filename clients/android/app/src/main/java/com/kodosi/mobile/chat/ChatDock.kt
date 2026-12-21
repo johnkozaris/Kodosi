@@ -711,7 +711,7 @@ private fun ChatHelpers(helpers: List<ChatHelper>, agent: AgentKind, modifier: M
     }
 }
 
-private val HelperSteps = KodosiType.caption.copy(fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
+private val HelperSteps get() = KodosiType.caption.copy(fontWeight = FontWeight.Normal, fontFeatureSettings = "tnum")
 
 @Composable
 private fun HelperLine(helper: ChatHelper, agent: AgentKind, says: Boolean, press: () -> Unit) {

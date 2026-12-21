@@ -33,6 +33,7 @@ class SessionNotificationTest {
         val receiver = SessionNotifications(context, preferences)
         try {
             preferences.update { it.copy(notifications = true, lock = true) }
+            receiver.account("native-notification-fixture")
             receiver.observe(listOf(session), "native-notification-fixture")
             val cold = SessionNotifications(context, preferences)
             val entry = PushedSession.list("${session.id}:claude:blocked:permission:1").single()

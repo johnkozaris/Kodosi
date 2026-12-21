@@ -159,7 +159,7 @@ internal enum class FactsForm {
     LEAST
 }
 
-internal val FactWords = KodosiType.footnote.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
+internal val FactWords get() = KodosiType.footnote.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum")
 
 @Composable
 internal fun ChatModelKey(

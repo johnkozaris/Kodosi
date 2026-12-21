@@ -96,7 +96,8 @@ class AccountStore(private val commands: CommandSink, private val words: Words, 
 
     fun reset(userId: String?) {
         state.update { current ->
-            AccountState(userId = userId, stage = if (current.stage.isPending) current.stage else SignInStage.Idle)
+            val pending = current.stage.takeIf { current.userId == userId && it.isPending }
+            AccountState(userId = userId, stage = pending ?: SignInStage.Idle)
         }
     }
 

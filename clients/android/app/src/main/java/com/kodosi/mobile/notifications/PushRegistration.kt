@@ -17,14 +17,13 @@ class PushRegistration(
     private val unregister: suspend () -> Unit
 ) {
     private data class Target(val user: String?, val epoch: Long, val enabled: Boolean)
-    private data class Outcome(val version: Long, val issue: String? = null)
+    private data class Outcome(val version: Long, val success: Boolean)
 
     private var target: Target? = null
     private var reported: String? = null
     private var version = 0L
-    private var completed = 0L
     private var worker: Job? = null
-    private val outcome = MutableStateFlow(Outcome(0))
+    private val outcome = MutableStateFlow(Outcome(0, true))
     val issue: StateFlow<String?>
         field = MutableStateFlow<String?>(null)
 
@@ -36,11 +35,25 @@ class PushRegistration(
             version += 1
             issue.value = null
         }
-        if (worker?.isActive != true && completed != version) worker = scope.launch { synchronize() }
+        val last = outcome.value
+        if (worker?.isActive != true && (last.version != version || !last.success)) {
+            worker = scope.launch { synchronize() }
+        }
         return version
     }
 
-    suspend fun await(version: Long): Boolean = outcome.first { it.version >= version }.issue == null
+    fun stop() {
+        worker?.cancel()
+        worker = null
+        target = null
+        reported = null
+        issue.value = null
+        outcome.value = Outcome(++version, false)
+    }
+
+    suspend fun await(version: Long): Boolean = outcome.first { it.version >= version }.success
+
+    private fun Target.current() = epoch == commands.accountEpoch && (user == null || user == commands.accountUserId)
 
     private suspend fun synchronize() {
         while (true) {
@@ -48,15 +61,14 @@ class PushRegistration(
             val pending = version
             val given = reported
             reported = null
-            if (next.user != null &&
-                (next.user != commands.accountUserId || next.epoch != commands.accountEpoch)
-            ) {
-                return
-            }
             try {
-                if (next.enabled) {
-                    val id = given ?: register()
-                    if (pending != version) continue
+                val id = if (next.enabled && next.current()) given ?: register() else null
+                if (pending != version) continue
+                if (!next.current()) {
+                    outcome.value = Outcome(pending, false)
+                    return
+                }
+                if (id != null) {
                     commands.request("push.register", fields("platform" to "fcm", "token" to id))
                 } else {
                     try {
@@ -65,18 +77,15 @@ class PushRegistration(
                         unregister()
                     }
                 }
-                completed = pending
+                if (pending != version) continue
                 issue.value = null
-                outcome.value = Outcome(pending)
+                outcome.value = Outcome(pending, true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                if (pending == version) {
-                    val message = failure.localizedMessage ?: failure.javaClass.simpleName
-                    issue.value = message
-                    outcome.value = Outcome(pending, message)
-                    if (pending == version) return
-                }
+                if (pending != version) continue
+                issue.value = failure.localizedMessage ?: failure.javaClass.simpleName
+                outcome.value = Outcome(pending, false)
             }
             if (pending == version) return
         }

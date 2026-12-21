@@ -118,7 +118,7 @@ fun PeopleScreen(
     }
     LaunchedEffect(opened) {
         val invite = opened ?: return@LaunchedEffect
-        model.friendInvite.value = null
+        if (!model.friendInvite.compareAndSet(invite, null)) return@LaunchedEffect
         adding = false
         showingInvite = false
         befriend("friends.befriend", invite)

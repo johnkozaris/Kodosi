@@ -39,11 +39,13 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldLayout
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -84,6 +86,7 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import com.kodosi.mobile.canvas.CanvasScreen
+import com.kodosi.mobile.chat.LocalChatProse
 import com.kodosi.mobile.dosi.DosiScreen
 import com.kodosi.mobile.dosi.canvas
 import com.kodosi.mobile.machines.ComputerScreen
@@ -205,7 +208,9 @@ fun App(model: AppModel, openSignIn: (String) -> Unit) {
                     Stage.Locked -> Locked(model)
 
                     is Stage.Home -> if (!locked && account.isReady && account.userId == shown.userId) {
-                        home.SaveableStateProvider(shown.userId) { Home(model) }
+                        home.SaveableStateProvider(shown.userId) {
+                            CompositionLocalProvider(LocalChatProse provides model.chats.prose) { Home(model) }
+                        }
                     }
 
                     Stage.Onboarding -> OnboardingScreen(model.account, openSignIn, openNotes)
@@ -215,9 +220,29 @@ fun App(model: AppModel, openSignIn: (String) -> Unit) {
                 BackHandler { notesShown = false }
                 NotesScreen(model) { notesShown = false }
             }
+            if (model.updateRequired && (stage is Stage.Home || stage == Stage.Onboarding)) {
+                UpdateNotice(Modifier.align(Alignment.TopCenter).statusBarsPadding())
+            }
             SnackbarHost(notices, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { KodosiNotice(it) }
         }
     }
+}
+
+@Composable
+private fun UpdateNotice(modifier: Modifier) {
+    val context = LocalContext.current
+    val links = LocalLinkOpener.current
+    val message = stringResource(R.string.account_restore_update_required)
+    val action = stringResource(R.string.update)
+    val notice = remember { SnackbarHostState() }
+    var dismissed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(message, action) {
+        if (dismissed) return@LaunchedEffect
+        val result = notice.showSnackbar(message, action, withDismissAction = true)
+        dismissed = true
+        if (result == SnackbarResult.ActionPerformed) links.open(updatePage(context))
+    }
+    SnackbarHost(notice, modifier) { KodosiNotice(it) }
 }
 
 private sealed class Stage(val key: String) {
@@ -393,12 +418,12 @@ private fun Home(model: AppModel) {
     LaunchedEffect(target) {
         val requested = target ?: return@LaunchedEffect
         val shown = model.resolve(requested)
+        if (!model.sessionTarget.compareAndSet(requested, null) || shown == null) return@LaunchedEffect
         starting = null
         show(Place.SESSIONS)
         val entries = stacks[Place.SESSIONS.ordinal]
         while (entries.size > 1) entries.removeAt(entries.lastIndex)
-        shown?.let { openSession(it.id, Place.SESSIONS.ordinal) }
-        if (model.sessionTarget.value == requested) model.sessionTarget.value = null
+        openSession(shown.id, Place.SESSIONS.ordinal)
     }
     val talkWanted by model.talkWanted.collectAsStateWithLifecycle()
     LaunchedEffect(talkWanted) {

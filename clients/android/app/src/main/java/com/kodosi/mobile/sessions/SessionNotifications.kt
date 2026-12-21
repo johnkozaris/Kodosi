@@ -74,6 +74,7 @@ class SessionNotifications(private val application: Context, private val prefere
     @Synchronized
     fun reset() {
         attention = null
+        observed = null
         remember(Cache())
         dismiss()
     }
@@ -87,23 +88,20 @@ class SessionNotifications(private val application: Context, private val prefere
 
     @Synchronized
     fun observe(sessions: List<RuntimeSession>, user: String?) {
-        account(user)
-        if (sessions == observed && attention != null) return
+        if (user == null || cache.user != user || sessions == observed) return
         observed = sessions
-        if (user != null) {
-            remember(
-                Cache(
-                    user,
-                    sessions.asSequence().filter { it.isOwner }.take(512).map {
-                        NotifiedSession(it.id, plain(it.name), it.hostDeviceId, it.hostName?.let(::plain), it.hidden)
-                    }.toList()
-                )
+        remember(
+            Cache(
+                user,
+                sessions.asSequence().filter { it.isOwner }.take(512).map {
+                    NotifiedSession(it.id, plain(it.name), it.hostDeviceId, it.hostName?.let(::plain), it.hidden)
+                }.toList()
             )
-        }
+        )
         val before = attention
         val now = sessions.associate { it.id to it.attention }
         attention = now
-        if (before == null || user == null) return
+        if (before == null) return
         withdraw(before.keys - now.keys + before.filter { (id, marked) -> marked && now[id] == false }.keys)
     }
 
