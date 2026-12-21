@@ -379,8 +379,9 @@ impl Runtime {
         } else {
             let terminal = local.terminal.clone();
             let agent = target.agent;
-            let delivery =
-                TerminalTarget::type_with(request, move |bytes| terminal.prompt(bytes, agent));
+            let delivery = TerminalTarget::type_with(request, true, move |bytes, delivery| {
+                terminal.prompt(bytes, agent, delivery)
+            });
             self.spawn(async move {
                 Completion::MeetingNotes {
                     app,

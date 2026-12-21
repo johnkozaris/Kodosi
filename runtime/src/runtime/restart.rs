@@ -116,10 +116,11 @@ impl Runtime {
         for (id, token) in going_on {
             let terminal = self.local[&id].terminal.clone();
             let input = token.clone();
-            let delivery =
-                TerminalTarget::type_with(super::commands::GO_ON.to_owned(), move |bytes| {
-                    terminal.resume_input(bytes, input.clone())
-                });
+            let delivery = TerminalTarget::type_with(
+                super::commands::GO_ON.to_owned(),
+                true,
+                move |bytes, delivery| terminal.resume_input(bytes, input.clone(), delivery),
+            );
             self.spawn(async move {
                 let result = delivery.await;
                 Completion::WentOn { id, token, result }

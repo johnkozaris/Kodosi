@@ -379,7 +379,13 @@ impl Runtime {
             return;
         }
         match result {
-            Ok(()) | Err(Error::EnterHeld) => {
+            Ok(())
+            | Err(
+                Error::EnterHeld
+                | Error::Input {
+                    unconfirmed: true, ..
+                },
+            ) => {
                 self.mentions.told.insert(id, tokio::time::Instant::now());
             }
             Err(error) => {

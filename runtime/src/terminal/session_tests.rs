@@ -392,6 +392,7 @@ fn real_terminal() -> (LocalActor, tempfile::TempDir) {
         controllers: HashMap::new(),
         resize_owner: None,
         typed_at: None,
+        line: None,
         resume: None,
         size: TerminalSize::default(),
         cell: CellPixels::default(),
@@ -660,11 +661,13 @@ async fn meeting_notes_cannot_answer_a_question_or_go_to_a_different_agent() {
     next_status(&mut changes).await.expect("waiting");
     let request = Bytes::from_static(b"write meeting notes");
     assert!(matches!(
-        session.prompt(request.clone(), Agent::Claude).await,
+        session
+            .prompt(request.clone(), Agent::Claude, Uuid::now_v7())
+            .await,
         Err(Error::Stale)
     ));
     assert!(matches!(
-        session.prompt(request, Agent::Codex).await,
+        session.prompt(request, Agent::Codex, Uuid::now_v7()).await,
         Err(Error::Text(_))
     ));
     session.close().await.expect("close");
@@ -680,12 +683,14 @@ async fn a_delayed_agent_can_tell_the_end_of_a_message_from_enter() {
     let mut viewer = session.subscribe().await.expect("subscribe");
     let connection = Uuid::now_v7();
     let authorization = CancellationToken::new();
+    let delivery = Uuid::now_v7();
     for bytes in [b"[Kodosi] Remote".as_slice(), b"\r"] {
         remote_control(
             &session,
             connection,
             &authorization,
             TerminalControl::Message {
+                delivery,
                 bytes: bytes.to_vec(),
             },
         )
@@ -695,12 +700,19 @@ async fn a_delayed_agent_can_tell_the_end_of_a_message_from_enter() {
         wait_text(&mut viewer, b"\r").await,
         b"\x1b[200~[Kodosi] Remote\x1b[201~\r"
     );
+    let delivery = Uuid::now_v7();
     session
-        .message(Bytes::from_static(b"[Kodosi] Local"))
+        .message(Bytes::from_static(b"[Kodosi] Local"), delivery)
         .await
         .expect("message");
+    assert!(matches!(
+        session
+            .message(Bytes::from_static(b"\r"), Uuid::now_v7())
+            .await,
+        Err(Error::EnterHeld)
+    ));
     session
-        .message(Bytes::from_static(b"\r"))
+        .message(Bytes::from_static(b"\r"), delivery)
         .await
         .expect("Enter");
     assert_eq!(
@@ -717,8 +729,9 @@ async fn typing_in_a_restored_session_cancels_its_automatic_enter() {
     let mut viewer = session.subscribe().await.expect("subscribe");
     let resume = session.await_resume().expect("arm continuation");
     next_status(&mut changes).await.expect("ready");
+    let delivery = Uuid::now_v7();
     session
-        .resume_input(Bytes::from_static(b"Continue"), resume.clone())
+        .resume_input(Bytes::from_static(b"Continue"), resume.clone(), delivery)
         .await
         .expect("initial line");
     session
@@ -728,7 +741,7 @@ async fn typing_in_a_restored_session_cancels_its_automatic_enter() {
     assert!(resume.is_cancelled());
     assert!(
         session
-            .resume_input(Bytes::from_static(b"\r"), resume)
+            .resume_input(Bytes::from_static(b"\r"), resume, delivery)
             .await
             .is_err()
     );

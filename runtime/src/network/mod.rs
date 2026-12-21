@@ -460,6 +460,7 @@ pub(crate) enum TerminalControl {
         bytes: Vec<u8>,
     },
     Message {
+        delivery: Uuid,
         bytes: Vec<u8>,
     },
     Paste {

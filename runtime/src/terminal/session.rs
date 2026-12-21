@@ -57,8 +57,12 @@ fn size_not_applied() -> Text {
 
 enum InputKind {
     Keys,
-    Message,
-    Prompt(crate::agents::Agent),
+    Message {
+        delivery: Uuid,
+        connection: Option<Uuid>,
+        expected: Option<crate::agents::Agent>,
+    },
+    Resume(Uuid),
 }
 
 enum Request {
@@ -82,7 +86,6 @@ enum Request {
         kind: InputKind,
     },
     AwaitResume(tokio_util::sync::DropGuard),
-    Resume(PendingWrite),
     Read {
         history: bool,
         reply: oneshot::Sender<Result<String>>,
@@ -238,6 +241,7 @@ impl TerminalSession {
             controllers: HashMap::new(),
             resize_owner: None,
             typed_at: None,
+            line: None,
             resume: None,
             size,
             cell,
@@ -386,10 +390,18 @@ impl TerminalSession {
         })
     }
 
-    pub(crate) fn message(&self, bytes: Bytes) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.write_for(bytes, None, |write| Request::Send {
+    pub(crate) fn message(
+        &self,
+        bytes: Bytes,
+        delivery: Uuid,
+    ) -> impl Future<Output = Result<()>> + Send + use<> {
+        self.write_for(bytes, None, move |write| Request::Send {
             write,
-            kind: InputKind::Message,
+            kind: InputKind::Message {
+                delivery,
+                connection: None,
+                expected: None,
+            },
         })
     }
 
@@ -397,10 +409,15 @@ impl TerminalSession {
         &self,
         bytes: Bytes,
         agent: crate::agents::Agent,
+        delivery: Uuid,
     ) -> impl Future<Output = Result<()>> + Send + use<> {
         self.write_for(bytes, None, move |write| Request::Send {
             write,
-            kind: InputKind::Prompt(agent),
+            kind: InputKind::Message {
+                delivery,
+                connection: None,
+                expected: Some(agent),
+            },
         })
     }
 
@@ -415,8 +432,12 @@ impl TerminalSession {
         &self,
         bytes: Bytes,
         token: CancellationToken,
+        delivery: Uuid,
     ) -> impl Future<Output = Result<()>> + Send + use<> {
-        self.write_for(bytes, Some(token), Request::Resume)
+        self.write_for(bytes, Some(token), move |write| Request::Send {
+            write,
+            kind: InputKind::Resume(delivery),
+        })
     }
 
     pub(crate) fn read(
@@ -587,10 +608,18 @@ impl InputCompletion {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Line {
+    delivery: Uuid,
+    connection: Option<Uuid>,
+    group: u32,
+    agent: crate::agents::Agent,
+}
+
 struct PendingWrite {
     bytes: Bytes,
     offset: usize,
-    recipient: Option<u32>,
+    recipient: Option<Line>,
     authorization: Option<CancellationToken>,
     completion: Option<InputCompletion>,
     budget: OwnedSemaphorePermit,
@@ -814,6 +843,7 @@ struct LocalActor {
     controllers: HashMap<Controller, ControllerState>,
     resize_owner: Option<Controller>,
     typed_at: Option<tokio::time::Instant>,
+    line: Option<(Line, tokio::time::Instant)>,
     resume: Option<tokio_util::sync::DropGuard>,
     size: TerminalSize,
     cell: CellPixels,
@@ -1106,6 +1136,7 @@ impl LocalActor {
     }
 
     fn type_keys(&mut self, write: PendingWrite) {
+        self.line = None;
         self.resume = None;
         self.typed_at = Some(tokio::time::Instant::now());
         self.set_stopped(false);
@@ -1122,9 +1153,14 @@ impl LocalActor {
                 return Some(write.bytes.slice(write.offset..));
             }
             if write.is_cancelled()
-                || write
-                    .recipient
-                    .is_some_and(|group| self.pty.foreground_process_group() != Some(group))
+                || write.recipient.is_some_and(|line| {
+                    // Finish any partially written paste in the same foreground group.
+                    self.pty.foreground_process_group() != Some(line.group)
+                        || (write.offset == 0
+                            && self.line.is_none_or(|(owner, until)| {
+                                owner != line || tokio::time::Instant::now() >= until
+                            }))
+                })
             {
                 self.queue.pop_front();
             } else if write.offset == write.bytes.len() {
@@ -1141,6 +1177,9 @@ impl LocalActor {
         if let Some(write) = self.queue.front_mut() {
             write.offset = (write.offset + count).min(write.bytes.len());
             if write.offset == write.bytes.len() {
+                if write.recipient.is_some() && write.bytes.as_ref() == b"\r" {
+                    self.line = None;
+                }
                 write.complete();
                 self.queue.pop_front();
             }
@@ -1526,6 +1565,7 @@ impl LocalActor {
     fn check_status_owner(&mut self, group: Option<u32>) {
         if self.status_program.is_some() && self.status_program != group {
             self.status_program = None;
+            self.line = None;
             self.status.program_exited();
             self.resume = None;
             self.set_stopped(false);
@@ -1588,6 +1628,7 @@ impl LocalActor {
                     self.forget_stop_when_working();
                 }
                 TerminalEffect::Reset => {
+                    self.line = None;
                     self.status.reset();
                     self.publish_status();
                 }
@@ -1670,12 +1711,42 @@ impl LocalActor {
     async fn prepare_message(
         &mut self,
         write: &mut PendingWrite,
+        delivery: Uuid,
+        connection: Option<Uuid>,
         expected: Option<crate::agents::Agent>,
+        resume: bool,
     ) -> Result<()> {
-        write.recipient = Some(self.takes_message(expected)?);
-        if write.bytes.as_ref() == b"\r" || write.bytes.starts_with(b"/") {
-            return Ok(());
+        let (group, agent) = self.takes_message(expected)?;
+        let line = Line {
+            delivery,
+            connection,
+            group,
+            agent,
+        };
+        let entering = write.bytes.as_ref() == b"\r";
+        let now = tokio::time::Instant::now();
+        // A lost acknowledgement must not reserve the terminal indefinitely.
+        let current = self
+            .line
+            .filter(|(owner, until)| now < *until && owner.group == group && owner.agent == agent);
+        if entering {
+            if current.is_none_or(|(owner, _)| owner != line) {
+                return Err(Error::EnterHeld);
+            }
+        } else {
+            if current.is_some() {
+                return Err(Error::Busy);
+            }
+            if !resume && !write.bytes.starts_with(b"/") {
+                self.encode_message(write).await?;
+            }
+            self.line = Some((line, now + crate::network::CONTROL_TIMEOUT));
         }
+        write.recipient = Some(line);
+        Ok(())
+    }
+
+    async fn encode_message(&self, write: &mut PendingWrite) -> Result<()> {
         let text = std::str::from_utf8(&write.bytes)
             .map_err(|_| Error::Invalid("A message must be text.".to_owned()))?;
         let bytes = self.emulator.paste(text.to_owned()).await?;
@@ -1692,10 +1763,31 @@ impl LocalActor {
 
     async fn accept_command_input(&mut self, mut write: PendingWrite, kind: InputKind) {
         let allowed = match kind {
-            InputKind::Message => self.prepare_message(&mut write, None).await,
-            InputKind::Prompt(agent) => self.prepare_message(&mut write, Some(agent)).await,
+            InputKind::Message {
+                delivery,
+                connection,
+                expected,
+            } => {
+                self.prepare_message(&mut write, delivery, connection, expected, false)
+                    .await
+            }
+            InputKind::Resume(delivery) => {
+                if write.is_cancelled()
+                    || !self.status.summary().is_some_and(|status| {
+                        matches!(status.state, ProgramState::Idle | ProgramState::Done)
+                    })
+                {
+                    Err(Error::Stale)
+                } else {
+                    self.prepare_message(&mut write, delivery, None, None, true)
+                        .await
+                }
+            }
             InputKind::Keys if self.typing() => Err(Error::Text(someone_typing())),
-            InputKind::Keys => Ok(()),
+            InputKind::Keys => {
+                self.line = None;
+                Ok(())
+            }
         };
         if let Err(error) = allowed {
             if let Some(completion) = write.completion.take() {
@@ -1703,8 +1795,10 @@ impl LocalActor {
             }
             return;
         }
-        self.set_stopped(false);
-        self.resume = None;
+        if !matches!(kind, InputKind::Resume(_)) {
+            self.set_stopped(false);
+            self.resume = None;
+        }
         self.queue.push_back(write);
     }
 
@@ -1731,7 +1825,10 @@ impl LocalActor {
             .map_err(|_| Error::Busy)
     }
 
-    fn takes_message(&self, expected: Option<crate::agents::Agent>) -> Result<u32> {
+    fn takes_message(
+        &self,
+        expected: Option<crate::agents::Agent>,
+    ) -> Result<(u32, crate::agents::Agent)> {
         if self.typing() {
             return Err(Error::Text(someone_typing()));
         }
@@ -1752,8 +1849,16 @@ impl LocalActor {
             Some(status) if status.state == ProgramState::Blocked => Err(Error::Text(agent_asks())),
             // Only a prompt bound to the same foreground agent can go to a CLI without status reports.
             None if expected.is_none() => Err(Error::Invalid(NO_AGENT.to_owned())),
-            _ => Ok(group),
+            _ => Ok((group, agent)),
         }
+    }
+
+    fn interrupt(&mut self) -> Result<()> {
+        self.line = None;
+        self.resume = None;
+        self.pty
+            .request_shutdown(ShutdownStage::Interrupt)
+            .map_err(Error::from)
     }
 
     async fn command(&mut self, command: Request) -> Option<Text> {
@@ -1798,19 +1903,6 @@ impl LocalActor {
             Request::AwaitResume(guard) => {
                 if self.typed_at.is_none() {
                     self.resume = Some(guard);
-                }
-            }
-            Request::Resume(mut write) => {
-                if !write.is_cancelled()
-                    && let Ok(group) = self.takes_message(None)
-                    && self.status.summary().is_some_and(|status| {
-                        matches!(status.state, ProgramState::Idle | ProgramState::Done)
-                    })
-                {
-                    write.recipient = Some(group);
-                    self.queue.push_back(write);
-                } else if let Some(reply) = write.completion.take() {
-                    reply.send(Err(Error::Stale));
                 }
             }
             Request::Read { history, reply } => {
@@ -1862,14 +1954,7 @@ impl LocalActor {
             }
             Request::Interrupt(reply) => {
                 if !reply.is_closed() {
-                    self.resume = None;
-                    drop(
-                        reply.send(
-                            self.pty
-                                .request_shutdown(ShutdownStage::Interrupt)
-                                .map_err(Error::from),
-                        ),
-                    );
+                    drop(reply.send(self.interrupt()));
                 }
             }
             Request::Run { command, reply } => {
@@ -2044,6 +2129,8 @@ impl LocalActor {
                 reply,
             } => self.document(connection_id, key, name, reply),
             HostRequest::Disconnected { connection_id } => {
+                self.line
+                    .take_if(|(line, _)| line.connection == Some(connection_id));
                 self.viewers.disconnect(connection_id);
                 self.publish_presence();
                 return self.release(Controller::Remote(connection_id)).await;
@@ -2191,7 +2278,10 @@ impl LocalActor {
             return None;
         }
         let mut fatal = false;
-        let message = matches!(control, TerminalControl::Message { .. });
+        let delivery = match &control {
+            TerminalControl::Message { delivery, .. } => Some(*delivery),
+            _ => None,
+        };
         let result = match control {
             TerminalControl::Paste { names, text } => {
                 let paths = names
@@ -2207,13 +2297,21 @@ impl LocalActor {
                 .await;
                 return None;
             }
-            TerminalControl::Input { bytes } | TerminalControl::Message { bytes } => {
+            TerminalControl::Input { bytes } | TerminalControl::Message { bytes, .. } => {
                 match PendingWrite::new(Bytes::from(bytes), &self.input_budget, Some(authorization))
                 {
                     Ok(mut write) => {
                         write.completion = Some(InputCompletion::Remote(reply));
-                        if message {
-                            self.accept_command_input(write, InputKind::Message).await;
+                        if let Some(delivery) = delivery {
+                            self.accept_command_input(
+                                write,
+                                InputKind::Message {
+                                    delivery,
+                                    connection: Some(connection_id),
+                                    expected: None,
+                                },
+                            )
+                            .await;
                         } else {
                             self.type_keys(write);
                         }
@@ -2275,10 +2373,7 @@ impl LocalActor {
                         .is_err_and(|error| !matches!(error, Error::Stale));
                 result
             }
-            TerminalControl::Interrupt => self
-                .pty
-                .request_shutdown(ShutdownStage::Interrupt)
-                .map_err(Error::from),
+            TerminalControl::Interrupt => self.interrupt(),
             TerminalControl::Close => {
                 self.host_stop_reply = Some(reply);
                 return Some(text!("The session was closed."));

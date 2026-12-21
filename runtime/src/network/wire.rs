@@ -138,10 +138,10 @@ pub(crate) fn encode_control(control: &TerminalControl) -> Result<Vec<u8>> {
             json!({"type":"resize","rows":rows,"cols":cols,"widthPixels":width_pixels,"heightPixels":height_pixels,
                 "cellWidthPixels":cell_width_pixels,"cellHeightPixels":cell_height_pixels,"claim":claim})
         }
-        TerminalControl::Message { bytes } => {
+        TerminalControl::Message { delivery, bytes } => {
             let text =
                 std::str::from_utf8(bytes).map_err(|_| invalid("A message must be text."))?;
-            json!({"type":"message","text":text})
+            json!({"type":"message","delivery":delivery,"text":text})
         }
         TerminalControl::Paste { names, text } => {
             if names.len() > crate::terminal::MOST_PASTED_FILES
@@ -209,6 +209,7 @@ pub(crate) fn decode_control(value: &[u8]) -> Result<TerminalControl> {
                 .ok_or_else(|| invalid("Invalid focus."))?,
         }),
         "message" => Ok(TerminalControl::Message {
+            delivery: id(&value, "delivery")?,
             bytes: text(&value, "text")?.as_bytes().to_vec(),
         }),
         "paste" => {

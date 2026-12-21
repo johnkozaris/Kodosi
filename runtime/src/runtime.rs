@@ -1329,19 +1329,26 @@ impl TerminalTarget {
         message: bool,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
         let target = self.clone();
-        Self::type_with(text, move |bytes| target.write(bytes, message))
+        Self::type_with(text, message, move |bytes, delivery| {
+            target.write(bytes, message.then_some(delivery))
+        })
     }
 
     fn type_with<F: Future<Output = Result<()>> + Send + 'static>(
         text: String,
-        write: impl Fn(Bytes) -> F + Send + 'static,
+        message: bool,
+        write: impl Fn(Bytes, Uuid) -> F + Send + 'static,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
-        let typed = write(Bytes::from(text));
+        let delivery = Uuid::now_v7();
+        let typed = write(Bytes::from(text), delivery);
         Box::pin(async move {
-            typed.await?;
+            match typed.await {
+                Err(error @ Error::Other(_)) if message => return Err(input_failure(error)),
+                result => result?,
+            }
             tokio::time::sleep(ENTER_PAUSE).await;
-            match write(Bytes::from_static(b"\r")).await {
-                Err(error) if waits_for_a_person(&error) => Err(Error::EnterHeld),
+            match write(Bytes::from_static(b"\r"), delivery).await {
+                Err(error) if message || waits_for_a_person(&error) => Err(Error::EnterHeld),
                 result => result,
             }
         })
@@ -1350,18 +1357,19 @@ impl TerminalTarget {
     fn write(
         &self,
         bytes: Bytes,
-        message: bool,
+        delivery: Option<Uuid>,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
-        if !message {
+        let Some(delivery) = delivery else {
             return self.send_input(bytes);
-        }
+        };
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => Box::pin(terminal.message(bytes)),
+            Self::Local(terminal) => Box::pin(terminal.message(bytes, delivery)),
             Self::Remote(terminal) => {
                 let result = terminal.control(
                     None,
                     TerminalControl::Message {
+                        delivery,
                         bytes: bytes.to_vec(),
                     },
                 );
@@ -3207,7 +3215,13 @@ impl Runtime {
         current: bool,
     ) {
         let done = match &result {
-            Ok(()) | Err(Error::EnterHeld) => true,
+            Ok(())
+            | Err(
+                Error::EnterHeld
+                | Error::Input {
+                    unconfirmed: true, ..
+                },
+            ) => true,
             Err(error) => {
                 tracing::debug!(%id, error = %error.text(), "a change of the agent waits");
                 false
