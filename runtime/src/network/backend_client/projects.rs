@@ -1682,8 +1682,7 @@ impl BackendClient {
         let mut cache = self.inner.projects.lock().await;
         cache.decrypt(credentials, project, &mut older, &page.items)?;
         cache.remember_older(project, &older);
-        drop(cache);
-        let mut view = self.project_view(credentials, project).await?;
+        let mut view = cache.view(credentials, project)?;
         view.messages = older.messages.into_values().collect();
         view.has_older = page.has_more;
         view.history_trimmed |= page.history_trimmed;
@@ -1698,8 +1697,11 @@ impl BackendClient {
         Ok((listed, catalog["projectsTruncated"] != true))
     }
 
-    async fn forget_project(&self, project: Uuid) {
+    pub(super) async fn forget_project(&self, credentials: &Credentials, project: Uuid) {
         let mut cache = self.inner.projects.lock().await;
+        if cache.current(credentials).is_err() {
+            return;
+        }
         cache.projects.remove(&project);
         cache.contents.remove(&project);
         cache
@@ -1751,7 +1753,7 @@ impl BackendClient {
             Err(Error::Backend {
                 status: 403 | 404, ..
             }) => {
-                self.forget_project(project).await;
+                self.forget_project(credentials, project).await;
                 Ok(None)
             }
             Err(error) => Err(error),
@@ -2170,22 +2172,31 @@ impl BackendClient {
                 .await?;
         }
         let mut answer = json!({"type":"project.result","requestId":request,"operation":"project.act","projectId":project,"itemId":item_id,"action":args["action"]["type"]});
+        // A slow history read can overlap another sync or a departure. Build the
+        // live snapshot from the current cache only once that read has settled.
+        let page = match before {
+            Some(position) => self
+                .older_messages(&credentials, project, position)
+                .await
+                .map(Some),
+            None => Ok(None),
+        };
         let mut events = Vec::new();
         if before.is_none() || refreshed {
-            events.push(json!({"type":"project.snapshot","content":self.show_project(&credentials, project).await?}));
-        }
-        if let Some(before) = before {
-            let page = self.older_messages(&credentials, project, before).await;
-            if page.is_err()
-                && let Some(snapshot) = events.pop()
-            {
+            let current = self.show_project(&credentials, project).await?;
+            let event = json!({"type":"project.snapshot", "content":current});
+            if page.is_err() {
                 self.emit_for(
                     credentials.generation,
                     Some(credentials.user_id.clone()),
-                    snapshot,
+                    event,
                 );
+            } else {
+                events.push(event);
             }
-            answer["content"] = serde_json::to_value(page?)?;
+        }
+        if let Some(page) = page? {
+            answer["content"] = serde_json::to_value(page)?;
         }
         events.push(answer);
         Ok(events)

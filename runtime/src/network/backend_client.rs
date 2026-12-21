@@ -1203,8 +1203,13 @@ impl BackendClient {
             .http
             .device(method, &path, &credentials, body)
             .await?;
-        if let (Some(project), Some(signed)) = (project, signed) {
-            self.apply_own_state(&credentials, project, &signed).await?;
+        if let Some(project) = project {
+            if let Some(signed) = signed {
+                self.apply_own_state(&credentials, project, &signed).await?;
+            }
+            if matches!(operation, "project.leave" | "project.delete") {
+                self.forget_project(&credentials, project).await;
+            }
         }
         Ok(())
     }
