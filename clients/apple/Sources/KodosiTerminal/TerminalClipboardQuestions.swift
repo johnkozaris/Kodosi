@@ -1,40 +1,45 @@
 @MainActor
-final class TerminalClipboardQuestions {
-    private var waiting: [@MainActor (Bool) -> Void] = []
+final class TerminalClipboardQuestion {
+    private var reply: (@MainActor (Bool) -> Void)?
+    var dismiss: (() -> Void)?
 
-    var hasPending: Bool { !waiting.isEmpty }
-
-    func ask(_ answer: @escaping @MainActor (Bool) -> Void) -> Bool {
-        waiting.append(answer)
-        return waiting.count == 1
+    init(_ reply: @escaping @MainActor (Bool) -> Void) {
+        self.reply = reply
     }
 
     func answer(_ allowed: Bool) {
-        let answers = waiting
-        waiting = []
-        for answer in answers {
-            answer(allowed)
-        }
+        let reply = reply
+        self.reply = nil
+        dismiss = nil
+        reply?(allowed)
+    }
+
+    func cancel() {
+        let dismiss = dismiss
+        answer(false)
+        dismiss?()
     }
 }
 
 extension TerminalRendererHostedView {
     func configureClipboard(sessionName: String, ask: Bool) {
         guard allowsInput else { return disconnectClipboard() }
-        delegateProxy.clipboardReadRequested = { [weak self] answer in
-            guard let self, allowsInput else { return answer(false) }
+        delegateProxy.clipboardReadRequested = { [weak self, weak owner] answer in
+            guard let self, let owner, self.owner === owner, allowsInput, clipboardQuestion == nil else { return answer(false) }
             guard ask else { return answer(true) }
-            guard clipboardQuestions.ask(answer) else { return }
-            presentClipboardQuestion(sessionName: sessionName, questions: clipboardQuestions)
+            let question = TerminalClipboardQuestion { [weak self, weak owner] allowed in
+                self?.clipboardQuestion = nil
+                answer(allowed && owner != nil && self?.owner === owner && self?.allowsInput == true)
+            }
+            clipboardQuestion = question
+            presentClipboardQuestion(sessionName: sessionName, question: question)
         }
     }
 
     func disconnectClipboard() {
         delegateProxy.clipboardReadRequested = nil
-        // A sheet that outlives this attachment must not grant a later request.
-        guard clipboardQuestions.hasPending else { return }
-        let pending = clipboardQuestions
-        clipboardQuestions = TerminalClipboardQuestions()
-        pending.answer(false)
+        let question = clipboardQuestion
+        clipboardQuestion = nil
+        question?.cancel()
     }
 }

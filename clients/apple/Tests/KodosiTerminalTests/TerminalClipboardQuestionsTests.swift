@@ -19,16 +19,24 @@ import Testing
 }
 
 @MainActor
-@Test func `clipboard questions that come while one shows each take the person's answer in order`() {
-    let questions = TerminalClipboardQuestions()
-    var answers: [String] = []
-    #expect(questions.ask { answers.append("first \($0)") })
-    #expect(!questions.ask { answers.append("second \($0)") })
-    questions.answer(false)
-    #expect(answers == ["first false", "second false"])
-    #expect(questions.ask { answers.append("third \($0)") })
-    questions.answer(true)
-    #expect(answers == ["first false", "second false", "third true"])
+@Test func `a pending clipboard prompt cannot authorize a second read or a replacement session`() {
+    let view = TerminalRendererHostedView(frame: .zero)
+    let first = TerminalRendererSession(write: { _ in }, resize: { _, _ in })
+    let second = TerminalRendererSession(write: { _ in }, resize: { _, _ in })
+    view.owner = first
+    view.configureClipboard(sessionName: "First", ask: false)
+    let firstRead = view.delegateProxy.clipboardReadRequested
+    var answers: [Bool] = []
+    let earlier = TerminalClipboardQuestion { answers.append($0) }
+    view.clipboardQuestion = earlier
+    view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
+    view.disconnectClipboard()
+    view.owner = second
+    view.configureClipboard(sessionName: "Second", ask: false)
+    earlier.answer(true)
+    firstRead? { answers.append($0) }
+    view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
+    #expect(answers == [false, false, false, true])
 }
 
 #if os(macOS)
@@ -38,8 +46,8 @@ import Testing
         view.allowsInput = false
         #expect(view.tryToPerform(NSSelectorFromString("paste:"), with: nil))
         var answers: [Bool] = []
-        let earlier = view.clipboardQuestions
-        #expect(earlier.ask { answers.append($0) })
+        let earlier = TerminalClipboardQuestion { answers.append($0) }
+        view.clipboardQuestion = earlier
         view.configureClipboard(sessionName: "Read only", ask: false)
         view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
         view.disconnectClipboard()

@@ -87,7 +87,7 @@
         private var accessibilityViewportText = ""
         private var isReadOnlySelectionDrag = false
         private var runtimeRejectedFocus = false
-        var clipboardQuestions = TerminalClipboardQuestions()
+        var clipboardQuestion: TerminalClipboardQuestion?
         private var keyOfferedToMenu: NSEvent?
 
         override func viewDidMoveToWindow() {
@@ -107,15 +107,18 @@
             return super.becomeFirstResponder()
         }
 
-        func presentClipboardQuestion(sessionName: String, questions: TerminalClipboardQuestions) {
-            guard let window else { return questions.answer(false) }
+        func presentClipboardQuestion(sessionName: String, question: TerminalClipboardQuestion) {
+            guard let window, window.attachedSheet == nil else { return question.answer(false) }
             let alert = NSAlert()
             alert.messageText = String(localized: "Let a program read your clipboard?", bundle: .module)
             alert.informativeText = String(localized: "A program in \(sessionName) asks for the text that you copied.", bundle: .module)
             alert.addButton(withTitle: String(localized: "Don't Allow", bundle: .module))
             alert.addButton(withTitle: String(localized: "Allow", bundle: .module))
+            question.dismiss = { [weak sheet = alert.window] in
+                if let sheet { sheet.sheetParent?.endSheet(sheet) }
+            }
             alert.beginSheetModal(for: window) { response in
-                questions.answer(response == .alertSecondButtonReturn)
+                question.answer(response == .alertSecondButtonReturn)
             }
         }
 
@@ -406,8 +409,9 @@
         }
 
         private func configure(_ view: TerminalRendererHostedView) {
-            if let previous = view.owner, previous !== session {
-                previous.unmountView(view)
+            if view.owner !== session {
+                view.disconnectClipboard()
+                view.owner?.unmountView(view)
             }
             view.owner = session
             session.mountView(view)
