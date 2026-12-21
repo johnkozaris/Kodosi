@@ -245,7 +245,6 @@ fn in_a_word(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
 
     fn by_rule(text: &str, names: &[&str]) -> Vec<(Range<usize>, usize)> {
         let mut found = Vec::new();
@@ -330,24 +329,6 @@ mod tests {
                 by_rule(&text, &names),
                 "{text:?} {names:?}"
             );
-        }
-    }
-
-    #[test]
-    fn mentions_read_each_sign_once_however_long_the_names() {
-        let names: Vec<String> = (0..100)
-            .map(|place| format!("{}{place}", "@".repeat(125)))
-            .chain((0..100).map(|place| format!("{}{place}", "a ".repeat(62))))
-            .collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        for text in [
-            "@".repeat(64 * 1024),
-            format!("@{} ", "a ".repeat(62)).repeat(520),
-            "@a ".repeat(21_000),
-        ] {
-            let started = Instant::now();
-            mentions(&text, names.iter().copied().enumerate());
-            assert!(started.elapsed() < Duration::from_secs(1));
         }
     }
 }

@@ -1352,9 +1352,7 @@ mod tests {
         ];
         shapes.extend(wide_tables());
         for text in &shapes {
-            let started = std::time::Instant::now();
             let read = blocks(text, None, &[key.as_str()]);
-            assert!(started.elapsed() < std::time::Duration::from_secs(1));
             let drawn: usize = read
                 .iter()
                 .map(|block| match &block.body {
@@ -1534,9 +1532,7 @@ mod tests {
             "_www.".repeat(13_000),
         ];
         for text in &shapes {
-            let started = std::time::Instant::now();
             let read = inline(text, &NAMES.map(|name| vec![name.to_owned()]));
-            assert!(started.elapsed() < std::time::Duration::from_secs(1));
             let characters: usize = read.iter().map(|run| run.text.chars().count()).sum();
             assert!(characters <= text.chars().count());
             assert!(

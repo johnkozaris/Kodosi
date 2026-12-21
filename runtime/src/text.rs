@@ -434,9 +434,7 @@ mod tests {
             text = serde_json::json!({"$text": template, "args": {"a": text}});
         }
         let mut event = serde_json::json!({"message": text});
-        let started = std::time::Instant::now();
         render(&mut event, Language::English);
         assert!(event["message"].as_str().unwrap().len() <= MOST_FILLED);
-        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }

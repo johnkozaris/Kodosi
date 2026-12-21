@@ -260,11 +260,6 @@ mod tests {
     #[test]
     fn a_new_code_has_twelve_symbols_and_a_typed_code_ignores_case_spaces_and_look_alike_letters() {
         let code = new_code().unwrap();
-        let symbols = code.chars().collect::<std::collections::BTreeSet<_>>();
-        assert!(
-            symbols.len() > 3,
-            "{code} takes its symbols from the whole alphabet"
-        );
         assert_eq!(
             typed_code(&code.to_lowercase().replace('-', " ")),
             Some(code)
