@@ -144,7 +144,11 @@ private struct SessionScreenContent: View {
                     SessionTitle(
                         session: session, system: model.power.system(of: session.hostDeviceId), sign: model.sessions.sign(of: session),
                         rename: session.isOwner ? { prompt = .rename(session) } : nil,
-                        showChanges: { model.sessions.showChanges(session) },
+                        showChanges: {
+                            model.sessions.canvas.open(session, at: .files)
+                            canvasOpen = true
+                            model.sessions.showChanges(session)
+                        },
                     )
                 }
             }

@@ -290,7 +290,10 @@ fun SessionScreen(
                         if (composing && !chatShown) closeComposer else back,
                         rename = { renaming = true },
                         showChanges = {
-                            scope.launch { model.runAction { model.sessions.act("session.changes", session) } }
+                            model.sessions.showChanges(session) {
+                                model.canvas.show(session.id, "files")
+                                canvas(null)
+                            }
                         },
                         system = session.hostDeviceId?.let { account.power[it]?.system }
                     )

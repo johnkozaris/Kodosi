@@ -8,6 +8,14 @@ final class TileHover {
     var inside = false
 }
 
+@MainActor
+private extension CanvasPlace {
+    func showChanges(of session: RuntimeSession, using deps: AppDependencies) {
+        show(session, .files)
+        deps.showChanges(session)
+    }
+}
+
 struct SessionTileHeader: View {
     static let height: CGFloat = 38
 
@@ -104,7 +112,7 @@ struct SessionTileHeader: View {
                 }
             }
             if !compact, let changes = session.changes {
-                BranchChangesKey(changes: changes) { deps.showChanges(session) }
+                BranchChangesKey(changes: changes) { canvasPlace.showChanges(of: session, using: deps) }
                     .accessibilityIdentifier("\(stageId).changes")
             }
             if inTitleBar {
@@ -381,8 +389,7 @@ private struct SessionActions: View {
             }
             if session.changes != nil {
                 PanelMenuRow(Text(BranchChangesKey.title), icon: .symbol(.diff), identifier: "\(stageId).showChanges") {
-                    deps.showChanges(session)
-                    canvasPlace.show(session, .files)
+                    canvasPlace.showChanges(of: session, using: deps)
                 }
             }
             if find != nil || session.changes != nil {

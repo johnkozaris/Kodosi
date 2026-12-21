@@ -118,7 +118,8 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
             fields("type" to "open")
         }
         step(session.id, action)
-        news.value -= session.id
+        // The host can reply before the destination is first composed.
+        watch(session.id)
     }
 
     /** The canvas of this session is on screen, so what the host shows there comes to the front. */

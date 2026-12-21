@@ -128,14 +128,18 @@ class SessionStore(private val commands: CommandSink) {
         commands.perform("session.disconnect", mapOf("sessionId" to JsonPrimitive(sessionId)))
     }
 
+    private fun target(session: RuntimeSession) =
+        fields("sessionId" to session.id, "expectedRuntimeIncarnationId" to session.incarnationId)
+
+    fun showChanges(session: RuntimeSession, accepted: () -> Unit) {
+        commands.perform("session.changes", target(session), accepted)
+    }
+
     suspend fun act(
         operation: String,
         session: RuntimeSession,
         extra: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()
-    ) = commands.request(
-        operation,
-        fields("sessionId" to session.id, "expectedRuntimeIncarnationId" to session.incarnationId) + extra
-    )
+    ) = commands.request(operation, target(session) + extra)
 
     private fun receiveSnapshot(event: RuntimeEvent) {
         val sessions = event["sessions"] ?: throw InvalidEvent("a terminal list has no terminals")

@@ -383,7 +383,10 @@ Item {
                     ToolTip.text: qsTr("Show the changes")
                     ToolTip.visible: hovered
                     ToolTip.delay: Tip.delay
-                    onClicked: Models.SessionActions.showChanges(root.sessionId)
+                    onClicked: {
+                        if (Models.SessionActions.showChanges(root.sessionId))
+                            root.canvasRequested("files");
+                    }
                 }
                 Item {
                     id: activityAndKeys
