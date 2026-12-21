@@ -433,6 +433,9 @@ fn output(result: &Value, json_output: bool) -> Result<u8> {
             }
             "no_window" => "Run desktop use APP to start.",
             "sharing_off" => "The selected computer isn't sharing its desktop.",
+            "permission_required" => {
+                "Check Kodosi’s window-control permissions on the selected computer."
+            }
             "recording_required" | "accessibility_required" => {
                 "Check the host's Screen Recording and Accessibility settings."
             }
@@ -441,6 +444,11 @@ fn output(result: &Value, json_output: bool) -> Result<u8> {
             "paused" => "Input paused. Run desktop wait-resume once, then use the new controls.",
             "stopped" => "The user ended control. Do not reopen the window.",
             "locked" => "The computer is locked. Wait for the owner to unlock it.",
+            "asleep" => "The selected computer is asleep. Wake it before trying again.",
+            "another_account" => "Another account is active. Wait for the owner to switch back.",
+            "window_identity_unavailable" => {
+                "Kodosi could not identify windows in this desktop session."
+            }
             "stale_view" => "Inspect again. This reference or image is out of date.",
             "offline" => "The selected computer is unavailable. No other computer was used.",
             "unsupported" => "Open Kodosi on the host and check native window access.",
