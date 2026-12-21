@@ -10,32 +10,16 @@ pub(super) fn inspect(
 ) -> ProviderInfo {
     let mut paths = vec![("User settings", state_root.join("settings.json"), true)];
     if let Some(directory) = directory {
-        match provider {
-            Provider::Claude => {
-                paths.push((
-                    "Folder settings",
-                    directory.join(".claude/settings.json"),
-                    true,
-                ));
-                paths.push((
-                    "Local folder settings",
-                    directory.join(".claude/settings.local.json"),
-                    true,
-                ));
-            }
-            Provider::Copilot => {
-                paths.push((
-                    "Folder settings",
-                    directory.join(".github/copilot/settings.json"),
-                    true,
-                ));
-                paths.push((
-                    "Local folder settings",
-                    directory.join(".github/copilot/settings.local.json"),
-                    true,
-                ));
-            }
-        }
+        let settings = directory.join(match provider {
+            Provider::Claude => ".claude",
+            Provider::Copilot => ".github/copilot",
+        });
+        paths.push(("Folder settings", settings.join("settings.json"), true));
+        paths.push((
+            "Local folder settings",
+            settings.join("settings.local.json"),
+            true,
+        ));
     }
     #[cfg(target_os = "macos")]
     if provider == Provider::Claude {

@@ -91,6 +91,9 @@ async fn claude_path_encoding_collision_does_not_authorize_another_directory() {
         storage::encoded_claude_directory(&first).unwrap(),
         storage::encoded_claude_directory(&second).unwrap()
     );
+    let root = home.path().join(".claude");
+    let stale = format!("claude:{}", id(1));
+    assert!(catalog::discover(&root, Provider::Claude, None, Some(&stale), None, None).is_err());
     claude_transcript(home.path(), &first, 1, "");
     assert_eq!(
         discover(
@@ -571,9 +574,10 @@ fn copilot_history_skips_unreadable_titles_of_removed_transcripts() {
         ["字".repeat(1024), id(2)],
     )
     .unwrap();
-    let list =
-        || catalog::discover(&root, Provider::Copilot, &directory, None, Some(1), None).unwrap();
-    let first = list();
+    let list = |folder: Option<&Path>| {
+        catalog::discover(&root, Provider::Copilot, folder, None, Some(1), None).unwrap()
+    };
+    let first = list(Some(&directory));
     assert_eq!(first.items.len(), 1);
     assert_eq!(first.items[0].native_conversation_id, id(2));
     assert_eq!(first.items[0].title, Some("字".repeat(341)));
@@ -584,8 +588,8 @@ fn copilot_history_skips_unreadable_titles_of_removed_transcripts() {
          INSERT INTO sessions SELECT * FROM original;",
     )
     .unwrap();
-    assert_eq!(list(), first);
-    let all = history::discover(&root, Provider::Copilot, None, Some(1), None).unwrap();
+    assert_eq!(list(Some(&directory)), first);
+    let all = list(None);
     assert_eq!(all.items, first.items);
     assert!(all.has_more);
 }
@@ -607,37 +611,33 @@ fn copilot_history_and_folder_page_over_readable_sessions_in_the_same_order() {
         [id(4)],
     )
     .unwrap();
-    let list = |cursor: Option<&str>| {
-        catalog::discover(&root, Provider::Copilot, &directory, cursor, Some(2), None)
+    let list = |folder: Option<&Path>, cursor: Option<&str>, budget| {
+        catalog::discover(&root, Provider::Copilot, folder, cursor, Some(2), budget)
     };
-    let first = list(None).unwrap();
+    let folder = Some(directory.as_path());
+    let first = list(folder, None, None).unwrap();
     assert_eq!(first.items[0].native_conversation_id, id(4));
     assert_eq!(first.items[1].native_conversation_id, id(1));
-    assert_eq!(
-        first,
-        history::discover(&root, Provider::Copilot, None, Some(2), None).unwrap()
-    );
+    assert_eq!(first, list(None, None, None).unwrap());
     let bytes = serde_json::to_vec(&first.items[0]).unwrap().len();
-    let small = history::discover(&root, Provider::Copilot, None, Some(2), Some(bytes)).unwrap();
+    let small = list(None, None, Some(bytes)).unwrap();
     assert_eq!(small.items, first.items[..1]);
-    let rest = list(small.next_cursor.as_deref()).unwrap();
+    let rest = list(folder, small.next_cursor.as_deref(), None).unwrap();
     assert_eq!(rest.items[0].native_conversation_id, id(1));
     assert_eq!(rest.items[1].native_conversation_id, id(3));
     assert!(!rest.has_more);
-    assert!(history::discover(&root, Provider::Copilot, None, Some(1), Some(bytes - 1)).is_err());
-    let cursor = first.next_cursor.as_deref().unwrap();
-    let last = list(Some(cursor)).unwrap();
+    assert!(list(None, None, Some(bytes - 1)).is_err());
+    let cursor = first.next_cursor.as_deref();
+    assert!(cursor.is_some());
+    let last = list(folder, cursor, None).unwrap();
     assert_eq!(last.items.len(), 1);
     assert_eq!(last.items[0].native_conversation_id, id(3));
     assert!(!last.has_more);
-    assert_eq!(
-        last,
-        history::discover(&root, Provider::Copilot, Some(cursor), Some(2), None).unwrap()
-    );
+    assert_eq!(last, list(None, cursor, None).unwrap());
     db.execute(
         "UPDATE sessions SET cwd = 'elsewhere' WHERE id = ?1",
         [id(1)],
     )
     .unwrap();
-    assert!(list(Some(cursor)).is_err());
+    assert!(list(folder, cursor, None).is_err());
 }

@@ -1,25 +1,6 @@
 use std::{fs, path::Path, time::SystemTime};
 
-use super::{
-    ConversationListPage, ConversationRef, Provider,
-    page::{self, Page},
-    storage,
-};
-
-pub(super) fn discover(
-    state_root: &Path,
-    provider: Provider,
-    cursor: Option<&str>,
-    limit: Option<usize>,
-    max_bytes: Option<usize>,
-) -> Result<ConversationListPage, String> {
-    let limit = storage::bounded("limit", limit.unwrap_or(30), 100)?;
-    let budget = storage::bounded("maxBytes", max_bytes.unwrap_or(128 * 1024), 512 * 1024)?;
-    match provider {
-        Provider::Copilot => copilot(state_root, None, cursor, limit, budget),
-        Provider::Claude => claude(state_root, cursor, limit, budget),
-    }
-}
+use super::{ConversationListPage, ConversationRef, Provider, page::Page, storage};
 
 pub(super) fn copilot(
     state_root: &Path,
@@ -28,7 +9,6 @@ pub(super) fn copilot(
     limit: usize,
     budget: usize,
 ) -> Result<ConversationListPage, String> {
-    let cursor = page::after(cursor, Provider::Copilot)?;
     let Some(mut connection) = storage::copilot_index(state_root)? else {
         if cursor.is_some() {
             return Err("History changed; reload the list".into());
@@ -136,7 +116,7 @@ pub(super) fn copilot(
     Ok(page.end(Provider::Copilot, None))
 }
 
-fn claude(
+pub(super) fn claude(
     state_root: &Path,
     cursor: Option<&str>,
     limit: usize,
@@ -146,6 +126,9 @@ fn claude(
     let projects = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if cursor.is_some() {
+                return Err("History changed; reload the list".into());
+            }
             return Ok(ConversationListPage::default());
         }
         Err(error) => return Err(error.to_string()),
@@ -198,7 +181,7 @@ fn claude(
         }
     }
     files.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| left.2.cmp(&right.2)));
-    let start = match page::after(cursor, Provider::Claude)? {
+    let start = match cursor {
         None => 0,
         Some(id) => files
             .iter()

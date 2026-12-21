@@ -12,17 +12,22 @@ const MAX_PAGE_BYTES: usize = 512 * 1024;
 pub(super) fn discover(
     state_root: &Path,
     provider: Provider,
-    directory: &Path,
+    directory: Option<&Path>,
     cursor: Option<&str>,
     limit: Option<usize>,
     max_bytes: Option<usize>,
 ) -> Result<ConversationListPage, String> {
-    let limit = storage::bounded("limit", limit.unwrap_or(50), 100)?;
-    let max_bytes = storage::bounded("maxBytes", max_bytes.unwrap_or(128 * 1024), MAX_PAGE_BYTES)?;
-    match provider {
-        Provider::Claude => claude_page(state_root, directory, cursor, limit, max_bytes),
-        Provider::Copilot => {
-            history::copilot(state_root, Some(directory), cursor, limit, max_bytes)
+    let default_limit = if directory.is_some() { 50 } else { 30 };
+    let limit = storage::bounded("limit", limit.unwrap_or(default_limit), 100)?;
+    let budget = storage::bounded("maxBytes", max_bytes.unwrap_or(128 * 1024), MAX_PAGE_BYTES)?;
+    let after = page::after(cursor, provider)?;
+    match (provider, directory) {
+        (Provider::Claude, Some(directory)) => {
+            claude_page(state_root, directory, after, limit, budget)
+        }
+        (Provider::Claude, None) => history::claude(state_root, after, limit, budget),
+        (Provider::Copilot, directory) => {
+            history::copilot(state_root, directory, after, limit, budget)
         }
     }
 }
@@ -40,7 +45,7 @@ fn claude_page(
     let entries = match fs::read_dir(&project_path) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            if page::after(cursor, Provider::Claude)?.is_some() {
+            if cursor.is_some() {
                 return Err("Conversation cursor no longer exists; refresh the list".to_owned());
             }
             return Ok(Page::new(max_bytes).end(Provider::Claude, None));
@@ -82,7 +87,7 @@ fn claude_page(
             .then_with(|| right.1.cmp(&left.1))
             .then_with(|| left.2.cmp(&right.2))
     });
-    let start = match page::after(cursor, Provider::Claude)? {
+    let start = match cursor {
         None => 0,
         Some(id) => files
             .iter()

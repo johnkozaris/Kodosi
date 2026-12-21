@@ -117,21 +117,15 @@ pub async fn discover(
     limit: Option<usize>,
     max_bytes: Option<usize>,
 ) -> Result<ConversationListPage, String> {
-    let state_root = state_root.to_owned();
-    let directory = storage::canonical_directory(working_directory)?;
-    let cursor = cursor.map(str::to_owned);
-    tokio::task::spawn_blocking(move || {
-        catalog::discover(
-            &state_root,
-            provider,
-            &directory,
-            cursor.as_deref(),
-            limit,
-            max_bytes,
-        )
-    })
+    discover_history(
+        state_root,
+        provider,
+        Some(working_directory),
+        cursor,
+        limit,
+        max_bytes,
+    )
     .await
-    .map_err(|error| format!("Conversation discovery failed: {error}"))?
 }
 
 #[cfg(feature = "host")]
@@ -143,13 +137,18 @@ pub async fn discover_history(
     limit: Option<usize>,
     max_bytes: Option<usize>,
 ) -> Result<ConversationListPage, String> {
-    if let Some(directory) = directory {
-        return discover(state_root, provider, directory, cursor, limit, max_bytes).await;
-    }
+    let directory = directory.map(storage::canonical_directory).transpose()?;
     let state_root = state_root.to_owned();
     let cursor = cursor.map(str::to_owned);
     tokio::task::spawn_blocking(move || {
-        history::discover(&state_root, provider, cursor.as_deref(), limit, max_bytes)
+        catalog::discover(
+            &state_root,
+            provider,
+            directory.as_deref(),
+            cursor.as_deref(),
+            limit,
+            max_bytes,
+        )
     })
     .await
     .map_err(|error| format!("History discovery failed: {error}"))?
