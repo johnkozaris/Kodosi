@@ -2366,9 +2366,9 @@ async fn paste_files(
         .iter()
         .map(std::path::absolute)
         .collect::<io::Result<Vec<_>>>()?;
-    open_remote(client, context, session).await?;
     let command = json!({"type":"session.paste","sessionId":session,
         "expectedRuntimeIncarnationId":context.incarnation(session)?,"files":paths});
+    open_remote(client, context, session).await?;
     let answer = request(client, context, command, json_output).await?;
     output(
         &answer,
