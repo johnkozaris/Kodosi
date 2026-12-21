@@ -221,13 +221,13 @@ fn question_aloud(question: &str, options: &[String]) -> String {
 
 pub(super) fn chosen<'a>(words: &str, options: &'a [String]) -> Option<&'a str> {
     let said = super::judge::words(words);
-    let mut named = options.iter().filter(|option| {
-        let option = super::judge::words(option);
-        !option.is_empty()
-            && said
-                .windows(option.len())
-                .any(|window| window == option.as_slice())
-    });
+    // A selected option can type keys and Enter in a terminal.
+    if said.is_empty() {
+        return None;
+    }
+    let mut named = options
+        .iter()
+        .filter(|option| super::judge::words(option) == said);
     let first = named.next()?;
     named.next().is_none().then_some(first.as_str())
 }
@@ -236,6 +236,17 @@ pub(super) fn chosen<'a>(words: &str, options: &'a [String]) -> Option<&'a str> 
 mod tests {
     use super::*;
     use crate::dosi::DosiAction;
+
+    #[test]
+    fn only_a_clear_spoken_choice_can_send_terminal_keys() {
+        let options = ["Delete".to_owned(), "Keep".to_owned()];
+        assert_eq!(chosen("Delete.", &options), Some("Delete"));
+        for said in ["Do not delete.", "Delete or keep?", "What would delete do?"] {
+            assert_eq!(chosen(said, &options), None, "{said}");
+        }
+        let ambiguous = ["Yes".to_owned(), "YES!".to_owned()];
+        assert_eq!(chosen("yes", &ambiguous), None);
+    }
 
     #[test]
     fn a_replayed_search_cannot_restart_the_announcement_or_read_the_query_aloud() {
