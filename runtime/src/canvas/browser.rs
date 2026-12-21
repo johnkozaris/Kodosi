@@ -359,9 +359,11 @@ impl Browser {
             folder: self.session.folder.borrow().clone(),
             shared,
         };
-        let window = browsers
-            .open(place)
+        let window = self
+            .closed
+            .run_until_cancelled(browsers.open(place))
             .await
+            .ok_or_else(|| text!("The session of this canvas closed."))?
             .map_err(|problem| self.problem(Text::plain(problem.to_string())))?;
         *open = Some(window.clone());
         tokio::spawn(follow(
@@ -387,12 +389,18 @@ impl Browser {
         if let Some(address) = kept_address(&window.tabs) {
             self.activity(|activity| activity.address = Some(address.to_owned()));
         }
-        for download in window.downloads.iter().filter(|download| download.done) {
-            let new =
-                self.activity(|activity| activity.shown_downloads.insert(download.path.clone()));
-            if new {
-                (self.session.show)(PathBuf::from(&download.path));
-            }
+        let completed = self.activity(|activity| {
+            let shown = &mut activity.shown_downloads;
+            shown.retain(|id| window.downloads.iter().any(|entry| &entry.id == id));
+            window
+                .downloads
+                .iter()
+                .filter(|entry| entry.done && shown.insert(entry.id.clone()))
+                .map(|entry| PathBuf::from(&entry.path))
+                .collect::<Vec<_>>()
+        });
+        for path in completed {
+            (self.session.show)(path);
         }
         let page = page_url(&tabs);
         let highlighted_here = self.activity(|activity| {

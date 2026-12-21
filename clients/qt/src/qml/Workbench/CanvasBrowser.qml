@@ -19,8 +19,6 @@ Item {
     property point pressedPoint: Qt.point(0, 0)
     property int clicks: 0
     readonly property string browserState: browser.state || ""
-    readonly property var activeTab: (browser.tabs || []).find(tab => tab.active) || null
-    readonly property string shownAddress: activeTab && activeTab.url !== "about:blank" ? activeTab.url : ""
     readonly property string failure: browser.problem || ""
     readonly property string showing: video.showing === "offline" ? "offline"
         : failure.length > 0 ? "failed"
@@ -28,17 +26,21 @@ Item {
         : video.showing
     readonly property bool live: showing === "live"
     readonly property bool pictured: live || showing === "resting"
-    readonly property bool blank: !!activeWindowTab && activeWindowTab.loading !== true
-        && (activeWindowTab.address.length === 0 || activeWindowTab.address === "about:blank")
+    readonly property bool canNavigate: browserState === "awake" && !offline && pictured
+    readonly property bool blank: !!activeTab && activeTab.loading !== true
+        && (activeTab.address.length === 0 || activeTab.address === "about:blank")
     readonly property bool wakes: visible && browserState === "asleep" && failure.length === 0 && !offline && KodosiTheme.shown
     readonly property var parts: video.window
     readonly property var tabs: (parts.tabs || []).length > 0 ? parts.tabs
         : (browser.tabs || []).map(tab => ({ id: tab.id, title: tab.title, address: tab.url, active: tab.active, loading: false, blocked: 0 }))
-    readonly property var activeWindowTab: tabs.find(tab => tab.active) || null
-    readonly property int blockedCount: activeWindowTab && activeWindowTab.blocked ? Number(activeWindowTab.blocked) : 0
+    readonly property var activeTab: tabs.find(tab => tab.active) || null
+    readonly property string activeTabId: activeTab ? activeTab.id : ""
+    property bool openingTab: false
+    readonly property string shownAddress: activeTab && activeTab.address !== "about:blank" ? activeTab.address : ""
+    readonly property int blockedCount: activeTab && activeTab.blocked ? Number(activeTab.blocked) : 0
     readonly property bool adblockEnabled: parts.adblock ? parts.adblock.enabled !== false : true
     readonly property bool adblockPaused: adblockEnabled && !!parts.adblock && parts.adblock.paused === true
-    readonly property string pageHost: hostOf(activeWindowTab ? activeWindowTab.address : (activeTab ? activeTab.url : ""))
+    readonly property string pageHost: hostOf(shownAddress)
     readonly property string adblockStatus: !adblockEnabled ? qsTr("Off everywhere")
         : adblockPaused ? qsTr("Paused on this site")
         : blockedCount > 0 ? qsTr("%n blocked", "", blockedCount)
@@ -54,6 +56,16 @@ Item {
         picking = fileRequest;
         if (!Models.DesktopFiles.requestPageFiles(sessionId, fileRequest, parts.chooser.several === true))
             video.step({ kind: "files", chooser: fileRequest, paths: [] });
+    }
+    onCanNavigateChanged: {
+        if (!canNavigate)
+            openingTab = false;
+    }
+    onActiveTabIdChanged: {
+        const blankTab = activeTab && (!activeTab.address || activeTab.address === "about:blank");
+        if (address && address.activeFocus && !(openingTab && blankTab))
+            surface.forceActiveFocus();
+        openingTab = false;
     }
     onFileRequestChanged: {
         picking = "";
@@ -100,12 +112,15 @@ Item {
 
     function open(): void {
         const typed = address.text.trim();
-        if (typed.length === 0)
+        if (!canNavigate || typed.length === 0)
             return;
         video.step({ kind: "open", address: typed });
         surface.forceActiveFocus();
     }
     function newTab(): void {
+        if (!canNavigate)
+            return;
+        openingTab = true;
         video.step({ kind: "newTab" });
         address.text = "";
         address.forceActiveFocus();
@@ -170,7 +185,7 @@ Item {
 
             Layout.fillWidth: true
             Layout.preferredHeight: 32
-            enabled: root.browserState === "awake"
+            enabled: root.canNavigate
 
             Flickable {
                 id: tabsArea
@@ -369,7 +384,7 @@ Item {
             Layout.leftMargin: 6
             Layout.rightMargin: 6
             spacing: 4
-            enabled: root.browserState === "awake"
+            enabled: root.canNavigate
 
             KIconButton { glyph: "chevron-left"; size: 26; Accessible.name: qsTr("Back"); objectName: "canvas.browser.back"; onClicked: video.step({ kind: "back" }) }
             KIconButton { glyph: "chevron-right"; size: 26; Accessible.name: qsTr("Forward"); objectName: "canvas.browser.forward"; onClicked: video.step({ kind: "forward" }) }
@@ -721,7 +736,7 @@ Item {
             objectName: "canvas.browser.page"
             Accessible.id: objectName
             Accessible.role: Accessible.Graphic
-            Accessible.name: root.activeTab ? root.activeTab.title || root.activeTab.url : qsTr("Shared browser")
+            Accessible.name: root.activeTab ? root.activeTab.title || root.activeTab.address : qsTr("Shared browser")
 
             Behavior on color { ColorAnimation { duration: KodosiTheme.motionFade } }
 
@@ -894,7 +909,7 @@ Item {
                 readonly property var doing: root.browser.doing || null
                 readonly property string doingKey: doing ? JSON.stringify(doing) : ""
                 readonly property bool highlighted: !!root.browser.highlight
-                readonly property string page: root.activeTab ? root.activeTab.url || "" : ""
+                readonly property string page: root.activeTab ? root.activeTab.address || "" : ""
                 property var shown: null
                 property real atX: 0
                 property real atY: 0

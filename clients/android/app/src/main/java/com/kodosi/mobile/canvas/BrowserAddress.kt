@@ -6,18 +6,33 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-class BrowserAddress(address: String) {
-    val state = TextFieldState(shownAddress(address))
+class BrowserAddress(tab: BrowserTab?) {
+    val state = TextFieldState(shownAddress(tab?.url.orEmpty()))
+    private var selected = tab?.id
+    private var opening = false
     private var shown by mutableStateOf(state.text.toString())
 
     val edited: Boolean get() = state.text.toString() != shown
 
-    fun follow(address: String) {
-        val page = shownAddress(address)
-        if (!edited && page != shown) place(page)
+    fun newTab() {
+        place("")
+        opening = true
+    }
+
+    fun follow(tab: BrowserTab?) {
+        val page = shownAddress(tab?.url.orEmpty())
+        if (selected != tab?.id) {
+            selected = tab?.id
+            // Typing can precede the first window update for a newly requested blank tab.
+            if (!opening || page.isNotEmpty()) place(page)
+            opening = false
+        } else if (!opening && !edited && page != shown) {
+            place(page)
+        }
     }
 
     fun place(address: String) {
+        opening = false
         shown = shownAddress(address)
         state.setTextAndPlaceCursorAtEnd(shown)
     }

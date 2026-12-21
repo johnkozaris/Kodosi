@@ -193,8 +193,9 @@ fun BrowserScreen(
             )
         }.ifEmpty { browser.tabs }
     }
-    val awake = browser.state == "awake" && browser.problem == null && window.isNotEmpty()
-    val canListen = awake && !offline && failure == null && "selection" in window
+    val awake = browser.state == "awake" && browser.problem == null && !offline &&
+        failure == null && window.isNotEmpty()
+    val canListen = awake && "selection" in window
     LaunchedEffect(feed, canListen) {
         if (!canListen) feed.stopListening()
     }
@@ -227,14 +228,14 @@ fun BrowserScreen(
     val strip = rememberLazyListState()
     val active = tabs.indexOfFirst { it.active }
     val tab = tabs.getOrNull(active)
-    val address = remember(feed, tab?.id) { BrowserAddress(tab?.url.orEmpty()) }
+    val address = remember(feed) { BrowserAddress(tab) }
     val zoom = remember(feed, tab?.id, tab?.url) { mutableStateOf(VideoZoom()) }
     val page = IntSize(window.number("width")?.toInt() ?: 0, window.number("height")?.toInt() ?: 0)
     LaunchedEffect(active, tabs.size, tabs.getOrNull(active)) {
         if (active >= 0) strip.keepInView(active)
     }
     SideEffect(tabs, feedTabs) {
-        tab?.url?.let(address::follow)
+        address.follow(tab)
         feedTabs.firstOrNull { it.flag("active") && !it.flag("loading") }?.let {
             model.preferences.browsed(it.string("title").orEmpty(), it.string("address").orEmpty())
         }
@@ -280,7 +281,7 @@ fun BrowserScreen(
     } else {
         emptyList()
     }
-    val currentAddress = activeFeedTab?.string("address") ?: tab?.url.orEmpty()
+    val currentAddress = tab?.url.orEmpty()
     val shownText = address.state.text.toString()
     val site = remember(shownText) { pageHost(shownText, includePort = true) }
     val open: (String) -> Unit = {
@@ -304,6 +305,7 @@ fun BrowserScreen(
                         CanvasTab(
                             tab.title.ifBlank { tab.url }.ifBlank { stringResource(R.string.browser) },
                             tab.active,
+                            enabled = awake,
                             choose = { feed.input(fields("kind" to "tab", "id" to tab.id)) },
                             icon = {
                                 val icon = icons[tab.id]
@@ -326,7 +328,7 @@ fun BrowserScreen(
                 R.string.new_browser_tab,
                 {
                     feed.input(fields("kind" to "newTab"))
-                    address.place("")
+                    address.newTab()
                     addressFocus.requestFocus()
                     keyboard?.show()
                 },

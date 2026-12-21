@@ -198,7 +198,10 @@ impl Engine {
                 tracing::warn!(%problem, "the browser's link is gone");
             }
         });
-        let Some(Report::Said(FromEngine::Encodes { codecs: encodable })) = reports.recv().await
+        let Some(Report::Said(FromEngine::Encodes { codecs: encodable })) =
+            tokio::time::timeout(START_LIMIT, reports.recv())
+                .await
+                .map_err(|_| Error::Engine("the browser did not finish starting".to_owned()))?
         else {
             return Err(Error::Engine(
                 "the browser did not say what it encodes".to_owned(),

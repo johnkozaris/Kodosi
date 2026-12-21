@@ -110,6 +110,7 @@ internal fun CanvasTab(
     choose: () -> Unit,
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     close: (() -> Unit)? = null,
     @StringRes closeLabel: Int = R.string.close,
     actions: (() -> Unit)? = null
@@ -126,6 +127,7 @@ internal fun CanvasTab(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Tab,
+                enabled = enabled,
                 onClick = choose,
                 onLongClick = actions
             ).semantics { this.selected = selected }
@@ -156,19 +158,25 @@ internal fun CanvasTab(
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis
             )
-            close?.let { RemoveKey(closeLabel, it) }
+            close?.let { RemoveKey(closeLabel, enabled, it) }
         }
     }
 }
 
 @Composable
-private fun RemoveKey(@StringRes label: Int, close: () -> Unit) {
+private fun RemoveKey(@StringRes label: Int, enabled: Boolean, close: () -> Unit) {
     val colors = KodosiTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
     Box(
-        Modifier.size(48.dp).clickable(interaction, indication = null, role = Role.Button, onClick = close),
+        Modifier.size(48.dp).clickable(
+            interaction,
+            indication = null,
+            enabled = enabled,
+            role = Role.Button,
+            onClick = close
+        ),
         contentAlignment = Alignment.Center
     ) {
         Box(

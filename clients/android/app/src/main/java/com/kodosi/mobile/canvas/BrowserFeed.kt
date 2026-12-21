@@ -43,6 +43,18 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
     // Pause and surface destruction can request the same copy. PixelCopy
     // owns the destination until it calls back on the main thread.
     private var copying: Bitmap? = null
+    private var visible = false
+
+    override fun show(on: Boolean) {
+        visible = on
+        if (!on && still.value != null) pipes.keepPreview(this)
+        super.show(on)
+    }
+
+    override fun close() {
+        visible = false
+        super.close()
+    }
 
     internal fun beginStill(width: Int, height: Int): Bitmap? {
         if (copying != null || width < 2 || height < 2) return null
@@ -54,13 +66,14 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
         if (current) copying = null
         if (current && success) {
             still.value = picture
-            pipes.keepPreview(this)
+            if (!visible) pipes.keepPreview(this)
         } else {
             picture.recycle()
         }
     }
 
     override fun freeStill() {
+        if (visible) return
         copying = null
         still.value = null
     }

@@ -52,7 +52,7 @@ public struct CanvasBrowserView: View {
 
     private var blank: Bool {
         guard let tab = activeTab else { return false }
-        return (tab.address.isEmpty || tab.address == Self.blankPage) && !tab.loading
+        return tab.address.isEmpty || tab.address == Self.blankPage
     }
 
     private static let blankPage = "about:blank"
@@ -102,7 +102,7 @@ public struct CanvasBrowserView: View {
                     AgentPointerLayer(browser: browser, feed: feed)
                     BrowserPartsLayer(feed: feed, ask: ask)
                 }
-                if !showing.speaks, blank, browser.state == .awake {
+                if !showing.speaks, blank, activeTab?.loading == false, browser.state == .awake {
                     Image(icon: .browserA).font(.system(size: 34, weight: .light))
                         .foregroundStyle(theme.colors.inkFaint.opacity(0.6))
                         .allowsHitTesting(false)
