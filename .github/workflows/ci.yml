@@ -94,7 +94,8 @@ jobs:
             libs/browser/crate/Cargo.toml libs/browser/crate/src ':(exclude,glob)libs/**/README.md' \
             third_party/ghostty/Ghostty.lock third_party/ghostty/LinuxGhostty.ref \
             third_party/ghostty/Vendor/GhosttyVt/linux-x86_64 third_party/ghostty/Vendor/GhosttyVt/linux-x86_64.version
-          changed contracts protocol runtime/build.rs runtime/src/protocol.rs runtime/src/protocol_gen.rs runtime/crates/kodosi-ffi-c \
+          changed contracts protocol runtime/build.rs runtime/src/protocol.rs runtime/src/protocol runtime/src/protocol_gen.rs \
+            runtime/crates/kodosi-ffi-c runtime/crates/kodosi-protocol-derive \
             libs/desktop/src runtime/src/desktop \
             runtime/skills runtime/src/cli runtime/src/agents/mod.rs runtime/src/dosi/folder.rs \
             runtime/src/identity/wire_codec.rs runtime/src/network/wire.rs runtime/src/network/wire \

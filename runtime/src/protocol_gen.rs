@@ -1,4 +1,6 @@
 use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -10,174 +12,198 @@ use specta::{
     datatype::{Attributes, DataType, Fields, NamedReferenceType, Primitive, Reference},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Direction {
     Input,
     Output,
 }
 
-fn shape<T: Type>() -> Result<Value> {
-    schema::<T>(Direction::Output)
+/// The named types by what they look like on the wire. Types that look the same have no name here.
+type Names = RefCell<BTreeMap<String, (Option<String>, Value)>>;
+
+struct Shapes<'a> {
+    types: Types,
+    direction: Direction,
+    names: &'a Names,
 }
 
-fn schema<T: Type>(direction: Direction) -> Result<Value> {
+fn schema<T: Type>(direction: Direction, names: &Names) -> Result<Value> {
     let mut types = Types::default();
     let definition = T::definition(&mut types);
-    describe(&definition, &types, 0, direction)
+    Shapes {
+        types,
+        direction,
+        names,
+    }
+    .describe(&definition, 0)
 }
 
-fn describe(ty: &DataType, types: &Types, depth: usize, direction: Direction) -> Result<Value> {
-    if depth > 48 {
-        return Err(invalid("recursive protocol type exceeds depth limit"));
-    }
-    match ty {
-        DataType::Primitive(primitive) => Ok(match primitive {
-            Primitive::str | Primitive::char => json!({"type":"string"}),
-            Primitive::bool => json!({"type":"boolean"}),
-            Primitive::f16 | Primitive::f32 | Primitive::f64 | Primitive::f128 => {
-                json!({"type":"number"})
-            }
-            other => json!({"type":"integer", "format":format!("{other:?}")}),
-        }),
-        DataType::Nullable(inner) => {
-            Ok(json!({"anyOf":[describe(inner, types, depth + 1, direction)?, {"type":"null"}]}))
+impl Shapes<'_> {
+    fn describe(&self, ty: &DataType, depth: usize) -> Result<Value> {
+        if depth > 48 {
+            return Err(invalid("recursive protocol type exceeds depth limit"));
         }
-        DataType::List(list) => {
-            Ok(json!({"type":"array", "items":describe(&list.ty, types, depth + 1, direction)?}))
-        }
-        DataType::Struct(structure) => fields(
-            &structure.fields,
-            &structure.attributes,
-            "serde:container:rename_all_serialize",
-            types,
-            depth + 1,
-            direction,
-        ),
-        DataType::Enum(value) => enumeration(value, types, depth, direction),
-        DataType::Reference(Reference::Named(reference)) => {
-            let resolved = match &reference.inner {
-                NamedReferenceType::Inline { dt, .. } => Some(dt.as_ref()),
-                NamedReferenceType::Reference { .. } => {
-                    types.get(reference).and_then(|named| named.ty.as_ref())
+        match ty {
+            DataType::Primitive(primitive) => Ok(match primitive {
+                Primitive::str | Primitive::char => json!({"type":"string"}),
+                Primitive::bool => json!({"type":"boolean"}),
+                Primitive::f16 | Primitive::f32 | Primitive::f64 | Primitive::f128 => {
+                    json!({"type":"number"})
                 }
-                NamedReferenceType::Recursive(_) => None,
+                other => json!({"type":"integer", "format":format!("{other:?}")}),
+            }),
+            DataType::Nullable(inner) => {
+                Ok(json!({"anyOf":[self.describe(inner, depth + 1)?, {"type":"null"}]}))
             }
-            .ok_or_else(|| invalid("unresolved protocol type"))?;
-            describe(resolved, types, depth + 1, direction)
-        }
-        other => Err(invalid(format!("unsupported protocol type: {other:?}"))),
-    }
-}
-
-fn enumeration(
-    enumeration: &specta::datatype::Enum,
-    types: &Types,
-    depth: usize,
-    direction: Direction,
-) -> Result<Value> {
-    let tag = attribute(&enumeration.attributes, "serde:container:tag");
-    let content = attribute(&enumeration.attributes, "serde:container:content");
-    let untagged = flag(&enumeration.attributes, "serde:container:untagged");
-    let mut variants = Vec::new();
-    for (name, variant) in &enumeration.variants {
-        if variant.skip || flag(&variant.attributes, "serde:variant:skip_serializing") {
-            continue;
-        }
-        let wire = attribute(&variant.attributes, "serde:variant:rename_serialize").map_or_else(
-            || {
-                rename(
-                    name,
-                    attribute(
-                        &enumeration.attributes,
-                        "serde:container:rename_all_serialize",
-                    ),
-                    true,
-                )
+            DataType::List(list) => {
+                Ok(json!({"type":"array", "items":self.describe(&list.ty, depth + 1)?}))
+            }
+            DataType::Struct(structure) => self.fields(
+                &structure.fields,
+                &structure.attributes,
+                "serde:container:rename_all_serialize",
+                depth + 1,
+            ),
+            DataType::Enum(value) => self.enumeration(value, depth),
+            DataType::Reference(Reference::Named(reference)) => match &reference.inner {
+                NamedReferenceType::Inline { dt, .. } => self.describe(dt, depth + 1),
+                NamedReferenceType::Reference { .. } => {
+                    let named = self.types.get(reference);
+                    let resolved = named.and_then(|named| named.ty.as_ref());
+                    let (Some(named), Some(resolved)) = (named, resolved) else {
+                        return Err(invalid("unresolved protocol type"));
+                    };
+                    let shape = self.describe(resolved, depth + 1)?;
+                    self.name(&named.name, &shape)?;
+                    Ok(shape)
+                }
+                NamedReferenceType::Recursive(_) => Err(invalid("unresolved protocol type")),
             },
-            |name| Ok(name.to_owned()),
-        )?;
-        let rename_fields = attribute(&variant.attributes, "serde:variant:rename_all_serialize")
-            .or_else(|| {
-                attribute(
-                    &enumeration.attributes,
-                    "serde:container:rename_all_fields_serialize",
-                )
-            });
-        let mut attributes = variant.attributes.clone();
-        if let Some(rule) = rename_fields {
-            attributes.insert("wire:fields", rule.to_owned());
+            other => Err(invalid(format!("unsupported protocol type: {other:?}"))),
         }
-        let payload = fields(
-            &variant.fields,
-            &attributes,
-            "wire:fields",
-            types,
-            depth + 1,
-            direction,
-        )?;
-        variants.push(if untagged {
-            payload
-        } else if let Some(tag) = tag {
-            let tagged = object(
-                [(tag.to_owned(), json!({"const":wire}))],
-                vec![tag.to_owned()],
-            );
-            if let Some(content) = content {
-                if matches!(variant.fields, Fields::Unit) {
-                    tagged
-                } else {
-                    merge(
+    }
+
+    /// A type that takes and gives different fields has one name for each direction.
+    fn name(&self, name: &str, shape: &Value) -> Result<()> {
+        if shape.get("properties").or(shape.get("oneOf")).is_none() {
+            return Ok(());
+        }
+        let mut names = self.names.borrow_mut();
+        let input = format!("{name}Input");
+        if let Some((known, _)) = names.get_mut(&shape.to_string()) {
+            known.take_if(|known| known != name && *known != input);
+            return Ok(());
+        }
+        let taken = |name: &str| {
+            let mut known = names.values().filter_map(|(known, _)| known.as_deref());
+            known.any(|known| known == name)
+        };
+        let own = match self.direction {
+            Direction::Input if taken(name) => input,
+            _ => name.to_owned(),
+        };
+        if taken(&own) {
+            return Err(invalid(format!("two protocol types are named {own}")));
+        }
+        names.insert(shape.to_string(), (Some(own), shape.clone()));
+        Ok(())
+    }
+
+    fn enumeration(&self, enumeration: &specta::datatype::Enum, depth: usize) -> Result<Value> {
+        let tag = attribute(&enumeration.attributes, "serde:container:tag");
+        let content = attribute(&enumeration.attributes, "serde:container:content");
+        let untagged = flag(&enumeration.attributes, "serde:container:untagged");
+        let mut variants = Vec::new();
+        for (name, variant) in &enumeration.variants {
+            if variant.skip || flag(&variant.attributes, "serde:variant:skip_serializing") {
+                continue;
+            }
+            let wire = attribute(&variant.attributes, "serde:variant:rename_serialize")
+                .map_or_else(
+                    || {
+                        rename(
+                            name,
+                            attribute(
+                                &enumeration.attributes,
+                                "serde:container:rename_all_serialize",
+                            ),
+                            true,
+                        )
+                    },
+                    |name| Ok(name.to_owned()),
+                )?;
+            let rename_fields =
+                attribute(&variant.attributes, "serde:variant:rename_all_serialize").or_else(
+                    || {
+                        attribute(
+                            &enumeration.attributes,
+                            "serde:container:rename_all_fields_serialize",
+                        )
+                    },
+                );
+            let mut attributes = variant.attributes.clone();
+            if let Some(rule) = rename_fields {
+                attributes.insert("wire:fields", rule.to_owned());
+            }
+            let payload = self.fields(&variant.fields, &attributes, "wire:fields", depth + 1)?;
+            let empty = matches!(variant.fields, Fields::Unit);
+            variants.push(if untagged {
+                payload
+            } else if let Some(tag) = tag {
+                let tagged = object(
+                    [(tag.to_owned(), json!({"const":wire}))],
+                    vec![tag.to_owned()],
+                );
+                match content {
+                    _ if empty => tagged,
+                    Some(content) => merge(
                         tagged,
                         object([(content.to_owned(), payload)], vec![content.to_owned()]),
-                    )?
+                    )?,
+                    None => merge(tagged, payload)?,
                 }
-            } else if matches!(variant.fields, Fields::Unit) {
-                tagged
+            } else if empty {
+                json!({"const":wire})
             } else {
-                merge(tagged, payload)?
-            }
-        } else if matches!(variant.fields, Fields::Unit) {
-            json!({"const":wire})
-        } else {
-            object([(wire.clone(), payload)], vec![wire])
-        });
+                object([(wire.clone(), payload)], vec![wire])
+            });
+        }
+        if variants.is_empty() {
+            return Err(invalid("protocol enum has no variants"));
+        }
+        Ok(json!({"oneOf":variants}))
     }
-    if variants.is_empty() {
-        return Err(invalid("protocol enum has no variants"));
-    }
-    Ok(json!({"oneOf":variants}))
-}
 
-fn fields(
-    fields: &Fields,
-    attributes: &Attributes,
-    rename_key: &str,
-    types: &Types,
-    depth: usize,
-    direction: Direction,
-) -> Result<Value> {
-    match fields {
-        Fields::Unit => Ok(json!({"type":"null"})),
-        Fields::Named(named) => {
-            let mut base = object([], Vec::new());
-            for (name, field) in &named.fields {
-                let Some(ty) = &field.ty else {
-                    continue;
-                };
-                if flag(&field.attributes, "serde:field:skip_serializing") {
-                    continue;
-                }
-                let described = describe(ty, types, depth + 1, direction)?;
-                if flag(&field.attributes, "serde:field:flatten") {
-                    base = merge(base, described)?;
-                } else {
+    fn fields(
+        &self,
+        fields: &Fields,
+        attributes: &Attributes,
+        rename_key: &str,
+        depth: usize,
+    ) -> Result<Value> {
+        match fields {
+            Fields::Unit => Ok(json!({"type":"null"})),
+            Fields::Named(named) => {
+                let mut base = object([], Vec::new());
+                for (name, field) in &named.fields {
+                    let Some(ty) = &field.ty else {
+                        continue;
+                    };
+                    if flag(&field.attributes, "serde:field:skip_serializing") {
+                        continue;
+                    }
+                    let described = self.describe(ty, depth + 1)?;
+                    if flag(&field.attributes, "serde:field:flatten") {
+                        base = merge(base, described)?;
+                        continue;
+                    }
                     let name = attribute(&field.attributes, "serde:field:rename_serialize")
                         .map_or_else(
                             || rename(name, attribute(attributes, rename_key), false),
                             |name| Ok(name.to_owned()),
                         )?;
                     let optional = field.optional
-                        || match direction {
+                        || match self.direction {
                             Direction::Input => {
                                 flag(&field.attributes, "serde:field:default")
                                     || (matches!(ty, DataType::Nullable(_))
@@ -198,19 +224,19 @@ fn fields(
                     };
                     base = merge(base, object([(name, described)], required))?;
                 }
+                Ok(base)
             }
-            Ok(base)
-        }
-        Fields::Unnamed(unnamed) => {
-            let types = unnamed
-                .fields
-                .iter()
-                .filter_map(|field| field.ty.as_ref())
-                .map(|ty| describe(ty, types, depth + 1, direction))
-                .collect::<Result<Vec<_>>>()?;
-            match types.as_slice() {
-                [only] => Ok(only.clone()),
-                _ => Err(invalid("protocol tuple layout is unsupported")),
+            Fields::Unnamed(unnamed) => {
+                let types = unnamed
+                    .fields
+                    .iter()
+                    .filter_map(|field| field.ty.as_ref())
+                    .map(|ty| self.describe(ty, depth + 1))
+                    .collect::<Result<Vec<_>>>()?;
+                match types.as_slice() {
+                    [only] => Ok(only.clone()),
+                    _ => Err(invalid("protocol tuple layout is unsupported")),
+                }
             }
         }
     }
@@ -314,17 +340,149 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
+/// The contract file in short: a field with `?` can be left out, `'word'` is that word,
+/// `[x]` is a list of x, and a capital name is described once under `types`.
+fn brief(shape: &Value, names: &Names) -> Value {
+    let known = names.borrow().get(&shape.to_string()).cloned();
+    let name = known.and_then(|(name, _)| name);
+    name.map_or_else(|| shown(shape, names), |name| json!(name))
+}
+
+fn shown(shape: &Value, names: &Names) -> Value {
+    if let Some(word) = shape["const"].as_str() {
+        return json!(format!("'{word}'"));
+    }
+    if let Some(choice) = shape["anyOf"].as_array() {
+        return match brief(&choice[0], names) {
+            Value::String(words) => json!(format!("{words} | null")),
+            other => json!({"orNull":other}),
+        };
+    }
+    if let Some(variants) = shape["oneOf"].as_array() {
+        return choices(variants, names);
+    }
+    match shape["type"].as_str() {
+        Some("array") => match brief(&shape["items"], names) {
+            Value::String(words) => json!(format!("[{words}]")),
+            other => json!([other]),
+        },
+        Some("object") => fields_of(shape, None, names),
+        Some("integer") => shape["format"].clone(),
+        _ => shape["type"].clone(),
+    }
+}
+
+fn choices(variants: &[Value], names: &Names) -> Value {
+    let words = variants
+        .iter()
+        .map(|variant| variant["const"].as_str().map(|word| format!("'{word}'")))
+        .collect::<Option<Vec<_>>>();
+    if let Some(words) = words {
+        return json!(words.join(" | "));
+    }
+    let first = variants[0]["properties"].as_object().into_iter().flatten();
+    let tag = first.map(|(name, _)| name.as_str()).find(|tag| {
+        let mut seen = BTreeSet::new();
+        variants.iter().all(|variant| {
+            let word = variant["properties"][tag]["const"].as_str();
+            word.is_some_and(|word| seen.insert(word))
+        })
+    });
+    let Some(tag) = tag else {
+        return json!({"oneOf":variants.iter().map(|variant| brief(variant, names)).collect::<Vec<_>>()});
+    };
+    let by_word = variants.iter().filter_map(|variant| {
+        let word = variant["properties"][tag]["const"].as_str()?;
+        Some((word.to_owned(), fields_of(variant, Some(tag), names)))
+    });
+    json!({format!("by {tag}"):by_word.collect::<Map<_, _>>()})
+}
+
+fn fields_of(shape: &Value, tag: Option<&str>, names: &Names) -> Value {
+    let required = shape["required"].as_array();
+    let needed = |name: &str| required.is_some_and(|names| names.iter().any(|own| own == name));
+    let fields = shape["properties"].as_object().into_iter().flatten();
+    fields
+        .filter(|(name, _)| Some(name.as_str()) != tag)
+        .map(|(name, field)| {
+            let mark = if needed(name) { "" } else { "?" };
+            (format!("{name}{mark}"), brief(field, names))
+        })
+        .collect::<Map<_, _>>()
+        .into()
+}
+
+/// One line for what fits on one, so a changed field shows as one changed line.
+fn write(value: &Value, indent: usize, out: &mut String) {
+    let line = value.to_string();
+    let inner = " ".repeat(indent + 2);
+    match value {
+        Value::Object(fields) if indent == 0 || line.len() + indent > 116 => {
+            out.push('{');
+            for (index, (name, field)) in fields.iter().enumerate() {
+                out.push_str(if index == 0 { "\n" } else { ",\n" });
+                out.push_str(&format!("{inner}{}: ", json!(name)));
+                write(field, indent + 2, out);
+            }
+            out.push_str(&format!("\n{}}}", " ".repeat(indent)));
+        }
+        Value::Array(items) if line.len() + indent > 116 => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                out.push_str(if index == 0 { "\n" } else { ",\n" });
+                out.push_str(&inner);
+                write(item, indent + 2, out);
+            }
+            out.push_str(&format!("\n{}]", " ".repeat(indent)));
+        }
+        _ => out.push_str(&line),
+    }
+}
+
+/// The fields that every message of a kind has around its own.
+fn envelope(around: &Value, body: &Value, names: &Names) -> Value {
+    let (mut around, body) = (around["oneOf"][0].clone(), &body["oneOf"][0]);
+    if let Some(fields) = around["properties"].as_object_mut() {
+        fields.retain(|name, _| body["properties"].get(name).is_none());
+    }
+    fields_of(&around, None, names)
+}
+
 fn rendered() -> Result<String> {
+    use kodosi_runtime::{chat, terminal};
+    let names = Names::default();
+    let part = |shape: Result<Value>| {
+        shape.inspect(|shape| drop(names.borrow_mut().remove(&shape.to_string())))
+    };
+    let event = part(schema::<protocol::Event>(Direction::Output, &names))?;
+    let events = part(schema::<protocol::EventBody>(Direction::Output, &names))?;
+    let frames = part(schema::<chat::ChatFrame>(Direction::Output, &names))?;
+    let command = part(schema::<protocol::CommandEnvelope>(
+        Direction::Input,
+        &names,
+    ))?;
+    let commands = part(schema::<protocol::Command>(Direction::Input, &names))?;
+    let requests = part(schema::<chat::ChatRequest>(Direction::Input, &names))?;
+    let named = names.borrow().values().cloned().collect::<Vec<_>>();
+    let types = named
+        .iter()
+        .filter_map(|(name, shape)| Some((name.clone()?, shown(shape, &names))))
+        .collect::<Map<_, _>>();
     let value = json!({
         "protocolVersion":protocol::VERSION,
         "ffiAbiVersion":19,
-        "commands":schema::<protocol::CommandEnvelope>(Direction::Input)?,
-        "events":shape::<protocol::Event>()?,
-        "chat":{"pipe":kodosi_runtime::chat::CHAT_PIPE,"frames":shape::<kodosi_runtime::chat::ChatFrame>()?,"requests":schema::<kodosi_runtime::chat::ChatRequest>(Direction::Input)?},
+        "types":types,
+        "everyCommand":envelope(&command, &commands, &names),
+        "commands":shown(&commands, &names),
+        "everyEvent":envelope(&event, &events, &names),
+        "events":shown(&events, &names),
+        "chat":{"pipe":chat::CHAT_PIPE,"frames":shown(&frames, &names),"requests":shown(&requests, &names)},
         "video":video(),
-        "terminal":{"checkpointSchema":kodosi_runtime::terminal::TERMINAL_CHECKPOINT_SCHEMA_VERSION,"checkpointMaxBytes":kodosi_runtime::terminal::TERMINAL_SNAPSHOT_MAX_BYTES,"imageStorageMaxBytes":kodosi_runtime::terminal::TERMINAL_IMAGE_STORAGE_MAX_BYTES,"rawInputMaxBytes":kodosi_runtime::terminal::TERMINAL_INPUT_MAX_BYTES},
+        "terminal":{"checkpointSchema":terminal::TERMINAL_CHECKPOINT_SCHEMA_VERSION,"checkpointMaxBytes":terminal::TERMINAL_SNAPSHOT_MAX_BYTES,"imageStorageMaxBytes":terminal::TERMINAL_IMAGE_STORAGE_MAX_BYTES,"rawInputMaxBytes":terminal::TERMINAL_INPUT_MAX_BYTES},
     });
-    Ok(serde_json::to_string_pretty(&value)? + "\n")
+    let mut out = String::new();
+    write(&value, 0, &mut out);
+    Ok(out + "\n")
 }
 
 fn video() -> Value {
@@ -454,7 +612,7 @@ mod tests {
 
     #[test]
     fn every_event_schema_decodes_and_round_trips_through_serde() {
-        let schema = shape::<protocol::Event>().unwrap();
+        let schema = schema::<protocol::Event>(Direction::Output, &Names::default()).unwrap();
         let variants = leaves(&schema);
         for variant in variants {
             let value = sample(variant);
@@ -475,7 +633,8 @@ mod tests {
 
     #[test]
     fn every_command_generated_input_shape_decodes_and_round_trips() {
-        let schema = schema::<protocol::CommandEnvelope>(Direction::Input).unwrap();
+        let schema =
+            schema::<protocol::CommandEnvelope>(Direction::Input, &Names::default()).unwrap();
         for variant in leaves(&schema) {
             let mut value = sample(variant);
             let object = value.as_object_mut().unwrap();

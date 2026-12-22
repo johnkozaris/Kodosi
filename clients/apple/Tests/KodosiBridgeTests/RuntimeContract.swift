@@ -40,19 +40,15 @@ enum RuntimeContract {
     }
 
     private static func load() -> [String: Shape] {
-        guard let commands = schema()["commands"] as? [String: Any],
-              let variants = commands["oneOf"] as? [[String: Any]]
-        else { return [:] }
-        var shapes: [String: Shape] = [:]
-        for variant in variants {
-            guard let properties = variant["properties"] as? [String: Any],
-                  let type = (properties["type"] as? [String: Any])?["const"] as? String
-            else { continue }
-            shapes[type] = Shape(
-                required: Set(variant["required"] as? [String] ?? []),
-                allowed: Set(properties.keys),
+        let contract = schema()
+        let envelope = contract["everyCommand"] as? [String: Any] ?? [:]
+        let commands = (contract["commands"] as? [String: Any])?["by type"] as? [String: [String: Any]]
+        return (commands ?? [:]).mapValues { fields in
+            let names = ["type"] + fields.keys + envelope.keys
+            return Shape(
+                required: Set(names.filter { !$0.hasSuffix("?") }),
+                allowed: Set(names.map { $0.hasSuffix("?") ? String($0.dropLast()) : $0 }),
             )
         }
-        return shapes
     }
 }
