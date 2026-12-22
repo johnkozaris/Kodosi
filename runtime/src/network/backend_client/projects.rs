@@ -118,6 +118,7 @@ mod hidden;
 mod keys;
 mod linked_issues;
 mod members;
+mod membership;
 mod notes;
 mod speech;
 #[cfg(test)]
@@ -125,6 +126,7 @@ mod speech;
 mod tests;
 
 use hidden::Hidden;
+pub(super) use membership::members_with_friend_only;
 #[cfg(test)]
 pub(crate) use notes::tests::NotesServer;
 pub(crate) use notes::{NoteWrite, NotesPage};
