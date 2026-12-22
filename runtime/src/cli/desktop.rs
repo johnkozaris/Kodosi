@@ -8,11 +8,10 @@ use clap::{Subcommand, ValueEnum};
 use desktop::{Action as Change, Batch, Direction, Failure, MAX_TEXT, Operation, Point};
 use serde_json::{Value, json};
 
-use super::{Context, canvas, print_json, print_text, request};
+use super::{canvas, devices, link::Cli, print_json, print_text};
 use crate::{
     Error, Result,
     desktop::{DesktopReply, DesktopTool},
-    local_host,
 };
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -240,21 +239,17 @@ fn tool(action: Action) -> Result<DesktopTool> {
     Ok(DesktopTool::Use { action })
 }
 
-pub(super) fn outside(json_output: bool) -> Result<u8> {
+pub(super) fn outside(json: bool) -> Result<u8> {
     output(
         &json!({"code":"refused","message":"Run this in the Kodosi session that will use the window."}),
-        json_output,
+        json,
     )
 }
 
-pub(super) async fn execute(
-    action: Action,
-    client: &mut local_host::Client,
-    context: &mut Context,
-    json_output: bool,
-) -> Result<u8> {
+pub(super) async fn run(action: Action, cli: &mut Cli) -> Result<u8> {
+    let context = &cli.context;
     let Ok((id, _)) = canvas::canvas_here(context) else {
-        return outside(json_output);
+        return outside(cli.json);
     };
     let entry = context.session(id).ok().or_else(|| {
         context.latest.get("dosi.canvases")?["canvases"]
@@ -263,7 +258,7 @@ pub(super) async fn execute(
             .find(|c| c["id"] == id.to_string())
     });
     let Some(incarnation) = entry.and_then(|e| e["incarnationId"].as_str()) else {
-        return outside(json_output);
+        return outside(cli.json);
     };
     let target =
         json!({"type":"canvas.desktop","sessionId":id,"expectedRuntimeIncarnationId":incarnation});
@@ -272,7 +267,7 @@ pub(super) async fn execute(
         _ => None,
     };
     let mut result = if matches!(action, Action::Batch { .. }) {
-        batch(client, context, &target, json_output).await
+        batch(cli, &target).await
     } else {
         let mut call = tool(action)?;
         if let DesktopTool::Focus { computer, .. } | DesktopTool::Windows { computer, .. } =
@@ -280,9 +275,9 @@ pub(super) async fn execute(
             && let Some(name) = computer.as_deref()
             && name != "here"
         {
-            *computer = Some(super::device_id(client, context, name, "computer").await?);
+            *computer = Some(devices::id(cli, name, "computer").await?);
         }
-        send(client, context, &target, call, json_output).await?
+        send(cli, &target, call).await?
     };
     if let Some(fields) = result.as_object_mut() {
         fields.remove("kind");
@@ -302,7 +297,7 @@ pub(super) async fn execute(
     {
         save_image(&mut result["image"], &path)?;
     }
-    output(&result, json_output)
+    output(&result, cli.json)
 }
 
 fn save_image(image: &mut Value, path: &Path) -> Result<()> {
@@ -331,13 +326,7 @@ fn save_image(image: &mut Value, path: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn send(
-    client: &mut local_host::Client,
-    context: &mut Context,
-    target: &Value,
-    call: DesktopTool,
-    json_output: bool,
-) -> Result<Value> {
+async fn send(cli: &mut Cli, target: &Value, call: DesktopTool) -> Result<Value> {
     if !call.valid() {
         return Ok(
             json!({"code":"refused","message":"Use current references and at most 4096 bytes of text."}),
@@ -345,32 +334,21 @@ async fn send(
     }
     let mut command = target.clone();
     command["tool"] = json!(call);
-    let mut answer = request(client, context, command, json_output).await?;
+    let mut answer = cli.request(command).await?;
     Ok(answer["answer"]["result"].take())
 }
 
-async fn batch(
-    client: &mut local_host::Client,
-    context: &mut Context,
-    target: &Value,
-    json_output: bool,
-) -> Value {
+async fn batch(cli: &mut Cli, target: &Value) -> Value {
     let Ok(mut step) = Batch::read(io::stdin().lock()) else {
         return json!({"code":"refused","message":"Use 1–8 set, click or press steps with refs from one view (16 KiB maximum). See `kodosi skill desktop`."});
     };
     let mut steps = Vec::new();
     let mut result = loop {
         let (action, remaining) = step;
-        let reply = send(
-            client,
-            context,
-            target,
-            DesktopTool::Use { action },
-            json_output,
-        )
-        .await
-        .ok()
-        .and_then(|v| serde_json::from_value::<DesktopReply>(v).ok());
+        let reply = send(cli, target, DesktopTool::Use { action })
+            .await
+            .ok()
+            .and_then(|v| serde_json::from_value::<DesktopReply>(v).ok());
         match reply {
             Some(DesktopReply::Applied {
                 delivery,
@@ -405,10 +383,10 @@ async fn batch(
     result
 }
 
-fn output(result: &Value, json_output: bool) -> Result<u8> {
+fn output(result: &Value, json: bool) -> Result<u8> {
     let code = result["code"].as_str();
     let failed = code.is_some() || result["effect"] == "not_observed" || !result.is_object();
-    if json_output {
+    if json {
         print_json(result)?;
         return Ok(u8::from(failed));
     }

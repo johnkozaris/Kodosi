@@ -2,7 +2,7 @@ use clap::Subcommand;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::Context;
+use super::link::Context;
 use crate::{
     Error, Result,
     agents::Agent,
@@ -30,7 +30,7 @@ pub(super) enum Action {
     Stop,
 }
 
-pub(super) fn command(action: Action, request: &str, context: &Context) -> Result<Value> {
+pub(super) fn command(action: Action, context: &Context) -> Result<Value> {
     let target = if let Some(id) = super::this_session() {
         let id = Uuid::parse_str(&id).map_err(|_| Error::Stale)?;
         let session = context.session(id)?;
@@ -64,7 +64,7 @@ pub(super) fn command(action: Action, request: &str, context: &Context) -> Resul
         Action::Status => MeetingAction::Status,
         Action::Stop => MeetingAction::Stop,
     };
-    Ok(json!({"type":"meeting.control","requestId":request,"target":target,"action":action}))
+    Ok(json!({"type":"meeting.control","target":target,"action":action}))
 }
 
 pub(super) fn report(report: &Value) -> String {

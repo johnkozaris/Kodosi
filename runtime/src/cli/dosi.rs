@@ -1,24 +1,23 @@
 use std::{
     collections::BTreeSet,
     io::{self, Write as _},
+    path::PathBuf,
     time::Duration,
 };
 
 use serde_json::{Value, json};
 
-use super::{Context, DosiAction, output, print_json, print_text, render, request};
+use super::{
+    arguments::DosiAction,
+    link::{Cli, Context},
+    print_json, print_text,
+};
 use crate::{
     Error, Result,
     dosi::{DosiBody, DosiItem, DosiTone, DosiToolStatus},
-    local_host,
 };
 
-pub(super) async fn run(
-    action: DosiAction,
-    client: &mut local_host::Client,
-    context: &mut Context,
-    json_output: bool,
-) -> Result<()> {
+pub(super) async fn run(action: DosiAction, cli: &mut Cli) -> Result<()> {
     let command = match action {
         DosiAction::Skill => return Err(Error::Invalid("unexpected command".to_owned())),
         DosiAction::Search { words } => json!({"type":"dosi.search","words":words}),
@@ -32,9 +31,9 @@ pub(super) async fn run(
                 .into_iter()
                 .map(std::path::absolute)
                 .collect::<io::Result<Vec<_>>>()?;
-            return say(client, context, &text, &files, timeout, json_output).await;
+            return say(cli, &text, &files, timeout).await;
         }
-        DosiAction::Show => return show(client, context, json_output).await,
+        DosiAction::Show => return show(cli).await,
         DosiAction::Stop => json!({"type":"dosi.stop"}),
         DosiAction::Ask {
             question,
@@ -48,14 +47,13 @@ pub(super) async fn run(
                 )
             })?;
             let session = session
-                .map(|reference| context.session_id(&reference).map(|id| id.to_string()))
+                .map(|reference| cli.context.session_id(&reference).map(|id| id.to_string()))
                 .transpose()?;
             let (options, keys) = choices(options, session.is_some());
             json!({"type":"dosi.ask","token":token,"question":question,"options":options,"keys":keys,"multiple":multiple,"terminal":session})
         }
     };
-    let event = request(client, context, command, json_output).await?;
-    output(&event, json_output, &render::result(&event, context))
+    cli.run(command).await
 }
 
 fn choices(options: Vec<String>, typed: bool) -> (Vec<String>, Vec<String>) {
@@ -72,32 +70,14 @@ fn choices(options: Vec<String>, typed: bool) -> (Vec<String>, Vec<String>) {
     (labels, keys)
 }
 
-async fn say(
-    client: &mut local_host::Client,
-    context: &mut Context,
-    text: &str,
-    files: &[std::path::PathBuf],
-    seconds: u64,
-    json_output: bool,
-) -> Result<()> {
+async fn say(cli: &mut Cli, text: &str, files: &[PathBuf], seconds: u64) -> Result<()> {
     let text = text.trim();
-    request(
-        client,
-        context,
-        json!({"type":"dosi.send","text":text,"files":files}),
-        false,
-    )
-    .await?;
+    cli.request(json!({"type":"dosi.send","text":text,"files":files}))
+        .await?;
     let mut shown = BTreeSet::new();
     tokio::time::timeout(Duration::from_secs(seconds), async {
         loop {
-            let frame = client.next().await?;
-            let Some(event) = frame.get("event") else {
-                continue;
-            };
-            if !context.observe(event) {
-                continue;
-            }
+            let event = cli.next().await?;
             match event["type"].as_str() {
                 Some("dosi.item") => {
                     let Ok(item) = serde_json::from_value::<DosiItem>(event["item"].clone()) else {
@@ -108,8 +88,8 @@ async fn say(
                     if mine || !settled(&item.body) || !shown.insert(item.id.clone()) {
                         continue;
                     }
-                    if json_output {
-                        print_json(event)?;
+                    if cli.json {
+                        print_json(&event)?;
                     } else if let Some(line) = line(&item.body) {
                         writeln!(io::stdout().lock(), "{line}")?;
                     }
@@ -127,37 +107,31 @@ async fn say(
     })?
 }
 
-async fn show(
-    client: &mut local_host::Client,
-    context: &mut Context,
-    json_output: bool,
-) -> Result<()> {
+async fn show(cli: &mut Cli) -> Result<()> {
     let connecting = |context: &Context| {
         context
             .latest
             .get("dosi.snapshot")
             .is_none_or(|event| event["dosi"]["state"] == "connecting")
     };
-    if connecting(context) {
+    if connecting(&cli.context) {
         drop(
             tokio::time::timeout(Duration::from_secs(10), async {
-                while connecting(context) {
-                    let frame = client.next().await?;
-                    if let Some(event) = frame.get("event") {
-                        context.observe(event);
-                    }
+                while connecting(&cli.context) {
+                    cli.next().await?;
                 }
                 Ok::<_, Error>(())
             })
             .await,
         );
     }
-    let snapshot = context
+    let snapshot = cli
+        .context
         .latest
         .get("dosi.snapshot")
         .map(|event| event["dosi"].clone())
         .ok_or_else(|| Error::Other("Dosi is off on this computer.".into()))?;
-    if json_output {
+    if cli.json {
         return print_json(&snapshot);
     }
     let items: Vec<DosiItem> = serde_json::from_value(snapshot["items"].clone())?;

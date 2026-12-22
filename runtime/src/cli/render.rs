@@ -1,6 +1,8 @@
-use super::Context;
-use serde_json::Value;
 use std::collections::BTreeSet;
+
+use serde_json::Value;
+
+use super::link::Context;
 
 pub(super) fn status(context: &Context) -> String {
     format!("{}\n{}", account(context), sessions(context))
@@ -109,6 +111,23 @@ fn qr(rows: &Value) -> Option<String> {
         code.push_str("\x1b[0m\n");
     }
     (!rows.is_empty()).then_some(code)
+}
+
+/// What a person has to know or do before the answer comes.
+pub(super) fn meanwhile(event: &Value) -> Option<String> {
+    Some(match event["type"].as_str()? {
+        "auth.device_code" => format!(
+            "Open {} and enter {}",
+            text(event, "verificationUri"),
+            text(event, "userCode")
+        ),
+        "auth.deletion_pending" => format!(
+            "Open {} and confirm the deletion",
+            text(event, "confirmationUri")
+        ),
+        "sharing.waiting" => text(event, "message"),
+        _ => return None,
+    })
 }
 
 pub(super) fn result(event: &Value, context: &Context) -> String {
