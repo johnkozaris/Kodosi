@@ -59,10 +59,13 @@ public:
     }
     void list(const QJsonArray& sessions) { say(u"sessions.snapshot"_s, { { u"sessions"_s, sessions } }); }
 
-    void answer(const QJsonObject& command, const QJsonObject& result = {}) { reply(command, u".result"_s, result); }
+    void answer(const QJsonObject& command, const QJsonObject& result = {})
+    {
+        reply(command, result.isEmpty() ? u"command.done"_s : u"command.result"_s, result);
+    }
     void refuse(const QJsonObject& command, const QString& message, const QString& cause = {})
     {
-        reply(command, u".error"_s, { { u"message"_s, message }, { u"cause"_s, cause } });
+        reply(command, u"command.error"_s, { { u"message"_s, message }, { u"cause"_s, cause } });
     }
     void lose(const QString& message) { endQuestions({ .message = message, .cause = u"lost"_s }); }
 
@@ -83,10 +86,9 @@ protected:
     }
 
 private:
-    void reply(const QJsonObject& command, const QString& kind, const QJsonObject& event)
+    void reply(const QJsonObject& command, const QString& type, const QJsonObject& event)
     {
-        const auto operation = command["type"_L1].toString();
-        say(operation.section(u'.', 0, 0) + kind, with(event, { { u"operation"_s, operation }, { u"requestId"_s, command["requestId"_L1] } }));
+        say(type, with(event, { { u"operation"_s, command["type"_L1] }, { u"requestId"_s, command["requestId"_L1] } }));
     }
 };
 }

@@ -21,6 +21,11 @@ bool Refusal::quiet() const
 
 bool Refusal::unknown() const
 {
+    return cause == "timedOut"_L1 || renewed();
+}
+
+bool Refusal::renewed() const
+{
     return cause == "lost"_L1 || cause == "ended"_L1;
 }
 
@@ -122,9 +127,9 @@ void CommandSink::receive(const QJsonObject& event)
     if (!admits(type, { .userId = event["accountUserId"_L1].toString(), .epoch = static_cast<std::uint64_t>(epoch) }))
         return;
     const auto id = event["requestId"_L1].toString();
-    if (type.endsWith(".result"_L1))
+    if (type == "command.done"_L1 || type == "command.result"_L1)
         answer(id, event);
-    else if (type.endsWith(".error"_L1))
+    else if (type == "command.error"_L1)
         answer(id, std::unexpected(Refusal { .message = event["message"_L1].toString(), .cause = event["cause"_L1].toString() }));
     else if (const auto hearer = m_hearers.value(type); hearer.owner)
         hearer.heard(event);

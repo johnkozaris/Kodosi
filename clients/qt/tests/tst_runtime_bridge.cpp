@@ -88,7 +88,7 @@ private slots:
             return lastCommand();
         };
         const auto answer = [](const QJsonObject& command, const QString& user, int epoch) {
-            say(u"session.result"_s, user, epoch, { { u"requestId"_s, command["requestId"_L1] } });
+            say(u"command.done"_s, user, epoch, { { u"requestId"_s, command["requestId"_L1] } });
         };
         QVERIFY(started(bridge));
         say(u"auth.ready"_s, ana, 1);
@@ -109,7 +109,7 @@ private slots:
         QCoreApplication::processEvents();
         const auto third = ask(u"third"_s);
         QCOMPARE(third["accountUserId"_L1].toString(), ben);
-        say(u"session.result"_s, ben, 2, { { u"requestId"_s, third["requestId"_L1] } });
+        say(u"command.done"_s, ben, 2, { { u"requestId"_s, third["requestId"_L1] } });
         bridge.stop();
         QCoreApplication::processEvents();
         QVERIFY(!bridge.send("session.list"_L1));

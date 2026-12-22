@@ -27,6 +27,8 @@ struct Refusal {
     [[nodiscard]] bool quiet() const;
     /// The command may have been done all the same.
     [[nodiscard]] bool unknown() const;
+    /// The app asks for everything again by itself, so what was only to be read comes later.
+    [[nodiscard]] bool renewed() const;
 };
 
 /// The app's one line to the runtime: what it sends, asks and hears.

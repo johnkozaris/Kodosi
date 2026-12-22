@@ -537,7 +537,7 @@ void SessionCatalogModel::refresh()
 {
     setState(Loading);
     m_commands.ask("session.list"_L1, {}, this, [this](const CommandSink::Answer& answer) {
-        if (!answer && !answer.error().unknown())
+        if (!answer && !answer.error().renewed())
             setState(Failed, answer.error().message);
     });
 }

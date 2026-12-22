@@ -240,7 +240,7 @@ void ProjectsModel::open(const QString& id)
             m_members = answer->value("members"_L1).toArray().toVariantList();
             emit selectionChanged();
             act({ { u"type"_s, u"read"_s } });
-        } else if (!answer.error().unknown()) {
+        } else if (!answer.error().renewed()) {
             m_commands.report(answer.error());
             open({});
         }
