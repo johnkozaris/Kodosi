@@ -8,6 +8,8 @@ Item {
     property string name: ""
     property color color: KodosiTheme.inkMuted
     property bool solid: false
+    readonly property bool filledName: name.endsWith(".fill")
+    readonly property string symbol: filledName ? name.slice(0, -5) : name
 
     implicitWidth: 18
     implicitHeight: 18
@@ -23,7 +25,10 @@ Item {
             strokeColor: "transparent"
             fillColor: root.color
             fillRule: ShapePath.WindingFill
-            PathSvg { path: (root.solid ? KIconPaths.solid[root.name] : undefined) ?? KIconPaths.line[root.name] ?? "" }
+            PathSvg {
+                path: (root.solid || root.filledName ? KIconPaths.solid[root.symbol] : undefined)
+                    ?? KIconPaths.line[root.symbol] ?? ""
+            }
         }
     }
 }

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
@@ -13,15 +12,6 @@ import icons
 
 SOURCES = QT / "src"
 OUTPUT = SOURCES / "qml" / "Controls" / "KIconPaths.qml"
-QUOTED = re.compile(r"[\"'`]([a-z0-9][a-z0-9.-]*)[\"'`]")
-
-
-def named() -> set[str]:
-    names: set[str] = set()
-    for file in SOURCES.rglob("*"):
-        if file.suffix in {".qml", ".cpp", ".hpp", ".js"} and file != OUTPUT:
-            names.update(QUOTED.findall(file.read_text(encoding="utf-8")))
-    return names
 
 
 def table(name: str, outlines: dict[str, str]) -> str:
@@ -30,16 +20,18 @@ def table(name: str, outlines: dict[str, str]) -> str:
 
 
 def paths() -> str:
-    used = named()
-    names = [name for name in icons.names() if not name.startswith(icons.PLACE)]
-    lines = {name: icons.outline(name) for name in names if name in used}
+    lines = {
+        name: icons.outline(name)
+        for name in icons.names()
+        if not name.startswith(icons.PLACE) and not name.endswith(icons.SOLID)
+    }
     solids = {
         key: solid
-        for key in lines
-        if not key.endswith(icons.SOLID) and (solid := icons.outline(f"{key}{icons.SOLID}")) != lines[key]
+        for key, line in lines.items()
+        if (solid := icons.outline(f"{key}{icons.SOLID}")) != line
     }
     return (
-        "// Generated from clients/assets/icons/svg for the icons that the app's code names. To update it, run\n"
+        "// Generated from clients/assets/icons/svg. To update it, run\n"
         "// python3 clients/qt/scripts/build/generate-icons.py\n"
         "pragma Singleton\n\nimport QtQml\n\nQtObject {\n"
         + table("line", lines)
