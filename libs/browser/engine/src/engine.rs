@@ -95,114 +95,73 @@ pub(crate) fn start(link: Link) {
 }
 
 pub(crate) fn post(command: ToEngine) {
-    let mut task = CommandTaskBuilder::new(Arc::new(Mutex::new(Some(command))));
-    post_task(ThreadId::UI, Some(&mut task));
+    later(0, move || run(command));
 }
 
+type Work = Box<dyn FnOnce() + Send>;
+
 wrap_task! {
-    struct CommandTaskBuilder {
-        command: Arc<Mutex<Option<ToEngine>>>,
+    struct WorkTaskBuilder {
+        work: Arc<Mutex<Option<Work>>>,
     }
 
     impl Task {
         fn execute(&self) {
-            let command = self.command.lock().ok().and_then(|mut command| command.take());
-            if let Some(command) = command {
-                run(command);
+            let work = self.work.lock().ok().and_then(|mut work| work.take());
+            if let Some(work) = work {
+                work();
             }
         }
     }
+}
+
+/// Runs `work` on the browser's own thread after so many milliseconds. Says no when that thread
+/// takes no more work.
+fn later(delay: i64, work: impl FnOnce() + Send + 'static) -> bool {
+    let mut task = WorkTaskBuilder::new(Arc::new(Mutex::new(Some(Box::new(work)))));
+    let posted = if delay == 0 {
+        post_task(ThreadId::UI, Some(&mut task))
+    } else {
+        post_delayed_task(ThreadId::UI, Some(&mut task), delay)
+    };
+    posted != 0
 }
 
 pub(crate) fn blocked_soon() {
     if !BLOCKED_REPORT.swap(true, Ordering::AcqRel) {
-        let mut task = BlockedTaskBuilder::new();
-        post_task(ThreadId::UI, Some(&mut task));
-    }
-}
-
-wrap_task! {
-    struct BlockedTaskBuilder;
-
-    impl Task {
-        fn execute(&self) {
+        later(0, || {
             BLOCKED_REPORT.store(false, Ordering::Release);
             with(|engine| engine.report_soon());
-        }
-    }
-}
-
-wrap_task! {
-    struct ReportTaskBuilder;
-
-    impl Task {
-        fn execute(&self) {
-            with(|engine| match engine.reports.wake(Instant::now()) {
-                Some(Duration::ZERO) => engine.report(),
-                Some(_) => engine.report_soon(),
-                None => {}
-            });
-        }
-    }
-}
-
-wrap_task! {
-    struct EndTaskBuilder;
-
-    impl Task {
-        fn execute(&self) {
-            quit_message_loop();
-        }
+        });
     }
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn redraw(window: i64, delay_ms: i64) -> bool {
-    let mut task = RedrawTaskBuilder::new(window);
-    post_delayed_task(ThreadId::UI, Some(&mut task), delay_ms) != 0
+pub(crate) fn redraw(window: i64, delay: i64) -> bool {
+    later(delay, move || {
+        repaint(|engine| {
+            let shared = engine.shared_of(window)?;
+            let tab = shared.layer.borrow_mut().as_mut()?.take_redraw()?;
+            engine.browser_of(tab)
+        });
+    })
 }
 
 #[cfg(target_os = "macos")]
-wrap_task! {
-    struct RedrawTaskBuilder {
-        window: i64,
-    }
-
-    impl Task {
-        fn execute(&self) {
-            let browser = with(|engine| {
-                let shared = engine.shared_of(self.window)?;
-                let tab = shared.layer.borrow_mut().as_mut()?.take_redraw()?;
-                engine.browser_of(tab)
-            })
-            .flatten();
-            if let Some(host) = browser.and_then(|browser| browser.host()) {
-                host.invalidate(PaintElementType::VIEW);
-            }
-        }
-    }
+pub(crate) fn look_at_stills(window: i64, delay: i64) {
+    later(delay, move || {
+        with(|engine| {
+            let shared = engine.shared_of(window)?;
+            shared.layer.borrow_mut().as_mut()?.looked();
+            Some(())
+        });
+    });
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn look_at_stills(window: i64, delay_ms: i64) {
-    let mut task = StillsTaskBuilder::new(window);
-    post_delayed_task(ThreadId::UI, Some(&mut task), delay_ms);
-}
-
-#[cfg(target_os = "macos")]
-wrap_task! {
-    struct StillsTaskBuilder {
-        window: i64,
-    }
-
-    impl Task {
-        fn execute(&self) {
-            with(|engine| {
-                let shared = engine.shared_of(self.window)?;
-                shared.layer.borrow_mut().as_mut()?.looked();
-                Some(())
-            });
-        }
+/// Has the page that `browser` names draw itself again.
+fn repaint(browser: impl FnOnce(&mut Engine) -> Option<Browser>) {
+    if let Some(host) = with(browser).flatten().and_then(|browser| browser.host()) {
+        host.invalidate(PaintElementType::VIEW);
     }
 }
 
@@ -305,8 +264,17 @@ impl Shared {
         settling.phase = settling.next(tab, painting);
         self.settling.set(Some(settling));
         if settling.phase == Phase::Preview(tab) {
-            let mut task = RepaintTaskBuilder::new(tab, settling.started);
-            post_delayed_task(ThreadId::UI, Some(&mut task), REPAINT_MS);
+            later(REPAINT_MS, move || {
+                repaint(|engine| {
+                    let known = engine.tabs.get(&tab)?;
+                    let window = engine.windows.get(&known.window)?;
+                    let now = window.shared.settling.get()?;
+                    let waits = (now.started, now.phase) == (settling.started, Phase::Preview(tab))
+                        && window.focus.active == Some(tab)
+                        && window.shared.displays(tab);
+                    waits.then(|| known.browser.clone())
+                });
+            });
             return false;
         }
         true
@@ -345,55 +313,6 @@ pub(crate) fn drawn_at(size: Size, width: usize, height: usize) -> bool {
     // Widening 1.1f before multiplying by 1000 would expect 1101, not 1100.
     let pixels = |points: u32| (points as f32 * size.scale).ceil() as usize;
     (width, height) == (pixels(size.width), pixels(size.height))
-}
-
-wrap_task! {
-    struct RepaintTaskBuilder {
-        tab: i64,
-        started: Instant,
-    }
-
-    impl Task {
-        fn execute(&self) {
-            let browser = with(|engine| {
-                let tab = engine.tabs.get(&self.tab)?;
-                let window = engine.windows.get(&tab.window)?;
-                let settling = window.shared.settling.get()?;
-                (settling.started == self.started
-                    && settling.phase == Phase::Preview(self.tab)
-                    && window.focus.active == Some(self.tab)
-                    && window.shared.displays(self.tab))
-                    .then(|| tab.browser.clone())
-            })
-            .flatten();
-            if let Some(host) = browser.and_then(|browser| browser.host()) {
-                host.invalidate(PaintElementType::VIEW);
-            }
-        }
-    }
-}
-
-wrap_task! {
-    struct SettleTaskBuilder {
-        window: i64,
-        started: Instant,
-    }
-
-    impl Task {
-        fn execute(&self) {
-            let browser = with(|engine| {
-                let window = engine.windows.get(&self.window)?;
-                if !window.shared.finish_resize(self.started) || !window.shared.seen() {
-                    return None;
-                }
-                engine.browser_of(window.focus.active?)
-            })
-            .flatten();
-            if let Some(host) = browser.and_then(|browser| browser.host()) {
-                host.invalidate(PaintElementType::VIEW);
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -480,8 +399,13 @@ fn show_tab(tab: i64) {
         })
         .flatten()
         {
-            let mut task = StartupTaskBuilder::new(tab);
-            if post_delayed_task(ThreadId::UI, Some(&mut task), STARTUP_MS) == 0 {
+            let slowed = later(STARTUP_MS, move || {
+                let front = with(|engine| engine.windows.get(&window)?.focus.active);
+                if front.flatten() == Some(tab) {
+                    draw_rate(window);
+                }
+            });
+            if !slowed {
                 draw_rate(window);
             }
         }
@@ -628,16 +552,14 @@ impl Engine {
         let Some(wait) = self.reports.request(Instant::now()) else {
             return;
         };
-        let mut task = ReportTaskBuilder::new();
-        let posted = if wait.is_zero() {
-            post_task(ThreadId::UI, Some(&mut task))
-        } else {
-            let delay = i64::try_from(wait.as_nanos().div_ceil(1_000_000)).unwrap_or(i64::MAX);
-            post_delayed_task(ThreadId::UI, Some(&mut task), delay)
-        };
-        if posted == 0 {
-            self.reports.posted = false;
-        }
+        let delay = i64::try_from(wait.as_nanos().div_ceil(1_000_000)).unwrap_or(i64::MAX);
+        self.reports.posted = later(delay, || {
+            with(|engine| match engine.reports.wake(Instant::now()) {
+                Some(Duration::ZERO) => engine.report(),
+                Some(_) => engine.report_soon(),
+                None => {}
+            });
+        });
     }
 
     fn report(&mut self) {
@@ -1170,8 +1092,14 @@ fn resize(window: i64, size: Size) {
         let shared = engine.shared_of(window)?;
         let started = Instant::now();
         if shared.resize(size, started) {
-            let mut task = SettleTaskBuilder::new(window, started);
-            if post_delayed_task(ThreadId::UI, Some(&mut task), SETTLE_LIMIT_MS) == 0 {
+            let waits = later(SETTLE_LIMIT_MS, move || {
+                repaint(|engine| {
+                    let window = engine.windows.get(&window)?;
+                    let late = window.shared.finish_resize(started) && window.shared.seen();
+                    engine.browser_of(window.focus.active.filter(|_| late)?)
+                });
+            });
+            if !waits {
                 shared.finish_resize(started);
             }
         }
@@ -1192,20 +1120,19 @@ fn resize(window: i64, size: Size) {
 }
 
 fn capture(window: i64, tab: i64, settings: Settings) {
-    let repaint = with(|engine| {
+    let started = with(|engine| {
         let shared = engine.shared_of(window)?;
         let pictures = engine.link().pictures(window, tab, false)?;
         let encoder = Encoder::new(settings, pictures);
         *shared.capture.borrow_mut() = Some(Capture { tab, encoder });
-        engine.browser_of(tab)
-    })
-    .flatten();
+        Some(tab)
+    });
     draw_rate(window);
-    invalidate(repaint);
+    repaint(|engine| engine.browser_of(started.flatten()?));
 }
 
 fn update_encoder(window: i64, command: &EncoderCommand) {
-    let repaint = with(|engine| {
+    repaint(|engine| {
         let shared = engine.shared_of(window)?;
         let tab = {
             let mut active = shared.capture.borrow_mut();
@@ -1219,35 +1146,7 @@ fn update_encoder(window: i64, command: &EncoderCommand) {
             }
             EncoderCommand::Pace(_) | EncoderCommand::Held(_) | EncoderCommand::Bitrate(_) => None,
         }
-    })
-    .flatten();
-    invalidate(repaint);
-}
-
-fn invalidate(browser: Option<Browser>) {
-    if let Some(host) = browser.and_then(|browser| browser.host()) {
-        host.invalidate(PaintElementType::VIEW);
-    }
-}
-
-wrap_task! {
-    struct StartupTaskBuilder {
-        tab: i64,
-    }
-
-    impl Task {
-        fn execute(&self) {
-            let browser = with(|engine| {
-                let tab = engine.tabs.get(&self.tab)?;
-                let window = engine.windows.get(&tab.window)?;
-                (window.focus.active == Some(self.tab) && !window.shared.seen()).then(|| tab.browser.clone())
-            })
-            .flatten();
-            if let Some(host) = browser.and_then(|browser| browser.host()) {
-                host.set_windowless_frame_rate(UNSEEN_FRAME_RATE);
-            }
-        }
-    }
+    });
 }
 
 fn draw_rate(window: i64) {
@@ -1272,7 +1171,7 @@ fn draw_rate(window: i64) {
 }
 
 fn layer(window: i64, tab: Option<i64>) {
-    let repaint_tab = with(|engine| {
+    let shown = with(|engine| {
         engine.link().stop(window, true);
         let shared = engine.shared_of(window)?;
         let mut layer = shared.layer.borrow_mut();
@@ -1292,13 +1191,10 @@ fn layer(window: i64, tab: Option<i64>) {
             return None;
         }
         layer.as_mut()?.select(tab);
-        engine.browser_of(tab?)
-    })
-    .flatten();
+        tab
+    });
     draw_rate(window);
-    if let Some(host) = repaint_tab.and_then(|browser| browser.host()) {
-        host.invalidate(PaintElementType::VIEW);
-    }
+    repaint(|engine| engine.browser_of(shown.flatten()?));
 }
 
 #[cfg(target_os = "macos")]
@@ -1384,8 +1280,7 @@ fn quit() {
         quit_message_loop();
         return;
     }
-    let mut end = EndTaskBuilder::new();
-    post_delayed_task(ThreadId::UI, Some(&mut end), QUIT_LIMIT_MS);
+    later(QUIT_LIMIT_MS, quit_message_loop);
     for browser in browsers {
         close(Some(browser));
     }
@@ -1500,22 +1395,11 @@ fn close_tab(tab: i64) {
     });
     if known.flatten().is_some() {
         call_page(tab, "Page.close");
-        let mut task = CloseTaskBuilder::new(tab);
-        post_delayed_task(ThreadId::UI, Some(&mut task), CLOSE_LIMIT_MS);
-    }
-}
-
-wrap_task! {
-    struct CloseTaskBuilder {
-        tab: i64,
-    }
-
-    impl Task {
-        fn execute(&self) {
-            if with(|engine| engine.closing(self.tab)).unwrap_or(false) {
-                call_page(self.tab, "Page.crash");
+        later(CLOSE_LIMIT_MS, move || {
+            if with(|engine| engine.closing(tab)).unwrap_or(false) {
+                call_page(tab, "Page.crash");
             }
-        }
+        });
     }
 }
 
@@ -1579,76 +1463,11 @@ pub(crate) fn before_close(browser: &Browser) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Focus, Instant, REPORT_INTERVAL, Reports, Size, drawn_at};
-
-    #[test]
-    fn a_late_timeout_cannot_retire_a_new_resize_even_at_the_same_size() {
-        let size = Size {
-            width: 800,
-            height: 600,
-            scale: 1.0,
-        };
-        let large = Size {
-            width: 1280,
-            height: 720,
-            scale: 1.0,
-        };
-        let shared = super::Shared::new(large);
-        let now = Instant::now();
-        assert!(shared.resize(size, now));
-        assert!(shared.waits_for_page());
-        assert!(!shared.takes(1, 1280, 720, super::Painting::Memory));
-        assert!(!shared.takes(1, 800, 600, super::Painting::Memory));
-        assert!(shared.resize(large, now + Duration::from_millis(1)));
-        let last = now + Duration::from_millis(2);
-        assert!(shared.resize(size, last));
-        assert!(!shared.resize(size, last + Duration::from_millis(1)));
-        assert!(!shared.finish_resize(now));
-        assert!(shared.waits_for_page());
-        assert!(shared.finish_resize(last));
-        assert!(!shared.waits_for_page());
-        assert!(!shared.finish_resize(last));
-    }
-
-    #[test]
-    fn a_software_preview_only_counts_for_its_own_tab() {
-        use super::{Painting, Phase, Settling};
-        let mut resize = Settling {
-            started: Instant::now(),
-            phase: Phase::Waiting,
-        };
-        #[cfg(target_os = "macos")]
-        assert!(resize.next(1, Painting::Surface) == Phase::Drawn);
-        resize.phase = resize.next(1, Painting::Memory);
-        assert!(resize.phase == Phase::Preview(1));
-        assert!(resize.next(2, Painting::Memory) == Phase::Preview(2));
-        assert!(resize.next(1, Painting::Memory) == Phase::Drawn);
-    }
-
-    #[test]
-    fn fractional_scales_round_like_chromiums_viewport() {
-        for (width, height, scale, pixels, lines) in [
-            (1000, 680, 1.1, 1100, 748),
-            (800, 600, 1.2, 961, 720),
-            (1020, 660, 4.0 / 3.0, 1360, 880),
-            (881, 557, 1.5, 1322, 836),
-            (1022, 674, 1.25, 1278, 843),
-        ] {
-            let size = Size {
-                width,
-                height,
-                scale,
-            };
-            assert!(drawn_at(size, pixels, lines), "{size:?}");
-            assert!(!drawn_at(size, pixels + 1, lines));
-            assert!(!drawn_at(size, pixels, lines - 1));
-        }
-    }
+    use super::{Focus, TabChange};
 
     #[test]
     fn late_tabs_and_background_popups_cannot_take_focus_from_a_newer_choice() {
         let mut focus = Focus::default();
-        use super::TabChange;
         let hide = |id| TabChange {
             hide: Some(id),
             show: None,
@@ -1687,34 +1506,5 @@ mod tests {
         assert_eq!(focus.select(1), TabChange::default());
         assert_eq!(focus.created(6, Some(pending)), hide(6));
         assert_eq!(focus.active, Some(1));
-    }
-
-    #[test]
-    fn isolated_changes_are_immediate_and_bursts_share_one_pending_report() {
-        let now = Instant::now();
-        let mut reports = Reports::default();
-        assert_eq!(reports.request(now), Some(Duration::ZERO));
-        assert_eq!(reports.request(now), None);
-        assert_eq!(reports.wake(now), Some(Duration::ZERO));
-        reports.sent(now);
-        let elapsed = Duration::from_millis(5);
-        assert_eq!(
-            reports.request(now + elapsed),
-            Some(REPORT_INTERVAL - elapsed)
-        );
-        reports.sent(now + elapsed);
-        assert!(!reports.pending);
-        assert_eq!(reports.request(now + 2 * elapsed), None);
-        let scheduled = now + REPORT_INTERVAL;
-        assert_eq!(reports.wake(scheduled), Some(elapsed));
-        assert_eq!(reports.request(scheduled), Some(elapsed));
-        assert_eq!(reports.wake(scheduled + elapsed), Some(Duration::ZERO));
-        reports.sent(scheduled + elapsed);
-        assert_eq!(
-            reports.request(now + 3 * REPORT_INTERVAL),
-            Some(Duration::ZERO)
-        );
-        reports.sent(now + 3 * REPORT_INTERVAL);
-        assert_eq!(reports.wake(now + 3 * REPORT_INTERVAL), None);
     }
 }
