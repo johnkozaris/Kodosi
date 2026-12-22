@@ -1,13 +1,18 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
+};
 
 use document::Unreadable;
-use package::{Package, Relation, Xml, child, children, escape, relation_id};
+use package::{
+    Package, Relation, Xml, attributes_but, child, children, escape, relation_id, xml_of,
+};
 use roxmltree::Document;
 
 use crate::{
     blank, formats,
     formula::{MOST_COLUMNS, parse_cell, parse_range, translate_shared},
-    model::{Anchor, Cell, DefinedName, Frozen, Link, Look, Model, Sheet, Value},
+    model::{Anchor, Cell, DefinedName, Frozen, Kept, Link, Look, Model, Sheet, Value},
 };
 
 pub(crate) const WORKBOOK_PART: &str = "xl/workbook.xml";
@@ -24,6 +29,31 @@ const COLUMN_FACTS: [&str; 6] = ["min", "max", "width", "customWidth", "hidden",
 
 fn broken(error: impl std::fmt::Display) -> Unreadable {
     Unreadable(error.to_string())
+}
+
+/// Some programs, such as those that use the Open XML SDK, put a prefix before the name of every
+/// element. What the editor writes has none, so a part that it changes loses its prefix.
+pub(crate) fn without_prefix(xml: String) -> String {
+    let root = xml
+        .split('<')
+        .find(|tag| tag.starts_with(|first: char| first.is_alphabetic()));
+    let Some((prefix, rest)) = root
+        .and_then(|tag| {
+            tag.split(['>', '/', ' ', '\t', '\r', '\n'])
+                .next()?
+                .split_once(':')
+        })
+        .map(|(prefix, _)| (prefix.to_owned(), root.unwrap_or_default()))
+    else {
+        return xml;
+    };
+    // Then the names without a prefix stand for something else.
+    if rest.contains(" xmlns=") || xml.contains(&format!(" {prefix}:")) {
+        return xml;
+    }
+    xml.replace(&format!("<{prefix}:"), "<")
+        .replace(&format!("</{prefix}:"), "</")
+        .replacen(&format!("xmlns:{prefix}="), "xmlns=", 1)
 }
 
 pub(crate) fn part_of<'a>(
@@ -53,6 +83,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
         let part = part_of(entry, &relations)?;
         let xml = package
             .text(part)
+            .map(without_prefix)
             .ok_or_else(|| Unreadable(format!("cannot read sheet {part}")))?;
         let mut sheet = read_sheet(&xml, &strings, &package.relations(part))?;
         entry
@@ -96,40 +127,68 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
     })
 }
 
-pub(crate) fn shared_strings(package: &mut Package<'_>) -> Result<Vec<String>, Unreadable> {
+/// A text of the workbook, and how the file has it if its words do not all look the same.
+pub(crate) struct Words {
+    text: String,
+    looks: Option<String>,
+}
+
+pub(crate) fn shared_strings(package: &mut Package<'_>) -> Result<Vec<Words>, Unreadable> {
     if !package.has(STRINGS_PART) {
         return Ok(Vec::new());
     }
     let text = package
         .text(STRINGS_PART)
+        .map(without_prefix)
         .ok_or_else(|| Unreadable("cannot read the workbook's shared strings".into()))?;
     let parsed = Document::parse(&text).map_err(broken)?;
     Ok(children(parsed.root_element(), "si")
-        .map(|item| string_item(item))
+        .map(|item| words_of(item))
         .collect())
 }
 
-fn string_item(item: Xml<'_, '_>) -> String {
-    item.descendants()
+fn words_of(item: Xml<'_, '_>) -> Words {
+    let parts = || item.children().filter(Xml::is_element);
+    let looks = parts()
+        .any(|part| part.tag_name().name() != "t")
+        .then(|| parts().map(xml_of).collect());
+    let text = item
+        .descendants()
         .filter(|node| node.is_element() && node.tag_name().name() == "t")
         .filter(|node| {
             node.parent()
                 .is_none_or(|parent| parent.tag_name().name() != "rPh")
         })
         .filter_map(|node| node.text())
-        .collect()
+        .collect();
+    Words { text, looks }
 }
 
-pub(crate) fn cell_of(element: Xml<'_, '_>, strings: &[String]) -> Result<Cell, Unreadable> {
+pub(crate) fn cell_of(element: Xml<'_, '_>, strings: &[Words]) -> Result<Cell, Unreadable> {
     let kind = element.attribute("t").unwrap_or("n");
     let text = child(element, "v").and_then(|value| value.text());
+    let mut kept = Kept {
+        attributes: attributes_but(element, &["r", "s", "t"]),
+        ..Kept::default()
+    };
+    if let Some(formula) = child(element, "f")
+        && formula.attribute("t") == Some("array")
+        && let Some([top, left, bottom, right]) = formula.attribute("ref").and_then(parse_range)
+    {
+        let attributes = attributes_but(formula, &["ref"]);
+        kept.array = Some((attributes, bottom - top, right - left));
+    }
+    let mut words = |words: &Words| {
+        kept.words.clone_from(&words.looks);
+        Value::Text(words.text.clone())
+    };
     let value = match kind {
         "s" => text
             .and_then(|index| index.parse::<usize>().ok())
             .and_then(|index| strings.get(index))
-            .map(|text| Value::Text(text.clone())),
+            .map(&mut words),
         "str" | "d" => text.map(|text| Value::Text(text.to_owned())),
-        "inlineStr" => child(element, "is").map(|item| Value::Text(string_item(item))),
+        "inlineStr" => child(element, "is").map(|item| words(&words_of(item))),
         "b" => text.map(|text| Value::Bool(text == "1")),
         "e" => text.map(|text| Value::Error {
             error: text.to_owned(),
@@ -150,6 +209,7 @@ pub(crate) fn cell_of(element: Xml<'_, '_>, strings: &[String]) -> Result<Cell, 
         iso_date: kind == "d" && text.is_some(),
         formula: None,
         style: element.attribute("s").and_then(|style| style.parse().ok()),
+        kept: (kept != Kept::default()).then(|| Arc::new(kept)),
     })
 }
 
@@ -238,7 +298,7 @@ pub(crate) fn merges_of(root: Xml<'_, '_>) -> Vec<[u32; 4]> {
 
 fn read_sheet(
     xml: &str,
-    strings: &[String],
+    strings: &[Words],
     relations: &HashMap<String, Relation>,
 ) -> Result<Sheet, Unreadable> {
     let parsed = Document::parse(xml).map_err(broken)?;

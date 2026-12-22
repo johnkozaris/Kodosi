@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use serde_json::{Map, json};
@@ -19,7 +22,19 @@ pub enum Value {
     Error { error: String },
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+/// What the file says of a cell beyond what the editor shows. It goes where the cell goes, until
+/// someone writes something else in it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Kept {
+    /// More attributes of the cell, such as the one for a picture in it.
+    pub(crate) attributes: String,
+    /// Words that do not all look the same, as the file has them.
+    pub(crate) words: Option<String>,
+    /// The attributes of an array formula, and how many rows and columns follow its own.
+    pub(crate) array: Option<(String, u32, u32)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Cell {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
@@ -30,6 +45,16 @@ pub struct Cell {
     pub formula: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<u32>,
+    #[serde(skip)]
+    pub(crate) kept: Option<Arc<Kept>>,
+}
+
+/// Cells are the same when they show the same.
+impl PartialEq for Cell {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.value, self.iso_date, &self.formula, self.style)
+            == (&other.value, other.iso_date, &other.formula, other.style)
+    }
 }
 
 impl Cell {
@@ -206,6 +231,8 @@ pub struct CellChange {
     pub style: Option<Option<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<Look>,
+    #[serde(skip)]
+    pub(crate) kept: Option<Arc<Kept>>,
 }
 
 fn line_keys<'de, D: Deserializer<'de>, V: Deserialize<'de>>(

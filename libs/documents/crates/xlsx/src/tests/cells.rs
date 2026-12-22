@@ -248,3 +248,91 @@ fn csv_keeps_identifiers_and_words_over_several_lines() {
         text("12345678901234567")
     );
 }
+
+#[test]
+fn what_the_editor_does_not_show_of_a_cell_goes_where_the_cell_goes() {
+    let words = r#"<r><rPr><b/></rPr><t xml:space="preserve">bold </t></r><r><t>plain</t></r>"#;
+    let rows = [
+        r#"<row r="1"><c r="A1" t="s"><v>0</v></c>"#,
+        &format!(r#"<c r="B1" t="inlineStr"><is>{words}</is></c></row>"#),
+        r#"<row r="2"><c r="A2" t="e" vm="1"><v>#VALUE!</v></c>"#,
+        r#"<c r="B2" cm="1"><f t="array" ref="B2:B4">C1:C3*2</f><v>0</v></c></row>"#,
+    ]
+    .concat();
+    let data = CELLS.find("<row ").unwrap()..CELLS.find("</sheetData>").unwrap();
+    let cells = CELLS.replace(&CELLS[data], &rows);
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let strings = format!(r#"<sst xmlns="{main}"><si>{words}</si></sst>"#);
+    let file = with(
+        &book(),
+        &[(SHEET, &cells), ("xl/sharedStrings.xml", &strings)],
+    );
+    let mut open = Open::<Xlsx>::new(&file);
+    let green = |name: &str| look(name, json!({ "fill": "00FF00" }));
+    open.edit(ops(json!([green("A1"), green("B1"), green("A2")])));
+    let styled = save(&mut open, &file);
+    let holds = |file: &[u8], xml: &str| {
+        let sheet = part(file, SHEET);
+        assert!(sheet.contains(xml), "{xml} in {sheet}");
+    };
+    holds(&styled, r#"<c r="A1" t="s" s="2"><v>0</v></c>"#);
+    holds(&styled, &format!("<is>{words}</is>"));
+    holds(&styled, r#"t="e" vm="1" s="2"><v>#VALUE!</v>"#);
+
+    open.edit(json!({ "kind": "rows", "sheet": "1", "at": 0, "count": 1 }));
+    let moved = save(&mut open, &styled);
+    assert_eq!(part(&moved, SHEET).matches(words).count(), 2);
+    holds(&moved, r#"<c r="A3" vm="1" s="2" t="e">"#);
+    holds(&moved, r#"<c r="B3" cm="1">"#);
+    holds(&moved, r#"<f t="array" ref="B3:B5">C2:C4*2</f>"#);
+
+    // Whoever writes in a cell writes all of it.
+    open.edit(ops(json!([set("A2", "new words"), set("B3", 5)])));
+    let sheet = part(&save(&mut open, &moved), SHEET);
+    assert_eq!(sheet.matches(words).count(), 1, "{sheet}");
+    assert!(
+        !sheet.contains("array") && !sheet.contains("cm="),
+        "{sheet}"
+    );
+}
+
+#[test]
+fn a_file_with_a_prefix_before_every_name_stays_one_that_opens() {
+    let prefixed = |xml: String| {
+        let start = xml.find("?>").map_or(0, |end| end + 2);
+        let names = xml[start..].replace('<', "<x:").replace("<x:/", "</x:");
+        xml[..start].to_owned() + &names.replace(" xmlns=", " xmlns:x=")
+    };
+    let book = book();
+    let parts = [SHEET, WORKBOOK, STYLES].map(|name| (name, prefixed(part(&book, name))));
+    let parts = parts.iter().map(|(name, xml)| (*name, &**xml));
+    let file = with(&book, &parts.collect::<Vec<_>>());
+    let mut open = Open::<Xlsx>::new(&file);
+    open.edit(ops(json!([
+        set("C7", "new"),
+        look("A1", json!({ "bold": true })),
+        { "op": "addSheet", "name": "Mine" },
+    ])));
+    let frozen = json!({ "top": 0, "left": 0, "rows": 1, "columns": 0 });
+    let mut freeze = json!({ "kind": "freeze", "sheet": "1" });
+    freeze
+        .as_object_mut()
+        .unwrap()
+        .extend(frozen.as_object().unwrap().clone());
+    open.edit(freeze);
+    let first = save(&mut open, &file);
+    open.edit(json!({ "kind": "rows", "sheet": "1", "at": 1, "count": 1 }));
+    let second = save(&mut open, &first);
+    for (file, place) in [(&first, "C7"), (&second, "C8")] {
+        for name in [SHEET, WORKBOOK, STYLES] {
+            let xml = part(file, name);
+            let parsed = Document::parse(&xml).unwrap();
+            let strays = parsed
+                .descendants()
+                .filter(|element| element.is_element() && element.tag_name().namespace().is_none());
+            assert_eq!(strays.count(), 0, "{name}: {xml}");
+        }
+        let new = Some(Value::Text("new".to_owned()));
+        assert_eq!(cell(&read(file), "Data", place).value, new);
+    }
+}

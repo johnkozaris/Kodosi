@@ -18,7 +18,7 @@ use workbook::{Recalculation, recalculation_edit, sheet_parts, workbook_edits};
 use crate::{
     calculate::{calculated, without_results},
     model::{Model, Sheet},
-    read,
+    read::{self, Words, without_prefix},
 };
 
 const SHEET_MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
@@ -27,7 +27,7 @@ fn failed(error: impl std::fmt::Display) -> Unwritable {
     Unwritable(error.to_string())
 }
 
-fn write_sheet(xml: &str, sheet: &Sheet, strings: &[String]) -> Result<Option<String>, String> {
+fn write_sheet(xml: &str, sheet: &Sheet, strings: &[Words]) -> Result<Option<String>, String> {
     let cells = if sheet.moved {
         Some(whole_sheet(xml, sheet)?)
     } else {
@@ -76,7 +76,7 @@ fn write_parts(
         let Some(part) = saved.get(&sheet.number) else {
             continue;
         };
-        let xml = package.text(part)?;
+        let xml = without_prefix(package.text(part)?);
         if let Some(patched) = write_sheet(&xml, sheet, &strings)? {
             package.put(part, patched);
         }

@@ -329,6 +329,7 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
                     cell.value = None;
                     cell.iso_date = false;
                     cell.formula = None;
+                    cell.kept = None;
                     cell.style.is_none()
                 })
                 .for_each(drop);
@@ -583,6 +584,9 @@ fn set_cell(sheet: &mut Sheet, change: &CellChange) {
     }
     if let Some(formula) = &change.formula {
         cell.formula.clone_from(formula);
+    }
+    if change.value.is_some() || change.formula.is_some() {
+        cell.kept.clone_from(&change.kept);
     }
     if let Some(style) = change.style {
         cell.style = style;

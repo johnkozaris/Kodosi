@@ -66,11 +66,11 @@ fn columns_edit(root: Xml<'_, '_>, data_start: usize, sheet: &Sheet) -> Option<E
     ))
 }
 
-fn pane_xml(frozen: Frozen, prefix: &str) -> String {
+fn pane_xml(frozen: Frozen) -> String {
     if !frozen.is_frozen() {
         return String::new();
     }
-    let mut text = format!("<{prefix}pane");
+    let mut text = "<pane".to_owned();
     if frozen.columns > 0 {
         let _ = write!(text, r#" xSplit="{}""#, frozen.columns);
     }
@@ -91,16 +91,12 @@ fn pane_xml(frozen: Frozen, prefix: &str) -> String {
 }
 
 fn sheet_view_xml(view: Xml<'_, '_>, frozen: Frozen) -> String {
-    let name = tag_name(view);
-    let prefix = name
-        .rsplit_once(':')
-        .map_or_else(String::new, |(prefix, _)| format!("{prefix}:"));
     let gone: &[&str] = if frozen.is_frozen() {
         &["topLeftCell"]
     } else {
         &[]
     };
-    let mut text = format!("<{name}{}", attributes_but(view, gone));
+    let mut text = format!("<sheetView{}", attributes_but(view, gone));
     if frozen.is_frozen() && (frozen.top, frozen.left) != (0, 0) {
         let _ = write!(
             text,
@@ -109,14 +105,14 @@ fn sheet_view_xml(view: Xml<'_, '_>, frozen: Frozen) -> String {
         );
     }
     text.push('>');
-    text.push_str(&pane_xml(frozen, &prefix));
+    text.push_str(&pane_xml(frozen));
     for part in view
         .children()
         .filter(|part| part.is_element() && !matches!(part.tag_name().name(), "pane" | "selection"))
     {
         text.push_str(xml_of(part));
     }
-    let _ = write!(text, "</{name}>");
+    text.push_str("</sheetView>");
     text
 }
 
@@ -130,7 +126,7 @@ fn panes_edit(root: Xml<'_, '_>, sheet: &Sheet) -> Option<Edit> {
     }
     let text = format!(
         r#"<sheetViews><sheetView workbookViewId="0">{}</sheetView></sheetViews>"#,
-        pane_xml(sheet.frozen, "")
+        pane_xml(sheet.frozen)
     );
     if let Some(views) = views {
         return Some((views.range(), text));

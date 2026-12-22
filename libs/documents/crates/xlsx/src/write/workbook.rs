@@ -9,7 +9,7 @@ use roxmltree::Document;
 use super::{new_sheet_xml, place_before};
 use crate::{
     model::{Model, Sheet},
-    read::{WORKBOOK_PART, part_of},
+    read::{WORKBOOK_PART, part_of, without_prefix},
 };
 
 const SHEET_KIND: &str =
@@ -39,7 +39,7 @@ fn named_entry(entry: Xml<'_, '_>, name: &str) -> String {
     )
 }
 
-fn add_sheet(sheet: &Sheet, prefix: &str, package: &mut Edits<'_>) -> Result<String, String> {
+fn add_sheet(sheet: &Sheet, package: &mut Edits<'_>) -> Result<String, String> {
     let number = sheet.number;
     let part = format!("xl/worksheets/sheetN{number}.xml");
     let id = format!("rIdSheet{number}");
@@ -51,13 +51,13 @@ fn add_sheet(sheet: &Sheet, prefix: &str, package: &mut Edits<'_>) -> Result<Str
     };
     package.relate(WORKBOOK_PART, &id, relation);
     Ok(format!(
-        r#"<{prefix}sheet xmlns:r="{RELATIONSHIPS}" name="{}" sheetId="{number}" r:id="{id}"/>"#,
+        r#"<sheet xmlns:r="{RELATIONSHIPS}" name="{}" sheetId="{number}" r:id="{id}"/>"#,
         escape(&sheet.name)
     ))
 }
 
 pub(super) fn workbook_edits(model: &Model, package: &mut Edits<'_>) -> Result<(), String> {
-    let xml = package.text(WORKBOOK_PART)?;
+    let xml = without_prefix(package.text(WORKBOOK_PART)?);
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let list = child(parsed.root_element(), "sheets").ok_or("the workbook has no sheets")?;
     let known: Vec<(u32, Xml<'_, '_>)> = children(list, "sheet")
@@ -87,13 +87,12 @@ pub(super) fn workbook_edits(model: &Model, package: &mut Edits<'_>) -> Result<(
                 }
             }
         }
-        let prefix = tag_name(list).trim_end_matches("sheets");
         let mut entries = String::new();
         for sheet in &model.sheets {
             let entry = known.iter().find(|(number, _)| *number == sheet.number);
             entries.push_str(&match entry {
                 Some((_, entry)) => named_entry(*entry, &sheet.name),
-                None => add_sheet(sheet, prefix, package)?,
+                None => add_sheet(sheet, package)?,
             });
         }
         edits.push(match (known.first(), known.last()) {
@@ -158,7 +157,7 @@ fn name_edits(model: &Model, root: Xml<'_, '_>, original: impl Iterator<Item = u
 
 /// The part of each sheet by its number. Another program can name the parts anew when it saves.
 pub(super) fn sheet_parts(package: &mut Edits<'_>) -> Result<HashMap<u32, String>, String> {
-    let xml = package.text(WORKBOOK_PART)?;
+    let xml = without_prefix(package.text(WORKBOOK_PART)?);
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let list = child(parsed.root_element(), "sheets").ok_or("the workbook has no sheets")?;
     let relations = package.package.relations(WORKBOOK_PART);
@@ -187,7 +186,7 @@ pub(super) fn recalculation_edit(
         Recalculation::NotAsked => false,
         Recalculation::AsTheFileHasIt => return Ok(()),
     };
-    let xml = package.text(WORKBOOK_PART)?;
+    let xml = without_prefix(package.text(WORKBOOK_PART)?);
     let parsed = Document::parse(&xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
     let properties = child(root, "calcPr");

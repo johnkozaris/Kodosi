@@ -3,13 +3,15 @@ use std::{
     fmt::Write as _,
 };
 
-use package::{Edit, Xml, appended, attributes_but, child, children, escape, spliced, xml_of};
+use package::{
+    Edit, Xml, appended, attributes_but, child, children, escape, spliced, tag_name, xml_of,
+};
 use roxmltree::Document;
 
 use crate::{
     formula::{cell_name, column_name, parse_cell, parse_range},
     model::{Cell, Sheet, Value},
-    read::{ANCHORS, cell_of, formula_of},
+    read::{ANCHORS, Words, cell_of, formula_of},
 };
 
 fn value_xml(cell: &Cell, formula: &str) -> (Option<&'static str>, String) {
@@ -21,20 +23,32 @@ fn value_xml(cell: &Cell, formula: &str) -> (Option<&'static str>, String) {
         Some(Value::Text(text)) if cell.iso_date => {
             (Some("d"), format!("{formula}<v>{}</v>", escape(text)))
         }
-        Some(Value::Text(text)) if formula.is_empty() => (
-            Some("inlineStr"),
-            format!(r#"<is><t xml:space="preserve">{}</t></is>"#, escape(text)),
-        ),
+        Some(Value::Text(text)) if formula.is_empty() => {
+            let words = cell.kept.as_ref().and_then(|kept| kept.words.clone());
+            let words =
+                words.unwrap_or_else(|| format!(r#"<t xml:space="preserve">{}</t>"#, escape(text)));
+            (Some("inlineStr"), format!("<is>{words}</is>"))
+        }
         Some(Value::Text(text)) => (Some("str"), format!("{formula}<v>{}</v>", escape(text))),
     }
 }
 
 fn cell_xml(row: u32, column: u32, cell: &Cell) -> String {
+    let kept = cell.kept.as_deref();
     let formula = cell.formula.as_deref().map_or_else(String::new, |formula| {
-        format!("<f>{}</f>", escape(formula.trim_start_matches('=')))
+        let text = escape(formula.trim_start_matches('='));
+        match kept.and_then(|kept| kept.array.as_ref()) {
+            Some((attributes, rows, columns)) => {
+                let first = cell_name(row, column);
+                let last = cell_name(row + rows, column + columns);
+                format!(r#"<f{attributes} ref="{first}:{last}">{text}</f>"#)
+            }
+            None => format!("<f>{text}</f>"),
+        }
     });
     let (kind, inner) = value_xml(cell, &formula);
     let mut xml = format!(r#"<c r="{}""#, cell_name(row, column));
+    xml.push_str(kept.map_or("", |kept| &kept.attributes));
     if let Some(style) = cell.style {
         let _ = write!(xml, r#" s="{style}""#);
     }
@@ -47,6 +61,15 @@ fn cell_xml(row: u32, column: u32, cell: &Cell) -> String {
         let _ = write!(xml, ">{inner}</c>");
     }
     xml
+}
+
+/// The cell with another look, and everything else as it stands.
+fn restyled(element: Xml<'_, '_>, style: Option<u32>) -> String {
+    let name = tag_name(element);
+    let kept = attributes_but(element, &["s"]);
+    let style = style.map_or_else(String::new, |style| format!(r#" s="{style}""#));
+    let start = 1 + name.len() + attributes_but(element, &[]).len();
+    format!("<{name}{kept}{style}{}", &xml_of(element)[start..])
 }
 
 fn kept_formula_cell(element: Xml<'_, '_>, formula: Xml<'_, '_>, cell: &Cell) -> String {
@@ -102,7 +125,13 @@ fn cell_edit(
                 .then(|| kept_formula_cell(element, formula, cell))
         }
         (Some(cell), None) if cell.formula.is_none() => {
-            (file != *cell).then(|| cell_xml(row, column, cell))
+            if file == *cell {
+                None
+            } else if (&file.value, file.iso_date) == (&cell.value, cell.iso_date) {
+                Some(restyled(element, cell.style))
+            } else {
+                Some(cell_xml(row, column, cell))
+            }
         }
         _ => {
             if holds_group && let Some(group) = group {
@@ -116,7 +145,7 @@ fn cell_edit(
 pub(super) fn patch_sheet(
     xml: &str,
     sheet: &Sheet,
-    strings: &[String],
+    strings: &[Words],
 ) -> Result<Option<String>, String> {
     let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
     let data = child(parsed.root_element(), "sheetData").ok_or("the sheet has no data")?;

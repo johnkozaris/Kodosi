@@ -8,7 +8,7 @@ use roxmltree::Document;
 use crate::{
     blank, formats,
     model::{Look, Model},
-    read::{STYLES_PART, WORKBOOK_PART},
+    read::{STYLES_PART, WORKBOOK_PART, without_prefix},
 };
 
 const STYLES_KIND: &str =
@@ -117,7 +117,7 @@ fn grown(list: Xml<'_, '_>, added: &str) -> Edit {
 }
 
 pub(super) fn add_looks(model: &Model, package: &mut Edits<'_>) -> Result<(), String> {
-    let own = package.package.text(STYLES_PART);
+    let own = package.package.text(STYLES_PART).map(without_prefix);
     let xml = own.as_deref().unwrap_or(blank::STYLES);
     let parsed = Document::parse(xml).map_err(|error| error.to_string())?;
     let root = parsed.root_element();
