@@ -90,7 +90,7 @@ struct HistoryView: View {
             title: browser.directory.isEmpty ? String(localized: "All folders") : HostPath.folderName(browser.directory),
             maxWidth: 130, open: foldersOpen, identifier: "panel.resume.folder", label: String(localized: "Choose a folder"),
         ) {
-            Image(icon: .folder).font(scaled: 11, weight: .semibold)
+            Image(icon: .folder).font(scaled: 11, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
         } action: {
             foldersOpen.toggle()
         }
