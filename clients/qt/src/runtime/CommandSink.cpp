@@ -145,9 +145,9 @@ bool CommandSink::admits(const QString& type, const Account& from)
 
 void CommandSink::setAccount(const Account& account)
 {
-    const auto before = std::exchange(m_account, account);
+    m_account = account;
     endQuestions({ .message = {}, .cause = u"ended"_s });
-    emit accountChanged(before);
+    emit accountChanged();
 }
 
 void CommandSink::answer(const QString& id, const Answer& answer)

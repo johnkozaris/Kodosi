@@ -2,9 +2,11 @@ import Kodosi 1.0
 import QtQuick
 import QtQuick.Layouts
 
+/// Something that a person should read now. It comes down from the top of its parent.
 Item {
     id: root
 
+    property bool shown: false
     property string text
     property var sign: null
     property string actionText
@@ -13,9 +15,18 @@ Item {
     signal actionClicked
     signal dismissed
 
+    anchors.horizontalCenter: parent.horizontalCenter
+    anchors.top: parent.top
+    anchors.topMargin: shown ? 10 : -height
+    width: Math.min(implicitWidth, parent.width - 80)
     implicitWidth: row.implicitWidth + 28
     implicitHeight: Math.max(KodosiTheme.scaled(40), label.implicitHeight + 20)
+    opacity: shown ? 1 : 0
+    visible: opacity > 0
     objectName: identifier
+
+    Behavior on anchors.topMargin { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
+    Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
 
     Raised {
         anchors.fill: parent

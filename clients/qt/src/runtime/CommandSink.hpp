@@ -79,7 +79,7 @@ signals:
     /// Something was not done, and a person should read it.
     void failed(const QString& message);
     /// Another account came, or none. Everything that the app holds of the one before goes. Its questions have ended.
-    void accountChanged(const kodosi::CommandSink::Account& before);
+    void accountChanged();
 
 protected:
     /// Gives a command to the runtime. The answer is the runtime's code.

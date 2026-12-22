@@ -1,6 +1,5 @@
 #pragma once
 
-#include "app/DeepLinkRouter.hpp"
 #include "presentation/LaunchDraft.hpp"
 #include "presentation/TerminalTypeAhead.hpp"
 #include "runtime/CommandSink.hpp"
@@ -47,13 +46,10 @@ public:
     Q_INVOKABLE bool minimize(const QString& sessionId);
     /// Opens the session of a notification, also when the list that names it is still on its way.
     void openNotified(const QString& sessionId, const QString& activationToken);
-    void route(const DeepLinkDestination& destination);
-    /// Opens a remote session without a tile, as Dosi's canvas is one.
-    bool openRemote(const QString& sessionId, bool quiet = false);
+    /// Connects a session of another computer. It needs no tile, as Dosi's canvas has none.
+    bool openRemote(const QString& sessionId);
     void release(const QString& sessionId);
-    /// Opens the next session that a link asked for.
-    void activatePendingLink();
-    void reset(bool clearLinks);
+    void reset();
 
     Q_INVOKABLE bool create(const QString& directory, const QString& command, const QString& computer = {}, const QString& name = {});
     /// Starts what the draft of the launcher says. The id that it gives comes back with `launched`.
@@ -98,16 +94,14 @@ private:
     AccountModel& m_account;
     DevicesModel& m_devices;
     ProjectsModel& m_projects;
-    std::optional<DeepLinkDestination> m_activeLink;
     struct NotifiedSession {
         QString sessionId;
         QDeadlineTimer until;
         bool listShown = false;
     };
     std::optional<NotifiedSession> m_notified;
-    QList<DeepLinkDestination> m_links;
-    /// New sessions of a project that the list does not name yet.
-    QHash<QString, QString> m_projectCreations;
+    /// The sessions that the window shows as soon as the list names them, and the project of each.
+    QHash<QString, QString> m_awaited;
     LaunchDraft m_draft;
     TerminalTypeAhead m_typeAhead;
     std::function<QJsonObject()> m_startSize;
@@ -122,7 +116,8 @@ private:
     bool openQuick(const QString& like);
     /// Starts a session. An empty field says nothing.
     QString start(QJsonObject fields, CommandSink::Answered answered = {});
-    void completeCreation(const QString& sessionId, const QString& projectId);
+    void showWhenListed(const QString& sessionId, const QString& projectId = {});
+    void showAwaited();
 
     [[nodiscard]] bool opening(const QString& sessionId) const;
     bool activateSession(const QString& sessionId, bool inProject);

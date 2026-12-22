@@ -125,10 +125,10 @@ public:
 
     [[nodiscard]] bool isRunning() const noexcept override;
     [[nodiscard]] bool hostForeground() const noexcept { return m_hostForeground; }
-    void startAsync(std::function<void(Started)> completion);
-    void stop() noexcept;
-    void quit(bool update = false) noexcept;
-    void stopHostAsync(StopPolicy policy, std::function<void(HostStop)> completion);
+    virtual void startAsync(std::function<void(Started)> completion);
+    virtual void stop() noexcept;
+    virtual void quit(bool update) noexcept;
+    virtual void stopHostAsync(StopPolicy policy, std::function<void(HostStop)> completion);
     void watch(const QString& pipe, std::shared_ptr<VideoSink> sink) override;
     void unwatch(const QString& pipe) override;
     [[nodiscard]] Sent connectTerminal(const TerminalSubscription& subscription) override;

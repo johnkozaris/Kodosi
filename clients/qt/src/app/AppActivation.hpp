@@ -1,12 +1,9 @@
 #pragma once
 
-#include "app/DeepLinkRouter.hpp"
-
 #include <QByteArray>
 #include <QList>
 #include <QObject>
 #include <QString>
-#include <QStringView>
 
 #include <cstdint>
 #include <functional>
@@ -14,8 +11,10 @@
 
 namespace kodosi {
 
+/// What a second start of the app hands to the one that runs.
 struct AppActivation {
-    std::optional<DeepLinkParseResult> route;
+    /// The session of a notification that the person opened.
+    QString sessionId;
     QString token;
     QString appVersion;
 
@@ -23,23 +22,22 @@ struct AppActivation {
     [[nodiscard]] static AppActivation fromJson(const QByteArray& json);
 };
 
+/// Keeps what comes from the runtime's threads until the window is there.
 class AppActivations final : public QObject {
 public:
-    using QObject::QObject;
-
     static void receive(const uint8_t* json, uintptr_t length, void* activations);
     void setHandler(std::function<void(const AppActivation&)> handler);
 
 private:
-    void deliver(AppActivation activation);
-
     std::function<void(const AppActivation&)> m_handler;
     QList<AppActivation> m_waiting;
 };
 
-inline constexpr qsizetype MaximumActivationTokenBytes = 1024;
+/// Windows starts the app with this link when a person opens a notification.
+[[nodiscard]] QString notificationLink(const QString& sessionId);
+[[nodiscard]] std::optional<QString> notifiedSession(const QString& link);
 
-[[nodiscard]] bool isSafeActivationToken(QStringView token);
+[[nodiscard]] bool isSafeActivationToken(const QString& token);
 [[nodiscard]] QString takeActivationToken();
 void withActivationToken(const QString& token, const std::function<void()>& action);
 

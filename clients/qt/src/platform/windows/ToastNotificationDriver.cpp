@@ -1,6 +1,7 @@
 #include "platform/windows/ToastNotificationDriver.hpp"
 
-#include <QCryptographicHash>
+#include "app/AppActivation.hpp"
+
 #include <QMetaObject>
 
 #include <mutex>
@@ -8,8 +9,6 @@
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Notifications.h>
-
-using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
@@ -22,23 +21,12 @@ winrt::hstring wide(const QString& text)
     return { reinterpret_cast<const wchar_t*>(text.utf16()), static_cast<winrt::hstring::size_type>(text.size()) };
 }
 
-winrt::hstring shortened(const QString& text)
-{
-    return wide(QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex().left(32)));
-}
-
-winrt::hstring group(const QString& computer)
-{
-    return shortened(computer.isEmpty() ? u"this computer"_s : computer);
-}
-
 XmlDocument content(const DesktopNotification& notification)
 {
     XmlDocument xml;
     xml.LoadXml(
         LR"(<toast activationType="protocol"><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>)");
-    xml.DocumentElement().SetAttribute(L"launch",
-        wide(DeepLinkRouter::url({ .sessionId = notification.sessionId, .notification = true })));
+    xml.DocumentElement().SetAttribute(L"launch", wide(notificationLink(notification.sessionId)));
     const auto texts = xml.GetElementsByTagName(L"text");
     texts.Item(0).InnerText(wide(notification.title));
     texts.Item(1).InnerText(wide(notification.body));
@@ -56,19 +44,17 @@ struct ToastNotificationDriver::Relay {
     std::mutex mutex;
     ToastNotificationDriver* driver = nullptr;
 
-    void closed(const QString& key, quint64 generation)
+    void closed(const QString& sessionId, quint64 number)
     {
         const std::lock_guard lock(mutex);
         if (driver)
-            QMetaObject::invokeMethod(driver, [target = driver, key, generation] {
-                target->closed(key, generation);
-            }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(
+                driver, [target = driver, sessionId, number] { target->forget(sessionId, number); }, Qt::QueuedConnection);
     }
 };
 
-ToastNotificationDriver::ToastNotificationDriver(QObject* parent)
-    : DesktopNotificationDriver(parent)
-    , m_relay(std::make_shared<Relay>())
+ToastNotificationDriver::ToastNotificationDriver()
+    : m_relay(std::make_shared<Relay>())
 {
     m_relay->driver = this;
 }
@@ -87,55 +73,39 @@ ToastNotificationDriver::~ToastNotificationDriver()
 
 void ToastNotificationDriver::post(const DesktopNotification& notification)
 {
-    const auto key = notification.key;
-    if (!notification.valid()) {
-        withdraw(key);
-        emit notificationClosed(key);
-        return;
-    }
-    if (const auto previous = m_posted.constFind(key);
-        previous != m_posted.cend() && previous->computer != notification.computer)
-        withdraw(key);
-
     // Replacements share a Windows tag. An old callback may already be queued on the UI thread.
-    const auto generation = ++m_generation;
-    m_posted.insert(key, Posted { notification.computer, generation });
+    const auto number = ++m_number;
+    m_posted.insert(notification.sessionId, number);
+    const auto closed = [relay = m_relay, sessionId = notification.sessionId, number] { relay->closed(sessionId, number); };
     try {
         notifications::ToastNotification toast(content(notification));
-        toast.Tag(shortened(key));
-        toast.Group(group(notification.computer));
+        toast.Tag(wide(notification.sessionId));
         toast.SuppressPopup(notification.cue == NotificationCue::List);
-        toast.Dismissed([relay = m_relay, key, generation](const auto&, const notifications::ToastDismissedEventArgs& args) {
+        toast.Dismissed([closed](const auto&, const notifications::ToastDismissedEventArgs& args) {
             if (args.Reason() == notifications::ToastDismissalReason::UserCanceled)
-                relay->closed(key, generation);
+                closed();
         });
-        toast.Failed([relay = m_relay, key, generation](const auto&, const auto&) {
-            relay->closed(key, generation);
-        });
+        toast.Failed([closed](const auto&, const auto&) { closed(); });
         notifications::ToastNotificationManager::CreateToastNotifier().Show(toast);
     } catch (const winrt::hresult_error&) {
-        closed(key, generation);
+        closed();
     }
 }
 
-void ToastNotificationDriver::closed(const QString& key, quint64 generation)
+void ToastNotificationDriver::forget(const QString& sessionId, quint64 number)
 {
-    const auto entry = m_posted.find(key);
-    if (entry == m_posted.end() || entry->generation != generation)
+    if (m_posted.value(sessionId) != number)
         return;
-    m_posted.erase(entry);
-    emit notificationClosed(key);
+    m_posted.remove(sessionId);
+    emit closed(sessionId);
 }
 
-void ToastNotificationDriver::withdraw(const QString& key)
+void ToastNotificationDriver::withdraw(const QString& sessionId)
 {
-    const auto entry = m_posted.find(key);
-    if (entry == m_posted.end())
+    if (!m_posted.remove(sessionId))
         return;
-    const auto computer = entry->computer;
-    m_posted.erase(entry);
     try {
-        notifications::ToastNotificationManager::History().Remove(shortened(key), group(computer));
+        notifications::ToastNotificationManager::History().Remove(wide(sessionId));
     } catch (const winrt::hresult_error&) {
     }
 }

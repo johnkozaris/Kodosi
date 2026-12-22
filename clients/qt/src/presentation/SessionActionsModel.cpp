@@ -9,7 +9,6 @@
 #include <QFileInfo>
 #include <QJSValue>
 #include <QJsonArray>
-#include <QUuid>
 
 #include <algorithm>
 #include <chrono>
@@ -37,10 +36,10 @@ SessionActionsModel::SessionActionsModel(CommandSink& commands, SessionCatalogMo
     , m_projects(projects)
 {
     commands.hear("session.show"_L1, this, [this](const QJsonObject& event) {
-        if (activate(event["sessionId"_L1].toString()))
-            m_desktop.answerShowRequest();
+        m_desktop.answerShowRequest();
+        showWhenListed(event["sessionId"_L1].toString());
     });
-    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionActionsModel::activatePendingLink);
+    connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionActionsModel::showAwaited);
     connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionActionsModel::showNotified);
     connect(&sessions, &SessionCatalogModel::sessionsHidden, this, [this](const QStringList& ids) {
         for (const auto& id : ids)
@@ -53,7 +52,7 @@ SessionActionsModel::SessionActionsModel(CommandSink& commands, SessionCatalogMo
             if (session && !session->restoredFrom.isEmpty())
                 m_projects.followTerminal(session->restoredFrom, id);
             if (session && !session->local() && !opening(id))
-                openRemote(id, true);
+                openRemote(id);
         }
     });
 }
@@ -83,18 +82,10 @@ bool SessionActionsModel::opening(const QString& id) const
     return m_commands.asks(this, opens(id));
 }
 
-bool SessionActionsModel::openRemote(const QString& id, bool quiet)
+// Its place in the list says why it does not connect.
+bool SessionActionsModel::openRemote(const QString& id)
 {
-    return !ask("session.openRemote"_L1, { { u"sessionId"_s, id } }, [this, id, quiet](const CommandSink::Answer& answer) {
-        if (answer)
-            return;
-        if (!quiet)
-            m_commands.report(answer.error());
-        if (m_activeLink && m_activeLink->sessionId == id) {
-            m_activeLink.reset();
-            activatePendingLink();
-        }
-    }).isEmpty();
+    return !ask("session.openRemote"_L1, { { u"sessionId"_s, id } }, [](const CommandSink::Answer&) { }).isEmpty();
 }
 
 bool SessionActionsModel::activate(const QString& id)
@@ -106,29 +97,34 @@ bool SessionActionsModel::activateSession(const QString& id, bool inProject)
 {
     m_notified.reset();
     const auto* session = m_sessions.session(id);
-    if (!session && m_account.signedIn()) {
-        if (opening(id))
-            return true;
-        if (QUuid(id).isNull()) {
-            m_commands.report(tr("The session link is invalid."));
-            return false;
-        }
-        m_activeLink.reset();
-        if (!m_desktop.roomFor(id) || !openRemote(id))
-            return false;
-        m_activeLink = DeepLinkDestination { .sessionId = id };
-        return true;
-    }
     if (!session || !session->canOpen()) {
         m_commands.report(session && !session->message.isEmpty() ? session->message : tr("This session is no longer available."));
         return false;
     }
-    if (m_desktop.hasRoom(id) && !session->local() && !opening(id) && !openRemote(id, true))
+    if (m_desktop.hasRoom(id) && !session->local() && !opening(id) && !openRemote(id))
         return false;
     if (!m_desktop.stageSession(id, !inProject))
         return false;
     emit activated(id);
     return true;
+}
+
+void SessionActionsModel::showWhenListed(const QString& id, const QString& projectId)
+{
+    m_awaited.insert(id, projectId);
+    showAwaited();
+}
+
+void SessionActionsModel::showAwaited()
+{
+    for (const auto& id : m_awaited.keys()) {
+        if (!m_sessions.session(id))
+            continue;
+        if (const auto projectId = m_awaited.take(id); projectId.isEmpty())
+            activate(id);
+        else
+            showInProject(id, projectId);
+    }
 }
 
 void SessionActionsModel::openNotified(const QString& id, const QString& activationToken)
@@ -186,8 +182,7 @@ bool SessionActionsModel::minimize(const QString& id)
 
 void SessionActionsModel::release(const QString& id)
 {
-    if (m_activeLink && m_activeLink->sessionId == id)
-        m_activeLink.reset();
+    m_awaited.remove(id);
     m_commands.forget(this, opens(id));
     emit busyChanged();
     dropRemote(id);
@@ -198,45 +193,6 @@ void SessionActionsModel::dropRemote(const QString& id)
     const auto* session = m_sessions.session(id);
     if (session && !session->local() && !m_desktop.stagedSessionIds().contains(id))
         m_commands.perform("session.disconnect"_L1, { { u"sessionId"_s, id } });
-}
-
-void SessionActionsModel::route(const DeepLinkDestination& destination)
-{
-    if ((m_activeLink && m_activeLink->sessionId == destination.sessionId)
-        || std::ranges::contains(m_links, destination.sessionId, &DeepLinkDestination::sessionId))
-        return;
-    if (m_links.size() >= 32)
-        return m_commands.report(tr("Too many session links wait to open."));
-    m_links.append(destination);
-    activatePendingLink();
-}
-
-void SessionActionsModel::activatePendingLink()
-{
-    for (const auto& id : m_projectCreations.keys()) {
-        if (m_sessions.session(id))
-            completeCreation(id, m_projectCreations.value(id));
-    }
-    if (!m_activeLink && !m_links.isEmpty())
-        m_activeLink = m_links.takeFirst();
-    if (!m_activeLink)
-        return;
-    const auto id = m_activeLink->sessionId;
-    if (m_sessions.session(id)) {
-        m_activeLink.reset();
-        if (!activate(id))
-            dropRemote(id);
-        activatePendingLink();
-        return;
-    }
-    if (m_account.finalizing())
-        return;
-    if (!m_account.signedIn()) {
-        m_commands.report(tr("Sign in to open the linked session."));
-        m_desktop.setActiveView(DesktopStateModel::Settings);
-        return;
-    }
-    activate(id);
 }
 
 QString SessionActionsModel::start(QJsonObject fields, CommandSink::Answered answered)
@@ -266,26 +222,11 @@ QString SessionActionsModel::start(QJsonObject fields, CommandSink::Answered ans
             if (!answer)
                 m_commands.report(answer.error());
             else if (const auto id = answer->value("sessionId"_L1).toString(); !id.isEmpty())
-                completeCreation(id, projectId);
+                showWhenListed(id, projectId);
         });
     if (!request.isEmpty() && here && !branches)
         m_settings.setWorkingDirectory(directory);
     return request;
-}
-
-void SessionActionsModel::completeCreation(const QString& id, const QString& projectId)
-{
-    const bool listed = m_sessions.session(id);
-    if (projectId.isEmpty() && listed) {
-        activate(id);
-    } else if (projectId.isEmpty()) {
-        m_activeLink = DeepLinkDestination { .sessionId = id };
-    } else if (listed) {
-        m_projectCreations.remove(id);
-        showInProject(id, projectId);
-    } else {
-        m_projectCreations.insert(id, projectId);
-    }
 }
 
 bool SessionActionsModel::create(const QString& directory, const QString& command, const QString& computer, const QString& name)
@@ -502,15 +443,10 @@ bool SessionActionsModel::dropOnProject(const QString& id, const QString& projec
     });
 }
 
-void SessionActionsModel::reset(bool clearLinks)
+void SessionActionsModel::reset()
 {
     m_typeAhead.drop();
     m_draft.clear();
-    if (clearLinks) {
-        m_projectCreations.clear();
-        m_activeLink.reset();
-        m_links.clear();
-        m_notified.reset();
-    }
+    m_awaited.clear();
 }
 }

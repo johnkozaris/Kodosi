@@ -44,7 +44,6 @@ class DesktopStateModel final : public QObject {
     Q_PROPERTY(QString canvasSessionId READ canvasSessionId NOTIFY canvasChanged FINAL)
     Q_PROPERTY(bool canvasWide MEMBER m_canvasWide WRITE setCanvasWide NOTIFY canvasChanged FINAL)
     Q_PROPERTY(qreal canvasWidth MEMBER m_canvasWidth NOTIFY canvasChanged FINAL)
-    Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged FINAL)
     Q_PROPERTY(bool modalOpen READ modalOpen NOTIFY modalOpenChanged FINAL)
     Q_PROPERTY(QStringList notedOutside MEMBER m_notedOutside NOTIFY notedOutsideChanged FINAL)
     Q_PROPERTY(QVariantMap dismissedNotes MEMBER m_dismissedNotes NOTIFY dismissedNotesChanged FINAL)
@@ -113,8 +112,6 @@ public:
     void openCanvas(const QString& id, const QString& section = {});
     void closeCanvas();
 
-    [[nodiscard]] QString lastError() const { return m_error; }
-    Q_INVOKABLE void clearError();
     [[nodiscard]] bool modalOpen() const { return !m_modals.isEmpty(); }
     Q_INVOKABLE void setModalVisible(QObject* modal, bool visible);
     void dismissDialogs();
@@ -154,7 +151,8 @@ signals:
     void stagedSessionIdsChanged();
     void pinnedSessionIdsChanged();
     void canvasChanged();
-    void lastErrorChanged();
+    /// Something could not be done, and a person should read it.
+    void failed(const QString& message);
     void modalOpenChanged();
     void dialogsDismissed();
     void notedOutsideChanged();
@@ -215,11 +213,9 @@ private:
     QString m_dosiCanvasComputer;
     QStringList m_notedOutside;
     QVariantMap m_dismissedNotes;
-    QString m_error;
 
     /// Takes a choice that stays after a restart. False when it is the one already.
     bool keep(bool& held, bool value, const QString& key);
-    void fail(const QString& error);
     [[nodiscard]] QJsonObject origin(const QString& id) const;
     [[nodiscard]] QJsonObject showing(const QString& id) const;
     /// Takes an action on the stage, and gives what else it did.

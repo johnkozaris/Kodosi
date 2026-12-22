@@ -54,8 +54,6 @@ qt_add_library(kodosi-application STATIC
     app/ApplicationLifecycleModel.hpp
     app/AppActivation.cpp
     app/AppActivation.hpp
-    app/DeepLinkRouter.cpp
-    app/DeepLinkRouter.hpp
     logging/PerformanceSpan.cpp
     logging/PerformanceSpan.hpp
     logging/QtLogForwarder.cpp
@@ -167,8 +165,6 @@ qt_add_library(kodosi-desktop-integration STATIC
     platform/DesktopFileIntegration.hpp
     platform/DesktopTray.cpp
     platform/DesktopTray.hpp
-    platform/NotificationText.cpp
-    platform/NotificationText.hpp
     platform/Presence.cpp
     platform/Presence.hpp
     platform/System.hpp

@@ -1,30 +1,11 @@
 #include "platform/SessionNotifications.hpp"
 
-#include "platform/NotificationText.hpp"
 #include "presentation/SessionCatalogModel.hpp"
 #include "runtime/CommandSink.hpp"
-
-#include <optional>
 
 using namespace Qt::StringLiterals;
 
 namespace kodosi {
-namespace {
-
-const auto keyPrefix = u"terminal:"_s;
-
-std::optional<NotificationCue> cueOf(const QString& cue)
-{
-    if (cue == "sound"_L1)
-        return NotificationCue::Sound;
-    if (cue == "banner"_L1)
-        return NotificationCue::Banner;
-    if (cue == "list"_L1)
-        return NotificationCue::List;
-    return std::nullopt;
-}
-
-}
 
 SessionNotifications::SessionNotifications(CommandSink& commands, SessionCatalogModel& sessions, DesktopNotificationDriver& driver)
     : m_sessions(sessions)
@@ -33,27 +14,21 @@ SessionNotifications::SessionNotifications(CommandSink& commands, SessionCatalog
     commands.hear("term.attention"_L1, this, [this](const QJsonObject& event) {
         const auto id = event["sessionId"_L1].toString();
         if (const auto* session = m_sessions.session(id))
-            post({ .sessionId = id, .runtimeIncarnationId = session->incarnationId, .origin = Origin::Mark },
-                notificationPlainText(session->attentionText, 240), event);
+            post(id, {}, session->attentionText, event);
     });
     commands.hear("term.notification"_L1, this, [this](const QJsonObject& event) {
         const auto id = event["sessionId"_L1].toString();
-        const auto* session = m_sessions.session(id);
-        auto heading = notificationPlainText(event["title"_L1].toString(), 160);
-        if (session && heading == notificationPlainText(session->name, 160))
-            heading.clear();
-        const auto text = notificationPlainText(event["body"_L1].toString(), 240);
-        post({ .sessionId = id, .runtimeIncarnationId = event["runtimeIncarnationId"_L1].toString(), .origin = Origin::Program },
-            heading.isEmpty() || text.isEmpty() ? heading + text : heading + u" · "_s + text, event);
+        QStringList words { event["title"_L1].toString().simplified(), event["body"_L1].toString().simplified() };
+        if (const auto* session = m_sessions.session(id); session && words.first() == session->name.simplified())
+            words.removeFirst();
+        words.removeAll(QString {});
+        post(id, event["runtimeIncarnationId"_L1].toString(), words.join(u" · "_s), event);
     });
-    connect(&driver, &DesktopNotificationDriver::activated, this, [this](const QString& key, const QString& activationToken) {
-        const auto id = m_contexts.value(key).sessionId;
-        if (id.isEmpty())
-            return;
-        remove(key);
+    connect(&driver, &DesktopNotificationDriver::activated, this, [this](const QString& id, const QString& activationToken) {
+        withdraw(id);
         emit sessionRequested(id, activationToken);
     });
-    connect(&driver, &DesktopNotificationDriver::notificationClosed, this, [this](const QString& key) { m_contexts.remove(key); });
+    connect(&driver, &DesktopNotificationDriver::closed, this, [this](const QString& id) { m_shown.remove(id); });
     connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &SessionNotifications::prune);
     connect(&sessions, &SessionCatalogModel::attentionChanged, this, &SessionNotifications::prune);
 }
@@ -63,45 +38,44 @@ void SessionNotifications::setNotifies(bool notifies)
     m_notifies = notifies;
     if (notifies)
         return;
-    for (const auto& key : m_contexts.keys())
-        remove(key);
+    for (const auto& id : m_shown.keys())
+        withdraw(id);
 }
 
-void SessionNotifications::post(const Context& context, const QString& body, const QJsonObject& event)
+void SessionNotifications::post(const QString& sessionId, const QString& run, const QString& body, const QJsonObject& event)
 {
-    const auto cue = cueOf(event["cue"_L1].toString());
-    if (!m_notifies || !cue || !current(context))
+    const auto cue = event["cue"_L1].toString();
+    if (!m_notifies || !stands(sessionId, run))
         return;
-    const auto* session = m_sessions.session(context.sessionId);
-    const auto key = keyPrefix + context.sessionId;
-    m_contexts.insert(key, context);
-    m_driver.post({ .key = key, .title = notificationPlainText(session->name, 160), .body = body, .sessionId = context.sessionId,
-        .computer = session->hostDeviceId, .cue = *cue });
+    m_shown.insert(sessionId, run);
+    m_driver.post({ .sessionId = sessionId, .title = m_sessions.session(sessionId)->name.simplified().left(160),
+        .body = body.simplified().left(320),
+        .cue = cue == "sound"_L1 ? NotificationCue::Sound
+            : cue == "banner"_L1 ? NotificationCue::Banner
+                                 : NotificationCue::List });
 }
 
-void SessionNotifications::remove(const QString& key)
+void SessionNotifications::withdraw(const QString& sessionId)
 {
-    m_contexts.remove(key);
-    m_driver.withdraw(key);
+    m_shown.remove(sessionId);
+    m_driver.withdraw(sessionId);
 }
 
 void SessionNotifications::prune()
 {
-    const auto contexts = m_contexts;
-    for (const auto& [key, context] : contexts.asKeyValueRange()) {
-        if (!current(context))
-            remove(key);
+    const auto shown = m_shown;
+    for (const auto& [id, run] : shown.asKeyValueRange()) {
+        if (!stands(id, run))
+            withdraw(id);
     }
 }
 
-bool SessionNotifications::current(const Context& context) const
+bool SessionNotifications::stands(const QString& sessionId, const QString& run) const
 {
-    const auto* session = m_sessions.session(context.sessionId);
-    if (!m_sessions.hasAuthoritativeSnapshot() || !session || !m_sessions.attention().contains(context.sessionId))
+    const auto* session = m_sessions.session(sessionId);
+    if (!m_sessions.hasAuthoritativeSnapshot() || !session || !m_sessions.attention().contains(sessionId))
         return false;
-    if (context.origin == Origin::Mark)
-        return !session->waiting.isEmpty();
-    return session->local() && session->incarnationId == context.runtimeIncarnationId;
+    return run.isEmpty() ? !session->waiting.isEmpty() : session->local() && session->incarnationId == run;
 }
 
 }

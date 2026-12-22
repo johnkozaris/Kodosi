@@ -21,25 +21,19 @@ public:
     void setNotifies(bool notifies);
 
 signals:
-    void sessionRequested(QString sessionId, QString activationToken);
+    void sessionRequested(const QString& sessionId, const QString& activationToken);
 
 private:
-    enum class Origin { Mark, Program };
-    struct Context {
-        QString sessionId;
-        QString runtimeIncarnationId;
-        Origin origin = Origin::Mark;
-    };
-
     SessionCatalogModel& m_sessions;
     DesktopNotificationDriver& m_driver;
-    QHash<QString, Context> m_contexts;
+    /// By session, the run whose program sent the notification. Empty when the session itself waits for the person.
+    QHash<QString, QString> m_shown;
     bool m_notifies = true;
 
-    void post(const Context& context, const QString& body, const QJsonObject& event);
-    void remove(const QString& key);
+    void post(const QString& sessionId, const QString& run, const QString& body, const QJsonObject& event);
+    void withdraw(const QString& sessionId);
     void prune();
-    [[nodiscard]] bool current(const Context& context) const;
+    [[nodiscard]] bool stands(const QString& sessionId, const QString& run) const;
 };
 
 }

@@ -66,7 +66,7 @@ DesktopStateModel::DesktopStateModel(std::unique_ptr<QSettings> settings, Sessio
 {
     m_stage.insert("layout"_L1, m_mode == Grid ? u"grid"_s : u"single"_s);
     for (const auto* place : { &m_place, &m_notesPlace })
-        connect(place, &WindowPlace::notSaved, this, [this] { fail(tr("Kodosi could not save the window preferences.")); });
+        connect(place, &WindowPlace::notSaved, this, [this] { emit failed(tr("Kodosi could not save the window preferences.")); });
     connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &DesktopStateModel::reconcile);
     connect(&sessions, &SessionCatalogModel::attentionChanged, this, [this] {
         if (m_groupUnreads)
@@ -228,14 +228,13 @@ bool DesktopStateModel::stageSession(const QString& id, bool revealStage)
     const auto effects = step(showing(id));
     if (!m_staged.contains(id)) {
         if (holds(effects, "full"_L1))
-            fail(tr("Six sessions are open. Minimize one to open another."));
+            emit failed(tr("Six sessions are open. Minimize one to open another."));
         return false;
     }
     for (const auto& leaving : named(effects, "madeRoom"_L1))
         emit madeRoom(leaving);
     if (revealStage)
         setActiveView(Sessions);
-    clearError();
     return true;
 }
 
@@ -248,7 +247,7 @@ bool DesktopStateModel::roomFor(const QString& id)
 {
     if (hasRoom(id))
         return true;
-    fail(tr("Six sessions are open. Minimize one to open another."));
+    emit failed(tr("Six sessions are open. Minimize one to open another."));
     return false;
 }
 
@@ -257,14 +256,12 @@ bool DesktopStateModel::selectSession(const QString& id)
     if (!m_staged.contains(id))
         return stageSession(id, false);
     step(act(u"select"_s, id));
-    clearError();
     return true;
 }
 
 void DesktopStateModel::selectAdjacentSession(int offset)
 {
     step(act(u"step"_s, {}, { { u"offset"_s, offset } }));
-    clearError();
 }
 
 void DesktopStateModel::setStageLayoutMode(StageLayoutMode mode)
@@ -488,18 +485,6 @@ void DesktopStateModel::dismissDialogs()
 {
     if (modalOpen())
         emit dialogsDismissed();
-}
-
-void DesktopStateModel::fail(const QString& error)
-{
-    m_error = error;
-    emit lastErrorChanged();
-}
-
-void DesktopStateModel::clearError()
-{
-    if (!m_error.isEmpty())
-        fail({});
 }
 
 void DesktopStateModel::noteOutside(const QString& id)

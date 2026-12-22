@@ -29,6 +29,7 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
 {
     connect(&commands, &CommandSink::accountChanged, this, &Workspace::forgetAccount);
     connect(&commands, &CommandSink::failed, this, &Workspace::setError);
+    connect(&desktop, &DesktopStateModel::failed, this, &Workspace::setError);
     // The next thing that the person does takes the last problem away.
     connect(&m_projects, &ProjectsModel::asked, this, &Workspace::clearError);
     connect(&m_sessionActions, &SessionActionsModel::asked, this, &Workspace::clearError);
@@ -77,7 +78,7 @@ void Workspace::setError(const QString& error)
     emit errorChanged();
 }
 
-void Workspace::forgetAccount(const CommandSink::Account& before)
+void Workspace::forgetAccount()
 {
     const auto now = m_commands.account();
     if (now == CommandSink::Account {})
@@ -88,8 +89,7 @@ void Workspace::forgetAccount(const CommandSink::Account& before)
     m_projects.reset();
     m_dosi.reset();
     m_sharing.reset();
-    // A link that came before anyone signed in waits for the sign-in.
-    m_sessionActions.reset(!before.userId.isEmpty());
+    m_sessionActions.reset();
     m_account.reset();
     m_desktop.switchAccount(now.userId);
     m_sessions.reset();
@@ -120,7 +120,6 @@ void Workspace::settle(const QJsonObject& event)
         setError(tr("This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban."));
     restoreSessions();
     refresh();
-    m_sessionActions.activatePendingLink();
 }
 
 void Workspace::refresh()
@@ -241,7 +240,7 @@ void Workspace::viewDosiCanvas()
     }
     if (!id.isEmpty()) {
         m_sessions.setVisible(id, true);
-        m_sessionActions.openRemote(id, true);
+        m_sessionActions.openRemote(id);
     }
 }
 

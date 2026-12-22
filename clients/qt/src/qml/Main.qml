@@ -11,7 +11,7 @@ ApplicationWindow {
     id: window
 
     readonly property bool modalOpen: Models.DesktopState.modalOpen || Models.DesktopFiles.busy
-    readonly property string notice: Models.AppState.error || Models.DesktopState.lastError || Models.DesktopFiles.errorMessage
+    readonly property string notice: Models.AppState.error
     readonly property bool updateNotice: Models.ApplicationLifecycle.updateInstalled && !updateNoticeDismissed
     property bool updateNoticeDismissed: false
     readonly property string updateText: Qt.platform.os === "windows" && Models.ApplicationLifecycle.hostForeground
@@ -40,63 +40,43 @@ ApplicationWindow {
             : qsTr("This computer needs approval before it can share.");
     }
 
-    function clearNotice(): void {
-        Models.AppState.clearError();
-        Models.DesktopState.clearError();
-        Models.DesktopFiles.clearError();
+    /// A page or a sheet that is made when someone first needs it.
+    component Later: Loader {
+        active: false
+
+        function made(): QtObject {
+            active = true;
+            return item;
+        }
     }
+    component Page: Later {
+        required property int view
+        readonly property bool current: Models.DesktopState.activeView === view
+
+        onCurrentChanged: if (current) active = true
+        Component.onCompleted: if (current) active = true
+    }
+
     function openLauncher(projectId: string): void {
-        const stage = stageLoader.item as SessionStage;
+        const stage = stagePage.item as SessionStage;
         if (!projectId && Models.DesktopState.activeView === Models.DesktopState.Sessions && !views.dosiCanvas && stage && stage.focusLauncher())
             return;
-        window.launcherSheet().openFor(projectId);
+        (launcherSheet.made() as LauncherSheet).openFor(projectId);
     }
-    function sessionDetails(): SessionDetails {
-        detailsLoader.active = true;
-        return detailsLoader.item as SessionDetails;
+    function showDetails(sessionId: string): void {
+        (detailsSheet.made() as SessionDetails).openSession(sessionId);
     }
-    function shareSheet(): ShareSheet {
-        shareLoader.active = true;
-        return shareLoader.item as ShareSheet;
+    function showSharing(sessionId: string): void {
+        (shareSheet.made() as ShareSheet).openSession(sessionId);
     }
-    function historyView(): HistoryView {
-        historyLoader.active = true;
-        return historyLoader.item as HistoryView;
+    function showHistory(): void {
+        (historySheet.made() as HistoryView).openModal();
     }
-    function machinesSheet(): MachinesSheet {
-        machinesLoader.active = true;
-        return machinesLoader.item as MachinesSheet;
-    }
-    function launcherSheet(): LauncherSheet {
-        launcherLoader.active = true;
-        return launcherLoader.item as LauncherSheet;
-    }
-    function commandPalette(): CommandPalette {
-        paletteLoader.active = true;
-        return paletteLoader.item as CommandPalette;
-    }
-    function aboutDialog(): AboutDialog {
-        aboutLoader.active = true;
-        return aboutLoader.item as AboutDialog;
-    }
-    function signInSheet(): SignInSheet {
-        signInLoader.active = true;
-        return signInLoader.item as SignInSheet;
-    }
-    function quitDialog(): QuitDialog {
-        quitLoader.active = true;
-        return quitLoader.item as QuitDialog;
-    }
-    function keepRunningQuestion(): KeepRunningQuestion {
-        keepRunningLoader.active = true;
-        return keepRunningLoader.item as KeepRunningQuestion;
-    }
-    function projectsView(): ProjectsView {
-        projectsLoader.active = true;
-        return projectsLoader.item as ProjectsView;
+    function askToQuit(restarts: bool): void {
+        (quitQuestion.made() as QuitDialog).request(restarts);
     }
     function openNewProject(): void {
-        window.projectsView().openCreate();
+        (projectsPage.made() as ProjectsView).openCreate();
     }
     function openTerminalBeside(direction: string): void {
         const id = Models.SessionTiling.neighbor(Models.DesktopState.selectedSessionId, direction);
@@ -109,7 +89,10 @@ ApplicationWindow {
     }
     function selectAdjacentSession(offset: int): void {
         Models.DesktopState.selectAdjacentSession(offset);
-        (stageLoader.item as SessionStage)?.scheduleTerminalFocus();
+        focusStage();
+    }
+    function focusStage(): void {
+        (stagePage.item as SessionStage)?.scheduleTerminalFocus();
     }
     function comeToFront(): void {
         if (!window.active)
@@ -121,162 +104,88 @@ ApplicationWindow {
         return desktop.dosiOpen && desktop.sidebarOpen && Models.Dosi.thread.count > 0
             && (desktop.dosiTakesKeys || Models.AppState.frontSessionId().length === 0);
     }
+    function closeInFront(): void {
+        const id = Models.DesktopState.selectedSessionId;
+        if (views.dosiCanvas)
+            Models.DesktopState.dosiCanvasShown = false;
+        else
+            closeConfirmation.ask(id, Models.Sessions.presentationForSession(id).name || "");
+    }
     /// Whether a command of Models.Shortcuts can run now.
     function canPerform(command: string): bool {
         const desktop = Models.DesktopState;
+        const front = Models.AppState.frontSessionId();
+        const session = Models.Sessions.presentationForSession(front);
         const stage = desktop.activeView === Models.DesktopState.Sessions && !views.dosiCanvas;
         const selected = stage && desktop.selectedSessionId.length > 0;
-        const front = Models.AppState.frontSessionId();
-        switch (command) {
-        case "close":
-            return selected || views.dosiCanvas;
-        case "minimize":
-        case "zoom":
-        case "details":
-        case "leftTerminal":
-        case "rightTerminal":
-        case "upTerminal":
-        case "downTerminal":
-            return selected;
-        case "previousTerminal":
-        case "nextTerminal":
-        case "numberedTerminal":
-            return stage && desktop.stagedSessionIds.length > 0;
-        case "layout":
-            return stage;
-        case "share":
-        case "canvas":
-        case "canvasFiles":
-            return front.length > 0;
-        case "canvasBrowser":
-            return Models.Sessions.presentationForSession(front).canControl === true;
-        case "face":
-            return Models.Sessions.presentationForSession(front).canSwitchFace === true;
-        case "findInChat":
-            return front.length > 0 || window.findsInDosi();
-        case "newProject":
-            return window.accountReady;
-        case "dosi":
-            return desktop.dosiOn;
-        case "stopDosi":
-            return Models.Dosi.busy && desktop.dosiOpen && desktop.sidebarOpen;
-        case "notes":
-            return notes.offered;
-        default:
-            return true;
-        }
+        const staged = stage && desktop.stagedSessionIds.length > 0;
+        const possible = {
+            close: selected || views.dosiCanvas,
+            minimize: selected,
+            zoom: selected,
+            details: selected,
+            leftTerminal: selected,
+            rightTerminal: selected,
+            upTerminal: selected,
+            downTerminal: selected,
+            previousTerminal: staged,
+            nextTerminal: staged,
+            numberedTerminal: staged,
+            layout: stage,
+            share: front.length > 0,
+            canvas: front.length > 0,
+            canvasFiles: front.length > 0,
+            canvasBrowser: session.canControl === true,
+            face: session.canSwitchFace === true,
+            findInChat: front.length > 0 || window.findsInDosi(),
+            newProject: window.accountReady,
+            dosi: desktop.dosiOn,
+            stopDosi: Models.Dosi.busy && desktop.dosiOpen && desktop.sidebarOpen,
+            notes: notes.offered
+        };
+        return possible[command] ?? true;
     }
     /// Runs a command of Models.Shortcuts. The digit is for "Session 1 to 9".
     function perform(command: string, number: int): void {
         const desktop = Models.DesktopState;
         const front = Models.AppState.frontSessionId();
-        switch (command) {
-        case "newTerminal":
-            window.openLauncher("");
-            break;
-        case "sameAgent":
-            Models.SessionActions.createSameAgent();
-            break;
-        case "quickTerminal":
-            Models.SessionActions.createQuick();
-            break;
-        case "resume":
-            window.historyView().openModal();
-            break;
-        case "close":
-            if (views.dosiCanvas)
-                desktop.dosiCanvasShown = false;
-            else
-                closeConfirmation.ask(desktop.selectedSessionId, Models.Sessions.presentationForSession(desktop.selectedSessionId).name || "");
-            break;
-        case "minimize":
-            Models.SessionActions.minimize(desktop.selectedSessionId);
-            break;
-        case "zoom":
-            desktop.toggleFocusForSelectedSession();
-            break;
-        case "details":
-            window.sessionDetails().openSession(desktop.selectedSessionId);
-            break;
-        case "share":
-            if (Models.Sessions.presentationForSession(front).isOwner === true)
-                window.shareSheet().openSession(front);
-            else
-                window.sessionDetails().openSession(front);
-            break;
-        case "findInChat":
-            if (window.findsInDosi())
-                desktop.dosiFindRequested();
-            else
-                desktop.findRequested(front);
-            break;
-        case "face":
-            Models.SessionActions.pickFace(front, Models.Sessions.presentationForSession(front).shownFace === "chat" ? "terminal" : "chat");
-            break;
-        case "canvas":
-            if (Models.AppState.canvasOpen(front))
-                Models.AppState.closeCanvas(front);
-            else
-                Models.AppState.openCanvas(front);
-            break;
-        case "canvasFiles":
-            Models.AppState.openCanvas(front, "files");
-            break;
-        case "canvasBrowser":
-            Models.AppState.openCanvas(front, "browser");
-            break;
-        case "previousTerminal":
-            window.selectAdjacentSession(-1);
-            break;
-        case "nextTerminal":
-            window.selectAdjacentSession(1);
-            break;
-        case "leftTerminal":
-        case "rightTerminal":
-        case "upTerminal":
-        case "downTerminal":
-            window.openTerminalBeside(command.slice(0, -"Terminal".length));
-            break;
-        case "numberedTerminal":
-            window.openNumberedTerminal(number);
-            break;
-        case "layout":
-            desktop.setStageLayoutMode(desktop.stageLayoutMode === Models.DesktopState.Focus ? Models.DesktopState.Grid : Models.DesktopState.Focus);
-            break;
-        case "goTo":
-            window.commandPalette().open();
-            break;
-        case "newProject":
-            window.openNewProject();
-            break;
-        case "sidebar":
-            desktop.sidebarOpen = !desktop.sidebarOpen;
-            break;
-        case "dosi":
-            if (Models.Dosi.state === "unavailable")
-                desktop.showSettings(Models.DesktopState.Dosi);
-            else
-                desktop.toggleDosi();
-            break;
-        case "stopDosi":
-            Models.Dosi.stop();
-            break;
-        case "notes":
-            notes.open();
-            break;
-        case "machines":
-            window.machinesSheet().openAt("");
-            break;
-        case "friends":
-            desktop.togglePage(Models.DesktopState.People);
-            break;
-        case "settings":
-            desktop.togglePage(Models.DesktopState.Settings);
-            break;
-        case "fullScreen":
-            window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen;
-            break;
-        }
+        const session = Models.Sessions.presentationForSession(front);
+        const commands = {
+            newTerminal: () => window.openLauncher(""),
+            sameAgent: () => Models.SessionActions.createSameAgent(),
+            quickTerminal: () => Models.SessionActions.createQuick(),
+            resume: () => window.showHistory(),
+            close: () => window.closeInFront(),
+            minimize: () => Models.SessionActions.minimize(desktop.selectedSessionId),
+            zoom: () => desktop.toggleFocusForSelectedSession(),
+            details: () => window.showDetails(desktop.selectedSessionId),
+            share: () => session.isOwner === true ? window.showSharing(front) : window.showDetails(front),
+            findInChat: () => window.findsInDosi() ? desktop.dosiFindRequested() : desktop.findRequested(front),
+            face: () => Models.SessionActions.pickFace(front, session.shownFace === "chat" ? "terminal" : "chat"),
+            canvas: () => Models.AppState.canvasOpen(front) ? Models.AppState.closeCanvas(front) : Models.AppState.openCanvas(front),
+            canvasFiles: () => Models.AppState.openCanvas(front, "files"),
+            canvasBrowser: () => Models.AppState.openCanvas(front, "browser"),
+            previousTerminal: () => window.selectAdjacentSession(-1),
+            nextTerminal: () => window.selectAdjacentSession(1),
+            leftTerminal: () => window.openTerminalBeside("left"),
+            rightTerminal: () => window.openTerminalBeside("right"),
+            upTerminal: () => window.openTerminalBeside("up"),
+            downTerminal: () => window.openTerminalBeside("down"),
+            numberedTerminal: () => window.openNumberedTerminal(number),
+            layout: () => desktop.setStageLayoutMode(desktop.stageLayoutMode === Models.DesktopState.Focus
+                ? Models.DesktopState.Grid : Models.DesktopState.Focus),
+            goTo: () => (commandPalette.made() as CommandPalette).open(),
+            newProject: () => window.openNewProject(),
+            sidebar: () => desktop.sidebarOpen = !desktop.sidebarOpen,
+            dosi: () => Models.Dosi.state === "unavailable" ? desktop.showSettings(Models.DesktopState.Dosi) : desktop.toggleDosi(),
+            stopDosi: () => Models.Dosi.stop(),
+            notes: () => notes.open(),
+            machines: () => (machinesSheet.made() as MachinesSheet).openAt(""),
+            friends: () => desktop.togglePage(Models.DesktopState.People),
+            settings: () => desktop.togglePage(Models.DesktopState.Settings),
+            fullScreen: () => window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
+        };
+        commands[command]();
     }
 
     color: KodosiTheme.ground
@@ -295,13 +204,14 @@ ApplicationWindow {
         if (Models.Tray.available && !Models.DesktopSettings.keepRunningChosen
                 && !Models.ApplicationLifecycle.hostForeground
                 && Models.Sessions.sessions.some(session => session.kind === "local")) {
-            window.keepRunningQuestion().open();
+            (keepRunningQuestion.made() as KeepRunningQuestion).open();
         } else if (Models.DesktopSettings.keepRunning) {
             window.hide();
         } else {
-            window.quitDialog().request(false);
+            window.askToQuit(false);
         }
     }
+    onNoticeChanged: if (noticeTimer.running) noticeTimer.restart()
 
     Connections {
         function onNotesRequested() {
@@ -313,7 +223,7 @@ ApplicationWindow {
                 Models.Canvas.desktopIntent(session, { "do": "stop", run: Models.Canvas.desktopWindows[session].run });
         }
         function onQuitRequested() {
-            window.quitDialog().request(false);
+            window.askToQuit(false);
         }
 
         target: Models.Tray
@@ -330,23 +240,21 @@ ApplicationWindow {
     }
     Connections {
         function onRestartOffered() {
-            window.quitDialog().request(true);
+            window.askToQuit(true);
         }
 
         target: Models.ApplicationLifecycle
     }
-    Loader {
-        id: quitLoader
-        active: false
+    Later {
+        id: quitQuestion
         sourceComponent: QuitDialog {
             objectName: "window.quit"
 
             onAboutToShow: Models.DesktopState.bringToFront()
         }
     }
-    Loader {
-        id: keepRunningLoader
-        active: false
+    Later {
+        id: keepRunningQuestion
         sourceComponent: KeepRunningQuestion {
             onKept: window.hide()
         }
@@ -413,15 +321,15 @@ ApplicationWindow {
                 titleBar: window.drawsTitleBar
                 notesOffered: notes.offered
 
-                onDetailsRequested: sessionId => window.sessionDetails().openSession(sessionId)
-                onShareRequested: sessionId => window.shareSheet().openSession(sessionId)
+                onDetailsRequested: sessionId => window.showDetails(sessionId)
+                onShareRequested: sessionId => window.showSharing(sessionId)
                 onNewTerminalRequested: window.openLauncher("")
-                onResumeRequested: window.historyView().openModal()
-                onPaletteRequested: window.commandPalette().open()
+                onResumeRequested: window.showHistory()
+                onPaletteRequested: (commandPalette.made() as CommandPalette).open()
                 onNewProjectRequested: window.openNewProject()
-                onAboutRequested: window.aboutDialog().open()
+                onAboutRequested: (aboutDialog.made() as AboutDialog).open()
                 onNotesRequested: notes.open()
-                onMachinesRequested: computer => window.machinesSheet().openAt(computer)
+                onMachinesRequested: computer => (machinesSheet.made() as MachinesSheet).openAt(computer)
             }
             Item {
                 Layout.fillHeight: true
@@ -446,43 +354,31 @@ ApplicationWindow {
                     anchors.margins: 1
                     currentIndex: dosiCanvas ? 4 : Models.DesktopState.activeView
 
-                    Loader {
-                        id: stageLoader
-                        readonly property bool current: Models.DesktopState.activeView === Models.DesktopState.Sessions
-                        active: false
-                        onCurrentChanged: if (current) active = true
-                        Component.onCompleted: if (current) active = true
+                    Page {
+                        id: stagePage
+                        view: Models.DesktopState.Sessions
                         sourceComponent: SessionStage {
                             interactionEnabled: !window.modalOpen && Models.DesktopState.activeView === Models.DesktopState.Sessions && !views.dosiCanvas
-                            onInspectSessionRequested: id => window.sessionDetails().openSession(id)
-                            onResumeRequested: window.historyView().openModal()
-                            onShareSessionRequested: id => window.shareSheet().openSession(id)
+                            onInspectSessionRequested: id => window.showDetails(id)
+                            onResumeRequested: window.showHistory()
+                            onShareSessionRequested: id => window.showSharing(id)
                         }
                     }
-                    Loader {
-                        id: projectsLoader
-                        readonly property bool current: Models.DesktopState.activeView === Models.DesktopState.Projects
-                        active: false
-                        onCurrentChanged: if (current) active = true
-                        Component.onCompleted: if (current) active = true
+                    Page {
+                        id: projectsPage
+                        view: Models.DesktopState.Projects
                         sourceComponent: ProjectsView {
                             onNewTerminalRequested: projectId => window.openLauncher(projectId)
-                            onInspectSessionRequested: id => window.sessionDetails().openSession(id)
-                            onShareSessionRequested: id => window.shareSheet().openSession(id)
+                            onInspectSessionRequested: id => window.showDetails(id)
+                            onShareSessionRequested: id => window.showSharing(id)
                         }
                     }
-                    Loader {
-                        readonly property bool current: Models.DesktopState.activeView === Models.DesktopState.People
-                        active: false
-                        onCurrentChanged: if (current) active = true
-                        Component.onCompleted: if (current) active = true
+                    Page {
+                        view: Models.DesktopState.People
                         sourceComponent: PeopleView {}
                     }
-                    Loader {
-                        readonly property bool current: Models.DesktopState.activeView === Models.DesktopState.Settings
-                        active: false
-                        onCurrentChanged: if (current) active = true
-                        Component.onCompleted: if (current) active = true
+                    Page {
+                        view: Models.DesktopState.Settings
                         sourceComponent: SettingsView {}
                     }
                     Loader {
@@ -492,69 +388,38 @@ ApplicationWindow {
                 }
                 NoticePill {
                     id: appNotice
-                    readonly property bool shown: window.updateNotice || window.notice.length > 0
 
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.top
-                    anchors.topMargin: shown ? 10 : -height
-                    width: Math.min(implicitWidth, parent.width - 80)
-                    height: implicitHeight
-                    opacity: shown ? 1 : 0
-                    visible: opacity > 0
+                    shown: window.updateNotice || window.notice.length > 0
                     identifier: "window.error"
                     text: window.updateNotice ? window.updateText : window.notice
                     actionText: window.updateNotice ? qsTr("Restart") : ""
-
-                    Behavior on anchors.topMargin { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
-                    Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
-
-                    onActionClicked: window.quitDialog().request(true)
+                    onActionClicked: window.askToQuit(true)
                     onDismissed: {
-                        if (window.updateNotice) {
+                        if (window.updateNotice)
                             window.updateNoticeDismissed = true;
-                            return;
-                        }
-                        window.clearNotice();
+                        else
+                            Models.AppState.clearError();
                     }
 
                     Timer {
-                        id: noticeDismissTimer
+                        id: noticeTimer
                         interval: 8000
                         running: !window.updateNotice && window.notice.length > 0
-                        onTriggered: window.clearNotice()
-                    }
-                    Connections {
-                        target: window
-                        function onNoticeChanged(): void {
-                            if (!window.updateNotice && window.notice.length > 0)
-                                noticeDismissTimer.restart();
-                        }
+                        onTriggered: Models.AppState.clearError()
                     }
                     Connections {
                         target: Models.DesktopState
-                        function onActiveViewChanged(): void { window.clearNotice(); }
-                        function onSelectedSessionIdChanged(): void { window.clearNotice(); }
+                        function onActiveViewChanged(): void { Models.AppState.clearError(); }
+                        function onSelectedSessionIdChanged(): void { Models.AppState.clearError(); }
                     }
                 }
                 NoticePill {
-                    readonly property bool shown: window.deviceNotice.length > 0 && !appNotice.shown
-
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.top
-                    anchors.topMargin: shown ? 10 : -height
-                    width: Math.min(implicitWidth, parent.width - 80)
-                    height: implicitHeight
-                    opacity: shown ? 1 : 0
-                    visible: opacity > 0
+                    shown: window.deviceNotice.length > 0 && !appNotice.shown
                     identifier: "window.devices"
                     sign: Models.Sessions.signNamed("hand")
                     text: window.deviceNotice
                     actionText: window.accountReady ? (Models.Devices.waitingReset.resetId !== undefined ? qsTr("Review…") : qsTr("Approve…"))
                         : Models.Devices.approvalCode.length > 0 ? qsTr("Show code") : qsTr("Open Settings")
-
-                    Behavior on anchors.topMargin { NumberAnimation { duration: KodosiTheme.motionSpring; easing.type: Easing.OutBack; easing.overshoot: KodosiTheme.overshoot } }
-                    Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
-
                     onActionClicked: Models.DesktopState.showSettings(Models.DesktopState.Account, window.accountReady)
                     onDismissed: {
                         if (window.accountReady)
@@ -629,14 +494,13 @@ ApplicationWindow {
     }
     Connections {
         function onActivated(sessionId: string) {
-            const currentStage = stageLoader.item as SessionStage;
-            if (currentStage) currentStage.scheduleTerminalFocus();
+            window.focusStage();
         }
 
         target: Models.SessionActions
     }
     KeyboardRest {
-        onRested: (stageLoader.item as SessionStage)?.scheduleTerminalFocus()
+        onRested: window.focusStage()
     }
     Item {
         id: documentParking
@@ -650,65 +514,57 @@ ApplicationWindow {
             DocumentViews.closeAll()
         }
     }
-    Loader {
-        id: detailsLoader
-        active: false
+    Later {
+        id: detailsSheet
         sourceComponent: SessionDetails {
-            onShareRequested: sessionId => window.shareSheet().openSession(sessionId)
+            onShareRequested: sessionId => window.showSharing(sessionId)
         }
     }
-    Loader {
-        id: shareLoader
-        active: false
+    Later {
+        id: shareSheet
         sourceComponent: ShareSheet {}
     }
-    Loader {
-        id: historyLoader
-        active: false
+    Later {
+        id: historySheet
         sourceComponent: HistoryView {}
     }
-    Loader {
-        id: machinesLoader
-        active: false
+    Later {
+        id: machinesSheet
         sourceComponent: MachinesSheet {}
     }
-    Loader {
-        id: launcherLoader
-        active: false
+    Later {
+        id: launcherSheet
         sourceComponent: LauncherSheet {
-            onResumeRequested: window.historyView().openModal()
+            onResumeRequested: window.showHistory()
         }
     }
     Timer {
         interval: 1000
         running: true
 
-        onTriggered: launcherLoader.active = true
+        onTriggered: launcherSheet.active = true
     }
-    Loader {
-        id: paletteLoader
-        active: false
+    Later {
+        id: commandPalette
         sourceComponent: CommandPalette {
             offers: command => window.canPerform(command)
             onCommandRequested: command => window.perform(command, 0)
         }
     }
-    Loader {
-        id: aboutLoader
-        active: false
+    Later {
+        id: aboutDialog
         sourceComponent: AboutDialog {}
     }
-    Loader {
-        id: signInLoader
-        active: false
+    Later {
+        id: signInSheet
         sourceComponent: SignInSheet {}
     }
     Connections {
         function onSignInRequested() {
-            window.signInSheet().open();
+            (signInSheet.made() as SignInSheet).open();
         }
         function onQuitRequested() {
-            window.quitDialog().request(false);
+            window.askToQuit(false);
         }
 
         target: Models.DesktopState

@@ -11,8 +11,8 @@ public:
     QStringList posted;
     QStringList withdrawn;
 
-    void post(const kodosi::DesktopNotification& notification) override { posted.append(notification.key); }
-    void withdraw(const QString& key) override { withdrawn.append(key); }
+    void post(const kodosi::DesktopNotification& notification) override { posted.append(notification.sessionId); }
+    void withdraw(const QString& sessionId) override { withdrawn.append(sessionId); }
 };
 }
 

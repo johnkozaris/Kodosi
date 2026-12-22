@@ -204,7 +204,7 @@ private slots:
             QVERIFY(started(bridge));
             say(u"system.ready"_s, {}, 0, { { u"host"_s, host } });
             QTRY_COMPARE(bridge.hostForeground(), stops == 0);
-            bridge.quit();
+            bridge.quit(false);
             QCOMPARE(runtime_fixture::hostStops, stops);
         }
     }
