@@ -97,7 +97,7 @@ private struct SessionScreenContent: View {
         let session = controller.session
         return TerminalLiveKey(
             connected: session?.isConnected == true,
-            canControl: session?.canControl == true && session?.waitsForConnection != true,
+            canControl: session?.canControl == true,
             incarnation: session?.incarnationId,
             rendered: controller.renderState == .rendered,
             chatting: chatting,

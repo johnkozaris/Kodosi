@@ -141,7 +141,7 @@ final class SessionController {
         }
         var current = presence
         current.rendered = session?.shownFace == .terminal && renderState == .rendered
-        current.canControl = session?.canControl == true && session?.waitsForConnection != true
+        current.canControl = session?.canControl == true
         if current != presence {
             presence = current
         }
