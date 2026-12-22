@@ -5,7 +5,7 @@ use std::{
 };
 
 use kodosi_os::{
-    fs::{read_private, write_private},
+    fs::{read_private, write_private, write_private_new},
     secrets::{SecretStore, system_store_available},
 };
 use zeroize::Zeroizing;
@@ -150,17 +150,25 @@ impl Secrets {
 
     fn remembered(&self) -> Result<Option<Place>> {
         let location = self.root.join(LOCATION_FILE);
-        match fs::read_to_string(&location) {
-            Ok(value) => match value.trim() {
-                IN_KEYCHAIN => Ok(Some(Place::System(self.system()))),
-                IN_FILES => Ok(Some(Place::Files)),
-                _ => Err(invalid(format!(
-                    "Kodosi cannot read where this computer keeps the sign-in: {}",
-                    location.display()
-                ))),
-            },
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
+        let unreadable = || {
+            invalid(format!(
+                "Kodosi cannot read where this computer keeps the sign-in: {}",
+                location.display()
+            ))
+        };
+        let metadata = match fs::symlink_metadata(&location) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        if !metadata.is_file() || metadata.len() > 64 {
+            return Err(unreadable());
+        }
+        let bytes = read_private(&location)?.ok_or_else(unreadable)?;
+        match std::str::from_utf8(&bytes).map(str::trim) {
+            Ok(IN_KEYCHAIN) => Ok(Some(Place::System(self.system()))),
+            Ok(IN_FILES) => Ok(Some(Place::Files)),
+            _ => Err(unreadable()),
         }
     }
 
@@ -205,14 +213,15 @@ impl Secrets {
             .map_err(|error| invalid(format!("{error}; the existing identity was not replaced")))
     }
 
-    fn remember(&self, place: Place) -> Result<()> {
+    fn remember(&self, place: Place) -> Result<Place> {
         let name = match place {
             Place::System(_) => IN_KEYCHAIN,
             Place::Files => IN_FILES,
         };
-        write_private(&self.root.join(LOCATION_FILE), name.as_bytes())?;
-        *self.lock_place()? = Some(place);
-        Ok(())
+        // Claim the location before writing the first secret. Never overwrite another writer's choice.
+        write_private_new(&self.root.join(LOCATION_FILE), name.as_bytes())?;
+        *self.lock_place()? = Some(place.clone());
+        Ok(place)
     }
 
     pub(crate) fn store(&self, key: &str, value: &str) -> Result<()> {
@@ -220,21 +229,19 @@ impl Secrets {
     }
 
     fn keep(&self, label: &str, value: &str, keychain: impl FnOnce() -> bool) -> Result<()> {
-        let (place, first) = match self.place()? {
-            Some(place) => (place, false),
-            None if keychain() => (Place::System(self.system()), true),
-            None => (Place::Files, true),
+        let place = match self.place()? {
+            Some(place) => place,
+            None if keychain() => self.remember(Place::System(self.system()))?,
+            None => self.remember(Place::Files)?,
         };
-        match &place {
+        match place {
             Place::System(system) => system
                 .store(label, value)
-                .map_err(|error| invalid(error.to_string()))?,
-            Place::Files => write_private(&self.root.join(label), value.as_bytes())?,
+                .map_err(|error| invalid(error.to_string())),
+            Place::Files => {
+                write_private(&self.root.join(label), value.as_bytes()).map_err(Into::into)
+            }
         }
-        if first {
-            self.remember(place)?;
-        }
-        Ok(())
     }
 
     pub(crate) fn delete(&self, key: &str) -> Result<()> {
@@ -371,6 +378,24 @@ mod tests {
             Some(Place::System(_))
         ));
         fs::write(root.join(LOCATION_FILE), "elsewhere").unwrap();
+        assert!(store.remembered().is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_location_of_private_credentials_must_itself_be_private() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+        let root = tempfile::tempdir().unwrap();
+        let store = Secrets::new(root.path().to_owned(), "test", true);
+        let location = root.path().join(LOCATION_FILE);
+        write_private(&location, IN_FILES.as_bytes()).unwrap();
+        fs::set_permissions(&location, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(store.remembered().is_err());
+        let target = root.path().join("elsewhere");
+        fs::rename(&location, &target).unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(target, location).unwrap();
         assert!(store.remembered().is_err());
     }
 
