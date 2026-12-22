@@ -91,6 +91,7 @@ struct Reply {
 
 #[derive(Deserialize)]
 struct ReplyError {
+    code: Option<i64>,
     message: String,
 }
 
@@ -361,6 +362,9 @@ fn answer(
         .remove(&id);
     if let Some(waiter) = waiter {
         let outcome = match error {
+            Some(error) if error.code == Some(-32602) => {
+                Err(Error::InvalidParameters(error.message))
+            }
             Some(error) => Err(Error::Engine(error.message)),
             None => Ok(result.unwrap_or_default()),
         };

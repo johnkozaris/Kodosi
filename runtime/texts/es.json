@@ -329,6 +329,7 @@
 "The sign-in took too long. Try again.": "El acceso ha tardado demasiado. Inténtalo de nuevo.",
 "The sign-in was cancelled.": "Se ha cancelado el acceso.",
 "The sign-in was declined.": "Se ha rechazado el acceso.",
+"The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data.": "El navegador no confirmó la copia. Vuelve a copiar esos inicios de sesión antes de eliminarlos o borra todos los datos de navegación.",
 "The sign-ins could not be read: {error}": "No se pudieron leer los accesos: {error}",
 "The task's repository is unavailable.": "El repositorio de esta tarea no está disponible.",
 "The terminal could not apply its new size.": "El terminal no ha podido aplicar su nuevo tamaño.",

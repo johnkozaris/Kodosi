@@ -815,8 +815,7 @@ impl Runtime {
                     })
                     .await
                     .map(|()| json!({})),
-                _ => {
-                    let status = browsers.status().await;
+                _ => browsers.status().await.map(|status| {
                     let sources: Vec<Value> = status
                         .sources
                         .iter()
@@ -828,7 +827,7 @@ impl Runtime {
                             })
                         })
                         .collect();
-                    Ok(json!({
+                    json!({
                         "sources": sources,
                         "sites": status.sites,
                         "engine": status.engine,
@@ -837,8 +836,8 @@ impl Runtime {
                         "crossSiteCookies": status.privacy.cross_site_cookies,
                         "adblock": status.privacy.adblock,
                         "excludedHosts": status.privacy.excluded_hosts,
-                    }))
-                }
+                    })
+                }),
             };
             Completion::Settings { command, result }
         });

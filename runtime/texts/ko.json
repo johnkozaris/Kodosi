@@ -329,6 +329,7 @@
 "The sign-in took too long. Try again.": "로그인이 너무 오래 걸렸어요. 다시 시도하세요.",
 "The sign-in was cancelled.": "로그인이 취소됐어요.",
 "The sign-in was declined.": "로그인이 거부됐어요.",
+"The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data.": "브라우저에서 복사를 확인하지 못했습니다. 해당 로그인 정보를 다시 복사한 후 삭제하거나 모든 인터넷 사용 기록을 삭제하세요.",
 "The sign-ins could not be read: {error}": "로그인 정보를 읽을 수 없어요: {error}",
 "The task's repository is unavailable.": "이 작업의 저장소는 사용할 수 없어요.",
 "The terminal could not apply its new size.": "터미널이 새 크기를 적용하지 못했어요.",

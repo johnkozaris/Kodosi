@@ -329,6 +329,7 @@
 "The sign-in took too long. Try again.": "Die Anmeldung hat zu lange gedauert. Versuche es erneut.",
 "The sign-in was cancelled.": "Die Anmeldung wurde abgebrochen.",
 "The sign-in was declined.": "Die Anmeldung wurde abgelehnt.",
+"The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data.": "Der Browser hat das Kopieren nicht bestätigt. Kopiere diese Anmeldungen erneut, bevor du sie entfernst, oder lösche alle Browserdaten.",
 "The sign-ins could not be read: {error}": "Die Anmeldungen konnten nicht gelesen werden: {error}",
 "The task's repository is unavailable.": "Das Repository dieser Aufgabe ist nicht verfügbar.",
 "The terminal could not apply its new size.": "Das Terminal konnte seine neue Größe nicht übernehmen.",

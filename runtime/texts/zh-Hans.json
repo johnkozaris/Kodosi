@@ -329,6 +329,7 @@
 "The sign-in took too long. Try again.": "登录耗时过长。请重试。",
 "The sign-in was cancelled.": "登录已取消。",
 "The sign-in was declined.": "登录被拒绝。",
+"The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data.": "浏览器未确认复制成功。请先重新复制这些登录信息再将其移除，或清除所有浏览数据。",
 "The sign-ins could not be read: {error}": "无法读取登录信息：{error}",
 "The task's repository is unavailable.": "此任务的仓库不可用。",
 "The terminal could not apply its new size.": "终端无法应用新尺寸。",

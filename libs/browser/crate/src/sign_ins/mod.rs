@@ -67,6 +67,8 @@ pub enum CopyError {
     Protected(String),
     #[error("The sign-ins could not be read: {0}")]
     Store(String),
+    #[error("The browser did not confirm the copy.")]
+    Unconfirmed,
     #[error(transparent)]
     Browser(#[from] Error),
 }
@@ -111,11 +113,13 @@ pub(super) const fn same_site_of(value: i64) -> Option<&'static str> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Key {
-    name: String,
     domain: String,
+    name: String,
     path: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pending: bool,
 }
 
 impl SignInSource {
@@ -149,9 +153,9 @@ fn sites<'a>(domains: impl Iterator<Item = &'a str>) -> usize {
         .len()
 }
 
-pub fn copied_sites(profiles: &Path, profile: &str) -> usize {
-    let keys = read_keys(&profiles.join(profile));
-    sites(keys.iter().map(|key| key.domain.as_str()))
+pub fn copied_sites(profiles: &Path, profile: &str) -> Result<usize, CopyError> {
+    let keys = read_keys(&profiles.join(profile))?;
+    Ok(sites(keys.iter().map(|key| key.domain.as_str())))
 }
 
 pub fn sign_in_sources() -> Vec<SignInSource> {
@@ -228,11 +232,34 @@ fn read_source(
     })
 }
 
-fn read_keys(profile: &Path) -> Vec<Key> {
-    std::fs::read(profile.join(COPIED_FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+fn read_keys(profile: &Path) -> Result<BTreeSet<Key>, CopyError> {
+    match std::fs::read(profile.join(COPIED_FILE)) {
+        Ok(bytes) => {
+            serde_json::from_slice(&bytes).map_err(|error| CopyError::Store(error.to_string()))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn save_keys(profile: &Path, keys: &impl Serialize) -> Result<(), CopyError> {
+    use tokio::io::AsyncWriteExt as _;
+    let bytes = serde_json::to_vec(keys).map_err(|error| CopyError::Store(error.to_string()))?;
+    let nonce = getrandom::u64().map_err(io::Error::other)?;
+    let temporary = profile.join(format!("{COPIED_FILE}.{nonce}.tmp"));
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&temporary).await?;
+    let cleanup = std::mem::DropGuard::new(&temporary, |path| drop(std::fs::remove_file(path)));
+    file.write_all(&bytes).await?;
+    file.flush().await?;
+    file.sync_all().await?;
+    drop(file);
+    tokio::fs::rename(&temporary, profile.join(COPIED_FILE)).await?;
+    std::mem::DropGuard::dismiss(cleanup);
+    Ok(())
 }
 
 pub(crate) async fn add(
@@ -241,28 +268,52 @@ pub(crate) async fn add(
     sign_ins: SignIns,
 ) -> Result<usize, CopyError> {
     let cookies = sign_ins.cookies;
-    let mut keys = read_keys(profile);
+    let mut keys = read_keys(profile)?;
     for part in cookies.chunks(COOKIES_PER_CALL) {
-        devtools
+        // A lost reply leaves only an attempted key, never permission to expire an existing sign-in.
+        let mut batch = Vec::new();
+        for cookie in part {
+            let mut key = Key {
+                domain: cookie.domain.clone(),
+                name: cookie.name.clone(),
+                path: cookie.path.clone(),
+                pending: false,
+            };
+            if !keys.contains(&key) {
+                key.pending = true;
+                let fresh = keys.insert(key.clone());
+                batch.push((key, fresh));
+            }
+        }
+        if !batch.is_empty() {
+            save_keys(profile, &keys).await?;
+        }
+        let result = devtools
             .call("Storage.setCookies", json!({ "cookies": part }), None)
-            .await?;
-        keys.extend(part.iter().map(|cookie| Key {
-            name: cookie.name.clone(),
-            domain: cookie.domain.clone(),
-            path: cookie.path.clone(),
-        }));
+            .await;
+        // Invalid parameters reject the whole batch. A retry can confirm an earlier attempt.
+        if !batch.is_empty()
+            && (result.is_ok() || matches!(result, Err(Error::InvalidParameters(_))))
+        {
+            for (mut key, fresh) in batch {
+                if fresh || result.is_ok() {
+                    keys.remove(&key);
+                }
+                if result.is_ok() {
+                    key.pending = false;
+                    keys.insert(key);
+                }
+            }
+            save_keys(profile, &keys).await?;
+        }
+        result?;
     }
-    keys.sort_by(|left, right| {
-        (&left.domain, &left.name, &left.path).cmp(&(&right.domain, &right.name, &right.path))
-    });
-    keys.dedup();
-    let bytes = serde_json::to_vec(&keys).map_err(|error| CopyError::Store(error.to_string()))?;
-    tokio::fs::write(profile.join(COPIED_FILE), bytes).await?;
     Ok(sites(cookies.iter().map(|cookie| cookie.domain.as_str())))
 }
 
 pub(crate) async fn remove(devtools: &Devtools, profile: &Path) -> Result<usize, CopyError> {
-    let keys = read_keys(profile);
+    let (pending, keys): (Vec<_>, Vec<_>) =
+        read_keys(profile)?.into_iter().partition(|key| key.pending);
     for part in keys.chunks(COOKIES_PER_CALL) {
         let cookies: Vec<_> = part
             .iter()
@@ -270,6 +321,8 @@ pub(crate) async fn remove(devtools: &Devtools, profile: &Path) -> Result<usize,
                 json!({
                     "name": key.name,
                     "value": "",
+                    "secure": true,
+                    "httpOnly": true,
                     "domain": key.domain,
                     "path": key.path,
                     "expires": GONE,
@@ -279,6 +332,12 @@ pub(crate) async fn remove(devtools: &Devtools, profile: &Path) -> Result<usize,
         devtools
             .call("Storage.setCookies", json!({ "cookies": cookies }), None)
             .await?;
+    }
+    if !pending.is_empty() {
+        if !keys.is_empty() {
+            save_keys(profile, &pending).await?;
+        }
+        return Err(CopyError::Unconfirmed);
     }
     if !keys.is_empty() {
         tokio::fs::remove_file(profile.join(COPIED_FILE)).await?;

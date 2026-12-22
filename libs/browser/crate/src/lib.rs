@@ -64,6 +64,8 @@ mod host {
     pub enum Error {
         #[error("The browser did not start: {0}")]
         Engine(String),
+        #[error("{0}")]
+        InvalidParameters(String),
         #[error("The browser stopped.")]
         Stopped,
         #[error("The message of the browser is not valid.")]
@@ -409,9 +411,6 @@ mod host {
         }
 
         pub async fn remove_copied_sign_ins(&self, profile: &str) -> Result<usize, CopyError> {
-            if sign_ins::copied_sites(&self.profiles, profile) == 0 {
-                return Ok(0);
-            }
             let (engine, using) = self.engine(profile, &self.adblock).await?;
             let folder = self.profiles.join(profile);
             let removed = sign_ins::remove(engine.devtools(), &folder).await;

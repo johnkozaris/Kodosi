@@ -329,6 +329,7 @@
 "The sign-in took too long. Try again.": "Η σύνδεση άργησε πολύ. Δοκιμάστε ξανά.",
 "The sign-in was cancelled.": "Η σύνδεση ακυρώθηκε.",
 "The sign-in was declined.": "Η σύνδεση απορρίφθηκε.",
+"The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data.": "Το πρόγραμμα περιήγησης δεν επιβεβαίωσε την αντιγραφή. Αντέγραψε ξανά αυτές τις συνδέσεις πριν τις αφαιρέσεις ή διέγραψε όλα τα δεδομένα περιήγησης.",
 "The sign-ins could not be read: {error}": "Δεν ήταν δυνατή η ανάγνωση των συνδέσεων: {error}",
 "The task's repository is unavailable.": "Το αποθετήριο αυτής της εργασίας δεν είναι διαθέσιμο.",
 "The terminal could not apply its new size.": "Το τερματικό δεν μπόρεσε να εφαρμόσει το νέο του μέγεθος.",

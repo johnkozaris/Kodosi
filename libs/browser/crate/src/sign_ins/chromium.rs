@@ -124,7 +124,7 @@ struct ProfileList {
     info_cache: BTreeMap<String, ProfileInfo>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct ProfileInfo {
     #[serde(default)]
     name: String,
@@ -167,27 +167,29 @@ pub(super) fn sources(home: &Path) -> Vec<SignInSource> {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        let mut profiles: Vec<(String, String)> = state
-            .profile
-            .info_cache
-            .into_iter()
-            .map(|(folder, info)| (folder, info.name))
-            .collect();
+        let mut profiles = state.profile.info_cache;
         if profiles.is_empty() {
-            profiles.push(("Default".to_owned(), String::new()));
+            profiles.insert("Default".to_owned(), ProfileInfo::default());
         }
         let several = profiles.len() > 1;
-        for (folder, name) in profiles {
-            let folder = root.join(folder);
+        for (directory, info) in profiles {
+            if Path::new(&directory).file_name() != Some(directory.as_ref()) {
+                continue;
+            }
+            let folder = root.join(&directory);
             if store_of(&folder).is_none() {
                 continue;
             }
+            // The picker sends this label back as the selection. Profile names alone can collide.
+            let name = if !several && directory == "Default" {
+                family.name.to_owned()
+            } else if info.name.is_empty() || info.name == directory {
+                format!("{} ({directory})", family.name)
+            } else {
+                format!("{} ({directory}): {}", family.name, info.name)
+            };
             sources.push(SignInSource {
-                name: if several && !name.is_empty() {
-                    format!("{}: {name}", family.name)
-                } else {
-                    family.name.to_owned()
-                },
+                name,
                 browser: family.id,
                 protected: false,
                 kind: Kind::Chromium(family),

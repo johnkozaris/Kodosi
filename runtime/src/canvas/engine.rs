@@ -246,7 +246,7 @@ impl BrowserHost {
         }
     }
 
-    pub(crate) async fn status(&self) -> BrowserStatus {
+    pub(crate) async fn status(&self) -> Result<BrowserStatus, Text> {
         let engine = match on_disk() {
             Some(program) => Some(program.display().to_string()),
             None => installed(&self.engines())
@@ -261,14 +261,14 @@ impl BrowserHost {
             )
         })
         .await
-        .unwrap_or_default();
-        BrowserStatus {
+        .map_err(|problem| Text::plain(problem.to_string()))?;
+        Ok(BrowserStatus {
             sources,
-            sites,
+            sites: sites.map_err(copy_problem)?,
             engine,
             getting: self.getting(),
             privacy: self.privacy(),
-        }
+        })
     }
 
     fn privacy(&self) -> Privacy {
@@ -352,14 +352,15 @@ impl BrowserHost {
 
     pub(crate) async fn forget_sign_ins(self: &Arc<Self>) -> Result<usize, Text> {
         let _one = self.choosing.lock().await;
-        if shared_browser::copied_sites(&self.profiles(), KEPT_PROFILE) == 0 {
+        if shared_browser::copied_sites(&self.profiles(), KEPT_PROFILE).map_err(copy_problem)? == 0
+        {
             return Ok(0);
         }
         self.browsers(|_| {})
             .await?
             .remove_copied_sign_ins(KEPT_PROFILE)
             .await
-            .map_err(|problem| Text::plain(problem.to_string()))
+            .map_err(copy_problem)
     }
 
     pub(crate) async fn clear(&self) -> Result<(), Text> {
@@ -416,6 +417,9 @@ fn copy_problem(problem: shared_browser::CopyError) -> Text {
         CopyError::Protected(name) => text!(
             "macOS lets only apps with Full Disk Access read the sign-ins of {name}.",
             name = name
+        ),
+        CopyError::Unconfirmed => text!(
+            "The browser did not confirm the copy. Copy those sign-ins again before removing them, or clear all browsing data."
         ),
         CopyError::Store(error) => text!("The sign-ins could not be read: {error}", error = error),
         CopyError::Browser(error) => Text::plain(error.to_string()),
