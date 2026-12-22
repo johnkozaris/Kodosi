@@ -257,7 +257,7 @@ impl Runtime {
                 let entry = self
                     .session_entries()
                     .find(|entry| entry.id == *session_id)
-                    .cloned();
+                    .map(Cow::into_owned);
                 self.faces.pick(
                     self.scope.user.as_deref(),
                     session_id,
@@ -359,9 +359,12 @@ impl Runtime {
     }
 
     fn session_names(&self) -> HashSet<&str> {
-        let entries = self.remotes.values().chain(self.local_entries());
-        entries
-            .map(|entry| entry.name.as_str())
+        let there = self
+            .remotes
+            .values()
+            .map(|remote| remote.listed.name.as_str());
+        there
+            .chain(self.local_entries().map(|entry| entry.name.as_str()))
             .chain(self.starting_names())
             .collect()
     }
@@ -432,7 +435,7 @@ impl Runtime {
             && command
                 .session_id()
                 .and_then(|id| Uuid::parse_str(id).ok())
-                .is_some_and(|id| !self.hosts(&id) && !self.listed.contains_key(&id))
+                .is_some_and(|id| !self.hosts(&id) && !self.remotes.contains_key(&id))
     }
 
     fn end_session(&mut self, command: &Command) -> Result<()> {
@@ -452,7 +455,7 @@ impl Runtime {
             let key = id.to_string();
             let chat = self.session_entries().any(|entry| {
                 entry.id == key
-                    && self.faces.shown(self.scope.user.as_deref(), entry)
+                    && self.faces.shown(self.scope.user.as_deref(), &entry)
                         == crate::terminal::TerminalFace::Chat
             });
             if chat {
@@ -564,9 +567,7 @@ impl Runtime {
     fn change_membership(&mut self, command: &Command) -> Result<()> {
         let id = self.membership_checks(command)?;
         match command {
-            Command::LeaveSession { .. }
-                if self.hosts(&id) || self.remotes.get(&id).is_some_and(|entry| entry.is_owner) =>
-            {
+            Command::LeaveSession { .. } if self.owned_terminal(id).is_some() => {
                 return Err(Error::Refused(text!("You cannot leave your own session.")));
             }
             Command::HideSession { .. } if self.hosts(&id) => {
@@ -580,7 +581,7 @@ impl Runtime {
         self.administer(id, command.clone())
     }
 
-    fn require_owner(&self, id: Uuid) -> Result<&SessionEntry> {
+    fn require_owner(&self, id: Uuid) -> Result<Cow<'_, SessionEntry>> {
         self.owned_terminal(id)
             .ok_or_else(|| Error::Refused(text!("Only the owner can change this session.")))
     }

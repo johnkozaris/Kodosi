@@ -45,14 +45,17 @@ pub(super) struct Watch {
 }
 
 impl Runtime {
-    pub(super) fn dosi_canvases(&self) -> Vec<&SessionEntry> {
-        let entries = self.remotes.values().filter(|entry| entry.dosi);
-        let mut canvases = entries.chain(self.own_dosi_canvas()).collect::<Vec<_>>();
+    pub(super) fn dosi_canvases(&self) -> Vec<SessionEntry> {
+        let there = self.remotes.values().filter(|remote| remote.listed.dosi);
+        let mut canvases = there
+            .map(|remote| self.remote_entry(remote))
+            .chain(self.own_dosi_canvas().cloned())
+            .collect::<Vec<_>>();
         canvases.sort_by_cached_key(|entry| {
             (
                 entry.kind == SessionKind::Remote,
                 entry.host_name.as_deref().map(str::to_lowercase),
-                entry.id.as_str(),
+                entry.id.clone(),
             )
         });
         canvases
@@ -68,17 +71,11 @@ impl Runtime {
     }
 
     pub(super) fn tell_dosi_canvases(&mut self) {
-        let current = self.dosi_canvases();
-        if self
-            .dosi_canvases_told
-            .as_ref()
-            .is_some_and(|last| current.iter().copied().eq(last))
-        {
-            return;
+        let canvases = self.dosi_canvases();
+        if self.dosi_canvases_told.as_ref() != Some(&canvases) {
+            self.dosi_canvases_told = Some(canvases.clone());
+            self.send_event(self.dosi_canvases_event(canvases));
         }
-        let canvases = current.into_iter().cloned().collect::<Vec<_>>();
-        self.dosi_canvases_told = Some(canvases.clone());
-        self.send_event(self.dosi_canvases_event(canvases));
     }
 
     pub(super) fn dosi_message(&mut self, message: Message) {
@@ -101,20 +98,16 @@ impl Runtime {
             ))
         };
         let device = device.ok_or_else(unreachable)?;
-        let (id, _) = self
+        let id = self
             .remotes
-            .iter()
-            .find(|(_, entry)| {
-                entry.dosi
-                    && entry.is_owner
-                    && self.scope.user.is_some()
-                    && entry.owner_user_id == self.scope.user
-                    && entry.host_device_id.as_deref() == Some(device)
-            })
+            .values()
+            .map(|remote| &remote.listed)
+            .find(|listed| listed.dosi && self.owns(listed) && listed.host_device_id == device)
+            .map(|listed| listed.id)
             .ok_or_else(unreachable)?;
-        self.reachable(*id).map_err(|_| unreachable())?;
-        let remote = self.remote(*id).ok_or_else(unreachable)?;
-        Ok((*id, keep_there(remote.clone())))
+        self.reachable(id).map_err(|_| unreachable())?;
+        let remote = self.remote(id).ok_or_else(unreachable)?;
+        Ok((id, keep_there(remote.clone())))
     }
 
     fn prepare_dosi_files(&mut self, command: &Command) -> Result<()> {

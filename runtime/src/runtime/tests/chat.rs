@@ -98,8 +98,9 @@ async fn a_saved_prompt_is_bound_to_the_chosen_session_incarnation() {
         .values()
         .next()
         .unwrap()
+        .listed
         .incarnation_id
-        .clone();
+        .to_string();
     let destination = Uuid::now_v7().to_string();
     let send = |incarnation_id| Command::ChatSend {
         destination: destination.clone(),

@@ -31,7 +31,6 @@ impl Runtime {
         self.dosi_watch = dosi::Watch::default();
         self.speech = speech::Speech::default();
         self.wakes.forget_account();
-        self.listed.clear();
         self.remotes.clear();
         self.inputs.retain(|_| false);
         self.reopen_pipes();

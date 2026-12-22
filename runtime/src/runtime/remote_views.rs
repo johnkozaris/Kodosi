@@ -3,12 +3,13 @@ use tokio::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{MAX_SESSIONS, Runtime, attention::Shown};
+use super::{MAX_SESSIONS, Runtime, attention::Shown, remotes::Remote};
 use crate::{
     Command, Error, Result,
     network::{RemoteConnection, RemoteLoss, STABLE_CONNECTION},
     protocol::ConnectionState,
     terminal::RemoteTerminal,
+    text::Text,
 };
 
 const MAX_WAITING: usize = 32;
@@ -27,6 +28,7 @@ pub(super) struct View {
     phase: Phase,
     failures: u32,
     failure: crate::diagnostics::Repeats,
+    problem: Option<Text>,
 }
 
 #[derive(Default)]
@@ -55,6 +57,11 @@ impl View {
     pub(super) fn attempt(&self) -> Option<(Uuid, CancellationToken)> {
         self.opening()
             .map(|opening| (opening.attempt, opening.cancellation.clone()))
+    }
+
+    /// Why its session does not show.
+    pub(super) fn problem(&self) -> Option<Text> {
+        self.problem.clone()
     }
 
     fn terminal(&self) -> Option<&RemoteTerminal> {
@@ -202,7 +209,9 @@ impl Runtime {
         let view = Self::reserve_view(
             &mut self.views,
             id,
-            self.listed.get(&id).map(|listed| listed.incarnation_id),
+            self.remotes
+                .get(&id)
+                .map(|remote| remote.listed.incarnation_id),
         )?;
         view.owners.retain(|_, token| !token.is_cancelled());
         if view.owners.len() >= MAX_CONSUMERS && !view.owners.contains_key(&consumer) {
@@ -237,15 +246,6 @@ impl Runtime {
         };
         if view.owners.is_empty() && !view.busy() {
             let waiting = self.retire_view(id);
-            let status = self.remote_status(id, self.host_online(id));
-            if let Some(entry) = self.remotes.get_mut(&id) {
-                entry.connection_state = ConnectionState::Offline;
-                entry.connected_users.clear();
-                entry.direct = false;
-                entry.stalled = false;
-                entry.status = status;
-            }
-            self.show_shared_status(id);
             self.publish_catalog();
             for command in waiting {
                 self.result(&command);
@@ -319,7 +319,6 @@ impl Runtime {
     pub(super) fn see(&mut self, consumer: Uuid, shown: Shown) {
         self.visible.insert(consumer, shown);
         let mut due = Vec::new();
-        let mut changed = false;
         for (&id, view) in &self.views {
             if !view.owners.contains_key(&consumer) {
                 continue;
@@ -327,15 +326,6 @@ impl Runtime {
             let shown = view.shown(id, &self.visible);
             if let Some(terminal) = view.terminal() {
                 terminal.show(shown || view.busy());
-                if terminal.is_interrupted() {
-                    let status = self.remote_status(id, self.host_online(id));
-                    if let Some(entry) = self.remotes.get_mut(&id)
-                        && entry.status != status
-                    {
-                        entry.status = status;
-                        changed = true;
-                    }
-                }
             }
             if shown && view.due() {
                 due.push(id);
@@ -344,9 +334,7 @@ impl Runtime {
         for id in due {
             self.connect(id);
         }
-        if changed {
-            self.publish_catalog();
-        }
+        self.publish_catalog();
         self.attend();
     }
 
@@ -403,7 +391,9 @@ impl Runtime {
         let view = Self::reserve_view(
             &mut self.views,
             id,
-            self.listed.get(&id).map(|listed| listed.incarnation_id),
+            self.remotes
+                .get(&id)
+                .map(|remote| remote.listed.incarnation_id),
         )?;
         view.phase = Phase::Opening(Opening {
             attempt,
@@ -411,13 +401,7 @@ impl Runtime {
             commands: command.into_iter().cloned().collect(),
             handing_off: false,
         });
-        let keeps_screen = view.terminal().is_some();
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            if !keeps_screen {
-                entry.connection_state = ConnectionState::Connecting;
-            }
-            entry.message = None;
-        }
+        view.problem = None;
         self.publish_catalog();
         let network = self.network.clone();
         let generation = self.scope.network_generation;
@@ -477,14 +461,11 @@ impl Runtime {
             }
             return;
         }
-        let session = self
-            .listed
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| connection.session.clone());
+        // A link can open a session before the server listed it.
+        self.remotes
+            .entry(id)
+            .or_insert_with(|| Remote::new(connection.session.clone(), None));
         view.terminal = Some(RemoteTerminal::spawn(connection, self.changes.clone()));
-        let entry = self.remote_entry(session);
-        self.remotes.insert(id, entry);
         self.opened(id);
     }
 
@@ -502,14 +483,7 @@ impl Runtime {
         let commands = view.finish_open();
         view.phase = Phase::Active(Instant::now());
         view.failure.worked();
-        let status = self.remote_status(id, self.host_online(id));
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connection_state = ConnectionState::Connected;
-            entry.status = status;
-            entry.stalled = false;
-            entry.direct = false;
-            entry.message = None;
-        }
+        view.problem = None;
         self.publish_catalog();
         for command in commands {
             if matches!(command, Command::OpenRemote { .. }) {
@@ -538,14 +512,8 @@ impl Runtime {
         }
         let kept = view.terminal().is_some();
         let online = self.host_online(id);
-        let status = self.remote_status(id, online);
-        let state = self.remote_state(id);
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.status = status;
-            entry.connection_state = state;
-            if !kept {
-                entry.message = (blocked || online).then(|| error.text());
-            }
+        if !kept && let Some(view) = self.views.get_mut(&id) {
+            view.problem = (blocked || online).then(|| error.text());
         }
         self.publish_catalog();
         let error = if blocked || online {
@@ -594,27 +562,13 @@ impl Runtime {
         }
         let kept = view.terminal().is_some();
         let online = self.host_online(id);
-        let status = self.remote_status(id, online);
-        let state = self.remote_state(id);
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connected_users.clear();
-            entry.direct = false;
-            entry.stalled = false;
-            entry.status = status;
-            entry.connection_state = state;
-            entry.message = (!kept && online).then_some(reason);
-        }
-        if !kept {
-            self.show_shared_status(id);
+        if let Some(view) = self.views.get_mut(&id) {
+            view.problem = (!kept && online).then_some(reason);
         }
         self.publish_catalog();
     }
 
     pub(super) fn remote_paused(&mut self, id: Uuid) {
-        if let Some(entry) = self.remotes.get_mut(&id) {
-            entry.connected_users.clear();
-        }
-        self.show_shared_status(id);
         self.publish_catalog();
         let view = &self.views[&id];
         if view.due() && view.shown(id, &self.visible) {

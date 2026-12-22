@@ -1,5 +1,5 @@
 use super::*;
-use crate::runtime::tests::{listed_session as kept, registry_fixture};
+use crate::runtime::{computer::tests::listed_session as kept, tests::registry_fixture};
 
 #[test]
 fn restart_cost_counts_each_stopped_process_and_any_busy_or_shared_session() {

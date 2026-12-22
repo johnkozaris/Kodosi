@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use crate::{
     Command, Config, Error, Event, Result,
-    network::{BackendClient, BackendConfig, BackendEvent, RemoteSession},
+    network::{BackendClient, BackendConfig, BackendEvent},
     protocol::SessionEntry,
     steps::{Jobs, Step},
     terminal::SessionChange,
@@ -29,7 +29,7 @@ use backend::Publications;
 use events::Answer;
 use handle::{COMMAND_CAPACITY, Consumer};
 use input::Inputs;
-use remotes::Starting;
+use remotes::{Remote, Starting};
 
 // What a device has for itself: the sessions of a computer, or the talk of a phone.
 #[cfg(feature = "host")]
@@ -109,12 +109,11 @@ struct Runtime {
     network: BackendClient,
     events: broadcast::Sender<Event>,
     scope: Scope,
-    listed: HashMap<Uuid, RemoteSession>,
     pipes: HashMap<Uuid, pipes::Kept>,
     messages: HashMap<String, pipes::Unanswered>,
     coming: pictures::Coming,
     direct: HashMap<Uuid, mpsc::Sender<Event>>,
-    remotes: HashMap<Uuid, SessionEntry>,
+    remotes: HashMap<Uuid, Remote>,
     starting: HashMap<Uuid, Starting>,
     views: HashMap<Uuid, remote_views::View>,
     visible: HashMap<Uuid, Shown>,
@@ -245,7 +244,6 @@ impl Runtime {
             },
             network: parts.network,
             events: parts.events,
-            listed: HashMap::new(),
             remotes: HashMap::new(),
             starting: HashMap::new(),
             views: HashMap::new(),

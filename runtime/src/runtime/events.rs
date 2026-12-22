@@ -220,7 +220,7 @@ impl Runtime {
         for value in self.events_here() {
             events.push(self.event(value)?);
         }
-        events.push(self.dosi_canvases_event(self.dosi_canvases().into_iter().cloned().collect()));
+        events.push(self.dosi_canvases_event(self.dosi_canvases()));
         events.push(self.event(self.power_event())?);
         events.push(self.event(self.notes_state())?);
         events.push(self.event(self.speech.state())?);

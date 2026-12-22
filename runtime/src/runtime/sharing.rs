@@ -1,6 +1,6 @@
 //! Who may do what: a request that changes access goes to the owner first.
 
-use std::{collections::VecDeque, time::Duration};
+use std::{borrow::Cow, collections::VecDeque, time::Duration};
 
 use serde_json::Value;
 use tokio::time::Instant;
@@ -335,30 +335,22 @@ impl Runtime {
             return Ok(None);
         }
         let id = self.command_session(command)?;
-        let Some(entry) = self.remotes.get(&id) else {
+        let Some(remote) = self.remotes.get(&id) else {
             return Ok(None);
         };
-        if !entry.is_owner {
+        let listed = &remote.listed;
+        if !self.owns(listed) {
             return Err(Error::Refused(text!(
                 "Only the owner can share this session."
             )));
         }
-        if !self.host_online(id) {
-            return Err(entry.host_name.as_deref().map_or_else(
-                || self.offline(id),
-                |computer| {
-                    Error::Text(text!(
-                        "{computer} is offline. Share when it is back.",
-                        computer = shown(computer)
-                    ))
-                },
-            ));
+        if !listed.online {
+            return Err(Error::Text(text!(
+                "{computer} is offline. Share when it is back.",
+                computer = shown(&listed.host_name)
+            )));
         }
-        entry
-            .host_device_id
-            .clone()
-            .map(Some)
-            .ok_or(Error::NotFound)
+        Ok(Some(listed.host_device_id.clone()))
     }
 
     pub(super) fn apps(&self) -> impl Iterator<Item = Uuid> + '_ {
@@ -374,14 +366,8 @@ impl Runtime {
         }
     }
 
-    pub(super) fn owned_terminal(&self, id: Uuid) -> Option<&SessionEntry> {
-        let remote = || self.remotes.get(&id).filter(|entry| entry.is_owner);
-        self.local_entry(id).or_else(remote)
-    }
-
-    fn owned(&self) -> impl Iterator<Item = &SessionEntry> {
-        let remotes = self.remotes.values().filter(|entry| entry.is_owner);
-        remotes.chain(self.local_entries())
+    pub(super) fn owned_terminal(&self, id: Uuid) -> Option<Cow<'_, SessionEntry>> {
+        self.entry(id).filter(|entry| entry.is_owner)
     }
 }
 

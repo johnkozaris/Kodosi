@@ -5,7 +5,7 @@ use tokio::{sync::oneshot, time::timeout};
 use super::{events::answer, *};
 use crate::{
     CommandEnvelope,
-    network::{RemoteConnection, TerminalControl},
+    network::{RemoteConnection, RemoteSession, TerminalControl},
     protocol::{ConnectionState, SessionStatus},
     terminal::{Subscription, Terminal as _, Told},
 };
@@ -204,31 +204,6 @@ pub(in crate::runtime) struct OpenDocument {
     events: mpsc::Receiver<Event>,
 }
 
-pub(in crate::runtime) fn session(id: &str, fields: Value) -> SessionEntry {
-    let mut entry = json!({
-        "id": id, "kind": "remote", "connectionState": "connected", "ownerUserId": "ana",
-        "hostDeviceId": "studio",
-    });
-    if let (Some(entry), Value::Object(fields)) = (entry.as_object_mut(), fields) {
-        entry.extend(fields);
-    }
-    listed_session(entry)
-}
-
-pub(in crate::runtime) fn listed_session(fields: Value) -> SessionEntry {
-    let mut entry = json!({
-        "id": Uuid::nil(), "incarnationId": Uuid::nil(), "kind": "local", "name": "Build",
-        "isOwner": true, "status": "running", "connectionState": "local", "prompt": false,
-        "repository": false, "working": false, "sharedWith": [], "attention": false,
-        "unread": false, "connectedUsers": [], "hidden": false, "look": "dark",
-        "shownFace": "terminal",
-    });
-    if let (Some(entry), Value::Object(fields)) = (entry.as_object_mut(), fields) {
-        entry.extend(fields);
-    }
-    serde_json::from_value(entry).unwrap()
-}
-
 pub(in crate::runtime) fn as_client(runtime: &Runtime, command: Command) -> CommandEnvelope {
     CommandEnvelope {
         account_user_id: runtime.scope.user.clone(),
@@ -339,7 +314,7 @@ pub(in crate::runtime) type RemoteState =
     (ConnectionState, SessionStatus, Option<crate::text::Text>);
 
 pub(in crate::runtime) fn remote_state(runtime: &Runtime, id: Uuid) -> RemoteState {
-    let entry = &runtime.remotes[&id];
+    let entry = runtime.entry(id).unwrap();
     (entry.connection_state, entry.status, entry.message.clone())
 }
 

@@ -133,7 +133,7 @@ impl Runtime {
         let Some((people, one)) = listed(named) else {
             return Ok(Gate::Open);
         };
-        let computer = computer_of(terminal);
+        let computer = computer_of(&terminal);
         let message = if one {
             text!(
                 "{person} gets full control: they can type anything as you on {computer}.",
@@ -309,8 +309,8 @@ impl Runtime {
         let target = Uuid::parse_str(project).ok();
         let terminals = self.spots(facts).map_or_else(
             || {
-                self.owned()
-                    .filter(|entry| entry.project_id.as_deref() == Some(project))
+                self.session_entries()
+                    .filter(|entry| entry.is_owner && entry.project_id.as_deref() == Some(project))
                     .count()
             },
             |spots| {

@@ -15,7 +15,6 @@ pub(super) fn apply(entry: &mut SessionEntry, record: TerminalMetadata) {
     entry.working_dir = record.directory;
     entry.repository_dir = record.repository_dir;
     entry.title = record.title;
-    entry.title_program.clone_from(&record.program);
     entry.program_live = crate::agents::live_of(
         record.program.as_deref(),
         record.face,
@@ -78,25 +77,14 @@ impl Runtime {
     fn remote_told(&mut self, id: Uuid, told: Told) {
         match told {
             Told::Metadata(metadata) => {
-                if let Some(entry) = self.remotes.get_mut(&id) {
-                    let before = entry.clone();
-                    apply(entry, metadata);
-                    if *entry != before {
-                        self.publish_catalog();
-                    }
-                }
-            }
-            Told::Route => {
-                let route = self.route(id);
-                if let Some(entry) = self
-                    .remotes
-                    .get_mut(&id)
-                    .filter(|entry| (entry.stalled, entry.direct) != route)
+                if let Some(remote) = self.remotes.get_mut(&id)
+                    && remote.record != metadata
                 {
-                    (entry.stalled, entry.direct) = route;
+                    remote.record = metadata;
                     self.publish_catalog();
                 }
             }
+            Told::Route => self.publish_catalog(),
             Told::File {
                 name,
                 state,
@@ -112,7 +100,6 @@ impl Runtime {
             Told::Closed(loss) => self.remote_lost(id, loss, false),
             Told::Ended => {
                 self.forget_view(id);
-                self.listed.remove(&id);
                 self.remotes.remove(&id);
                 self.publish_catalog();
             }

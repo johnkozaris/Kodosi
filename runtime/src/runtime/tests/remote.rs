@@ -97,8 +97,8 @@ async fn a_late_explicit_open_cannot_restore_an_old_terminal() {
     let (late, _requests, _updates) = crate::network::test_remote_connection(old);
     runtime.connected(id, attempt, Ok(late));
     assert_eq!(
-        runtime.remotes[&id].incarnation_id,
-        replacement.incarnation_id.to_string()
+        runtime.remotes[&id].listed.incarnation_id,
+        replacement.incarnation_id
     );
     assert!(runtime.remote(id).is_none());
     assert!(!runtime.answers.contains_key(command.request_id()));
@@ -133,13 +133,13 @@ async fn only_the_owners_devices_offer_the_screen_and_only_of_a_computer_that_ca
     );
     runtime.replace_remotes(terminals);
     runtime.jobs.shutdown().await;
-    assert!(runtime.remotes[&desktop.id].shows_screen);
+    assert!(runtime.entry(desktop.id).unwrap().shows_screen);
     assert!(
-        !runtime.remotes[&server.id].shows_screen,
+        !runtime.entry(server.id).unwrap().shows_screen,
         "a computer that cannot share its screen, such as a server without a desktop"
     );
     assert!(
-        !runtime.remotes[&friends.id].shows_screen,
+        !runtime.entry(friends.id).unwrap().shows_screen,
         "the computer of a friend"
     );
 }

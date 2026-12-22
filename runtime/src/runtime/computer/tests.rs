@@ -274,6 +274,21 @@ fn refused_by_server() -> crate::network::Error {
     }
 }
 
+#[cfg(unix)]
+pub(super) fn listed_session(fields: Value) -> SessionEntry {
+    let mut entry = json!({
+        "id": Uuid::nil(), "incarnationId": Uuid::nil(), "kind": "local", "name": "Build",
+        "isOwner": true, "status": "running", "connectionState": "local", "prompt": false,
+        "repository": false, "working": false, "sharedWith": [], "attention": false,
+        "unread": false, "connectedUsers": [], "hidden": false, "look": "dark",
+        "shownFace": "terminal",
+    });
+    if let (Some(entry), Value::Object(fields)) = (entry.as_object_mut(), fields) {
+        entry.extend(fields);
+    }
+    serde_json::from_value(entry).unwrap()
+}
+
 /// A session with this shell, as this computer keeps it.
 #[cfg(unix)]
 async fn session_here(

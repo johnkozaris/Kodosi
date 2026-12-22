@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use notes::{Answer, Artwork, ArtworkRequest, Reach, ToView};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -79,8 +81,9 @@ impl Runtime {
 
     fn gallery(&self) -> Vec<Choice> {
         let mut choices = Vec::new();
-        for entry in self.session_entries().chain(self.dosi_canvases()) {
-            if !entry.is_owner || (!entry.dosi && entry.hidden) || !reachable(entry) {
+        let canvases = self.dosi_canvases().into_iter().map(Cow::Owned);
+        for entry in self.session_entries().chain(canvases) {
+            if !entry.is_owner || (!entry.dosi && entry.hidden) || !reachable(&entry) {
                 continue;
             }
             let (Some(canvas), Ok(session)) = (&entry.canvas, Uuid::parse_str(&entry.id)) else {

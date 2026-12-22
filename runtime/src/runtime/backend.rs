@@ -245,8 +245,8 @@ impl Runtime {
                 self.forget_view(id);
             }
             Command::HideSession { .. } => {
-                if let Some(entry) = self.remotes.get_mut(&id) {
-                    entry.hidden = true;
+                if let Some(remote) = self.remotes.get_mut(&id) {
+                    remote.listed.hidden = true;
                 }
             }
             _ => {}

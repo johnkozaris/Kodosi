@@ -161,7 +161,7 @@ pub struct ResizeIdentity {
     pub cell_height_pixels: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEntry {
     pub attention: bool,
@@ -185,8 +185,6 @@ pub struct SessionEntry {
     pub repository: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    #[serde(skip)]
-    pub title_program: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub program_status: Option<crate::terminal::ProgramStatus>,
     pub working: bool,
@@ -260,56 +258,14 @@ impl SessionEntry {
         look: crate::terminal::TerminalLook,
     ) -> Self {
         Self {
-            attention: false,
-            unread: false,
-            connected_users: vec![],
-            program: None,
-            program_account: None,
-            program_outside: false,
-            program_note: None,
-            program_settings: None,
-            program_live: None,
-            program_pending: None,
-            prompt: false,
-            repository: false,
-            title: None,
-            title_program: None,
-            program_status: None,
-            working: false,
-            waiting: None,
-            activity: None,
-            context: None,
-            canvas: None,
-            face: None,
-            shown_face: crate::terminal::TerminalFace::Terminal,
-            starting_chat: false,
-            helpers: 0,
             look,
             id: id.to_string(),
             incarnation_id: incarnation.to_string(),
-            kind: SessionKind::Local,
             name,
             working_dir: Some(folder.to_string_lossy().into_owned()),
-            repository_dir: None,
             owner_user_id: owner,
-            owner_name: None,
-            host_device_id: None,
-            host_name: None,
             is_owner: true,
-            status: SessionStatus::Running,
-            connection_state: ConnectionState::Local,
-            stalled: false,
-            direct: false,
-            shows_screen: false,
-            hidden: false,
-            message: None,
-            project_id: None,
-            project_name: None,
-            shared_with: vec![],
-            restored_from: None,
-            stopped: false,
-            changes: None,
-            dosi: false,
+            ..Self::default()
         }
     }
 }
@@ -343,23 +299,26 @@ pub enum AppLifecycle {
     Background,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionKind {
+    #[default]
     Local,
     Remote,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionStatus {
+    #[default]
     Running,
     Reconnecting,
     Offline,
     Closing,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionState {
+    #[default]
     Local,
     Connecting,
     Connected,

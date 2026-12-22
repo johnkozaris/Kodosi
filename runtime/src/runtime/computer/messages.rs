@@ -197,20 +197,18 @@ impl Runtime {
         if fresh.is_empty() {
             return;
         }
-        let in_project = |entry: &SessionEntry| entry.project_id.as_deref() == Some(id);
         let terminals = self
             .here
             .local
             .iter()
-            .filter(|(_, local)| in_project(&local.entry))
+            .filter(|(_, local)| local.entry.project_id.as_deref() == Some(id))
             .map(|(terminal, local)| (Some(*terminal), local.entry.name.as_str()))
             .chain(
                 self.remotes
-                    .iter()
-                    .filter(|(remote, entry)| {
-                        !self.here.local.contains_key(remote) && in_project(entry)
-                    })
-                    .map(|(_, entry)| (None, entry.name.as_str())),
+                    .values()
+                    .map(|remote| &remote.listed)
+                    .filter(|listed| listed.project_id == Some(project))
+                    .map(|listed| (None, listed.name.as_str())),
             )
             .collect::<Vec<_>>();
         let names = crate::names::MentionNames::new(terminals.iter().map(|(_, name)| *name));
@@ -309,12 +307,7 @@ impl Runtime {
     }
 
     fn place(&self, id: Uuid) -> Option<relay::Place> {
-        let entry = self
-            .here
-            .local
-            .get(&id)
-            .map(|local| &local.entry)
-            .or_else(|| self.remotes.get(&id))?;
+        let entry = self.entry(id)?;
         Some(relay::Place {
             id,
             name: entry.name.clone(),
