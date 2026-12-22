@@ -554,10 +554,15 @@ Item {
 
         Item {
             Image {
+                id: picture
+
+                /// Empty while the next version loads. The picture on screen stays until then.
+                readonly property string address: root.readyCount >= 0 && root.current ? Models.Canvas.pictureAddress(root.sessionId, root.current.key) : ""
+
+                onAddressChanged: if (picture.address.length > 0) picture.source = picture.address
                 anchors.centerIn: parent
                 width: Math.min(implicitWidth, parent.width)
                 height: Math.min(implicitHeight, parent.height)
-                source: root.readyCount >= 0 && root.current ? Models.Canvas.pictureAddress(root.sessionId, root.current.key) : ""
                 sourceSize: Qt.size(Math.round(Screen.width * Screen.devicePixelRatio), Math.round(Screen.height * Screen.devicePixelRatio))
                 fillMode: Image.PreserveAspectFit
                 cache: false

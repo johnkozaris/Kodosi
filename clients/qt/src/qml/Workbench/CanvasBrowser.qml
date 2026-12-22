@@ -63,8 +63,9 @@ Item {
     }
     onActiveTabIdChanged: {
         const blankTab = activeTab && (!activeTab.address || activeTab.address === "about:blank");
+        // The words were meant for the other tab, and never for its page.
         if (address && address.activeFocus && !(openingTab && blankTab))
-            surface.forceActiveFocus();
+            address.focus = false;
         openingTab = false;
     }
     onFileRequestChanged: {
@@ -408,10 +409,8 @@ Item {
                         cursorPosition = 0;
                 }
                 onAccepted: root.open()
-                onActiveFocusChanged: {
-                    if (!activeFocus)
-                        text = Qt.binding(() => root.shownAddress);
-                }
+                // What the person types stays when the page moves on. The field follows the page again once they leave it.
+                onActiveFocusChanged: text = activeFocus ? text : Qt.binding(() => root.shownAddress)
 
                 Image {
                     anchors.left: parent.left
