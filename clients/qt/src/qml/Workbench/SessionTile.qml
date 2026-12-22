@@ -92,12 +92,8 @@ Item {
         return !focused;
     }
     function refreshSession(): void {
-        const before = viewers;
         session = Models.Sessions.presentationForSession(sessionId);
         reportShown();
-        const added = viewers.find(user => before.indexOf(user) < 0);
-        if (added && componentReady)
-            joinCard.welcome(added);
     }
     function reportShown(): void {
         const id = shown && session.id === sessionId ? sessionId : "";
@@ -755,12 +751,11 @@ Item {
         }
     }
     JoinCard {
-        id: joinCard
-
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.topMargin: 46
         anchors.rightMargin: 12
+        joined: root.session.joined
         look: root.look
     }
     KPopover {

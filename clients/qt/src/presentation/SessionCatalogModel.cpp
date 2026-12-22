@@ -423,6 +423,7 @@ QVariantMap SessionCatalogModel::fieldsOf(const Session& session, const QJsonObj
         { u"ownerUserId"_s, session.ownerUserId }, { u"ownerName"_s, session.ownerName },
         { u"projectId"_s, session.projectId }, { u"projectName"_s, text("projectName"_L1) },
         { u"sharedWith"_s, session.sharedWith }, { u"connectedUsers"_s, entry["connectedUsers"_L1].toVariant().toStringList() },
+        { u"joined"_s, map("joined"_L1) },
         { u"folderName"_s, folderName(session.workingDirectory) }, { u"displayDirectory"_s, session.workingDirectory },
         { u"workingDirectory"_s, local ? withSlashes(session.workingDirectory) : QString {} },
         { u"placeKind"_s, place["kind"_L1].toString() }, { u"placeName"_s, place["name"_L1].toString() },
