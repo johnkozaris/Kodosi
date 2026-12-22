@@ -9,8 +9,9 @@ ColumnLayout {
 
     property string chosen: ""
     readonly property var catalog: Models.Launcher.agents
-    readonly property var agents: catalog.length === 0 ? ["claude", "copilot"]
-        : catalog.filter(entry => entry.installed || entry.agent === "claude" || entry.agent === "copilot").map(entry => entry.agent)
+    readonly property var providers: AgentOptions.historyProviders.map(entry => entry.value)
+    readonly property var agents: catalog.length === 0 ? providers
+        : catalog.filter(entry => entry.installed || providers.includes(entry.agent)).map(entry => entry.agent)
     readonly property string agent: {
         if (agents.indexOf(chosen) >= 0)
             return chosen
@@ -19,25 +20,21 @@ ColumnLayout {
         return installed.indexOf(current) >= 0 ? current : installed[0] || agents[0] || "claude"
     }
     readonly property var info: catalog.find(entry => entry.agent === agent) || null
-    readonly property bool provider: agent === "claude" || agent === "copilot"
+    readonly property string directory: Models.DesktopSettings.effectiveWorkingDirectory
+    readonly property var inspection: visible && providers.includes(agent)
+        ? { provider: agent, directory: directory } : null
     readonly property var installation: Models.ProviderFiles.installation
     readonly property var files: installation.files || []
 
-    function inspect(): void {
-        if (provider)
-            Models.ProviderFiles.inspect(agent, Models.DesktopSettings.effectiveWorkingDirectory);
-    }
-
     spacing: 18
-    onVisibleChanged: {
-        if (visible) {
-            Models.Launcher.refresh(false);
-            inspect();
-        }
-    }
-    onAgentChanged: {
-        if (visible)
-            inspect();
+    Component.onCompleted: if (visible) Models.Launcher.refresh(false)
+    Component.onDestruction: if (inspection) Models.ProviderFiles.reset()
+    onVisibleChanged: if (visible) Models.Launcher.refresh(false)
+    onInspectionChanged: {
+        if (inspection)
+            Models.ProviderFiles.inspect(inspection.provider, inspection.directory);
+        else
+            Models.ProviderFiles.reset();
     }
 
     RowLayout {
@@ -55,7 +52,7 @@ ColumnLayout {
             PlainLabel { text: Models.DesktopSettings.agentLabel(root.agent); font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
             ShimmerText {
                 Layout.fillWidth: true
-                visible: root.provider
+                visible: root.inspection !== null
                 text: Models.ProviderFiles.busy ? qsTr("Looking") : root.installation.executable || root.installation.message || ""
                 active: Models.ProviderFiles.busy
                 color: KodosiTheme.inkMuted
@@ -78,7 +75,7 @@ ColumnLayout {
     }
     ListGroup {
         Layout.fillWidth: true
-        visible: root.provider && root.files.length > 0
+        visible: root.inspection !== null && root.files.length > 0
         footer: qsTr("Kodosi opens these files. It does not change them.")
 
         Repeater {
@@ -110,7 +107,7 @@ ColumnLayout {
         color: KodosiTheme.danger
         font.pixelSize: KodosiTheme.fontFootnote
         text: Models.ProviderFiles.error
-        visible: root.provider && Models.ProviderFiles.error.length > 0
+        visible: root.inspection !== null && Models.ProviderFiles.error.length > 0
         wrapMode: Text.WordWrap
     }
 }

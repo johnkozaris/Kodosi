@@ -2,9 +2,10 @@
 
 #include <QDir>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QSet>
 #include <QUuid>
+
+#include <algorithm>
 #include <utility>
 
 namespace kodosi {
@@ -18,60 +19,33 @@ QString normalizeDirectory(const QString& path)
     return clean;
 }
 }
-ConversationHistoryModel::ConversationHistoryModel(CommandDispatcher& commands, QObject* parent)
-    : QObject(parent)
-    , m_commands(commands)
-{
-}
 
 void ConversationHistoryModel::open(const QString& provider, const QString& directory)
 {
-    const bool changed = m_provider != provider || m_directory != directory;
-    reset();
     m_provider = provider;
     m_directory = directory;
-    if (changed)
-        emit selectionChanged();
+    clear();
     discover();
+    emit selectionChanged();
+    emit conversationsChanged();
+    emit entriesChanged();
 }
 
-void ConversationHistoryModel::abandonPending(const QString& message)
+void ConversationHistoryModel::clear()
 {
-    if (!m_requestId.isEmpty())
-        apply(lostAnswer(m_operation, m_requestId, message));
-}
-
-void ConversationHistoryModel::reset()
-{
-    m_requestId.clear();
-    m_operation.clear();
+    clearQueries();
     m_conversations.clear();
     m_cursor.clear();
     m_selected.clear();
     clearPreview();
-    m_error.clear();
-    emit busyChanged();
-    emit conversationsChanged();
-    emit errorChanged();
 }
 
-void ConversationHistoryModel::send(QString operation, QJsonObject values)
+void ConversationHistoryModel::reset()
 {
-    m_requestId = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    m_operation = operation;
-    values.insert(QStringLiteral("type"), operation);
-    values.insert(QStringLiteral("requestId"), m_requestId);
-    values.insert(QStringLiteral("provider"), m_provider);
-    if (!values.contains(QStringLiteral("workingDirectory")) && !m_directory.isEmpty())
-        values.insert(QStringLiteral("workingDirectory"), m_directory);
-    const auto result = m_commands.send(QJsonDocument(values).toJson(QJsonDocument::Compact));
-    if (!result) {
-        m_requestId.clear();
-        fail(result.error().message);
-    } else {
-        clearError();
-    }
-    emit busyChanged();
+    clear();
+    emit conversationsChanged();
+    emit entriesChanged();
+    emit statusChanged();
 }
 
 void ConversationHistoryModel::discover()
@@ -79,7 +53,8 @@ void ConversationHistoryModel::discover()
     QJsonObject fields { { QStringLiteral("limit"), 50 }, { QStringLiteral("maxBytes"), 262144 } };
     if (!m_cursor.isEmpty())
         fields.insert(QStringLiteral("cursor"), m_cursor);
-    send(QStringLiteral("provider.discoverConversations"), fields);
+    request(QStringLiteral("provider.discoverConversations"), m_provider, m_directory, fields,
+        [this](const QJsonObject& result) { appendConversations(result); });
 }
 
 void ConversationHistoryModel::loadMore()
@@ -88,168 +63,115 @@ void ConversationHistoryModel::loadMore()
         discover();
 }
 
+void ConversationHistoryModel::appendConversations(const QJsonObject& result)
+{
+    const auto items = result.value(QStringLiteral("items"));
+    if (!items.isArray()) {
+        m_error = tr("The provider returned an unexpected response.");
+        return;
+    }
+    const auto page = items.toArray();
+    if (page.size() > 100) {
+        m_error = tr("The conversation list reached its display limit.");
+        return;
+    }
+    const auto expectedDirectory = m_directory.isEmpty() ? QString {} : normalizeDirectory(m_directory);
+    QSet<QString> seen;
+    for (const auto& item : std::as_const(m_conversations))
+        seen.insert(item.toMap().value(QStringLiteral("nativeConversationId")).toString());
+    QVariantList accepted;
+    for (const auto& value : page) {
+        const auto item = value.toObject();
+        const auto id = item.value(QStringLiteral("nativeConversationId")).toString();
+        const auto directory = item.value(QStringLiteral("workingDirectory")).toString();
+        if (item.value(QStringLiteral("provider")).toString() != m_provider || directory.isEmpty()
+            || (!expectedDirectory.isEmpty() && normalizeDirectory(directory) != expectedDirectory)
+            || QUuid(id).isNull()) {
+            m_error = tr("A conversation did not match this folder.");
+            return;
+        }
+        if (!seen.contains(id)) {
+            seen.insert(id);
+            accepted.append(item.toVariantMap());
+        }
+    }
+    m_cursor = result.value(QStringLiteral("nextCursor")).toString();
+    const auto room = 1000 - m_conversations.size();
+    if (accepted.size() > room || (accepted.size() == room && hasMore())) {
+        accepted.resize(room);
+        m_cursor.clear();
+        m_error = tr("The conversation list reached its display limit.");
+    }
+    m_conversations.append(accepted);
+    emit conversationsChanged();
+}
+
 void ConversationHistoryModel::clearPreview()
 {
     m_entries.clear();
-    m_before.reset();
-    m_pageBefore.reset();
-    m_requestedBefore.reset();
-    m_newer.clear();
-    emit entriesChanged();
+    m_page = 0;
+    m_boundaries.clear();
 }
 
 void ConversationHistoryModel::preview(const QString& nativeId)
 {
-    QVariantMap selected;
-    for (const auto& value : m_conversations) {
-        const auto item = value.toMap();
-        if (item.value(QStringLiteral("nativeConversationId")).toString() == nativeId) {
-            selected = item;
-            break;
-        }
-    }
-    if (selected.isEmpty()) {
-        fail(tr("Choose a conversation from this folder."));
+    const auto selected = std::ranges::find(m_conversations, nativeId, [](const QVariant& item) {
+        return item.toMap().value(QStringLiteral("nativeConversationId")).toString();
+    });
+    if (selected == m_conversations.end()) {
+        m_error = tr("Choose a conversation from this folder.");
+        emit statusChanged();
         return;
     }
-    m_selected = selected;
+    m_selected = selected->toMap();
     clearPreview();
-    readPage(std::nullopt, Navigation::Latest);
+    readPage(0);
+    emit entriesChanged();
 }
 
-void ConversationHistoryModel::readPage(
-    std::optional<qint64> before, Navigation navigation)
+void ConversationHistoryModel::readPage(qsizetype page)
 {
-    m_requestedBefore = before;
-    m_navigation = navigation;
     QJsonObject fields {
         { QStringLiteral("nativeConversationId"), m_selected.value(QStringLiteral("nativeConversationId")).toString() },
-        { QStringLiteral("workingDirectory"), m_selected.value(QStringLiteral("workingDirectory")).toString() },
         { QStringLiteral("limit"), 50 }, { QStringLiteral("maxBytes"), 131072 }
     };
-    if (before)
-        fields.insert(QStringLiteral("beforeByte"), *before);
-    send(QStringLiteral("provider.readConversation"), fields);
+    if (page > 0)
+        fields.insert(QStringLiteral("beforeByte"), m_boundaries.at(page - 1));
+    request(QStringLiteral("provider.readConversation"), m_provider,
+        m_selected.value(QStringLiteral("workingDirectory")).toString(), fields, [this, page](const QJsonObject& result) {
+            const auto entries = result.value(QStringLiteral("entries"));
+            const auto next = result.value(QStringLiteral("nextBeforeByte")).toInteger();
+            if (!entries.isArray() || (page > 0 && next >= m_boundaries.at(page - 1))) {
+                m_error = tr("The provider returned an unexpected response.");
+                return;
+            }
+            m_page = page;
+            m_boundaries.resize(page);
+            if (next > 0)
+                m_boundaries.append(next);
+            m_entries = entries.toArray().toVariantList();
+            const auto degraded = result.value(QStringLiteral("degradedReason")).toString();
+            if (!degraded.isEmpty())
+                m_error = degraded;
+            emit entriesChanged();
+        });
 }
 
 void ConversationHistoryModel::loadOlder()
 {
-    if (busy() || !m_before || m_selected.isEmpty())
-        return;
-    readPage(m_before, Navigation::Older);
+    if (!busy() && hasOlder())
+        readPage(m_page + 1);
 }
 
 void ConversationHistoryModel::loadNewer()
 {
-    if (busy() || m_newer.isEmpty() || m_selected.isEmpty())
-        return;
-    readPage(m_newer.last(), Navigation::Newer);
+    if (!busy() && hasNewer())
+        readPage(m_page - 1);
 }
 
 void ConversationHistoryModel::loadLatest()
 {
-    if (busy() || m_selected.isEmpty())
-        return;
-    readPage(std::nullopt, Navigation::Latest);
-}
-
-void ConversationHistoryModel::apply(const QJsonObject& event)
-{
-    if (event.value(QStringLiteral("requestId")).toString() != m_requestId
-        || m_requestId.isEmpty()) {
-        return;
-    }
-    const auto type = event.value(QStringLiteral("type")).toString();
-    if (type != QStringLiteral("provider.result")
-        && type != QStringLiteral("provider.error")) {
-        return;
-    }
-    m_requestId.clear();
-    emit busyChanged();
-    if (type == QStringLiteral("provider.error")) {
-        fail(event.value(QStringLiteral("message")).toString());
-        return;
-    }
-    if (event.value(QStringLiteral("operation")).toString() != m_operation
-        || !event.value(QStringLiteral("result")).isObject()) {
-        fail(tr("The provider returned an unexpected response."));
-        return;
-    }
-    const auto result = event.value(QStringLiteral("result")).toObject();
-    if (m_operation == QStringLiteral("provider.discoverConversations")) {
-        const auto items = result.value(QStringLiteral("items")).toArray();
-        if (items.size() > 100) {
-            fail(tr("The conversation list reached its display limit."));
-            return;
-        }
-        const auto expectedDirectory = m_directory.isEmpty() ? QString {} : normalizeDirectory(m_directory);
-        QSet<QString> seen;
-        for (const auto& item : std::as_const(m_conversations))
-            seen.insert(item.toMap().value(QStringLiteral("nativeConversationId")).toString());
-        QVariantList accepted;
-        for (const auto& value : items) {
-            const auto item = value.toObject();
-            const auto id = item.value(QStringLiteral("nativeConversationId")).toString();
-            if (item.value(QStringLiteral("provider")).toString() != m_provider
-                || (!expectedDirectory.isEmpty()
-                    && normalizeDirectory(item.value(QStringLiteral("workingDirectory")).toString())
-                        != expectedDirectory)
-                || QUuid(id).isNull()) {
-                fail(tr("A conversation did not match this folder."));
-                return;
-            }
-            if (!seen.contains(id)) {
-                seen.insert(id);
-                accepted.append(item.toVariantMap());
-            }
-        }
-        m_cursor = result.value(QStringLiteral("nextCursor")).toString();
-        const auto room = 1000 - m_conversations.size();
-        if (accepted.size() > room || (accepted.size() == room && hasMore())) {
-            accepted.resize(room);
-            m_cursor.clear();
-            fail(tr("The conversation list reached its display limit."));
-        }
-        m_conversations.append(accepted);
-        emit conversationsChanged();
-        return;
-    }
-    if (m_operation != QStringLiteral("provider.readConversation"))
-        return;
-    const auto entries = result.value(QStringLiteral("entries")).toArray();
-    switch (m_navigation) {
-    case Navigation::Older:
-        m_newer.append(m_pageBefore);
-        break;
-    case Navigation::Newer:
-        if (!m_newer.isEmpty())
-            m_newer.removeLast();
-        break;
-    case Navigation::Latest:
-        m_newer.clear();
-        break;
-    }
-    m_pageBefore = m_requestedBefore;
-    m_entries = entries.toVariantList();
-    const auto next = result.value(QStringLiteral("nextBeforeByte")).toInteger(-1);
-    m_before = next >= 0 ? std::optional { next } : std::nullopt;
-    emit entriesChanged();
-    const auto degraded = result.value(QStringLiteral("degradedReason")).toString();
-    if (!degraded.isEmpty())
-        fail(degraded);
-}
-
-void ConversationHistoryModel::clearError()
-{
-    if (m_error.isEmpty())
-        return;
-    m_error.clear();
-    emit errorChanged();
-}
-
-void ConversationHistoryModel::fail(QString message)
-{
-    m_error = std::move(message);
-    emit errorChanged();
+    if (!busy() && !m_selected.isEmpty())
+        readPage(0);
 }
 }

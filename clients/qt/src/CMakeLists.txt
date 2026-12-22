@@ -82,6 +82,8 @@ qt_add_library(kodosi-application STATIC
     presentation/PeopleModel.hpp
     presentation/ProviderFilesModel.cpp
     presentation/ProviderFilesModel.hpp
+    presentation/ProviderQueries.cpp
+    presentation/ProviderQueries.hpp
     presentation/SessionActionsModel.cpp
     presentation/SessionActionsModel.hpp
     presentation/SharingModel.cpp

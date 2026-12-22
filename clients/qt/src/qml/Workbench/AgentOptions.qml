@@ -3,6 +3,11 @@ pragma Singleton
 import QtQml
 
 QtObject {
+    readonly property var historyProviders: [
+        { value: "claude", label: "Claude" },
+        { value: "copilot", label: "Copilot" }
+    ]
+
     function modelRows(modelSet: var, modelId: string, loading: bool, agentLabel: string): var {
         const rows = [{ id: "menu.default", kind: "choice", title: qsTr("Default"), current: modelId.length === 0 }]
         if (!modelSet)

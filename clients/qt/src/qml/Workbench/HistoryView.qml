@@ -63,10 +63,7 @@ KPopover {
             SegmentedPill {
                 compact: true
                 identifier: "panel.history.provider"
-                options: [
-                    { value: "claude", label: "Claude" },
-                    { value: "copilot", label: "Copilot" }
-                ]
+                options: AgentOptions.historyProviders
                 currentValue: root.history.provider
                 onActivated: value => Models.ConversationHistory.open(value, root.history.directory)
             }
