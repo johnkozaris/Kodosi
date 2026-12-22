@@ -886,6 +886,21 @@ async fn a_local_message_queued_before_remote_renewal_is_recoverable_but_never_s
 }
 
 #[tokio::test]
+async fn a_message_that_waits_here_comes_back_when_dosi_is_turned_off() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let mut studio = Rig::shared(&server, Uuid::now_v7(), "Studio");
+    studio.send("First turn");
+    studio.send("Review my queued text");
+    studio.engine.turn(false, &mut Output::default());
+    assert_eq!(studio.snapshot()["queued"], json!([]));
+    assert_eq!(
+        people(&studio.items()),
+        ["First turn", "Review my queued text"]
+    );
+    assert!(studio.items().iter().any(failed));
+}
+
+#[tokio::test]
 async fn a_new_conversation_supersedes_undispatched_requests() {
     for remote in [false, true] {
         let server = Arc::new(Mutex::new(Server::default()));
@@ -920,6 +935,58 @@ async fn a_new_conversation_supersedes_undispatched_requests() {
         assert_eq!(people(&studio.items()), ["new request"]);
         assert!(!studio.file("input").contains("old request"));
     }
+}
+
+#[tokio::test]
+async fn a_message_that_waits_for_a_computer_comes_back_at_the_end_of_the_next_chat() {
+    for remote in [false, true] {
+        let server = Arc::new(Mutex::new(Server::default()));
+        let user = Uuid::now_v7();
+        let studio = Rig::shared(&server, user, "Studio");
+        let mut phone = Phone::new(&server, user);
+        let mut mac = Phone::new(&server, user);
+        phone.ask("Review my text", studio.computer("Studio"));
+        assert_eq!(phone.waiting(), ["Studio"]);
+        let mut shown = vec!["Review my text"];
+        if remote {
+            mac.act_result(Viewer::renew).unwrap();
+            mac.ask("Meanwhile", studio.computer("Studio"));
+            phone.nudge();
+            shown.insert(0, "Meanwhile");
+        } else {
+            phone.act_result(Viewer::renew).unwrap();
+        }
+        for _ in 0..2 {
+            assert_eq!(people(&phone.items()), shown);
+            assert!(phone.items().last().is_some_and(failed));
+            phone.restart();
+        }
+        mac.act_result(Viewer::renew).unwrap();
+        phone.nudge();
+        assert_eq!(people(&phone.items()), ["Review my text"]);
+        assert!(!people(&mac.items()).contains(&"Review my text".to_owned()));
+        phone.act_result(Viewer::renew).unwrap();
+        phone.restart();
+        assert!(phone.items().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn every_device_follows_a_chat_that_was_started_without_the_server() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let mut studio = Rig::shared(&server, user, "Studio");
+    studio.send("First");
+    studio.idle().await;
+    let mut phone = Phone::new(&server, user);
+    drop(phone.submit("Never left", &studio, None));
+    phone.viewer.renew(&mut Output::default()).unwrap();
+    phone.restart();
+    assert_eq!(people(&phone.items()), ["Never left"]);
+    phone.ask("Second", studio.computer("Studio"));
+    studio.nudge();
+    studio.idle().await;
+    assert_eq!(people(&studio.items()), ["Second"]);
 }
 
 #[tokio::test]
@@ -1094,8 +1161,8 @@ async fn a_replacement_waits_for_storage_and_never_resends_an_uncertain_request(
     );
     assert!(late.write.is_none());
     phone.act(Viewer::retry_now);
-    assert_eq!(people(&phone.items()), ["Uncertain", "Next"]);
-    assert!(phone.items().iter().any(failed));
+    assert_eq!(people(&phone.items()), ["Old", "Uncertain", "Next"]);
+    assert_eq!(phone.items().iter().filter(|item| failed(item)).count(), 2);
     assert!(phone.snapshot()["syncProblem"].is_null());
     let read = server.lock().unwrap().read(phone.device, 0);
     assert!(matches!(

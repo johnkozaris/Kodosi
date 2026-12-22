@@ -327,10 +327,16 @@ impl Conversation {
 
     pub(super) fn show_failure(&mut self, item: DosiItem, notice: DosiItem) {
         self.entries.retain(|entry| entry.item.id != item.id);
+        // A message from an earlier chat stands where it came back.
+        let after = if item.id < self.id {
+            &notice.id
+        } else {
+            &item.id
+        };
         let at = self
             .entries
             .iter()
-            .position(|entry| entry.item.id > item.id)
+            .position(|entry| entry.item.id > *after)
             .unwrap_or(self.entries.len());
         for (index, item) in [item, notice].into_iter().enumerate() {
             self.entries.insert(

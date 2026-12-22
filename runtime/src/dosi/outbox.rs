@@ -79,8 +79,8 @@ impl Outbox {
             .collect::<VecDeque<_>>();
         Self {
             path,
+            recovering: !pending.is_empty() || !saved.failed.is_empty(),
             failed: saved.failed,
-            recovering: !pending.is_empty(),
             pending,
             attempted: saved.attempted,
             checkpoint_due: false,
@@ -93,11 +93,13 @@ impl Outbox {
     }
 
     pub(super) fn fail(&mut self, turns: &[String], failures: Vec<Failed>) {
-        let mut save = !failures.is_empty();
+        let mut save = !failures.is_empty() || self.checkpoint_due;
         for turn in turns {
             save |= self.forget(turn);
         }
         if save {
+            self.failed
+                .retain(|old| !failures.iter().any(|new| new.item.turn == old.item.turn));
             self.failed.extend(failures);
             self.failed.retain_back(MAX_WAITING);
             self.checkpoint();
@@ -355,49 +357,35 @@ impl Outbox {
         }
     }
 
-    pub(super) fn supersede(&mut self, id: &str) -> Vec<Failed> {
-        let old = |record: &DosiRecord| matches!(record, DosiRecord::Ask { conversation, .. } if conversation.as_str() < id);
-        // Checkpoint the recoverable text together with retiring its request.
-        // A message already in flight may have reached the previous conversation.
-        let returned = self
-            .requests()
-            .filter(|record| old(record))
-            .filter_map(|record| {
-                let DosiRecord::Ask { item, .. } = record else {
-                    return None;
-                };
-                let reason = if self.attempted.as_ref() == Some(&item.turn) {
-                    text!("Dosi could not confirm delivery. Check before sending again.")
-                } else {
-                    text!("This message was not sent to the new conversation.")
-                };
-                Some(Failed {
-                    conversation: id.to_owned(),
-                    item: item.clone(),
-                    notice: DosiItem::failure(&item.turn, &reason),
-                })
-            })
-            .collect::<Vec<_>>();
-        let count = self.failed.len();
-        self.failed
-            .retain(|failed| failed.conversation.as_str() >= id);
-        let save = self.failed.len() != count || !returned.is_empty();
-        if self.pending.front().is_some_and(old) {
-            self.head = if self.writing() {
-                Head::Retired
-            } else {
-                Head::Ready
+    /// Nothing goes to a chat before `id` any more. Returns what came back earlier and what was typed for such a
+    /// chat, with whether that may have arrived. The caller saves what it keeps of both with `fail`.
+    pub(super) fn retire(&mut self, id: &str) -> (VecDeque<Failed>, Vec<(DosiItem, bool)>) {
+        let mut typed = Vec::new();
+        let mut turns = Vec::new();
+        for record in self
+            .pending
+            .iter()
+            .skip(usize::from(self.head == Head::Retired))
+        {
+            let DosiRecord::Ask {
+                conversation, item, ..
+            } = record
+            else {
+                continue;
             };
+            if conversation.as_str() < id {
+                turns.push(item.turn.clone());
+                if durable(record) {
+                    typed.push((item.clone(), self.attempted.as_ref() == Some(&item.turn)));
+                }
+            }
         }
-        let mut keep_head = self.head == Head::Retired;
-        self.pending
-            .retain(|record| std::mem::take(&mut keep_head) || !old(record));
-        if save {
-            self.failed.extend(returned.iter().cloned());
-            self.failed.retain_back(MAX_WAITING);
-            self.checkpoint();
+        for turn in turns {
+            self.forget(&turn);
         }
-        returned
+        let earlier = std::mem::take(&mut self.failed);
+        self.checkpoint_due |= !earlier.is_empty() || !typed.is_empty();
+        (earlier, typed)
     }
 
     pub(super) fn recovered(&mut self, begin: Option<String>) -> Option<String> {
@@ -407,12 +395,8 @@ impl Outbox {
         let uncertain = self.attempted.clone().filter(|turn| {
             matches!(self.pending.front(), Some(DosiRecord::Ask { item, .. }) if item.turn == *turn)
         });
-        if let Some(conversation) = begin
-            && self
-                .requests()
-                .filter_map(typed_turn)
-                .any(|turn| Some(turn) != uncertain.as_deref())
-        {
+        // Without it, the other devices drop everything that is written to this chat.
+        if let Some(conversation) = begin {
             self.pending.push_front(DosiRecord::Begin { conversation });
         }
         uncertain

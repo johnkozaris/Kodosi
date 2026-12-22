@@ -188,6 +188,8 @@ pub(super) struct Chat {
     conversation: Option<Conversation>,
     remote: Option<Remote>,
     asks: Vec<Ask>,
+    /// What this device asked in an earlier chat and nobody took, until the next chat shows it.
+    unread: Vec<DosiItem>,
     last: Option<DosiComputer>,
     marks: Marks,
     marks_unsaved: bool,
@@ -234,6 +236,7 @@ impl Chat {
             conversation: None,
             remote: None,
             asks: Vec::new(),
+            unread: Vec::new(),
             last: None,
             marks: Marks::default(),
             marks_unsaved: false,
@@ -305,6 +308,7 @@ impl Chat {
         self.conversation = None;
         self.remote = None;
         self.asks.clear();
+        self.unread.clear();
         self.last = None;
         let mut out = Output::default();
         self.hold(|chat| {
@@ -369,9 +373,8 @@ impl Chat {
                 .as_ref()
                 .is_none_or(|current| current.id != conversation)
             {
+                self.leave();
                 self.conversation = Some(Conversation::new(conversation, item.at));
-                self.asks.clear();
-                self.remote = None;
             }
             self.record_ask(
                 (computer, self.device.clone()),
@@ -430,16 +433,65 @@ impl Chat {
         }
     }
 
-    fn raise_floor(&mut self, mut conversation: Conversation) -> Conversation {
-        if self.marks.raise(&conversation.id) {
-            if let Log::Shared(shared) = &mut self.log {
-                for failed in shared.outbox.supersede(&conversation.id) {
-                    conversation.show_failure(failed.item, failed.notice);
+    fn leave(&mut self) {
+        if let Some(left) = self.conversation.take() {
+            let mine = self.asks.iter().filter(|ask| {
+                ask.state == Asked::Waiting && ask.voice.is_none() && ask.from == self.device
+            });
+            self.unread
+                .extend(mine.filter_map(|ask| left.item(&ask.item).cloned()));
+        }
+        self.asks.clear();
+        self.remote = None;
+    }
+
+    /// `current` is the chat from now on, and nothing goes to an earlier one. What nobody took there comes back to
+    /// the person, who decides what to send again. A new chat that they start here clears what came back before.
+    fn arrive(&mut self, current: &mut Conversation, cleared: bool, out: &mut Output) {
+        let mut unread = std::mem::take(&mut self.unread);
+        unread.retain(|item| {
+            !self.marks.settled(&item.turn)
+                && !self.marks.withdrawn(&item.turn)
+                && !self.asks.iter().any(|ask| ask.turn == item.turn)
+        });
+        let raised = self.marks.raise(&current.id);
+        let mut failures = Vec::new();
+        let mut attempted = None;
+        if raised && let Log::Shared(shared) = &mut self.log {
+            let (earlier, typed) = shared.outbox.retire(&current.id);
+            for failed in earlier.into_iter().filter(|_| !cleared) {
+                let notice = DosiItem {
+                    id: Uuid::now_v7().to_string(),
+                    at: conversation::now(),
+                    ..failed.notice
+                };
+                failures.push(Self::give_back(current, failed.item, notice, out));
+            }
+            for (item, sent) in typed {
+                if sent {
+                    attempted = Some(item.turn.clone());
+                }
+                if !unread.iter().any(|known| known.turn == item.turn) {
+                    unread.push(item);
                 }
             }
+        }
+        for item in unread {
+            // The same chat can also come back without a message, after the server lost its records.
+            let reason = if !raised || attempted.as_ref() == Some(&item.turn) {
+                text!("Dosi could not confirm delivery. Check before sending again.")
+            } else {
+                text!("This message was not sent to the new conversation.")
+            };
+            let notice = DosiItem::failure(&item.turn, &reason);
+            failures.push(Self::give_back(current, item, notice, out));
+        }
+        if let Log::Shared(shared) = &mut self.log {
+            shared.outbox.fail(&[], failures);
+        }
+        if raised {
             self.marked();
         }
-        conversation
     }
 
     fn current_device(&self, device: &str) -> bool {
@@ -528,9 +580,9 @@ impl Chat {
     }
 
     fn begin(&mut self, out: &mut Output) -> &mut Conversation {
-        self.remote = None;
-        self.asks.clear();
-        let current = self.raise_floor(Conversation::begun(self.fresh_id()));
+        self.leave();
+        let mut current = Conversation::begun(self.fresh_id());
+        self.arrive(&mut current, true, out);
         self.append(
             DosiRecord::Begin {
                 conversation: current.id.clone(),
@@ -710,7 +762,9 @@ impl Chat {
         };
         let write = if self.conversation.is_none() {
             let write = shared.begin_with(id.clone(), request)?;
-            self.conversation = Some(self.raise_floor(Conversation::begun(id)));
+            let mut current = Conversation::begun(id);
+            self.arrive(&mut current, false, out);
+            self.conversation = Some(current);
             write
         } else {
             shared.push(request)?
@@ -1056,33 +1110,32 @@ impl Chat {
         }
     }
 
-    fn show_failure(
+    fn give_back(
         conversation: &mut Conversation,
         item: DosiItem,
-        voice: Option<DosiVoice>,
-        reason: &crate::text::Text,
+        notice: DosiItem,
         out: &mut Output,
-    ) -> Option<Failed> {
-        let notice = DosiItem::failure(&item.turn, reason);
+    ) -> Failed {
         conversation.show_failure(item.clone(), notice.clone());
         out.item(&notice);
         out.snapshot = true;
-        voice.is_none().then(|| Failed {
+        Failed {
             conversation: conversation.id.clone(),
             item,
             notice,
-        })
+        }
     }
 
     #[cfg(feature = "host")]
     pub(super) fn fail_queued(
         &mut self,
         queued: impl Iterator<Item = super::DosiQueued>,
+        reason: &crate::text::Text,
         out: &mut Output,
     ) {
-        let reason = text!("This message was not sent to the new conversation.");
         let failures = queued
             .filter_map(|message| {
+                let voice = message.voice;
                 let item = DosiItem {
                     at: conversation::time_of(&message.id).unwrap_or_else(conversation::now),
                     id: message.id.clone(),
@@ -1093,7 +1146,9 @@ impl Chat {
                     },
                     computer: None,
                 };
-                Self::show_failure(self.current(out), item, message.voice, &reason, out)
+                let notice = DosiItem::failure(&item.turn, reason);
+                let failed = Self::give_back(self.current(out), item, notice, out);
+                voice.is_none().then_some(failed)
             })
             .collect();
         if let Log::Shared(shared) = &mut self.log {
@@ -1115,16 +1170,11 @@ impl Chat {
             let Some(conversation) = self.conversation.as_mut() else {
                 continue;
             };
+            let notice = DosiItem::failure(turn, &reason);
             if let Some(item) = conversation.item(&ask.item).cloned() {
-                failures.extend(Self::show_failure(
-                    conversation,
-                    item,
-                    ask.voice,
-                    &reason,
-                    out,
-                ));
+                let failed = Self::give_back(conversation, item, notice, out);
+                failures.extend(ask.voice.is_none().then_some(failed));
             } else {
-                let notice = DosiItem::failure(turn, &reason);
                 conversation.place(notice.clone());
                 out.item(&notice);
                 out.snapshot = true;
@@ -1200,12 +1250,14 @@ impl Chat {
                 self.storage_failed(&error, out);
                 return None;
             }
-            self.conversation = None;
-            self.asks.clear();
+            self.leave();
             self.last = None;
         } else {
             self.store.append(Book::Shared(shared.user), &log.entries);
         }
+        let Log::Shared(shared) = &mut self.log else {
+            return None;
+        };
         #[cfg(feature = "host")]
         let (uninstructed, unremembered) = shared.workspace(&mut log);
         let again = shared.synced_to(log.sequence);
@@ -1405,8 +1457,9 @@ impl Chat {
             self.record(entry, restoring, out, heard);
         }
         // Retire outgoing requests only against the final conversation in this batch.
-        if let Some(current) = self.conversation.take() {
-            self.conversation = Some(self.raise_floor(current));
+        if let Some(mut current) = self.conversation.take() {
+            self.arrive(&mut current, false, out);
+            self.conversation = Some(current);
         }
     }
 
@@ -1680,8 +1733,7 @@ impl Chat {
     }
 
     fn adopt(&mut self, id: String, out: &mut Output) {
-        self.remote = None;
-        self.asks.clear();
+        self.leave();
         let started = conversation::time_of(&id).unwrap_or_else(conversation::now);
         self.conversation = Some(Conversation::new(id, started));
         out.snapshot = true;

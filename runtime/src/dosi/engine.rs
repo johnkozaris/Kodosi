@@ -1842,8 +1842,13 @@ impl Engine {
 
     fn replaced(&mut self, out: &mut Output) {
         self.quiet();
-        self.chat
-            .fail_queued(self.queue.drain(..).map(|(message, _)| message), out);
+        let reason = text!("This message was not sent to the new conversation.");
+        self.fail_queued(&reason, out);
+    }
+
+    fn fail_queued(&mut self, reason: &crate::text::Text, out: &mut Output) {
+        let queued = self.queue.drain(..).map(|(message, _)| message);
+        self.chat.fail_queued(queued, reason, out);
     }
 
     pub(crate) fn turn(&mut self, on: bool, out: &mut Output) {
@@ -1854,7 +1859,8 @@ impl Engine {
         self.save();
         if !on {
             self.transcript = None;
-            self.queue.clear();
+            let reason = text!("Dosi is off on this computer. Turn it on in Settings.");
+            self.fail_queued(&reason, out);
             self.notes.clear();
             self.wake = false;
             if self.phase == Phase::Working {
