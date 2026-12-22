@@ -10,5 +10,4 @@ const { kcContext } = window;
 
 if (kcContext?.themeType === "login") root.render(<KcPage kcContext={kcContext} />);
 else if (kcContext) root.render(startAccount(kcContext));
-else if (import.meta.env.DEV)
-  void import("./dev/gallery").then(({ Gallery }) => root.render(<Gallery />));
+else if (import.meta.env.DEV) void import("./dev/gallery").then(({ page }) => root.render(page));
