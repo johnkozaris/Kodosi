@@ -341,7 +341,7 @@ impl Packer {
             };
             match entry.state {
                 COMPLETE => {
-                    self.protection.delivered(now);
+                    self.protection.delivered();
                     if self.frames[position].starts_over {
                         for passed in self.frames.range_mut(..position) {
                             passed.told = true;
@@ -561,7 +561,7 @@ impl Protection {
         self.lossy_until = Some(now + LOSSY_FOR);
     }
 
-    fn delivered(&mut self, _now: Instant) {
+    fn delivered(&mut self) {
         self.loss *= 0.98;
     }
 }

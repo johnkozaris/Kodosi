@@ -2741,7 +2741,7 @@ mod tests {
         open_chooser(&mut live, 1, true).await;
         let id = newest(&phone).unwrap().chooser.unwrap().id;
         live.handle(Event::Leave {
-            viewer: phone.connection.viewer().to_owned(),
+            viewer: "old".to_owned(),
             seat: phone.connection.seat(),
         })
         .await;
@@ -2882,11 +2882,8 @@ mod tests {
         )
     }
 
-    fn listen(live: &mut Live, pipe: &Pipe, selection: u32, stream: Option<u32>) {
-        live.message(
-            pipe.connection.viewer(),
-            ToWindow::Listen { selection, stream },
-        );
+    fn listen(live: &mut Live, viewer: &str, selection: u32, stream: Option<u32>) {
+        live.message(viewer, ToWindow::Listen { selection, stream });
     }
 
     fn heard(pipe: &Pipe) -> Vec<(u32, u32)> {
@@ -2911,7 +2908,7 @@ mod tests {
         watch_hosting(&mut live, "computer", view(800, 600), true, true).await;
         let mut phone = watching(&mut live, "phone").await;
         let idle = join(&mut live, "tablet").await;
-        listen(&mut live, &idle, 1, Some(1));
+        listen(&mut live, "tablet", 1, Some(1));
         assert!(live.sound.is_none());
         let now = Instant::now();
         live.listen("phone", 1, Some(9), now - Duration::from_millis(20));
@@ -2929,14 +2926,14 @@ mod tests {
         assert_eq!(heard(&local), [(5, 1)]);
         assert!(heard(&idle).is_empty());
         assert!(live.in_control("computer"));
-        listen(&mut live, &local, 1, None);
+        listen(&mut live, "computer", 1, None);
         live.handle(audio(stream, 2)).await;
         assert!(heard(&local).is_empty());
         assert_eq!(heard(&phone).len(), 3);
         let replacement = watching(&mut live, "phone").await;
         assert!(live.sound.is_none());
         assert!(phone.receive().await.is_none());
-        listen(&mut live, &replacement, 1, Some(10));
+        listen(&mut live, "phone", 1, Some(10));
         live.handle(audio(stream, 3)).await;
         assert!(heard(&replacement).is_empty());
         assert_ne!(live.sound.unwrap(), stream);
@@ -2947,7 +2944,7 @@ mod tests {
         let mut live = live();
         live.handle(open_tab(5)).await;
         let phone = watching(&mut live, "phone").await;
-        listen(&mut live, &phone, 1, Some(11));
+        listen(&mut live, "phone", 1, Some(11));
         let stream = live.sound.unwrap();
         for number in 0..6 {
             live.handle(audio(stream, number)).await;
@@ -2957,12 +2954,12 @@ mod tests {
         tabs[0].selection = Some(3);
         live.tabs(tabs, Some(5));
         assert_eq!(newest(&phone).unwrap().selection, Some(3));
-        listen(&mut live, &phone, 1, Some(12));
+        listen(&mut live, "phone", 1, Some(12));
         live.handle(audio(stream, 6)).await;
         assert!(live.sound.is_none());
         assert!(heard(&phone).is_empty());
-        listen(&mut live, &phone, 3, Some(13));
-        listen(&mut live, &phone, 1, None);
+        listen(&mut live, "phone", 3, Some(13));
+        listen(&mut live, "phone", 1, None);
         assert!(live.sound.is_some());
         phone.mailbox.listen(
             Bytes::from_static(b"old"),
@@ -2979,9 +2976,9 @@ mod tests {
         live.handle(open_tab(5)).await;
         let phone = watching(&mut live, "phone").await;
         while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-        listen(&mut live, &phone, 1, Some(1));
-        listen(&mut live, &phone, 1, None);
-        listen(&mut live, &phone, 1, Some(2));
+        listen(&mut live, "phone", 1, Some(1));
+        listen(&mut live, "phone", 1, None);
+        listen(&mut live, "phone", 1, Some(2));
         assert!(live.sent_sound.is_none());
         while commands.try_recv().is_ok() {}
         live.tick();
@@ -2994,7 +2991,7 @@ mod tests {
             })
         ));
         while live.engine.try_command(ToEngine::Still { window: 1 }) {}
-        listen(&mut live, &phone, 1, None);
+        listen(&mut live, "phone", 1, None);
         live.handle(audio(2, 1)).await;
         assert!(heard(&phone).is_empty());
         while commands.try_recv().is_ok() {}

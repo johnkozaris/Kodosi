@@ -54,10 +54,6 @@ impl<E: Send + 'static> Connection<E> {
         )
     }
 
-    pub fn viewer(&self) -> &str {
-        &self.viewer
-    }
-
     pub fn seat(&self) -> u64 {
         self.seat
     }
