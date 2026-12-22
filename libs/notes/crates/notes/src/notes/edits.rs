@@ -25,8 +25,7 @@ pub(super) struct Arriving {
 impl Notes {
     /// What this edit counts from, if that is still known.
     fn base(&self, edit: &Edit) -> Option<Body> {
-        if edit.epoch != self.epoch || (!self.views.contains(&edit.view) && edit.restore.is_none())
-        {
+        if edit.epoch != self.epoch {
             return None;
         }
         match edit.base {
@@ -72,6 +71,7 @@ impl Notes {
             seq,
             restore,
             change,
+            bytes,
             ..
         } = edit;
         let base = match restore {
@@ -82,6 +82,13 @@ impl Notes {
         else {
             return self.refuse_edit(view, leaf, seq, true, out);
         };
+        let bytes = bytes.unwrap_or_default();
+        let brought: Vec<_> = bytes.keys().cloned().collect();
+        for (id, data) in bytes {
+            if let Some(meta) = mine.files.get(&id) {
+                self.put_file(&id, meta, data)?;
+            }
+        }
         let now = self.body(&leaf)?;
         let mut merged = if base == now {
             let mut merged = mine.clone();
@@ -98,6 +105,7 @@ impl Notes {
             seq,
         };
         if !self.put(&leaf, merged.clone(), Some(receipt.clone()))? {
+            self.drop_files(brought)?;
             return self.refuse_edit(view, leaf, seq, true, out);
         }
         let gone = now

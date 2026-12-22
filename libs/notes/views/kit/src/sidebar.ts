@@ -1,6 +1,5 @@
 import type { DayEntry, PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
-import { samePage } from "./book";
 import { categoryForm } from "./category";
 import {
   bucketLabel,
@@ -17,6 +16,7 @@ import {
 import { arrange, button, composingKey, icon, iconButton, label, make, moveFocus } from "./dom";
 import { appendHighlighted } from "./inline";
 import { extractPreview } from "./lines";
+import { samePage } from "./list";
 
 export type RailMode = "notes" | "calendar";
 type ContentFilter = "all" | "notes" | "prompts" | "tasks" | "ink" | "files";

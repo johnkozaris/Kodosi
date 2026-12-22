@@ -89,19 +89,13 @@ impl Notes {
     pub(super) fn week(&self, monday: &str) -> (Vec<LeafState>, Vec<String>) {
         let mut leaves = Vec::new();
         let mut deferred = Vec::new();
-        if let Some(replica) = self.units.get(&format!("week:{monday}"))
-            && let Unit::Week { days } = &replica.local
-        {
-            for day in days.keys() {
-                let leaf = format!("day:{day}");
-                match self.at_hand(leaf.clone()) {
-                    Some(state) => leaves.push(state),
-                    None => deferred.push(leaf),
-                }
-            }
-            if let Some((_, Unit::Week { days: incoming })) = &replica.waiting {
-                let new = incoming.keys().filter(|day| !days.contains_key(*day));
-                deferred.extend(new.map(|day| format!("day:{day}")));
+        for day in date::week(monday) {
+            let leaf = format!("day:{day}");
+            match self.at_hand(leaf.clone()) {
+                // Nobody wrote on this day yet. One that somebody emptied has a number to tell.
+                Some(state) if state.rev == 1 && state.body.is_blank() => {}
+                Some(state) => leaves.push(state),
+                None => deferred.push(leaf),
             }
         }
         (leaves, deferred)

@@ -162,15 +162,10 @@ impl Notes {
                     self.relist(view, base, list, &mut out)?;
                 }
             }
-            ToNotes::PutFile { view: to, id, file } => {
-                let ok = self.put_file(&id, file)?;
-                out.push(ToView::FileSaved { to, id, ok });
-            }
             ToNotes::GetFile { view: to, id } => out.push(self.file(to, id)),
             ToNotes::Artwork(request) => {
                 artwork = self.views.contains(&request.view).then_some(request);
             }
-            ToNotes::DropFile { id } => self.drop_files([id])?,
             ToNotes::Search { view: to, query } => {
                 let leaves = self.search(&query);
                 out.push(ToView::SearchResult { to, query, leaves });

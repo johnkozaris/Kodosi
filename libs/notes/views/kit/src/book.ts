@@ -1,375 +1,115 @@
-import {
-  type Body,
-  type Changes,
-  type DayEntry,
-  type EditBase,
-  type FileMeta,
-  type Ink,
-  type LeafState,
-  type LeafSummary,
-  MOST_EDIT_BYTES,
-  MOST_EDIT_PARTS,
-  MOST_FRAME_BYTES,
-  MOST_VIEW_PART_BYTES,
-  MOST_VIEW_PARTS,
-  type PageEntry,
-  type Reach,
-  type ToNotes,
-  type ToView,
+import type {
+  Body,
+  DayEntry,
+  LeafSummary,
+  PageEntry,
+  Reach,
+  SyncState,
+  ToNotes,
+  ToView,
 } from "@notes/contract";
-import { changes, compose, splice, type TextStep } from "./changes";
 import { mondayOf } from "./dates";
-import { PAGE, sameInk, sameInks } from "./ink";
-import { parse, printSingleLine } from "./lines";
-import { reanchor } from "./writing";
+import { BLANK, Drafts } from "./drafts";
+import { Files } from "./files";
+import { Answer } from "./frames";
+import { carried, type List, sameList } from "./list";
+import { Soon, Waits } from "./time";
 
 const QUIET = 250;
 const SAVE_WITHIN = 2000;
 const PATIENCE = 4000;
-const CLOSE_WITHIN = 1000;
-const SILENCES_BEFORE_UNSAVED = 2;
-const MOST_IN_FLIGHT = 8;
-const MOST_FILE_CACHE_BYTES = 4 * 1024 * 1024;
-const MOST_LOCALLY_REMOVED_IDS = 128;
-const TIMESTAMP_SYNC_GAP = 30_000;
-const ENVELOPE = 512;
-
-type Edit = Extract<ToNotes, { type: "edit" }>;
-
-interface PendingSave {
-  by: number;
-  timer: ReturnType<typeof setTimeout>;
-}
-
-function afterTyping(pending: PendingSave | undefined, send: () => void): PendingSave {
-  const now = performance.now();
-  if (pending && pending.by <= now) return pending;
-  const by = pending?.by ?? now + SAVE_WITHIN;
-  clearTimeout(pending?.timer);
-  return { by, timer: setTimeout(send, Math.min(QUIET, by - now)) };
-}
-
-export interface LoadedFile {
-  readonly id: string;
-  readonly name: string;
-  readonly mime: string;
-  readonly size: number;
-  readonly data: string;
-}
-
-interface Basis {
-  epoch: string;
-  base: EditBase;
-  body: Body;
-  restore?: Changes;
-}
-
-interface Flight {
-  edit: Edit;
-  body: Body;
-  version: number;
-}
-
-interface Draft {
-  origin: Basis;
-  body: Body;
-  version: number;
-  retrySeq: number | undefined;
-  next: Changes | undefined;
-  pending: boolean;
-  flights: Flight[];
-  save: PendingSave | undefined;
-  patience: ReturnType<typeof setTimeout> | undefined;
-  silences: number;
-  fullRebased?: boolean;
-}
+const TIMES_WITHIN = 30_000;
 
 interface Hooks {
-  listed(replaced?: boolean): void;
+  listed(replaced: boolean): void;
   changed(leaf: string): void;
   arrived(monday: string): void;
-  full(leaf: string): void;
-  missingFiles(leaf: string): void;
-  unsaved(leaf: string): void;
-  room(): void;
-  held(): void;
+  /** An attachment came back without what is in it. */
+  lost(leaf: string): void;
+  /** Whether everything is saved and synced may be another answer now. */
+  standing(): void;
   fileLoaded(id: string): void;
   artwork(message: Extract<ToView, { type: "gallery" | "artwork" }>): void;
   searched(query: string, leaves: readonly string[]): void;
 }
 
-const BLANK: Body = { text: "", ink: {}, files: {} };
-
-function canRollBack(before: Body, after: Body, change: Changes): boolean {
-  if (!change.ink) return true;
-  if (change.files) return false;
-  const { [PAGE]: page, ...drawings } = change.ink;
-  const edits = Object.entries(drawings);
-  if (edits.length !== 1) return false;
-  const [id, ink] = edits[0]!;
-  if (!ink?.sketch || ink.insert || ink.remove || ink.rows || ink.paper !== before.ink[id]?.paper)
-    return false;
-  if (!change.text) return page === undefined;
-  // An inserted sketch brings its own marker and a blank line, but never other typing.
-  const { at, remove, insert } = change.text;
-  if (before.ink[id] || before.text.slice(at, at + remove).trim()) return false;
-  const marker = printSingleLine({ kind: "ink", text: id });
-  if (insert.trim() !== marker) return false;
-  if (page === undefined) return true;
-  const original = before.ink[PAGE];
-  const moved = after.ink[PAGE];
-  if (!original || !moved) return false;
-  const expected = reanchor(original, parse(before.text), parse(after.text));
-  return sameInk(expected, moved);
+interface Listed extends List {
+  readonly rev: number;
 }
 
-export function samePage(page: PageEntry, other: PageEntry | undefined): boolean {
-  return (
-    page === other ||
-    (page.id === other?.id &&
-      page.name === other.name &&
-      page.kind === other.kind &&
-      page.pinned === other.pinned &&
-      page.category === other.category &&
-      page.createdAt === other.createdAt &&
-      page.updatedAt === other.updatedAt)
-  );
-}
-
-function samePages(one: readonly PageEntry[], other: readonly PageEntry[]): boolean {
-  return one.length === other.length && one.every((page, at) => samePage(page, other[at]));
-}
-
-function sameStrings(one: readonly string[], other: readonly string[]): boolean {
-  return one.length === other.length && one.every((v, i) => v === other[i]);
-}
-
-const utf8 = new TextEncoder();
-
-function oversizedFrame(edit: Edit): { json: string; bytes: number } | undefined {
-  const { change } = edit;
-  if (
-    !edit.restore &&
-    !change.ink &&
-    !change.files &&
-    (change.text?.insert.length ?? 0) * 6 + ENVELOPE <= MOST_FRAME_BYTES
-  )
-    return undefined;
-  const json = JSON.stringify(edit);
-  if (json.length * 3 <= MOST_FRAME_BYTES) return undefined;
-  const bytes = utf8.encode(json).length;
-  return bytes > MOST_FRAME_BYTES ? { json, bytes } : undefined;
-}
-
-function safeCut(text: string, end: number): number {
-  if (end <= 0 || end >= text.length) return Math.max(0, Math.min(end, text.length));
-  const code = text.charCodeAt(end - 1);
-  return code >= 0xd800 && code <= 0xdbff ? end - 1 : end;
-}
-
-function framesOf(edit: Edit): readonly ToNotes[] | undefined {
-  const large = oversizedFrame(edit);
-  return large ? splitFrame(edit, large) : [edit];
-}
-
-function splitFrame(
-  edit: Edit,
-  { json, bytes }: { json: string; bytes: number },
-): readonly ToNotes[] | undefined {
-  if (bytes > MOST_EDIT_BYTES) return undefined;
-  const chunks: string[] = [];
-  let at = 0;
-  const probe = (part: string) =>
-    utf8.encode(
-      JSON.stringify({
-        type: "editPart",
-        view: edit.view,
-        leaf: edit.leaf,
-        seq: edit.seq,
-        epoch: edit.epoch,
-        index: MOST_EDIT_PARTS,
-        total: MOST_EDIT_PARTS,
-        part,
-      }),
-    ).length <= MOST_FRAME_BYTES;
-
-  while (at < json.length) {
-    if (chunks.length >= MOST_EDIT_PARTS) return undefined;
-    let end = safeCut(json, Math.min(json.length, at + MOST_FRAME_BYTES - ENVELOPE));
-    if (end <= at) return undefined;
-    if (!probe(json.slice(at, end))) {
-      let low = at;
-      let high = end;
-      while (low < high) {
-        const mid = safeCut(json, Math.ceil((low + high) / 2));
-        if (mid <= low) break;
-        if (probe(json.slice(at, mid))) low = mid;
-        else high = mid - 1;
-      }
-      if (low <= at) return undefined;
-      end = low;
-    }
-    chunks.push(json.slice(at, end));
-    at = end;
-  }
-  const total = chunks.length;
-  if (total < 2 || total > MOST_EDIT_PARTS) return undefined;
-  return chunks.map((part, index) => ({
-    type: "editPart",
-    view: edit.view,
-    leaf: edit.leaf,
-    seq: edit.seq,
-    epoch: edit.epoch,
-    index,
-    total,
-    part,
-  }));
-}
-
+/** The notebook as this view has it. */
 export class Book {
   readonly view = crypto.randomUUID();
+  readonly files: Files;
+  readonly drafts: Drafts;
   pages: PageEntry[] = [];
   categories: string[] = [];
-  days: DayEntry[] = [];
+  days: readonly DayEntry[] = [];
   ready = false;
   full = false;
   oversized: string | undefined;
   held: Reach | undefined;
-  private pagesRev = 1;
   private epoch = "";
-  private seq = 0;
-  private version = 0;
-  private readonly leaves = new Map<string, { epoch: string; rev: number; body: Body }>();
-  private previews: Record<string, LeafSummary> = {};
-  private readonly drafts = new Map<string, Draft>();
-  private transfers = 0;
-  private closing: ReturnType<typeof setTimeout> | undefined;
-  private onSettled: (() => void) | undefined;
-  private readonly failed = new Set<string>();
-  private readonly weeks = new Map<string, boolean>();
+  /** The list that the notebook said last, and the one of this view that is on its way to it. */
+  private listed: Listed = { rev: 1, pages: [], categories: [] };
+  private posted: (List & { again: boolean }) | undefined;
+  private patience: ReturnType<typeof setTimeout> | undefined;
+  private readonly listing = new Soon(() => this.sendList());
+  private previews: Readonly<Record<string, LeafSummary>> = {};
+  private readonly weeks = new Set<string>();
   private readonly deferred = new Set<string>();
-  private receiving: { id: number; total: number; parts: string[] } | undefined;
-  private readonly fileCache = new Map<string, LoadedFile>();
-  private fileCacheBytes = 0;
-  private readonly locallyRemovedFiles = new Set<string>();
-  private readonly requestedFiles = new Set<string>();
-  private readonly pendingFileSaves = new Map<
-    string,
-    { resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }
-  >();
-  private readonly pendingLeafLoads = new Map<
-    string,
-    { resolve: (ok: boolean) => void; timer: ReturnType<typeof setTimeout> }[]
-  >();
-  private readonly pendingSaveWaiters = new Map<
-    string,
-    {
-      version: number;
-      resolve: (ok: boolean) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }[]
-  >();
-  private readonly pendingFileLoads = new Map<string, () => void>();
-  private readonly requestedLeaves = new Set<string>();
-  private readonly syncedUpdatedAt = new Map<string, number>();
-  private timestampFlush: ReturnType<typeof setTimeout> | undefined;
+  /** What the notebook did not answer yet, by name. */
+  private readonly asked = new Map<string, ToNotes>();
+  private readonly reads = new Waits();
+  private readonly answer = new Answer();
   private thisWeek = "";
-  private asking: ReturnType<typeof setInterval> | undefined;
-  private openToday = "";
-  private listing: PendingSave | undefined;
-
+  private transfers = 0;
+  private onSettled: (() => void) | undefined;
   private readonly post: (message: ToNotes) => void;
   private readonly hooks: Hooks;
 
   constructor(post: (message: ToNotes) => void, hooks: Hooks) {
     this.post = post;
     this.hooks = hooks;
+    this.files = new Files((id) => {
+      if (this.ready) this.ask(`file:${id}`, { type: "getFile", view: this.view, id });
+    });
+    this.drafts = new Drafts(this.view, post, this.files, {
+      changed: hooks.changed,
+      lost: hooks.lost,
+      trouble: hooks.standing,
+    });
   }
 
+  /** Also when the connection came back. After the answer, everything goes again that had none. */
   open(today: string): void {
-    clearTimeout(this.closing);
-    this.closing = undefined;
-    this.openToday = today;
     this.thisWeek = mondayOf(today);
-    if (!this.weeks.get(this.thisWeek)) this.weeks.set(this.thisWeek, false);
     this.post({ type: "open", view: this.view, today });
-    this.startAsking();
-  }
-
-  reopen(today: string): void {
-    this.receiving = undefined;
-    this.requestedFiles.clear();
-    this.requestedLeaves.clear();
-    this.open(today);
-    for (const leaf of this.drafts.keys()) this.again(leaf);
-  }
-
-  private startAsking(): void {
-    clearInterval(this.asking);
-    this.asking = setInterval(() => this.askAgain(), PATIENCE);
-  }
-
-  private askAgain(): void {
-    if (!this.ready) {
-      this.post({ type: "open", view: this.view, today: this.openToday });
-      return;
-    }
-    let pending = false;
-    for (const [monday, arrived] of this.weeks) {
-      if (!arrived) {
-        pending = true;
-        this.post({ type: "week", view: this.view, monday });
-      }
-    }
-    for (const leaf of this.requestedLeaves) {
-      pending = true;
-      this.post({ type: "getLeaf", leaf });
-    }
-    if (!pending) {
-      clearInterval(this.asking);
-      this.asking = undefined;
-    }
   }
 
   close(): void {
-    clearInterval(this.asking);
-    this.asking = undefined;
-    if (this.timestampFlush !== undefined) {
-      clearTimeout(this.timestampFlush);
-      this.timestampFlush = undefined;
-      this.list(this.pages, false);
-    }
-    this.sendList();
-    for (const leaf of this.drafts.keys()) this.flush(leaf, true, true);
-    this.requestedLeaves.clear();
-    this.requestedFiles.clear();
-    for (const leaf of this.pendingLeafLoads.keys()) this.settleLeafWaiters(leaf, false);
-    if (this.transfers) {
-      this.closing ??= setTimeout(() => this.unsubscribe(), CLOSE_WITHIN);
-    } else {
-      this.unsubscribe();
-    }
-  }
-
-  private unsubscribe(): void {
-    clearTimeout(this.closing);
-    this.closing = undefined;
+    this.sendList(true);
+    this.drafts.flushAll();
     this.post({ type: "close", view: this.view });
   }
 
+  private ask(name: string, message: ToNotes): void {
+    if (this.asked.has(name)) return;
+    this.asked.set(name, message);
+    this.post(message);
+  }
+
+  /** Something that reads a file and then writes on a page. The view waits for it before it goes. */
   async transfer(work: Promise<void>): Promise<void> {
     this.transfers++;
     try {
       await work;
     } finally {
       this.transfers--;
-      if (!this.transfers && this.closing !== undefined) this.unsubscribe();
       this.checkSaves();
     }
   }
 
-  // A closed view may still have to answer a rebase. The native owner
-  // keeps delivering replies until this fires or its teardown deadline.
   afterSaves(done: () => void): void {
     this.onSettled = done;
     this.checkSaves();
@@ -377,20 +117,17 @@ export class Book {
 
   private checkSaves(): void {
     const done = this.onSettled;
-    if (!done || this.transfers) return;
-    for (const draft of this.drafts.values()) {
-      if (draft.pending || draft.flights.length) return;
-    }
+    if (!done || this.transfers || !this.drafts.settled) return;
     this.onSettled = undefined;
     done();
   }
 
   body(leaf: string): Body {
-    return this.drafts.get(leaf)?.body ?? this.leaves.get(leaf)?.body ?? BLANK;
+    return this.drafts.body(leaf);
   }
 
   preview(leaf: string): LeafSummary | undefined {
-    if (this.drafts.has(leaf) || this.leaves.has(leaf)) return undefined;
+    if (this.drafts.has(leaf)) return undefined;
     return leaf.startsWith("day:")
       ? this.days.find((entry) => entry.day === leaf.slice(4))
       : this.previews[leaf];
@@ -398,695 +135,195 @@ export class Book {
 
   isLoaded(leaf: string): boolean {
     if (!this.ready) return false;
-    if (leaf.startsWith("day:")) {
-      if (!this.weeks.get(mondayOf(leaf.slice(4)))) return false;
-      if (!this.deferred.has(leaf)) return true;
-    }
-    return this.leaves.has(leaf) || this.drafts.has(leaf);
+    // The notebook says which days have something on them, so the others are blank.
+    const blank = leaf.startsWith("day:") && this.weeks.has(mondayOf(leaf.slice(4)));
+    return this.drafts.has(leaf) || (blank && !this.deferred.has(leaf));
   }
 
-  private hasPage(leaf: string): boolean {
-    const id = leaf.slice(5);
-    return this.pages.some((page) => page.id === id);
-  }
-
+  /** Whether a page can be written on. One that is not here is asked for. */
   has(leaf: string): boolean {
-    if (!this.ready) return false;
     if (this.isLoaded(leaf)) return true;
-    if (leaf.startsWith("day:")) {
-      if (!this.weeks.get(mondayOf(leaf.slice(4)))) return false;
-    } else if (!this.hasPage(leaf)) return false;
-    if (!this.requestedLeaves.has(leaf)) {
-      this.requestedLeaves.add(leaf);
-      this.post({ type: "getLeaf", leaf });
-      if (this.asking === undefined) this.startAsking();
-    }
+    const monday = leaf.startsWith("day:") ? mondayOf(leaf.slice(4)) : undefined;
+    if (monday && !this.weeks.has(monday)) this.week(monday);
+    else if (this.ready && (monday || this.page(leaf))) this.ask(leaf, { type: "getLeaf", leaf });
     return false;
   }
 
-  ensureLoaded(leaf: string, timeoutMs = 4000): Promise<boolean> {
-    if (this.isLoaded(leaf)) return Promise.resolve(true);
-    if (!this.ready) return Promise.resolve(false);
-    if (leaf.startsWith("day:")) this.week(mondayOf(leaf.slice(4)));
-    else if (!this.hasPage(leaf)) return Promise.resolve(false);
-    this.has(leaf);
-    return new Promise((resolve) => {
-      const entry = {
-        resolve,
-        timer: setTimeout(() => {
-          const list = this.pendingLeafLoads.get(leaf);
-          if (list) {
-            const next = list.filter((w) => w !== entry);
-            if (next.length) this.pendingLeafLoads.set(leaf, next);
-            else {
-              this.pendingLeafLoads.delete(leaf);
-              this.requestedLeaves.delete(leaf);
-            }
-          }
-          resolve(false);
-        }, timeoutMs),
-      };
-      const list = this.pendingLeafLoads.get(leaf) ?? [];
-      list.push(entry);
-      this.pendingLeafLoads.set(leaf, list);
-    });
+  /** Reads a page. Says no when it does not come in time. */
+  async read(leaf: string): Promise<boolean> {
+    return this.has(leaf) || (await this.reads.for(leaf, PATIENCE)) === true;
   }
 
-  private settleLeafWaiters(leaf: string, ok: boolean): void {
-    const waiters = this.pendingLeafLoads.get(leaf);
-    if (!waiters) return;
-    this.pendingLeafLoads.delete(leaf);
-    for (const w of waiters) {
-      clearTimeout(w.timer);
-      w.resolve(ok);
-    }
-  }
-
-  hasFailed(leaf: string): boolean {
-    return this.failed.has(leaf) || this.isUnanswered(this.drafts.get(leaf));
-  }
-
-  private isUnanswered(draft: Draft | undefined): boolean {
-    return (draft?.silences ?? 0) >= SILENCES_BEFORE_UNSAVED;
-  }
-
-  private answered(leaf: string, draft: Draft): void {
-    const wasUnanswered = this.isUnanswered(draft);
-    draft.silences = 0;
-    if (wasUnanswered) this.hooks.unsaved(leaf);
-  }
-
-  discardDraft(leaf: string): void {
-    const failed = this.hasFailed(leaf);
-    const draft = this.drafts.get(leaf);
-    this.forget(leaf);
-    if (draft) this.settleSaveWaiters(leaf, draft.version, false);
-    if (failed) this.hooks.unsaved(leaf);
-  }
-
-  private settleSaveWaiters(leaf: string, version: number, ok: boolean): void {
-    const waiters = this.pendingSaveWaiters.get(leaf);
-    if (!waiters) return;
-    const remaining: typeof waiters = [];
-    for (const w of waiters) {
-      if (w.version <= version) {
-        clearTimeout(w.timer);
-        w.resolve(ok);
-      } else {
-        remaining.push(w);
-      }
-    }
-    if (remaining.length) this.pendingSaveWaiters.set(leaf, remaining);
-    else this.pendingSaveWaiters.delete(leaf);
-  }
-
-  private cacheFile(file: LoadedFile): void {
-    const existing = this.fileCache.get(file.id);
-    if (existing) {
-      this.fileCacheBytes -= existing.data.length;
-      this.fileCache.delete(file.id);
-    }
-    this.fileCache.set(file.id, file);
-    this.fileCacheBytes += file.data.length;
-    while (this.fileCacheBytes > MOST_FILE_CACHE_BYTES && this.fileCache.size > 1) {
-      const oldest = this.fileCache.entries().next().value;
-      if (!oldest) break;
-      this.fileCache.delete(oldest[0]);
-      this.fileCacheBytes -= oldest[1].data.length;
-    }
-  }
-
-  private uncacheFile(id: string): void {
-    const existing = this.fileCache.get(id);
-    if (!existing) return;
-    this.fileCache.delete(id);
-    this.fileCacheBytes -= existing.data.length;
-  }
-
-  private noteRemovedFile(id: string): void {
-    this.locallyRemovedFiles.delete(id);
-    this.locallyRemovedFiles.add(id);
-    while (this.locallyRemovedFiles.size > MOST_LOCALLY_REMOVED_IDS) {
-      const oldest = this.locallyRemovedFiles.values().next().value;
-      if (oldest === undefined) break;
-      this.locallyRemovedFiles.delete(oldest);
-    }
-  }
-
-  dropFile(id: string): void {
-    for (const draft of this.drafts.values()) if (Object.hasOwn(draft.body.files, id)) return;
-    this.uncacheFile(id);
-    this.locallyRemovedFiles.delete(id);
-    this.requestedFiles.delete(id);
-    if (this.ready) this.post({ type: "dropFile", id });
-  }
-
-  saveAndWait(
-    leaf: string,
-    text: string,
-    ink: Readonly<Record<string, Ink>>,
-    files: Readonly<Record<string, FileMeta>>,
-    timeoutMs = 8000,
-  ): Promise<"saved" | "rejected" | "pending"> {
-    if (!this.edited(leaf, text, ink, files)) {
-      return Promise.resolve("rejected");
-    }
-    const version = this.drafts.get(leaf)?.version;
-    if (version === undefined) return Promise.resolve("saved");
-    return new Promise((resolve) => {
-      const entry = {
-        version,
-        resolve: (ok: boolean) => resolve(ok ? "saved" : "rejected"),
-        timer: setTimeout(() => {
-          const list = this.pendingSaveWaiters.get(leaf);
-          if (list) {
-            const next = list.filter((w) => w !== entry);
-            if (next.length) this.pendingSaveWaiters.set(leaf, next);
-            else this.pendingSaveWaiters.delete(leaf);
-          }
-          // A missing receipt does not authorize deleting the page or its files.
-          resolve("pending");
-        }, timeoutMs),
-      };
-      const list = this.pendingSaveWaiters.get(leaf) ?? [];
-      list.push(entry);
-      this.pendingSaveWaiters.set(leaf, list);
-      this.flush(leaf);
-    });
-  }
-
-  canFitText(leaf: string, text: string): boolean {
-    const basis = this.basis(leaf);
-    const words = splice(basis.body.text, text.toWellFormed());
-    return (
-      framesOf(this.edit(leaf, this.seq + 1, basis, words ? { text: words } : {})) !== undefined
-    );
+  page(leaf: string): PageEntry | undefined {
+    return this.pages.find((page) => `page:${page.id}` === leaf);
   }
 
   week(monday: string): void {
-    if (this.weeks.has(monday)) return;
-    this.weeks.set(monday, false);
-    this.post({ type: "week", view: this.view, monday });
-    if (this.asking === undefined) this.startAsking();
-  }
-
-  file(id: string): LoadedFile | undefined {
-    const cached = this.fileCache.get(id);
-    if (cached) return cached;
-    if (this.ready && !this.requestedFiles.has(id)) {
-      this.requestedFiles.add(id);
-      this.post({ type: "getFile", view: this.view, id });
-    }
-    return undefined;
-  }
-
-  /** The attachments of a page with their bytes, for the time after the notebook let go of them. */
-  async filesOf(leaf: string): Promise<LoadedFile[]> {
-    const wanted = Object.keys(this.body(leaf).files);
-    const missing = wanted.filter((id) => !this.file(id));
-    await Promise.all(
-      missing.map((id) => new Promise<void>((done) => this.pendingFileLoads.set(id, done))),
-    );
-    return wanted.flatMap((id) => this.fileCache.get(id) ?? []);
-  }
-
-  putFile(id: string, name: string, mime: string, size: number, data: string): Promise<boolean> {
-    if (!data) return Promise.resolve(false);
-    this.cacheFile({ id, name, mime, size, data });
-    return new Promise((resolve) => {
-      const existing = this.pendingFileSaves.get(id);
-      if (existing) {
-        clearTimeout(existing.timer);
-        existing.resolve(false);
-      }
-      const timer = setTimeout(() => {
-        if (this.pendingFileSaves.delete(id)) resolve(false);
-      }, 8000);
-      this.pendingFileSaves.set(id, { resolve, timer });
-      this.post({ type: "putFile", view: this.view, id, name, mime, size, data });
-    });
+    if (this.ready && !this.weeks.has(monday))
+      this.ask(`week:${monday}`, { type: "week", view: this.view, monday });
   }
 
   search(query: string): void {
-    if (!this.ready) return;
-    this.post({ type: "search", view: this.view, query });
+    if (this.ready) this.post({ type: "search", view: this.view, query });
   }
 
   artwork(request: number, id?: string): void {
     if (this.ready) this.post({ type: "artwork", view: this.view, request, ...(id && { id }) });
   }
 
-  edited(
-    leaf: string,
-    text: string,
-    ink: Readonly<Record<string, Ink>>,
-    files: Readonly<Record<string, FileMeta>>,
-    step?: TextStep,
-  ): boolean {
-    const known = this.drafts.get(leaf);
-    let basis = this.basis(leaf);
-    const current = (known?.body ?? basis.body).text;
-    const direct = step && step.before === current;
-    const body = { text: direct || text === current ? text : text.toWellFormed(), ink, files };
-
-    let next: Changes | undefined;
-    if (!known || known.next !== undefined || !known.pending) {
-      let change = changes(
-        basis.body,
-        body,
-        direct ? compose(known?.next?.text, step.splice, body.text) : undefined,
-      );
-      let probe = this.edit(leaf, this.seq + 1, basis, change);
-      let large = oversizedFrame(probe);
-      if (large && known?.next && known.flights.length < MOST_IN_FLIGHT) {
-        this.flush(leaf, true);
-        basis = this.basis(leaf);
-        change = changes(basis.body, body);
-        probe = this.edit(leaf, this.seq + 1, basis, change);
-        large = oversizedFrame(probe);
-      }
-      if (!large) {
-        next = change;
-      } else if (!change.ink && !splitFrame(probe, large)) {
-        this.hooks.full(leaf);
-        return false;
-      }
-    }
-
-    const prevFiles = this.body(leaf).files;
-    if (prevFiles !== files) {
-      for (const id of Object.keys(prevFiles)) {
-        if (!(id in files)) this.noteRemovedFile(id);
-      }
-      for (const id of Object.keys(files)) {
-        if (id in prevFiles || !this.locallyRemovedFiles.has(id)) continue;
-        const cached = this.fileCache.get(id);
-        if (cached?.data) {
-          void this.putFile(cached.id, cached.name, cached.mime, cached.size, cached.data);
-        }
-      }
-    }
-
-    const version = ++this.version;
-    const draft = known ?? {
-      origin: basis,
-      body,
-      version,
-      retrySeq: undefined,
-      next: undefined,
-      pending: false,
-      flights: [],
-      save: undefined,
-      patience: undefined,
-      silences: 0,
-    };
-    this.drafts.set(leaf, draft);
-    Object.assign(draft, {
-      body,
-      version,
-      retrySeq: undefined,
-      next,
-      pending: true,
-      fullRebased: false,
-    });
-    if (this.failed.delete(leaf)) this.hooks.unsaved(leaf);
-    if (!draft.flights.length) {
-      if (next?.ink || (!next && !sameInks(basis.body.ink, ink))) this.flush(leaf);
-      else draft.save = afterTyping(draft.save, () => this.flush(leaf));
-    }
-
-    if (leaf.startsWith("page:")) {
-      const id = leaf.slice(5);
-      const now = Date.now();
-      const target = this.pages.find((p) => p.id === id);
-      if (target) {
-        const updatedPages = this.pages.map((p) =>
-          p.id === id ? { ...p, createdAt: p.createdAt || now, updatedAt: now } : p,
-        );
-        this.pages = updatedPages;
-        const lastSync = this.syncedUpdatedAt.get(id) ?? 0;
-        if (now - lastSync >= TIMESTAMP_SYNC_GAP) {
-          this.syncedUpdatedAt.set(id, now);
-          clearTimeout(this.timestampFlush);
-          this.timestampFlush = undefined;
-          this.list(updatedPages, true);
-        } else if (this.timestampFlush === undefined) {
-          this.timestampFlush = setTimeout(() => {
-            this.timestampFlush = undefined;
-            if (this.hasPage(leaf)) this.syncedUpdatedAt.set(id, Date.now());
-            this.list(this.pages, true);
-          }, TIMESTAMP_SYNC_GAP);
-        }
-      }
-    }
-    return true;
-  }
-
-  flush(leaf: string, now = false, closing = false): void {
-    const draft = this.drafts.get(leaf);
-    if (!draft?.pending) return;
-    if (!closing && draft.flights.length >= MOST_IN_FLIGHT) return;
-    if (!now && draft.flights.length) return;
-    clearTimeout(draft.save?.timer);
-    draft.save = undefined;
-
-    const basis = this.basis(leaf);
-    const change = draft.next ?? changes(basis.body, draft.body);
-    if (!basis.restore && !change.text && !change.ink && !change.files) {
-      draft.next = undefined;
-      draft.pending = false;
-      if (!draft.flights.length) {
-        this.drafts.delete(leaf);
-        this.settleSaveWaiters(leaf, draft.version, true);
-      }
-      return;
-    }
-
-    const sendSeq = draft.retrySeq ?? ++this.seq;
-    const edit = this.edit(leaf, sendSeq, basis, change);
-    const frames = framesOf(edit);
-    if (!frames) {
-      this.failed.add(leaf);
-      this.hooks.unsaved(leaf);
-      this.settleSaveWaiters(leaf, draft.version, false);
-      return;
-    }
-    draft.retrySeq = undefined;
-    draft.next = undefined;
-    draft.pending = false;
-    draft.flights.push({ edit, body: draft.body, version: draft.version });
-    this.send(leaf, frames);
-  }
-
-  private basis(leaf: string): Basis {
-    const draft = this.drafts.get(leaf);
-    const flight = draft?.flights.at(-1);
-    if (flight)
-      return { epoch: flight.edit.epoch, base: { after: flight.edit.seq }, body: flight.body };
-    const known = this.leaves.get(leaf);
-    return (
-      draft?.origin ?? {
-        epoch: known?.epoch ?? this.epoch,
-        base: known?.rev ?? 1,
-        body: known?.body ?? BLANK,
-      }
+  edited(leaf: string, body: Body): void {
+    const page = this.page(leaf);
+    if (!page && !leaf.startsWith("day:")) return;
+    this.drafts.edited(leaf, body);
+    if (!page) return;
+    const now = Date.now();
+    this.pages = this.pages.map((other) =>
+      other === page ? { ...page, createdAt: page.createdAt || now, updatedAt: now } : other,
     );
+    if (!this.listing.waits) this.listing.in(TIMES_WITHIN);
   }
 
-  private edit(leaf: string, seq: number, { epoch, base, restore }: Basis, change: Changes): Edit {
-    return {
-      type: "edit",
-      view: this.view,
-      leaf,
-      seq,
-      epoch,
-      base,
-      ...(restore && { restore }),
-      change,
-    };
-  }
-
-  private send(leaf: string, frames: readonly ToNotes[]): void {
-    const draft = this.drafts.get(leaf);
-    if (!draft) return;
-    clearTimeout(draft.patience);
-    draft.patience = setTimeout(() => this.again(leaf), PATIENCE);
-    for (const frame of frames) this.post(frame);
-  }
-
-  again(leaf: string): void {
-    const draft = this.drafts.get(leaf);
-    if (!draft) return;
-    if (draft.flights.length) {
-      clearTimeout(draft.patience);
-      draft.patience = setTimeout(() => this.again(leaf), PATIENCE);
-      draft.silences += 1;
-      if (draft.silences === SILENCES_BEFORE_UNSAVED) this.hooks.unsaved(leaf);
-      for (const flight of draft.flights) {
-        const frames = framesOf(flight.edit);
-        if (frames) for (const frame of frames) this.post(frame);
-      }
-    } else if (draft.pending) {
-      this.flush(leaf);
-    }
-  }
-
-  list(pages: PageEntry[], quietly = false, categories?: string[]): boolean {
+  /** Changes the list, for the notebook at once or when the person stops typing. */
+  list(
+    pages: PageEntry[],
+    {
+      categories = this.categories,
+      typing = false,
+    }: { categories?: string[]; typing?: boolean } = {},
+  ): boolean {
     if (!this.ready) return false;
-    if (categories !== undefined) this.categories = categories;
-    this.keepPages(pages);
-    this.listing = afterTyping(this.listing, () => this.sendList());
-    if (!quietly) this.sendList();
+    this.turn({ pages, categories });
+    if (typing) this.listing.in(QUIET, SAVE_WITHIN);
+    else this.sendList();
     return true;
   }
 
-  private sendList(): void {
-    if (this.listing === undefined) return;
-    clearTimeout(this.listing.timer);
-    this.listing = undefined;
-    this.post({
-      type: "pages",
-      view: this.view,
-      epoch: this.epoch,
-      base: this.pagesRev,
-      pages: this.pages,
-      categories: this.categories,
-    });
+  /** Adds pages that nobody wrote on yet, so they need no reading. */
+  add(pages: PageEntry[], at = 0): boolean {
+    if (!this.list(this.pages.toSpliced(at, 0, ...pages))) return false;
+    for (const { id } of pages) this.drafts.keep({ leaf: `page:${id}`, rev: 1, body: BLANK });
+    return true;
   }
 
-  private keepPages(pages: PageEntry[], reopening = false): void {
+  private turn({ pages, categories }: List): void {
     const kept = new Set(pages.map((page) => page.id));
     for (const { id } of this.pages) {
       if (kept.has(id)) continue;
       const leaf = `page:${id}`;
-      this.requestedLeaves.delete(leaf);
-      this.settleLeafWaiters(leaf, false);
-      this.syncedUpdatedAt.delete(id);
-      delete this.previews[leaf];
-      // On reconnect a pending edit can still receive a rebase from the host.
-      if (reopening && this.drafts.has(leaf)) continue;
-      this.forget(leaf);
-      this.leaves.delete(leaf);
+      this.asked.delete(leaf);
+      this.reads.tell(leaf, false);
+      this.drafts.forget(leaf);
     }
     this.pages = pages;
+    this.categories = categories;
   }
 
-  private forget(leaf: string): void {
-    const draft = this.drafts.get(leaf);
-    clearTimeout(draft?.save?.timer);
-    clearTimeout(draft?.patience);
-    this.drafts.delete(leaf);
-    this.failed.delete(leaf);
+  /** One list at a time is on its way, unless it has to go now. */
+  private sendList(now = false): void {
+    this.listing.cancel();
+    const { pages, categories } = this;
+    if (sameList(this, this.posted ?? this.listed)) return;
+    if (this.posted && !now) {
+      this.posted.again = true;
+      return;
+    }
+    this.posted = { pages, categories, again: false };
+    const { view, epoch } = this;
+    const { rev: base } = this.listed;
+    this.post({ type: "pages", view, epoch, base, pages, categories });
+    clearTimeout(this.patience);
+    this.patience = setTimeout(() => {
+      this.posted = undefined;
+      this.sendList();
+    }, PATIENCE);
+  }
+
+  /** Takes the list of the notebook, with what was done here on top that it does not have. */
+  private takeList(list: Listed, answers: List | undefined): boolean {
+    const mine = carried(answers ?? this.listed, this, list);
+    const same = sameList(mine, this);
+    const { rev, pages, categories } = list;
+    this.listed = { rev, pages, categories };
+    this.turn(mine);
+    return !same;
   }
 
   take(message: ToView): void {
     if (message.type === "part") {
-      const { id, index, total, part } = message;
-      const reply = index === 0 ? { id, total, parts: [] as string[] } : this.receiving;
-      this.receiving = undefined;
-      if (
-        !reply ||
-        reply.id !== id ||
-        reply.total !== total ||
-        total < 2 ||
-        total > MOST_VIEW_PARTS ||
-        index !== reply.parts.length ||
-        part.length > MOST_VIEW_PART_BYTES
-      )
-        return;
-      reply.parts.push(part);
-      if (reply.parts.length < total) {
-        this.receiving = reply;
-        return;
-      }
-      const complete = JSON.parse(reply.parts.join("")) as ToView;
-      if (complete.type !== "part") this.take(complete);
+      const whole = this.answer.add(message);
+      if (whole) this.take(whole);
       return;
     }
-    this.receiving = undefined;
     if ("to" in message && message.to !== this.view) return;
+    this.hear(message);
+    for (const leaf of this.reads.names) if (this.has(leaf)) this.reads.tell(leaf, true);
+    this.checkSaves();
+  }
+
+  private hear(message: Exclude<ToView, { type: "part" }>): void {
     switch (message.type) {
       case "book": {
         const replaced = this.ready && this.epoch !== message.epoch;
-        if (replaced) {
-          clearTimeout(this.listing?.timer);
-          this.listing = undefined;
-          clearTimeout(this.timestampFlush);
-          this.timestampFlush = undefined;
-          this.syncedUpdatedAt.clear();
-          for (const leaf of this.pendingLeafLoads.keys()) this.settleLeafWaiters(leaf, false);
-        } else this.sendList();
+        this.ready = true;
         this.epoch = message.epoch;
-        this.keepPages(message.pages, true);
-        this.categories = message.categories;
         this.days = message.days;
         this.previews = message.previews;
-        this.pagesRev = message.rev;
-        const loaded = new Set(message.leaves.map((state) => state.leaf));
-        for (const leaf of [...this.leaves.keys()]) {
-          if (!this.drafts.has(leaf) && !loaded.has(leaf)) this.leaves.delete(leaf);
-        }
         this.weeks.clear();
         this.deferred.clear();
-        if (message.week === this.thisWeek) this.weeks.set(this.thisWeek, true);
-        this.ready = true;
+        if (message.week) this.weeks.add(message.week);
+        this.takeList(message, undefined);
+        for (const question of this.asked.values()) this.post(question);
+        this.posted = undefined;
+        this.sendList();
+        this.drafts.start(message.epoch, message.leaves);
+        this.week(this.thisWeek);
         this.full = message.full;
-        this.oversized = message.oversized;
-        this.held = message.unsent ? message.reach : undefined;
-        this.keep(message.leaves);
-        if (message.week !== this.thisWeek) this.week(this.thisWeek);
+        this.sync(message);
         this.hooks.listed(replaced);
         break;
       }
       case "week":
-        if (!this.ready || this.weeks.get(message.monday) !== false) break;
-        this.weeks.set(message.monday, true);
+        this.asked.delete(`week:${message.monday}`);
+        this.weeks.add(message.monday);
         for (const leaf of message.deferred) this.deferred.add(leaf);
-        this.keep(message.leaves);
-        for (const leaf of [...this.pendingLeafLoads.keys()]) {
-          if (
-            leaf.startsWith("day:") &&
-            mondayOf(leaf.slice(4)) === message.monday &&
-            this.has(leaf)
-          ) {
-            this.settleLeafWaiters(leaf, true);
-          }
-        }
+        for (const state of message.leaves) this.drafts.keep(state);
         this.hooks.arrived(message.monday);
         break;
       case "leaf": {
-        this.requestedLeaves.delete(message.leaf);
-        const draft = this.drafts.get(message.leaf);
-        if (!draft && message.leaf.startsWith("page:") && !this.hasPage(message.leaf)) break;
-        const known = this.leaves.get(message.leaf);
-        if (known?.epoch === this.epoch && known.rev >= message.rev) {
-          this.settleLeafWaiters(message.leaf, true);
-          break;
-        }
-        this.leaves.set(message.leaf, { epoch: this.epoch, rev: message.rev, body: message.body });
-        this.settleLeafWaiters(message.leaf, true);
-        if (!draft) this.hooks.changed(message.leaf);
-        break;
-      }
-      case "saved": {
-        const draft = this.drafts.get(message.leaf);
-        const index = draft?.flights.findIndex((f) => f.edit.seq === message.seq) ?? -1;
-        const flight = draft?.flights[index];
-        if (!draft || !flight) break;
-        const body = message.body ?? flight.body;
-        const known = this.leaves.get(message.leaf);
-        const newer = known?.epoch === message.epoch && known.rev > message.rev;
-        if (!newer) this.leaves.set(message.leaf, { epoch: message.epoch, rev: message.rev, body });
-        draft.flights.splice(0, index + 1);
-        draft.origin = {
-          epoch: message.epoch,
-          base: message.body ? { after: message.seq } : message.rev,
-          body: flight.body,
-        };
-        if (flight.version > 0) this.settleSaveWaiters(message.leaf, flight.version, true);
-        this.answered(message.leaf, draft);
-        if (this.failed.delete(message.leaf)) this.hooks.unsaved(message.leaf);
-        if (message.lost) this.hooks.missingFiles(message.leaf);
-        if (draft.flights.length) {
-          clearTimeout(draft.patience);
-          draft.patience = setTimeout(() => this.again(message.leaf), PATIENCE);
-          break;
-        }
-        clearTimeout(draft.patience);
-        if (draft.pending) {
-          this.flush(message.leaf);
-        } else {
-          this.drafts.delete(message.leaf);
-          if (message.body || newer) this.hooks.changed(message.leaf);
-        }
-        break;
-      }
-      case "refused": {
-        const { leaf, seq, epoch, rev, seen, body, full } = message;
-        const draft = this.drafts.get(leaf);
-        const flight = draft?.flights.at(-1);
-        if (!draft || flight?.edit.seq !== seq) break;
-        if (seen >= seq) {
-          this.take({ type: "saved", to: this.view, epoch, leaf, seq, rev, body, lost: false });
-          break;
-        }
-        clearTimeout(draft.patience);
-        this.answered(leaf, draft);
-        const from = draft.flights.find((f) => f.edit.seq === seen)?.body ?? draft.origin.body;
-        this.leaves.set(leaf, { epoch, rev, body });
-        const refused = full && (!draft.pending || draft.fullRebased);
-        const next = changes(from, draft.body);
-        if (refused && canRollBack(from, draft.body, next)) {
-          this.forget(leaf);
-          this.settleSaveWaiters(leaf, draft.version, false);
+        const { leaf } = message;
+        this.asked.delete(leaf);
+        if ((leaf.startsWith("day:") || this.page(leaf)) && this.drafts.keep(message))
           this.hooks.changed(leaf);
-          this.hooks.full(leaf);
-          break;
-        }
-        draft.origin = { epoch, base: rev, body: from, restore: changes(body, from) };
-        draft.retrySeq = seq;
-        draft.next = next;
-        draft.pending = true;
-        draft.flights.length = 0;
-        if (full) draft.fullRebased = true;
-        if (refused) {
-          this.failed.add(leaf);
-          this.settleSaveWaiters(leaf, draft.version, false);
-          this.hooks.unsaved(leaf);
-        } else {
-          this.flush(leaf);
-        }
         break;
       }
+      case "saved":
+      case "refused":
+        this.drafts.take(message);
+        break;
       case "pages": {
-        if (message.epoch !== this.epoch || message.rev <= this.pagesRev) break;
-        const waits = this.listing !== undefined;
-        this.sendList();
-        this.pagesRev = message.rev;
-        const incomingCats = message.categories;
-        if (
-          waits ||
-          (samePages(message.pages, this.pages) && sameStrings(incomingCats, this.categories))
-        ) {
-          break;
+        if (message.epoch !== this.epoch) break;
+        const answered = message.by === this.view ? this.posted : undefined;
+        const turned = this.takeList(message, answered);
+        if (answered) {
+          this.posted = undefined;
+          clearTimeout(this.patience);
+          if (answered.again) this.sendList();
         }
-        this.categories = incomingCats;
-        this.keepPages(message.pages);
-        this.hooks.listed();
+        if (turned) this.hooks.listed(false);
         break;
       }
       case "days":
         this.days = message.days;
-        this.hooks.listed();
+        this.hooks.listed(false);
         break;
       case "file":
-        this.requestedFiles.delete(message.id);
-        if (message.data) {
-          this.cacheFile({
-            id: message.id,
-            name: message.name,
-            mime: message.mime,
-            size: message.size,
-            data: message.data,
-          });
-          this.hooks.fileLoaded(message.id);
-        }
-        this.pendingFileLoads.get(message.id)?.();
-        this.pendingFileLoads.delete(message.id);
+        this.asked.delete(`file:${message.id}`);
+        this.files.keep(message);
+        if (message.data) this.hooks.fileLoaded(message.id);
         break;
-      case "fileSaved": {
-        const pending = this.pendingFileSaves.get(message.id);
-        this.pendingFileSaves.delete(message.id);
-        if (pending) {
-          clearTimeout(pending.timer);
-          if (!message.ok) this.uncacheFile(message.id);
-          pending.resolve(message.ok);
-        }
-        break;
-      }
       case "fileChanged":
-        this.uncacheFile(message.id);
-        this.requestedFiles.delete(message.id);
+        this.files.forget(message.id);
+        this.asked.delete(`file:${message.id}`);
         this.hooks.fileLoaded(message.id);
         break;
       case "gallery":
@@ -1098,22 +335,17 @@ export class Book {
         break;
       case "room":
         this.full = message.full;
-        this.hooks.room();
+        this.hooks.standing();
         break;
       case "sync":
-        this.oversized = message.oversized;
-        this.held = message.unsent ? message.reach : undefined;
-        this.hooks.held();
+        this.sync(message);
+        this.hooks.standing();
         break;
     }
-    this.checkSaves();
   }
 
-  private keep(leaves: readonly LeafState[]): void {
-    for (const { leaf, rev, body } of leaves) {
-      this.requestedLeaves.delete(leaf);
-      this.leaves.set(leaf, { epoch: this.epoch, rev, body });
-      this.settleLeafWaiters(leaf, true);
-    }
+  private sync({ oversized, unsent, reach }: SyncState): void {
+    this.oversized = oversized;
+    this.held = unsent ? reach : undefined;
   }
 }

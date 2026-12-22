@@ -84,6 +84,17 @@ fn a_disk_without_room_keeps_no_notebook_closed() {
 }
 
 #[test]
+fn a_day_that_somebody_emptied_does_not_get_its_old_words_back() {
+    let mut device = Device::new();
+    device.write(DAY, "Old words");
+    device.restart();
+    device.write(DAY, "");
+    let book = device.open("v", TODAY);
+    let day = &book["leaves"][0];
+    assert_eq!((&day["leaf"], &day["rev"]), (&json!(DAY), &json!(2)));
+}
+
+#[test]
 fn a_partial_opening_does_not_lose_the_rest_of_the_week() {
     let mut device = Device::new();
     let text = "a".repeat(220 * 1024);

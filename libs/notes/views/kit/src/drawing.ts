@@ -32,24 +32,6 @@ export function tall(reach: number, limit = Infinity): number {
   return Math.min(limit, rows * NEW_DRAWING);
 }
 
-export function redrawn(kept: Ink | undefined, from: Ink, drawn: Ink): Ink {
-  const had = new Set(from.strokes.map((stroke) => stroke.id));
-  const added = drawn.strokes.filter((stroke) => !had.has(stroke.id));
-  if (!kept) {
-    const { sketch: _sketch, paper: _paper, ...rest } = drawn;
-    return { ...rest, strokes: added };
-  }
-  const left = new Set(drawn.strokes.map((stroke) => stroke.id));
-  return {
-    ...kept,
-    height: Math.max(kept.height, drawn.height),
-    strokes: [
-      ...kept.strokes.filter((stroke) => !had.has(stroke.id) || left.has(stroke.id)),
-      ...added,
-    ],
-  };
-}
-
 export function erases(down: PointerEvent): boolean {
   return down.button === 5 || (down.buttons & 32) !== 0 || (down.buttons & 2) !== 0;
 }

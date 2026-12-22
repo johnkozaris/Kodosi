@@ -2,7 +2,7 @@ use std::io;
 
 use super::Notes;
 use crate::{
-    body::Body,
+    body::{Body, FileMeta},
     book::{File, Unit},
     contract::{MOST_FILE_BYTES, MOST_NAME_CHARS, ToView},
 };
@@ -35,23 +35,23 @@ impl Notes {
         Ok(())
     }
 
-    pub(super) fn put_file(&mut self, id: &str, file: File) -> io::Result<bool> {
+    /// Keeps what is in an attachment, if it is whole.
+    pub(super) fn put_file(&mut self, id: &str, meta: &FileMeta, data: String) -> io::Result<()> {
+        let file = File {
+            name: meta.name.chars().take(MOST_NAME_CHARS).collect(),
+            mime: meta.mime.chars().take(128).collect(),
+            size: meta.size,
+            data,
+        };
         let name = format!("file:{id}");
         let Some(next) = self.replica(&name).filter(|_| is_whole(&file)) else {
-            return Ok(false);
+            return Ok(());
         };
-        let local = Unit::File(File {
-            name: file.name.chars().take(MOST_NAME_CHARS).collect(),
-            mime: file.mime.chars().take(128).collect(),
-            ..file
-        });
-        if local.encode().len() > MOST_FILE_UNIT_BYTES {
-            return Ok(false);
-        }
-        if next.local != local {
+        let local = Unit::File(file);
+        if next.local != local && local.encode().len() <= MOST_FILE_UNIT_BYTES {
             self.write(&name, next, local)?;
         }
-        Ok(true)
+        Ok(())
     }
 
     pub(super) fn file(&self, to: String, id: String) -> ToView {

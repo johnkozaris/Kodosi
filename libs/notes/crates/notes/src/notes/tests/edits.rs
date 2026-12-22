@@ -28,17 +28,16 @@ fn what_a_view_says_about_a_state_that_nobody_knows_removes_nothing() {
     let mut device = Device::new();
     device.list("v", 1, &["ideas"]);
     device.write("page:ideas", "kept\nalso kept");
-    for (view, base, seen) in [("v", 9, 1), ("early", 2, 0)] {
-        let mut edit = device.edit(view, "page:ideas", &whole("kept\nalso kept", "long ago"));
-        edit["base"] = json!(base);
+    for (name, unknown) in [("base", json!(9)), ("epoch", json!("another run"))] {
+        let mut edit = device.edit("v", "page:ideas", &whole("kept\nalso kept", "long ago"));
+        edit[name] = unknown;
         let answer = device.send(&edit).swap_remove(0);
         assert_eq!(
-            (&answer["type"], &answer["full"]),
-            (&json!("refused"), &json!(false))
+            (&answer["type"], &answer["full"], &answer["seen"]),
+            (&json!("refused"), &json!(false), &json!(1))
         );
-        assert_eq!(answer["seen"], seen);
     }
-    device.list("early", 2, &["other"]);
+    device.list("v", 9, &["other"]);
     assert_eq!(device.listed(), ["other", "ideas"]);
     assert_eq!(device.text("page:ideas"), "kept\nalso kept");
 }
@@ -102,8 +101,10 @@ fn a_closing_view_can_still_save_after_the_notebook_restarted() {
     for _ in 0..2 {
         assert_eq!(device.send(&last)[0]["type"], "saved");
     }
+    let later = device.edit("v", DAY, &whole("remote", "late"));
+    assert_eq!(device.send(&later)[0]["type"], "saved");
     device.restart();
-    assert_eq!(device.text(DAY), "remote\nlocal");
+    assert_eq!(device.text(DAY), "late\nlocal");
 }
 
 #[test]

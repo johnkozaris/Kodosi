@@ -9,4 +9,8 @@ export type Edit = { view: string, leaf: string, seq: number, epoch: string, bas
 /**
  * Leads from the base back to what the view had when it wrote.
  */
-restore?: Changes, change: Changes, };
+restore?: Changes, change: Changes, 
+/**
+ * What is in the attachments that the change brings to the page.
+ */
+bytes?: { [key in string]: string }, };

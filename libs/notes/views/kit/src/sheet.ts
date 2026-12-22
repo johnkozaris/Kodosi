@@ -20,7 +20,6 @@ import {
   prepareAttachment,
 } from "./attachments";
 import { Book } from "./book";
-import type { TextStep } from "./changes";
 import { type ContextAction, ContextMenu } from "./contextmenu";
 import { dateOf, dayOf, formatFullDateTime, formatShortTime, later, mondayOf } from "./dates";
 import { button, composingKey, make } from "./dom";
@@ -147,7 +146,6 @@ export class Sheet {
   private lastNoteLeaf = "";
   private lastDayLeaf = `day:${this.today}`;
   private openedOnce = false;
-  private shown = "";
   private readonly positions = new Map<string, number>();
   private turning: Animation | undefined;
   private turnedAt = -Infinity;
@@ -186,24 +184,23 @@ export class Sheet {
         if (this.isDayLeaf() && mondayOf(this.activeDay()) === monday) this.showLeaf();
         this.drawSidebar();
       },
-      full: () => this.tell(say("This page is full.")),
-      missingFiles: () => this.tell(say("That attachment is no longer available to restore.")),
-      unsaved: (leaf) => {
-        if (leaf === this.activeLeaf) this.rest();
-      },
-      room: () => this.rest(),
-      held: () => this.rest(),
+      lost: () => this.tell(say("That attachment is no longer available to restore.")),
+      standing: () => this.rest(),
       fileLoaded: (id) => this.editor.refreshFile(id),
       artwork: (message) => this.gallery.take(message),
       searched: (query, leaves) => this.sidebar.searchResult(query, leaves),
     });
 
     this.editor = new Editor({
-      changed: (step) => this.wrote(step),
+      changed: () => this.wrote(),
+      held: (on) => {
+        if (on) this.book.drafts.hold(this.editor.leaf);
+        else this.book.drafts.release();
+      },
       erased: () => this.toolbox.erased(),
       saveInk: (strokes) => void this.saveInk(strokes),
       copied: (line) => void this.copy(this.thing(line)),
-      getFile: (id) => this.book.file(id),
+      getFile: (id) => this.book.files.get(id),
       saveFile: (id, meta) => this.saveAttachment(id, meta),
       showFile: this.host.showFile ? (path) => void this.showAttachment(path) : undefined,
       attachFiles: (files) => void this.book.transfer(this.attachBrowserFiles(files)),
@@ -423,7 +420,7 @@ export class Sheet {
   }
 
   reopen(): void {
-    if (document.documentElement.dataset.shown !== undefined) this.book.reopen(this.today);
+    if (document.documentElement.dataset.shown !== undefined) this.book.open(this.today);
   }
 
   cancelPen(): void {
@@ -917,9 +914,11 @@ export class Sheet {
 
   private showLeaf(): void {
     const leaf = this.activeLeaf;
-    if (this.penFirst && this.formatOpen && leaf !== this.shown) this.setFormatOpen(false);
-    if (this.penPaper && this.shown && leaf !== this.shown && this.scroll.scrollTop > 0) {
-      this.positions.set(this.shown, this.scroll.scrollTop);
+    const shown = this.editor.leaf;
+    const turned = leaf !== shown;
+    if (this.penFirst && this.formatOpen && turned) this.setFormatOpen(false);
+    if (this.penPaper && shown && turned && this.scroll.scrollTop > 0) {
+      this.positions.set(shown, this.scroll.scrollTop);
       if (this.positions.size > 32) this.positions.delete(this.positions.keys().next().value!);
     }
     const body = this.book.body(leaf);
@@ -941,11 +940,12 @@ export class Sheet {
     this.editor.tasks = kind !== "copy";
     const created = this.activePage()?.createdAt;
     this.editor.paperDay = created ? dayOf(new Date(created)) : this.activeDay();
-    this.editor.show(
-      { lines: parse(body.text, this.editor.tasks), inks: body.ink, files: body.files },
-      leaf === this.shown,
-    );
-    if (leaf !== this.shown) {
+    this.editor.show(leaf, {
+      lines: parse(body.text, this.editor.tasks),
+      inks: body.ink,
+      files: body.files,
+    });
+    if (turned) {
       this.gallery.root.hidePopover();
       this.scroll.scrollTop = 0;
       this.bubble.hide();
@@ -957,7 +957,7 @@ export class Sheet {
       this.turning?.cancel();
       this.turning = undefined;
       if (
-        this.shown &&
+        shown &&
         !quick &&
         !this.still.matches &&
         document.documentElement.dataset.motion !== "reduce" &&
@@ -976,7 +976,6 @@ export class Sheet {
       this.scroll.scrollTop = this.positions.get(leaf)!;
       this.positions.delete(leaf);
     }
-    this.shown = leaf;
     this.written = !!body.text.trim() || Object.keys(body.ink).length > 0;
     this.chrome.setBackTitle(this.mode === "calendar" ? say("Calendar") : say("Notes"));
     this.updateMeta();
@@ -1027,13 +1026,10 @@ export class Sheet {
     }
   }
 
-  private wrote(step?: TextStep): void {
-    const text = this.editor.markdown;
-    const typing = this.book.body(this.activeLeaf).text !== text;
-    if (!this.book.edited(this.activeLeaf, text, this.editor.inks, this.editor.files, step)) {
-      this.showLeaf();
-      return;
-    }
+  private wrote(): void {
+    const { leaf, markdown: text, inks: ink, files } = this.editor;
+    const typing = this.book.body(leaf).text !== text;
+    this.book.edited(leaf, { text, ink, files });
     if (typing) {
       this.dress();
       this.updateMeta();
@@ -1041,7 +1037,7 @@ export class Sheet {
     }
     this.settled();
     this.scheduleSidebar();
-    const written = !!text.trim() || Object.keys(this.editor.inks).length > 0;
+    const written = !!text.trim() || Object.keys(ink).length > 0;
     if (written !== this.written) {
       this.written = written;
       this.drawWeek();
@@ -1059,7 +1055,7 @@ export class Sheet {
       return;
     }
     const left = this.activeLeaf;
-    this.book.flush(left);
+    this.book.drafts.flush(left);
     this.activeLeaf = leaf;
     if (leaf.startsWith("day:")) {
       this.mode = "calendar";
@@ -1098,7 +1094,7 @@ export class Sheet {
       category,
     };
     this.mode = "notes";
-    if (this.book.list([entry, ...pages])) {
+    if (this.book.add([entry])) {
       this.selectLeaf(`page:${id}`, true);
       if (!this.penFirst) requestAnimationFrame(() => this.head.focusName());
     }
@@ -1107,7 +1103,7 @@ export class Sheet {
   private addCategory(name: string): void {
     const cats = this.allCategories();
     if (cats.includes(name)) return;
-    if (this.book.list(this.book.pages, false, [...cats, name])) {
+    if (this.book.list(this.book.pages, { categories: [...cats, name] })) {
       this.drawSidebar();
       this.drawHead();
     }
@@ -1118,7 +1114,7 @@ export class Sheet {
     const nextPages = this.book.pages.map((p) =>
       p.category === name ? { ...p, category: "" } : p,
     );
-    if (this.book.list(nextPages, false, nextCats)) {
+    if (this.book.list(nextPages, { categories: nextCats })) {
       this.drawSidebar();
       this.drawHead();
     }
@@ -1130,7 +1126,7 @@ export class Sheet {
     const nextPages = this.book.pages.map((p) => (p.id === page.id ? { ...p, category } : p));
     const nextCats = this.allCategories();
     if (category && !nextCats.includes(category)) nextCats.push(category);
-    if (this.book.list(nextPages, false, nextCats)) {
+    if (this.book.list(nextPages, { categories: nextCats })) {
       this.drawSidebar();
       this.drawHead();
     }
@@ -1174,7 +1170,7 @@ export class Sheet {
     const today = dayOf(new Date());
     if (today !== this.today) {
       const onToday = this.activeLeaf === `day:${this.today}`;
-      this.book.flush(this.activeLeaf);
+      this.book.drafts.flush(this.activeLeaf);
       this.today = today;
       this.book.open(today);
       if (onToday) {
@@ -1214,25 +1210,26 @@ export class Sheet {
     const pages = this.book.pages.map((p) =>
       p.id === page.id ? { ...p, name, updatedAt: now, createdAt: p.createdAt || now } : p,
     );
-    if (!this.book.list(pages, true)) return;
+    if (!this.book.list(pages, { typing: true })) return;
     this.editor.label = name || say("New note");
     this.drawSidebar();
   }
 
   private async removePage(id: string): Promise<void> {
-    const page = this.book.pages.find((p) => p.id === id);
-    if (!page) return;
-    const leaf = `page:${page.id}`;
-    const loaded = await this.book.ensureLoaded(leaf);
-    const at = this.book.pages.indexOf(page);
+    const leaf = `page:${id}`;
+    // Everything that Undo brings back has to be here first.
+    const whole =
+      (await this.book.read(leaf)) &&
+      (await this.book.files.take(Object.keys(this.book.body(leaf).files)));
+    const at = this.book.pages.findIndex((other) => other.id === id);
     if (at < 0 || this.shell.inert) return;
-    if (!loaded || !this.book.isLoaded(leaf)) {
+    if (!whole) {
       this.tell(say("Could not load the note. Try again."));
       return;
     }
+    const removed = this.book.pages[at]!;
     const body = this.book.body(leaf);
-    const files = await this.book.filesOf(leaf);
-    const remaining = this.book.pages.filter((other) => other.id !== id);
+    const remaining = this.book.pages.toSpliced(at, 1);
     if (!this.book.list(remaining)) return;
     if (this.activeLeaf === leaf) {
       const next = remaining[Math.min(at, remaining.length - 1)];
@@ -1242,13 +1239,10 @@ export class Sheet {
     this.tell(say("Note removed"), {
       label: say("Undo"),
       run: () => {
-        const restoredId = crypto.randomUUID();
-        const restored: PageEntry = { ...page, id: restoredId };
-        if (!this.book.list(this.book.pages.toSpliced(at, 0, restored))) return;
-        for (const { id, name, mime, size, data } of files)
-          void this.book.putFile(id, name, mime, size, data);
-        this.book.edited(`page:${restoredId}`, body.text, body.ink, body.files);
-        this.selectLeaf(`page:${restoredId}`, false);
+        const restored = { ...removed, id: crypto.randomUUID() };
+        if (!this.book.add([restored], at)) return;
+        this.book.edited(`page:${restored.id}`, body);
+        this.selectLeaf(`page:${restored.id}`, false);
       },
     });
   }
@@ -1324,15 +1318,9 @@ export class Sheet {
         break;
       }
       const parsed = parseImportedMarkdown(doc.name, doc.text);
-      const id = crypto.randomUUID();
-      if (!this.book.canFitText(`page:${id}`, parsed.body)) {
-        failed += 1;
-        this.tell(say("Could not import {name}", { name: doc.name }));
-        continue;
-      }
       added.push({
         entry: {
-          id,
+          id: crypto.randomUUID(),
           name: [...parsed.title].slice(0, MOST_NAME_CHARS).join(""),
           kind: "notes",
           createdAt: now,
@@ -1344,19 +1332,23 @@ export class Sheet {
       });
     }
     if (!added.length) return;
-    const nextPages = [...added.map((a) => a.entry), ...this.book.pages];
-    if (!this.book.list(nextPages)) return;
+    if (!this.book.add(added.map(({ entry }) => entry))) return;
     const selected = this.activeLeaf;
     const results = await Promise.all(
-      added.map(({ entry, body }) => this.book.saveAndWait(`page:${entry.id}`, body, {}, {})),
+      added.map(({ entry, body }) => {
+        const leaf = `page:${entry.id}`;
+        this.book.edited(leaf, { text: body, ink: {}, files: {} });
+        return this.book.drafts.saved(leaf);
+      }),
     );
-    const succeeded = added.filter((_, index) => results[index] === "saved");
+    const succeeded = added.filter((_, index) => results[index]);
     const rejectedIds = new Set<string>();
     for (const [index, item] of added.entries()) {
-      if (results[index] === "saved") continue;
+      if (results[index]) continue;
       failed += 1;
       const name = item.entry.name || say("Note");
-      if (results[index] === "pending") {
+      // Nobody knows about a page that was not answered, so it stays.
+      if (results[index] === undefined) {
         this.tell(say("Still saving {name}…", { name }));
       } else {
         rejectedIds.add(item.entry.id);
@@ -1385,11 +1377,29 @@ export class Sheet {
     }
   }
 
+  /** Puts something on a page at once. What has no room there goes again, unless somebody wrote on. */
+  private async place(leaf: string, put: () => void): Promise<void> {
+    const before = this.book.body(leaf);
+    put();
+    const after = this.book.body(leaf);
+    if (after === before || (await this.book.drafts.saved(leaf)) !== false) return;
+    if (this.book.body(leaf) === after) {
+      this.book.edited(leaf, before);
+      this.changed(leaf);
+    }
+    this.tell(say("This page is full."));
+  }
+
   private putSketch(name: string, source: string, surface?: string): void {
     const sketch = readSketch(source);
-    if (!sketch) this.tell(say("Could not import {name}", { name }));
-    else if (surface) this.editor.illustrate(surface, sketch);
-    else this.editor.insertSketch(sketch);
+    if (!sketch) {
+      this.tell(say("Could not import {name}", { name }));
+      return;
+    }
+    void this.place(this.editor.leaf, () => {
+      if (surface) this.editor.illustrate(surface, sketch);
+      else this.editor.insertSketch(sketch);
+    });
   }
 
   private fromCanvas(surface: string | undefined, item: Artwork, data: string | null): void {
@@ -1518,57 +1528,24 @@ export class Sheet {
       this.tell(say("Could not attach {name}", { name: prepared.meta.name }));
       return;
     }
-    const leafAlive = () =>
-      !targetLeaf.startsWith("page:") || this.book.pages.some((p) => `page:${p.id}` === targetLeaf);
-    if (!leafAlive()) return;
-    const existingBefore = this.book.body(targetLeaf);
-    const previewNextText = existingBefore.text.trim()
-      ? `${existingBefore.text}\n![](file:${prepared.id})`
-      : `![](file:${prepared.id})`;
-    if (!this.book.canFitText(targetLeaf, previewNextText)) {
-      this.tell(say("This page is full."));
-      return;
-    }
-    if (prepared.synced) {
-      const ok = await this.book.putFile(
-        prepared.id,
-        prepared.meta.name,
-        prepared.meta.mime,
-        prepared.meta.size,
-        prepared.data,
-      );
-      if (!ok) {
-        this.tell(say("Could not attach {name}", { name: prepared.meta.name }));
+    const { id, meta, data } = prepared;
+    const here = this.editor.leaf === targetLeaf;
+    if (targetLeaf.startsWith("page:") && !this.book.page(targetLeaf)) return;
+    if (surface && !(here && this.editor.inks[surface])) return;
+    this.book.files.keep({ id, name: meta.name, mime: meta.mime, size: meta.size, data });
+    await this.place(targetLeaf, () => {
+      if (here) {
+        this.editor.insertAttachment(id, meta, surface);
         return;
       }
-    }
-    if (
-      !leafAlive() ||
-      (surface && (this.activeLeaf !== targetLeaf || !this.editor.inks[surface]))
-    ) {
-      if (prepared.synced) this.book.dropFile(prepared.id);
-      return;
-    }
-    if (this.activeLeaf === targetLeaf) {
-      this.editor.insertAttachment(prepared.id, prepared.meta, surface);
-      const saved = await this.book.saveAndWait(
-        targetLeaf,
-        this.editor.markdown,
-        this.editor.inks,
-        this.editor.files,
-      );
-      if (saved === "rejected" && prepared.synced) this.book.dropFile(prepared.id);
-      return;
-    }
-    const existing = this.book.body(targetLeaf);
-    const nextText = existing.text.trim()
-      ? `${existing.text}\n![](file:${prepared.id})`
-      : `![](file:${prepared.id})`;
-    const saved = await this.book.saveAndWait(targetLeaf, nextText, existing.ink, {
-      ...existing.files,
-      [prepared.id]: prepared.meta,
+      const { text, ink, files } = this.book.body(targetLeaf);
+      const line = `![](file:${id})`;
+      this.book.edited(targetLeaf, {
+        text: text.trim() ? `${text}\n${line}` : line,
+        ink,
+        files: { ...files, [id]: meta },
+      });
     });
-    if (saved === "rejected" && prepared.synced) this.book.dropFile(prepared.id);
   }
 
   private async showAttachment(path: string): Promise<void> {
@@ -1578,7 +1555,7 @@ export class Sheet {
   }
 
   private saveAttachment(id: string, meta: FileMeta): void {
-    const loaded = this.book.file(id);
+    const loaded = this.book.files.get(id);
     if (!loaded?.data) return;
     if (this.host.saveFile) {
       this.host.saveFile({ name: meta.name, mime: meta.mime, data: loaded.data });
@@ -1656,7 +1633,7 @@ export class Sheet {
   }
 
   private async buildLeafPayload(leaf: string): Promise<SharePayload | undefined> {
-    if (await this.book.ensureLoaded(leaf)) {
+    if (await this.book.read(leaf)) {
       const payload = this.buildPayload("note", leaf);
       if (payload.text) return payload;
     }
@@ -1667,7 +1644,7 @@ export class Sheet {
   private openSidebarContextMenu(leaf: string, x: number, y: number, source?: HTMLElement): void {
     const isDay = leaf.startsWith("day:");
     const page = isDay ? undefined : this.book.pages.find((p) => p.id === leaf.slice(5));
-    void this.book.ensureLoaded(leaf);
+    this.book.has(leaf);
     const actions: ContextAction[] = [
       {
         icon: "copy",
@@ -1876,20 +1853,23 @@ export class Sheet {
 
   private rest(): void {
     if (this.silence !== undefined) return;
-    if (this.book.hasFailed(this.activeLeaf)) {
+    const trouble = this.book.drafts.trouble(this.activeLeaf);
+    if (trouble) {
       delete this.said.dataset.quiet;
       const ink = Object.keys(this.book.body(this.activeLeaf).ink).length > 0;
       const recover = button("act", ink ? say("Retry save") : say("Copy"));
       recover.addEventListener("click", () => {
-        if (ink) this.book.again(this.activeLeaf);
+        if (ink) this.book.drafts.retry(this.activeLeaf);
         else void this.toClipboard(this.buildPayload("note").text);
       });
       const discardKey = button("act", say("Discard edits"));
       discardKey.addEventListener("click", () => {
-        this.book.discardDraft(this.activeLeaf);
+        this.book.drafts.drop(this.activeLeaf);
         this.showLeaf();
       });
-      this.said.replaceChildren(say("This note could not be saved."), recover, discardKey);
+      const why =
+        trouble === "full" ? say("This page is full.") : say("This note could not be saved.");
+      this.said.replaceChildren(why, recover, discardKey);
       this.pen?.update();
       return;
     }

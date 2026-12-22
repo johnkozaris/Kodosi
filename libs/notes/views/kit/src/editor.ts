@@ -1,8 +1,7 @@
 import type { Color, FileMeta, Ink, Paper, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
 import { fileBadge, formatBytes, isImageMime, showLightbox } from "./attachments";
-import type { LoadedFile } from "./book";
-import { sameFiles, splice, type TextStep } from "./changes";
+import { sameFiles } from "./changes";
 import { arrange, composingKey, iconButton, make } from "./dom";
 import {
   capture,
@@ -11,10 +10,10 @@ import {
   erases,
   finished,
   NEW_DRAWING,
-  redrawn,
   tall,
   tooShort,
 } from "./drawing";
+import type { LoadedFile } from "./files";
 import {
   inDrawing,
   inkSheet,
@@ -50,7 +49,6 @@ import {
   nearest,
   type Place,
   print,
-  printSingleLine,
   setLineKind,
   split,
   toggled,
@@ -75,7 +73,9 @@ export interface Page {
 }
 
 interface Hooks {
-  changed(step?: TextStep): void;
+  changed(): void;
+  /** Whether a stroke or a word is under way, which nothing from elsewhere may interrupt. */
+  held(on: boolean): void;
   erased(): void;
   saveInk(strokes: readonly Stroke[]): void;
   copied(line: number): void;
@@ -212,10 +212,10 @@ export class Editor {
   nib: Nib = nibOf("pen", DEFAULT_PRESETS[0]);
   eraserRadius: number = ERASERS[1];
   private readonly hooks: Hooks;
+  /** The name of the page that shows. */
+  leaf = "";
   private page: Page = { lines: [BLANK], inks: {}, files: {} };
-  private printed:
-    | { lines: readonly Line[]; text: string; line: number; offset: number }
-    | undefined;
+  private printed: { readonly lines: readonly Line[]; readonly text: string } | undefined;
   private typingLine: number | undefined;
   private elements: HTMLElement[] = [];
   private past: Moment[] = [];
@@ -227,7 +227,6 @@ export class Editor {
   private doing: Mode = "pen";
   private gesture: Gesture | undefined;
   private hosted: Hosted | undefined;
-  private held: Page | undefined;
   private chosen: Lassoed | undefined;
   private marks: Chosen | undefined;
   private drawings = new Map<string, HTMLElement>();
@@ -249,12 +248,10 @@ export class Editor {
     this.root.addEventListener("keydown", (event) => this.key(event));
     this.root.addEventListener("compositionstart", () => {
       this.composing = true;
+      this.hooks.held(true);
       this.remember();
     });
-    this.root.addEventListener("compositionend", () => {
-      this.composing = false;
-      this.read();
-    });
+    this.root.addEventListener("compositionend", () => this.composed());
     this.root.addEventListener("focusout", () => {
       requestAnimationFrame(() => {
         if (!this.root.contains(document.activeElement)) {
@@ -292,9 +289,8 @@ export class Editor {
   }
 
   get markdown(): string {
-    const lines = this.page.lines;
-    if (this.printed?.lines !== lines)
-      this.printed = { lines, text: print(lines), line: 0, offset: 0 };
+    const { lines } = this.page;
+    if (this.printed?.lines !== lines) this.printed = { lines, text: print(lines) };
     return this.printed.text;
   }
 
@@ -707,6 +703,7 @@ export class Editor {
     const before = this.now();
     const drawing = this.startDrawing(surface);
     if (!drawing) return;
+    this.hooks.held(true);
     const { id, ink, svg } = drawing;
     this.hosted = {
       id,
@@ -751,10 +748,8 @@ export class Editor {
         : erasing
           ? erased(hosted.ink, line, eraserRadius)
           : finished(hosted.ink, line, hosted.nib, kind, view.limit);
-    const samePage = !this.held;
     this.lifted(hosted.id, hosted.ink, drawn, hosted.before);
     if (
-      samePage &&
       drawn &&
       drawn.strokes.length > hosted.ink.strokes.length &&
       this.visibleInk(hosted.id)?.strokes.at(-1)?.id === drawn.strokes.at(-1)?.id
@@ -774,9 +769,7 @@ export class Editor {
 
   penCancel(): void {
     this.marks?.cancelDrag();
-    const { held } = this;
     this.abandon();
-    if (held) this.show(held, true);
   }
 
   unchoose(): boolean {
@@ -786,24 +779,18 @@ export class Editor {
     return true;
   }
 
-  show(page: Page, keepCaret: boolean): void {
+  /** Shows a page. The one that shows already keeps the caret, and what is under way. */
+  show(leaf: string, page: Page): void {
+    const again = leaf === this.leaf;
     const clean = canonicalPage(page.lines, page.inks, page.files);
-    if (keepCaret && this.gesture) {
-      this.held = clean;
-      return;
-    }
-    if (keepCaret && alike(clean, this.page)) return;
-    const caret = keepCaret ? this.selected()?.to : undefined;
+    if (again && (this.gesture || this.composing || alike(clean, this.page))) return;
+    if (!again) this.finish();
+    const caret = again ? this.selected()?.to : undefined;
     const line = caret ? this.page.lines[caret.line] : undefined;
-    if (
-      !keepCaret &&
-      document.activeElement instanceof HTMLElement &&
-      this.root.contains(document.activeElement)
-    )
-      document.activeElement.blur();
+    this.leaf = leaf;
     this.page = clean;
     [this.past, this.future] = [[], []];
-    this.activeLine = keepCaret ? (caret?.line ?? -1) : -1;
+    this.activeLine = caret?.line ?? -1;
     this.render();
     if (!caret || !line) return;
     const near = nearest(clean.lines, line, caret.line);
@@ -812,6 +799,27 @@ export class Editor {
         ? near
         : Math.min(caret.line, clean.lines.length - 1);
     this.put({ line: at, at: Math.min(caret.at, clean.lines[at]?.text.length ?? 0) });
+  }
+
+  /** Ends what is under way, while the page that it is for still shows. */
+  finish(): void {
+    this.abandon();
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && this.root.contains(active)) active.blur();
+    if (this.composing) this.composed();
+  }
+
+  private composed(): void {
+    this.composing = false;
+    this.read();
+    this.free();
+  }
+
+  /** What came from elsewhere can show once the work at hand is on the page. */
+  private free(): void {
+    queueMicrotask(() => {
+      if (!this.gesture && !this.composing) this.hooks.held(false);
+    });
   }
 
   focusEnd(): void {
@@ -1556,30 +1564,10 @@ export class Editor {
       !tidy(node)
     )
       return false;
-    const text = node.textContent ?? "";
-    const next = { ...line, text };
-    if (!text.isWellFormed() || typed(next, this.tasks) !== next) return false;
-    const change = splice(printSingleLine(line), printSingleLine(next));
-    if (!change) return true;
-    const before = this.markdown;
-    const cache = this.printed;
-    let offset = cache?.line === at ? cache.offset : 0;
-    if (cache?.line !== at) {
-      for (let i = 0; i < at; i++) {
-        const row = this.page.lines[i];
-        if (row) offset += printSingleLine(row).length + 1;
-      }
-    }
-    change.at += offset;
-    const lines = this.page.lines.with(at, next);
-    this.page = { ...this.page, lines };
-    this.printed = {
-      lines,
-      line: at,
-      offset,
-      text: before.slice(0, change.at) + change.insert + before.slice(change.at + change.remove),
-    };
-    this.hooks.changed({ before, splice: change });
+    const next = { ...line, text: node.textContent ?? "" };
+    if (typed(next, this.tasks) !== next) return false;
+    this.page = { ...this.page, lines: this.page.lines.with(at, next) };
+    this.hooks.changed();
     const caret = this.selected(this.elements);
     if (caret) this.checkSlash(caret);
     return true;
@@ -2019,6 +2007,7 @@ export class Editor {
       finishDrawing();
       return;
     }
+    this.hooks.held(true);
     const { id, element, ink } = drawing;
     let over = false;
     const cancel = lasso
@@ -2026,10 +2015,8 @@ export class Editor {
           over = true;
           this.gesture = undefined;
           finishDrawing();
-          const { held } = this;
-          this.held = undefined;
-          if (held) this.show(held, true);
           this.choose(id, strokes);
+          this.free();
         })
       : shaping
         ? captureShape(down, element, ink, this.nib, this.shapeKind, (drawn) => {
@@ -2069,36 +2056,15 @@ export class Editor {
     const { gesture } = this;
     if (!gesture) return;
     this.gesture = undefined;
-    this.held = undefined;
     gesture.cancel();
+    this.free();
   }
 
   private lifted(id: string, from: Ink, drawn: Ink | undefined, before: Moment): void {
-    const { held } = this;
-    this.held = undefined;
     if (this.doing === "eraser" && drawn && drawn.strokes.length < from.strokes.length)
       this.hooks.erased();
-    if (!held) {
-      this.drew(id, drawn, before);
-      return;
-    }
-    if (!drawn) {
-      this.show(held, true);
-      return;
-    }
-    if (id === PAGE) drawn = reanchor(this.writing.save(drawn), before.page.lines, held.lines);
-    const ink = redrawn(held.inks[id], from, drawn);
-    let lines = held.lines;
-    if (id !== PAGE && !id.startsWith("file:")) {
-      const shown = (line: Line) => line.kind === "ink" && line.text === id;
-      if (!ink.strokes.length && !ink.sketch) lines = lines.filter((line) => !shown(line));
-      else if (!lines.some(shown)) lines = [...lines, { kind: "ink", text: id }];
-    }
-    const merged = canonicalPage(lines, { ...held.inks, [id]: ink }, held.files);
-    this.show(merged, true);
-    if (unchanged(held, merged, id)) return;
-    this.remember({ page: held, caret: undefined });
-    this.hooks.changed();
+    this.drew(id, drawn, before);
+    this.free();
   }
 
   private drew(id: string, drawn: Ink | undefined, before: Moment): void {

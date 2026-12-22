@@ -57,9 +57,7 @@ impl Notes {
         mine.categories.truncate(most_categories);
 
         // From a base that nobody knows any more, nothing counts as removed.
-        let was = if !self.views.contains(&view) {
-            None
-        } else if base == self.past.rev(PAGES) {
+        let was = if base == self.past.rev(PAGES) {
             Some(&now)
         } else {
             self.past.list(base)

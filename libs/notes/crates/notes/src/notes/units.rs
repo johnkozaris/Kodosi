@@ -59,18 +59,16 @@ impl Notes {
             .any(|replica| chunks::references(replica).any(|name| name == block))
     }
 
-    /// Blocks that were written for a page that never got to the disk.
+    /// Lets go of ink and attachments that were written for a page that never got to the disk.
     pub(super) fn discard_unattached(&mut self) -> io::Result<()> {
         if self.store.unread() != 0 {
             return Ok(());
         }
-        let unattached = self
-            .units
-            .iter()
-            .filter(|(_, r)| r.never_sent() && matches!(r.local, Unit::Ink { .. }))
-            .map(|(name, _)| name.clone())
-            .collect();
-        self.retire(unattached)
+        let here_only = self.units.iter().filter(|(_, unit)| unit.never_sent());
+        let names: BTreeSet<_> = here_only.map(|(name, _)| name.clone()).collect();
+        let files = names.iter().filter_map(|name| name.strip_prefix("file:"));
+        self.drop_files(files.map(str::to_owned).collect::<Vec<_>>())?;
+        self.retire(names)
     }
 
     /// Lets go of the blocks that no page names any more, in any of its states.
