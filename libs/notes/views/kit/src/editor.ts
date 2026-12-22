@@ -824,9 +824,24 @@ export class Editor {
     if (first >= 0) this.put({ line: first, at: 0 });
   }
 
+  // The caret and not its line: a paragraph or a block of code can be taller than what a keyboard leaves.
   reveal(): void {
-    const line = this.current();
-    if (line !== undefined) this.elements[line]?.scrollIntoView({ block: "nearest" });
+    const active = document.activeElement;
+    if (!active || !this.root.contains(active)) return;
+    const selection = getSelection();
+    const caret =
+      selection?.rangeCount && active.contains(selection.focusNode)
+        ? selection.getRangeAt(0).getClientRects()[0]
+        : undefined;
+    if (!caret || !this.scroller) {
+      (this.elements[this.current() ?? -1] ?? active).scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const view = this.scroller.getBoundingClientRect();
+    const below = caret.bottom + caret.height - view.bottom;
+    const above = caret.top - caret.height - view.top;
+    if (below > 0) this.scroller.scrollTop += below;
+    else if (above < 0) this.scroller.scrollTop += above;
   }
 
   current(): number | undefined {
