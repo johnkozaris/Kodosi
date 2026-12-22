@@ -26,68 +26,10 @@ struct PickerRow: Identifiable, Equatable {
     var current = false
 }
 
-struct PickerKey<Glyph: View, Accessory: View>: View {
-    @Environment(\.theme) private var theme
-    let title: String
-    var value: String?
-    var quiet = false
-    var loading = false
-    let open: Bool
-    let identifier: String
-    let label: String
-    var help: String?
-    @ContentBuilder let glyph: () -> Glyph
-    @ContentBuilder let accessory: () -> Accessory
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                glyph().squash(trigger: title)
-                MaxWidth(limit: 130) {
-                    Text(verbatim: title)
-                        .fontWeight(.medium)
-                        .foregroundStyle(quiet ? theme.colors.inkMuted : theme.colors.ink)
-                        .lineLimit(1).truncationMode(.middle)
-                        .contentTransition(.interpolate)
-                        .shimmer(loading)
-                }
-                accessory()
-                Image(icon: .chevronDown)
-                    .font(scaled: 8, weight: .bold)
-                    .foregroundStyle(open ? theme.colors.accentStrong : theme.colors.inkFaint)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-            }
-            .padding(.horizontal, -3)
-        }
-        .buttonStyle(.kodosi(open ? .tinted : .secondary, size: .small))
-        .animation(theme.motion.snappy, value: open)
-        .animation(theme.motion.spring, value: title)
-        .help(help ?? label)
-        .accessibilityLabel(Text(verbatim: label))
-        .accessibilityValue(Text(verbatim: value ?? title))
-        .accessibilityAddTraits(open ? .isSelected : [])
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-extension PickerKey where Accessory == EmptyView {
-    init(
-        title: String, quiet: Bool = false, loading: Bool = false, open: Bool, identifier: String, label: String,
-        help: String? = nil, @ContentBuilder glyph: @escaping () -> Glyph, action: @escaping () -> Void,
-    ) {
-        self.init(
-            title: title, quiet: quiet, loading: loading, open: open, identifier: identifier, label: label, help: help,
-            glyph: glyph, accessory: { EmptyView() }, action: action,
-        )
-    }
-}
-
 struct LauncherPopKey<Glyph: View, Accessory: View>: View {
     @Environment(\.theme) private var theme
     @State private var hovered = false
     let title: String
-    var value: String?
     var monospaced = false
     var maxWidth: CGFloat = 200
     let open: Bool
@@ -136,7 +78,7 @@ struct LauncherPopKey<Glyph: View, Accessory: View>: View {
         .animation(theme.motion.spring, value: title)
         .help(help ?? label)
         .accessibilityLabel(Text(verbatim: label))
-        .accessibilityValue(Text(verbatim: value ?? title))
+        .accessibilityValue(Text(verbatim: title))
         .accessibilityAddTraits(open ? .isSelected : [])
         .accessibilityIdentifier(identifier)
     }
@@ -144,12 +86,12 @@ struct LauncherPopKey<Glyph: View, Accessory: View>: View {
 
 extension LauncherPopKey where Accessory == EmptyView {
     init(
-        title: String, value: String? = nil, monospaced: Bool = false, maxWidth: CGFloat = 200, open: Bool,
+        title: String, monospaced: Bool = false, maxWidth: CGFloat = 200, open: Bool,
         identifier: String, label: String, help: String? = nil,
         @ContentBuilder glyph: @escaping () -> Glyph, action: @escaping () -> Void,
     ) {
         self.init(
-            title: title, value: value, monospaced: monospaced, maxWidth: maxWidth, open: open, identifier: identifier,
+            title: title, monospaced: monospaced, maxWidth: maxWidth, open: open, identifier: identifier,
             label: label, help: help, glyph: glyph, accessory: { EmptyView() }, action: action,
         )
     }
@@ -213,18 +155,6 @@ private struct MaxWidth: Layout {
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard let child = subviews.first else { return }
         child.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-    }
-}
-
-extension LauncherFactKey where Glyph == EmptyView, Accessory == EmptyView {
-    init(
-        title: String, value: String? = nil, caution: Bool = false, loading: Bool = false, open: Bool,
-        identifier: String, label: String, help: String? = nil, action: @escaping () -> Void,
-    ) {
-        self.init(
-            title: title, value: value, caution: caution, loading: loading, open: open, identifier: identifier,
-            label: label, help: help, glyph: { EmptyView() }, accessory: { EmptyView() }, action: action,
-        )
     }
 }
 

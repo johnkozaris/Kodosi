@@ -86,9 +86,10 @@ struct HistoryView: View {
     }
 
     private func folderKey(_ browser: ConversationBrowser) -> some View {
-        PickerKey(title: browser.directory.isEmpty ? String(localized: "All folders") : HostPath.folderName(browser.directory),
-                  open: foldersOpen, identifier: "panel.resume.folder", label: String(localized: "Choose a folder"))
-        {
+        LauncherPopKey(
+            title: browser.directory.isEmpty ? String(localized: "All folders") : HostPath.folderName(browser.directory),
+            maxWidth: 130, open: foldersOpen, identifier: "panel.resume.folder", label: String(localized: "Choose a folder"),
+        ) {
             Image(icon: .folder).font(scaled: 11, weight: .semibold)
         } action: {
             foldersOpen.toggle()

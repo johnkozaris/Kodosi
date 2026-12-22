@@ -319,12 +319,19 @@ struct SidebarView: View {
                 NotificationOffer()
             }
             if deps.updater.waiting {
-                SidebarNavRow(title: "Restart to Update", symbol: .download, identifier: "sidebar.update",
-                              badge: 0, selected: false, pill: pill,
-                              tint: deps.updater.critical ? theme.colors.caution : theme.colors.accentStrong)
-                {
-                    deps.updater.restart()
+                Button { deps.updater.restart() } label: {
+                    HStack(spacing: 10) {
+                        Image(icon: .download).font(scaled: 13, weight: .medium)
+                            .foregroundStyle(deps.updater.critical ? theme.colors.caution : theme.colors.accentStrong)
+                            .frame(width: 22)
+                        Text("Restart to Update").appTextStyle(.body).foregroundStyle(theme.colors.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8).frame(height: 32)
+                    .hoverRow(selected: false)
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("sidebar.update")
                 .disabled(!deps.updater.canAct)
                 .padding(.horizontal, 8)
             }

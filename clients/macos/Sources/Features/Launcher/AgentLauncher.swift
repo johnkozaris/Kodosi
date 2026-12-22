@@ -530,40 +530,27 @@ struct AgentLauncher: View {
         }
     }
 
-    @ContentBuilder
     private var folderKey: some View {
-        if let computer {
-            let places = launcher.places
-            LauncherPopKey(
-                title: directory.map { places?.shown($0) ?? $0 } ?? "~",
-                monospaced: true, maxWidth: 230, open: menu == .folder,
-                identifier: "launcher.folder", label: String(localized: "Folder"),
-                help: directory.map { places?.shown($0) ?? $0 },
-            ) {
-                Image(icon: .folder.fill).font(scaled: 11, weight: .semibold).foregroundStyle(TileTint.teal)
-            } action: {
-                toggle(.folder)
-            }
-            .kodosiPopover(isPresented: presented(.folder), alignment: .leading) {
+        let path = directory.map { path in
+            computer == nil ? tilde(path) : launcher.places?.shown(path) ?? path
+        }
+        return LauncherPopKey(
+            title: path ?? "~", monospaced: true, maxWidth: 230, open: menu == .folder,
+            identifier: "launcher.folder", label: String(localized: "Folder"), help: path,
+        ) {
+            Image(icon: .folder.fill).font(scaled: 11, weight: .semibold).foregroundStyle(TileTint.teal)
+        } action: {
+            toggle(.folder)
+        }
+        .kodosiPopover(isPresented: presented(.folder), alignment: .leading) {
+            if let computer {
                 RemoteFolders(launcher: launcher, computer: computerName, system: deps.power.system(of: computer), current: directory) { path in
                     guard self.computer == computer, available else { return }
                     deps.workbench.launcherDraft.select(computer)
                     deps.workbench.launcherDraft.remoteFolders[computer] = path
                     closeMenu()
                 }
-            }
-        } else {
-            LauncherPopKey(
-                title: directory.map(tilde) ?? "~",
-                monospaced: true, maxWidth: 230, open: menu == .folder,
-                identifier: "launcher.folder", label: String(localized: "Folder"),
-                help: directory.map(tilde),
-            ) {
-                Image(icon: .folder.fill).font(scaled: 11, weight: .semibold).foregroundStyle(TileTint.teal)
-            } action: {
-                toggle(.folder)
-            }
-            .kodosiPopover(isPresented: presented(.folder), alignment: .leading) {
+            } else {
                 RecentFolders(
                     rows: LauncherMenu.folders(
                         recentFolders(deps, chosen: folder, saved: launcher.places?.recent), places: launcher.places, current: directory,

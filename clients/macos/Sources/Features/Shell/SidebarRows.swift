@@ -6,42 +6,6 @@ enum SidebarIndent {
     static let header: CGFloat = 8
 }
 
-struct SidebarNavRow: View {
-    @Environment(\.theme) private var theme
-    let title: LocalizedStringKey
-    let symbol: KodosiIcon
-    let identifier: String
-    let badge: Int
-    let selected: Bool
-    let pill: Namespace.ID
-    var tint: Color?
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(icon: symbol).font(scaled: 13, weight: .medium)
-                    .foregroundStyle(tint ?? (selected ? theme.colors.accentStrong : theme.colors.inkMuted)).frame(width: 22)
-                Text(title).appTextStyle(.body).fontWeight(selected ? .medium : .regular).foregroundStyle(theme.colors.ink)
-                Spacer(minLength: 0)
-                if badge > 0 {
-                    CountBadge(count: badge).transition(AnyTransition.pop)
-                }
-            }
-            .padding(.horizontal, 8).frame(height: 32)
-            .background {
-                if selected {
-                    SelectionPill(namespace: pill)
-                }
-            }
-            .hoverRow(selected: selected)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier(identifier)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
 struct SidebarProjectRow: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
