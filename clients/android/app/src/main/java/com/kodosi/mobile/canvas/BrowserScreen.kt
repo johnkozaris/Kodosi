@@ -82,6 +82,7 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
@@ -98,7 +99,6 @@ import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.well
 import java.text.NumberFormat
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -199,13 +199,7 @@ fun BrowserScreen(
     }
     val waking = browser.state == "asleep" && browser.problem == null && !offline
     LaunchedEffect(waking) {
-        if (!waking) return@LaunchedEffect
-        try {
-            model.canvas.wakeOnce(session)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-        }
+        if (waking) quietly { model.canvas.wakeOnce(session) }
     }
     val shows = browserShows(
         offline,

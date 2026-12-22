@@ -78,7 +78,12 @@ class CommandSinkTest {
         val requestId = sent.last("session.paste").string("requestId")
 
         sink.receive(
-            answer("session.error", requestId, "session.paste", """"message":"Send this in a moment.","cause":"notSent"""")
+            answer(
+                "session.error",
+                requestId,
+                "session.paste",
+                """"message":"Send this in a moment.","cause":"notSent""""
+            )
         )
         val failure = pending.await().exceptionOrNull()
         assertTrue(failure is NotSent)

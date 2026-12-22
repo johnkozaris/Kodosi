@@ -39,6 +39,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.RestPlaces
 import com.kodosi.mobile.account.AppLock
 import com.kodosi.mobile.notifications.FirebaseConfiguration
+import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.sessions.TerminalPreview
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -63,7 +64,6 @@ import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.notificationSettingsIntent
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberRuntimePermission
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -113,17 +113,8 @@ internal fun SettingsScreen(
         onPauseOrDispose {}
     }
     LaunchedEffect(launchers) {
-        launchers.forEach { launcher ->
-            launch {
-                try {
-                    launcher.agents()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    // Without an answer the page shows nothing of that computer's agents.
-                }
-            }
-        }
+        // Without an answer the page shows nothing of that computer's agents.
+        launchers.forEach { launcher -> launch { quietly { launcher.agents() } } }
     }
     SideEffect(account.deletionPage) {
         account.deletionPage?.let {

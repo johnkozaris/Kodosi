@@ -4,6 +4,7 @@ import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.objects
+import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
 import kotlin.time.Duration.Companion.seconds
@@ -267,7 +268,7 @@ class Launcher(private val commands: CommandSink, val computer: String) {
             do {
                 checksUpdatesAgain = false
                 checksUpdatesForce = false
-                try {
+                quietly {
                     val reply = commands.request(
                         "provider.agentUpdates",
                         fields("computer" to computer, "force" to runForce)
@@ -278,17 +279,7 @@ class Launcher(private val commands: CommandSink, val computer: String) {
                             updatesChecked = true
                         )
                     }
-                    if (runForce) {
-                        try {
-                            agents(force = true)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                        }
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
+                    if (runForce) agents(force = true)
                 }
                 runForce = checksUpdatesForce
             } while (checksUpdatesAgain && currentCoroutineContext().isActive)
@@ -346,12 +337,7 @@ class Launcher(private val commands: CommandSink, val computer: String) {
     }
 
     private suspend fun refreshAfterTask() {
-        try {
-            agents(force = true)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-        }
+        quietly { agents(force = true) }
         checkUpdates(force = true)
     }
 

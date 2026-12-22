@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.sessions.StatusForm
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -51,7 +52,6 @@ import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.rememberLocalNetworkGate
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private class AwakeChoice(val value: String, @StringRes val title: Int, val symbol: AppSymbol, val tint: Color)
@@ -108,14 +108,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
     }
     LaunchedEffect(launcher, online) {
         if (!online) return@LaunchedEffect
-        launch {
-            try {
-                launcher.agents()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-            }
-        }
+        launch { quietly { launcher.agents() } }
         launch { launcher.checkUpdates() }
     }
     LifecycleResumeEffect(launcher, online) {

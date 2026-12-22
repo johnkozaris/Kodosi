@@ -2,7 +2,6 @@ package com.kodosi.mobile.runtime
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -27,6 +26,11 @@ inline fun failureOf(otherwise: String, work: () -> Unit): String? = try {
     null
 } catch (failure: Exception) {
     failure.localizedMessage ?: otherwise
+}
+
+/** Does [work] whose failure nobody has to hear about. */
+inline fun quietly(work: () -> Unit) {
+    failureOf("", work)
 }
 
 class CommandSink(private val words: Words) {
@@ -85,13 +89,8 @@ class CommandSink(private val words: Words) {
         try {
             val result = send(type, fields + ("requestId" to JsonPrimitive(requestId)))
             if (result != Ffi.OK) throw failure(result)
-            if (type in UNTIMED ||
-                (type == "dosi.send" && ("pictures" in fields || "files" in fields))
-            ) {
-                return answer.await()
-            }
-            val limit = if (type in MAY_ASK_OWNER) OWNER_ANSWER_TIME + ANSWER_TIME else ANSWER_TIME
-            return withTimeoutOrNull(limit) { answer.await() } ?: throw RuntimeFailure(words.unavailable)
+            // The library answers whatever it took. When its time for a command is over, it says so itself.
+            return answer.await()
         } catch (cancelled: CancellationException) {
             synchronized(pending) {
                 if (pending.remove(requestId) != null) {
@@ -154,20 +153,5 @@ class CommandSink(private val words: Words) {
 
     private companion object {
         const val MAX_PENDING = 64
-        const val ANSWER_TIME = 60_000L
-
-        val UNTIMED = setOf("chat.send", "canvas.attach", "chat.picture", "session.paste")
-
-        const val OWNER_ANSWER_TIME = 5 * 60_000L
-        val MAY_ASK_OWNER = setOf(
-            "session.share",
-            "session.attachProject",
-            "session.create",
-            "project.invite",
-            "friends.request.accept",
-            "friends.befriend",
-            "friends.identity.trust",
-            "friends.verify"
-        )
     }
 }
