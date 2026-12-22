@@ -200,6 +200,14 @@ public struct CanvasBrowserView: View {
                 soundHint = false
             }
         }
+        #if os(macOS)
+        .task(id: feed.asksAddress) {
+            // The chat beside the canvas keeps the keyboard until something takes it.
+            guard feed.asksAddress else { return }
+            feed.asksAddress = false
+            nameNewTab()
+        }
+        #endif
         .onChange(of: activeTab?.id) {
             // New tab focuses the field before the browser acknowledges the tab.
             if !openingTab || !blank {
@@ -210,6 +218,12 @@ public struct CanvasBrowserView: View {
             submitted = nil
         }
         .onChange(of: activeTab?.address) { submitted = nil }
+        .onChange(of: activeTab?.loading) { _, loading in
+            // Opening the same address again changes no address.
+            if loading != true {
+                submitted = nil
+            }
+        }
         .onChange(of: feed.window.dialog?.id) {
             if answering {
                 keyRequest += 1
@@ -283,10 +297,8 @@ public struct CanvasBrowserView: View {
         let tabs = tabs
         let active = tabs.first(where: \.active)?.id
         let plus = IconButton(title: "New tab", bundle: .module, symbol: .add, identifier: "canvas.browser.newTab", size: control) {
-            openingTab = true
             feed.send(.newTab)
-            draft = ""
-            editing = true
+            nameNewTab()
         }
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 4) {
@@ -407,34 +419,40 @@ public struct CanvasBrowserView: View {
     }
 
     private var bar: some View {
-        HStack(spacing: 2) {
+        let awake = browser.state == .awake
+        return HStack(spacing: 2) {
             HStack(spacing: 2) {
                 if width != .compact || !editing {
-                    IconButton(title: "Back", bundle: .module, symbol: .chevronLeft, identifier: "canvas.browser.back", size: control) {
-                        feed.send(.back)
+                    Group {
+                        IconButton(title: "Back", bundle: .module, symbol: .chevronLeft, identifier: "canvas.browser.back", size: control) {
+                            feed.send(.back)
+                        }
+                        IconButton(title: "Forward", bundle: .module, symbol: .chevronRight, identifier: "canvas.browser.forward", size: control) {
+                            feed.send(.forward)
+                        }
+                        IconButton(title: "Reload", bundle: .module, symbol: .refresh, identifier: "canvas.browser.reload", size: control) {
+                            feed.send(.reload)
+                        }
                     }
-                    IconButton(title: "Forward", bundle: .module, symbol: .chevronRight, identifier: "canvas.browser.forward", size: control) {
-                        feed.send(.forward)
-                    }
-                    IconButton(title: "Reload", bundle: .module, symbol: .refresh, identifier: "canvas.browser.reload", size: control) {
-                        feed.send(.reload)
-                    }
+                    .disabled(!awake)
                 }
-                addressField
-                BrowserAdblockKey(
-                    adblock: feed.window.adblock,
-                    blocked: activeTab?.blocked ?? 0,
-                    address: activeTab?.address ?? "",
-                    size: control,
-                ) { enabled, site in
-                    feed.send(.adblock(enabled: enabled, site: site))
+                addressField.disabled(browser.problem != nil)
+                Group {
+                    BrowserAdblockKey(
+                        adblock: feed.window.adblock,
+                        blocked: activeTab?.blocked ?? 0,
+                        address: activeTab?.address ?? "",
+                        size: control,
+                    ) { enabled, site in
+                        feed.send(.adblock(enabled: enabled, site: site))
+                    }
+                    .padding(.leading, 4)
+                    #if os(macOS)
+                        pageKeys
+                    #endif
                 }
-                .padding(.leading, 4)
-                #if os(macOS)
-                    pageKeys
-                #endif
+                .disabled(!awake)
             }
-            .disabled(browser.state != .awake)
             if browser.ownSignIns, width != .compact {
                 SharedBrowserKey(height: control - 6)
             }
@@ -456,7 +474,9 @@ public struct CanvasBrowserView: View {
         return HStack(spacing: 6) {
             Image(icon: editing ? .search : secure ? .lock.fill : .web).font(scaled: 9.5, weight: .semibold)
                 .foregroundStyle(theme.colors.inkFaint)
-            TextField(String(localized: "Search or enter an address", bundle: .module), text: Binding(get: { address }, set: { draft = $0 }))
+            // A field hands its text back once more as it loses the keyboard. The address follows the page by then.
+            TextField(String(localized: "Search or enter an address", bundle: .module),
+                      text: Binding(get: { address }, set: { draft = editing ? $0 : nil }))
                 .textFieldStyle(.plain).appTextStyle(.footnote).foregroundStyle(site == nil ? theme.colors.ink : .clear)
                 .overlay(alignment: .leading) {
                     if let site {
@@ -606,6 +626,12 @@ public struct CanvasBrowserView: View {
         guard !suggestions.isEmpty else { return .ignored }
         choice = (choice + step + suggestions.count) % suggestions.count
         return .handled
+    }
+
+    private func nameNewTab() {
+        openingTab = true
+        draft = ""
+        editing = true
     }
 
     private func open(_ suggestion: Suggestion?) {

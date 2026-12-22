@@ -38,6 +38,11 @@ Item {
     readonly property var activeTab: tabs.find(tab => tab.active) || null
     readonly property string activeTabId: activeTab ? activeTab.id : ""
     property bool openingTab: false
+    // An address that someone entered while the browser was still starting.
+    property string waitingAddress: ""
+    // A question that a press above the page brings up takes the keyboard, so the next key cannot go to a chat.
+    property real steeredAt: 0
+    property Item typedIn: null
     readonly property string shownAddress: activeTab && activeTab.address !== "about:blank" ? activeTab.address : ""
     readonly property int blockedCount: activeTab && activeTab.blocked ? Number(activeTab.blocked) : 0
     readonly property bool adblockEnabled: parts.adblock ? parts.adblock.enabled !== false : true
@@ -64,8 +69,13 @@ Item {
             missedClick = false;
     }
     onCanNavigateChanged: {
-        if (!canNavigate)
+        if (!canNavigate) {
             openingTab = false;
+            return;
+        }
+        if (waitingAddress.length > 0)
+            video.step({ kind: "open", address: waitingAddress });
+        waitingAddress = "";
     }
     onActiveTabIdChanged: {
         const blankTab = activeTab && (!activeTab.address || activeTab.address === "about:blank");
@@ -106,6 +116,8 @@ Item {
     Component.onCompleted: {
         if (wakes)
             Models.Canvas.wakeAsleep(sessionId);
+        if (Models.Canvas.opensBrowser(sessionId))
+            Qt.callLater(nameNewTab);
     }
 
     Connections {
@@ -119,21 +131,31 @@ Item {
 
     function open(): void {
         const typed = address.text.trim();
-        if (!canNavigate || typed.length === 0)
+        if (typed.length === 0)
             return;
-        video.step({ kind: "open", address: typed });
+        if (canNavigate)
+            video.step({ kind: "open", address: typed });
+        else
+            waitingAddress = typed;
         surface.forceActiveFocus();
     }
     function newTab(): void {
         if (!canNavigate)
             return;
-        openingTab = true;
         video.step({ kind: "newTab" });
+        nameNewTab();
+    }
+    function nameNewTab(): void {
+        openingTab = true;
         address.text = "";
         address.forceActiveFocus();
     }
+    function steer(step: var): void {
+        steeredAt = Date.now();
+        video.step(step);
+    }
     function closeTab(id: string): void {
-        video.step({ kind: "closeTab", id: id });
+        steer({ kind: "closeTab", id: id });
     }
     function hostOf(address: string): string {
         if (!address)
@@ -181,6 +203,13 @@ Item {
         pressedAt = now;
         pressedPoint = Qt.point(mouse.x, mouse.y);
         video.pointer("press", mouse.x, mouse.y, mouse.button, clicks, mouse.modifiers);
+    }
+
+    // A press with the mouse leaves the keyboard where it is.
+    component BarKey: KIconButton {
+        size: 26
+        enabled: root.canNavigate
+        focusPolicy: Qt.TabFocus
     }
 
     ColumnLayout {
@@ -250,6 +279,7 @@ Item {
 
                             height: 24
                             implicitWidth: Math.max(80, Math.min(200, tabContent.implicitWidth + 34))
+                            focusPolicy: Qt.TabFocus
                             hoverEnabled: true
                             objectName: "canvas.browser.tab." + modelData.id
                             Accessible.id: objectName
@@ -335,6 +365,7 @@ Item {
                                 anchors.rightMargin: 5
                                 anchors.verticalCenter: parent.verticalCenter
                                 size: 16
+                                focusPolicy: Qt.TabFocus
                                 visible: tab.selected || tab.hovered || tab.activeFocus || activeFocus
                                 objectName: "canvas.browser.close." + tab.modelData.id
                                 Accessible.name: qsTr("Close tab")
@@ -391,11 +422,10 @@ Item {
             Layout.leftMargin: 6
             Layout.rightMargin: 6
             spacing: 4
-            enabled: root.canNavigate
 
-            KIconButton { glyph: "chevron-left"; size: 26; Accessible.name: qsTr("Back"); objectName: "canvas.browser.back"; onClicked: video.step({ kind: "back" }) }
-            KIconButton { glyph: "chevron-right"; size: 26; Accessible.name: qsTr("Forward"); objectName: "canvas.browser.forward"; onClicked: video.step({ kind: "forward" }) }
-            KIconButton { glyph: "refresh"; size: 26; Accessible.name: qsTr("Reload"); objectName: "canvas.browser.reload"; onClicked: video.step({ kind: "reload" }) }
+            BarKey { glyph: "chevron-left"; Accessible.name: qsTr("Back"); objectName: "canvas.browser.back"; onClicked: root.steer({ kind: "back" }) }
+            BarKey { glyph: "chevron-right"; Accessible.name: qsTr("Forward"); objectName: "canvas.browser.forward"; onClicked: root.steer({ kind: "forward" }) }
+            BarKey { glyph: "refresh"; Accessible.name: qsTr("Reload"); objectName: "canvas.browser.reload"; onClicked: root.steer({ kind: "reload" }) }
             KTextField {
                 id: address
 
@@ -404,19 +434,20 @@ Item {
                 Layout.fillWidth: true
                 Layout.maximumWidth: 560
                 compact: true
+                enabled: !root.offline && root.failure.length === 0
                 leftPadding: icon.length > 0 ? 30 : 10
                 placeholderText: qsTr("Search or enter an address")
                 objectName: "canvas.browser.address"
                 Accessible.id: objectName
                 Accessible.name: qsTr("Address")
-                text: root.shownAddress
+                text: root.waitingAddress || root.shownAddress
                 onTextChanged: {
                     if (!activeFocus)
                         cursorPosition = 0;
                 }
                 onAccepted: root.open()
                 // What the person types stays when the page moves on. The field follows the page again once they leave it.
-                onActiveFocusChanged: text = activeFocus ? text : Qt.binding(() => root.shownAddress)
+                onActiveFocusChanged: text = activeFocus ? text : Qt.binding(() => root.waitingAddress || root.shownAddress)
 
                 Image {
                     anchors.left: parent.left
@@ -444,6 +475,7 @@ Item {
                     : lit ? KodosiTheme.look.buttonFace(true)
                     : KodosiTheme.sheet
 
+                enabled: root.canNavigate
                 activeFocusOnTab: true
                 hoverEnabled: true
                 implicitWidth: showBadge ? (root.blockedCount > 99 ? 36 : 33) : 26
@@ -682,7 +714,7 @@ Item {
                 size: 26
                 active: video.listening
                 open: video.waitingForSound && (soundDelay.running || soundHint.running)
-                enabled: video.listening || (!root.offline && root.parts.selection != null)
+                enabled: video.listening || (root.canNavigate && root.parts.selection != null)
                 Accessible.name: active ? qsTr("Mute on this device") : qsTr("Turn on sound on this device")
                 objectName: "canvas.browser.sound"
                 onClicked: video.toggleSound()
@@ -692,6 +724,7 @@ Item {
 
                 glyph: "key"
                 size: 26
+                enabled: root.canNavigate
                 Accessible.name: qsTr("Sign-in options")
                 objectName: "canvas.browser.signIns"
                 open: signInHelp.visible
@@ -1134,9 +1167,9 @@ Item {
                 // One delegate owns the question, its answer and the pending button press.
                 readonly property string current: root.parts.dialog?.id ?? ""
                 onCurrentChanged: {
-                    // The card takes the keyboard from the page. It gives it back.
+                    // The card gives the keyboard back.
                     if (itemAt(0)?.activeFocus)
-                        surface.forceActiveFocus();
+                        (root.typedIn ?? surface).forceActiveFocus();
                     model = current ? [root.parts.dialog] : [];
                 }
 
@@ -1165,8 +1198,10 @@ Item {
                     Accessible.description: message
                     Keys.onEscapePressed: reply(modelData.kind === "alert")
                     Component.onCompleted: {
-                        if (surface.activeFocus)
-                            scroll.forceActiveFocus();
+                        if (!surface.activeFocus && Date.now() - root.steeredAt > 2000)
+                            return;
+                        root.typedIn = root.Window.activeFocusItem;
+                        scroll.forceActiveFocus();
                     }
 
                     Rectangle {

@@ -30,6 +30,10 @@ public final class BrowserFeed {
     public private(set) var offline = false
     public var still: VideoStill?
     public private(set) var touches = 0
+    #if os(macOS)
+        /// The person here opened a new browser and names its first page next.
+        public var asksAddress = false
+    #endif
     private var framing = VideoZoom()
     public var dismissedHighlight: UInt64?
     private var downloadNotices: [BrowserWindow.Download]?
@@ -60,6 +64,10 @@ public final class BrowserFeed {
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var holding = false
     @ObservationIgnored private var missedPress = false
+    @ObservationIgnored private var steered: ContinuousClock.Instant?
+    @ObservationIgnored private var joining = false
+    /// The address that a person entered while the browser was still starting.
+    @ObservationIgnored private var waiting: String?
     @ObservationIgnored private var joined = false
     @ObservationIgnored private var opened = false
     @ObservationIgnored private var asleep = false
@@ -86,9 +94,12 @@ public final class BrowserFeed {
     public func watch(copied: (String) -> Void = { _ in }) async {
         guard let link = store?.browser(of: session), let heard = await channel.start(link) else { return }
         failure = nil
+        joining = true
         defer {
             channel.stop()
             disconnect()
+            joining = false
+            waiting = nil
             opened = false
             if picture == .live {
                 picture = .kept
@@ -278,7 +289,21 @@ public final class BrowserFeed {
         send(.viewer(event))
     }
 
+    /// Whether a question of the page answers what the person here just pressed above it.
+    public var questionIsOurs: Bool {
+        steered.map { $0.duration(to: .now) < .seconds(2) } ?? false
+    }
+
     public func send(_ event: BrowserInput) {
+        switch event {
+        case .closeTab, .back, .forward, .reload:
+            steered = .now
+        case let .open(address) where joining && !joined:
+            waiting = address
+            return
+        default:
+            break
+        }
         if case let .viewer(input) = event {
             guard takes(input) else { return }
             channel.post(ToBrowserWindow.input(event), motion: input.isMotion)
@@ -356,6 +381,10 @@ public final class BrowserFeed {
         sentSize = size
         channel.post(ToBrowserWindow.watch(size, decoders: DeviceDecoder.here, opened: opened, layer: Self.hostsLayer))
         opened = false
+        if let waiting {
+            self.waiting = nil
+            send(.open(waiting))
+        }
     }
 
     private var currentSize: VideoSize {

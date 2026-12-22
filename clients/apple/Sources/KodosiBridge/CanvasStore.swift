@@ -441,8 +441,18 @@ public final class CanvasStore {
             show(.browser, in: session)
             return
         }
-        try await open(.browser, of: session) {
-            try await self.act(.wake, in: session.id)
+        #if os(macOS)
+            feed(session.id).asksAddress = true
+        #endif
+        do {
+            try await open(.browser, of: session) {
+                try await self.act(.wake, in: session.id)
+            }
+        } catch {
+            #if os(macOS)
+                feed(session.id).asksAddress = false
+            #endif
+            throw error
         }
     }
 

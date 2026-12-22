@@ -46,6 +46,8 @@ public:
     Q_INVOKABLE [[nodiscard]] bool opens(const QString& sessionId) const;
     [[nodiscard]] bool hostsSession(const QString& sessionId) const;
     [[nodiscard]] bool takeChoice(const QString& sessionId, const QString& section);
+    /// The person here opened a browser that was not there, and names its first page next.
+    Q_INVOKABLE [[nodiscard]] bool opensBrowser(const QString& sessionId) const;
     [[nodiscard]] bool holds(const QString& sessionId, const QString& key) const;
     Q_INVOKABLE [[nodiscard]] QString shownAt(const QString& sessionId, const QString& link) const;
     Q_INVOKABLE [[nodiscard]] bool isNew(const QString& sessionId, const QString& key) const;
@@ -167,7 +169,11 @@ private:
     QHash<QString, Observed> m_observed;
     QHash<QString, Desktop> m_desktops;
     quint64 m_started = 0;
-    QHash<QString, QString> m_chosen;
+    struct Choice {
+        QString section;
+        bool fresh = false;
+    };
+    QHash<QString, Choice> m_chosen;
     QSet<QString> m_woken;
     QHash<File, Stored> m_stored;
     QList<File> m_storedOrder;
@@ -181,7 +187,6 @@ private:
     QJsonObject step(const QString& sessionId, const QJsonObject& action);
     void readDesktop(const QString& id, Desktop& desktop);
     void retryDesktop(const QString& id, Desktop& desktop, const QString& error);
-    void choose(const QString& sessionId, const QString& section);
     void touch();
     bool attach(const QUrl& file, const Request& request);
     void gave(const Request& request, const QString& key);

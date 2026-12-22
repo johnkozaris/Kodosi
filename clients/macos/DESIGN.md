@@ -209,7 +209,10 @@ not a key, because people rarely change it; a double click on the seam and a cli
 session do the same. Dosi's canvas has the same header without a session's keys.
 
 Files and browser tabs sit above their content. Browser tabs keep their place while the browser
-starts or recovers, so the address bar stays still. File tabs run from the last file shown to the
+starts or recovers, so the address bar stays still. Someone who opens the browser names its first page
+next, so the address takes the keyboard at once and keeps what they enter until the browser runs. A
+question that a page asks after Back, Forward, Reload or a tab's close key takes the keyboard too and
+gives it back, so the next key never reaches a chat or a terminal. Escape says no. File tabs run from the last file shown to the
 first, so a new file arrives at the end. A tab shows its close key while it is chosen or under the
 pointer, and the key takes a press on 24 points. Closing the shown tab shows the tab that takes its
 place, or else the one before it, so a person stays in Files. One plus follows the last tab: it adds

@@ -249,8 +249,10 @@ void CanvasModel::show(const QString& sessionId, const QString& section)
     if (section == QStringLiteral("files")) {
         m_chosen.remove(sessionId);
     } else {
-        choose(sessionId, section);
-        if (!holds(sessionId, section)) {
+        const bool fresh = !holds(sessionId, section);
+        m_chosen.insert(sessionId, { section, fresh });
+        emit videoChosen(sessionId, section);
+        if (fresh) {
             step(sessionId, viewAction(QLatin1StringView("expect"), kind, section));
             if (section == browserItem)
                 wake(sessionId);
@@ -263,12 +265,6 @@ void CanvasModel::show(const QString& sessionId, const QString& section)
     step(sessionId, viewAction(QLatin1StringView("show"), kind, section));
 }
 
-void CanvasModel::choose(const QString& sessionId, const QString& section)
-{
-    m_chosen.insert(sessionId, section);
-    emit videoChosen(sessionId, section);
-}
-
 bool CanvasModel::hostsSession(const QString& sessionId) const
 {
     const auto session = m_sessions.session(sessionId);
@@ -277,10 +273,16 @@ bool CanvasModel::hostsSession(const QString& sessionId) const
 
 bool CanvasModel::takeChoice(const QString& sessionId, const QString& section)
 {
-    if (m_chosen.value(sessionId) != section)
+    if (m_chosen.value(sessionId).section != section)
         return false;
     m_chosen.remove(sessionId);
     return true;
+}
+
+bool CanvasModel::opensBrowser(const QString& sessionId) const
+{
+    const auto chosen = m_chosen.value(sessionId);
+    return chosen.fresh && chosen.section == browserItem;
 }
 
 void CanvasModel::open(const QString& sessionId, const QString& section)

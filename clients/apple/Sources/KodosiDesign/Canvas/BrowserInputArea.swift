@@ -27,6 +27,7 @@ struct BrowserInputArea {
             view.keyRequest = keyRequest
             view.show(shape: feed.window.shape)
             view.show(menu: feed.window.menu)
+            view.show(dialog: feed.window.dialog)
         }
 
         static func dismantleNSView(_ view: BrowserInputView, coordinator _: ()) {
@@ -36,6 +37,8 @@ struct BrowserInputArea {
     }
 
     final class BrowserInputView: StreamInputView<BrowserFeed> {
+        private static let escape: UInt16 = 53
+
         var ask: CanvasAsk?
         var notes: MyNotes?
         var keyRequest = 0 {
@@ -49,6 +52,8 @@ struct BrowserInputArea {
         }
 
         private var shape = ""
+        private var asked: String?
+        private weak var typedIn: NSResponder?
         private var pageMenu: BrowserWindow.Menu?
         private var shownMenu: NSMenu?
 
@@ -56,6 +61,37 @@ struct BrowserInputArea {
             if shape != self.shape {
                 self.shape = shape
                 window?.invalidateCursorRects(for: self)
+            }
+        }
+
+        /// A question that someone brings up from the bar takes the keyboard, so their next key cannot go to a chat. The one
+        /// they were typing in gets it back.
+        func show(dialog: BrowserWindow.Dialog?) {
+            guard dialog?.id != asked else { return }
+            asked = dialog?.id
+            let ours = dialog != nil && feed.questionIsOurs
+            guard ours || dialog == nil && typedIn != nil else { return }
+            Task { [weak self] in
+                await Task.yield()
+                guard let self, let window else { return }
+                if ours, window.firstResponder !== self {
+                    let editor = window.firstResponder as? NSText
+                    typedIn = editor?.isFieldEditor == true ? editor?.delegate as? NSResponder : window.firstResponder
+                    window.makeFirstResponder(self)
+                } else if !ours, window.firstResponder === self {
+                    window.makeFirstResponder(typedIn)
+                    typedIn = nil
+                }
+            }
+        }
+
+        override func keyDown(with event: NSEvent) {
+            guard let dialog = feed.window.dialog else {
+                super.keyDown(with: event)
+                return
+            }
+            if event.keyCode == Self.escape, !event.isARepeat {
+                feed.send(.dialog(id: dialog.id, accept: dialog.kind == .alert, text: nil))
             }
         }
 
