@@ -103,3 +103,48 @@ async fn only_a_signed_device_of_this_person_can_call_this_computer() {
         Ok(())
     );
 }
+
+#[tokio::test]
+async fn cancelled_requests_cannot_run_from_the_queue_or_steal_a_retry() {
+    let (near, mut far) = super::super::channel::tests::pair(
+        &DeviceKeys::generate().unwrap(),
+        &DeviceKeys::generate().unwrap(),
+    )
+    .await;
+    let (send, mut asks) = mpsc::channel(WAITING_ASKS);
+    let enqueue = |id| {
+        let (reply, answer) = oneshot::channel();
+        send.try_send(Ask {
+            request: json!({"requestId":id}),
+            reply,
+        })
+        .unwrap();
+        answer
+    };
+    drop(enqueue("cancelled"));
+    let first = enqueue("first");
+    let second = enqueue("second");
+    let mut waiting = BTreeMap::new();
+    let line = exchange(near, &mut asks, &mut waiting);
+    tokio::pin!(line);
+    assert!(futures_util::poll!(&mut line).is_pending());
+    for id in ["first", "second"] {
+        let (Frame::Request(value), _) = far.receive().await.unwrap().unwrap() else {
+            panic!()
+        };
+        assert_eq!(value["requestId"], id);
+    }
+    drop(first);
+    let mut retry = enqueue("first");
+    assert!(futures_util::poll!(&mut line).is_pending());
+    assert!(send.is_closed());
+    assert!(retry.try_recv().unwrap().is_err());
+    far.send(&Frame::Answer(json!({"requestId":"first"})))
+        .await
+        .unwrap();
+    far.send(&Frame::Answer(json!({"requestId":"second"})))
+        .await
+        .unwrap();
+    line.await.unwrap();
+    assert_eq!(second.await.unwrap().unwrap()["requestId"], "second");
+}

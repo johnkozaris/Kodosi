@@ -18,8 +18,6 @@ const WAITING_ASKS: usize = 16;
 #[cfg(feature = "host")]
 const HOST_IDLE: Duration = Duration::from_mins(2);
 #[cfg(feature = "host")]
-const AT_ONCE: usize = 16;
-#[cfg(feature = "host")]
 const CALLS: usize = crate::protocol::CALLS_MOST;
 
 pub(crate) struct Ask {
@@ -95,50 +93,15 @@ async fn run_line(
     device: String,
     mut asks: mpsc::Receiver<Ask>,
 ) {
-    let mut waiting = BTreeMap::<String, oneshot::Sender<Result<Value>>>::new();
-    let result = async {
-        let mut channel = credentials
-            .cancel
-            .run_until_cancelled(connect(&network, &credentials, &device))
-            .await
-            .ok_or(Error::Stale)??;
-        let mut open = true;
-        loop {
-            if !open && waiting.is_empty() {
-                return Ok(());
-            }
-            tokio::select! {
-                () = credentials.cancel.cancelled() => return Err(Error::Stale),
-                () = network.inner.shutdown.cancelled() => return Err(Error::Closed),
-                ask = asks.recv(), if open => {
-                    let Some(Ask { request, reply }) = ask else {
-                        open = false;
-                        continue;
-                    };
-                    let id = request["requestId"].as_str().unwrap_or_default().to_owned();
-                    if id.is_empty() || waiting.contains_key(&id) {
-                        drop(reply.send(Err(Error::Text(text!("That request is already in progress.")))));
-                        continue;
-                    }
-                    waiting.insert(id, reply);
-                    channel.send(&Frame::Request(request)).await?;
-                }
-                frame = channel.receive() => match frame? {
-                    Some((Frame::Answer(answer), _)) => {
-                        if let Some(reply) = answer["requestId"].as_str().and_then(|id| waiting.remove(id)) {
-                            drop(reply.send(Ok(answer)));
-                        }
-                    }
-                    Some((Frame::Refuse(refuse), _)) => return Err(refused(refuse.code.as_str(), refuse.message)),
-                    Some(_) => return Err(invalid("The other computer sent a frame that a call does not use.")),
-                    None => return Err(Error::Closed),
-                },
-                () = tokio::time::sleep(CALLER_IDLE), if open && waiting.is_empty() => asks.close(),
-                () = tokio::time::sleep(ANSWER_WAIT), if !open => return Ok(()),
-            }
-        }
-    }
-    .await;
+    let mut waiting = BTreeMap::new();
+    let result = tokio::select! {
+        () = credentials.cancel.cancelled() => Err(Error::Stale),
+        () = network.inner.shutdown.cancelled() => Err(Error::Closed),
+        result = async {
+            let channel = connect(&network, &credentials, &device).await?;
+            exchange(channel, &mut asks, &mut waiting).await
+        } => result,
+    };
     asks.close();
     let error = match result {
         Ok(()) => return,
@@ -150,6 +113,66 @@ async fn run_line(
     }
     while let Ok(ask) = asks.try_recv() {
         drop(ask.reply.send(Err(Error::Text(error.clone()))));
+    }
+}
+
+async fn exchange(
+    mut channel: Channel<impl super::channel::Transport>,
+    asks: &mut mpsc::Receiver<Ask>,
+    waiting: &mut BTreeMap<String, oneshot::Sender<Result<Value>>>,
+) -> Result<()> {
+    let mut open = true;
+    loop {
+        if !open {
+            waiting.retain(|_, reply| !reply.is_closed());
+            if waiting.is_empty() {
+                return Ok(());
+            }
+        }
+        tokio::select! {
+            // Keep old request IDs reserved until the queue drains. A late reply must
+            // never satisfy a retry on the next line.
+            () = std::future::poll_fn(|cx| {
+                for reply in waiting.values_mut() {
+                    if reply.poll_closed(cx).is_ready() {
+                        return std::task::Poll::Ready(());
+                    }
+                }
+                std::task::Poll::Pending
+            }), if !open || !asks.is_closed() => asks.close(),
+            ask = asks.recv(), if open => {
+                let Some(Ask { request, reply }) = ask else {
+                    open = false;
+                    continue;
+                };
+                if reply.is_closed() {
+                    continue;
+                }
+                if waiting.len() >= WAITING_ASKS {
+                    drop(reply.send(Err(Error::Busy)));
+                    continue;
+                }
+                let id = request["requestId"].as_str().unwrap_or_default().to_owned();
+                if id.is_empty() || waiting.contains_key(&id) {
+                    drop(reply.send(Err(Error::Text(text!("That request is already in progress.")))));
+                    continue;
+                }
+                waiting.insert(id, reply);
+                tokio::time::timeout(ANSWER_WAIT, channel.send(&Frame::Request(request)))
+                    .await.map_err(|_| Error::Closed)??;
+            }
+            frame = channel.receive() => match frame? {
+                Some((Frame::Answer(answer), _)) => {
+                    if let Some(reply) = answer["requestId"].as_str().and_then(|id| waiting.remove(id)) {
+                        drop(reply.send(Ok(answer)));
+                    }
+                }
+                Some((Frame::Refuse(refuse), _)) => return Err(refused(refuse.code.as_str(), refuse.message)),
+                Some(_) => return Err(invalid("The other computer sent a frame that a call does not use.")),
+                None => return Err(Error::Closed),
+            },
+            () = tokio::time::sleep(CALLER_IDLE), if open && waiting.is_empty() => asks.close(),
+        }
     }
 }
 
@@ -301,7 +324,7 @@ async fn serve(
     loop {
         tokio::select! {
             () = credentials.cancel.cancelled() => return Err(Error::Stale),
-            frame = channel.receive(), if answers.len() < AT_ONCE => match frame? {
+            frame = channel.receive(), if answers.len() < WAITING_ASKS => match frame? {
                 Some((Frame::Request(request), _)) => {
                     first = false;
                     answers.push(answering(request));
