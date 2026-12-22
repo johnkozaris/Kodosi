@@ -63,6 +63,17 @@ private slots:
         QVERIFY(f.workspace.dosi().draft().isEmpty());
     }
 
+    void onlyASessionThatThePersonPickedTakesTheKeyboard()
+    {
+        Fixture f;
+        f.commands.list({ test::session(1), test::session(2) });
+        auto& actions = f.workspace.sessionActions();
+        QSignalSpy picked(&actions, &kodosi::SessionActionsModel::activated);
+        f.commands.say(u"session.show"_s, { { u"sessionId"_s, test::id(1) } });
+        QVERIFY(picked.isEmpty() && f.desktop.selectedSessionId() == test::id(1));
+        QVERIFY(actions.activate(test::id(2)) && picked.size() == 1);
+    }
+
     void anAnswerAboutAFileOfDosiNeverTakesWhatThePersonTyped()
     {
         Fixture f;

@@ -84,7 +84,8 @@ signals:
     void asked();
     void launched(const QString& id);
     void branchSuggested(QString branch);
-    void activated(QString sessionId);
+    /// The person picked the session, so it takes the keyboard.
+    void activated(const QString& sessionId);
 
 private:
     CommandSink& m_commands;
@@ -120,7 +121,7 @@ private:
     void showAwaited();
 
     [[nodiscard]] bool opening(const QString& sessionId) const;
-    bool activateSession(const QString& sessionId, bool inProject);
+    bool show(const QString& sessionId, bool inProject);
     void showInProject(const QString& sessionId, const QString& projectId);
     void dropRemote(const QString& sessionId);
     void showNotified();

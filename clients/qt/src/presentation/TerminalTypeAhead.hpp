@@ -20,6 +20,7 @@ public:
     explicit TerminalTypeAhead(QObject* parent = nullptr);
 
     [[nodiscard]] bool holding() const { return m_expiry.isActive(); }
+    [[nodiscard]] bool holdsFor(const QString& sessionId) const { return holding() && m_terminal == sessionId; }
     /// Keeps what is typed into the window from now on. The number stands for these keys.
     int hold(QWindow* window);
     /// Names the session that the keys are for. Without one, nothing gets them.

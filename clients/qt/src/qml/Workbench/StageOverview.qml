@@ -6,8 +6,10 @@ import Kodosi.Models 1.0 as Models
 Item {
     id: root
 
-    property bool loading: false
-    property bool failed: false
+    /// The sessions are not here yet, and why.
+    readonly property bool loading: Models.Sessions.authorityState === Models.Sessions.Loading && Models.Sessions.count === 0
+    readonly property bool failed: Models.Sessions.authorityState === Models.Sessions.Failed && Models.Sessions.count === 0
+    readonly property bool pending: loading || failed
 
     signal resumeRequested
 
@@ -39,7 +41,7 @@ Item {
     }
     ColumnLayout {
         anchors.centerIn: parent
-        visible: root.loading && !root.failed
+        visible: root.loading
         spacing: 14
 
         CursorBlock { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 12; Layout.preferredHeight: 22; blinks: visible }
@@ -56,7 +58,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.max(40, parent.height / 2 - 150)
         width: Math.min(560, parent.width - 48)
-        visible: !root.loading && !root.failed
+        visible: !root.pending
         centered: true
         onResumeRequested: root.resumeRequested()
     }

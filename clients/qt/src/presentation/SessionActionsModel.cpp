@@ -90,10 +90,13 @@ bool SessionActionsModel::openRemote(const QString& id)
 
 bool SessionActionsModel::activate(const QString& id)
 {
-    return activateSession(id, false);
+    const bool shown = show(id, false);
+    if (shown)
+        emit activated(id);
+    return shown;
 }
 
-bool SessionActionsModel::activateSession(const QString& id, bool inProject)
+bool SessionActionsModel::show(const QString& id, bool inProject)
 {
     m_notified.reset();
     const auto* session = m_sessions.session(id);
@@ -103,10 +106,7 @@ bool SessionActionsModel::activateSession(const QString& id, bool inProject)
     }
     if (m_desktop.hasRoom(id) && !session->local() && !opening(id) && !openRemote(id))
         return false;
-    if (!m_desktop.stageSession(id, !inProject))
-        return false;
-    emit activated(id);
-    return true;
+    return m_desktop.stageSession(id, !inProject);
 }
 
 void SessionActionsModel::showWhenListed(const QString& id, const QString& projectId)
@@ -120,10 +120,13 @@ void SessionActionsModel::showAwaited()
     for (const auto& id : m_awaited.keys()) {
         if (!m_sessions.session(id))
             continue;
-        if (const auto projectId = m_awaited.take(id); projectId.isEmpty())
+        // Someone who types ahead for it waits for it. Otherwise it leaves the keyboard where the person writes.
+        if (const auto projectId = m_awaited.take(id); !projectId.isEmpty())
+            showInProject(id, projectId);
+        else if (m_typeAhead.holdsFor(id))
             activate(id);
         else
-            showInProject(id, projectId);
+            show(id, false);
     }
 }
 
@@ -157,7 +160,7 @@ void SessionActionsModel::showNotified()
 
 bool SessionActionsModel::activateInProject(const QString& id)
 {
-    if (!activateSession(id, true))
+    if (!show(id, true))
         return false;
     m_projects.setPresentation(u"terminal"_s, id);
     m_projects.setPresentation(u"section"_s, 0);

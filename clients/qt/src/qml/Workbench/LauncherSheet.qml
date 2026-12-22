@@ -5,6 +5,7 @@ KSheet {
     id: root
 
     signal resumeRequested
+    signal started
 
     function openFor(projectId: string): void {
         launcher.projectId = projectId
@@ -21,7 +22,10 @@ KSheet {
 
         inSheet: true
         onCloseRequested: root.close()
-        onStarted: root.close()
+        onStarted: {
+            root.close()
+            root.started()
+        }
         onResumeRequested: {
             root.close()
             root.resumeRequested()

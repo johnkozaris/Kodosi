@@ -13,6 +13,8 @@ KSheet {
     readonly property bool canSearchEarlier: !hasList && history.hasMore
     readonly property string selectedId: history.selectedConversation.nativeConversationId || ""
 
+    signal resumed
+
     function openModal(): void {
         Models.ConversationHistory.open(Models.ConversationHistory.provider, "");
         open();
@@ -337,6 +339,7 @@ KSheet {
                     if (Models.SessionActions.resume(root.history.provider,
                             selected.nativeConversationId, selected.workingDirectory)) {
                         root.close();
+                        root.resumed();
                     }
                 }
             }

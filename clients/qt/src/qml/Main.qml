@@ -92,7 +92,7 @@ ApplicationWindow {
         focusStage();
     }
     function focusStage(): void {
-        (stagePage.item as SessionStage)?.scheduleTerminalFocus();
+        (stagePage.item as SessionStage)?.takeKeys();
     }
     function comeToFront(): void {
         if (!window.active)
@@ -521,7 +521,9 @@ ApplicationWindow {
     }
     Later {
         id: historySheet
-        sourceComponent: HistoryView {}
+        sourceComponent: HistoryView {
+            onResumed: window.focusStage()
+        }
     }
     Later {
         id: machinesSheet
@@ -531,6 +533,7 @@ ApplicationWindow {
         id: launcherSheet
         sourceComponent: LauncherSheet {
             onResumeRequested: window.showHistory()
+            onStarted: window.focusStage()
         }
     }
     Timer {
