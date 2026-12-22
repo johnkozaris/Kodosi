@@ -3,6 +3,7 @@ mod blank;
 mod calculate;
 mod formats;
 mod formula;
+mod merge;
 mod model;
 mod ops;
 mod place;
@@ -79,7 +80,7 @@ impl Format for Xlsx {
     }
 
     fn compare(from: &Model, to: &Model) -> Vec<Change> {
-        apply::compare(from, to)
+        merge::compare(from, to)
     }
 
     fn can_merge(
@@ -89,7 +90,7 @@ impl Format for Xlsx {
         changes: &[Change],
         since: &[Ordered<Change>],
     ) -> bool {
-        apply::can_merge(base, live, outside, changes, since)
+        merge::can_merge(base, live, outside, changes, since)
     }
 
     fn write(model: &Model, file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {

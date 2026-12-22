@@ -1,9 +1,16 @@
+mod look;
+mod table;
+
 use std::{collections::HashMap, fmt::Write as _};
 
 use document::{Assets, Hash, Unwritable, hash_from_hex, hex};
+pub(crate) use look::look_properties;
+use look::{
+    PARAGRAPH_ORDER, RUN_ORDER, add_mark_props, add_paragraph_look, add_run_look, mark_props, rank,
+    with_attributes, wrapped,
+};
 use package::{
-    Edits, RELATIONSHIPS, Relation, Xml, attributes_but, escape, namespaces_of, read_piece,
-    tag_name, xml_of,
+    Edits, RELATIONSHIPS, Relation, Xml, escape, namespaces_of, read_piece, tag_name, xml_of,
 };
 use serde_json::Value;
 use text::{Mark, Node, RunLook};
@@ -23,39 +30,9 @@ const IMAGE_KIND: &str =
 const FIRST_CHANGE_ID: u32 = 90_000;
 const EMU_PER_PIXEL: f64 = 9525.0;
 const TEXT_WIDTH: u64 = 9026;
-const NEW_TABLE: &str = concat!(
-    r#"<w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>"#,
-    r#"<w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
-    r#"<w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
-    r#"<w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
-    r#"<w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
-    r#"<w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
-    r#"<w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>"#,
-    r#"</w:tblBorders></w:tblPr>"#,
-);
-
-// The schema of a Word file asks for the properties in this order.
-const RUN_ORDER: &str = "\
-    rStyle rFonts b bCs i iCs caps smallCaps strike dstrike outline shadow emboss imprint \
-    noProof snapToGrid vanish webHidden color spacing w kern position sz szCs highlight u \
-    effect bdr shd fitText vertAlign rtl cs em lang eastAsianLayout specVanish oMath";
-const PARAGRAPH_ORDER: &str = "\
-    pStyle keepNext keepLines pageBreakBefore framePr widowControl numPr suppressLineNumbers \
-    pBdr shd tabs suppressAutoHyphens kinsoku wordWrap overflowPunct topLinePunct \
-    autoSpaceDE autoSpaceDN bidi adjustRightInd snapToGrid spacing ind contextualSpacing \
-    mirrorIndents suppressOverlap jc textDirection textAlignment textboxTightWrap outlineLvl \
-    divId cnfStyle rPr sectPr pPrChange";
-const CELL_ORDER: &str = "\
-    cnfStyle tcW gridSpan hMerge vMerge tcBorders shd noWrap tcMar textDirection tcFitText \
-    vAlign hideMark headers cellIns cellDel cellMerge tcPrChange";
 
 fn failed(error: impl std::fmt::Display) -> Unwritable {
     Unwritable(error.to_string())
-}
-
-fn rank(order: &str, name: &str) -> usize {
-    let place = order.split(' ').position(|known| known == name);
-    place.unwrap_or(usize::MAX)
 }
 
 struct Out<'m> {
@@ -67,51 +44,6 @@ struct Out<'m> {
     text_width: u64,
     next_change: u32,
     next_picture: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Merge {
-    Apart,
-    Starts,
-    Continues,
-}
-
-fn merge_of(properties: Xml<'_, '_>) -> Merge {
-    match word_child(properties, "vMerge") {
-        None => Merge::Apart,
-        Some(merge) if word_attribute(merge, "val") == Some("restart") => Merge::Starts,
-        Some(_) => Merge::Continues,
-    }
-}
-
-struct Place {
-    start: u64,
-    span: u64,
-    merged: bool,
-}
-
-fn places_of(row: &Node) -> Vec<Place> {
-    let mut start = 0;
-    row.content()
-        .children()
-        .iter()
-        .map(|cell| {
-            let span = cell
-                .attrs()
-                .get("span")
-                .and_then(Value::as_u64)
-                .unwrap_or(1)
-                .max(1);
-            let merged = cell.attrs().get("merged").and_then(Value::as_bool) == Some(true);
-            let place = Place {
-                start,
-                span,
-                merged,
-            };
-            start += span;
-            place
-        })
-        .collect()
 }
 
 fn text_width_of(section: Xml<'_, '_>) -> u64 {
@@ -537,128 +469,6 @@ impl Out<'_> {
         })
     }
 
-    fn table(&mut self, node: &Node) -> Result<String, String> {
-        let rows = node.content().children();
-        let places: Vec<Vec<Place>> = rows.iter().map(places_of).collect();
-        let columns = places
-            .iter()
-            .filter_map(|row| row.last().map(|cell| cell.start + cell.span))
-            .max()
-            .unwrap_or(1);
-        let mut xml = format!("<w:tbl>{}", self.table_props(node, columns)?);
-        for (index, row) in rows.iter().enumerate() {
-            xml.push_str("<w:tr>");
-            if text_attr(row, "props").is_some() {
-                xml.push_str(self.piece(row, "props")?);
-            }
-            let below = places.get(index + 1);
-            for (cell, place) in row.content().children().iter().zip(&places[index]) {
-                let merge = if place.merged {
-                    Merge::Continues
-                } else if below.is_some_and(|below| {
-                    below
-                        .iter()
-                        .any(|other| other.start == place.start && other.merged)
-                }) {
-                    Merge::Starts
-                } else {
-                    Merge::Apart
-                };
-                xml.push_str("<w:tc>");
-                xml.push_str(&self.cell_props(cell, place.span, merge)?);
-                let blocks = cell.content().children();
-                for block in blocks {
-                    let inner = self.block(block)?;
-                    xml.push_str(&inner);
-                }
-                if blocks
-                    .last()
-                    .is_some_and(|block| schema().node_name(block.kind()) == "table")
-                {
-                    xml.push_str("<w:p/>");
-                }
-                xml.push_str("</w:tc>");
-            }
-            xml.push_str("</w:tr>");
-        }
-        xml.push_str("</w:tbl>");
-        Ok(xml)
-    }
-
-    fn table_props(&self, node: &Node, columns: u64) -> Result<String, String> {
-        if text_attr(node, "props").is_none() {
-            return Ok(format!("{NEW_TABLE}{}", grid_of(columns, self.text_width)));
-        }
-        read_piece(self.piece(node, "props")?, &self.namespaces, |pieces| {
-            let properties = word_child(pieces, "tblPr").map_or("<w:tblPr/>", xml_of);
-            let grid = word_child(pieces, "tblGrid");
-            let widths: Vec<u64> = grid.map_or_else(Vec::new, |grid| {
-                grid.children()
-                    .filter(|column| is_word(*column, "gridCol"))
-                    .map(|column| {
-                        word_attribute(column, "w")
-                            .and_then(|width| width.parse().ok())
-                            .unwrap_or(0)
-                    })
-                    .collect()
-            });
-            let total: u64 = widths.iter().sum();
-            let grid = match grid {
-                Some(grid) if widths.len() as u64 == columns => xml_of(grid).to_owned(),
-                _ => grid_of(columns, if total > 0 { total } else { self.text_width }),
-            };
-            format!("{properties}{grid}")
-        })
-    }
-
-    fn cell_props(&self, cell: &Node, span: u64, merge: Merge) -> Result<String, String> {
-        let mut children = Vec::new();
-        if text_attr(cell, "props").is_some() {
-            let raw = self.piece(cell, "props")?;
-            let kept = self.parse_piece(raw, |properties| {
-                let now = word_child(properties, "gridSpan")
-                    .and_then(|node| word_attribute(node, "val"))
-                    .and_then(|value| value.parse::<u64>().ok())
-                    .unwrap_or(1);
-                if now == span && merge_of(properties) == merge {
-                    return None;
-                }
-                Some(
-                    properties
-                        .children()
-                        .filter(Xml::is_element)
-                        .filter(|child| !is_word(*child, "gridSpan") && !is_word(*child, "vMerge"))
-                        .map(|child| {
-                            (
-                                rank(CELL_ORDER, child.tag_name().name()),
-                                xml_of(child).to_owned(),
-                            )
-                        })
-                        .collect::<Vec<_>>(),
-                )
-            })?;
-            match kept {
-                Some(kept) => children = kept,
-                None => return Ok(raw.to_owned()),
-            }
-        }
-        if span > 1 {
-            children.push((
-                rank(CELL_ORDER, "gridSpan"),
-                format!(r#"<w:gridSpan w:val="{span}"/>"#),
-            ));
-        }
-        let vertical = match merge {
-            Merge::Apart => None,
-            Merge::Starts => Some(r#"<w:vMerge w:val="restart"/>"#),
-            Merge::Continues => Some("<w:vMerge/>"),
-        };
-        if let Some(vertical) = vertical {
-            children.push((rank(CELL_ORDER, "vMerge"), vertical.to_owned()));
-        }
-        Ok(wrapped("tcPr", children))
-    }
-
     /// Whether the piece of a picture still shows it. Another program can give its relation to another one.
     fn shows(&mut self, node: &Node) -> Result<bool, String> {
         if text_attr(node, "raw").is_none() {
@@ -702,127 +512,6 @@ impl Out<'_> {
             number("height") * EMU_PER_PIXEL,
         ))
     }
-}
-
-/// The element with these Word attributes in place of others, or nothing when it would say nothing.
-fn with_attributes(element: Xml<'_, '_>, gone: &[&str], added: &[(&str, &str)]) -> Option<String> {
-    let kept = attributes_but(element, gone);
-    if kept.is_empty() && added.is_empty() {
-        return None;
-    }
-    let added = added.iter().fold(String::new(), |mut text, (name, value)| {
-        let _ = write!(text, r#" w:{name}="{}""#, escape(value));
-        text
-    });
-    Some(format!("<{}{added}{kept}/>", tag_name(element)))
-}
-
-pub(crate) fn look_properties(look: &ParagraphLook) -> String {
-    let mut children = Vec::new();
-    add_paragraph_look(look, &mut children);
-    wrapped("pPr", children)
-}
-
-fn add_paragraph_look(look: &ParagraphLook, children: &mut Vec<(usize, String)>) {
-    let mut add = |name: &str, xml: String| children.push((rank(PARAGRAPH_ORDER, name), xml));
-    for (name, value) in [("pStyle", &look.style), ("jc", &look.align)] {
-        if let Some(value) = value {
-            add(name, format!(r#"<w:{name} w:val="{}"/>"#, escape(value)));
-        }
-    }
-    if let Some(list) = &look.list {
-        add(
-            "numPr",
-            format!(
-                r#"<w:numPr><w:ilvl w:val="{}"/><w:numId w:val="{}"/></w:numPr>"#,
-                escape(look.level.as_deref().unwrap_or("0")),
-                escape(list)
-            ),
-        );
-    }
-    if let Some(line) = &look.line {
-        let line = escape(line);
-        add(
-            "spacing",
-            format!(r#"<w:spacing w:line="{line}" w:lineRule="auto"/>"#),
-        );
-    }
-    if let Some(indent) = &look.indent {
-        add("ind", format!(r#"<w:ind w:left="{}"/>"#, escape(indent)));
-    }
-}
-
-fn add_run_look(look: &RunLook, children: &mut Vec<(usize, String)>) {
-    let mut add = |name: &str, xml: String| children.push((rank(RUN_ORDER, name), xml));
-    if let Some(font) = &look.font {
-        let font = escape(font);
-        add(
-            "rFonts",
-            format!(r#"<w:rFonts w:ascii="{font}" w:hAnsi="{font}"/>"#),
-        );
-    }
-    for (name, on) in [
-        ("b", look.bold),
-        ("i", look.italic),
-        ("strike", look.strike),
-    ] {
-        if on {
-            add(name, format!("<w:{name}/>"));
-        }
-    }
-    let raised = look.superscript.then_some("superscript");
-    for (name, value) in [
-        ("color", look.color.as_deref()),
-        ("sz", look.size.as_deref()),
-        ("highlight", look.highlight.as_deref()),
-        ("u", look.underline.then_some("single")),
-        (
-            "vertAlign",
-            raised.or(look.subscript.then_some("subscript")),
-        ),
-    ] {
-        if let Some(value) = value {
-            add(name, format!(r#"<w:{name} w:val="{}"/>"#, escape(value)));
-        }
-    }
-}
-
-fn mark_props(properties: Xml<'_, '_>, changes: &str) -> Option<String> {
-    let kept: String = properties
-        .children()
-        .filter(|child| child.is_element() && !is_word(*child, "ins") && !is_word(*child, "del"))
-        .map(xml_of)
-        .collect();
-    let inner = format!("{changes}{kept}");
-    (!inner.is_empty()).then(|| format!("<w:rPr>{inner}</w:rPr>"))
-}
-
-fn add_mark_props(changes: &str, children: &mut Vec<(usize, String)>) {
-    if !changes.is_empty() {
-        children.push((
-            rank(PARAGRAPH_ORDER, "rPr"),
-            format!("<w:rPr>{changes}</w:rPr>"),
-        ));
-    }
-}
-
-fn wrapped(name: &str, mut children: Vec<(usize, String)>) -> String {
-    if children.is_empty() {
-        return String::new();
-    }
-    children.sort_by_key(|(rank, _)| *rank);
-    let inner: String = children.into_iter().map(|(_, xml)| xml).collect();
-    format!("<w:{name}>{inner}</w:{name}>")
-}
-
-fn grid_of(columns: u64, width: u64) -> String {
-    let columns = columns.max(1);
-    let mut xml = "<w:tblGrid>".to_owned();
-    for _ in 0..columns {
-        let _ = write!(xml, r#"<w:gridCol w:w="{}"/>"#, width / columns);
-    }
-    xml.push_str("</w:tblGrid>");
-    xml
 }
 
 pub(crate) const PICTURES: [(&[u8], &str); 3] = [

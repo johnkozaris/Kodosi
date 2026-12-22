@@ -1,5 +1,6 @@
 pub mod diff;
 mod find;
+mod fragment;
 mod look;
 mod map;
 pub mod merge;
@@ -11,9 +12,10 @@ mod selection;
 mod step;
 
 pub use find::places_of;
+pub use fragment::{Fragment, Slice};
 pub use look::RunLook;
 pub use map::StepMap;
-pub use node::{Attrs, Fragment, Mark, Node, Slice};
+pub use node::{Attrs, Mark, Node};
 pub use resolved::ResolvedPos;
 pub use schema::{MarkId, NodeId, Schema};
 pub use selection::Selection;
