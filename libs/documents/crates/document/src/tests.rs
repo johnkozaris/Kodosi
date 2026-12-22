@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use crate::{
     Answer, Assets, CONTRACT, Catchup, Changed, ClosedReason, Document, Effect, Format, Frame,
-    Guide, Input, Ordered, PipeId, Refused, RefusedReason, Restored, Rev, Seq, Snapshot, ToClient,
-    ToDocument, Unreadable, Unwritable, Viewer, contract,
+    Guide, Input, Live, Ordered, PipeId, Refused, RefusedReason, Restored, Rev, Seq, Snapshot,
+    ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
 };
 
 struct Sheet;

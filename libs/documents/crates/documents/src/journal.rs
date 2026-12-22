@@ -347,7 +347,7 @@ fn sweep_at(state_folder: &Path, memory: &Memory, now: SystemTime) {
                     continue;
                 }
                 let before = memory.recall(&path);
-                let clients = memory::remembered(&before, seqs);
+                let clients = memory::remembered(&before, &seqs);
                 match memory.keep(&path, clients) {
                     Ok(()) => {
                         if let Err(problem) = discard(&folder) {
@@ -447,7 +447,7 @@ mod tests {
         drop(journal);
         let after = HashMap::from([("ana".to_owned(), 2)]);
         memory
-            .keep(path, memory::remembered(&HashMap::new(), after.clone()))
+            .keep(path, memory::remembered(&HashMap::new(), &after))
             .unwrap();
 
         std::fs::remove_file(folder.join(RECORDS)).unwrap();

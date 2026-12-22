@@ -1,6 +1,6 @@
 use std::{io::Write as _, time::Duration};
 
-use document::{Assets, Format, Refused};
+use document::{Assets, Format, Live, Refused};
 use package::Package;
 use serde_json::json;
 

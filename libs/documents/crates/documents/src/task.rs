@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use document::{ClosedReason, Effect, Hash, Input, PipeId, Rev, Viewer};
+use document::{ClosedReason, Effect, Hash, Input, Live, PipeId, Rev, Viewer};
 use tokio::{
     sync::{mpsc, oneshot},
     time::Instant,
@@ -19,7 +19,7 @@ use crate::{
     OpenError, Worker,
     disk::{self, Stamp, hash_of},
     journal::{Found, Journal},
-    live::{Live, Opener},
+    live::Opener,
     memory::{self, Memory, Remembered},
     watch::{State, Watch},
 };
@@ -529,10 +529,9 @@ impl Task {
 
     fn start_new_journal(&mut self) -> io::Result<()> {
         let epoch = new_epoch()?;
-        let seqs = self.document.seqs();
         self.memory.keep(
             &self.path,
-            memory::remembered(&self.remembered, seqs.clone()),
+            memory::remembered(&self.remembered, self.document.seqs()),
         )?;
         self.journal = Log::Fresh(epoch);
         self.journal = Log::Active(Journal::start(
@@ -541,7 +540,7 @@ impl Task {
             self.disk.file()?,
             epoch,
             self.document.rev(),
-            seqs,
+            self.document.seqs().clone(),
             self.document.file_ids(),
         )?);
         self.memory.forget(&self.path)?;

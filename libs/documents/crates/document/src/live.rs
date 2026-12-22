@@ -86,6 +86,17 @@ pub struct Restored {
     pub saved: Vec<Rev>,
 }
 
+pub trait Live: Send {
+    fn step(&mut self, input: Input) -> Vec<Effect>;
+    fn save(&mut self, file: &[u8]) -> Vec<Effect>;
+    fn rev(&self) -> Rev;
+    fn saved_rev(&self) -> Rev;
+    fn needs_seal(&self) -> bool;
+    fn seqs(&self) -> &HashMap<String, Seq>;
+    fn file_ids(&self) -> FileIds;
+    fn is_empty(&self) -> bool;
+}
+
 struct Seat {
     viewer: Viewer,
     recovery: bool,
@@ -114,6 +125,85 @@ pub struct Document<F: Format> {
     saved_rev: Rev,
     saved_states: Vec<Rev>,
     waits: bool,
+}
+
+impl<F: Format> Live for Document<F> {
+    fn step(&mut self, input: Input) -> Vec<Effect> {
+        match input {
+            Input::Connected {
+                pipe,
+                mut viewer,
+                recovery,
+            } => {
+                viewer.can_edit &= !recovery;
+                self.seats.insert(
+                    pipe,
+                    Seat {
+                        viewer,
+                        recovery,
+                        client: None,
+                        place: Value::Null,
+                    },
+                );
+                Vec::new()
+            }
+            Input::Message { pipe, frame } => self.message(pipe, &frame),
+            Input::Left { pipe } => self.left(pipe),
+            Input::FileChanged { file, writer } => self.file_changed(&file, &writer),
+            Input::Saved { rev } => self.saved(rev),
+            Input::SaveWaits => self.save_waits(),
+            Input::Rebased { file, epoch } => self.rebased(file, epoch),
+            Input::Closing { reason } => {
+                let frame = contract::encode_message(&ToClient::Closed { reason });
+                vec![Effect::Send {
+                    to: self.seats.keys().copied().collect(),
+                    frame: frame.into(),
+                    catchup: false,
+                }]
+            }
+        }
+    }
+
+    fn save(&mut self, file: &[u8]) -> Vec<Effect> {
+        if self.rev == self.saved_rev {
+            return Vec::new();
+        }
+        match F::write(&self.model, file, &self.assets) {
+            Ok(file) => vec![Effect::Write {
+                rev: self.rev,
+                file,
+            }],
+            Err(problem) => vec![Effect::Unwritable(problem)],
+        }
+    }
+
+    fn rev(&self) -> Rev {
+        self.rev
+    }
+
+    fn saved_rev(&self) -> Rev {
+        self.saved_rev
+    }
+
+    fn needs_seal(&self) -> bool {
+        // A short page operation can leave an entire previous PDF available for catch-up.
+        // Rebase only after the new file is saved, just as for an oversized journal.
+        self.sealed_rev > self.first_rev
+            || F::base_asset(&self.model)
+                .is_some_and(|current| self.assets.prior_bytes(&current) > MOST_HISTORY_BYTES)
+    }
+
+    fn seqs(&self) -> &HashMap<String, Seq> {
+        &self.seqs
+    }
+
+    fn file_ids(&self) -> FileIds {
+        F::file_ids(&self.model)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.seats.is_empty()
+    }
 }
 
 impl<F: Format> Document<F> {
@@ -222,70 +312,6 @@ impl<F: Format> Document<F> {
 
     pub fn model(&self) -> &F::Model {
         &self.model
-    }
-
-    pub fn rev(&self) -> Rev {
-        self.rev
-    }
-
-    pub fn needs_seal(&self) -> bool {
-        // A short page operation can leave an entire previous PDF available for catch-up.
-        // Rebase only after the new file is saved, just as for an oversized journal.
-        self.sealed_rev > self.first_rev
-            || F::base_asset(&self.model)
-                .is_some_and(|current| self.assets.prior_bytes(&current) > MOST_HISTORY_BYTES)
-    }
-
-    pub fn saved_rev(&self) -> Rev {
-        self.saved_rev
-    }
-
-    pub fn seqs(&self) -> &HashMap<String, Seq> {
-        &self.seqs
-    }
-
-    pub fn file_ids(&self) -> FileIds {
-        F::file_ids(&self.model)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.seats.is_empty()
-    }
-
-    pub fn step(&mut self, input: Input) -> Vec<Effect> {
-        match input {
-            Input::Connected {
-                pipe,
-                mut viewer,
-                recovery,
-            } => {
-                viewer.can_edit &= !recovery;
-                self.seats.insert(
-                    pipe,
-                    Seat {
-                        viewer,
-                        recovery,
-                        client: None,
-                        place: Value::Null,
-                    },
-                );
-                Vec::new()
-            }
-            Input::Message { pipe, frame } => self.message(pipe, &frame),
-            Input::Left { pipe } => self.left(pipe),
-            Input::FileChanged { file, writer } => self.file_changed(&file, &writer),
-            Input::Saved { rev } => self.saved(rev),
-            Input::SaveWaits => self.save_waits(),
-            Input::Rebased { file, epoch } => self.rebased(file, epoch),
-            Input::Closing { reason } => {
-                let frame = contract::encode_message(&ToClient::Closed { reason });
-                vec![Effect::Send {
-                    to: self.seats.keys().copied().collect(),
-                    frame: frame.into(),
-                    catchup: false,
-                }]
-            }
-        }
     }
 
     fn message(&mut self, pipe: PipeId, frame: &[u8]) -> Vec<Effect> {
@@ -718,19 +744,6 @@ impl<F: Format> Document<F> {
             distance = cost;
         }
         nearest
-    }
-
-    pub fn save(&mut self, file: &[u8]) -> Vec<Effect> {
-        if self.rev == self.saved_rev {
-            return Vec::new();
-        }
-        match F::write(&self.model, file, &self.assets) {
-            Ok(file) => vec![Effect::Write {
-                rev: self.rev,
-                file,
-            }],
-            Err(problem) => vec![Effect::Unwritable(problem)],
-        }
     }
 
     fn remember_save(&mut self, rev: Rev) {

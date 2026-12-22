@@ -1,4 +1,4 @@
-use document::{Assets, Format, Refused};
+use document::{Assets, Format, Live, Refused};
 use lopdf::{
     Dictionary, Document, Object, Stream,
     content::{Content, Operation},

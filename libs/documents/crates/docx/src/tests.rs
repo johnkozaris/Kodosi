@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, io::Write as _, path::Path};
 
-use document::{Assets, Format, Ordered, Refused};
+use document::{Assets, Format, Live, Ordered, Refused};
 use package::Package;
 use serde_json::{Value, json};
 

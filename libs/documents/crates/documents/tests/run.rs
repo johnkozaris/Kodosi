@@ -562,7 +562,7 @@ async fn cancelling_an_open_does_not_let_shutdown_miss_its_journal() -> TestResu
             file: Vec<u8>,
             epoch: u64,
             taken: std::collections::HashMap<String, document::Seq>,
-        ) -> Result<Box<dyn documents::Live>, Unreadable> {
+        ) -> Result<Box<dyn document::Live>, Unreadable> {
             let (resume, wait) = std::sync::mpsc::channel();
             self.entered
                 .send(resume)
@@ -577,7 +577,7 @@ async fn cancelling_an_open_does_not_let_shutdown_miss_its_journal() -> TestResu
             _: Vec<u8>,
             _: document::Restored,
             _: &[Vec<u8>],
-        ) -> Result<Box<dyn documents::Live>, Unreadable> {
+        ) -> Result<Box<dyn document::Live>, Unreadable> {
             Err(Unreadable("unexpected restore".into()))
         }
     }

@@ -23,16 +23,16 @@ pub(crate) struct Remembered {
 
 pub(crate) fn remembered(
     before: &HashMap<String, Remembered>,
-    seqs: HashMap<String, Seq>,
+    seqs: &HashMap<String, Seq>,
 ) -> HashMap<String, Remembered> {
     let mut clients: Vec<(String, Remembered)> = seqs
-        .into_iter()
-        .filter_map(|(client, seq)| {
+        .iter()
+        .filter_map(|(client, &seq)| {
             let quiet = before
-                .get(&client)
+                .get(client)
                 .filter(|old| old.seq == seq)
                 .map_or(0, |old| old.quiet + 1);
-            (quiet <= MOST_QUIET_CLOSES).then_some((client, Remembered { seq, quiet }))
+            (quiet <= MOST_QUIET_CLOSES).then(|| (client.clone(), Remembered { seq, quiet }))
         })
         .collect();
     clients.sort_unstable_by_key(|(_, remembered)| remembered.quiet);

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use document::{
-    Assets, CONTRACT, Document, Effect, Format, Frame, Input, Refused, ToClient, ToDocument,
+    Assets, CONTRACT, Document, Effect, Format, Frame, Input, Live, Refused, ToClient, ToDocument,
     Viewer, contract,
 };
 use serde_json::{Value, json};
