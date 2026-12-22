@@ -88,7 +88,7 @@ struct NotesWindowView: View {
                     try await deps.dosi.send(text, context: deps.dosiContext)
                     return true
                 } catch {
-                    deps.show(error)
+                    deps.commands.report(error)
                     return false
                 }
             } else {

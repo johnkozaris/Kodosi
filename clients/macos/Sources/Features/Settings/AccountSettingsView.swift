@@ -113,7 +113,7 @@ struct AccountSettingsView: View {
                         .padding(.leading, 16).padding(.trailing, 6).frame(height: 46)
                         .raisedCapsule()
                         .disabled(deps.account.approval?.isBusy == true)
-                        .onChange(of: confirmingLabel) { _, label in
+                        .onChange(of: deps.account.deviceToConfirm) { _, label in
                             if label != nil {
                                 code = ""
                             }
@@ -174,7 +174,7 @@ struct AccountSettingsView: View {
         .confirmationDialog("Remove \(revoke.map(labels.device) ?? "")?", item: $revoke, titleVisibility: .visible) { device in
             Button("Remove", role: .destructive) { deps.account.revokeDevice(device) }
         } message: { device in Text(device.removalMessage(hasRecoveryKey: deps.account.hasRecoveryKey)) }
-        .confirmationDialog(approvalTitle(labels), isPresented: Binding(get: { confirmingLabel != nil }, set: { _ in }),
+        .confirmationDialog(approvalTitle(labels), isPresented: Binding(get: { deps.account.deviceToConfirm != nil }, set: { _ in }),
                             titleVisibility: .visible)
         {
             Button("Approve") { deps.account.confirmApproval() }
@@ -232,16 +232,8 @@ struct AccountSettingsView: View {
         return device.deviceId == deps.account.selfDeviceId && name != here ? here : nil
     }
 
-    private var confirmingLabel: String? {
-        if case let .confirming(label) = deps.account.approval {
-            label
-        } else {
-            nil
-        }
-    }
-
     private func approvalTitle(_ labels: DeviceLabels) -> Text {
-        let name = confirmingLabel ?? ""
+        let name = deps.account.deviceToConfirm ?? ""
         return labels.needsCodeContext(name) ? Text("Approve \(name) using the code you entered?") : Text("Approve \(name)?")
     }
 

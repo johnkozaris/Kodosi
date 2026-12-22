@@ -35,7 +35,8 @@ extension CommandSink {
         ]).value("meeting")
     }
 
-    func hear(call: String, side: ListenSide, words: [ListenWord], until: Double) throws {
+    /// Throws when the runtime does not take the words. `lost` tells that it could not write them down.
+    func hear(call: String, side: ListenSide, words: [ListenWord], until: Double, lost: @escaping (any Error) -> Void) throws {
         func milliseconds(_ seconds: Double) -> JSONValue {
             .int(Int64((min(86400, max(0, seconds)) * 1000).rounded()))
         }
@@ -47,11 +48,10 @@ extension CommandSink {
             if let speaker = word.speaker { fields["speaker"] = .int(Int64(speaker)) }
             return .object(fields)
         }
-        let result = send("meeting.heard", [
+        try submit("meeting.heard", [
             "call": .string(call), "side": .string(side.rawValue), "words": .array(words), "until": milliseconds(until),
-        ])
-        guard Self.didAcceptSynchronously(result) else {
-            throw result.map(RuntimeError.rejected) ?? RuntimeError.unavailable
+        ]) { result in
+            if case let .failure(error) = result, !RuntimeError.gaveUp(error) { lost(error) }
         }
     }
 

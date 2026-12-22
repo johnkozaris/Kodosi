@@ -45,10 +45,7 @@ open class AppCore {
         approvals = SharingApprovals(commands: commands)
         notes = MyNotes(commands: commands)
         commands.onFailure = { [weak self] message in self?.show(message) }
-        account.notify = { [weak self] message in self?.show(message) }
-        projects.notify = { [weak self] message in self?.show(message) }
-        approvals.notify = { [weak self] message in self?.show(message) }
-        sessions.failed = { [weak self] error in self?.show(error) }
+        account.showsSignIn = { [weak self] in self?.showsSignIn == true }
         projects.isFront = { [weak self] in self?.inFront == true }
     }
 
@@ -65,18 +62,8 @@ open class AppCore {
 
     open func authChanged(_: RuntimeEvent, from _: SignInStage) {}
 
-    /// False when the failure already shows in its own place.
-    open func showsError(_: RuntimeEvent, absorbed: Bool, from _: SignInStage) -> Bool {
-        !absorbed
-    }
-
-    /// A person who said No themselves gets no message about it.
-    public func show(_ error: any Error) {
-        switch error {
-        case is CancellationError, RuntimeError.declined: return
-        default: show(error.localizedDescription)
-        }
-    }
+    /// A sign-in that fails while the person does not see it is told in a notice.
+    open var showsSignIn: Bool { !account.isReady }
 
     open func start() {
         guard !runtime.active else { return }
@@ -132,7 +119,7 @@ open class AppCore {
         resetStores(userId: nil)
         notes.release()
         SpeechAccount.shared.reset(commands)
-        commands.cancelPending(RuntimeError.timedOut)
+        commands.abandonPending()
         commands.transport = nil
         runtime.stop(completion: completion)
     }
@@ -202,12 +189,8 @@ open class AppCore {
             return
         }
         guard acceptAccount(event) else { return }
-        let delivery = commands.receive(event)
-        if event.type.hasSuffix(".error") {
-            receiveError(event, delivery: delivery)
-        } else {
-            try dispatch(event)
-        }
+        commands.receive(event)
+        try dispatch(event)
     }
 
     open func dispatch(_ event: RuntimeEvent) throws {
@@ -264,18 +247,6 @@ open class AppCore {
         default:
             break
         }
-    }
-
-    private func receiveError(_ event: RuntimeEvent, delivery: CommandSink.Delivery) {
-        sessions.absorb(error: event)
-        guard delivery == .app, !["provider.", "canvas.", "document.", "app."].contains(where: event.type.hasPrefix),
-              !["project.act", "meeting.reply"].contains(event.string("operation") ?? "") else { return }
-        people.absorb(error: event)
-        let message = event.string("message") ?? String(localized: "That did not work.")
-        let stage = account.stage
-        let absorbed = account.absorb(error: event, message: message)
-        guard showsError(event, absorbed: absorbed, from: stage), !event.failedQuietly else { return }
-        show(message)
     }
 }
 

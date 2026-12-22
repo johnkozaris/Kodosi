@@ -50,12 +50,8 @@ struct ComputerDetailView: View {
     }
 
     private func run(_ command: String) {
-        Task {
-            do {
-                started = try await model.sessions.start(SessionStart(computer: deviceId, command: command))
-            } catch {
-                model.show(error)
-            }
+        model.commands.attempt {
+            started = try await model.sessions.start(SessionStart(computer: deviceId, command: command))
         }
     }
 

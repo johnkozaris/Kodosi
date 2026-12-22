@@ -18,10 +18,7 @@ public struct SharingApproval: Decodable, Equatable, Identifiable, Sendable {
 @MainActor
 @Observable
 public final class SharingApprovals {
-    public static let longestWait = Duration.seconds(5 * 60 + 30)
-
     public private(set) var waiting: [SharingApproval] = []
-    @ObservationIgnored public var notify: (String) -> Void = { _ in }
     @ObservationIgnored private let commands: CommandSink
     @ObservationIgnored private var answering: Set<String> = []
 
@@ -55,13 +52,8 @@ public final class SharingApprovals {
         guard let index = waiting.firstIndex(where: { $0.id == approval.id }) else { return }
         waiting.remove(at: index)
         answering.insert(approval.id)
-        Task {
-            defer { answering.remove(approval.id) }
-            do {
-                _ = try await commands.request("sharing.answer", ["approvalId": .string(approval.id), "allow": .bool(allow)])
-            } catch {
-                notify(error.localizedDescription)
-            }
+        commands.perform("sharing.answer", ["approvalId": .string(approval.id), "allow": .bool(allow)]) { [weak self] in
+            self?.answering.remove(approval.id)
         }
     }
 }

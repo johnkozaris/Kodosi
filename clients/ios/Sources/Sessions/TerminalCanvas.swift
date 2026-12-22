@@ -84,13 +84,11 @@ struct CanvasFilePicker: ViewModifier {
     func body(content: Content) -> some View {
         content.fileImporter(isPresented: $isPresented, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard let session, case let .success(files) = result else { return }
-            Task {
-                do {
-                    for file in files {
-                        try await model.sessions.canvas.attach(file, in: session.id)
-                    }
-                    added()
-                } catch { model.show(error) }
+            model.commands.attempt {
+                for file in files {
+                    try await model.sessions.canvas.attach(file, in: session.id)
+                }
+                added()
             }
         }
     }
@@ -224,13 +222,13 @@ struct CanvasScreen: View {
         Button("Remove from Canvas", icon: .close, role: .destructive) { remove([item.key], from: session) }
         if (session.canvas?.files.count ?? 0) > 1 {
             Button("Remove All from Canvas", icon: .close, role: .destructive) {
-                perform { try await store.removeAll(in: session.id) }
+                model.commands.attempt { try await store.removeAll(in: session.id) }
             }
         }
         if !item.missing {
             Divider()
             Button("Move to Trash", icon: .trash, role: .destructive) {
-                perform { try await store.trash(item, in: session.id) }
+                model.commands.attempt { try await store.trash(item, in: session.id) }
             }
         }
     }
@@ -264,7 +262,7 @@ struct CanvasScreen: View {
                     try await model.sessions.mutate("session.input", session: session, fields: ["text": .string(question)])
                 }
                 dismiss()
-            } catch { model.show(error) }
+            } catch { model.commands.report(error) }
         }
     }
 
@@ -276,32 +274,22 @@ struct CanvasScreen: View {
     }
 
     private func save(_ item: CanvasItem, from session: RuntimeSession) {
-        Task {
-            do {
-                let data = try await store.source(of: item, in: session.id)
-                copy = CanvasCopy(name: item.name, data: data)
-            } catch { model.show(error) }
+        model.commands.attempt {
+            let data = try await store.source(of: item, in: session.id)
+            copy = CanvasCopy(name: item.name, data: data)
         }
     }
 
     private func show(_ section: CanvasSection, in session: RuntimeSession) {
         let held = session.canvas?.sections.contains(section) == true
         switch section {
-        case .browser where !held: perform { try await store.openBrowser(of: session) }
-        case .screen where !held: perform { try await store.openScreen(of: session) }
+        case .browser where !held: model.commands.attempt { try await store.openBrowser(of: session) }
+        case .screen where !held: model.commands.attempt { try await store.openScreen(of: session) }
         default: store.show(section, in: session)
         }
     }
 
     private func remove(_ keys: [String], from session: RuntimeSession) {
-        perform { try await store.remove(keys, in: session.id) }
-    }
-
-    private func perform(_ work: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await work()
-            } catch { model.show(error) }
-        }
+        model.commands.attempt { try await store.remove(keys, in: session.id) }
     }
 }

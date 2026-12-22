@@ -52,11 +52,7 @@ struct InviteCodeSheet: View {
         }
         .presentationDetents([.large])
         .kodosiSheet()
-        .task {
-            if people.ownInvite == nil {
-                people.requestInvite()
-            }
-        }
+        .task { people.loadInvite() }
     }
 
     private var card: some View {
@@ -71,7 +67,7 @@ struct InviteCodeSheet: View {
             } else if people.fetchingInvite {
                 Spinner(size: 18)
             } else {
-                Button("Try again") { people.requestInvite() }
+                Button("Try again") { people.loadInvite() }
                     .buttonStyle(.kodosi(.secondary))
                     .accessibilityIdentifier("people.invite.retry")
             }

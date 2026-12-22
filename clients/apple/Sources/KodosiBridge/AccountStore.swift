@@ -9,20 +9,24 @@ public final class AccountStore {
         case confirming(URL?)
     }
 
+    /// The approval of another device by the code that it shows.
     public enum Approval: Equatable, Sendable {
-        case checking
-        case confirming(String)
-        case approving
+        case checking(code: String)
+        case confirming(String, code: String)
+        case approving(String)
         case approved(String)
         case failed(String)
 
         public var isBusy: Bool {
-            self == .checking || self == .approving
+            switch self {
+            case .checking, .approving: true
+            case .confirming, .approved, .failed: false
+            }
         }
     }
 
     public enum Offer: Equatable, Sendable {
-        case requesting
+        case requesting(UUID)
         case shown(qr: [String])
         case approved(String)
         case ended
@@ -51,9 +55,11 @@ public final class AccountStore {
     public private(set) var credentialFolder: String?
     public private(set) var online = true
 
-    @ObservationIgnored public var notify: (String) -> Void = { _ in }
-    @ObservationIgnored private var checkedCode: String?
-    @ObservationIgnored private var checkRequest: String?
+    /// Whether the person sees the sign-in with its failures, which else come as a notice.
+    @ObservationIgnored public var showsSignIn: () -> Bool = { false }
+    /// The sign-in, or the way to trust this device, that the person started last. An answer for an earlier one comes too late.
+    @ObservationIgnored private var attempt: UUID?
+    @ObservationIgnored private var deletionAttempt: UUID?
     @ObservationIgnored private let commands: CommandSink
     @ObservationIgnored private let browser: String
 
@@ -109,6 +115,11 @@ public final class AccountStore {
             .sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 
+    /// The device that waits for the person to say yes.
+    public var deviceToConfirm: String? {
+        if case let .confirming(device, _) = approval { device } else { nil }
+    }
+
     public var hasOtherDevices: Bool {
         devices.contains { $0.deviceId != selfDeviceId && !$0.recoveryKey }
     }
@@ -150,12 +161,9 @@ public final class AccountStore {
         pendingReset = nil
         approval = nil
         offer = nil
-        checkedCode = nil
-        checkRequest = nil
         creatingRecoveryKey = false
         newRecoveryKey = nil
-        deletion = nil
-        deletionPage = nil
+        endDeletion()
         signInPage = nil
         restoring = nil
         credentialStore = nil
@@ -163,6 +171,8 @@ public final class AccountStore {
         online = true
         if !stage.isPending {
             stage = .idle
+        } else if case .trustingDevice = stage {
+            attempt = nil
         }
     }
 
@@ -202,16 +212,6 @@ public final class AccountStore {
             deviceRequests = try event.value("requests")
         case "devices.hosts":
             onlineHosts = try Set(event.value("deviceIds", as: [String].self))
-        case "devices.result" where event.string("operation") == "devices.link.startSelf":
-            if let code = event.string("code") {
-                stage = .trustingDevice(.pendingApproval(code: code, qr: Self.rows(of: event)))
-            } else {
-                stage = .trustingDevice(.joining)
-            }
-        case "devices.result" where event.string("operation") == "devices.link.offer":
-            if offer == .requesting {
-                offer = .shown(qr: Self.rows(of: event))
-            }
         case "devices.link.offerResolved":
             guard case .shown = offer else { break }
             if event.string("outcome") == "approved" {
@@ -224,54 +224,11 @@ public final class AccountStore {
                 stage = .trustingDevice(.choose)
             }
             commands.perform("devices.refresh")
-        case "devices.result" where event.string("operation") == "devices.link.check":
-            if approval == .checking, event.string("requestId") == checkRequest {
-                approval = .confirming(event.string("deviceLabel") ?? "")
-            }
         case "devices.link.resolved":
-            if approval == .approving, event.string("outcome") == "approved" {
-                approval = .approved(event.string("deviceLabel") ?? "")
-            }
             commands.perform("devices.refresh")
-        case "devices.result" where event.string("operation") == "devices.recovery.create":
-            newRecoveryKey = event.string("key")
-            creatingRecoveryKey = false
         default:
             break
         }
-    }
-
-    @discardableResult
-    public func absorb(error event: RuntimeEvent, message: String) -> Bool {
-        switch event.string("operation") {
-        case "auth.deleteAccount":
-            deletion = nil
-            deletionPage = nil
-            return false
-        case "devices.link.check" where approval == .checking && event.string("requestId") == checkRequest,
-             "devices.link.approve" where approval == .approving:
-            approval = .failed(message)
-            return true
-        case "devices.link.offer" where offer == .requesting:
-            offer = .failed(message)
-            return true
-        case "devices.recovery.create":
-            creatingRecoveryKey = false
-            return false
-        default:
-            break
-        }
-        if event.type.hasPrefix("auth.") {
-            guard stage.isPending || !isReady else { return false }
-            stage = .failed(message: message, completed: stage.completedSteps)
-            signInPage = nil
-            return needsOnboarding || userId == nil
-        }
-        if event.type.hasPrefix("devices."), case .trustingDevice = stage {
-            stage = .trustingDevice(.failed(message))
-            return true
-        }
-        return false
     }
 
     private func receiveList(_ event: RuntimeEvent) throws {
@@ -324,17 +281,16 @@ public final class AccountStore {
         authResolved = true
         credentialStore = nil
         credentialFolder = nil
-        deletion = nil
-        deletionPage = nil
+        endDeletion()
         signInPage = nil
         if case .failed = stage {} else {
             stage = .idle
         }
         switch event.string("reason") {
-        case "expired": notify(String(localized: "Your sign-in has ended. Sign in again.", bundle: .module))
-        case "accountDeleted": notify(String(localized: "Your Kodosi account is deleted.", bundle: .module))
+        case "expired": commands.onFailure(String(localized: "Your sign-in has ended. Sign in again.", bundle: .module))
+        case "accountDeleted": commands.onFailure(String(localized: "Your Kodosi account is deleted.", bundle: .module))
         case "accountBanned":
-            notify(String(
+            commands.onFailure(String(
                 localized: "This account is banned because it tried too many user names. Ask the operator of this Kodosi server to remove the ban.",
                 bundle: .module,
             ))
@@ -356,22 +312,32 @@ public final class AccountStore {
     }
 
     public func restartSignIn() {
+        attempt = UUID()
         stage = .starting
-        commands.perform("auth.login.start", ["browser": .string(browser), "language": .string(AppLanguage.current)])
+        askSignIn("auth.login.start", ["browser": .string(browser), "language": .string(AppLanguage.current)])
     }
 
     public func finishSignIn(with answer: URL) {
         guard case .awaitingBrowser = stage else { return }
         signInPage = nil
-        commands.perform("auth.login.finish", ["url": .string(answer.absoluteString)])
+        askSignIn("auth.login.finish", ["url": .string(answer.absoluteString)])
+    }
+
+    private func askSignIn(_ type: String, _ fields: [String: JSONValue]) {
+        commands.request(type, fields) { [weak self, attempt] result in
+            guard let self, self.attempt == attempt, case let .failure(error) = result else { return }
+            self.attempt = nil
+            stage = .failed(message: error.localizedDescription, completed: stage.completedSteps)
+            signInPage = nil
+            if !showsSignIn() { commands.report(error) }
+        }
     }
 
     public func cancelSignIn() {
         switch stage {
         case .starting, .awaitingBrowser, .finalizing:
+            endSignIn()
             commands.perform("auth.login.cancel")
-            stage = .idle
-            signInPage = nil
         case .trustingDevice, .idle, .signedIn, .failed:
             break
         }
@@ -384,32 +350,52 @@ public final class AccountStore {
     }
 
     public func endSignIn() {
+        attempt = nil
         stage = .idle
         signInPage = nil
     }
 
     public func failSignIn(_ message: String) {
+        endSignIn()
         commands.perform("auth.login.cancel")
         stage = .failed(message: message, completed: 0)
-        signInPage = nil
     }
 
     public func requestDeviceApproval() {
-        stage = .trustingDevice(.requesting)
-        commands.perform("devices.link.startSelf")
+        trust(.requesting, by: "devices.link.startSelf", answered: linkStarted)
     }
 
     public func cancelDeviceApproval() {
+        chooseTrust()
         commands.perform("devices.link.cancelSelf")
-        stage = .trustingDevice(.choose)
+    }
+
+    private func linkStarted(_ answer: RuntimeEvent) {
+        let code = answer.string("code").map { DeviceTrust.pendingApproval(code: $0, qr: Self.rows(of: answer)) }
+        stage = .trustingDevice(code ?? .joining)
+    }
+
+    /// Asks for one way to trust this device. What goes wrong shows in its place.
+    private func trust(_ way: DeviceTrust, by type: String, _ fields: [String: JSONValue] = [:],
+                       answered: @escaping (RuntimeEvent) -> Void = { _ in })
+    {
+        let attempt = UUID()
+        self.attempt = attempt
+        stage = .trustingDevice(way)
+        commands.request(type, fields) { [weak self] result in
+            guard let self, self.attempt == attempt, case .trustingDevice = stage else { return }
+            switch result {
+            case let .success(answer): answered(answer)
+            case let .failure(error): stage = .trustingDevice(.failed(error.localizedDescription))
+            }
+        }
     }
 
     @discardableResult
     public func joinDevice(scanned code: String) -> Bool {
         switch stage {
         case .trustingDevice(.choose), .trustingDevice(.pendingApproval), .trustingDevice(.failed):
-            stage = .trustingDevice(.joining)
-            commands.perform("devices.link.startSelf", ["code": .string(code)])
+            trust(.joining, by: "devices.link.startSelf", ["code": .string(code)], answered: linkStarted)
             return true
         default:
             return false
@@ -417,8 +403,15 @@ public final class AccountStore {
     }
 
     public func offerDevice() {
-        offer = .requesting
-        commands.perform("devices.link.offer")
+        let request = UUID()
+        offer = .requesting(request)
+        commands.request("devices.link.offer") { [weak self] result in
+            guard let self, offer == .requesting(request) else { return }
+            offer = switch result {
+            case let .success(answer): .shown(qr: Self.rows(of: answer))
+            case let .failure(error): .failed(error.localizedDescription)
+            }
+        }
     }
 
     public func endOffer() {
@@ -432,21 +425,27 @@ public final class AccountStore {
     public func useRecoveryKey(_ key: String) {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
-        stage = .trustingDevice(.recovering)
-        commands.perform("devices.recovery.use", ["key": .string(key)])
+        trust(.recovering, by: "devices.recovery.use", ["key": .string(key)])
     }
 
     public func startFresh() {
-        stage = .trustingDevice(.resetting)
-        commands.perform("devices.reset")
+        trust(.resetting, by: "devices.reset")
     }
 
     public func stopReset() {
         guard let reset = pendingReset else { return }
-        commands.perform("devices.reset.cancel", ["resetId": .string(reset.resetId)])
+        commands.request("devices.reset.cancel", ["resetId": .string(reset.resetId)]) { [weak self] result in
+            guard let self, case let .failure(error) = result else { return }
+            if case .trustingDevice = stage {
+                stage = .trustingDevice(.failed(error.localizedDescription))
+            } else {
+                commands.report(error)
+            }
+        }
     }
 
     public func chooseTrust() {
+        attempt = nil
         stage = .trustingDevice(.choose)
     }
 
@@ -461,23 +460,30 @@ public final class AccountStore {
     public func checkDevice(code: String) {
         let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty, approval?.isBusy != true else { return }
-        let request = UUIDv7.generate()
-        checkedCode = code
-        checkRequest = request
-        approval = .checking
-        commands.perform("devices.link.check", ["code": .string(code), "requestId": .string(request)])
+        approval = .checking(code: code)
+        commands.request("devices.link.check", ["code": .string(code)]) { [weak self] result in
+            guard let self, approval == .checking(code: code) else { return }
+            approval = switch result {
+            case let .success(answer): .confirming(answer.string("deviceLabel") ?? "", code: code)
+            case let .failure(error): .failed(error.localizedDescription)
+            }
+        }
     }
 
     public func confirmApproval() {
-        guard case .confirming = approval, let code = checkedCode else { return }
-        approval = .approving
-        commands.perform("devices.link.approve", ["code": .string(code)])
+        guard case let .confirming(device, code) = approval else { return }
+        approval = .approving(device)
+        commands.request("devices.link.approve", ["code": .string(code)]) { [weak self] result in
+            guard let self, approval == .approving(device) else { return }
+            approval = switch result {
+            case .success: .approved(device)
+            case let .failure(error): .failed(error.localizedDescription)
+            }
+        }
     }
 
     public func finishApproval() {
         approval = nil
-        checkedCode = nil
-        checkRequest = nil
     }
 
     public func revokeDevice(_ device: MyDeviceEntry) {
@@ -487,7 +493,14 @@ public final class AccountStore {
     public func createRecoveryKey() {
         guard !creatingRecoveryKey else { return }
         creatingRecoveryKey = true
-        commands.perform("devices.recovery.create")
+        commands.request("devices.recovery.create") { [weak self] result in
+            guard let self, creatingRecoveryKey else { return }
+            creatingRecoveryKey = false
+            switch result {
+            case let .success(answer): newRecoveryKey = answer.string("key")
+            case let .failure(error): commands.report(error)
+            }
+        }
     }
 
     public func dismissRecoveryKey() {
@@ -496,14 +509,25 @@ public final class AccountStore {
 
     public func deleteAccount() {
         guard deletion == nil else { return }
+        let attempt = UUID()
+        deletionAttempt = attempt
         deletion = .requested
-        commands.perform("auth.deleteAccount")
+        commands.request("auth.deleteAccount") { [weak self] result in
+            guard let self, deletionAttempt == attempt, case let .failure(error) = result else { return }
+            endDeletion()
+            commands.report(error)
+        }
     }
 
     public func cancelAccountDeletion() {
+        endDeletion()
+        commands.perform("auth.deleteAccount.cancel")
+    }
+
+    private func endDeletion() {
+        deletionAttempt = nil
         deletion = nil
         deletionPage = nil
-        commands.perform("auth.deleteAccount.cancel")
     }
 
     public func closeDeletionPage() {

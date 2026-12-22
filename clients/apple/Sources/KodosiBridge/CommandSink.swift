@@ -6,19 +6,9 @@ import Synchronization
 public final class CommandSink {
     public typealias Transport = @Sendable (Data) -> Int32?
 
-    public enum Delivery: Equatable, Sendable {
-        case caller
-        case app
-    }
-
     private struct Pending {
         let operation: String
         let complete: (Result<RuntimeEvent, any Error>) -> Void
-    }
-
-    private struct Abandoned: Equatable {
-        let requestId: String
-        let operation: String
     }
 
     typealias Account = (userId: String?, epoch: UInt64)
@@ -28,12 +18,10 @@ public final class CommandSink {
         var account: Account = (nil, 0)
     }
 
-    private static let mostAbandoned = 64
-
     private nonisolated let line = Mutex(Line())
     private var pending: [String: Pending] = [:]
-    private var abandoned: [Abandoned] = []
-    public var onFailure: ((String) -> Void)?
+    /// Shows a problem to the person.
+    public var onFailure: (String) -> Void = { _ in }
 
     public init(transport: Transport? = nil) {
         line.withLock { $0.transport = transport }
@@ -55,7 +43,27 @@ public final class CommandSink {
             return true
         }
         if changed {
-            cancelPending(RuntimeError.accountChanged)
+            // A sign-in changes the account itself, so its answer is still to come.
+            cancelPending(RuntimeError.accountChanged) { !$0.hasPrefix("auth.") }
+        }
+    }
+
+    /// Says what went wrong, unless the person gave it up themselves or Kodosi asks again by itself.
+    public func report(_ error: any Error) {
+        switch error {
+        case is CancellationError, RuntimeError.declined, RuntimeError.refresh: return
+        default: onFailure(error.localizedDescription)
+        }
+    }
+
+    /// Does what the person asked for, and says what went wrong.
+    public func attempt(_ work: @escaping @MainActor () async throws -> Void) {
+        Task {
+            do {
+                try await work()
+            } catch {
+                report(error)
+            }
         }
     }
 
@@ -69,7 +77,7 @@ public final class CommandSink {
         do {
             return try post(command)
         } catch {
-            onFailure?(error.localizedDescription)
+            report(error)
             return Int32(KODOSI_FFI_DESER_FAILED)
         }
     }
@@ -103,55 +111,51 @@ public final class CommandSink {
         return RuntimeCommand(type: type, fields: fields)
     }
 
-    public func perform(_ type: String, _ fields: [String: JSONValue] = [:]) {
-        let result = send(type, fields)
-        if !Self.didAcceptSynchronously(result) {
-            onFailure?(result.map { RuntimeError.rejected($0).localizedDescription }
-                ?? RuntimeError.unavailable.localizedDescription)
+    /// Asks for something that shows by its events, and says when the runtime refuses it. `ended` runs in any case.
+    public func perform(_ type: String, _ fields: [String: JSONValue] = [:], ended: @escaping () -> Void = {}) {
+        request(type, fields) { [weak self] result in
+            ended()
+            if case let .failure(error) = result, !RuntimeError.gaveUp(error) { self?.report(error) }
         }
-    }
-
-    private func requestId(for fields: [String: JSONValue]) throws -> String {
-        guard pending.count < 64 else { throw RuntimeError.rejected(Int32(KODOSI_FFI_BUSY)) }
-        let requestId = fields["requestId"]?.stringValue ?? UUIDv7.generate()
-        guard pending[requestId] == nil, !abandoned.contains(where: { $0.requestId == requestId }) else {
-            throw RuntimeError.invalidResponse(String(localized: "That is already in progress.", bundle: .module))
-        }
-        return requestId
     }
 
     public func request(_ type: String, _ fields: [String: JSONValue] = [:], completion: @escaping (Result<RuntimeEvent, any Error>) -> Void) {
         do {
-            try submit(type, fields, id: requestId(for: fields), completion: completion)
+            try submit(type, fields, answered: completion)
         } catch {
             completion(.failure(error))
         }
     }
 
-    private func submit(_ type: String, _ fields: [String: JSONValue], id requestId: String,
-                        completion: @escaping (Result<RuntimeEvent, any Error>) -> Void)
-    {
+    /// Throws when the runtime does not take the command. Its answer comes later.
+    public func submit(_ type: String, _ fields: [String: JSONValue], answered: @escaping (Result<RuntimeEvent, any Error>) -> Void) throws {
+        let requestId = fields["requestId"]?.stringValue ?? UUIDv7.generate()
+        guard pending[requestId] == nil else {
+            throw RuntimeError.invalidResponse(String(localized: "That is already in progress.", bundle: .module))
+        }
         var fields = fields
         fields["requestId"] = .string(requestId)
-        pending[requestId] = Pending(operation: type, complete: completion)
+        pending[requestId] = Pending(operation: type, complete: answered)
         let result = send(type, fields)
-        if !Self.didAcceptSynchronously(result) {
-            finish(requestId, result: .failure(result.map(RuntimeError.rejected) ?? RuntimeError.unavailable))
+        guard Self.didAcceptSynchronously(result) else {
+            pending[requestId] = nil
+            throw result.map(RuntimeError.rejected) ?? RuntimeError.unavailable
         }
     }
 
     public func request(_ type: String, _ fields: [String: JSONValue] = [:]) async throws -> RuntimeEvent {
-        let requestId = try requestId(for: fields)
+        let requestId = fields["requestId"]?.stringValue ?? UUIDv7.generate()
+        let fields = fields.merging(["requestId": .string(requestId)]) { given, _ in given }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard !Task.isCancelled else {
                     continuation.resume(throwing: CancellationError())
                     return
                 }
-                submit(type, fields, id: requestId) { continuation.resume(with: $0) }
+                request(type, fields) { continuation.resume(with: $0) }
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.abandon(requestId) }
+            Task { @MainActor [weak self] in self?.finish(requestId, result: .failure(CancellationError())) }
         }
     }
 
@@ -200,63 +204,31 @@ public final class CommandSink {
         }
     }
 
-    @discardableResult
-    public func receive(_ event: RuntimeEvent) -> Delivery {
-        guard let requestId = event.string("requestId"), let operation = event.string("operation") else { return .app }
+    /// Gives an answer to the one who asked. The runtime answers every command but the few that go out with `post`.
+    public func receive(_ event: RuntimeEvent) {
+        guard let requestId = event.string("requestId"), let operation = event.string("operation"),
+              pending[requestId]?.operation == operation else { return }
         let area = operation.prefix(while: { $0 != "." })
-        let failed = event.type == area + ".error"
-        guard failed || event.type == area + ".result" else { return .app }
-        if let pending = pending[requestId], pending.operation == operation {
-            finish(requestId, result: failed ? .failure(Self.failure(event)) : .success(event))
-            return .caller
-        }
-        if let index = abandoned.firstIndex(of: Abandoned(requestId: requestId, operation: operation)) {
-            abandoned.remove(at: index)
-            return .caller
-        }
-        return .app
-    }
-
-    private static func failure(_ event: RuntimeEvent) -> RuntimeError {
-        if event.type == "app.error", event.bool("timedOut") == true { return .timedOut }
-        let message = event.string("message") ?? String(localized: "That did not work.", bundle: .module)
-        return switch event.cause {
-        case .declined: .declined(message)
-        case .notSent: .notSent(message)
-        case .refresh, nil: .operation(message)
+        switch event.type {
+        case area + ".result": finish(requestId, result: .success(event))
+        case area + ".error": finish(requestId, result: .failure(RuntimeError(event)))
+        default: break
         }
     }
 
-    public func cancelPending(_ error: any Error = RuntimeError.unavailable) {
-        let waiting = pending
-        pending.removeAll()
-        for (requestId, request) in waiting {
-            remember(Abandoned(requestId: requestId, operation: request.operation))
-        }
-        for request in waiting.values {
-            request.complete(.failure(error))
-        }
-    }
-
+    /// The answers that are still to come do not reach this app anymore.
     public func abandonPending() {
         cancelPending(RuntimeError.timedOut)
     }
 
+    private func cancelPending(_ error: RuntimeError, where gone: (_ operation: String) -> Bool = { _ in true }) {
+        for (requestId, request) in pending where gone(request.operation) {
+            finish(requestId, result: .failure(error))
+        }
+    }
+
     private func finish(_ requestId: String, result: Result<RuntimeEvent, any Error>) {
         pending.removeValue(forKey: requestId)?.complete(result)
-    }
-
-    private func abandon(_ requestId: String) {
-        guard let pending = pending.removeValue(forKey: requestId) else { return }
-        remember(Abandoned(requestId: requestId, operation: pending.operation))
-        pending.complete(.failure(CancellationError()))
-    }
-
-    private func remember(_ request: Abandoned) {
-        abandoned.append(request)
-        if abandoned.count > Self.mostAbandoned {
-            abandoned.removeFirst()
-        }
     }
 
     public nonisolated static func didAcceptSynchronously(_ result: Int32?) -> Bool {

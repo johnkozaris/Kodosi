@@ -12,15 +12,11 @@ extension AppDependencies {
             errorMessage = String(localized: "Only the owner of \(target.name) can share it with a project.")
             return false
         }
-        Task {
-            do {
-                try await projects.attach(target.audience, to: projectId, current: session(id))
-                openProject(id: projectId)
-                projectWorkspace(projectId).shownSection = 0
-                activateSession(id, inProject: projectId)
-            } catch {
-                show(error)
-            }
+        commands.attempt { [self] in
+            try await projects.attach(target.audience, to: projectId, current: session(id))
+            openProject(id: projectId)
+            projectWorkspace(projectId).shownSection = 0
+            activateSession(id, inProject: projectId)
         }
         return true
     }

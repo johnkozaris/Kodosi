@@ -34,7 +34,7 @@ struct ProjectsHome: View {
         .scrollContentBackground(.hidden)
         .background(theme.colors.surface)
         .readableWidth()
-        .refreshable { await projects.refreshList() }
+        .refreshable { await projects.refresh() }
         .overlay {
             if !query.isEmpty, shown.isEmpty {
                 NothingMatches()
@@ -54,10 +54,10 @@ struct ProjectsHome: View {
         }
         .confirmationDialog(confirmationTitle, item: $confirming, titleVisibility: .visible) { project in
             if projects.isOwner(of: project.id) {
-                Button("Delete project", role: .destructive) { projects.run { try await projects.delete(project.id) } }
+                Button("Delete project", role: .destructive) { model.commands.attempt { try await projects.delete(project.id) } }
                     .accessibilityIdentifier("projects.delete.confirm")
             } else {
-                Button("Leave project", role: .destructive) { projects.run { try await projects.leave(project.id) } }
+                Button("Leave project", role: .destructive) { model.commands.attempt { try await projects.leave(project.id) } }
                     .accessibilityIdentifier("projects.leave.confirm")
             }
         } message: { project in

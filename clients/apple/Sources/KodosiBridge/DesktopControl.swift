@@ -137,7 +137,7 @@ public final class DesktopControl {
         if keepingProvider, let launching {
             // The catalog can announce the end before the launch request returns.
             if launching == .front { failure = Self.launchFailure }
-            else { commands.onFailure?(Self.launchFailure) }
+            else { commands.onFailure(Self.launchFailure) }
         }
         launching = nil
         refused = false
@@ -308,7 +308,7 @@ public final class DesktopControl {
                 default: Self.launchFailure
                 }
                 if expected?.run != nil, granted.run == nil || granted.phase == .stopping {
-                    commands.onFailure?(reason)
+                    commands.onFailure(reason)
                 } else {
                     refused = true
                     failure = reason

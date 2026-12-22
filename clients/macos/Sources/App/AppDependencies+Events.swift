@@ -49,8 +49,6 @@ extension AppDependencies {
             let quiet: Bool = try event.value("quiet")
             restartStops = stops
             updater.quiet = quiet && stops == 0 && !hostForeground
-        case "friends.result":
-            copyRequestedInvite(event)
         case "dosi.item":
             try touch(by: event.value("item"))
         case "dosi.snapshot":
@@ -79,14 +77,6 @@ extension AppDependencies {
         if workbench.selectedProjectId != nil {
             workbench.selectedProjectId = nil
         }
-    }
-
-    private func copyRequestedInvite(_ event: RuntimeEvent) {
-        guard event.string("operation") == "friends.invite", let text = event.string("text"), let requested = inviteRequested,
-              requested.duration(to: .now) < .seconds(15) else { return }
-        inviteRequested = nil
-        copyText(text)
-        inviteCopies += 1
     }
 
     private func receiveCue(_ event: RuntimeEvent) {
@@ -139,9 +129,7 @@ extension AppDependencies {
         commands.request("session.restore") { [weak self] result in
             guard let self, restoreAsked, case let .failure(error) = result else { return }
             restoreAsked = false
-            if error as? RuntimeError != .accountChanged, error as? RuntimeError != .timedOut {
-                show(error)
-            }
+            if !RuntimeError.gaveUp(error) { commands.report(error) }
         }
     }
 

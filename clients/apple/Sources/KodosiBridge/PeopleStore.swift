@@ -12,14 +12,11 @@ public final class PeopleStore {
     public private(set) var ownInviteCode: [String]?
     public private(set) var userId: String?
     public private(set) var loaded = false
-    public private(set) var revision = 0
     public private(set) var inFlight: Set<String> = []
     public private(set) var sendingRequest = false
     public private(set) var fetchingInvite = false
 
     @ObservationIgnored private let commands: CommandSink
-    @ObservationIgnored private var settleTask: Task<Void, Never>?
-    @ObservationIgnored private var settleBy: ContinuousClock.Instant?
 
     public init(commands: CommandSink) {
         self.commands = commands
@@ -50,31 +47,17 @@ public final class PeopleStore {
         ownInvite = nil
         ownInviteCode = nil
         loaded = false
-        settle()
+        inFlight = []
+        fetchingInvite = false
     }
 
     public func receive(_ event: RuntimeEvent) throws {
-        switch event.type {
-        case "friends.snapshot":
-            friends = try event.value("friends")
-            incoming = try event.value("incoming")
-            outgoing = try event.value("outgoing")
-            blocked = try event.value("blocked")
-            loaded = true
-            revision += 1
-            settle()
-        case "friends.result" where event.string("operation") == "friends.invite":
-            ownInvite = event.string("text")
-            ownInviteCode = try? event.value("qr", as: [String].self)
-            fetchingInvite = false
-        default:
-            break
-        }
-    }
-
-    public func absorb(error event: RuntimeEvent) {
-        guard event.type == "friends.error" else { return }
-        settle()
+        guard event.type == "friends.snapshot" else { return }
+        friends = try event.value("friends")
+        incoming = try event.value("incoming")
+        outgoing = try event.value("outgoing")
+        blocked = try event.value("blocked")
+        loaded = true
     }
 
     public func name(of id: String, account: AccountStore, projects: ProjectStore) -> String? {
@@ -96,11 +79,24 @@ public final class PeopleStore {
         _ = try? await commands.request("friends.refresh")
     }
 
-    public func requestInvite() {
-        guard !fetchingInvite else { return }
+    /// Fetches the invite unless it is there or on its way.
+    public func loadInvite() {
+        guard ownInvite == nil, !fetchingInvite else { return }
+        commands.attempt { [self] in try await invite() }
+    }
+
+    /// The text that lets somebody else become a friend.
+    @discardableResult
+    public func invite() async throws -> String {
         fetchingInvite = true
-        commands.perform("friends.invite")
-        armSettle()
+        defer { fetchingInvite = false }
+        let owner = userId
+        let answer = try await commands.request("friends.invite")
+        let text: String = try answer.value("text")
+        guard owner == userId else { throw RuntimeError.accountChanged }
+        ownInvite = text
+        ownInviteCode = try? answer.value("qr")
+        return text
     }
 
     public nonisolated static func handle(in text: String) -> String? {
@@ -168,40 +164,10 @@ public final class PeopleStore {
     }
 
     private func act(_ type: String, on handle: String, _ fields: [String: JSONValue] = [:]) {
-        guard !isBusy(handle) else { return }
-        var fields = fields
-        fields["username"] = .string(handle)
-        inFlight.insert(handle.lowercased())
-        send(type, fields)
-    }
-
-    private static let askingOwner: Set<String> = ["friends.request.accept", "friends.identity.trust", "friends.verify"]
-
-    private func send(_ type: String, _ fields: [String: JSONValue]) {
-        commands.perform(type, fields)
-        armSettle(after: Self.askingOwner.contains(type) ? SharingApprovals.longestWait : .seconds(20))
-    }
-
-    private func armSettle(after wait: Duration = .seconds(20)) {
-        let deadline = ContinuousClock.now + wait
-        if settleTask != nil, let settleBy, settleBy > deadline {
-            return
+        let person = handle.lowercased()
+        guard inFlight.insert(person).inserted else { return }
+        commands.perform(type, fields.merging(["username": .string(handle)]) { given, _ in given }) { [weak self] in
+            self?.inFlight.remove(person)
         }
-        settleBy = deadline
-        settleTask?.cancel()
-        settleTask = Task { [weak self] in
-            try? await Task.sleep(until: deadline)
-            guard !Task.isCancelled else { return }
-            self?.settle()
-        }
-    }
-
-    private func settle() {
-        settleTask?.cancel()
-        settleTask = nil
-        settleBy = nil
-        inFlight = []
-        sendingRequest = false
-        fetchingInvite = false
     }
 }

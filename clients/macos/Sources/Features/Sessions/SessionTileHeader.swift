@@ -425,10 +425,8 @@ private struct SessionActions: View {
                 PanelMenuRow(Text("Remove from project"), icon: .symbol(.leave),
                              identifier: "\(stageId).removeFromProject", destructive: true)
                 {
-                    Task {
-                        do {
-                            try await deps.removeFromProject(session)
-                        } catch { deps.show(error) }
+                    deps.commands.attempt {
+                        try await deps.removeFromProject(session)
                     }
                 }
             }

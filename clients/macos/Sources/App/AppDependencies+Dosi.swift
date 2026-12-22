@@ -89,7 +89,7 @@ extension AppDependencies {
                 }
             } catch {
                 guard accountEpoch == epoch else { return }
-                show(error)
+                commands.report(error)
             }
         }
     }

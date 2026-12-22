@@ -96,7 +96,7 @@ extension AppModel {
                 }
             } catch {
                 guard accountEpoch == epoch else { return }
-                show(error)
+                commands.report(error)
             }
         }
     }

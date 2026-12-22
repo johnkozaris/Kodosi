@@ -152,9 +152,7 @@ struct ProjectSessions: View {
     }
 
     private func befriend(_ member: ProjectMemberEntry) {
-        Task {
-            do { try await model.people.befriend(member.handle) } catch { model.show(error) }
-        }
+        model.commands.attempt { try await model.people.befriend(member.handle) }
     }
 
     private func move(_ session: RuntimeSession, to project: String?) {
@@ -170,7 +168,7 @@ struct ProjectSessions: View {
                     added += 1
                 }
             } catch {
-                projects.report(error)
+                projects.commands.report(error)
             }
         }
     }

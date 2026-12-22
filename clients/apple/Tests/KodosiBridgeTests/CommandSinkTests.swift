@@ -43,7 +43,7 @@ import Testing
         "accountUserId": "owner", "accountEpoch": 1, "projectId": project,
     ]
     let event = try JSONDecoder().decode(RuntimeEvent.self, from: JSONSerialization.data(withJSONObject: answer))
-    #expect(commands.receive(event) == .caller)
+    commands.receive(event)
     #expect(state.pendingPost?.id == second)
     #expect(state.displayedMessages(confirmed.messages).map(\.text) == ["First\nmessage", "Second message"])
 }
@@ -71,7 +71,7 @@ func `a refused project post keeps both the original and any newer draft`(_ next
         "accountUserId": "owner", "accountEpoch": 1, "projectId": project,
     ]
     let event = try JSONDecoder().decode(RuntimeEvent.self, from: JSONSerialization.data(withJSONObject: answer))
-    #expect(commands.receive(event) == .caller)
+    commands.receive(event)
     #expect(!state.sending)
     #expect(state.message == (next.isEmpty ? original : next))
     #expect(state.returnedPost?.text == (next.isEmpty ? nil : original))
@@ -101,7 +101,7 @@ func `a refused project post keeps both the original and any newer draft`(_ next
         ]
         payload["message"] = error
         let event = try JSONDecoder().decode(RuntimeEvent.self, from: JSONSerialization.data(withJSONObject: payload))
-        #expect(commands.receive(event) == .caller)
+        commands.receive(event)
     }
     try reply(to: standalone)
     try await note.value
@@ -134,21 +134,15 @@ func `a refused project post keeps both the original and any newer draft`(_ next
     _ = try await log.next("session.rename")
     commands.setAccount(userId: nil, epoch: 2)
     await #expect(throws: RuntimeError.accountChanged) { try await request.value }
-    let message = "The session or the account changed. Try again."
-    func delivery(_ operation: String, _ id: String) throws -> CommandSink.Delivery {
-        let fields: [String: JSONValue] = [
-            "type": .string("session.error"), "operation": .string(operation), "requestId": .string(id),
-            "accountEpoch": .uint(2), "accountUserId": .null, "message": .string(message),
-        ]
-        return try commands.receive(JSONDecoder().decode(RuntimeEvent.self, from: JSONEncoder().encode(fields)))
-    }
-    #expect(try delivery("session.close", "mine") == .app)
-    #expect(try delivery("session.rename", "other") == .app)
-    #expect(try delivery("session.rename", "mine") == .caller)
-
     var current: Result<RuntimeEvent, any Error>?
     commands.request("session.rename", ["requestId": .string("current")]) { current = $0 }
-    #expect(try delivery("session.rename", "current") == .caller)
+    for id in ["mine", "current"] {
+        let fields: [String: JSONValue] = [
+            "type": .string("session.error"), "operation": .string("session.rename"), "requestId": .string(id),
+            "accountEpoch": .uint(2), "accountUserId": .null, "message": .string(id),
+        ]
+        try commands.receive(JSONDecoder().decode(RuntimeEvent.self, from: JSONEncoder().encode(fields)))
+    }
     let result = try #require(current)
-    #expect(throws: RuntimeError.operation(message)) { try result.get() }
+    #expect(throws: RuntimeError.operation("current")) { try result.get() }
 }

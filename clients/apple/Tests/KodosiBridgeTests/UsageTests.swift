@@ -16,7 +16,7 @@ import Testing
             "accountUserId": NSNull(), "accountEpoch": 0, "result": result,
         ]
         let data = try JSONSerialization.data(withJSONObject: event)
-        #expect(try commands.receive(JSONDecoder().decode(RuntimeEvent.self, from: data)) == .caller)
+        try commands.receive(JSONDecoder().decode(RuntimeEvent.self, from: data))
     }
     func signIn(_ identity: String) async throws {
         let refresh = Task { await launcher.refresh(force: true) }

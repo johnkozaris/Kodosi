@@ -55,11 +55,7 @@ struct PeopleHome: View {
             sheet = PeopleSheet(kind: .add(invite))
         }
         .refreshable { await people.refresh() }
-        .task {
-            if people.ownInvite == nil {
-                people.requestInvite()
-            }
-        }
+        .task { people.loadInvite() }
         .sensoryFeedback(trigger: FriendTally(loaded: people.loaded, count: people.friends.count)) { old, new in
             old.loaded && new.count > old.count ? .success : nil
         }

@@ -240,8 +240,9 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
     #expect(sent.allSatisfy { $0["accountEpoch"]?.uint64Value == 100 })
     let first = try #require(restores.first?["requestId"])
     let message = "The session or the account changed. Try again."
-    try app.receive(runtimeEvent("session.error", epoch: 100, userId: nil, fields: [
-        "operation": .string("session.rename"), "requestId": .string("before"), "message": .string(message),
+    app.projects.markUnread("release", true)
+    try app.receive(runtimeEvent("project.error", epoch: 100, userId: nil, fields: [
+        "operation": .string("project.unread"), "requestId": #require(sent.last?["requestId"]), "message": .string(message),
     ]))
     #expect(app.errorMessage == message)
     try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": .string("owner")]))
@@ -257,10 +258,6 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
     try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": .string("owner")]))
     try app.receive(runtimeEvent("auth.required", epoch: 102, userId: nil, fields: ["reason": .string("signedOut")]))
     #expect(restores.count == 2)
-    try app.receive(runtimeEvent("session.error", epoch: 102, userId: nil, fields: [
-        "operation": .string("session.rename"), "requestId": .string("after"), "message": .string(message),
-    ]))
-    #expect(app.errorMessage == message)
     try app.receive(runtimeReady(epoch: 500, userId: nil))
     try app.receive(runtimeEvent("auth.required", epoch: 500, userId: nil, fields: ["reason": .string("signedOut")]))
     #expect(restores.count == 3)

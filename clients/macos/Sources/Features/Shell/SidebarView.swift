@@ -385,7 +385,7 @@ struct NotificationOffer: View {
                 _ = try await deps.sessionNotifications.requestAuthorization()
             } catch {
                 dismissed = false
-                deps.show(error)
+                deps.commands.report(error)
             }
         }
     }

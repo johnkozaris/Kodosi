@@ -18,14 +18,6 @@ struct ApproveDeviceSheet: View {
         account.approval?.isBusy == true
     }
 
-    private var confirmingLabel: String? {
-        if case let .confirming(label) = account.approval {
-            label
-        } else {
-            nil
-        }
-    }
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -65,7 +57,7 @@ struct ApproveDeviceSheet: View {
             case .checking, .confirming, .approving, nil: nil
             }
         }
-        .confirmationDialog(Text("Approve \(confirmingLabel ?? "")?"), isPresented: Binding(get: { confirmingLabel != nil }, set: { _ in }),
+        .confirmationDialog(Text("Approve \(account.deviceToConfirm ?? "")?"), isPresented: Binding(get: { account.deviceToConfirm != nil }, set: { _ in }),
                             titleVisibility: .visible)
         {
             Button("Approve") { account.confirmApproval() }

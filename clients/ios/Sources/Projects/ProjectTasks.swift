@@ -253,7 +253,7 @@ struct ProjectTaskRow: View {
                     screen.finishedTasks += 1
                 }
             } catch {
-                projects.report(error)
+                projects.commands.report(error)
             }
         }
     }

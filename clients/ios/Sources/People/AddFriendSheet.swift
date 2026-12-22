@@ -114,9 +114,7 @@ struct AddFriendSheet: View {
                 opened = nil
                 send(invite)
             }
-            if model.people.ownInvite == nil {
-                model.people.requestInvite()
-            }
+            model.people.loadInvite()
         }
     }
 

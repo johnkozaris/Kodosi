@@ -106,7 +106,7 @@ public extension ProjectStore {
             }
         }
         if missed > 0 {
-            notify(String(localized: "Some invitations did not go out. Invite them again from the project.", bundle: .module))
+            commands.onFailure(String(localized: "Some invitations did not go out. Invite them again from the project.", bundle: .module))
         }
         return projectId
     }
@@ -145,25 +145,6 @@ public extension ProjectStore {
         if !unread {
             view(projectId).unread = 0
         }
-        run { [commands] in
-            _ = try await commands.request("project.unread", ["projectId": .string(projectId), "unread": .bool(unread)])
-        }
-    }
-
-    func run(_ work: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await work()
-            } catch {
-                report(error)
-            }
-        }
-    }
-
-    func report(_ error: any Error) {
-        switch error {
-        case is CancellationError, RuntimeError.declined: return
-        default: notify(error.localizedDescription)
-        }
+        commands.perform("project.unread", ["projectId": .string(projectId), "unread": .bool(unread)])
     }
 }

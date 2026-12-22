@@ -238,14 +238,10 @@ private struct MachinePage: View {
 
     private func run(_ command: String) {
         dismiss()
-        Task {
-            do {
-                try await deps.createSession(
-                    directory: machine.own ? deps.settings.lastWorkingDir : nil, computer: machine.own ? nil : machine.id, command: command,
-                )
-            } catch {
-                deps.show(error)
-            }
+        deps.commands.attempt {
+            try await deps.createSession(
+                directory: machine.own ? deps.settings.lastWorkingDir : nil, computer: machine.own ? nil : machine.id, command: command,
+            )
         }
     }
 

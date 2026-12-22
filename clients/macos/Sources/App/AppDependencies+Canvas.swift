@@ -30,18 +30,14 @@ extension AppDependencies {
     }
 
     func openBrowser(of session: RuntimeSession) {
-        Task {
-            do {
-                try await canvas.openBrowser(of: session)
-            } catch { show(error) }
+        commands.attempt { [self] in
+            try await canvas.openBrowser(of: session)
         }
     }
 
     func openScreen(of session: RuntimeSession) {
-        Task {
-            do {
-                try await canvas.openScreen(of: session)
-            } catch { show(error) }
+        commands.attempt { [self] in
+            try await canvas.openScreen(of: session)
         }
     }
 
@@ -55,12 +51,10 @@ extension AppDependencies {
     }
 
     func add(_ files: [URL], to session: RuntimeSession) {
-        Task {
-            do {
-                for file in files {
-                    try await canvas.attach(file, in: session.id)
-                }
-            } catch { show(error) }
+        commands.attempt { [self] in
+            for file in files {
+                try await canvas.attach(file, in: session.id)
+            }
         }
     }
 }

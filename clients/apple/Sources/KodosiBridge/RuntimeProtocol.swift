@@ -48,20 +48,6 @@ public struct RuntimeEvent: Decodable, Sendable {
         }
         return try value.decode(as: type)
     }
-
-    /// What a failure means beyond its words.
-    public enum Cause: String {
-        case declined, notSent, refresh
-    }
-
-    public var cause: Cause? {
-        string("cause").flatMap(Cause.init)
-    }
-
-    /// The person said No themselves, or Kodosi tries again by itself.
-    public var failedQuietly: Bool {
-        cause == .declined || cause == .refresh
-    }
 }
 
 public enum RuntimeError: LocalizedError, Equatable {
@@ -71,17 +57,37 @@ public enum RuntimeError: LocalizedError, Equatable {
     case operation(String)
     case timedOut
     case accountChanged
+    /// The person said No themselves.
     case declined(String)
     case notSent(String)
+    /// Kodosi asks again by itself.
+    case refresh(String)
+
+    /// What the runtime says of a request that failed.
+    init(_ event: RuntimeEvent) {
+        let message = event.string("message") ?? String(localized: "That did not work.", bundle: .module)
+        self = switch event.string("cause") {
+        case _ where event.bool("timedOut") == true: .timedOut
+        case "declined": .declined(message)
+        case "notSent": .notSent(message)
+        case "refresh": .refresh(message)
+        default: .operation(message)
+        }
+    }
 
     public var errorDescription: String? {
         switch self {
         case .unavailable: String(localized: "Kodosi is not ready.", bundle: .module)
         case let .rejected(code): Self.words(for: code) ?? String(localized: "That did not work.", bundle: .module)
-        case let .invalidResponse(message), let .operation(message), let .declined(message), let .notSent(message): message
+        case let .invalidResponse(message), let .operation(message), let .declined(message), let .notSent(message), let .refresh(message): message
         case .timedOut: String(localized: "Kodosi cannot tell if that worked. Check before you try again.", bundle: .module)
         case .accountChanged: String(localized: "Your account changed before that finished.", bundle: .module)
         }
+    }
+
+    /// The app stopped waiting, for another account or because it fell behind.
+    public static func gaveUp(_ error: any Error) -> Bool {
+        [.accountChanged, .timedOut].contains(error as? RuntimeError)
     }
 
     public static func words(for code: Int32) -> String? {

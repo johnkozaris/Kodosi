@@ -58,7 +58,7 @@ public final class SpeechAccount {
     }
 
     public func report(_ message: String) {
-        commands?.onFailure?(message)
+        commands?.onFailure(message)
     }
 
     /// A snapshot can restore preferences, but not a missed audio packet or closing frame.

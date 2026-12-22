@@ -23,7 +23,7 @@ struct PeopleView: View {
             SteadyScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     PageHeader(title: "Friends", facts: facts) {
-                        Button { deps.copyInvite() } label: {
+                        Button(action: copyInvite) {
                             Label(copied ? String(localized: "Invite copied") : String(localized: "Copy my invite"),
                                   icon: copied ? .check : .link)
                                 .contentTransition(.symbolEffect(.replace))
@@ -95,12 +95,18 @@ struct PeopleView: View {
             } message: { _ in
                 Text("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
             }
-            .onChange(of: deps.inviteCopies) { _, _ in copied = true }
             .task(id: copied) {
                 guard copied else { return }
                 try? await Task.sleep(for: .seconds(2))
                 copied = false
             }
+        }
+    }
+
+    private func copyInvite() {
+        deps.commands.attempt {
+            try await deps.copyText(deps.people.invite())
+            copied = true
         }
     }
 
@@ -140,7 +146,7 @@ struct PeopleView: View {
                     deps.workbench.friendDraft = ""
                 }
             } catch {
-                deps.show(error)
+                deps.commands.report(error)
             }
         }
     }

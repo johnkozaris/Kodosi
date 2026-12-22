@@ -17,8 +17,6 @@ final class AppDependencies: AppCore {
     let launcher: LauncherState
     let dosiDictation: ChatTalk
     let listener: CallListener
-    var inviteRequested: ContinuousClock.Instant?
-    var inviteCopies = 0
     @ObservationIgnored var projectWorkspaces: [String: ProjectWorkspace] = [:]
     var reportedVisible: VisibleReport?
     @ObservationIgnored var dosiCanvasViewed: String?
@@ -144,7 +142,6 @@ final class AppDependencies: AppCore {
         super.init(commands: commands, runtime: runtime, sessions: sessions, dosi: dosi, browser: "system")
         sessions.changed = { [weak self] before in self?.indexSessions(from: before) }
         sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
-        listener.failed = { [weak self] message in self?.errorMessage = message }
         listener.started = { [weak self] target in
             guard let self else { return }
             if let target {
@@ -230,7 +227,6 @@ final class AppDependencies: AppCore {
         activationTasks.values.forEach { $0.cancel() }
         activationTasks.removeAll()
         typeAhead.drop()
-        inviteRequested = nil
         projectWorkspaces.removeAll()
         dosiDictation.end(keepingWords: false)
         listener.follow(nil)
@@ -305,12 +301,7 @@ final class AppDependencies: AppCore {
         }
     }
 
-    override func showsError(_ event: RuntimeEvent, absorbed: Bool, from stage: SignInStage) -> Bool {
-        if event.string("operation") == "meeting.heard" { listener.stop(incomplete: true) }
-        let inItsSheet = absorbed
-            && ["devices.link.offer", "devices.link.check", "devices.link.approve"].contains(event.string("operation"))
-        return !inItsSheet && (!signInPresented || account.stage == stage)
-    }
+    override var showsSignIn: Bool { signInPresented }
 
     override func dispatch(_ event: RuntimeEvent) throws {
         guard !receiveAsked(event) else { return }
@@ -403,12 +394,8 @@ final class AppDependencies: AppCore {
     }
 
     func openSession(in directory: String, computer: String? = nil, like: String? = nil) {
-        Task { [weak self] in
-            do {
-                try await self?.createSession(directory: directory, computer: computer, like: like)
-            } catch {
-                self?.show(error)
-            }
+        commands.attempt { [weak self] in
+            try await self?.createSession(directory: directory, computer: computer, like: like)
         }
     }
 

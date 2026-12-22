@@ -16,8 +16,7 @@ public final class ProjectStore {
     public var visibleProjectId: String?
 
     @ObservationIgnored public var isFront: () -> Bool = { true }
-    @ObservationIgnored public var notify: (String) -> Void = { _ in }
-    @ObservationIgnored let commands: CommandSink
+    @ObservationIgnored public let commands: CommandSink
     @ObservationIgnored private var views: [String: ProjectViewState] = [:]
     /// Rejoining the same project starts a new membership. Earlier reads belong to the old one.
     private final class Membership {
@@ -28,7 +27,6 @@ public final class ProjectStore {
     }
 
     @ObservationIgnored private var memberships: [String: Membership] = [:]
-    @ObservationIgnored private var listWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     public init(commands: CommandSink) {
         self.commands = commands
@@ -47,7 +45,6 @@ public final class ProjectStore {
         visibleProjectId = nil
         views = [:]
         memberships = [:]
-        finishListWaiters()
     }
 
     public func view(_ projectId: String) -> ProjectViewState {
@@ -118,7 +115,7 @@ public final class ProjectStore {
             guard let self, memberships[projectId] === member else { return }
             switch result {
             case .success: member.seen = max(member.seen, position)
-            case let .failure(error): report(error)
+            case let .failure(error): commands.report(error)
             }
         }
     }
@@ -146,21 +143,8 @@ public final class ProjectStore {
         }
     }
 
-    public func refreshList() async {
-        let sent = commands.send("project.list")
-        guard CommandSink.didAcceptSynchronously(sent) else {
-            report(sent.map(RuntimeError.rejected) ?? RuntimeError.unavailable)
-            return
-        }
-        let id = UUID()
-        let timeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(6))
-            self?.finishListWaiter(id)
-        }
-        await withCheckedContinuation { continuation in
-            listWaiters[id] = continuation
-        }
-        timeout.cancel()
+    public func refresh() async {
+        _ = try? await commands.request("project.list")
     }
 
     public func open(_ projectId: String) async {
@@ -283,7 +267,6 @@ public final class ProjectStore {
         if let visible = visibleProjectId, !departed.contains(visible), truncated || present.contains(visible) {
             Task { try? await loadDetail(visible) }
         }
-        finishListWaiters()
     }
 
     private func forget(_ projects: Set<String>) {
@@ -342,18 +325,6 @@ public final class ProjectStore {
         snapshots[projectId] = next
         if state.reading {
             see(projectId, looking: false)
-        }
-    }
-
-    private func finishListWaiter(_ id: UUID) {
-        listWaiters.removeValue(forKey: id)?.resume()
-    }
-
-    private func finishListWaiters() {
-        let waiters = Array(listWaiters.values)
-        listWaiters.removeAll()
-        for waiter in waiters {
-            waiter.resume()
         }
     }
 }

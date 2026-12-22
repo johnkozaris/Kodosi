@@ -63,7 +63,11 @@ final class AppModel: AppCore {
                 if self?.inFront == true { self?.resolveShares() }
             }
         }
-        sessions.settled = { [visits] _ in visits.settle() }
+        sessions.settled = { [visits, weak self] _ in
+            visits.settle()
+            self?.settleNotifications()
+        }
+        sessions.refreshed = { [weak self] in self?.settleNotifications() }
         dosiTalk.notify = { [notices] message in notices.show(message) }
         dosiTalk.changed = { [weak self] in self?.reportLifecycle() }
     }
@@ -112,6 +116,11 @@ final class AppModel: AppCore {
         }
         guard scenePhase == .active, phase == .ready else { return }
         refresh()
+    }
+
+    /// Takes back the notifications that the list no longer calls for. An old list says nothing about them.
+    private func settleNotifications() {
+        if sessions.fresh { push.settle(sessions.entries) }
     }
 
     private func reportPresence() {
@@ -231,8 +240,6 @@ final class AppModel: AppCore {
             checkDosiTalkAccess()
         case "dosi.snapshot" where !dosiConnected:
             dosiTalk.end()
-        case "sessions.snapshot" where sessions.fresh, "session.result" where sessions.fresh:
-            push.settle(sessions.entries)
         case let type where type.hasPrefix("talk."):
             try dosiTalk.receive(event)
         default:

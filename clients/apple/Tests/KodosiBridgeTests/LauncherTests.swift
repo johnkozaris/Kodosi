@@ -18,7 +18,7 @@ import Testing
             "accountUserId": NSNull(), "accountEpoch": 0, "result": ["revision": revision, "tasks": tasks],
         ]
         let data = try JSONSerialization.data(withJSONObject: event)
-        #expect(try commands.receive(JSONDecoder().decode(RuntimeEvent.self, from: data)) == .caller)
+        try commands.receive(JSONDecoder().decode(RuntimeEvent.self, from: data))
     }
 
     let watch = Task { await launcher.watchTasks() }

@@ -163,24 +163,16 @@ struct ProjectMessageRow: View {
 
     private func delete() {
         let projects = model.projects
-        Task {
-            do {
-                try await projects.delete(message, in: projectId)
-            } catch {
-                projects.report(error)
-            }
+        projects.commands.attempt {
+            try await projects.delete(message, in: projectId)
         }
     }
 
     private func makeTask() {
         let projects = model.projects
-        Task {
-            do {
-                try await projects.makeTask(from: message, in: projectId)
-                madeTask += 1
-            } catch {
-                projects.report(error)
-            }
+        projects.commands.attempt {
+            try await projects.makeTask(from: message, in: projectId)
+            madeTask += 1
         }
     }
 }

@@ -199,13 +199,13 @@ struct CanvasPanel: View {
         Button("Remove from Canvas", icon: .close) { remove([item.key]) }
         if (session.canvas?.files.count ?? 0) > 1 {
             Button("Remove All from Canvas", icon: .close) {
-                perform { try await deps.canvas.removeAll(in: session.id) }
+                deps.commands.attempt { try await deps.canvas.removeAll(in: session.id) }
             }
         }
         if !item.missing {
             Divider()
             Button("Move to Trash", icon: .trash) {
-                perform { try await deps.canvas.trash(item, in: session.id) }
+                deps.commands.attempt { try await deps.canvas.trash(item, in: session.id) }
             }
         }
     }
@@ -253,7 +253,7 @@ struct CanvasPanel: View {
                 }
                 uncover()
                 deps.workbench.selectSession(session.id)
-            } catch { deps.show(error) }
+            } catch { deps.commands.report(error) }
         }
     }
 
@@ -265,26 +265,16 @@ struct CanvasPanel: View {
     }
 
     private func remove(_ keys: [String]) {
-        perform { try await deps.canvas.remove(keys, in: session.id) }
-    }
-
-    private func perform(_ work: @escaping () async throws -> Void) {
-        Task {
-            do {
-                try await work()
-            } catch { deps.show(error) }
-        }
+        deps.commands.attempt { try await deps.canvas.remove(keys, in: session.id) }
     }
 
     private func save(_ item: CanvasItem) {
-        Task {
-            do {
-                let data = try await deps.canvas.source(of: item, in: session.id)
-                let panel = NSSavePanel()
-                panel.nameFieldStringValue = item.name
-                guard panel.runModal() == .OK, let url = panel.url else { return }
-                try data.write(to: url, options: .atomic)
-            } catch { deps.show(error) }
+        deps.commands.attempt {
+            let data = try await deps.canvas.source(of: item, in: session.id)
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = item.name
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            try data.write(to: url, options: .atomic)
         }
     }
 }

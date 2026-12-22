@@ -276,19 +276,15 @@ private struct SessionScreenContent: View {
     }
 
     private func openBrowser(of session: RuntimeSession) {
-        Task {
-            do {
-                try await model.sessions.canvas.openBrowser(of: session)
-            } catch { model.show(error) }
+        model.commands.attempt {
+            try await model.sessions.canvas.openBrowser(of: session)
         }
         canvasOpen = true
     }
 
     private func openScreen(of session: RuntimeSession) {
-        Task {
-            do {
-                try await model.sessions.canvas.openScreen(of: session)
-            } catch { model.show(error) }
+        model.commands.attempt {
+            try await model.sessions.canvas.openScreen(of: session)
         }
         canvasOpen = true
     }

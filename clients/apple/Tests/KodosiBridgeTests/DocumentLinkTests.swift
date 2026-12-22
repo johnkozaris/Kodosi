@@ -31,7 +31,7 @@ private final class Copies {
 func opened(_ command: [String: Any], on commands: CommandSink, in links: DocumentLinks) throws -> String {
     let pipe = try #require(command["pipe"] as? String)
     let reply = try documentEvent("document.result", ["operation": "document.open", "requestId": #require(command["requestId"])])
-    #expect(commands.receive(reply) == .caller)
+    commands.receive(reply)
     try links.receive(documentEvent("document.opened", ["pipe": pipe]))
     return pipe
 }
@@ -537,7 +537,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let reply = try documentEvent("canvas.result", [
         "operation": "canvas.attach", "requestId": #require(attach["requestId"]), "answer": ["key": "saved"],
     ])
-    #expect(commands.receive(reply) == .caller)
+    commands.receive(reply)
     await giving.value
     await feed.give([], to: first)
     #expect(log.take("document.send") == nil)

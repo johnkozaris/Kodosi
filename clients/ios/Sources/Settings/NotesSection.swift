@@ -87,7 +87,7 @@ struct NotesHostView: View {
                     try await model.dosi.send(text, context: DosiContext(), to: computer)
                     return true
                 } catch {
-                    model.show(error)
+                    model.commands.report(error)
                     return false
                 }
             }
