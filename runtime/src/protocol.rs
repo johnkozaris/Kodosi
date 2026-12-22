@@ -1,6 +1,4 @@
-use crate::agents::Agent;
-use crate::text::Text;
-use crate::{Error, Result};
+use crate::{Error, Result, agents::Agent, text::Text};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -13,7 +11,9 @@ mod validate;
 
 pub use command::{Command, CommandEnvelope};
 pub use event::{Event, EventBody, control_answer};
-pub(crate) use validate::{MAX_LISTEN_TIME, directory_input};
+pub(crate) use validate::MAX_LISTEN_TIME;
+#[cfg(feature = "host")]
+pub(crate) use validate::directory_input;
 
 // Membership is a set. Reordering it during a refresh must not invalidate an owner's review.
 pub(crate) fn same_participants(current: &[String], expected: &[String]) -> bool {
