@@ -527,25 +527,27 @@ impl Listening {
     }
 
     pub(super) fn displaced(&self) -> bool {
-        match self.still_here() {
-            Ok(here) => !here,
+        match self.goes_on() {
+            Ok(goes_on) => !goes_on,
             Err(error) => error.kind() == io::ErrorKind::NotFound,
         }
     }
 
-    fn still_here(&self) -> io::Result<bool> {
+    // A person or an agent can correct the transcript while it grows. Many editors put a new file there.
+    fn goes_on(&self) -> io::Result<bool> {
         let metadata = fs::symlink_metadata(&self.path)?;
-        Ok(metadata.is_file()
-            && metadata.len() == self.bytes - self.pending.len() as u64
-            && Handle::from_path(&self.path)? == self.file)
+        Ok(metadata.is_file() && metadata.len() > 0)
     }
 
     fn header_only(&mut self) -> io::Result<bool> {
         let file = self.file.as_file_mut();
         file.rewind()?;
-        let mut bytes = vec![0; self.header.len()];
-        file.read_exact(&mut bytes)?;
-        Ok(bytes == self.header.as_bytes() && self.still_here()?)
+        let mut bytes = Vec::new();
+        file.take(self.header.len() as u64 + 1)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes == self.header.as_bytes()
+            && self.goes_on()?
+            && Handle::from_path(&self.path)? == self.file)
     }
 
     pub(crate) fn close(mut self) -> Ended {
@@ -560,7 +562,7 @@ impl Listening {
             && !empty
             && !self.full
             && self.pending.is_empty()
-            && self.still_here().unwrap_or(false);
+            && self.goes_on().unwrap_or(false);
         Ended::Transcript {
             name: self.name,
             notes,
@@ -596,8 +598,11 @@ impl Listening {
         if self.pending.is_empty() && (!finishing || self.bytes == self.header.len() as u64) {
             return Ok(());
         }
-        if !self.still_here()? {
+        if !self.goes_on()? {
             return Err(io::Error::other("The transcript changed during recording."));
+        }
+        if Handle::from_path(&self.path)? != self.file {
+            self.file = Handle::from_file(kodosi_os::fs::append_private(&self.path)?)?;
         }
         let file = self.file.as_file_mut();
         while !self.pending.is_empty() {
@@ -660,6 +665,45 @@ mod tests {
                 format!("{} {voice}: {}", line.start, line.text)
             })
             .collect()
+    }
+
+    #[test]
+    fn a_correction_during_the_call_ends_neither_the_recording_nor_its_notes() {
+        for replaced in [false, true] {
+            let folder = tempfile::tempdir().unwrap();
+            let mut call = Listening::start(
+                folder.path(),
+                "room",
+                0,
+                0,
+                true,
+                true,
+                CancellationToken::new(),
+            )
+            .unwrap();
+            call.hear(ListenSide::Others, words("Ask Jonathan.", 0, Some(0)), 2400)
+                .unwrap();
+            let corrected = fs::read_to_string(call.path())
+                .unwrap()
+                .replace("Jonathan", "Ana");
+            if replaced {
+                let new = call.path().with_extension("new");
+                fs::write(&new, corrected).unwrap();
+                fs::rename(new, call.path()).unwrap();
+            } else {
+                fs::write(call.path(), corrected).unwrap();
+            }
+            call.hear(ListenSide::Others, words("Second.", 3000, Some(0)), 5200)
+                .unwrap();
+            call.finish().unwrap();
+            let transcript = fs::read_to_string(call.path()).unwrap();
+            assert!(transcript.contains("Ask Ana."));
+            assert_eq!(transcript.matches("Second.").count(), 1);
+            assert!(matches!(
+                call.close(),
+                Ended::Transcript { notes: true, .. }
+            ));
+        }
     }
 
     #[test]
