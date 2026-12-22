@@ -486,7 +486,7 @@ private fun Home(model: AppModel) {
             predictivePopTransitionSpec = { _ -> push(-shift, fading, sliding) },
             entryProvider = entryProvider {
                 entry<Destination> { destination ->
-                    // An action can end after the person has gone on, so it leaves its own page and not the one in view.
+                    // An action can end after the person has gone on. It leaves its own page, not the one in view.
                     val leave: () -> Unit = { if (stack.size > 1) stack.remove(destination) else toList?.invoke() }
                     when (destination.kind) {
                         "sessions" -> SessionsScreen(
@@ -768,7 +768,7 @@ private fun Failure(message: String, retry: () -> Unit, update: Boolean = false,
         )
         if (update) {
             KodosiButton(stringResource(R.string.update), onClick = { links.open(updatePage(context)) })
-            KodosiTextButton(onClick = retry) { Text(stringResource(R.string.try_again)) }
+            KodosiTextButton(stringResource(R.string.try_again), onClick = retry)
         } else {
             KodosiButton(stringResource(R.string.try_again), onClick = retry)
         }

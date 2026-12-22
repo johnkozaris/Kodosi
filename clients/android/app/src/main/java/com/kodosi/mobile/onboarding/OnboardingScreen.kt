@@ -71,10 +71,9 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.CodeScanDialog
 import com.kodosi.mobile.ui.CodeScanWords
+import com.kodosi.mobile.ui.ConfirmDialog
 import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiDialog
-import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MarkActivity
@@ -336,19 +335,13 @@ private fun TrustThisPhone(account: AccountStore, trust: DeviceTrust) {
         }
     }
     if (confirmingReset) {
-        KodosiDialog(
-            onDismissRequest = { confirmingReset = false },
-            title = { Text(stringResource(R.string.start_fresh_title)) },
-            text = { Text(stringResource(R.string.start_fresh_message)) },
-            confirmButton = {
-                KodosiTextButton(onClick = {
-                    confirmingReset = false
-                    account.startFresh()
-                }) { Text(stringResource(R.string.start_fresh), color = colors.danger) }
-            },
-            dismissButton = {
-                KodosiTextButton(onClick = { confirmingReset = false }) { Text(stringResource(R.string.cancel)) }
-            }
+        ConfirmDialog(
+            stringResource(R.string.start_fresh_title),
+            stringResource(R.string.start_fresh_message),
+            stringResource(R.string.start_fresh),
+            { confirmingReset = false },
+            destructive = true,
+            confirm = account::startFresh
         )
     }
 }

@@ -426,26 +426,25 @@ fun SessionScreen(
     }
     clipboardAnswer?.let { answer ->
         fun reply(text: String) {
-            clipboardAnswer = null
             if (!answer(text) && text.isNotEmpty()) model.notify(model.words.didNotWork)
         }
         ConfirmDialog(
             session.name,
             stringResource(R.string.clipboard_request),
             stringResource(R.string.approve),
-            { reply("") },
-            {
-                val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                reply(clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty())
-            }
-        )
+            { clipboardAnswer = null },
+            decline = { reply("") }
+        ) {
+            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+            reply(clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty())
+        }
     }
     if (renaming && session.isOwner) {
         TextEntryDialog(
             stringResource(R.string.rename),
             stringResource(R.string.name),
             session.name,
-            dismiss = { renaming = false }
+            close = { renaming = false }
         ) { model.sessions.act("session.rename", session, fields("name" to it.trim())) }
     }
     if (closing) {
@@ -454,21 +453,19 @@ fun SessionScreen(
             stringResource(R.string.close_session_message),
             stringResource(R.string.close_session),
             { closing = false },
-            {
-                closing = false
-                closingChat = chatting
-                model.act {
-                    try {
-                        model.sessions.act("session.close", session)
-                    } catch (error: Exception) {
-                        closingChat = false
-                        throw error
-                    }
-                    back()
-                }
-            },
             destructive = true
-        )
+        ) {
+            closingChat = chatting
+            model.act {
+                try {
+                    model.sessions.act("session.close", session)
+                } catch (error: Exception) {
+                    closingChat = false
+                    throw error
+                }
+                back()
+            }
+        }
     }
     if (sharing) {
         SharingSheet(model, session, dismiss = { sharing = false }, addFriend = {

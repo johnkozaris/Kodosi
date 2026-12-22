@@ -256,53 +256,33 @@ internal fun SettingsScreen(
                         ListLine(stringResource(R.string.confirm_account_deletion), leading = {
                             IconTile(AppSymbol.TRASH, TileTint.red)
                         }) {
-                            KodosiTextButton(onClick = model.account::cancelDeletion) {
-                                Text(stringResource(R.string.cancel))
-                            }
+                            KodosiTextButton(stringResource(R.string.cancel), onClick = model.account::cancelDeletion)
                         }
                     }
                 } else {
-                    KodosiTextButton(onClick = { delete = true }) {
-                        Text(stringResource(R.string.delete_account), color = KodosiTheme.colors.danger)
-                    }
+                    KodosiTextButton(stringResource(R.string.delete_account), danger = true) { delete = true }
                 }
             }
         }
     }
     if (signOut) {
         ConfirmDialog(
-            stringResource(
-                R.string.sign_out_title
-            ),
+            stringResource(R.string.sign_out_title),
             stringResource(R.string.sign_out_message),
             stringResource(R.string.sign_out),
-            {
-                signOut =
-                    false
-            },
-            {
-                signOut = false
-                model.account.signOut()
-            },
-            destructive = true
+            { signOut = false },
+            destructive = true,
+            confirm = model.account::signOut
         )
     }
     if (delete) {
         ConfirmDialog(
-            stringResource(
-                R.string.delete_account_title
-            ),
+            stringResource(R.string.delete_account_title),
             stringResource(R.string.delete_account_message),
             stringResource(R.string.delete_account),
-            {
-                delete =
-                    false
-            },
-            {
-                delete = false
-                model.account.deleteAccount()
-            },
-            destructive = true
+            { delete = false },
+            destructive = true,
+            confirm = model.account::deleteAccount
         )
     }
     DeviceQuestions(model, account, asks)

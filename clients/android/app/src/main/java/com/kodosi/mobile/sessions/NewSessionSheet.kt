@@ -239,7 +239,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                             )
                         }
                     }
-                    KodosiTextButton(onClick = dismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
+                    KodosiTextButton(stringResource(R.string.cancel), enabled = !busy, onClick = dismiss)
                 }
             }
             val step = when {
@@ -301,7 +301,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                             }
                         } else if (failure != null) {
                             ErrorNote(failure.orEmpty(), Modifier.padding(20.dp)) {
-                                KodosiTextButton({ attempt++ }) { Text(stringResource(R.string.try_again)) }
+                                KodosiTextButton(stringResource(R.string.try_again)) { attempt++ }
                             }
                         } else {
                             ProgressCaption(stringResource(R.string.loading), Modifier.padding(20.dp))
@@ -376,10 +376,8 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                 item {
                                     Column {
                                         ErrorNote(error)
-                                        KodosiTextButton(onClick = {
+                                        KodosiTextButton(stringResource(R.string.try_again)) {
                                             if (failure == null) picker.retry() else attempt++
-                                        }) {
-                                            Text(stringResource(R.string.try_again))
                                         }
                                     }
                                 }

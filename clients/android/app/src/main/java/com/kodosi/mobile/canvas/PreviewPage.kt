@@ -60,7 +60,7 @@ fun PreviewPage(content: ByteArray, modifier: Modifier, selection: (suspend () -
     var generation by remember { mutableIntStateOf(0) }
     if (failed) {
         EmptyState(stringResource(R.string.file_unavailable)) {
-            KodosiTextButton(onClick = { failed = false }) { Text(stringResource(R.string.try_again)) }
+            KodosiTextButton(stringResource(R.string.try_again)) { failed = false }
         }
     } else {
         key(generation) {
@@ -194,7 +194,7 @@ fun NativeFile(content: ByteArray, name: String, kind: String, modifier: Modifie
             if (refused) stringResource(R.string.file_unavailable) else name,
             symbol = com.kodosi.mobile.ui.AppSymbol.FILE
         ) {
-            KodosiTextButton(onClick = {
+            KodosiTextButton(stringResource(R.string.open_in_app)) {
                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", current)
                 val type = android.webkit.MimeTypeMap.getSingleton()
                     .getMimeTypeFromExtension(current.extension.lowercase()) ?: "application/octet-stream"
@@ -202,7 +202,7 @@ fun NativeFile(content: ByteArray, name: String, kind: String, modifier: Modifie
                     .setDataAndType(uri, type)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 refused = !context.launchExternal(Intent.createChooser(intent, null))
-            }) { Text(stringResource(R.string.open_in_app)) }
+            }
         }
     }
 }
@@ -243,11 +243,9 @@ private fun PdfPages(file: File, modifier: Modifier) {
             if (failed) EmptyState(stringResource(R.string.file_unavailable))
         }
         Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            KodosiTextButton(onClick = { page-- }, enabled = page > 0) { Text(stringResource(R.string.previous_page)) }
+            KodosiTextButton(stringResource(R.string.previous_page), enabled = page > 0) { page-- }
             Text("${if (count == 0) 0 else page + 1} / $count", Modifier.weight(1f))
-            KodosiTextButton(onClick = {
-                page++
-            }, enabled = page + 1 < count) { Text(stringResource(R.string.next_page)) }
+            KodosiTextButton(stringResource(R.string.next_page), enabled = page + 1 < count) { page++ }
         }
     }
 }

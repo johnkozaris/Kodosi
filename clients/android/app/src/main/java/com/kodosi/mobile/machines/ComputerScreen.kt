@@ -160,13 +160,12 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
                         !localNetwork.granted
                     ) {
                         {
-                            val canAsk = !localNetwork.permanentlyDenied
-                            KodosiTextButton(onClick = {
+                            val blocked = localNetwork.permanentlyDenied
+                            val label = if (blocked) R.string.open_settings else R.string.permission_allow
+                            KodosiTextButton(stringResource(label)) {
                                 model.preferences.localNetworkAsked()
                                 retryAfterGrant = true
                                 localNetwork.request(openSettingsOnSilentReject = true)
-                            }) {
-                                Text(stringResource(if (canAsk) R.string.permission_allow else R.string.open_settings))
                             }
                         }
                     } else {
@@ -232,9 +231,11 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
             }
             if (device.deviceId != account.selfDeviceId) {
                 item {
-                    KodosiTextButton(onClick = { removing = true }, Modifier.padding(start = 4.dp)) {
-                        Text(stringResource(R.string.remove), color = colors.danger)
-                    }
+                    KodosiTextButton(
+                        stringResource(R.string.remove),
+                        Modifier.padding(start = 4.dp),
+                        danger = true
+                    ) { removing = true }
                 }
             }
         }
@@ -245,24 +246,16 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
             stringResource(R.string.sleep_computer_title, device.label),
             listOfNotNull(stringResource(R.string.sleep_computer_message), ready.sleepWarning).joinToString("\n\n"),
             stringResource(R.string.sleep_computer),
-            { sleeping = false },
-            {
-                sleeping = false
-                model.act { model.account.sleepComputer(ready) }
-            }
-        )
+            { sleeping = false }
+        ) { model.act { model.account.sleepComputer(ready) } }
     }
     if (testing && ready?.canTest == true) {
         ConfirmDialog(
             stringResource(R.string.check_wake_title, device.label),
             stringResource(R.string.check_wake_message),
             stringResource(R.string.check_wake),
-            { testing = false },
-            {
-                testing = false
-                localNetworkGate.run { model.account.testWake(ready) }
-            }
-        )
+            { testing = false }
+        ) { localNetworkGate.run { model.account.testWake(ready) } }
     }
     if (removing) {
         ConfirmDialog(
@@ -270,13 +263,7 @@ private fun ComputerDetail(model: AppModel, id: String, back: (() -> Unit)?, ter
             stringResource(R.string.remove_device_message),
             stringResource(R.string.remove),
             { removing = false },
-            {
-                model.act {
-                    model.account.revokeDevice(device)
-                    removing = false
-                }
-            },
             destructive = true
-        )
+        ) { model.act { model.account.revokeDevice(device) } }
     }
 }

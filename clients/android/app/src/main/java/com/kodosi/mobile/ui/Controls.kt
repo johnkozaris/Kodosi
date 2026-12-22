@@ -174,6 +174,17 @@ fun KodosiButton(
 
 @Composable
 fun KodosiTextButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+    onClick: () -> Unit
+) = KodosiTextButton(onClick, modifier, enabled) {
+    Text(text, color = if (danger) KodosiTheme.colors.danger else Color.Unspecified)
+}
+
+@Composable
+fun KodosiTextButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,

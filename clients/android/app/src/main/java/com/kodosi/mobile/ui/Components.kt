@@ -306,7 +306,7 @@ fun OfflineNote(retry: () -> Unit, modifier: Modifier = Modifier) {
             style = KodosiType.footnote,
             color = KodosiTheme.colors.inkMuted
         )
-        KodosiTextButton(onClick = retry) { Text(stringResource(R.string.try_again)) }
+        KodosiTextButton(stringResource(R.string.try_again), onClick = retry)
     }
 }
 

@@ -276,9 +276,11 @@ private fun GroupHeader(
             Text(stringResource(R.string.waking), style = KodosiType.caption, color = colors.inkMuted)
         } else if (power?.canWake == true) {
             val wakeName = stringResource(R.string.wake_named, group.place.name)
-            KodosiTextButton(onClick = wake, Modifier.semantics { contentDescription = wakeName }) {
-                Text(stringResource(R.string.wake_computer))
-            }
+            KodosiTextButton(
+                stringResource(R.string.wake_computer),
+                Modifier.semantics { contentDescription = wakeName },
+                onClick = wake
+            )
         }
         if (start != null) ActionIcon(AppSymbol.ADD, R.string.new_session, start)
     }

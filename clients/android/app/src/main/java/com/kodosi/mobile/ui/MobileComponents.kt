@@ -13,20 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,9 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.failureOf
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.launch
 
 @Composable
 fun AppIcon(
@@ -339,72 +332,6 @@ fun ProjectMark(id: String, size: Dp = 38.dp) {
             }
         }
     }
-}
-
-@Composable
-fun ConfirmDialog(
-    title: String,
-    message: String,
-    action: String,
-    dismiss: () -> Unit,
-    confirm: () -> Unit,
-    destructive: Boolean = false
-) {
-    KodosiDialog(
-        onDismissRequest = dismiss,
-        title = { Text(title) },
-        text = { Text(message, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = {
-            KodosiButton(action, onClick = confirm, kind = if (destructive) ButtonKind.DANGER else ButtonKind.PRIMARY)
-        },
-        dismissButton = { KodosiTextButton(onClick = dismiss) { Text(stringResource(R.string.cancel)) } }
-    )
-}
-
-@Composable
-fun TextEntryDialog(
-    title: String,
-    label: String,
-    initial: String = "",
-    action: String = stringResource(R.string.save),
-    allowBlank: Boolean = false,
-    extra: (@Composable () -> Unit)? = null,
-    dismiss: () -> Unit,
-    submit: suspend (String) -> Unit
-) {
-    val text = rememberTextFieldState(initial)
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val didNotWork = stringResource(R.string.did_not_work)
-    val scope = rememberCoroutineScope()
-    KodosiDialog(
-        onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                KodosiField(text, label = label, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-                extra?.invoke()
-                error?.let { ErrorNote(it) }
-                if (busy) ProgressCaption(stringResource(R.string.working))
-            }
-        },
-        confirmButton = {
-            KodosiButton(enabled = !busy && (allowBlank || text.text.isNotBlank()), onClick = {
-                error = null
-                busy = true
-                scope.launch {
-                    error = failureOf(didNotWork) {
-                        submit(text.text.toString())
-                        dismiss()
-                    }
-                    busy = false
-                }
-            }) { Text(action) }
-        },
-        dismissButton = {
-            KodosiTextButton(onClick = dismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
-        }
-    )
 }
 
 @Composable

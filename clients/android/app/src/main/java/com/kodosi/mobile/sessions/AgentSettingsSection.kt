@@ -147,7 +147,7 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             ErrorNote(it)
             if (readsModels && models == null) {
-                KodosiTextButton(onClick = loaded.retry) { Text(stringResource(R.string.try_again)) }
+                KodosiTextButton(stringResource(R.string.try_again), onClick = loaded.retry)
             }
         }
     }

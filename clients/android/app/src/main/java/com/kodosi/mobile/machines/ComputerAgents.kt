@@ -76,8 +76,8 @@ internal fun ComputerAgents(
                     )
                 }
             } else {
-                KodosiTextButton(onClick = { scope.launch { launcher.checkUpdates(force = true) } }) {
-                    Text(stringResource(R.string.check_for_updates))
+                KodosiTextButton(stringResource(R.string.check_for_updates)) {
+                    scope.launch { launcher.checkUpdates(force = true) }
                 }
             }
             if (launched.updatableAgents.size > 1) {

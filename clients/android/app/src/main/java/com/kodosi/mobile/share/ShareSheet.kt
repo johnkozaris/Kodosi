@@ -258,15 +258,11 @@ private fun Submit(model: AppModel, share: IncomingShare, action: ShareAction) {
     )
     confirming?.let { requested ->
         ConfirmDialog(
-            title = stringResource(R.string.control_uncertain),
-            message = model.words.outcomeUnknown,
-            action = label,
-            dismiss = { confirming = null },
-            confirm = {
-                confirming = null
-                model.sendShare(share, requested)
-            }
-        )
+            stringResource(R.string.control_uncertain),
+            model.words.outcomeUnknown,
+            label,
+            { confirming = null }
+        ) { model.sendShare(share, requested) }
     }
 }
 

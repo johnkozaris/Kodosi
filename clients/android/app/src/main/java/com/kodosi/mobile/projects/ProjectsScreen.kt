@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -39,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.sign
 import com.kodosi.mobile.ui.ActionIcon
@@ -47,9 +45,7 @@ import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.CheckRow
 import com.kodosi.mobile.ui.EmptyState
-import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiDialog
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
@@ -65,8 +61,9 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SectionTitle
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.UnreadMarkCard
+import com.kodosi.mobile.ui.WorkDialog
+import com.kodosi.mobile.ui.rememberWork
 import java.time.Instant
-import kotlinx.coroutines.launch
 
 @Composable
 fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit) {
@@ -100,12 +97,12 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
                             ListLine(invitation.projectName, subtitle = invitation.inviterName, leading = {
                                 ProjectMark(invitation.projectId)
                             }) {
-                                KodosiTextButton(onClick = {
+                                KodosiTextButton(stringResource(R.string.decline)) {
                                     model.act { model.projects.respond(invitation, false) }
-                                }) { Text(stringResource(R.string.decline)) }
-                                KodosiTextButton(onClick = {
+                                }
+                                KodosiTextButton(stringResource(R.string.accept)) {
                                     model.act { model.projects.respond(invitation, true) }
-                                }) { Text(stringResource(R.string.accept)) }
+                                }
                             }
                         }
                     }
@@ -141,7 +138,7 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
             }
         }
     }
-    if (creating) NewProjectDialog(model, dismiss = { creating = false }, open = open)
+    if (creating) NewProjectDialog(model, { creating = false }, open)
 }
 
 @Composable
@@ -246,59 +243,37 @@ internal fun projectTime(stamp: String): String {
 }
 
 @Composable
-private fun NewProjectDialog(model: AppModel, dismiss: () -> Unit, open: (String) -> Unit) {
+private fun NewProjectDialog(model: AppModel, close: () -> Unit, open: (String) -> Unit) {
     val name = rememberTextFieldState()
     var inviting by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    val work = rememberWork()
     val people by model.people.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    KodosiDialog(
-        onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(stringResource(R.string.new_project)) },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    KodosiField(
-                        name,
-                        enabled = !busy,
-                        label = stringResource(R.string.name),
-                        lineLimits = TextFieldLineLimits.SingleLine
-                    )
-                }
-                if (people.friends.isNotEmpty()) item { SectionTitle(stringResource(R.string.invite_friends)) }
-                items(people.friends, key = { it.userId }) { person ->
-                    CheckRow(person.name, person.userId in inviting, {
-                        inviting = if (it) inviting + person.userId else inviting - person.userId
-                    }, enabled = !busy, leading = { PersonAvatar(person.name, person.userId) })
-                }
-                failure?.let { item { ErrorNote(it) } }
-                if (busy) item { ProgressCaption(stringResource(R.string.working)) }
+    WorkDialog(
+        stringResource(R.string.new_project),
+        stringResource(R.string.create),
+        work,
+        close,
+        start = {
+            work.start {
+                val id = model.projects.create(name.text.toString())
+                for (friend in inviting) model.runAction { model.projects.invite(id, friend) }
+                close()
+                open(id)
             }
         },
-        confirmButton = {
-            KodosiButton(
-                enabled = name.text.isNotBlank() &&
-                    name.text.toString().trim().encodeToByteArray().size <= 128 &&
-                    !busy,
-                onClick = {
-                    busy = true
-                    scope.launch {
-                        failure = failureOf(model.words.didNotWork) {
-                            val id = model.projects.create(name.text.toString())
-                            for (friend in inviting) {
-                                model.runAction { model.projects.invite(id, friend) }
-                            }
-                            dismiss()
-                            open(id)
-                        }
-                        busy = false
-                    }
-                }
-            ) { Text(stringResource(R.string.create)) }
-        },
-        dismissButton = {
-            KodosiTextButton(enabled = !busy, onClick = dismiss) { Text(stringResource(R.string.cancel)) }
+        ready = name.text.isNotBlank() && name.text.toString().trim().encodeToByteArray().size <= 128
+    ) {
+        KodosiField(
+            name,
+            enabled = !work.busy,
+            label = stringResource(R.string.name),
+            lineLimits = TextFieldLineLimits.SingleLine
+        )
+        if (people.friends.isNotEmpty()) SectionTitle(stringResource(R.string.invite_friends))
+        people.friends.forEach { person ->
+            CheckRow(person.name, person.userId in inviting, {
+                inviting = if (it) inviting + person.userId else inviting - person.userId
+            }, enabled = !work.busy, leading = { PersonAvatar(person.name, person.userId) })
         }
-    )
+    }
 }

@@ -187,14 +187,14 @@ private fun NoteLine(note: TalkNote, startTalk: TalkStart, dismiss: () -> Unit) 
             modifier = Modifier.weight(1f)
         )
         if (note == TalkNote.MICROPHONE) {
-            KodosiTextButton(onClick = {
+            KodosiTextButton(stringResource(if (explain) R.string.permission_allow else R.string.open_settings)) {
                 dismiss()
                 if (explain) {
                     startTalk()
                 } else {
                     startTalk.microphone.openSettings()
                 }
-            }) { Text(stringResource(if (explain) R.string.permission_allow else R.string.open_settings)) }
+            }
         }
         ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss, face = 24.dp)
     }

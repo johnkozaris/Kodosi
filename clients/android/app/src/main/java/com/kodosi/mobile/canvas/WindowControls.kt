@@ -75,7 +75,7 @@ internal fun WindowControls(model: AppModel, session: RuntimeSession, microphone
 private fun WindowFailure(message: String, control: DesktopControl) {
     if (control.needsState) {
         ErrorNote(message) {
-            KodosiTextButton(onClick = control::retryState) { Text(stringResource(R.string.try_again)) }
+            KodosiTextButton(stringResource(R.string.try_again), onClick = control::retryState)
         }
     } else {
         Text(message, style = KodosiType.footnote, color = KodosiTheme.colors.caution)

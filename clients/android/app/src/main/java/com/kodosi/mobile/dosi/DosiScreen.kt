@@ -303,9 +303,7 @@ fun DosiScreen(
             ) {
                 if (state.earlier) {
                     item(key = "earlier") {
-                        KodosiTextButton(onClick = { model.act { model.dosi.earlier() } }) {
-                            Text(stringResource(R.string.load_older))
-                        }
+                        KodosiTextButton(stringResource(R.string.load_older)) { model.act { model.dosi.earlier() } }
                     }
                 }
                 if (state.snapshot != null && state.items.isEmpty()) {
@@ -445,9 +443,9 @@ fun DosiScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                         if (cancellation == null) {
-                                            KodosiTextButton(onClick = {
+                                            KodosiTextButton(stringResource(R.string.take_back)) {
                                                 model.dosi.takeBack(item.id)
-                                            }) { Text(stringResource(R.string.take_back)) }
+                                            }
                                         }
                                     }
                                 }
@@ -531,15 +529,13 @@ fun DosiScreen(
                     modifier = Modifier.weight(1f)
                 )
                 val canAsk = !notificationPermission.granted && !notificationPermission.permanentlyDenied
-                KodosiTextButton(onClick = {
+                KodosiTextButton(stringResource(if (canAsk) R.string.permission_allow else R.string.open_settings)) {
                     if (!notificationPermission.granted) {
                         model.preferences.notificationPermissionAsked()
                         notificationPermission.request(openSettingsOnSilentReject = true)
                     } else {
                         notificationPermission.openSettings()
                     }
-                }) {
-                    Text(stringResource(if (canAsk) R.string.permission_allow else R.string.open_settings))
                 }
                 ActionIcon(
                     AppSymbol.CLOSE,
@@ -610,16 +606,8 @@ fun DosiScreen(
             stringResource(R.string.new_chat_title),
             stringResource(R.string.new_chat_message),
             stringResource(R.string.new_chat),
-            { renewing = false },
-            {
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    model.runAction {
-                        model.dosi.renew()
-                        renewing = false
-                    }
-                }
-            }
-        )
+            { renewing = false }
+        ) { model.act { model.dosi.renew() } }
     }
 }
 

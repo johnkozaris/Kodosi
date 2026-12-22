@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,16 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
 import com.kodosi.mobile.ui.ActionIcon
@@ -55,7 +49,6 @@ import com.kodosi.mobile.ui.CodeScanDialog
 import com.kodosi.mobile.ui.CodeScanWords
 import com.kodosi.mobile.ui.ConfirmDialog
 import com.kodosi.mobile.ui.EmptyState
-import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiCard
 import com.kodosi.mobile.ui.KodosiDialog
@@ -76,9 +69,11 @@ import com.kodosi.mobile.ui.ScanCodeCard
 import com.kodosi.mobile.ui.SectionTitle
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.Utf8Limit
+import com.kodosi.mobile.ui.WorkDialog
 import com.kodosi.mobile.ui.canScanCodes
 import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.fade
+import com.kodosi.mobile.ui.rememberWork
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -151,16 +146,12 @@ fun PeopleScreen(
                     ListLine(person.name, subtitle = "@${person.handle}", leading = {
                         PersonAvatar(person.name, person.userId, 40.dp)
                     }) {
-                        KodosiTextButton(onClick = { reporting = person }) {
-                            Text(stringResource(R.string.report), color = KodosiTheme.colors.danger)
-                        }
-                        KodosiTextButton(onClick = { blocking = person }) {
-                            Text(stringResource(R.string.block), color = KodosiTheme.colors.danger)
-                        }
+                        KodosiTextButton(stringResource(R.string.report), danger = true) { reporting = person }
+                        KodosiTextButton(stringResource(R.string.block), danger = true) { blocking = person }
                         val answering = person.handle in sending
-                        KodosiTextButton(onClick = {
+                        KodosiTextButton(stringResource(R.string.decline), enabled = !answering) {
                             model.act { model.people.act("friends.request.reject", person.handle) }
-                        }, enabled = !answering) { Text(stringResource(R.string.decline)) }
+                        }
                         KodosiButton(
                             onClick = { befriend("friends.request.accept", person.handle) },
                             enabled = !answering
@@ -193,10 +184,8 @@ fun PeopleScreen(
             items(state.outgoing, key = { "outgoing-${it.userId}" }) { person ->
                 Box(Modifier.animateItem(fade(), snappy(), fade())) {
                     ListLine(person.name, subtitle = "@${person.handle}") {
-                        KodosiTextButton(onClick = {
+                        KodosiTextButton(stringResource(R.string.cancel_request)) {
                             model.act { model.people.act("friends.request.cancel", person.handle) }
-                        }) {
-                            Text(stringResource(R.string.cancel_request))
                         }
                     }
                 }
@@ -212,10 +201,8 @@ fun PeopleScreen(
             items(state.blocked, key = { "blocked-${it.userId}" }) { person ->
                 Box(Modifier.animateItem(fade(), snappy(), fade())) {
                     ListLine(person.name, subtitle = "@${person.handle}") {
-                        KodosiTextButton(onClick = {
+                        KodosiTextButton(stringResource(R.string.unblock)) {
                             model.act { model.people.act("friends.unblock", person.handle) }
-                        }) {
-                            Text(stringResource(R.string.unblock))
                         }
                     }
                 }
@@ -242,63 +229,40 @@ fun PeopleScreen(
     }
     if (adding) AddFriendDialog(model) { adding = false }
     if (showingInvite) InviteDialog(model) { showingInvite = false }
-    blocking?.let { BlockDialog(model, it, dismiss = { blocking = null }) }
+    blocking?.let { BlockDialog(model, it, close = { blocking = null }) }
     reporting?.let { ReportDialog(model, it) { reporting = null } }
 }
 
 @Composable
-private fun AddFriendDialog(model: AppModel, dismiss: () -> Unit) {
+private fun AddFriendDialog(model: AppModel, close: () -> Unit) {
     val context = LocalContext.current
     val camera = remember(context) { canScanCodes(context) }
     val text = rememberTextFieldState()
     var scanning by remember { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    fun send(friend: String) {
-        failure = null
-        sending = true
-        scope.launch {
-            failure = failureOf(model.words.didNotWork) {
-                model.people.act("friends.befriend", friend)
-                dismiss()
-            }
-            sending = false
+    val work = rememberWork()
+    val send = {
+        work.start {
+            model.people.act("friends.befriend", text.text.toString().trim())
+            close()
         }
     }
-    KodosiDialog(
-        onDismissRequest = { if (!sending) dismiss() },
-        title = { Text(stringResource(R.string.add_friend)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                KodosiField(
-                    text,
-                    label = stringResource(R.string.username_invite),
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !sending
-                )
-                if (camera) {
-                    KodosiTextButton(onClick = { scanning = true }, enabled = !sending) {
-                        AppIcon(AppSymbol.SCAN, tint = KodosiTheme.colors.accent)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.scan_invite))
-                    }
-                }
-                failure?.let { ErrorNote(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-                if (sending) ProgressCaption(stringResource(R.string.working))
+    WorkDialog(
+        stringResource(R.string.add_friend),
+        stringResource(R.string.add_friend),
+        work,
+        close,
+        send,
+        ready = text.text.isNotBlank()
+    ) {
+        KodosiField(text, label = stringResource(R.string.username_invite), enabled = !work.busy)
+        if (camera) {
+            KodosiTextButton(onClick = { scanning = true }, enabled = !work.busy) {
+                AppIcon(AppSymbol.SCAN, tint = KodosiTheme.colors.accent)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.scan_invite))
             }
-        },
-        confirmButton = {
-            KodosiButton(
-                stringResource(R.string.add_friend),
-                { send(text.text.toString().trim()) },
-                enabled = text.text.isNotBlank() && !sending
-            )
-        },
-        dismissButton = {
-            KodosiTextButton(onClick = dismiss, enabled = !sending) { Text(stringResource(R.string.cancel)) }
         }
-    )
+    }
     if (scanning) {
         CodeScanDialog(
             CodeScanWords(
@@ -311,7 +275,7 @@ private fun AddFriendDialog(model: AppModel, dismiss: () -> Unit) {
             found = { invite ->
                 scanning = false
                 text.setTextAndPlaceCursorAtEnd(invite)
-                send(invite)
+                send()
             },
             dismiss = { scanning = false }
         )
@@ -319,73 +283,55 @@ private fun AddFriendDialog(model: AppModel, dismiss: () -> Unit) {
 }
 
 @Composable
-fun BlockDialog(model: AppModel, person: Person, dismiss: () -> Unit, blocked: () -> Unit = {}) {
-    val scope = rememberCoroutineScope()
+fun BlockDialog(model: AppModel, person: Person, close: () -> Unit, blocked: () -> Unit = {}) {
     ConfirmDialog(
         stringResource(R.string.block_person, person.name),
         stringResource(R.string.block_message),
         stringResource(R.string.block),
-        dismiss,
-        {
-            model.act {
-                model.people.act("friends.block", person.handle)
-                dismiss()
-                blocked()
-            }
-        },
+        close,
         destructive = true
-    )
+    ) {
+        model.act {
+            model.people.act("friends.block", person.handle)
+            blocked()
+        }
+    }
 }
 
 @Composable
-fun ReportDialog(model: AppModel, person: Person, dismiss: () -> Unit) {
+fun ReportDialog(model: AppModel, person: Person, close: () -> Unit) {
     val received = stringResource(R.string.report_received)
     val note = rememberTextFieldState()
-    var sending by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    KodosiDialog(
-        onDismissRequest = { if (!sending) dismiss() },
-        title = { Text(stringResource(R.string.report_person, person.name)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.report_message))
-                KodosiField(
-                    note,
-                    Modifier.fillMaxWidth(),
-                    label = stringResource(R.string.report_note),
-                    enabled = !sending,
-                    lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
-                    inputTransformation = Utf8Limit(REPORT_NOTE_BYTES)
-                )
-                failure?.let { ErrorNote(it) }
-                if (sending) ProgressCaption(stringResource(R.string.working))
+    val work = rememberWork()
+    WorkDialog(
+        stringResource(R.string.report_person, person.name),
+        stringResource(R.string.report),
+        work,
+        close,
+        start = {
+            work.start {
+                model.people.report(person.handle, note.text.toString())
+                close()
+                model.notify(received)
             }
         },
-        confirmButton = {
-            KodosiButton(stringResource(R.string.report), {
-                failure = null
-                sending = true
-                scope.launch {
-                    failure = failureOf(model.words.didNotWork) {
-                        model.people.report(person.handle, note.text.toString())
-                        dismiss()
-                        model.notify(received)
-                    }
-                    sending = false
-                }
-            }, kind = ButtonKind.DANGER, enabled = !sending)
-        },
-        dismissButton = {
-            KodosiTextButton(onClick = dismiss, enabled = !sending) { Text(stringResource(R.string.cancel)) }
-        }
-    )
+        destructive = true
+    ) {
+        Text(stringResource(R.string.report_message))
+        KodosiField(
+            note,
+            label = stringResource(R.string.report_note),
+            enabled = !work.busy,
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3),
+            inputTransformation = Utf8Limit(REPORT_NOTE_BYTES)
+        )
+    }
 }
 
 private const val REPORT_NOTE_BYTES = 1000
 
 @Composable
-private fun InviteDialog(model: AppModel, dismiss: () -> Unit) {
+private fun InviteDialog(model: AppModel, close: () -> Unit) {
     val context = LocalContext.current
     val label = stringResource(R.string.your_invite)
     var invite by remember { mutableStateOf<Invite?>(null) }
@@ -402,37 +348,24 @@ private fun InviteDialog(model: AppModel, dismiss: () -> Unit) {
             failed = true
         }
     }
-    KodosiDialog(
-        onDismissRequest = dismiss,
-        title = { Text(label) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                InviteCode(invite?.code, failed) { attempt++ }
-                Text(stringResource(R.string.invite_code_hint), textAlign = TextAlign.Center)
-            }
-        },
-        confirmButton = {
-            KodosiButton(stringResource(R.string.share), {
-                invite?.let {
-                    context.startActivity(
-                        Intent.createChooser(
-                            Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it.text),
-                            null
-                        )
-                    )
-                }
-            }, enabled = invite != null)
-        },
-        dismissButton = {
-            KodosiTextButton(onClick = {
-                invite?.let { context.copyText(it.text, label) }
-            }, enabled = invite != null) { Text(stringResource(R.string.copy_invite)) }
+    KodosiDialog(label, close, keys = {
+        KodosiTextButton(stringResource(R.string.copy_invite), enabled = invite != null) {
+            invite?.let { context.copyText(it.text, label) }
         }
-    )
+        KodosiButton(stringResource(R.string.share), {
+            invite?.let {
+                context.startActivity(
+                    Intent.createChooser(
+                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, it.text),
+                        null
+                    )
+                )
+            }
+        }, enabled = invite != null)
+    }) {
+        InviteCode(invite?.code, failed) { attempt++ }
+        Text(stringResource(R.string.invite_code_hint), Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+    }
 }
 
 @Composable
@@ -441,7 +374,7 @@ private fun InviteCode(rows: List<String>?, failed: Boolean, retry: () -> Unit) 
     ScanCodeCard(Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
         when {
             !rows.isNullOrEmpty() -> ScanCode(rows, description)
-            failed -> KodosiTextButton(onClick = retry) { Text(stringResource(R.string.try_again)) }
+            failed -> KodosiTextButton(stringResource(R.string.try_again), onClick = retry)
             else -> KodosiSpinner(Modifier.size(20.dp))
         }
     }
@@ -544,12 +477,12 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
                 }
             } else {
                 item {
-                    KodosiTextButton(onClick = { verifying = true }) { Text(stringResource(R.string.verify_identity)) }
+                    KodosiTextButton(stringResource(R.string.verify_identity)) { verifying = true }
                 }
             }
             if (person.identityState == "changed") {
                 item {
-                    KodosiTextButton(onClick = {
+                    KodosiTextButton(stringResource(R.string.trust_identity), enabled = !trusting) {
                         trusting = true
                         scope.launch {
                             try {
@@ -558,7 +491,7 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
                                 trusting = false
                             }
                         }
-                    }, enabled = !trusting) { Text(stringResource(R.string.trust_identity)) }
+                    }
                 }
             }
             item { SectionTitle(stringResource(R.string.sessions)) }
@@ -572,26 +505,20 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
                 )
             }
             item {
-                KodosiTextButton(onClick = {
-                    removing = true
-                }) { Text(stringResource(R.string.remove_friend), color = KodosiTheme.colors.danger) }
-                KodosiTextButton(onClick = {
-                    blocking = person
-                }) { Text(stringResource(R.string.block), color = KodosiTheme.colors.danger) }
-                KodosiTextButton(onClick = {
-                    reporting = person
-                }) { Text(stringResource(R.string.report), color = KodosiTheme.colors.danger) }
+                KodosiTextButton(stringResource(R.string.remove_friend), danger = true) { removing = true }
+                KodosiTextButton(stringResource(R.string.block), danger = true) { blocking = person }
+                KodosiTextButton(stringResource(R.string.report), danger = true) { reporting = person }
             }
         }
     }
-    blocking?.let { BlockDialog(model, it, dismiss = { blocking = null }, blocked = back) }
+    blocking?.let { BlockDialog(model, it, close = { blocking = null }, blocked = back) }
     reporting?.let { ReportDialog(model, it) { reporting = null } }
     if (verifying && person != null) {
         TextEntryDialog(
             stringResource(R.string.verify_identity),
             stringResource(R.string.verify_invite),
             action = stringResource(R.string.verify_identity),
-            dismiss = { verifying = false }
+            close = { verifying = false }
         ) { model.people.act("friends.verify", person.handle, it) }
     }
     if (removing && person != null) {
@@ -600,14 +527,12 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
             stringResource(R.string.remove_friend_message),
             stringResource(R.string.remove_friend),
             { removing = false },
-            {
-                model.act {
-                    model.people.act("friends.remove", person.handle)
-                    removing = false
-                    back()
-                }
-            },
             destructive = true
-        )
+        ) {
+            model.act {
+                model.people.act("friends.remove", person.handle)
+                back()
+            }
+        }
     }
 }

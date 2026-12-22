@@ -236,7 +236,7 @@ fun ProjectScreen(
         Unfolding(failure) { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ErrorNote(message, Modifier.weight(1f))
-                KodosiTextButton(onClick = { attempt++ }) { Text(stringResource(R.string.try_again)) }
+                KodosiTextButton(stringResource(R.string.try_again)) { attempt++ }
             }
         }
     }
@@ -317,13 +317,13 @@ private fun ProjectChat(
             }
             item {
                 if (snapshot?.hasOlder == true) {
-                    KodosiTextButton(enabled = !earlier, onClick = {
+                    KodosiTextButton(stringResource(R.string.load_older), enabled = !earlier) {
                         earlier = true
                         scope.launch {
                             model.runAction { model.projects.read(projectId, messages.firstOrNull()?.position) }
                             earlier = false
                         }
-                    }) { Text(stringResource(R.string.load_older)) }
+                    }
                 } else if (snapshot?.historyTrimmed == true && messages.isNotEmpty()) {
                     Text(
                         stringResource(R.string.history_trimmed),
@@ -372,7 +372,7 @@ private fun ProjectChat(
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
-                    KodosiTextButton(onClick = { draft.resolve(true) }) { Text(stringResource(R.string.add_to_draft)) }
+                    KodosiTextButton(stringResource(R.string.add_to_draft)) { draft.resolve(true) }
                     ActionIcon(AppSymbol.CLOSE, R.string.remove, { draft.resolve(false) })
                 }
             }
@@ -385,7 +385,7 @@ private fun ProjectChat(
             send = if (returned == null) ({ model.projects.post(projectId) }) else null
         )
     }
-    blocking?.let { BlockDialog(model, it, dismiss = { blocking = null }) }
+    blocking?.let { BlockDialog(model, it, close = { blocking = null }) }
     reporting?.let { ReportDialog(model, it) { reporting = null } }
 }
 
@@ -507,12 +507,8 @@ private fun MessageRow(
             stringResource(R.string.delete_message_notice),
             stringResource(R.string.delete_message),
             { deleting = false },
-            {
-                deleting = false
-                model.act { model.projects.delete(projectId, message) }
-            },
             destructive = true
-        )
+        ) { model.act { model.projects.delete(projectId, message) } }
     }
 }
 
@@ -569,11 +565,14 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
         item(key = "actions") {
             Column {
                 FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                    KodosiTextButton(onClick = { start(projectId) }) { Text(stringResource(R.string.new_session)) }
+                    KodosiTextButton(stringResource(R.string.new_session)) { start(projectId) }
                     if (mine.isNotEmpty()) {
                         Box {
-                            KodosiTextButton(onClick = { choosing = true }, enabled = account.online && !adding) {
-                                Text(stringResource(R.string.add_my_session))
+                            KodosiTextButton(
+                                stringResource(R.string.add_my_session),
+                                enabled = account.online && !adding
+                            ) {
+                                choosing = true
                             }
                             KodosiMenu(choosing, { choosing = false }) {
                                 mine.forEach { session ->
@@ -648,7 +647,7 @@ private fun FriendOnlyNote(name: String, asked: Boolean, add: () -> Unit, modifi
         if (asked) {
             Text(stringResource(R.string.request_sent), style = KodosiType.footnote, color = colors.inkMuted)
         } else {
-            KodosiTextButton(onClick = add) { Text(stringResource(R.string.add_friend)) }
+            KodosiTextButton(stringResource(R.string.add_friend), onClick = add)
         }
     }
 }

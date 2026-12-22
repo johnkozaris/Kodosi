@@ -360,10 +360,10 @@ private fun CanvasFile(
 
         failure != null -> Column(Modifier.padding(24.dp)) {
             ErrorNote(failure.orEmpty())
-            KodosiTextButton(onClick = {
+            KodosiTextButton(stringResource(R.string.try_again)) {
                 failure = null
                 retry++
-            }) { Text(stringResource(R.string.try_again)) }
+            }
         }
 
         else -> Box(modifier, contentAlignment = Alignment.Center) { ProgressCaption(stringResource(R.string.loading)) }

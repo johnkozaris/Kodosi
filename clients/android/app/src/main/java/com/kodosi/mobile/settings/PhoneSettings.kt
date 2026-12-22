@@ -1,6 +1,5 @@
 package com.kodosi.mobile.settings
 
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
@@ -237,15 +236,9 @@ internal fun LocalNetworkSettings(model: AppModel, permission: RuntimePermission
             leading = { IconTile(AppSymbol.COMPUTER, TileTint.teal) }
         ) {
             if (!granted) {
-                KodosiTextButton(onClick = {
+                KodosiTextButton(stringResource(if (canAsk) R.string.permission_allow else R.string.open_settings)) {
                     model.preferences.localNetworkAsked()
                     permission.request(openSettingsOnSilentReject = true)
-                }) {
-                    Text(
-                        stringResource(
-                            if (canAsk) R.string.permission_allow else R.string.open_settings
-                        )
-                    )
                 }
             }
         }

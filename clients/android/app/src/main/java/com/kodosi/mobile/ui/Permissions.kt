@@ -194,25 +194,17 @@ internal fun rememberLocalNetworkGate(
             stringResource(title),
             stringResource(reason),
             stringResource(R.string.local_network_continue),
-            {
-                asking = false
+            { asking = false },
+            decline = {
                 if (rememberDecline) preferences.localNetworkAsked() else declined = true
                 val action = pending
                 pending = null
                 action?.invoke()
-            },
-            {
-                asking = false
-                if (permission != null) {
-                    preferences.localNetworkAsked()
-                    permission.request()
-                } else {
-                    val action = pending
-                    pending = null
-                    action?.invoke()
-                }
             }
-        )
+        ) {
+            preferences.localNetworkAsked()
+            permission?.request()
+        }
     }
     return LocalNetworkGate(permission) { action ->
         if (permission != null &&

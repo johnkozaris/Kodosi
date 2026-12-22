@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.dismiss
@@ -52,7 +57,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.kodosi.mobile.R
+import com.kodosi.mobile.runtime.failureOf
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,7 +76,7 @@ fun KodosiNotice(data: SnackbarData) {
     ) {
         Text(data.visuals.message, Modifier.weight(1f), style = KodosiType.callout, color = colors.ink)
         data.visuals.actionLabel?.let { label ->
-            KodosiTextButton(onClick = data::performAction) { Text(label) }
+            KodosiTextButton(label, onClick = data::performAction)
         }
         ActionIcon(AppSymbol.CLOSE, R.string.close, data::dismiss)
     }
@@ -76,32 +84,33 @@ fun KodosiNotice(data: SnackbarData) {
 
 @Composable
 fun KodosiDialog(
-    onDismissRequest: () -> Unit,
-    title: @Composable () -> Unit,
-    confirmButton: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-    text: (@Composable () -> Unit)? = null,
-    dismissButton: (@Composable () -> Unit)? = null,
-    properties: DialogProperties = DialogProperties()
+    title: String,
+    close: () -> Unit,
+    keys: @Composable () -> Unit,
+    secure: Boolean = false,
+    content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val colors = KodosiTheme.colors
     val density = LocalDensity.current
-    Dialog(onDismissRequest, properties = properties) {
+    val policy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
+    Dialog(close, DialogProperties(securePolicy = policy)) {
         UndimmedOnPaper()
         CompositionLocalProvider(LocalDensity provides density, LocalContentColor provides colors.ink) {
             Column(
-                modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxWidth()
+                Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxWidth()
                     .raised(colors, RoundedCornerShape(Radius.sheet), elevation = Elevation.FLOATING)
                     .padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Box(Modifier.semantics(mergeDescendants = true) { heading() }) {
-                    ProvideTextStyle(KodosiType.title, title)
-                }
-                text?.let {
-                    Box(Modifier.weight(1f, fill = false).fillMaxWidth()) {
-                        CompositionLocalProvider(LocalContentColor provides colors.inkMuted) {
-                            ProvideTextStyle(KodosiType.body, it)
+                Text(title, Modifier.semantics { heading() }, style = KodosiType.title)
+                content?.let {
+                    CompositionLocalProvider(LocalContentColor provides colors.inkMuted) {
+                        ProvideTextStyle(KodosiType.body) {
+                            Column(
+                                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                content = it
+                            )
                         }
                     }
                 }
@@ -109,12 +118,124 @@ fun KodosiDialog(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    dismissButton?.invoke()
-                    confirmButton()
-                }
+                ) { keys() }
             }
         }
+    }
+}
+
+/** Asks before something happens. The dialog closes before anything follows from the answer. */
+@Composable
+fun ConfirmDialog(
+    title: String,
+    message: String,
+    action: String,
+    close: () -> Unit,
+    destructive: Boolean = false,
+    decline: () -> Unit = {},
+    confirm: () -> Unit
+) {
+    val refuse = {
+        close()
+        decline()
+    }
+    KodosiDialog(title, refuse, keys = {
+        KodosiTextButton(stringResource(R.string.cancel), onClick = refuse)
+        KodosiButton(
+            action,
+            {
+                close()
+                confirm()
+            },
+            kind = if (destructive) ButtonKind.DANGER else ButtonKind.PRIMARY
+        )
+    }) { Text(message) }
+}
+
+/** Something that a person waits for: one at a time, with what went wrong. */
+@Stable
+class Work internal constructor(private val scope: CoroutineScope, private val didNotWork: String) {
+    var busy by mutableStateOf(false)
+        private set
+    var failure by mutableStateOf<String?>(null)
+        private set
+
+    fun start(steps: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        failure = null
+        scope.launch {
+            try {
+                failure = failureOf(didNotWork) { steps() }
+            } finally {
+                busy = false
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberWork(): Work {
+    val scope = rememberCoroutineScope()
+    val didNotWork = stringResource(R.string.did_not_work)
+    return remember { Work(scope, didNotWork) }
+}
+
+/** A dialog that does something. It stays until that worked, and says when it did not. */
+@Composable
+fun WorkDialog(
+    title: String,
+    action: String,
+    work: Work,
+    close: () -> Unit,
+    start: () -> Unit,
+    ready: Boolean = true,
+    destructive: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    KodosiDialog(title, { if (!work.busy) close() }, keys = {
+        KodosiTextButton(stringResource(R.string.cancel), enabled = !work.busy, onClick = close)
+        KodosiButton(
+            action,
+            start,
+            kind = if (destructive) ButtonKind.DANGER else ButtonKind.PRIMARY,
+            enabled = ready && !work.busy
+        )
+    }) {
+        content()
+        work.failure?.let { ErrorNote(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        if (work.busy) ProgressCaption(stringResource(R.string.working))
+    }
+}
+
+@Composable
+fun TextEntryDialog(
+    title: String,
+    label: String,
+    initial: String = "",
+    action: String = stringResource(R.string.save),
+    allowBlank: Boolean = false,
+    extra: (@Composable () -> Unit)? = null,
+    close: () -> Unit,
+    submit: suspend (String) -> Unit
+) {
+    val text = rememberTextFieldState(initial)
+    val work = rememberWork()
+    WorkDialog(
+        title,
+        action,
+        work,
+        close,
+        start = {
+            work.start {
+                submit(text.text.toString())
+                close()
+            }
+        },
+        ready = allowBlank || text.text.isNotBlank()
+    ) {
+        KodosiField(text, label = label, enabled = !work.busy)
+        extra?.invoke()
     }
 }
 
