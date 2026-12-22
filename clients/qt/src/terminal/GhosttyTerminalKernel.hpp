@@ -10,6 +10,7 @@
 
 #include <expected>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -101,10 +102,10 @@ struct TerminalClipboardOperation {
 
 using TerminalClipboardOperations = std::vector<TerminalClipboardOperation>;
 
-void appendClipboardOperation(
-    TerminalClipboardOperations& operations,
-    TerminalClipboardOperation operation);
+/// Keeps the last text for each clipboard. A program that asks sees what was written before.
+void appendClipboardOperation(TerminalClipboardOperations& operations, TerminalClipboardOperation operation);
 
+/// One terminal of Ghostty, for the threads of the runtime that write into it and the window that shows it.
 class GhosttyTerminalKernel final {
 public:
     struct Failure {
@@ -126,30 +127,19 @@ public:
     explicit GhosttyTerminalKernel(TerminalKernelSettings settings = {});
     ~GhosttyTerminalKernel();
 
-    GhosttyTerminalKernel(const GhosttyTerminalKernel&) = delete;
-    GhosttyTerminalKernel& operator=(const GhosttyTerminalKernel&) = delete;
-    GhosttyTerminalKernel(GhosttyTerminalKernel&&) = delete;
-    GhosttyTerminalKernel& operator=(GhosttyTerminalKernel&&) = delete;
-
     [[nodiscard]] Result installCheckpoint(const TerminalCheckpoint& checkpoint);
     /// Answers whether there is something new to show.
     [[nodiscard]] std::expected<bool, Failure> writeData(const TerminalData& data);
     [[nodiscard]] Result latestFrame();
     [[nodiscard]] TerminalClipboardOperations takeClipboardOperations();
-    [[nodiscard]] Result applyResize(
-        std::uint64_t atSequence,
-        std::uint16_t rows,
-        std::uint16_t columns,
-        std::uint32_t cellWidth,
-        std::uint32_t cellHeight);
+    [[nodiscard]] Result applyResize(std::uint64_t atSequence, std::uint16_t rows, std::uint16_t columns,
+        std::uint32_t cellWidth, std::uint32_t cellHeight);
     [[nodiscard]] std::expected<QByteArray, Failure> encodeKey(TerminalKeyEvent event);
     [[nodiscard]] std::expected<QByteArray, Failure> encodePaste(QByteArray text);
     [[nodiscard]] std::expected<QByteArray, Failure> encodeMouse(TerminalMouseEvent event);
     [[nodiscard]] Result scroll(TerminalScroll scroll);
     [[nodiscard]] std::expected<QString, Failure> linkAt(
-        std::uint64_t viewportRevision,
-        std::uint16_t column,
-        std::uint16_t row);
+        std::uint64_t viewportRevision, std::uint16_t column, std::uint16_t row);
     [[nodiscard]] Result pressSelection(std::uint64_t viewportRevision, const TerminalSelectionPress& press);
     [[nodiscard]] Result dragSelection(std::uint64_t viewportRevision, const TerminalSelectionDrag& drag);
     void releaseSelection();
@@ -163,8 +153,14 @@ public:
     [[nodiscard]] bool compressHistory();
 
 private:
-    class Impl;
-    std::unique_ptr<Impl> m_impl;
+    /// Everything that one checkpoint brings. The next one takes its place.
+    struct Screen;
+
+    [[nodiscard]] bool ready() const;
+
+    mutable std::mutex m_mutex;
+    TerminalKernelSettings m_settings;
+    std::unique_ptr<Screen> m_screen;
 };
 
 }

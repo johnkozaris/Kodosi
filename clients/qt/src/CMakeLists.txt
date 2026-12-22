@@ -210,7 +210,6 @@ qt_add_library(kodosi-terminal-kernel STATIC
     terminal/TerminalAccessibility.cpp
     terminal/TerminalAccessibility.hpp
     terminal/GhosttyCall.hpp
-    terminal/GhosttyHandle.hpp
     terminal/GhosttyTerminalKernel.cpp
     terminal/GhosttyTerminalKernel.hpp
     terminal/TerminalInbox.cpp

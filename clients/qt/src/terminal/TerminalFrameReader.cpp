@@ -1,8 +1,6 @@
 #include "terminal/TerminalFrameReader.hpp"
 #include "terminal/GhosttyCall.hpp"
-#include "terminal/GhosttyHandle.hpp"
 
-#include <iterator>
 #include <memory>
 #include <utility>
 
@@ -25,22 +23,6 @@ static_assert(static_cast<int>(TerminalCursorStyle::HollowBlock) == GHOSTTY_CURS
 QColor color(const GhosttyColorRgb value)
 {
     return {value.r, value.g, value.b};
-}
-
-std::expected<QString, Failure> readGrapheme(const GhosttyRenderStateRowCells cells)
-{
-    const auto utf8 = bytesOf(u"grapheme", maximumGraphemeBytes,
-        [cells](std::uint8_t* const bytes, const std::size_t size, std::size_t* const written) {
-            GhosttyBuffer buffer {.ptr = bytes, .cap = size, .len = 0};
-            const auto result = ghostty_render_state_row_cells_get(
-                cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8, &buffer);
-            *written = buffer.len;
-            return result;
-        });
-    if (!utf8) {
-        return std::unexpected(utf8.error());
-    }
-    return QString::fromUtf8(*utf8);
 }
 
 std::optional<Qt::CursorShape> programPointer(const GhosttyMouseShape shape)
@@ -105,317 +87,159 @@ std::optional<Qt::CursorShape> programPointer(const GhosttyMouseShape shape)
     return Qt::ArrowCursor;
 }
 
-std::optional<std::chrono::steady_clock::time_point> advanceImageAnimations(
-    const GhosttyTerminal terminal)
+/// The moment that the pictures of the terminal change next.
+std::optional<std::chrono::steady_clock::time_point> advanceImageAnimations(GhosttyTerminal terminal)
 {
     using std::chrono::milliseconds;
     using std::chrono::steady_clock;
     GhosttyKittyGraphics graphics = nullptr;
-    const auto now = std::chrono::duration_cast<milliseconds>(
-        steady_clock::now().time_since_epoch());
+    const auto now = std::chrono::duration_cast<milliseconds>(steady_clock::now().time_since_epoch());
     std::uint64_t next = 0;
-    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics)
-            != GHOSTTY_SUCCESS
-        || graphics == nullptr
-        || ghostty_kitty_graphics_animation_tick(
-               graphics, static_cast<std::uint64_t>(now.count()), &next)
-            != GHOSTTY_SUCCESS) {
+    if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS || graphics == nullptr
+        || ghostty_kitty_graphics_animation_tick(graphics, static_cast<std::uint64_t>(now.count()), &next) != GHOSTTY_SUCCESS)
         return std::nullopt;
-    }
-    return steady_clock::time_point {milliseconds {next}};
+    return steady_clock::time_point { milliseconds { next } };
 }
 
-}
-
-ViewCapture captureView(
-    const GhosttyTerminal terminal,
-    const GhosttyRenderState renderState,
-    TerminalImages& images)
+/// The color that the cell has itself, or the usual one.
+QColor colorOf(GhosttyRenderStateRowCells cell, GhosttyRenderStateRowCellsData which, const QColor& usual)
 {
-    const auto update = ghostty_render_state_update(renderState, terminal);
-    if (update != GHOSTTY_SUCCESS) {
-        return ghosttyFailed(u"render-state update", update);
-    }
-    GhosttyTerminalScrollbar scrollbar {};
-    bool mouseTracking = false;
-    GhosttyMouseShape mouseShape = GHOSTTY_MOUSE_SHAPE_TEXT;
-    const GhosttyTerminalData keys[] {
-        GHOSTTY_TERMINAL_DATA_SCROLLBAR,
-        GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING,
-        GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE,
-    };
-    void* values[] {&scrollbar, &mouseTracking, &mouseShape};
-    const auto result = ghostty_terminal_get_multi(terminal, std::size(keys), keys, values, nullptr);
-    if (result != GHOSTTY_SUCCESS) {
-        return ghosttyFailed(u"terminal view metadata", result);
-    }
-    bool mouseShiftCapture = false;
-    if (mouseTracking) {
-        const auto capture = ghostty_terminal_get(
-            terminal, GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE, &mouseShiftCapture);
-        if (capture != GHOSTTY_SUCCESS && capture != GHOSTTY_NO_VALUE) {
-            return ghosttyFailed(u"terminal shift capture", capture);
-        }
-    }
-    return CapturedView {
-        scrollbar,
-        images.capture(terminal, renderState),
-        std::nullopt,
-        mouseTracking,
-        mouseShiftCapture,
-        programPointer(mouseShape),
-    };
+    GhosttyColorRgb own {};
+    return ghostty_render_state_row_cells_get(cell, which, &own) == GHOSTTY_SUCCESS ? color(own) : usual;
 }
 
-GhosttyTerminalKernel::Result buildFrame(
-    const GhosttyRenderState renderState,
-    const CapturedView& view,
-    const std::uint64_t nextSequence,
-    const std::uint64_t viewportRevision,
-    const std::uint64_t displayRevision)
+std::expected<TerminalCell, Failure> readCell(GhosttyRenderStateRowCells cell, const TerminalFrame& frame)
 {
-    std::uint16_t columns = 0;
-    std::uint16_t rows = 0;
+    GhosttyStyle style {};
+    GhosttyCell raw = 0;
+    auto wide = GHOSTTY_CELL_WIDE_NARROW;
+    bool hyperlink = false;
+    auto result = each(ghostty_render_state_row_cells_get, cell,
+        { { GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style }, { GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw } });
+    if (result == GHOSTTY_SUCCESS)
+        result = each(ghostty_cell_get, raw, { { GHOSTTY_CELL_DATA_WIDE, &wide }, { GHOSTTY_CELL_DATA_HAS_HYPERLINK, &hyperlink } });
+    if (result != GHOSTTY_SUCCESS)
+        return ghosttyFailed(u"terminal cell", result);
+    const auto has = [&style](GhosttyStyleFlags flag) { return (style.flags & flag) != 0; };
+    TerminalCell read {
+        .grapheme = {},
+        .foreground = colorOf(cell, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, frame.foreground),
+        .background = colorOf(cell, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, frame.background),
+        .bold = has(GHOSTTY_STYLE_FLAG_BOLD),
+        .italic = has(GHOSTTY_STYLE_FLAG_ITALIC),
+        .strikethrough = has(GHOSTTY_STYLE_FLAG_STRIKETHROUGH),
+        .overline = has(GHOSTTY_STYLE_FLAG_OVERLINE),
+        .underline = GHOSTTY_STYLE_UNDERLINE(style),
+        .width = static_cast<std::uint8_t>(wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : wide == GHOSTTY_CELL_WIDE_NARROW ? 1 : 0),
+        .hyperlink = hyperlink,
+    };
+    if (has(GHOSTTY_STYLE_FLAG_INVERSE))
+        std::swap(read.foreground, read.background);
+    if (has(GHOSTTY_STYLE_FLAG_FAINT))
+        read.foreground.setAlpha(160);
+    if (has(GHOSTTY_STYLE_FLAG_INVISIBLE))
+        return read;
+    const auto utf8 = bytesOf(u"grapheme", maximumGraphemeBytes, [cell](std::uint8_t* bytes, std::size_t size, std::size_t* written) {
+        GhosttyBuffer buffer { .ptr = bytes, .cap = size, .len = 0 };
+        const auto result = ghostty_render_state_row_cells_get(cell, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8, &buffer);
+        *written = buffer.len;
+        return result;
+    });
+    if (!utf8)
+        return std::unexpected(utf8.error());
+    read.grapheme = QString::fromUtf8(*utf8);
+    return read;
+}
+
+}
+
+FrameRead beginFrame(GhosttyTerminal terminal, GhosttyRenderState renderState, TerminalImages& images,
+    std::optional<std::chrono::steady_clock::time_point> holdUntil)
+{
+    auto frame = std::make_shared<TerminalFrame>();
+    frame->refreshAt = holdUntil ? holdUntil : advanceImageAnimations(terminal);
+    auto pointer = GHOSTTY_MOUSE_SHAPE_TEXT;
+    auto result = ghostty_render_state_update(renderState, terminal);
+    if (result == GHOSTTY_SUCCESS) {
+        result = each(ghostty_terminal_get, terminal,
+            { { GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &frame->mouseTracking }, { GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE, &pointer } });
+    }
+    if (result == GHOSTTY_SUCCESS && frame->mouseTracking) {
+        const auto capture = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE, &frame->mouseShiftCapture);
+        result = capture == GHOSTTY_NO_VALUE ? GHOSTTY_SUCCESS : capture;
+    }
+    if (result != GHOSTTY_SUCCESS)
+        return ghosttyFailed(u"terminal view", result);
+    frame->programPointer = programPointer(pointer);
+    frame->images = images.capture(terminal, renderState);
+    return frame;
+}
+
+FrameRead readCells(GhosttyRenderState renderState, std::shared_ptr<TerminalFrame> frame)
+{
     GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
     GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
-    const GhosttyRenderStateData keys[] {
-        GHOSTTY_RENDER_STATE_DATA_COLS,
-        GHOSTTY_RENDER_STATE_DATA_ROWS,
-        GHOSTTY_RENDER_STATE_DATA_COLORS,
-        GHOSTTY_RENDER_STATE_DATA_CURSOR,
-    };
-    void* values[] {&columns, &rows, &colors, &cursor};
-    std::size_t written = 0;
-    const auto stateResult = ghostty_render_state_get_multi(
-        renderState,
-        std::size(keys),
-        keys,
-        values,
-        &written);
-    if (stateResult != GHOSTTY_SUCCESS || written != std::size(keys)) {
-        return ghosttyFailed(u"render-state metadata", stateResult);
+    RowIteratorHandle rows;
+    RowCellsHandle cells;
+    auto result = ghostty_render_state_row_iterator_new(nullptr, std::out_ptr(rows));
+    if (result == GHOSTTY_SUCCESS)
+        result = ghostty_render_state_row_cells_new(nullptr, std::out_ptr(cells));
+    auto* row = rows.get();
+    auto* cell = cells.get();
+    if (result == GHOSTTY_SUCCESS) {
+        result = each(ghostty_render_state_get, renderState,
+            { { GHOSTTY_RENDER_STATE_DATA_COLS, &frame->columns }, { GHOSTTY_RENDER_STATE_DATA_ROWS, &frame->rows },
+                { GHOSTTY_RENDER_STATE_DATA_COLORS, &colors }, { GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor },
+                { GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &row } });
     }
+    if (result != GHOSTTY_SUCCESS)
+        return ghosttyFailed(u"terminal grid", result);
+    const auto size = static_cast<qsizetype>(frame->columns) * frame->rows;
+    if (size > maximumVisibleCells)
+        return refused(Failure::Code::ResourceLimit, u"The terminal has more cells than Kodosi can show."_s);
 
-    const auto cellCount = static_cast<std::uint64_t>(columns) * rows;
-    if (cellCount > static_cast<std::uint64_t>(maximumVisibleCells)) {
-        return refused(Failure::Code::ResourceLimit, u"Terminal viewport exceeds the native renderer cell limit."_s);
-    }
-
-    auto frame = std::make_shared<TerminalFrame>();
-    frame->columns = columns;
-    frame->rows = rows;
-    frame->nextSequence = nextSequence;
-    frame->viewportRevision = viewportRevision;
-    frame->displayRevision = displayRevision;
     frame->foreground = color(colors.foreground);
     frame->background = color(colors.background);
-    frame->cursorColor = color(
-        colors.cursor_has_value ? colors.cursor : colors.foreground);
+    frame->cursorColor = color(colors.cursor_has_value ? colors.cursor : colors.foreground);
     frame->cursor = {
         .visible = cursor.visible && cursor.viewport_has_value,
         .blinking = cursor.blinking,
         .wideTail = cursor.wide_tail,
-        .column = cursor.viewport_has_value ? cursor.viewport_x : std::uint16_t {0},
-        .row = cursor.viewport_has_value ? cursor.viewport_y : std::uint16_t {0},
+        .column = cursor.viewport_has_value ? cursor.viewport_x : std::uint16_t { 0 },
+        .row = cursor.viewport_has_value ? cursor.viewport_y : std::uint16_t { 0 },
         .style = static_cast<TerminalCursorStyle>(cursor.visual_style),
     };
-    frame->scroll = {
-        .totalRows = view.scrollbar.total,
-        .viewportOffset = view.scrollbar.offset,
-        .viewportRows = view.scrollbar.len,
-    };
-    frame->images = view.images;
-    frame->refreshAt = view.refreshAt;
-    frame->mouseTracking = view.mouseTracking;
-    frame->mouseShiftCapture = view.mouseShiftCapture;
-    frame->programPointer = view.programPointer;
-    frame->cells.reserve(static_cast<qsizetype>(cellCount));
-    frame->wrappedRows.reserve(rows);
-
-    RowIteratorHandle rowsIterator;
-    auto result = ghostty_render_state_row_iterator_new(nullptr, std::out_ptr(rowsIterator));
-    if (result != GHOSTTY_SUCCESS) {
-        return ghosttyFailed(u"row iterator creation", result);
-    }
-    auto* iterator = rowsIterator.get();
-    result = ghostty_render_state_get(
-        renderState,
-        GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR,
-        &iterator);
-    if (result != GHOSTTY_SUCCESS) {
-        return ghosttyFailed(u"row iterator binding", result);
-    }
-
-    RowCellsHandle rowCells;
-    result = ghostty_render_state_row_cells_new(nullptr, std::out_ptr(rowCells));
-    if (result != GHOSTTY_SUCCESS) {
-        return ghosttyFailed(u"cell iterator creation", result);
-    }
-
-    auto* cells = rowCells.get();
-    std::uint16_t row = 0;
-    while (ghostty_render_state_row_iterator_next(iterator)) {
-        if (row >= rows) {
-            return refused(Failure::Code::GhosttyRejected, u"Ghostty render state yielded too many rows."_s);
-        }
-
-        GhosttyRenderStateRowSelection selection =
-            GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
-        const auto selectionResult = ghostty_render_state_row_get(
-            iterator,
-            GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION,
-            &selection);
-        if (selectionResult != GHOSTTY_SUCCESS && selectionResult != GHOSTTY_NO_VALUE) {
-            return ghosttyFailed(u"row selection", selectionResult);
-        }
-
-        GhosttyRow rawRow = 0;
+    frame->cells.reserve(size);
+    frame->wrappedRows.reserve(frame->rows);
+    while (ghostty_render_state_row_iterator_next(row)) {
+        GhosttyRenderStateRowSelection selection = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
+        const bool selected
+            = ghostty_render_state_row_get(row, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS;
+        GhosttyRow raw = 0;
         bool wrapped = false;
-        result = ghostty_render_state_row_get(
-            iterator,
-            GHOSTTY_RENDER_STATE_ROW_DATA_RAW,
-            &rawRow);
-        if (result == GHOSTTY_SUCCESS) {
-            result = ghostty_row_get(rawRow, GHOSTTY_ROW_DATA_WRAP, &wrapped);
-        }
-        if (result != GHOSTTY_SUCCESS) {
-            return ghosttyFailed(u"row wrap", result);
-        }
+        result = each(ghostty_render_state_row_get, row,
+            { { GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &raw }, { GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cell } });
+        if (result == GHOSTTY_SUCCESS)
+            result = ghostty_row_get(raw, GHOSTTY_ROW_DATA_WRAP, &wrapped);
+        if (result != GHOSTTY_SUCCESS)
+            return ghosttyFailed(u"terminal row", result);
         frame->wrappedRows.push_back(wrapped);
-
-        result = ghostty_render_state_row_get(
-            iterator,
-            GHOSTTY_RENDER_STATE_ROW_DATA_CELLS,
-            &cells);
-        if (result != GHOSTTY_SUCCESS) {
-            return ghosttyFailed(u"row cells", result);
+        for (std::uint16_t column = 0; ghostty_render_state_row_cells_next(cell); ++column) {
+            auto read = readCell(cell, *frame);
+            if (!read)
+                return std::unexpected(std::move(read.error()));
+            read->selected = selected && column >= selection.start_x && column <= selection.end_x;
+            frame->cells.push_back(std::move(*read));
         }
-
-        std::uint16_t column = 0;
-        while (ghostty_render_state_row_cells_next(cells)) {
-            if (column >= columns) {
-                return refused(Failure::Code::GhosttyRejected, u"Ghostty render state yielded too many columns."_s);
-            }
-
-            auto grapheme = readGrapheme(cells);
-            if (!grapheme) {
-                return std::unexpected(grapheme.error());
-            }
-
-            GhosttyStyle style {};
-            result = ghostty_render_state_row_cells_get(
-                cells,
-                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
-                &style);
-            if (result != GHOSTTY_SUCCESS) {
-                return ghosttyFailed(u"cell style", result);
-            }
-
-            GhosttyColorRgb foreground {};
-            const auto foregroundResult = ghostty_render_state_row_cells_get(
-                cells,
-                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR,
-                &foreground);
-            if (foregroundResult != GHOSTTY_SUCCESS && foregroundResult != GHOSTTY_NO_VALUE) {
-                return ghosttyFailed(u"cell foreground", foregroundResult);
-            }
-
-            GhosttyColorRgb background {};
-            const auto backgroundResult = ghostty_render_state_row_cells_get(
-                cells,
-                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR,
-                &background);
-            if (backgroundResult != GHOSTTY_SUCCESS && backgroundResult != GHOSTTY_NO_VALUE) {
-                return ghosttyFailed(u"cell background", backgroundResult);
-            }
-
-            GhosttyCell rawCell = 0;
-            result = ghostty_render_state_row_cells_get(
-                cells,
-                GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW,
-                &rawCell);
-            if (result != GHOSTTY_SUCCESS) {
-                return ghosttyFailed(u"raw cell", result);
-            }
-            GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-            result = ghostty_cell_get(rawCell, GHOSTTY_CELL_DATA_WIDE, &wide);
-            if (result != GHOSTTY_SUCCESS) {
-                return ghosttyFailed(u"cell width", result);
-            }
-            bool hyperlink = false;
-            result = ghostty_cell_get(rawCell, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &hyperlink);
-            if (result != GHOSTTY_SUCCESS) {
-                return ghosttyFailed(u"cell hyperlink", result);
-            }
-
-            auto cellForeground = foregroundResult == GHOSTTY_SUCCESS
-                ? color(foreground)
-                : frame->foreground;
-            auto cellBackground = backgroundResult == GHOSTTY_SUCCESS
-                ? color(background)
-                : frame->background;
-            const auto styled = [&style](const GhosttyStyleFlags flag) {
-                return (style.flags & flag) != 0;
-            };
-            if (styled(GHOSTTY_STYLE_FLAG_INVERSE)) {
-                std::swap(cellForeground, cellBackground);
-            }
-            if (styled(GHOSTTY_STYLE_FLAG_FAINT)) {
-                cellForeground.setAlpha(160);
-            }
-
-            frame->cells.push_back({
-                .grapheme = styled(GHOSTTY_STYLE_FLAG_INVISIBLE) ? QString {} : *grapheme,
-                .foreground = cellForeground,
-                .background = cellBackground,
-                .bold = styled(GHOSTTY_STYLE_FLAG_BOLD),
-                .italic = styled(GHOSTTY_STYLE_FLAG_ITALIC),
-                .invisible = styled(GHOSTTY_STYLE_FLAG_INVISIBLE),
-                .strikethrough = styled(GHOSTTY_STYLE_FLAG_STRIKETHROUGH),
-                .overline = styled(GHOSTTY_STYLE_FLAG_OVERLINE),
-                .selected = selectionResult == GHOSTTY_SUCCESS
-                    && column >= selection.start_x
-                    && column <= selection.end_x,
-                .underline = GHOSTTY_STYLE_UNDERLINE(style),
-                .width = wide == GHOSTTY_CELL_WIDE_WIDE ? std::uint8_t {2}
-                    : (wide == GHOSTTY_CELL_WIDE_NARROW ? std::uint8_t {1}
-                                                       : std::uint8_t {0}),
-                .hyperlink = hyperlink,
-            });
-            ++column;
-        }
-        if (column != columns) {
-            return refused(Failure::Code::GhosttyRejected, u"Ghostty render row width does not match its metadata."_s);
-        }
-        ++row;
+        if (frame->cells.size() != frame->wrappedRows.size() * frame->columns)
+            break;
     }
-    if (row != rows || frame->cells.size() != static_cast<qsizetype>(cellCount)) {
-        return refused(Failure::Code::GhosttyRejected, u"Ghostty render grid dimensions do not match its metadata."_s);
-    }
-
+    if (frame->wrappedRows.size() != frame->rows || frame->cells.size() != size)
+        return refused(Failure::Code::GhosttyRejected, u"The terminal does not have as many cells as it says."_s);
     result = ghostty_render_state_clean(renderState);
-    if (result != GHOSTTY_SUCCESS) {
+    if (result != GHOSTTY_SUCCESS)
         return ghosttyFailed(u"render-state clean", result);
-    }
     return frame;
-}
-
-GhosttyTerminalKernel::Result extractFrame(
-    const GhosttyTerminal terminal,
-    const GhosttyRenderState renderState,
-    TerminalImages& images,
-    const std::uint64_t nextSequence,
-    const std::uint64_t viewportRevision,
-    const std::uint64_t displayRevision,
-    std::optional<std::chrono::steady_clock::time_point> holdUntil)
-{
-    const auto refreshAt = holdUntil ? holdUntil : advanceImageAnimations(terminal);
-    auto view = captureView(terminal, renderState, images);
-    if (!view) {
-        return std::unexpected(view.error());
-    }
-    view->refreshAt = refreshAt;
-    return buildFrame(renderState, *view, nextSequence, viewportRevision, displayRevision);
 }
 
 }
