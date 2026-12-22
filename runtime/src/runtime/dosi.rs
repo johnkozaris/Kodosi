@@ -613,9 +613,7 @@ impl Runtime {
         F: Future<Output = Message> + Send + 'static,
     {
         let chat = self.dosi_chat();
-        let messages = chat.sender();
-        let reply = request(self.network.clone(), chat.generation());
-        tokio::spawn(async move { drop(messages.send(reply.await).await) });
+        chat.deliver(request(self.network.clone(), chat.generation()));
     }
 
     #[cfg(feature = "host")]
