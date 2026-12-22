@@ -145,11 +145,6 @@ struct Bridge<'a> {
     pipe: PipeEnds,
 }
 
-enum Step {
-    Said(Option<String>),
-    Sent(Option<Vec<u8>>),
-}
-
 impl Bridge<'_> {
     async fn save(&mut self, file: &Path, out: &Path) -> Result<Vec<PathBuf>, Text> {
         let mut count = self.count().await?;
@@ -206,12 +201,8 @@ impl Bridge<'_> {
 
     async fn answer(&mut self, word: &str) -> Result<String, Text> {
         loop {
-            let step = tokio::select! {
-                message = self.page.message() => Step::Said(message),
-                frame = self.pipe.receiver.recv() => Step::Sent(frame),
-            };
-            match step {
-                Step::Said(message) => {
+            tokio::select! {
+                message = self.page.message() => {
                     let message = message.ok_or_else(|| Text::plain("The browser stopped."))?;
                     let (head, rest) = message.split_once(' ').unwrap_or((&message, ""));
                     match head {
@@ -230,7 +221,7 @@ impl Bridge<'_> {
                         _ => {}
                     }
                 }
-                Step::Sent(frame) => {
+                frame = self.pipe.receiver.recv() => {
                     let frame = frame.ok_or_else(|| Text::plain("The document closed."))?;
                     let data = super::BASE64.encode(frame);
                     self.ask(&format!("kodosiRender.deliver({})", json!(data)))

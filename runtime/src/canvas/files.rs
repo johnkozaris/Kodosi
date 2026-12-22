@@ -551,11 +551,7 @@ async fn examine(path: PathBuf) -> Result<Examined, Text> {
     if !metadata.is_file() {
         return Err(Text::plain(format!("{shown} is not a file.")));
     }
-    let most = if page_source(&path) {
-        MOST_PAGE_SOURCE
-    } else {
-        MOST_FILE_BYTES
-    };
+    let most = most_of(&path);
     if metadata.len() > most {
         return Err(Text::plain(format!(
             "{shown} has {} MB. The canvas takes files up to {} MB.",
@@ -603,19 +599,13 @@ async fn load(
     name: String,
 ) -> Result<(Bytes, String, Seen, Option<DocumentView>), Text> {
     tokio::task::spawn_blocking(move || {
-        let most = if page_source(&path) {
-            MOST_PAGE_SOURCE
-        } else {
-            MOST_FILE_BYTES
-        };
-        let file = std::fs::File::open(&path)
-            .map_err(|_| text!("{name} could not be read.", name = &name))?;
-        let seen = file
-            .metadata()
-            .map_err(|_| text!("{name} could not be read.", name = &name))?;
+        let most = most_of(&path);
+        let unreadable = |_| text!("{name} could not be read.", name = &name);
+        let file = std::fs::File::open(&path).map_err(unreadable)?;
+        let seen = file.metadata().map_err(unreadable)?;
         let mut source = Vec::new();
         std::io::Read::read_to_end(&mut std::io::Read::take(file, most + 1), &mut source)
-            .map_err(|_| text!("{name} could not be read.", name = &name))?;
+            .map_err(unreadable)?;
         if source.len() as u64 > most {
             return Err(text!(
                 "{name} grew past {most} MB.",
@@ -636,6 +626,15 @@ async fn load(
 
 fn page_source(path: &Path) -> bool {
     kind_of(path) == Some(CanvasKind::Page) && !is_html(path)
+}
+
+/// The canvas writes a page from the whole source, so that has a smaller limit.
+fn most_of(path: &Path) -> u64 {
+    if page_source(path) {
+        MOST_PAGE_SOURCE
+    } else {
+        MOST_FILE_BYTES
+    }
 }
 
 fn is_html(path: &Path) -> bool {

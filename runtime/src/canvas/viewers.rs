@@ -9,10 +9,17 @@ use crate::{desktop::Viewer, terminal::SentFile, text::Text};
 
 type Reply<T> = oneshot::Sender<Result<T, Text>>;
 
+/// Who looks at a canvas from other devices, and which of them belong to its owner.
 pub(crate) struct Viewers {
     canvas: CanvasHandle,
-    connected: HashMap<Uuid, (String, String, CancellationToken)>,
+    connected: HashMap<Uuid, Connected>,
     owner: Option<String>,
+}
+
+struct Connected {
+    user: String,
+    device: String,
+    lifetime: CancellationToken,
 }
 
 impl Viewers {
@@ -25,15 +32,15 @@ impl Viewers {
     }
 
     pub(crate) fn reset(&mut self, owner: Option<String>) {
-        for (_, (_, _, lifetime)) in self.connected.drain() {
-            lifetime.cancel();
+        for (_, viewer) in self.connected.drain() {
+            viewer.lifetime.cancel();
         }
         self.owner = owner;
     }
 
     pub(crate) fn prune(&mut self) {
         self.connected
-            .retain(|_, (_, _, lifetime)| !lifetime.is_cancelled());
+            .retain(|_, viewer| !viewer.lifetime.is_cancelled());
     }
 
     pub(crate) fn connect(
@@ -51,22 +58,27 @@ impl Viewers {
             || self.connected.contains_key(&connection);
         if room {
             self.disconnect(connection);
-            self.connected.insert(connection, (user, device, lifetime));
+            let viewer = Connected {
+                user,
+                device,
+                lifetime,
+            };
+            self.connected.insert(connection, viewer);
         }
         room
     }
 
     pub(crate) fn disconnect(&mut self, connection: Uuid) {
-        if let Some((_, _, lifetime)) = self.connected.remove(&connection) {
-            lifetime.cancel();
+        if let Some(viewer) = self.connected.remove(&connection) {
+            viewer.lifetime.cancel();
         }
     }
 
     pub(crate) fn users(&self) -> impl Iterator<Item = &String> {
         self.connected
             .values()
-            .filter(|(_, _, life)| !life.is_cancelled())
-            .map(|(user, _, _)| user)
+            .filter(|viewer| !viewer.lifetime.is_cancelled())
+            .map(|viewer| &viewer.user)
     }
 
     pub(crate) const fn owner(&self) -> Option<&String> {
@@ -78,21 +90,21 @@ impl Viewers {
     }
 
     fn owner_device(&self, connection: Uuid) -> Option<Viewer> {
-        let (user, device, lifetime) = self.connected.get(&connection)?;
-        (self.owner.as_ref() == Some(user) && !device.is_empty() && !lifetime.is_cancelled()).then(
-            || Viewer::Remote {
-                connection,
-                device: device.clone(),
-                lifetime: lifetime.clone(),
-            },
-        )
+        let viewer = self.connected.get(&connection)?;
+        let owns = self.owner.as_ref() == Some(&viewer.user)
+            && !viewer.device.is_empty()
+            && !viewer.lifetime.is_cancelled();
+        owns.then(|| Viewer::Remote {
+            connection,
+            device: viewer.device.clone(),
+            lifetime: viewer.lifetime.clone(),
+        })
     }
 
     pub(crate) fn person(&self, connection: Uuid) -> String {
         self.connected
             .get(&connection)
-            .map(|(user, _, _)| user.clone())
-            .unwrap_or_else(|| connection.to_string())
+            .map_or_else(|| connection.to_string(), |viewer| viewer.user.clone())
     }
 
     pub(crate) fn open(&self, connection: Uuid, key: String, name: String, reply: Reply<PipeEnds>) {
