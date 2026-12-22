@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { type CellUpdate, cellPatch, cellValue } from "./cells";
-import { type Change, SheetFitting, syncLooks, touches } from "./change";
+import { type Change, SheetFitting, syncLooks, touches, typedIn } from "./change";
 import type { Look } from "./look";
 
 test("typing that arrived in the rich text body survives submission and can be cleared", () => {
@@ -136,4 +136,25 @@ test("incoming look updates register newly assigned style indices and flag unkno
       record,
     ),
   ).toBe(false);
+});
+
+test("what was typed can still be read when its edits no longer fit the file", () => {
+  const typed = (sheet: string, ...cells: object[]) =>
+    ({
+      kind: "cells",
+      sheet,
+      cells: cells.map((cell) => ({ row: 0, column: 0, ...cell })),
+    }) as Change;
+  const deleted: Change = { kind: "rows", sheet: "s", at: 4, count: -1 };
+  const group: Change = {
+    kind: "group",
+    changes: [typed("s", { value: "first" }), deleted, typed("s", { value: 0 }, { value: null })],
+  };
+  expect(typedIn([group, deleted, typed("s", { formula: "A1+1", value: 2 })])).toBe(
+    "first\n0\n=A1+1",
+  );
+  const fitting = new SheetFitting(["s"], [], []);
+  fitting.fit(typed("s", { value: "stays" }));
+  fitting.fit(typed("gone", { value: "in a removed sheet" }));
+  expect(typedIn(fitting.lost)).toBe("in a removed sheet");
 });

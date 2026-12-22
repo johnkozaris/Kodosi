@@ -254,7 +254,7 @@ function sameLook(a: Look | undefined, b: Look | undefined): boolean {
 
 export class SheetFitting {
   private readonly held: Set<string>;
-  lost = false;
+  readonly lost: Change[] = [];
 
   private readonly old: readonly (Look | undefined)[];
   private readonly current: readonly Look[];
@@ -286,7 +286,7 @@ export class SheetFitting {
   fit(change: Change): Change | null {
     switch (change.kind) {
       case "cells":
-        if (!this.held.has(change.sheet)) return this.gone();
+        if (!this.held.has(change.sheet)) return this.gone(change);
         return { ...change, cells: change.cells.map((cell) => this.restoreStyle(cell)) };
       case "group": {
         const changes = change.changes.flatMap((inner) => this.fit(inner) ?? []);
@@ -298,18 +298,33 @@ export class SheetFitting {
         return change;
       case "removeSheet":
         if (!this.held.has(change.sheet)) return null;
-        if (this.held.size === 1) return this.gone();
+        if (this.held.size === 1) return this.gone(change);
         this.held.delete(change.sheet);
         return change;
       default:
-        return this.held.has(change.sheet) ? change : this.gone();
+        return this.held.has(change.sheet) ? change : this.gone(change);
     }
   }
 
-  private gone(): null {
-    this.lost = true;
+  private gone(change: Change): null {
+    this.lost.push(change);
     return null;
   }
+}
+
+/** What was typed in these edits, each cell on its own line. */
+export function typedIn(changes: readonly Change[]): string {
+  return changes
+    .flatMap((change) => {
+      if (change.kind === "group") return typedIn(change.changes) || [];
+      if (change.kind !== "cells") return [];
+      return change.cells.flatMap(({ value, formula }) => {
+        if (formula) return `=${formula}`;
+        if (value == null) return [];
+        return typeof value === "object" ? value.error : String(value);
+      });
+    })
+    .join("\n");
 }
 
 export function withoutSheet(change: Change, sheet: string): Change | null {

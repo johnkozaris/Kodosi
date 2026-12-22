@@ -102,6 +102,7 @@ import {
   type Snapshot,
   syncLooks,
   touches,
+  typedIn,
   withoutSheet,
 } from "./change";
 import { SheetControl } from "./control";
@@ -445,6 +446,7 @@ class XlsxEditor implements Editor, Pictures {
   load(raw: unknown, person: Person, sent: Sent): void {
     const snapshot = raw as Snapshot;
     if (this.held.includes("answer")) this.outbox.answered();
+    const unanswered = this.outbox.unanswered();
     const dropped = this.outbox.loaded(sent);
     if (dropped) this.outbox.clear();
     const fitting = new SheetFitting(
@@ -453,7 +455,8 @@ class XlsxEditor implements Editor, Pictures {
       snapshot.looks,
     );
     this.outbox.move((change) => fitting.fit(change));
-    if (dropped || fitting.lost) this.status.kept("");
+    const lost = dropped ? unanswered : fitting.lost;
+    if (lost.length > 0) this.status.kept(typedIn(lost));
     const selected = this.workbookChanged ? this.here : null;
     this.univer?.univer.dispose();
     this.worker?.terminate();
