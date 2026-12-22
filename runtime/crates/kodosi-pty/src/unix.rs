@@ -1,3 +1,5 @@
+//! The terminal of a program on Unix.
+
 use std::{
     env, io,
     os::fd::{AsFd, AsRawFd, OwnedFd},
@@ -6,7 +8,6 @@ use std::{
     time::Duration,
 };
 
-use crate::{KodosiError, Result};
 use nix::{
     errno::Errno,
     pty::openpty,
@@ -24,8 +25,15 @@ use tokio::{
 };
 
 use super::{
-    Foreground, ProcessStart, ShutdownStage, Start, Transfer, WaitOutcome, program_identity,
+    Foreground, KodosiError, Result, ShutdownStage, Start, Transfer, WaitOutcome, program_identity,
     prompt_marks,
+};
+
+mod processes;
+pub use processes::{open_files, process_group, process_session, process_start};
+use processes::{
+    process_arguments, process_belongs_to_session, process_details, process_directory,
+    session_processes, variable,
 };
 
 static OPEN_PTY: Mutex<()> = Mutex::new(());
@@ -310,6 +318,7 @@ impl KodosiPty {
 
 #[cfg(target_os = "macos")]
 const NO_FREE_PTY: Errno = Errno::ENXIO;
+
 #[cfg(not(target_os = "macos"))]
 const NO_FREE_PTY: Errno = Errno::ENOSPC;
 
@@ -319,104 +328,6 @@ fn open_failure(error: Errno) -> KodosiError {
     } else {
         io::Error::from(error).into()
     }
-}
-
-fn process_belongs_to_session(process: i32, session: u32) -> bool {
-    process > 0
-        && process != unistd::getpid().as_raw()
-        && unistd::getsid(Some(Pid::from_raw(process)))
-            .is_ok_and(|sid| u32::try_from(sid.as_raw()) == Ok(session))
-}
-
-#[cfg(target_os = "linux")]
-fn session_processes(session: u32) -> io::Result<Vec<i32>> {
-    let mut processes = Vec::new();
-    for entry in std::fs::read_dir("/proc")? {
-        let entry = entry?;
-        let Some(pid) = entry
-            .file_name()
-            .to_str()
-            .and_then(|name| name.parse().ok())
-        else {
-            continue;
-        };
-        if process_belongs_to_session(pid, session)
-            && process_is_live(std::fs::read_to_string(entry.path().join("stat")))?
-        {
-            processes.push(pid);
-        }
-    }
-    Ok(processes)
-}
-
-#[cfg(target_os = "linux")]
-fn process_is_live(stat: io::Result<String>) -> io::Result<bool> {
-    match stat {
-        Ok(stat) => {
-            let state = stat
-                .rsplit_once(')')
-                .and_then(|(_, fields)| fields.split_whitespace().next());
-            Ok(!matches!(state, Some("Z" | "X")))
-        }
-        Err(error)
-            if error.kind() == io::ErrorKind::NotFound
-                || error.raw_os_error() == Some(libc::ESRCH) =>
-        {
-            Ok(false)
-        }
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => Ok(true),
-        Err(error) => Err(error),
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn session_processes(session: u32) -> io::Result<Vec<i32>> {
-    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
-    if count < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let mut capacity = usize::try_from(count).unwrap_or(0).saturating_add(256);
-    let pids = loop {
-        let mut pids = vec![0_i32; capacity];
-        let bytes = i32::try_from(std::mem::size_of_val(pids.as_slice()))
-            .map_err(|_| io::Error::other("process list exceeds its native bound"))?;
-        let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
-        if count < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let count =
-            usize::try_from(count).map_err(|_| io::Error::other("invalid process count"))?;
-        if count < capacity {
-            pids.truncate(count);
-            break pids;
-        }
-        capacity = capacity
-            .checked_mul(2)
-            .filter(|value| *value <= 1_048_576)
-            .ok_or_else(|| io::Error::other("process list did not stabilize"))?;
-    };
-    let mut processes = Vec::new();
-    for pid in pids {
-        if !process_belongs_to_session(pid, session) {
-            continue;
-        }
-        let mut info = libc::proc_bsdinfo::default();
-        let size = i32::try_from(std::mem::size_of_val(&info))
-            .map_err(|_| io::Error::other("invalid native process info size"))?;
-        let read = unsafe {
-            libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size)
-        };
-        if read != size {
-            if process_belongs_to_session(pid, session) {
-                processes.push(pid);
-            }
-            continue;
-        }
-        if info.pbi_status != libc::SZOMB {
-            processes.push(pid);
-        }
-    }
-    Ok(processes)
 }
 
 impl Drop for KodosiPty {
@@ -474,293 +385,6 @@ fn resolve_program(program: &Path, working_dir: Option<&Path>) -> Option<PathBuf
         }
     }
     None
-}
-
-#[cfg(target_os = "linux")]
-fn process_directory(pid: u32) -> Option<PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn process_directory(pid: u32) -> Option<PathBuf> {
-    let mut info = libc::proc_vnodepathinfo::default();
-    let size = i32::try_from(std::mem::size_of_val(&info)).ok()?;
-    let result = unsafe {
-        libc::proc_pidinfo(
-            i32::try_from(pid).ok()?,
-            libc::PROC_PIDVNODEPATHINFO,
-            0,
-            (&raw mut info).cast(),
-            size,
-        )
-    };
-    if result != size {
-        return None;
-    }
-    vnode_path(&info.pvi_cdir)
-}
-
-#[cfg(target_os = "macos")]
-fn vnode_path(vnode: &libc::vnode_info_path) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt as _;
-    let bytes = vnode
-        .vip_path
-        .iter()
-        .flatten()
-        .take_while(|byte| **byte != 0)
-        .map(|byte| byte.to_ne_bytes()[0])
-        .collect::<Vec<_>>();
-    (!bytes.is_empty()).then(|| PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-}
-
-const MAX_OPEN_FILES: usize = 16_384;
-
-#[cfg(target_os = "macos")]
-const MAX_GROUP_PROCESSES: usize = 1024;
-
-#[cfg(target_os = "macos")]
-const PROC_PIDFDVNODEPATHINFO: i32 = 2;
-
-#[cfg(target_os = "macos")]
-#[derive(Default)]
-#[repr(C)]
-struct VnodeFileInfo {
-    _file: [u64; 3],
-    vnode: libc::vnode_info_path,
-}
-
-#[cfg(target_os = "macos")]
-pub fn open_files(group: u32) -> Option<Vec<PathBuf>> {
-    let mut pids = vec![0_i32; MAX_GROUP_PROCESSES];
-    let bytes = i32::try_from(std::mem::size_of_val(pids.as_slice())).ok()?;
-    let count = unsafe {
-        libc::proc_listpgrppids(i32::try_from(group).ok()?, pids.as_mut_ptr().cast(), bytes)
-    };
-    pids.truncate(usize::try_from(count).ok()?);
-    Some(
-        pids.into_iter()
-            .flat_map(process_files)
-            .take(MAX_OPEN_FILES)
-            .collect(),
-    )
-}
-
-#[cfg(target_os = "macos")]
-fn process_files(pid: i32) -> Vec<PathBuf> {
-    let entry = std::mem::size_of::<libc::proc_fdinfo>();
-    let needed =
-        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
-    let entries = usize::try_from(needed).unwrap_or(0) / entry;
-    let mut descriptors = vec![libc::proc_fdinfo::default(); entries.min(MAX_OPEN_FILES)];
-    let Ok(bytes) = i32::try_from(std::mem::size_of_val(descriptors.as_slice())) else {
-        return Vec::new();
-    };
-    let filled = unsafe {
-        libc::proc_pidinfo(
-            pid,
-            libc::PROC_PIDLISTFDS,
-            0,
-            descriptors.as_mut_ptr().cast(),
-            bytes,
-        )
-    };
-    descriptors.truncate(usize::try_from(filled).unwrap_or(0) / entry);
-    descriptors
-        .iter()
-        .filter(|descriptor| i32::try_from(descriptor.proc_fdtype) == Ok(libc::PROX_FDTYPE_VNODE))
-        .filter_map(|descriptor| {
-            let mut info = VnodeFileInfo::default();
-            let size = i32::try_from(std::mem::size_of_val(&info)).ok()?;
-            let read = unsafe {
-                libc::proc_pidfdinfo(
-                    pid,
-                    descriptor.proc_fd,
-                    PROC_PIDFDVNODEPATHINFO,
-                    (&raw mut info).cast(),
-                    size,
-                )
-            };
-            (read == size).then(|| vnode_path(&info.vnode)).flatten()
-        })
-        .collect()
-}
-
-#[cfg(target_os = "linux")]
-pub fn open_files(group: u32) -> Option<Vec<PathBuf>> {
-    let processes = std::fs::read_dir("/proc").ok()?;
-    Some(
-        processes
-            .flatten()
-            .filter(|process| {
-                process
-                    .file_name()
-                    .to_str()
-                    .and_then(|name| name.parse().ok())
-                    .and_then(process_group)
-                    == Some(group)
-            })
-            .filter_map(|process| std::fs::read_dir(process.path().join("fd")).ok())
-            .flat_map(|descriptors| {
-                descriptors
-                    .flatten()
-                    .filter_map(|descriptor| std::fs::read_link(descriptor.path()).ok())
-            })
-            .filter(|path| path.is_absolute())
-            .take(MAX_OPEN_FILES)
-            .collect(),
-    )
-}
-
-#[cfg(target_os = "linux")]
-fn process_arguments(pid: u32) -> Option<Vec<String>> {
-    Some(strings(
-        &std::fs::read(format!("/proc/{pid}/cmdline")).ok()?,
-    ))
-}
-
-#[cfg(target_os = "linux")]
-fn process_details(pid: u32) -> Option<(Vec<String>, Vec<String>)> {
-    Some((
-        process_arguments(pid)?,
-        strings(&std::fs::read(format!("/proc/{pid}/environ")).ok()?),
-    ))
-}
-
-#[cfg(target_os = "linux")]
-fn strings(bytes: &[u8]) -> Vec<String> {
-    bytes
-        .split(|byte| *byte == 0)
-        .filter(|part| !part.is_empty())
-        .map(|part| String::from_utf8_lossy(part).into_owned())
-        .collect()
-}
-
-#[cfg(target_os = "macos")]
-fn process_arguments(pid: u32) -> Option<Vec<String>> {
-    process_strings(pid, false).map(|(arguments, _)| arguments)
-}
-
-#[cfg(target_os = "macos")]
-fn process_details(pid: u32) -> Option<(Vec<String>, Vec<String>)> {
-    process_strings(pid, true)
-}
-
-#[cfg(target_os = "macos")]
-fn process_strings(pid: u32, include_environment: bool) -> Option<(Vec<String>, Vec<String>)> {
-    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid as i32];
-    let mut needed = 0;
-    let sized = unsafe {
-        libc::sysctl(
-            mib.as_mut_ptr(),
-            3,
-            std::ptr::null_mut(),
-            &raw mut needed,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if sized != 0 || needed < 4 {
-        return None;
-    }
-    let mut length = needed.min(256 * 1024);
-    let mut bytes = vec![0_u8; length];
-    let result = unsafe {
-        libc::sysctl(
-            mib.as_mut_ptr(),
-            3,
-            bytes.as_mut_ptr().cast(),
-            &raw mut length,
-            std::ptr::null_mut(),
-            0,
-        )
-    };
-    if result != 0 || length < 4 {
-        return None;
-    }
-    bytes.truncate(length);
-    let count = i32::from_ne_bytes(bytes[..4].try_into().ok()?);
-    if !(1..=4096).contains(&count) {
-        return None;
-    }
-    let mut cursor = 4 + bytes[4..].iter().position(|byte| *byte == 0)?;
-    while bytes.get(cursor) == Some(&0) {
-        cursor += 1;
-    }
-    let mut arguments = Vec::with_capacity(usize::try_from(count).ok()?);
-    for _ in 0..count {
-        let end = cursor + bytes.get(cursor..)?.iter().position(|byte| *byte == 0)?;
-        arguments.push(String::from_utf8_lossy(&bytes[cursor..end]).into_owned());
-        cursor = end + 1;
-    }
-    if !include_environment {
-        return Some((arguments, Vec::new()));
-    }
-    let mut environment = Vec::new();
-    while let Some(rest) = bytes.get(cursor..) {
-        let length = rest
-            .iter()
-            .position(|byte| *byte == 0)
-            .unwrap_or(rest.len());
-        if length == 0 {
-            break;
-        }
-        environment.push(String::from_utf8_lossy(&rest[..length]).into_owned());
-        cursor += length + 1;
-    }
-    Some((arguments, environment))
-}
-
-fn variable(environment: &[String], name: &str) -> Option<String> {
-    environment
-        .iter()
-        .find_map(|entry| entry.strip_prefix(name)?.strip_prefix('='))
-        .map(str::to_owned)
-}
-
-pub fn process_start(pid: u32) -> Option<ProcessStart> {
-    let (arguments, environment) = process_details(pid)?;
-    Some(ProcessStart {
-        program: process_program(pid)?,
-        arguments,
-        variables: environment
-            .iter()
-            .filter_map(|entry| entry.split_once('='))
-            .map(|(name, value)| (name.to_owned(), value.to_owned()))
-            .collect(),
-        directory: process_directory(pid)?,
-    })
-}
-
-#[cfg(target_os = "linux")]
-fn process_program(pid: u32) -> Option<PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
-}
-
-#[cfg(target_os = "macos")]
-fn process_program(pid: u32) -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStringExt as _;
-    let mut path = vec![0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
-    let length = unsafe {
-        libc::proc_pidpath(
-            i32::try_from(pid).ok()?,
-            path.as_mut_ptr().cast(),
-            u32::try_from(path.len()).ok()?,
-        )
-    };
-    path.truncate(usize::try_from(length).ok().filter(|length| *length > 0)?);
-    Some(PathBuf::from(std::ffi::OsString::from_vec(path)))
-}
-
-pub fn process_session(pid: u32) -> Option<u32> {
-    unistd::getsid(Some(Pid::from_raw(i32::try_from(pid).ok()?)))
-        .ok()
-        .and_then(|session| u32::try_from(session.as_raw()).ok())
-}
-
-pub fn process_group(pid: u32) -> Option<u32> {
-    unistd::getpgid(Some(Pid::from_raw(i32::try_from(pid).ok()?)))
-        .ok()
-        .and_then(|group| u32::try_from(group.as_raw()).ok())
 }
 
 fn foreground_process_group(terminal: impl AsFd) -> Option<u32> {

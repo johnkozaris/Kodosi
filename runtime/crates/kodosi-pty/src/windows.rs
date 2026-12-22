@@ -1,169 +1,58 @@
+//! The terminal of a program on Windows.
+
 use std::{
-    collections::{BTreeMap, HashMap},
-    ffi::{OsStr, OsString, c_void},
+    collections::HashMap,
+    ffi::{OsStr, c_void},
     io::{self, PipeReader, PipeWriter, Read as _, Write as _},
     os::windows::{
-        ffi::{OsStrExt as _, OsStringExt as _},
+        ffi::OsStrExt as _,
         io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle},
     },
     path::{Path, PathBuf},
     ptr,
-    sync::{Mutex, OnceLock, PoisonError, mpsc as std_mpsc},
+    sync::{Mutex, PoisonError, mpsc as std_mpsc},
     time::Duration,
 };
 
 use tokio::sync::{mpsc, oneshot};
-use windows_sys::{
-    Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation},
-    Win32::{
-        Foundation::{ERROR_MORE_DATA, HANDLE, LocalFree, WAIT_OBJECT_0},
-        System::{
-            Console::{COORD, HPCON, SetConsoleCtrlHandler},
-            Diagnostics::Debug::ReadProcessMemory,
-            JobObjects::{
-                AssignProcessToJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST,
-                JobObjectBasicProcessIdList, QueryInformationJobObject, TerminateJobObject,
-            },
-            LibraryLoader::{
-                GetProcAddress, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
-                LoadLibraryExW,
-            },
-            Threading::{
-                CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
-                DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
-                InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, OpenProcess,
-                PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_BASIC_INFORMATION,
-                PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION,
-                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ, QueryFullProcessImageNameW,
-                ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess,
-                UpdateProcThreadAttribute, WaitForSingleObject,
-            },
+use windows_sys::Win32::{
+    Foundation::{ERROR_MORE_DATA, WAIT_OBJECT_0},
+    System::{
+        Console::{HPCON, SetConsoleCtrlHandler},
+        JobObjects::{
+            AssignProcessToJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
+            QueryInformationJobObject, TerminateJobObject,
         },
-        UI::Shell::CommandLineToArgvW,
+        Threading::{
+            CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
+            DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+            InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+            PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, ResumeThread,
+            STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
+            WaitForSingleObject,
+        },
     },
 };
 
-use super::{
-    Foreground, ProcessStart, ShutdownStage, Start, Transfer, WaitOutcome, program_identity,
-};
-use crate::{KodosiError, Result};
+use super::{Foreground, KodosiError, Result, ShutdownStage, Start, Transfer, WaitOutcome};
 
-const PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES: u32 = 0x08;
+mod conpty;
+mod processes;
+mod program;
+
+use conpty::{Console, PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES, conpty, hresult, size};
+use processes::image_identity;
+pub use processes::process_start;
+use program::{command_line, environment_block, is_system_bash, resolve_program};
+
 const READ_BYTES: usize = 64 * 1024;
 const THREAD_STACK: usize = 64 * 1024;
 const POLL: Duration = Duration::from_millis(20);
 const MAX_JOB_PROCESSES: usize = 4096;
 const OPAQUE_SHELLS: [&str; 2] = ["ssh", "wsl"];
 
-type CreateFn = unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> i32;
-type ResizeFn = unsafe extern "system" fn(HPCON, COORD) -> i32;
-type ReleaseFn = unsafe extern "system" fn(HPCON) -> i32;
-type CloseFn = unsafe extern "system" fn(HPCON);
-
-#[derive(Debug)]
-struct Conpty {
-    create: CreateFn,
-    resize: ResizeFn,
-    release: ReleaseFn,
-    close: CloseFn,
-}
-
-fn conpty() -> Result<&'static Conpty> {
-    static API: OnceLock<std::result::Result<Conpty, String>> = OnceLock::new();
-    API.get_or_init(load_conpty)
-        .as_ref()
-        .map_err(|message| KodosiError::Spawn(message.clone()))
-}
-
-fn conpty_directory() -> Option<PathBuf> {
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|executable| executable.parent().map(Path::to_path_buf))
-        .filter(|directory| directory.join("conpty.dll").is_file());
-    beside.or_else(|| {
-        std::env::var_os("KODOSI_CONPTY_DIR")
-            .map(PathBuf::from)
-            .filter(|directory| directory.is_absolute() && directory.join("conpty.dll").is_file())
-    })
-}
-
-fn load_conpty() -> std::result::Result<Conpty, String> {
-    let path = conpty_directory()
-        .ok_or("conpty.dll is missing; reinstall Kodosi")?
-        .join("conpty.dll");
-    let module = unsafe {
-        LoadLibraryExW(
-            wide(path.as_os_str()).as_ptr(),
-            ptr::null_mut(),
-            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
-        )
-    };
-    if module.is_null() {
-        return Err(format!(
-            "could not load {}: {}",
-            path.display(),
-            io::Error::last_os_error()
-        ));
-    }
-    let symbol = |name: &'static [u8]| {
-        unsafe { GetProcAddress(module, name.as_ptr()) }.ok_or_else(|| {
-            format!(
-                "conpty.dll has no {}",
-                String::from_utf8_lossy(&name[..name.len() - 1])
-            )
-        })
-    };
-    unsafe {
-        Ok(Conpty {
-            create: std::mem::transmute::<unsafe extern "system" fn() -> isize, CreateFn>(symbol(
-                b"ConptyCreatePseudoConsole\0",
-            )?),
-            resize: std::mem::transmute::<unsafe extern "system" fn() -> isize, ResizeFn>(symbol(
-                b"ConptyResizePseudoConsole\0",
-            )?),
-            release: std::mem::transmute::<unsafe extern "system" fn() -> isize, ReleaseFn>(
-                symbol(b"ConptyReleasePseudoConsole\0")?,
-            ),
-            close: std::mem::transmute::<unsafe extern "system" fn() -> isize, CloseFn>(symbol(
-                b"ConptyClosePseudoConsole\0",
-            )?),
-        })
-    }
-}
-
-fn hresult(code: i32) -> io::Result<()> {
-    if code >= 0 {
-        return Ok(());
-    }
-    let code = code.cast_unsigned();
-    Err(if code & 0xFFFF_0000 == 0x8007_0000 {
-        io::Error::from_raw_os_error((code & 0xFFFF).cast_signed())
-    } else {
-        io::Error::other(format!("ConPTY failed with 0x{code:08X}"))
-    })
-}
-
 fn wide(value: &OsStr) -> Vec<u16> {
     value.encode_wide().chain(std::iter::once(0)).collect()
-}
-
-fn size(rows: u16, cols: u16) -> COORD {
-    COORD {
-        X: i16::try_from(cols.max(1)).unwrap_or(i16::MAX),
-        Y: i16::try_from(rows.max(1)).unwrap_or(i16::MAX),
-    }
-}
-
-#[derive(Debug)]
-struct Console {
-    api: &'static Conpty,
-    handle: HPCON,
-}
-
-impl Drop for Console {
-    fn drop(&mut self) {
-        unsafe { (self.api.close)(self.handle) };
-    }
 }
 
 #[derive(Debug)]
@@ -639,386 +528,4 @@ fn spawn_reader(mut pipe: PipeReader) -> io::Result<mpsc::Receiver<io::Result<Ve
             }
         })?;
     Ok(receiver)
-}
-
-fn resolve_program(program: &Path, working_dir: Option<&Path>) -> Result<PathBuf> {
-    let candidate = if program.is_absolute() {
-        program.to_owned()
-    } else if program.components().count() > 1 {
-        working_dir.map_or_else(|| program.to_owned(), |directory| directory.join(program))
-    } else {
-        program
-            .to_str()
-            .and_then(kodosi_os::process::find_executable)
-            .unwrap_or_default()
-    };
-    if std::fs::symlink_metadata(&candidate).is_ok_and(|metadata| !metadata.is_dir()) {
-        Ok(candidate)
-    } else {
-        Err(KodosiError::Spawn(format!(
-            "command not found: {}",
-            program.display()
-        )))
-    }
-}
-
-fn is_system_bash(program: &Path) -> bool {
-    let Some(root) = std::env::var_os("SystemRoot") else {
-        return false;
-    };
-    program
-        .file_stem()
-        .is_some_and(|stem| stem.eq_ignore_ascii_case("bash"))
-        && program.parent().is_some_and(|parent| {
-            parent
-                .as_os_str()
-                .eq_ignore_ascii_case(Path::new(&root).join("System32"))
-        })
-}
-
-fn is_batch(program: &Path) -> bool {
-    program.extension().is_some_and(|extension| {
-        extension.eq_ignore_ascii_case("cmd") || extension.eq_ignore_ascii_case("bat")
-    })
-}
-
-fn command_line(program: &Path, arguments: &[String]) -> Result<(PathBuf, Vec<u16>)> {
-    let mut line = Vec::new();
-    if !is_batch(program) {
-        push_argument(&mut line, program.as_os_str());
-        for argument in arguments {
-            line.push(u16::from(b' '));
-            push_argument(&mut line, OsStr::new(argument));
-        }
-        line.push(0);
-        return Ok((program.to_owned(), line));
-    }
-    let script = program
-        .to_str()
-        .filter(|script| safe_for_cmd(script) && !script.contains('"'));
-    let Some(script) = script else {
-        return Err(KodosiError::Spawn(format!(
-            "the script path cannot run safely through cmd.exe: {}",
-            program.display()
-        )));
-    };
-    if let Some(argument) = arguments.iter().find(|argument| !safe_for_cmd(argument)) {
-        return Err(KodosiError::Spawn(format!(
-            "the argument cannot pass safely through cmd.exe: {argument}"
-        )));
-    }
-    let shell = std::env::var_os("ComSpec").map_or_else(
-        || {
-            std::env::var_os("SystemRoot")
-                .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
-                .join(r"System32\cmd.exe")
-        },
-        PathBuf::from,
-    );
-    let mut command = format!("\"{script}\"");
-    for argument in arguments {
-        if argument.contains(' ') {
-            command.push_str(" \"");
-            command.push_str(argument);
-            command.push('"');
-        } else {
-            command.push(' ');
-            command.push_str(argument);
-        }
-    }
-    push_argument(&mut line, shell.as_os_str());
-    line.extend(format!(" /d /s /c \"{command}\"").encode_utf16());
-    line.push(0);
-    Ok((shell, line))
-}
-
-fn safe_for_cmd(value: &str) -> bool {
-    !value.is_empty()
-        && value.chars().all(|character| {
-            character.is_alphanumeric() || " _-=.:/\\@+,#~[]{}$'".contains(character)
-        })
-}
-
-fn push_argument(line: &mut Vec<u16>, argument: &OsStr) {
-    let units: Vec<u16> = argument.encode_wide().collect();
-    let space = u16::from(b' ');
-    let tab = u16::from(b'\t');
-    let quote = u16::from(b'"');
-    let backslash = u16::from(b'\\');
-    if !units.is_empty() && !units.iter().any(|unit| [space, tab, quote].contains(unit)) {
-        line.extend(units);
-        return;
-    }
-    line.push(quote);
-    let mut backslashes = 0;
-    for unit in units {
-        if unit == backslash {
-            backslashes += 1;
-        } else {
-            if unit == quote {
-                line.extend(std::iter::repeat_n(backslash, backslashes + 1));
-            }
-            backslashes = 0;
-        }
-        line.push(unit);
-    }
-    line.extend(std::iter::repeat_n(backslash, backslashes));
-    line.push(quote);
-}
-
-fn environment_block(
-    inherited: impl IntoIterator<Item = (OsString, OsString)>,
-    overrides: &[(&str, &str)],
-) -> Vec<u16> {
-    let mut variables: BTreeMap<String, (OsString, OsString)> = BTreeMap::new();
-    for (key, value) in inherited {
-        let name = key.to_string_lossy().to_uppercase();
-        if !name.is_empty() && name != "TERMINFO" {
-            variables.insert(name, (key, value));
-        }
-    }
-    for (key, value) in super::TERMINAL_VARIABLES.iter().chain(overrides).copied() {
-        variables.insert(key.to_uppercase(), (key.into(), value.into()));
-    }
-    let mut block = Vec::new();
-    for (key, value) in variables.values() {
-        block.extend(key.encode_wide());
-        block.push(u16::from(b'='));
-        block.extend(value.encode_wide());
-        block.push(0);
-    }
-    block.push(0);
-    block
-}
-
-fn image_identity(pid: u32) -> Option<&'static str> {
-    let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
-    let path = image_path(&process)?;
-    let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
-    program_identity(&[stem])
-}
-
-fn open_process(pid: u32, access: u32) -> Option<OwnedHandle> {
-    let handle = unsafe { OpenProcess(access, 0, pid) };
-    (!handle.is_null()).then(|| unsafe { OwnedHandle::from_raw_handle(handle) })
-}
-
-fn image_path(process: &OwnedHandle) -> Option<PathBuf> {
-    let mut buffer = [0u16; 1024];
-    let mut length = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
-    if unsafe {
-        QueryFullProcessImageNameW(
-            process.as_raw_handle(),
-            PROCESS_NAME_WIN32,
-            buffer.as_mut_ptr(),
-            &raw mut length,
-        )
-    } == 0
-    {
-        return None;
-    }
-    Some(PathBuf::from(OsString::from_wide(
-        buffer.get(..usize::try_from(length).ok()?)?,
-    )))
-}
-
-const PARAMETERS: usize = 0x20;
-const FOLDER: usize = 0x38;
-const COMMAND_LINE: usize = 0x70;
-const VARIABLES: usize = 0x80;
-const VARIABLES_SIZE: usize = 0x3F0;
-const MOST_VARIABLES: usize = 4 * 1024 * 1024;
-
-pub fn process_start(pid: u32) -> Option<ProcessStart> {
-    let process = open_process(pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ)?;
-    let program = image_path(&process)?;
-    let mut basic = PROCESS_BASIC_INFORMATION::default();
-    let mut returned = 0;
-    let status = unsafe {
-        NtQueryInformationProcess(
-            process.as_raw_handle(),
-            ProcessBasicInformation,
-            (&raw mut basic).cast(),
-            u32::try_from(size_of_val(&basic)).ok()?,
-            &raw mut returned,
-        )
-    };
-    if status < 0 {
-        return None;
-    }
-    let memory = Memory(process);
-    let parameters = word(
-        &memory.read(basic.PebBaseAddress.addr() + PARAMETERS, 8)?,
-        0,
-    )?;
-    let header = memory.read(parameters, VARIABLES_SIZE + 8)?;
-    let variables = memory.read_some(
-        word(&header, VARIABLES)?,
-        word(&header, VARIABLES_SIZE)?.min(MOST_VARIABLES),
-    )?;
-    Some(ProcessStart {
-        program,
-        arguments: split_command_line(&memory.text(&header, COMMAND_LINE)?)?,
-        variables: variable_pairs(&variables),
-        directory: PathBuf::from(OsString::from_wide(&memory.text(&header, FOLDER)?)),
-    })
-}
-
-struct Memory(OwnedHandle);
-
-impl Memory {
-    fn read(&self, address: usize, length: usize) -> Option<Vec<u8>> {
-        self.read_some(address, length)
-            .filter(|bytes| bytes.len() == length)
-    }
-
-    // `ReadProcessMemory` fails on a partial read across unmapped pages but still sets `read`.
-    fn read_some(&self, address: usize, length: usize) -> Option<Vec<u8>> {
-        let mut bytes = vec![0; length];
-        let mut read = 0;
-        unsafe {
-            ReadProcessMemory(
-                self.0.as_raw_handle(),
-                ptr::without_provenance(address),
-                bytes.as_mut_ptr().cast(),
-                length,
-                &raw mut read,
-            )
-        };
-        bytes.truncate(read);
-        (read > 0).then_some(bytes)
-    }
-
-    fn text(&self, header: &[u8], place: usize) -> Option<Vec<u16>> {
-        let length = usize::from(u16::from_ne_bytes(
-            header.get(place..place + 2)?.try_into().ok()?,
-        ));
-        if length == 0 {
-            return Some(Vec::new());
-        }
-        Some(wide_units(&self.read(word(header, place + 8)?, length)?))
-            .filter(|text| !text.contains(&0))
-    }
-}
-
-fn word(bytes: &[u8], place: usize) -> Option<usize> {
-    Some(usize::from_ne_bytes(
-        bytes.get(place..place + 8)?.try_into().ok()?,
-    ))
-}
-
-fn wide_units(bytes: &[u8]) -> Vec<u16> {
-    bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|pair| u16::from_ne_bytes(*pair))
-        .collect()
-}
-
-fn split_command_line(line: &[u16]) -> Option<Vec<String>> {
-    if line.is_empty() {
-        return Some(Vec::new());
-    }
-    let line: Vec<u16> = line.iter().copied().chain(std::iter::once(0)).collect();
-    let mut count = 0;
-    let list = unsafe { CommandLineToArgvW(line.as_ptr(), &raw mut count) };
-    if list.is_null() {
-        return None;
-    }
-    let arguments = (0..usize::try_from(count).ok()?)
-        .map(|index| {
-            let argument = unsafe { *list.add(index) };
-            let mut length = 0;
-            while unsafe { *argument.add(length) } != 0 {
-                length += 1;
-            }
-            String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(argument, length) })
-        })
-        .collect();
-    unsafe { LocalFree(list.cast()) };
-    Some(arguments)
-}
-
-fn variable_pairs(block: &[u8]) -> Vec<(String, String)> {
-    wide_units(block)
-        .split(|unit| *unit == 0)
-        .take_while(|entry| !entry.is_empty())
-        .filter_map(|entry| {
-            let entry = String::from_utf16_lossy(entry);
-            let (name, value) = entry.split_once('=')?;
-            (!name.is_empty()).then(|| (name.to_owned(), value.to_owned()))
-        })
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn arguments(line: &[u16]) -> String {
-        String::from_utf16_lossy(&line[..line.len() - 1])
-    }
-
-    #[test]
-    fn arguments_are_quoted_as_windows_reads_them() {
-        let mut line = Vec::new();
-        for (argument, expected) in [
-            ("plain", "plain"),
-            ("two words", "\"two words\""),
-            ("", "\"\""),
-            (r#"say "hi""#, r#""say \"hi\"""#),
-            (r"C:\path with space\", r#""C:\path with space\\""#),
-        ] {
-            line.clear();
-            push_argument(&mut line, OsStr::new(argument));
-            assert_eq!(String::from_utf16_lossy(&line), expected);
-        }
-    }
-
-    #[test]
-    fn batch_launchers_run_through_cmd_with_safe_arguments_only() {
-        let (application, line) = command_line(
-            Path::new(r"C:\npm\claude.cmd"),
-            &["--resume".into(), "abc-1".into()],
-        )
-        .unwrap();
-        assert!(
-            application
-                .to_string_lossy()
-                .to_ascii_lowercase()
-                .ends_with("cmd.exe")
-        );
-        assert!(arguments(&line).ends_with(r#" /d /s /c ""C:\npm\claude.cmd" --resume abc-1""#));
-        for unsafe_argument in ["a&b", "%PATH%", "a|b", "a\"b", "!x!", "a^b", "a<b", ""] {
-            assert!(
-                command_line(Path::new(r"C:\npm\claude.cmd"), &[unsafe_argument.into()]).is_err()
-            );
-        }
-        let (application, line) =
-            command_line(Path::new(r"C:\Program Files\PowerShell\7\pwsh.exe"), &[]).unwrap();
-        assert_eq!(
-            application,
-            Path::new(r"C:\Program Files\PowerShell\7\pwsh.exe")
-        );
-        assert_eq!(
-            arguments(&line),
-            r#""C:\Program Files\PowerShell\7\pwsh.exe""#
-        );
-    }
-
-    #[test]
-    fn bare_names_come_from_path_and_never_from_the_folder() {
-        let folder = tempfile::tempdir().unwrap();
-        let shadow = folder.path().join("cmd.exe");
-        std::fs::write(&shadow, b"").unwrap();
-        let resolved = resolve_program(Path::new("cmd"), Some(folder.path())).unwrap();
-        assert_ne!(resolved, shadow);
-        assert!(
-            resolved
-                .file_name()
-                .is_some_and(|name| name.eq_ignore_ascii_case("cmd.exe"))
-        );
-        assert!(resolve_program(Path::new("kodosi-missing-program"), None).is_err());
-    }
 }
