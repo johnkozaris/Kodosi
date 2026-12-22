@@ -74,6 +74,8 @@ Choose the affected checks from [PR CI](../.github/workflows/ci.yml) and the
 - Set `KODOSI_TERMINAL_DEBUG=1` to write the Apple terminal renderer's lifecycle and layout logs to standard error.
 - Windows cross-lint from macOS/Linux: `scripts/ci/check-windows-rust.sh`.
 - Local secret scan (including history): `gitleaks git`.
+- CI also lints the runtime with `-p kodosi-runtime -p kodosi-ffi-c --all-features --lib --bins --tests`.
+- No CI job compiles the Mac app target (`clients/macos/App`), the Mac screen helper, or the browser engine for Mac and Windows. Build them after a change.
 
 ## Release
 
