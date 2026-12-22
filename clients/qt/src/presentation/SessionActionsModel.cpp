@@ -250,21 +250,49 @@ bool SessionActionsModel::createOnBranch(const QString& directory, const QString
 }
 
 bool SessionActionsModel::create(const QString& name, const QString& directory, const QString& command,
-    const QString& prompt, const QString& projectId, const QVariantMap& agent, const QString& computer,
-    const QString& like)
+    const QString& computer, const QString& like)
 {
     QJsonObject line;
     if (!command.trimmed().isEmpty())
         line.insert(QStringLiteral("command"), command.trimmed());
-    if (!agent.isEmpty())
-        line.insert(QStringLiteral("agent"), QJsonObject::fromVariantMap(agent));
-    if (!prompt.trimmed().isEmpty())
-        line.insert(QStringLiteral("prompt"), prompt.trimmed());
     if (!computer.isEmpty())
         line.insert(QStringLiteral("computer"), computer);
     if (!like.isEmpty())
         line.insert(QStringLiteral("like"), like);
-    return !createInternal(name, directory, {}, {}, projectId, {}, line).isEmpty();
+    return !createInternal(name, directory, {}, {}, {}, {}, line).isEmpty();
+}
+
+QString SessionActionsModel::launch(const QString& computer, const QString& directory, const QString& projectId,
+    const QVariantMap& agent, const QString& install)
+{
+    const auto target = m_desktop.launcherTarget();
+    if (busy() || (target.isValid() && target.toString() != computer))
+        return {};
+    using Input = DesktopStateModel::LaunchInput;
+    const auto input = !install.isEmpty() ? Input::Install : agent.isEmpty() ? Input::Command : Input::Prompt;
+    QJsonObject line;
+    if (!computer.isEmpty()) {
+        if (!m_workspace.account().online() || std::ranges::none_of(m_workspace.devices().computers(), [&](const QVariant& entry) {
+                return entry.toMap().value(QStringLiteral("deviceId")).toString() == computer;
+            }))
+            return {};
+        line.insert(QStringLiteral("computer"), computer);
+    }
+    if (input == Input::Install) {
+        line.insert(QStringLiteral("command"), install);
+    } else {
+        const auto words = (input == Input::Command ? m_desktop.launcherCommand() : m_desktop.launcherPrompt()).trimmed();
+        if (!words.isEmpty())
+            line.insert(input == Input::Command ? QStringLiteral("command") : QStringLiteral("prompt"), words);
+        if (input == Input::Prompt)
+            line.insert(QStringLiteral("agent"), QJsonObject::fromVariantMap(agent));
+    }
+    const auto folder = m_desktop.launcherFolders().value(computer, directory).toString();
+    m_desktop.setLauncherFolder(computer, folder);
+    const auto request = createInternal({}, folder, {}, {}, projectId, {}, line);
+    if (!request.isEmpty())
+        m_desktop.submittedLaunch(request, input);
+    return request;
 }
 
 bool SessionActionsModel::createInFolder(const QString& key)
@@ -275,7 +303,7 @@ bool SessionActionsModel::createInFolder(const QString& key)
     if (group == groups.end())
         return false;
     const auto fields = group->toMap();
-    return create({}, fields.value(QStringLiteral("directory")).toString(), {}, {}, {}, {},
+    return create({}, fields.value(QStringLiteral("directory")).toString(), {},
         fields.value(QStringLiteral("computerId")).toString(), fields.value(QStringLiteral("like")).toString());
 }
 

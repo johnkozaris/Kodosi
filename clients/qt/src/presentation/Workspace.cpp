@@ -342,8 +342,10 @@ void Workspace::receiveResult(const QString& type, const QJsonObject& event)
     const auto created = event.value(QStringLiteral("sessionId")).toString();
     if (pending.operation == QStringLiteral("session.create")) {
         m_sessionActions.m_typeAhead.expect(id, created);
-        if (!created.isEmpty())
+        if (!created.isEmpty()) {
+            m_desktop.finishLaunch(id);
             m_sessionActions.completeCreation(created, pending.projectId);
+        }
     }
     if (pending.operation == QStringLiteral("session.attachProject") && !pending.projectId.isEmpty())
         m_sessionActions.showInProject(pending.sessionId, pending.projectId);

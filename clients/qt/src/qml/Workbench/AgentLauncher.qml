@@ -13,8 +13,8 @@ ColumnLayout {
     property bool centered: false
     property bool inSheet: false
     readonly property Look look: KodosiTheme.terminalLook
-    readonly property string folder: Models.DesktopState.launcherFolder
     property string projectId: ""
+    property string launchRequest: ""
     property bool showsAll: false
     property string menuKind: ""
     readonly property var menus: ({
@@ -25,13 +25,14 @@ ColumnLayout {
     readonly property font commandFont: Qt.font({ family: "monospace", pixelSize: KodosiTheme.fontBody, weight: Font.Medium })
     readonly property var computers: Models.Devices.computers
     readonly property var asleep: Models.Devices.asleep
-    readonly property bool picksComputer: computers.length > 0 || asleep.length > 0
-    readonly property string computer: {
-        const wanted = Models.DesktopSettings.lastComputer
-        return computers.some(entry => entry.deviceId === wanted) ? wanted : ""
-    }
-    readonly property string computerName: (computers.find(entry => entry.deviceId === computer) || {}).label || qsTr("This computer")
-    readonly property bool offline: !Models.Account.online && Models.Devices.hasOtherDevices
+    readonly property bool picksComputer: computer.length > 0 || computers.length > 0 || asleep.length > 0
+    readonly property string computer: Models.DesktopState.launcherTarget
+        ?? (computers.some(entry => entry.deviceId === Models.DesktopSettings.lastComputer) ? Models.DesktopSettings.lastComputer : "")
+    readonly property bool available: !computer || (Models.Account.online && computers.some(entry => entry.deviceId === computer))
+    readonly property string computerName: computer
+        ? Models.Devices.devices.find(entry => entry.deviceId === computer)?.label || computer.slice(0, 8)
+        : qsTr("This computer")
+    readonly property bool offline: !available || (!Models.Account.online && Models.Devices.hasOtherDevices)
     readonly property var launcher: Models.Launcher.of(computer)
     readonly property var places: launcher.places
     readonly property var choice: root.launcher.choice
@@ -59,15 +60,15 @@ ColumnLayout {
     readonly property bool offersChat: info !== null && info.chat === true
     readonly property bool chat: plan ? plan.chat === true : false
     readonly property bool ownChat: info !== null && info.ownChat === true
-    readonly property string directory: computer.length > 0 ? Models.DesktopState.launcherRemoteFolders[computer] || (places.recent || [])[0] || ""
-        : folder || Models.DesktopSettings.effectiveWorkingDirectory
+    readonly property string directory: Models.DesktopState.launcherFolders[computer]
+        ?? (computer ? (places.recent || [])[0] || "" : Models.DesktopSettings.effectiveWorkingDirectory)
     readonly property string agentLabel: info ? Models.DesktopSettings.agentLabel(info.agent) : ""
     readonly property string modelTitle: model ? model.label : modelId
     readonly property int effortLevel: efforts.findIndex(entry => entry.id === effortId)
     readonly property string contextLabel: (contexts.find(entry => entry.id === contextId) || {}).label || ""
     readonly property bool takesWords: !info || info.installed
     readonly property bool listsModels: !modelSet || modelSet.models.length > 0
-    readonly property bool ready: !info ? agentId.length === 0 : !info.installed || !!(plan && plan.start)
+    readonly property bool ready: available && (!info ? agentId.length === 0 : info.installed ? !!plan?.start : !!info.install)
     readonly property string hint: !info ? qsTr("Type a command") : qsTr("Type a task")
     readonly property var projects: Models.Projects.projects
     readonly property string projectName: projectId
@@ -92,20 +93,11 @@ ColumnLayout {
         }
     }
     function start(): void {
-        if (!ready)
+        if (!ready || Models.SessionActions.busy)
             return
-        const words = promptInput.text.trim()
         const installed = !!info && info.installed
-        const command = !info ? words : installed ? "" : info.install
-        if (Models.SessionActions.create("", directory, command, installed ? words : "", projectId, installed ? plan.start : ({}), computer)) {
-            projectId = ""
-            if (root.takesWords) {
-                promptInput.clear()
-                if (!Models.DesktopState.launcherCommand && !Models.DesktopState.launcherPrompt)
-                    Models.DesktopState.clearLauncherDraft()
-            }
-            root.started()
-        }
+        launchRequest = Models.SessionActions.launch(computer, directory, projectId, installed ? plan.start : ({}),
+            info && !installed ? info.install : "")
     }
     function accountTitle(entry: var): string {
         return info && entry ? root.launcher.accountTitle(entry.name, info.program) : ""
@@ -186,14 +178,13 @@ ColumnLayout {
                 Models.Devices.wake(id.slice(10))
                 return
             }
-            Models.DesktopSettings.lastComputer = id === "menu.here" ? "" : id
+            const target = id === "menu.here" ? "" : id
+            Models.DesktopState.selectLauncherComputer(target)
+            Models.DesktopSettings.lastComputer = target
         } else if (kind === "project") {
             projectId = id
         } else if (kind === "folder") {
-            if (computer.length > 0)
-                Models.DesktopState.setLauncherRemoteFolder(computer, id)
-            else
-                Models.DesktopState.launcherFolder = id
+            Models.DesktopState.setLauncherFolder(computer, id)
         } else if (kind === "account") {
             if (id === "menu.add") {
                 adding = true
@@ -216,8 +207,13 @@ ColumnLayout {
         closeMenu()
     }
 
-    function askFolders(): void {
+    function refresh(): void {
+        if (!available)
+            return
         root.launcher.listFolders()
+        root.launcher.refresh(false)
+        if (visible)
+            root.launcher.refreshUsage()
     }
 
     spacing: centered ? 24 : 16
@@ -226,26 +222,26 @@ ColumnLayout {
 
     Component.onCompleted: {
         showDraft()
-        askFolders()
-        root.launcher.refresh(false)
-        if (visible)
-            root.launcher.refreshUsage()
+        refresh()
         root.launcher.loadModels(agentId)
     }
     onComputerChanged: {
-        askFolders()
         if (menuKind.length > 0)
             closeMenu()
-        root.launcher.refresh(false)
-        if (visible)
-            root.launcher.refreshUsage()
+        refresh()
     }
+    onAvailableChanged: {
+        if (!available && menuKind && menuKind !== "computer")
+            closeMenu()
+        else if (available && visible)
+            refresh()
+    }
+    onProjectIdChanged: launchRequest = ""
     onUserIdChanged: projectId = ""
     onVisibleChanged: {
+        launchRequest = ""
         if (visible) {
-            askFolders()
-            root.launcher.refresh(false)
-            root.launcher.refreshUsage()
+            refresh()
             focusPrompt()
         }
     }
@@ -270,8 +266,8 @@ ColumnLayout {
         target: Models.DesktopFiles
 
         function onDirectoryPicked(purpose: string, path: string) {
-            if (purpose === "launcher" && root.visible)
-                Models.DesktopState.launcherFolder = path
+            if (purpose === "launcher" && root.visible && !root.computer)
+                Models.DesktopState.setLauncherFolder("", path)
         }
     }
     Connections {
@@ -280,12 +276,19 @@ ColumnLayout {
         function onLauncherDraftChanged() {
             root.showDraft()
         }
+        function onLaunchAccepted(request: string) {
+            if (request === root.launchRequest) {
+                root.launchRequest = ""
+                root.projectId = ""
+                root.started()
+            }
+        }
     }
     Connections {
         target: Qt.application
 
         function onStateChanged() {
-            if (Qt.application.state === Qt.ApplicationActive)
+            if (root.available && Qt.application.state === Qt.ApplicationActive)
                 root.launcher.refresh(false)
         }
     }
@@ -438,6 +441,7 @@ ColumnLayout {
                         }
                     }
                     onClicked: {
+                        Models.DesktopState.selectLauncherComputer(root.computer)
                         root.launcher.chooseAgent(modelData.id)
                         root.focusPrompt()
                     }
@@ -610,7 +614,7 @@ ColumnLayout {
                 }
                 KButton {
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: root.offline
+                    visible: root.offline && !Models.Account.online
                     compact: true
                     terminalLook: root.look
                     variant: KButton.Ghost
@@ -686,6 +690,7 @@ ColumnLayout {
                     PickerKey {
                         id: folderKey
 
+                        enabled: root.available
                         title: folderPicker.folderName(root.directory)
                         open: root.menuKind === "folder"
                         objectName: "launcher.folder"
@@ -866,12 +871,7 @@ ColumnLayout {
                         Accessible.id: objectName
                         Accessible.name: root.info ? qsTr("First prompt") : qsTr("Command")
                         onCommandChanged: root.showDraft()
-                        onTextChanged: {
-                            if (command)
-                                Models.DesktopState.launcherCommand = text
-                            else
-                                Models.DesktopState.launcherPrompt = text
-                        }
+                        onTextChanged: Models.DesktopState.editLauncher(command, text, root.computer, root.directory)
                         onSubmitted: root.start()
                     }
                 }
@@ -964,7 +964,7 @@ ColumnLayout {
         parent: folderKey
         onOpened: {
             folderPicker.reset()
-            root.askFolders()
+            root.launcher.listFolders()
         }
         onClosed: {
             if (root.menuKind === "folder")

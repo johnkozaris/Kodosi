@@ -548,42 +548,52 @@ bool DesktopStateModel::moveStaged(const QString& id, const QString& target)
     step(action);
     return true;
 }
-void DesktopStateModel::setLauncherPrompt(const QString& value)
+void DesktopStateModel::selectLauncherComputer(const QString& computer)
 {
-    if (m_launcherPrompt == value)
+    if (m_launcher.target.isValid() && m_launcher.target.toString() == computer)
         return;
-    m_launcherPrompt = value;
+    m_launcher.target = computer;
+    m_launcher.request.clear();
     emit launcherDraftChanged();
 }
-void DesktopStateModel::setLauncherCommand(const QString& value)
+void DesktopStateModel::setLauncherFolder(const QString& computer, const QString& path)
 {
-    if (m_launcherCommand == value)
-        return;
-    m_launcherCommand = value;
+    m_launcher.folders.insert(computer, path);
+    m_launcher.target = computer;
+    m_launcher.request.clear();
     emit launcherDraftChanged();
 }
-void DesktopStateModel::setLauncherFolder(const QString& value)
+void DesktopStateModel::editLauncher(bool command, const QString& text, const QString& computer, const QString& directory)
 {
-    if (m_launcherFolder == value)
+    auto& field = command ? m_launcher.command : m_launcher.prompt;
+    if (field == text)
         return;
-    m_launcherFolder = value;
-    emit launcherDraftChanged();
+    field = text;
+    // The default folder and preferred computer can both change while the person is typing.
+    setLauncherFolder(computer, directory);
 }
-void DesktopStateModel::setLauncherRemoteFolder(const QString& computer, const QString& path)
+void DesktopStateModel::submittedLaunch(const QString& request, LaunchInput input)
 {
-    if (m_launcherRemoteFolders.value(computer).toString() == path)
+    m_launcher.request = request;
+    m_launcher.submitted = input;
+}
+void DesktopStateModel::finishLaunch(const QString& request)
+{
+    if (request.isEmpty() || request != m_launcher.request)
         return;
-    m_launcherRemoteFolders.insert(computer, path);
+    m_launcher.request.clear();
+    if (m_launcher.submitted == LaunchInput::Command)
+        m_launcher.command.clear();
+    if (m_launcher.submitted == LaunchInput::Prompt)
+        m_launcher.prompt.clear();
+    if (m_launcher.command.isEmpty() && m_launcher.prompt.isEmpty())
+        m_launcher = {};
     emit launcherDraftChanged();
+    emit launchAccepted(request);
 }
 void DesktopStateModel::clearLauncherDraft()
 {
-    if (m_launcherPrompt.isEmpty() && m_launcherCommand.isEmpty() && m_launcherFolder.isEmpty() && m_launcherRemoteFolders.isEmpty())
-        return;
-    m_launcherPrompt.clear();
-    m_launcherCommand.clear();
-    m_launcherFolder.clear();
-    m_launcherRemoteFolders.clear();
+    m_launcher = {};
     emit launcherDraftChanged();
 }
 void DesktopStateModel::reconcile()

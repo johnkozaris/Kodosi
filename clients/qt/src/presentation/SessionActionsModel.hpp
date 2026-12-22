@@ -40,9 +40,10 @@ public:
     void openNotified(const QString& sessionId, const QString& activationToken);
     Q_INVOKABLE bool activateInProject(const QString& sessionId);
     Q_INVOKABLE bool minimize(const QString& sessionId);
-    Q_INVOKABLE bool create(const QString& name, const QString& directory, const QString& command = {},
-        const QString& prompt = {}, const QString& projectId = {}, const QVariantMap& agent = {},
+    Q_INVOKABLE bool create(const QString& name, const QString& directory, const QString& command,
         const QString& computer = {}, const QString& like = {});
+    Q_INVOKABLE QString launch(const QString& computer, const QString& directory, const QString& projectId,
+        const QVariantMap& agent, const QString& install);
     Q_INVOKABLE bool createInFolder(const QString& key);
     Q_INVOKABLE bool createQuick();
     Q_INVOKABLE bool createSameAgent();

@@ -526,7 +526,7 @@ KPopover {
 
                                     onClicked: {
                                         if (command.length > 0) {
-                                            if (Models.SessionActions.create("", "", command, "", "", ({}), root.own ? "" : root.machine.deviceId))
+                                            if (Models.SessionActions.create("", "", command, root.own ? "" : root.machine.deviceId))
                                                 root.close();
                                         } else if (failedRow.modelData.kind === "install") {
                                             root.launcher.installAgent(failedRow.modelData.agent);

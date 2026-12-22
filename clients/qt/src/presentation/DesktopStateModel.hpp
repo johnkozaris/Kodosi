@@ -43,10 +43,10 @@ class DesktopStateModel final : public QObject {
     Q_PROPERTY(bool modalOpen READ modalOpen NOTIFY modalOpenChanged FINAL)
     Q_PROPERTY(QStringList notedOutside READ notedOutside NOTIFY notedOutsideChanged FINAL)
     Q_PROPERTY(QVariantMap dismissedNotes READ dismissedNotes NOTIFY dismissedNotesChanged FINAL)
-    Q_PROPERTY(QString launcherPrompt READ launcherPrompt WRITE setLauncherPrompt NOTIFY launcherDraftChanged FINAL)
-    Q_PROPERTY(QString launcherCommand READ launcherCommand WRITE setLauncherCommand NOTIFY launcherDraftChanged FINAL)
-    Q_PROPERTY(QString launcherFolder READ launcherFolder WRITE setLauncherFolder NOTIFY launcherDraftChanged FINAL)
-    Q_PROPERTY(QVariantMap launcherRemoteFolders READ launcherRemoteFolders NOTIFY launcherDraftChanged FINAL)
+    Q_PROPERTY(QString launcherPrompt READ launcherPrompt NOTIFY launcherDraftChanged FINAL)
+    Q_PROPERTY(QString launcherCommand READ launcherCommand NOTIFY launcherDraftChanged FINAL)
+    Q_PROPERTY(QVariant launcherTarget READ launcherTarget NOTIFY launcherDraftChanged FINAL)
+    Q_PROPERTY(QVariantMap launcherFolders READ launcherFolders NOTIFY launcherDraftChanged FINAL)
     Q_PROPERTY(bool notesOnTop READ notesOnTop WRITE setNotesOnTop NOTIFY notesOnTopChanged FINAL)
 public:
     enum ActiveView { Sessions, Projects, People, Settings };
@@ -140,15 +140,17 @@ public:
     void switchAccount(const QString& userId);
     void noteClosing(const QString& id);
     void cancelClosing(const QString& id);
-    QString launcherPrompt() const { return m_launcherPrompt; }
-    QString launcherCommand() const { return m_launcherCommand; }
-    QString launcherFolder() const { return m_launcherFolder; }
-    QVariantMap launcherRemoteFolders() const { return m_launcherRemoteFolders; }
-    void setLauncherPrompt(const QString& value);
-    void setLauncherCommand(const QString& value);
-    void setLauncherFolder(const QString& value);
-    Q_INVOKABLE void setLauncherRemoteFolder(const QString& computer, const QString& path);
-    Q_INVOKABLE void clearLauncherDraft();
+    QString launcherPrompt() const { return m_launcher.prompt; }
+    QString launcherCommand() const { return m_launcher.command; }
+    QVariant launcherTarget() const { return m_launcher.target; }
+    QVariantMap launcherFolders() const { return m_launcher.folders; }
+    Q_INVOKABLE void selectLauncherComputer(const QString& computer);
+    Q_INVOKABLE void setLauncherFolder(const QString& computer, const QString& path);
+    Q_INVOKABLE void editLauncher(bool command, const QString& text, const QString& computer, const QString& directory);
+    enum class LaunchInput { Command, Prompt, Install };
+    void submittedLaunch(const QString& request, LaunchInput input);
+    void finishLaunch(const QString& request);
+    void clearLauncherDraft();
 signals:
     void watchingChanged();
     void onScreenChanged();
@@ -177,6 +179,7 @@ signals:
     void notedOutsideChanged();
     void dismissedNotesChanged();
     void launcherDraftChanged();
+    void launchAccepted(QString request);
     void restored(const QStringList& sessionIds);
     void madeRoom(const QString& sessionId);
     /// Find in chat was asked for a session. The tile that shows it opens its find field.
@@ -215,10 +218,15 @@ private:
     QStringList m_notedOutside;
     QVariantMap m_dismissedNotes;
     QString m_error;
-    QString m_launcherPrompt;
-    QString m_launcherCommand;
-    QString m_launcherFolder;
-    QVariantMap m_launcherRemoteFolders;
+    struct LauncherDraft {
+        // An unset target follows the preference. An empty computer explicitly means this computer.
+        QVariant target;
+        QVariantMap folders;
+        QString prompt;
+        QString command;
+        QString request;
+        LaunchInput submitted = LaunchInput::Command;
+    } m_launcher;
     ActiveView m_activeView = Sessions;
     ActiveView m_workView = Sessions;
     SettingsSection m_settingsSection = General;

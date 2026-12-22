@@ -240,16 +240,14 @@ private slots:
         f.workspace.apply(test::snapshot({ test::session(1) }), 0);
         QVERIFY(f.workspace.sessionActions().activate(test::id(1)));
         QVERIFY(f.workspace.sessionActions().close(test::id(1)));
-        f.desktop.setLauncherPrompt(QStringLiteral("fix the build\nthen report back"));
-        f.desktop.setLauncherCommand(QStringLiteral("pwd"));
-        f.desktop.setLauncherFolder(QStringLiteral("/work/atlas"));
-        f.desktop.setLauncherRemoteFolder(QStringLiteral("studio"), QStringLiteral("/home/me/atlas"));
+        f.desktop.editLauncher(false, QStringLiteral("fix the build\nthen report back"), {}, QStringLiteral("/work/atlas"));
+        f.desktop.editLauncher(true, QStringLiteral("pwd"), QStringLiteral("studio"), QStringLiteral("/home/me/atlas"));
         f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("auth.required") },
             { QStringLiteral("accountEpoch"), 2 } }, 2);
         QVERIFY(f.desktop.stagedSessionIds().isEmpty());
         QVERIFY(f.desktop.launcherPrompt().isEmpty() && f.desktop.launcherCommand().isEmpty());
-        QVERIFY(f.desktop.launcherFolder().isEmpty());
-        QVERIFY(f.desktop.launcherRemoteFolders().isEmpty());
+        QVERIFY(!f.desktop.launcherTarget().isValid());
+        QVERIFY(f.desktop.launcherFolders().isEmpty());
         QVERIFY(!f.workspace.sessionActions().busy());
         QVERIFY(!f.workspace.account().signedIn());
     }
@@ -379,7 +377,7 @@ private slots:
         auto& projects = f.workspace.projects();
         projects.open(test::id(10));
         const auto chosen = test::id(11);
-        QVERIFY(f.workspace.sessionActions().create({}, {}, {}, {}, chosen));
+        QVERIFY(!f.workspace.sessionActions().launch({}, {}, chosen, {}, {}).isEmpty());
         const auto request = f.commands.values.last();
         QCOMPARE(request.value(QStringLiteral("type")).toString(), QStringLiteral("session.create"));
         QCOMPARE(request.value(QStringLiteral("projectId")).toString(), chosen);
@@ -393,6 +391,52 @@ private slots:
         f.workspace.apply(test::snapshot({ session }), 1);
         QCOMPARE(projects.selectedProjectId(), chosen);
         QCOMPARE(projects.presentation().value(QStringLiteral("terminal")).toString(), test::id(1));
+    }
+    void aLaunchKeepsItsComputerFolderAndWordsUntilTheMatchingReceipt()
+    {
+        Fixture f;
+        auto& actions = f.workspace.sessionActions();
+        const auto host = test::id(4);
+        const auto folder = QStringLiteral("/remote/work");
+        const auto command = QStringLiteral("make publish");
+        f.workspace.apply(accountEvent(test::id(50), 1), 1);
+        f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("devices.list") },
+            { QStringLiteral("devices"), QJsonArray { QJsonObject { { QStringLiteral("deviceId"), host } } } } }, 1);
+        const auto hosts = [&](QJsonArray ids) {
+            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("devices.hosts") },
+                { QStringLiteral("deviceIds"), ids } }, 1);
+        };
+        hosts({ host });
+        f.desktop.editLauncher(true, command, host, folder);
+        hosts({});
+        QCOMPARE(f.desktop.launcherTarget().toString(), host);
+        QVERIFY(actions.launch({}, {}, {}, {}, {}).isEmpty());
+        QVERIFY(actions.launch(host, {}, {}, {}, {}).isEmpty());
+        hosts({ host });
+        const auto start = [&] { return actions.launch(host, QStringLiteral("/other"), {}, {}, {}); };
+        const auto respond = [&](const QString& id, bool ok) {
+            f.workspace.apply({ { QStringLiteral("type"), ok ? QStringLiteral("session.result") : QStringLiteral("session.error") },
+                { QStringLiteral("requestId"), id }, { QStringLiteral("operation"), QStringLiteral("session.create") },
+                { QStringLiteral("sessionId"), test::id(1) } }, 1);
+        };
+        const auto first = start();
+        QVERIFY(!first.isEmpty());
+        const auto request = f.commands.values.last();
+        QCOMPARE(request.value(QStringLiteral("computer")).toString(), host);
+        QCOMPARE(request.value(QStringLiteral("workingDir")).toString(), folder);
+        QCOMPARE(request.value(QStringLiteral("command")).toString(), command);
+        QVERIFY(start().isEmpty());
+        respond(first, false);
+        QCOMPARE(f.desktop.launcherCommand(), command);
+        const auto retry = start();
+        respond(first, true);
+        QCOMPARE(f.desktop.launcherCommand(), command);
+        f.desktop.editLauncher(true, QStringLiteral("make test"), host, folder);
+        respond(retry, true);
+        QCOMPARE(f.desktop.launcherCommand(), QStringLiteral("make test"));
+        respond(start(), true);
+        QVERIFY(f.desktop.launcherCommand().isEmpty());
+        QVERIFY(!f.desktop.launcherTarget().isValid());
     }
     void aRequestThatWaitsWhenTheAppFallsBehindEndsWithTheWordsAndTheChosenProjectStays()
     {
