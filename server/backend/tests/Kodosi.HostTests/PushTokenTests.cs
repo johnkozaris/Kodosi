@@ -42,6 +42,49 @@ public sealed class PushTokenTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task OverlappingSignInsClaimOneAppleTokenWithoutChangingGoogleTokenCase()
+    {
+        await using var app = new BackendApplication(await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken),
+            settings: PushKeys.Values());
+        using var alice = await app.EnrollAsync("alice");
+        using var bob = await app.EnrollAsync("bob");
+        var apple = new { platform = "apns", token = AppleToken, environment = "production" };
+        var results = await Task.WhenAll(SendAsync(alice, HttpMethod.Put, apple),
+            SendAsync(bob, HttpMethod.Put, apple with { token = AppleToken.ToUpperInvariant() }));
+        Assert.All(results, status => Assert.Equal(HttpStatusCode.NoContent, status));
+        Assert.Equal(AppleToken, Assert.Single(await TokensAsync(app)).Token);
+
+        var google = new { platform = "fcm", token = "fcm:AbC" };
+        Assert.Equal(HttpStatusCode.NoContent, await SendAsync(alice, HttpMethod.Put, google));
+        Assert.Equal(HttpStatusCode.NoContent, await SendAsync(bob, HttpMethod.Put, google with { token = "fcm:abc" }));
+        Assert.Equal(2, (await TokensAsync(app)).Count);
+    }
+
+    [Fact]
+    public async Task GoogleDoesNotReceiveThePreviousAccountsListWhenTheTokenMovesDuringAuthorization()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = new BackendApplication(await postgres.CreateDatabaseAsync(ct), settings: PushKeys.Values(apns: false));
+        using var alice = await app.EnrollAsync("alice");
+        using var bob = await app.EnrollAsync("bob");
+        var token = new { platform = "fcm", token = "fcm:changing" };
+        Assert.Equal(HttpStatusCode.NoContent, await SendAsync(alice, HttpMethod.Put, token));
+        var google = new PushHandler(_ => (HttpStatusCode.OK, """{"access_token":"google-access","expires_in":3599}"""))
+        {
+            BeforeResponse = async request =>
+            {
+                if (request.Uri.Host == "oauth2.googleapis.com")
+                    Assert.Equal(HttpStatusCode.NoContent, await SendAsync(bob, HttpMethod.Put, token));
+            },
+        };
+        var clock = new ManualClock();
+        var alerts = new SessionAlerts(new ConnectionDirectory(clock), clock, NullLogger<SessionAlerts>.Instance);
+        var delivery = ActivatorUtilities.CreateInstance<PushDelivery>(app.Services, alerts, new PushClients(google));
+        await delivery.DeliverAsync(new PushWork(alice.Fixture.UserId, [], alice.Fixture.DeviceId), ct);
+        Assert.Equal("oauth2.googleapis.com", Assert.Single(google.Sent).Uri.Host);
+    }
+
+    [Fact]
     public async Task RemovingADeviceOrDeletingTheAccountRemovesItsToken()
     {
         var ct = TestContext.Current.CancellationToken;

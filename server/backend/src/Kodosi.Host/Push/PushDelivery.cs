@@ -4,7 +4,6 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Kodosi.Data;
-using Microsoft.EntityFrameworkCore;
 
 namespace Kodosi.Push;
 
@@ -24,7 +23,8 @@ internal readonly record struct Delivery(Delivered Outcome, string Detail = "")
 
 internal interface IPushService
 {
-    Task<Delivery> SendAsync(PushToken token, PushNotice notice, CancellationToken ct);
+    // Resolve the recipient and notice only once the provider is ready to submit.
+    Task<Delivery?> SendAsync(PushToken token, Func<Task<PushNotice?>> current, CancellationToken ct);
 }
 
 internal sealed partial class PushDelivery(IServiceScopeFactory scopes, SessionAlerts alerts, PushSettings settings, IHttpClientFactory http, TimeProvider clock,
@@ -40,47 +40,42 @@ internal sealed partial class PushDelivery(IServiceScopeFactory scopes, SessionA
     {
         List<PushToken> owned;
         await using (var scope = scopes.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<KodosiDbContext>();
-            var tokens = from token in db.PushTokens.AsNoTracking()
-                         join device in db.Devices on token.DeviceId equals device.Id
-                         where token.UserId == work.OwnerId && !device.Revoked
-                         select token;
-            if (work.DeviceId is { } only) tokens = tokens.Where(token => token.DeviceId == only);
-            owned = await tokens.ToListAsync(ct);
-        }
+            owned = await scope.ServiceProvider.GetRequiredService<PushTokens>().TargetsAsync(work, ct);
         var sending = owned.Where(token => services.ContainsKey(token.Platform)).ToList();
         var notices = alerts.Take(work, sending.Count > 0);
         if (notices.Count == 0) return;
-        var outcomes = await Task.WhenAll(sending.Select(token => DeliverToAsync(token, notices, ct)));
-        var gone = sending.Where((_, index) => outcomes[index] == Delivered.Gone).ToList();
-        if (gone.Count == 0) return;
-        await using var cleanup = scopes.CreateAsyncScope();
-        var kept = cleanup.ServiceProvider.GetRequiredService<KodosiDbContext>().PushTokens;
-        foreach (var token in gone)
-            await kept.Where(x => x.DeviceId == token.DeviceId && x.Token == token.Token).ExecuteDeleteAsync(ct);
+        await Task.WhenAll(sending.Select(token => DeliverToAsync(token, notices, ct)));
     }
 
-    private async Task<Delivered> DeliverToAsync(PushToken token, List<PushNotice> notices, CancellationToken ct)
+    private async Task DeliverToAsync(PushToken token, List<PushNotice> notices, CancellationToken ct)
     {
-        var outcome = Delivered.Refused;
+        await using var scope = scopes.CreateAsyncScope();
+        var tokens = scope.ServiceProvider.GetRequiredService<PushTokens>();
         foreach (var notice in notices)
         {
-            if (alerts.Current(notice) is not { } current) continue;
-            if (current.Alert is null && token.Platform == "apns" && !TakeWithdrawal(token.DeviceId, current)) continue;
-            if (await SendAsync(token, current, ct) is not { } sent) continue;
-            if (token.Platform == "fcm") return sent;
-            outcome = sent;
-            if (outcome == Delivered.Gone) break;
+            if (await SendAsync(tokens, token, notice, ct) is not { } sent) continue;
+            if (sent == Delivered.Gone)
+            {
+                await tokens.RemoveAsync(token, ct);
+                return;
+            }
+            if (token.Platform == "fcm") return;
         }
-        return outcome;
     }
 
-    private async Task<Delivered?> SendAsync(PushToken token, PushNotice notice, CancellationToken ct)
+    private async Task<Delivered?> SendAsync(PushTokens tokens, PushToken token, PushNotice notice, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
-            var delivery = await services[token.Platform].SendAsync(token, notice, ct);
+            async Task<PushNotice?> CurrentAsync()
+            {
+                if (!await tokens.IsCurrentAsync(token, ct) || alerts.Current(notice) is not { } current) return null;
+                if (attempt == 1 && current.Alert is null && token.Platform == "apns" && !TakeWithdrawal(token.DeviceId, current)) return null;
+                notice = current;
+                return current;
+            }
+
+            if (await services[token.Platform].SendAsync(token, CurrentAsync, ct) is not { } delivery) return null;
             if (delivery.Outcome != Delivered.Retry || attempt == Attempts)
                 alerts.RecordDelivery(notice, delivery.Outcome, token.Platform == "fcm");
             if (delivery.Outcome == Delivered.Sent && token.Platform == "apns") Got(token.DeviceId, notice);
@@ -93,8 +88,6 @@ internal sealed partial class PushDelivery(IServiceScopeFactory scopes, SessionA
                 return delivery.Outcome;
             }
             await Task.Delay(TimeSpan.FromSeconds(1 << (attempt - 1)), clock, ct);
-            if (alerts.Current(notice) is not { } current) return null;
-            notice = current;
         }
     }
 

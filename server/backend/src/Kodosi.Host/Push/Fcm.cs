@@ -15,15 +15,17 @@ internal sealed class Fcm(FcmSettings settings, IHttpClientFactory http, TimePro
     private readonly SemaphoreSlim gate = new(1, 1);
     private Access? access;
 
-    public async Task<Delivery> SendAsync(PushToken device, PushNotice notice, CancellationToken ct)
+    public async Task<Delivery?> SendAsync(PushToken device, Func<Task<PushNotice?>> current, CancellationToken ct)
     {
-        var sending = false;
+        var attemptedAlert = false;
         try
         {
             var client = http.CreateClient(nameof(Fcm));
+            var bearer = await AccessAsync(client, ct);
+            if (await current() is not { } notice) return null;
             using var request = new HttpRequestMessage(HttpMethod.Post, messages) { Content = PushJson.Content(Payload(device.Token, notice)) };
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await AccessAsync(client, ct));
-            sending = true;
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            attemptedAlert = notice.Alert is not null;
             using var response = await client.SendAsync(request, ct);
             if (response.IsSuccessStatusCode) return new(Delivered.Sent);
             var code = await ErrorAsync(response, ct);
@@ -48,7 +50,7 @@ internal sealed class Fcm(FcmSettings settings, IHttpClientFactory http, TimePro
         catch (Exception error) when (error is HttpRequestException or IOException or JsonException
                                       || (error is TaskCanceledException && !ct.IsCancellationRequested))
         {
-            return Delivery.Interrupted(error, sending && notice.Alert is not null);
+            return Delivery.Interrupted(error, attemptedAlert);
         }
     }
 

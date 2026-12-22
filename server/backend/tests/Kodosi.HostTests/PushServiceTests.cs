@@ -20,6 +20,9 @@ public sealed class PushServiceTests
     private static PushNotice Notice(SessionStatus status, bool sound = false, int waits = 0) =>
         new(Guid.CreateVersion7(), [new PushedSession(SessionId, status), Other], new PushAlert(SessionId, status, sound, waits));
 
+    private static async Task<Delivery> SendAsync(IPushService service, PushToken device, PushNotice notice, CancellationToken ct) =>
+        await service.SendAsync(device, () => Task.FromResult<PushNotice?>(notice), ct) ?? throw new InvalidOperationException();
+
     private static string Part(string jwt, int index) => Encoding.UTF8.GetString(System.Buffers.Text.Base64Url.DecodeFromChars(jwt.Split('.')[index]));
 
     private static bool Verify(string jwt, Func<byte[], byte[], bool> verify)
@@ -43,14 +46,14 @@ public sealed class PushServiceTests
         IPushService[] services = [new Apns(settings.Apns!, clients, clock), new Fcm(settings.Fcm!, clients, clock)];
         foreach (var service in services)
         {
-            Assert.Equal(Delivered.Unknown, (await service.SendAsync(token, alert, ct)).Outcome);
-            Assert.Equal(Delivered.Retry, (await service.SendAsync(token, silent, ct)).Outcome);
+            Assert.Equal(Delivered.Unknown, (await SendAsync(service, token, alert, ct)).Outcome);
+            Assert.Equal(Delivered.Retry, (await SendAsync(service, token, silent, ct)).Outcome);
         }
         var offline = new PushClients(new PushHandler(_ => throw new HttpRequestException(HttpRequestError.NameResolutionError)));
-        Assert.Equal(Delivered.Retry, (await new Apns(settings.Apns!, offline, clock).SendAsync(token, alert, ct)).Outcome);
+        Assert.Equal(Delivered.Retry, (await SendAsync(new Apns(settings.Apns!, offline, clock), token, alert, ct)).Outcome);
         var busy = new PushClients(new PushHandler(_ => (HttpStatusCode.TooManyRequests, "{}")));
-        Assert.Equal(Delivered.Retry, (await new Apns(settings.Apns!, busy, clock).SendAsync(token, alert, ct)).Outcome);
-        Assert.Equal(Delivered.Retry, (await new Fcm(settings.Fcm!, busy, clock).SendAsync(token, alert, ct)).Outcome);
+        Assert.Equal(Delivered.Retry, (await SendAsync(new Apns(settings.Apns!, busy, clock), token, alert, ct)).Outcome);
+        Assert.Equal(Delivered.Retry, (await SendAsync(new Fcm(settings.Fcm!, busy, clock), token, alert, ct)).Outcome);
     }
 
     [Fact]
@@ -71,8 +74,8 @@ public sealed class PushServiceTests
                      new PushNotice(Guid.CreateVersion7(), [Other]),
                      new PushNotice(Guid.CreateVersion7(), []),
                  })
-            Assert.Equal(Delivered.Sent, (await apns.SendAsync(production, notice, ct)).Outcome);
-        Assert.Equal(Delivered.Sent, (await apns.SendAsync(new PushToken { Token = AppleToken, Environment = "development" },
+            Assert.Equal(Delivered.Sent, (await SendAsync(apns, production, notice, ct)).Outcome);
+        Assert.Equal(Delivered.Sent, (await SendAsync(apns, new PushToken { Token = AppleToken, Environment = "development" },
             Notice(new SessionStatus(State: "done", Attention: true)), ct)).Outcome);
 
         var (blocked, done, failed, background, cleared, development) = (apple.Sent[0], apple.Sent[1], apple.Sent[2], apple.Sent[3], apple.Sent[4], apple.Sent[5]);
@@ -108,7 +111,7 @@ public sealed class PushServiceTests
         Assert.True(Verify(jwt, PushKeys.VerifyApple));
         Assert.All(apple.Sent, sent => Assert.Equal(bearer, sent.Headers["Authorization"]));
         clock.Advance(Apns.TokenLife);
-        await apns.SendAsync(production, Notice(new SessionStatus(State: "error", Attention: true)), ct);
+        await SendAsync(apns, production, Notice(new SessionStatus(State: "error", Attention: true)), ct);
         Assert.NotEqual(bearer, apple.Sent[6].Headers["Authorization"]);
     }
 
@@ -131,7 +134,7 @@ public sealed class PushServiceTests
                      Notice(new SessionStatus(State: "error", Attention: true)),
                      new PushNotice(Guid.CreateVersion7(), []),
                  })
-            Assert.Equal(Delivered.Sent, (await fcm.SendAsync(device, notice, ct)).Outcome);
+            Assert.Equal(Delivered.Sent, (await SendAsync(fcm, device, notice, ct)).Outcome);
 
         var grant = Assert.Single(google.Sent, x => x.Uri.Host == "oauth2.googleapis.com");
         var form = System.Web.HttpUtility.ParseQueryString(grant.Body);
@@ -161,7 +164,7 @@ public sealed class PushServiceTests
             messages[3].Body);
 
         clock.Advance(TimeSpan.FromSeconds(3599) - TimeSpan.FromMinutes(5));
-        await fcm.SendAsync(device, Notice(new SessionStatus(State: "error", Attention: true)), ct);
+        await SendAsync(fcm, device, Notice(new SessionStatus(State: "error", Attention: true)), ct);
         Assert.Equal(2, google.Sent.Count(x => x.Uri.Host == "oauth2.googleapis.com"));
     }
 
@@ -225,6 +228,7 @@ internal sealed class PushHandler(Func<PushRequest, (HttpStatusCode Status, stri
 {
     private readonly Lock sync = new();
     private readonly List<PushRequest> sent = [];
+    public Func<PushRequest, Task>? BeforeResponse { get; init; }
 
     public IReadOnlyList<PushRequest> Sent
     {
@@ -237,6 +241,7 @@ internal sealed class PushHandler(Func<PushRequest, (HttpStatusCode Status, stri
         var headers = request.Headers.ToDictionary(x => x.Key, x => string.Join(",", x.Value), StringComparer.OrdinalIgnoreCase);
         var recorded = new PushRequest(request.Method, request.RequestUri!, request.Version, headers, body);
         lock (sync) sent.Add(recorded);
+        if (BeforeResponse is not null) await BeforeResponse(recorded);
         var (status, content) = answer(recorded);
         return new HttpResponseMessage(status) { Content = new StringContent(content, Encoding.UTF8, "application/json") };
     }

@@ -15,8 +15,10 @@ internal sealed class Apns(ApnsSettings settings, IHttpClientFactory http, TimeP
     private readonly Lock sync = new();
     private (string Value, DateTimeOffset Made)? token;
 
-    public async Task<Delivery> SendAsync(PushToken device, PushNotice notice, CancellationToken ct)
+    public async Task<Delivery?> SendAsync(PushToken device, Func<Task<PushNotice?>> current, CancellationToken ct)
     {
+        var bearer = Token();
+        if (await current() is not { } notice) return null;
         var host = device.Environment == "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com";
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri($"https://{host}/3/device/{device.Token}"))
         {
@@ -24,7 +26,7 @@ internal sealed class Apns(ApnsSettings settings, IHttpClientFactory http, TimeP
             VersionPolicy = HttpVersionPolicy.RequestVersionExact,
             Content = PushJson.Content(Payload(notice)),
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("bearer", Token());
+        request.Headers.Authorization = new AuthenticationHeaderValue("bearer", bearer);
         request.Headers.Add("apns-topic", settings.Topic);
         if (notice.Alert is { } alert)
         {
