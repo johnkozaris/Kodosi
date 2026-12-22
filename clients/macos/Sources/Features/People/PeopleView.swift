@@ -89,6 +89,7 @@ struct PeopleView: View {
                 .animation(theme.motion.spring, value: deps.people.blocked.map(\.id))
                 .animation(theme.motion.snappy, value: copied)
             }
+            .modifier(ShowsFriend())
             .confirmationDialog("Remove \(pendingRemoval?.personName ?? "")?", item: $pendingRemoval, titleVisibility: .visible) { friend in
                 Button("Remove", role: .destructive) { deps.people.remove(friend) }
             } message: { _ in
@@ -146,6 +147,24 @@ struct PeopleView: View {
     }
 }
 
+private struct ShowsFriend: ViewModifier {
+    @Environment(AppDependencies.self) private var deps
+
+    func body(content: Content) -> some View {
+        let friend = deps.workbench.shownFriend
+        ScrollViewReader { proxy in
+            content.task(id: friend) {
+                guard let friend else { return }
+                proxy.scrollTo(friend, anchor: .center)
+                try? await Task.sleep(for: .seconds(2))
+                if deps.workbench.shownFriend == friend {
+                    deps.workbench.shownFriend = nil
+                }
+            }
+        }
+    }
+}
+
 private struct FriendItem: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
@@ -185,6 +204,12 @@ private struct FriendItem: View {
                 .transition(AnyTransition.unfold)
             }
         }
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.xl, style: .continuous).strokeBorder(theme.colors.accent, lineWidth: 1.5)
+                .opacity(deps.workbench.shownFriend == friend.userId ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+        .animation(theme.motion.hover, value: deps.workbench.shownFriend)
         .animation(theme.motion.spring, value: verifying)
         .onChange(of: friend.isVerified) { _, verified in
             if verified {

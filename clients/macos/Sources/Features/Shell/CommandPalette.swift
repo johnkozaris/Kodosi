@@ -168,7 +168,7 @@ struct CommandPalette: View {
             return Item(id: "person.\(friend.userId)", group: String(localized: "Friends"), title: name, detail: "@\(friend.handle)",
                         icon: .person(name: name, key: friend.userId))
             {
-                deps.workbench.section = .people
+                deps.workbench.showFriend(friend.userId)
             }
         }
     }

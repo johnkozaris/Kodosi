@@ -19297,58 +19297,6 @@
         }
       }
     },
-    "More projects exist. Use Go to… to find them." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es gibt weitere Projekte. Finde sie mit „Gehe zu…“."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Υπάρχουν κι άλλα έργα. Βρείτε τα με το «Μετάβαση σε…»."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hay más proyectos. Usa «Ir a…» para encontrarlos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "D'autres projets existent. Utilisez « Aller à… » pour les trouver."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ci sono altri progetti. Usa «Vai a…» per trovarli."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ほかにもプロジェクトがあります。「移動…」で探せます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 프로젝트도 있어요. '이동…'으로 찾아보세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "还有更多项目。使用“前往…”查找。"
-          }
-        }
-      }
-    },
     "More room for the canvas" : {
       "localizations" : {
         "de" : {
@@ -20125,58 +20073,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建聊天"
-          }
-        }
-      }
-    },
-    "New identity" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue Identität"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Νέα ταυτότητα"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Identidad nueva"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nouvelle identité"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nuova identità"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新しい ID"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "새 신원"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新身份"
           }
         }
       }
@@ -31231,54 +31127,54 @@
         }
       }
     },
-    "Some projects are not shown" : {
+    "Some projects are not shown." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einige Projekte werden nicht angezeigt"
+            "value" : "Einige Projekte werden nicht angezeigt."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ορισμένα έργα δεν εμφανίζονται"
+            "value" : "Ορισμένα έργα δεν εμφανίζονται."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Algunos proyectos no se muestran"
+            "value" : "Algunos proyectos no se muestran."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Certains projets ne sont pas affichés"
+            "value" : "Certains projets ne sont pas affichés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alcuni progetti non sono mostrati"
+            "value" : "Alcuni progetti non sono mostrati."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一部のプロジェクトは表示されていません"
+            "value" : "一部のプロジェクトは表示されていません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "일부 프로젝트는 표시되지 않아요"
+            "value" : "일부 프로젝트는 표시되지 않아요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "部分项目未显示"
+            "value" : "部分项目未显示。"
           }
         }
       }

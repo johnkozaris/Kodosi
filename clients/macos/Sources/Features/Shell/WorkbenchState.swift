@@ -103,6 +103,7 @@ final class WorkbenchState {
     var blocking: BlockTarget?
     var reporting: ReportTarget?
     var friendDraft = ""
+    var shownFriend: String?
     private(set) var groupUnreads = false
     private(set) var unreadSection: Set<String> = []
     private(set) var pinnedSessionIds: [String] = []
@@ -239,6 +240,11 @@ final class WorkbenchState {
         step(["type": "keepShown"])
     }
 
+    func showFriend(_ userId: String) {
+        shownFriend = userId
+        section = .people
+    }
+
     func showMachines(_ computer: String? = nil) {
         shownMachine = computer
         showsMachines = true
@@ -347,6 +353,7 @@ final class WorkbenchState {
         closeOverlays()
         selectedProjectId = nil
         friendDraft = ""
+        shownFriend = nil
         dosiInstructions = DosiDraft(.instructions)
         dosiMemory = DosiDraft(.memory)
         launcherDraft = LauncherDraft()

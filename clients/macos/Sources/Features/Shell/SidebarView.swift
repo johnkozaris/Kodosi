@@ -211,9 +211,8 @@ struct SidebarView: View {
                         .transition(AnyTransition.rise)
                 }
                 if deps.projects.listTruncated {
-                    Text("More projects exist. Use Go to… to find them.").appTextStyle(.caption)
+                    Text("Some projects are not shown.").appTextStyle(.caption)
                         .foregroundStyle(theme.colors.inkFaint).padding(.horizontal, 10).padding(.top, 2)
-                        .accessibilityLabel(Text("Some projects are not shown"))
                         .transition(AnyTransition.rise)
                 }
             }
