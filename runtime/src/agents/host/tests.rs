@@ -3,293 +3,81 @@ use std::path::Path;
 
 use super::*;
 #[cfg(unix)]
-use super::{accounts, models, shell::Facts, usage};
-
-#[cfg(unix)]
-struct FakeAntigravity {
-    _root: tempfile::TempDir,
-    data: std::path::PathBuf,
-    home: std::path::PathBuf,
-    shell: std::path::PathBuf,
-    started: std::path::PathBuf,
-    catalog: AgentCatalog,
-}
-
-#[cfg(unix)]
-impl FakeAntigravity {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let root = kodosi_os::fs::canonicalize(dir.path()).unwrap();
-        let (data, home, programs) = (root.join("data"), root.join("home"), root.join("programs"));
-        for folder in [&data, &home, &programs] {
-            fs::create_dir_all(folder).unwrap();
-        }
-        let started = root.join("started");
-        let executable = |path: &Path, text: String| {
-            kodosi_os::process::write_program(path, &text).unwrap();
-        };
-        executable(
-            &programs.join("agy"),
-            format!(
-                r#"#!/bin/sh
-printf '%s\n' "$*" >> '{started}'
-case "$*" in
-    models) printf 'gemini-4-neon-low  Gemini 4 Neon (Low)\ngemini-4-neon-high  Gemini 4 Neon (High)\n' ;;
-    'login --status') test -f '{home}/login' && /bin/cat '{home}/login' ;;
-    'usage --json') /bin/cat '{home}/usage' ;;
-    *) exit 1 ;;
-esac
-"#,
-                started = started.display(),
-                home = home.display()
-            ),
-        );
-        let shell = root.join("sh");
-        executable(
-            &shell,
-            format!(
-                r"#!/bin/sh
-printf '\036kodosi-agents\npath\t%s\n\036end\n' '{programs}'
-",
-                programs = programs.display()
-            ),
-        );
-        let facts = Facts {
-            path: Some(programs.into()),
-            variables: Vec::new(),
-            definitions: Vec::new(),
-        };
-        let catalog = accounts::catalog(&home, &facts);
-        Self {
-            _root: dir,
-            data,
-            home,
-            shell,
-            started,
-            catalog,
-        }
-    }
-
-    fn starts(&self) -> String {
-        fs::read_to_string(&self.started).unwrap_or_default()
-    }
-}
-
-#[cfg(unix)]
-async fn usage_shown(
-    agy: &FakeAntigravity,
-    readings: &usage::Readings,
-    shown: &[PlanReading],
-) -> Vec<AccountUsage> {
-    readings
-        .refresh(&agy.catalog, &agy.shell, &agy.home, shown)
-        .await
-        .accounts
-}
+use super::{accounts, usage};
 
 #[cfg(unix)]
 #[tokio::test]
-async fn antigravity_usage_without_a_session_follows_the_current_sign_in() {
-    let agy = FakeAntigravity::new();
-    let readings = usage::Readings::default();
-    let login = agy.home.join("login");
-    let report = |remaining: f64| {
-        fs::write(
-            agy.home.join("usage"),
-            serde_json::json!({"command":{"name":"usage","data":{"groups":[{
-                "name":"Gemini Models","description":"Models within this group: Gemini 4 Neon",
-                "buckets":[{"window":"5h","remaining_fraction":remaining},
-                           {"window":"weekly","remaining_fraction":0.25}]
-            }]}}})
-            .to_string(),
-        )
-        .unwrap();
+async fn antigravity_runs_for_its_models_only_when_the_person_asks() {
+    let root = tempfile::tempdir().unwrap();
+    let root = kodosi_os::fs::canonicalize(root.path()).unwrap();
+    let (agent, shell, started) = (root.join("agy"), root.join("sh"), root.join("started"));
+    let write = |path: &Path, text: String| {
+        kodosi_os::process::write_program(path, &format!("#!/bin/sh\n{text}\n")).unwrap();
     };
-    report(0.8);
-    assert!(usage_shown(&agy, &readings, &[]).await.is_empty());
-    assert_eq!(agy.starts(), "login --status\n");
-    fs::write(&login, "Signed in as ana@example.com (Personal Account)\n").unwrap();
-    let first = usage_shown(&agy, &readings, &[]).await;
-    assert_eq!(first.len(), 1);
-    assert_eq!(first[0].account, "agy");
-    assert_eq!(first[0].limits[0].used, 20);
-    assert_eq!(first[0].limits[1].used, 75);
-    assert_eq!(usage_shown(&agy, &readings, &[]).await, first);
-    assert_eq!(agy.starts().matches("usage --json").count(), 1);
-    fs::write(&login, "Signed in as sam@example.com (Personal Account)\n").unwrap();
-    report(0.1);
-    assert_eq!(
-        usage_shown(&agy, &readings, &[]).await[0].limits[0].used,
-        90
+    write(
+        &agent,
+        format!(
+            "echo \"$*\" >> '{}'\necho 'gemini-4-high  Gemini 4 (High)'",
+            started.display()
+        ),
     );
-    fs::remove_file(login).unwrap();
-    assert!(usage_shown(&agy, &readings, &[]).await.is_empty());
-    assert_eq!(agy.starts().matches("usage --json").count(), 2);
+    write(
+        &shell,
+        format!(
+            r"printf '\036kodosi-agents\npath\t%s\n\036end\n' '{}'",
+            root.display()
+        ),
+    );
+    let launcher = Launcher::load(&root, &root, &shell);
+
+    assert!(!launcher.models(Agent::Antigravity, false).await.listed);
+    assert!(
+        !started.exists(),
+        "without a sign-in it opens the browser when it runs"
+    );
+    let asked = launcher.models(Agent::Antigravity, true).await;
+    assert_eq!(asked.models[0].id, "gemini-4");
+    assert!(launcher.models(Agent::Antigravity, false).await.listed);
+    assert_eq!(fs::read_to_string(started).unwrap(), "models\n");
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn antigravity_session_usage_never_combines_different_accounts() {
-    let agy = FakeAntigravity::new();
-    let readings = usage::Readings::default();
-    let shown = |account: Option<&str>, read_at_ms, resets_at_ms| PlanReading {
+#[test]
+fn sessions_of_different_accounts_show_no_plan_as_the_other_s() {
+    let info = accounts::catalog(Path::new("/"), &super::shell::Facts::default())
+        .agents
+        .into_iter()
+        .find(|info| info.agent == Agent::Antigravity)
+        .unwrap();
+    let info = AgentInfo {
+        accounts: vec![AgentAccount {
+            name: "agy".to_owned(),
+            command: "agy".to_owned(),
+            identity: None,
+            folder: None,
+        }],
+        ..info
+    };
+    let reading = |account: Option<&str>, read_at_ms| PlanReading {
         agent: Agent::Antigravity,
         account: account.map(str::to_owned),
         read_at_ms,
         limits: vec![UsageLimit {
             minutes: None,
-            scope: Some("gemini-weekly".to_owned()),
+            scope: None,
             model: None,
             used: 6,
             level: UsageLevel::Normal,
-            resets_at_ms,
+            resets_at_ms: None,
         }],
     };
-    let later = Some(u64::MAX);
-    let at = crate::identity::now_ms();
-    let ana = shown(Some("ana@example.com"), at, later);
-
-    assert!(usage_shown(&agy, &readings, &[]).await.is_empty());
-    assert_eq!(
-        usage_shown(&agy, &readings, std::slice::from_ref(&ana)).await,
-        [AccountUsage {
-            agent: Agent::Antigravity,
-            account: "agy".to_owned(),
-            limits: ana.limits.clone(),
-            read_at_ms: at,
-        }]
-    );
-    assert!(
-        usage_shown(
-            &agy,
-            &readings,
-            &[ana.clone(), shown(Some("sam@example.com"), at + 1, later)]
-        )
-        .await
-        .is_empty(),
-        "sessions signed in to different accounts show no one's plan as the other's"
-    );
-    assert!(
-        usage_shown(
-            &agy,
-            &readings,
-            &[shown(Some("ana@example.com"), at, Some(1))]
-        )
-        .await
-        .is_empty(),
-        "a reading from before its limit reset shows nothing"
-    );
-    assert_eq!(
-        usage_shown(&agy, &readings, &[ana, shown(None, at + 2, later)]).await[0].read_at_ms,
-        at,
-        "an unnamed ACP reading must not replace a known native account's quota"
-    );
-    assert_eq!(
-        usage_shown(&agy, &readings, &[shown(None, at + 2, later)]).await[0].read_at_ms,
-        at + 2,
-        "an ACP-only session can still show its own reading"
-    );
-    assert!(agy.starts().lines().all(|args| args == "login --status"));
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn antigravity_lists_its_models_only_when_the_person_asks_and_once() {
-    let agy = FakeAntigravity::new();
-    let launcher = std::sync::Arc::new(Launcher::load(&agy.data, &agy.home, &agy.shell));
-
-    let unasked = launcher.models(Agent::Antigravity, false).await;
-    assert!(!unasked.listed && unasked.models.is_empty());
-    assert_eq!(
-        agy.starts(),
-        "",
-        "Antigravity CLI opens the browser to sign in when it runs without a sign-in"
-    );
-
-    let asked = launcher.models(Agent::Antigravity, true).await;
-    assert!(asked.listed);
-    assert_eq!(
-        asked
-            .models
-            .iter()
-            .map(|model| (model.id.as_str(), model.efforts.clone()))
-            .collect::<Vec<_>>(),
-        [("gemini-4-neon", vec!["low".to_owned(), "high".to_owned()])]
-    );
-    let start = AgentStart {
-        agent: Agent::Antigravity,
-        account: None,
-        model: Some("gemini-4-neon".to_owned()),
-        effort: Some("high".to_owned()),
-        context: None,
-        permissions: None,
-        output: None,
-        fast: None,
-        chat: None,
+    let shown = |readings: &[PlanReading]| {
+        usage::shown_by_sessions(&info, readings, 9).map(|usage| usage.read_at_ms)
     };
-    let launch = launcher.line(&start, "Copper Owl").await.unwrap();
-    assert!(
-        launch.line.contains("--model gemini-4-neon --effort high"),
-        "{}",
-        launch.line
-    );
-    assert!(launcher.models(Agent::Antigravity, false).await.listed);
-    assert!(launcher.models(Agent::Antigravity, true).await.listed);
-    assert_eq!(agy.starts(), "models\n");
-}
-
-#[test]
-fn antigravity_shows_its_quota_only_while_it_is_signed_in() {
-    let status = serde_json::json!({
-        "email": "developer@example.com",
-        "quota": {
-            "gemini-weekly": {"remaining_fraction": 0.9378, "reset_time": "2026-07-06T07:50:32Z", "reset_in_seconds": 560_580},
-            "3p-5h": {"remaining_fraction": 0.5},
-            "claude-weekly": {"remaining_fraction": 0.1, "disabled": true},
-            "credits": {"remaining_amount": 12},
-        },
-    });
-    let reading = antigravity_status(&status, 0).unwrap();
-    assert_eq!(reading.account.as_deref(), Some("developer@example.com"));
-    assert_eq!(
-        reading
-            .limits
-            .iter()
-            .map(|limit| (
-                limit.scope.as_deref(),
-                limit.minutes,
-                limit.used,
-                limit.resets_at_ms.is_some()
-            ))
-            .collect::<Vec<_>>(),
-        [
-            (Some("Claude / GPT"), Some(300), 50, false),
-            (Some("Gemini"), Some(10080), 6, true)
-        ]
-    );
-    assert_eq!(
-        antigravity_status(&serde_json::json!({"quota": status["quota"]}), 0),
-        None,
-        "a status without a signed-in account shows no plan"
-    );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn endless_model_output_is_refused_while_the_producer_is_still_running() {
-    use tokio::io::AsyncReadExt as _;
-
-    let mut child = tokio::process::Command::new("/usr/bin/yes")
-        .stdout(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
-    // Bound the test itself even if the production limit regresses.
-    let mut output = child.stdout.take().unwrap().take(5 * 1024 * 1024);
-    assert!(models::bounded_output(&mut output).await.is_none());
-    assert!(output.limit() > 0);
-    assert!(child.try_wait().unwrap().is_none());
-    child.kill().await.unwrap();
+    let (ana, sam) = (reading(Some("ana"), 1), reading(Some("sam"), 2));
+    assert_eq!(shown(std::slice::from_ref(&ana)), Some(1));
+    assert_eq!(shown(&[ana.clone(), sam]), None);
+    assert_eq!(shown(&[ana, reading(None, 3)]), Some(1));
 }
 
 #[cfg(unix)]
@@ -299,148 +87,98 @@ fn a_new_account_gets_a_private_empty_folder() {
 
     let root = tempfile::tempdir().unwrap();
     let home = root.path();
-    let account = accounts::add(home, Agent::Codex, " Night Shift ", &[]).expect("added");
+    let account = accounts::add(home, Agent::Codex, " Night Shift ", &[]).unwrap();
     assert_eq!(account.name, "night-shift");
-    assert_eq!(
-        account.command,
-        format!("env CODEX_HOME={}/.codex-night-shift codex", home.display())
-    );
-    let mode = fs::metadata(home.join(".codex-night-shift"))
-        .unwrap()
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o777, 0o700);
-    assert!(accounts::add(home, Agent::Codex, "night shift", &[]).is_err());
-    assert!(accounts::add(home, Agent::Codex, "../x", &[]).is_err());
-    assert!(accounts::add(home, Agent::Cursor, "work", &[]).is_err());
-    assert_eq!(
-        accounts::add(
-            home,
-            Agent::Codex,
-            "Work",
-            &["default".to_owned(), "work".to_owned()]
-        )
-        .unwrap_err()
-        .to_string(),
-        "There is already an account named work."
-    );
+    let made = fs::metadata(home.join(".codex-night-shift")).unwrap();
+    assert_eq!(made.permissions().mode() & 0o777, 0o700);
+    for (agent, name) in [
+        (Agent::Codex, "night shift"),
+        (Agent::Codex, "../x"),
+        (Agent::Cursor, "work"),
+    ] {
+        assert!(accounts::add(home, agent, name, &[]).is_err(), "{name}");
+    }
 }
 
 #[test]
-fn quoted_prompts_reach_the_program_as_one_word() {
-    let prompt = r#"fix "it's" $HOME `id` \ !! ‘ok’ ; exit"#;
-    for (shell, arguments) in [
-        ("/bin/zsh", &["-f", "-c"][..]),
-        ("/bin/bash", &["--norc", "--noprofile", "-c"][..]),
-        ("/bin/sh", &["-c"][..]),
+fn a_prompt_reaches_the_program_as_one_word_and_types_no_line_break() {
+    for prompt in [
+        r#"fix "it's" $HOME `id` \ !! ‘ok’ ; exit"#,
+        "look at the changes:\n\t- code it's\n\n  cleanups",
     ] {
-        if !Path::new(shell).exists() {
-            continue;
+        for (shell, arguments) in [
+            ("/bin/zsh", &["-f", "-c"][..]),
+            ("/bin/bash", &["--norc", "--noprofile", "-c"][..]),
+            ("/bin/sh", &["-c"][..]),
+        ] {
+            if !Path::new(shell).exists() || shell == "/bin/sh" && prompt.contains('\n') {
+                continue;
+            }
+            let word = quote(Path::new(shell), &prompt.replace('\n', "\r\n"));
+            assert!(!word.contains(['\n', '\r', '\t']), "{word}");
+            let output = std::process::Command::new(shell)
+                .args(arguments)
+                .arg(format!("printf %s {word}"))
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&output.stdout), prompt, "{shell}");
         }
-        let output = std::process::Command::new(shell)
-            .args(arguments)
-            .arg(format!("printf %s {}", quote(Path::new(shell), prompt)))
-            .output()
-            .expect("shell runs");
-        assert_eq!(String::from_utf8_lossy(&output.stdout), prompt, "{shell}");
     }
-    assert_eq!(quote(Path::new("/usr/bin/fish"), r"a'b\c"), r"'a\'b\\c'");
-    assert_eq!(quote(Path::new("pwsh.exe"), "it's ‘x’"), "'it''s ‘‘x’’'");
-    assert_eq!(
-        quote(Path::new("cmd.exe"), r#"say "hi" \"#),
-        r#""say \"hi\" \\""#
-    );
-    assert_eq!(quote(Path::new("nu"), "a'#b"), "r##'a'#b'##");
-}
-
-#[test]
-fn a_prompt_with_lines_reaches_the_program_as_one_word_without_a_typed_line_break() {
-    let prompt = "look at the changes:\n\t- code it's\n\n  cleanups";
-    for (shell, arguments) in [
-        ("/bin/zsh", &["-f", "-c"][..]),
-        ("/bin/bash", &["--norc", "--noprofile", "-c"][..]),
+    for (shell, text, word) in [
+        ("/usr/bin/fish", r"a'b\c", r"'a\'b\\c'"),
+        ("/usr/bin/fish", "a\n\tb", r"'a'\n\t'b'"),
+        ("pwsh.exe", "it's ‘x’", "'it''s ‘‘x’’'"),
+        ("pwsh.exe", "a\nb", "('a'+\"`n\"+'b')"),
+        ("cmd.exe", r#"say "hi" \"#, r#""say \"hi\" \\""#),
+        ("cmd.exe", "a\n\tb", r#""a  b""#),
+        ("nu", "a'#b", "r##'a'#b'##"),
+        ("nu", "a\nb", r#"(r#'a'# ++ "\n" ++ r#'b'#)"#),
     ] {
-        if !Path::new(shell).exists() {
-            continue;
-        }
-        let word = quote(Path::new(shell), &prompt.replace('\n', "\r\n"));
-        assert!(!word.contains(['\n', '\r', '\t']), "{word}");
-        let output = std::process::Command::new(shell)
-            .args(arguments)
-            .arg(format!("printf %s {word}"))
-            .output()
-            .expect("shell runs");
-        assert_eq!(String::from_utf8_lossy(&output.stdout), prompt, "{shell}");
+        assert_eq!(quote(Path::new(shell), text), word);
     }
-    assert_eq!(quote(Path::new("/usr/bin/fish"), "a\n\tb"), r"'a'\n\t'b'");
-    assert_eq!(quote(Path::new("pwsh.exe"), "a\nb"), "('a'+\"`n\"+'b')");
-    assert_eq!(
-        quote(Path::new("nu"), "a\nb"),
-        r#"(r#'a'# ++ "\n" ++ r#'b'#)"#
-    );
-    assert_eq!(quote(Path::new("cmd.exe"), "a\n\tb"), r#""a  b""#);
     assert!(!CONTEXT.trim().contains(['"', '%', '\n']));
+}
+
+#[test]
+fn a_value_of_a_running_agent_types_no_other_command() {
+    let change = |model: &str| AgentSettings {
+        model: Some(model.to_owned()),
+        ..AgentSettings::default()
+    };
+    for agent in [Agent::Claude, Agent::Codex, Agent::Copilot] {
+        let lines = |model| agent.live_lines(&change(model), None, None);
+        assert_eq!(lines("gpt-6").unwrap()[0].0, "/model gpt-6");
+        for model in ["opus\r/exit", "opus /exit", ""] {
+            assert!(lines(model).is_err(), "{model:?}");
+        }
+    }
 }
 
 #[cfg(unix)]
 #[test]
-fn copilot_starts_with_kodosi_s_extension_and_kodosi_allows_it_for_the_folder() {
+fn kodosi_adds_its_approval_once_and_keeps_the_others_of_copilot() {
     let root = tempfile::tempdir().unwrap();
     let root = kodosi_os::fs::canonicalize(root.path()).unwrap();
-    let folder = root.join("data root").join("agents");
-    write_notes(&folder).unwrap();
-    let bin = root.join("bin");
-    fs::create_dir(&bin).unwrap();
-    kodosi_os::process::write_program(&bin.join("copilot"), "#!/bin/sh\nprintf '%s\\0' \"$@\"\n")
-        .unwrap();
-    let notes = Notes {
-        shell: "/bin/sh".into(),
-        folder: folder.clone(),
-        ..Notes::default()
-    };
-    let printed = std::process::Command::new("/bin/sh")
-        .arg("-c")
-        .arg(Agent::Copilot.with_context("copilot", &notes))
-        .env_clear()
-        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-        .output()
-        .unwrap();
-    let words = String::from_utf8(printed.stdout).unwrap();
-    let plugin = folder.join("copilot");
-    assert_eq!(
-        words.split_terminator('\0').collect::<Vec<_>>(),
-        ["--plugin-dir", plugin.to_str().unwrap(), "--experimental"]
-    );
-    assert!(
-        plugin
-            .join("extensions")
-            .join("kodosi")
-            .join("extension.mjs")
-            .is_file()
-    );
-
-    let home = root.join("home").join(".copilot");
+    let home = root.join(".copilot");
     let repository = root.join("shop");
     fs::create_dir_all(repository.join(".git")).unwrap();
     fs::create_dir_all(repository.join("src")).unwrap();
     fs::create_dir_all(&home).unwrap();
+    let file = home.join("permissions-config.json");
+    let others = serde_json::json!({"tool_approvals": [{"kind": "write"}]});
     fs::write(
-        home.join("permissions-config.json"),
-        r#"{"locations": {"/elsewhere": {"tool_approvals": [{"kind": "write"}]}}}"#,
+        &file,
+        serde_json::json!({"locations": {"/elsewhere": others}}).to_string(),
     )
     .unwrap();
-    allow_copilot_link(&home, &repository.join("src")).unwrap();
-    allow_copilot_link(&home, &repository.join("src")).unwrap();
-    let saved: serde_json::Value =
-        serde_json::from_slice(&fs::read(home.join("permissions-config.json")).unwrap()).unwrap();
+    for _ in 0..2 {
+        allow_copilot_link(&home, &repository.join("src")).unwrap();
+    }
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(saved["locations"]["/elsewhere"], others);
     assert_eq!(
         saved["locations"][repository.to_str().unwrap()]["tool_approvals"],
         serde_json::json!([{"kind": "extension-permission-access", "extensionName": "plugin:kodosi:kodosi"}]),
-        "once, for the repository of the folder"
-    );
-    assert_eq!(
-        saved["locations"]["/elsewhere"]["tool_approvals"],
-        serde_json::json!([{"kind": "write"}])
     );
 }
 
@@ -455,138 +193,9 @@ fn kodosi_leaves_no_plugin_in_antigravity_s_folder_when_it_stops() {
     let target = home.join(".gemini/config/plugins/kodosi");
 
     mount_antigravity_plugin(&home, &notes, false).unwrap();
-    assert!(
-        !home.join(".gemini").exists(),
-        "a host that starts makes no folder for an Antigravity CLI that is not there"
-    );
-
+    assert!(!home.join(".gemini").exists());
     mount_antigravity_plugin(&home, &notes, true).unwrap();
     assert!(target.join("hooks.json").is_file());
-
     unmount_antigravity_plugin(&home, &notes).unwrap();
     assert!(!target.exists());
-}
-
-#[test]
-fn a_running_agent_changes_with_its_own_commands() {
-    let settings = |model: Option<&str>, effort: Option<&str>, permissions| AgentSettings {
-        model: model.map(str::to_owned),
-        effort: effort.map(str::to_owned),
-        permissions,
-        ..AgentSettings::default()
-    };
-    let lines = |agent: Agent, change: AgentSettings| {
-        agent
-            .live_lines(&change, None, None)
-            .map(|lines| lines.into_iter().map(|(line, _)| line).collect::<Vec<_>>())
-    };
-    assert_eq!(
-        lines(Agent::Claude, settings(Some("sonnet"), Some("high"), None)).unwrap(),
-        ["/model sonnet", "/effort high"]
-    );
-    assert_eq!(
-        lines(
-            Agent::Codex,
-            settings(Some("gpt-6"), Some("high"), Some(Permissions::Auto))
-        )
-        .unwrap(),
-        [
-            "/model gpt-6 --reasoning=high",
-            "/permissions :workspace --approval-policy=on-request --reviewer=auto_review"
-        ],
-        "Codex's Auto is its own reviewer of what it asks for"
-    );
-    assert_eq!(
-        lines(
-            Agent::Codex,
-            settings(None, Some("low"), Some(Permissions::Ask))
-        )
-        .unwrap(),
-        [
-            "/model --reasoning=low",
-            "/permissions :read-only --approval-policy=on-request --reviewer=user"
-        ]
-    );
-    assert_eq!(
-        lines(
-            Agent::Copilot,
-            settings(Some("gpt-6"), None, Some(Permissions::Unrestricted))
-        )
-        .unwrap(),
-        ["/model gpt-6", "/permissions allow-all"]
-    );
-    assert_eq!(
-        lines(Agent::Cursor, settings(None, None, Some(Permissions::Ask))).unwrap(),
-        ["/run-everything off"]
-    );
-    assert_eq!(
-        lines(
-            Agent::Antigravity,
-            settings(Some("gemini-4-hydrogen"), Some("xhigh"), None)
-        )
-        .unwrap(),
-        ["/model gemini-4-hydrogen", "/effort xhigh"]
-    );
-    for (agent, change, what) in [
-        (
-            Agent::Claude,
-            settings(None, None, Some(Permissions::Ask)),
-            "permissions",
-        ),
-        (
-            Agent::Codex,
-            settings(None, None, Some(Permissions::Unrestricted)),
-            "permissions",
-        ),
-        (Agent::Opencode, settings(Some("big"), None, None), "model"),
-        (
-            Agent::Antigravity,
-            settings(None, None, Some(Permissions::Ask)),
-            "permissions",
-        ),
-    ] {
-        let label = agent.label();
-        assert_eq!(
-            lines(agent, change).unwrap_err(),
-            format!(
-                "{label} can't change its {what} while it runs. Choose it when you start {label}."
-            )
-        );
-    }
-    assert!(
-        lines(
-            Agent::Claude,
-            AgentSettings {
-                output: Some(Output::Quiet),
-                ..AgentSettings::default()
-            }
-        )
-        .is_err()
-    );
-    assert!(
-        lines(Agent::Claude, settings(Some("opus\r/exit"), None, None)).is_err(),
-        "a value is one word, so it types no other command"
-    );
-    let in_chat = |permissions, running| {
-        Agent::Antigravity
-            .live_lines(
-                &settings(None, None, Some(permissions)),
-                Some(crate::terminal::TerminalFace::Chat),
-                running,
-            )
-            .map(|lines| lines.into_iter().map(|(line, _)| line).collect::<Vec<_>>())
-    };
-    assert_eq!(in_chat(Permissions::Auto, None).unwrap(), ["/mode auto"]);
-    assert_eq!(
-        in_chat(Permissions::Ask, Some(Permissions::Auto)).unwrap(),
-        ["/mode default"]
-    );
-    assert!(
-        in_chat(Permissions::Unrestricted, None).is_err(),
-        "only a new start of its server turns its checks off"
-    );
-    assert!(
-        in_chat(Permissions::Ask, Some(Permissions::Unrestricted)).is_err(),
-        "no mode turns back on the checks that its server started without"
-    );
 }

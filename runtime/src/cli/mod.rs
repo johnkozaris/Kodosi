@@ -409,4 +409,25 @@ fn print_json(value: &impl serde::Serialize) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dosi_can_inspect_devices_but_cannot_approve_one_or_change_identity() {
+        let permitted = |command: &str| {
+            let args = Arguments::try_parse_from(command.split_whitespace()).unwrap();
+            !guarded(&args.command)
+        };
+        assert!(permitted("kodosi --json devices list"));
+        for command in [
+            "kodosi devices approve 1234",
+            "kodosi devices recover",
+            "kodosi devices reset",
+            "kodosi friends trust robin",
+            "kodosi friends verify robin invite",
+            "kodosi auth delete-account",
+        ] {
+            assert!(!permitted(command), "{command}");
+        }
+    }
+}

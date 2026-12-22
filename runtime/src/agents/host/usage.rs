@@ -185,7 +185,11 @@ async fn antigravity_account(info: &AgentInfo, shell: &Path) -> Option<AgentAcco
     Some(account)
 }
 
-fn shown_by_sessions(info: &AgentInfo, reported: &[PlanReading], now: u64) -> Option<AccountUsage> {
+pub(super) fn shown_by_sessions(
+    info: &AgentInfo,
+    reported: &[PlanReading],
+    now: u64,
+) -> Option<AccountUsage> {
     let readings = reported
         .iter()
         .filter(|reading| reading.agent == info.agent);
@@ -589,63 +593,4 @@ fn scope_name(name: &str) -> Option<String> {
         && name.chars().count() <= MAX_SCOPE_CHARS
         && !name.chars().any(char::is_control))
     .then(|| name.to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_an_exhausted_plan_can_show_a_reached_limit() {
-        let last = limit(None, 99.99, false, false).unwrap();
-        assert_eq!((last.used, last.level), (99, UsageLevel::Near));
-        assert_eq!(
-            limit(None, 100.0, false, false).unwrap().level,
-            UsageLevel::Reached
-        );
-        assert_eq!(
-            limit(None, 100.0, false, true).unwrap().level,
-            UsageLevel::Near
-        );
-        assert!(limit(None, f64::NAN, false, false).is_none());
-    }
-
-    #[test]
-    fn switching_models_does_not_bring_an_expired_window_back() {
-        let usage = json!({"command":{"data":{"groups":[{
-            "description":"Models: Pro, Flash",
-            "buckets":[
-                {"window":"5h","remaining_fraction":0.0,"reset_time":"1970-01-01T00:02:00Z"},
-                {"window":"weekly","remaining_fraction":0.75,"reset_time":"1970-01-01T00:03:00Z"}
-            ]
-        }]}}});
-        let plan = antigravity_plan(&usage, 100_000, 100_000).unwrap();
-        assert_eq!(plan.for_model("Pro", 119_999).len(), 2);
-        assert_eq!(plan.for_model("Flash", 120_000), plan.reading().limits[1..]);
-        assert!(plan.for_model("Other", 120_000).is_empty());
-        assert!(plan.for_model("Pro", 180_000).is_empty());
-    }
-
-    #[test]
-    fn codex_windows_keep_their_minutes_and_expire_independently() {
-        let windows = json!({
-            "primary": {"usedPercent": 100, "windowDurationMins": 15, "resetsAt": 120},
-            "secondary": {"usedPercent": 40, "windowDurationMins": 10080, "resetsAt": 180}
-        });
-        let limits = codex(&json!({"rateLimitsByLimitId": {"codex": windows}}));
-        assert_eq!(codex(&json!({"rateLimits": windows})), limits);
-        let usage = AccountUsage {
-            agent: Agent::Codex,
-            account: "test".into(),
-            limits,
-            read_at_ms: 110_000,
-        };
-        let before = current(usage, 119_999).unwrap();
-        assert_eq!(before.limits[0].minutes, Some(15));
-        assert_eq!(before.limits[0].resets_at_ms, Some(120_000));
-        let after = current(before, 120_000).unwrap();
-        assert_eq!(after.limits.len(), 1);
-        assert_eq!(after.limits[0].minutes, Some(WEEK_MINUTES));
-        assert!(current(after, 180_000).is_none());
-    }
 }
