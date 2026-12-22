@@ -830,8 +830,11 @@ fn png(bgra: &[u8], w: u16, h: u16) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use stream::{
+        Decoder, Viewing,
         detail::Coverage,
         viewer::{Frame, Pictures},
     };
@@ -845,36 +848,36 @@ mod tests {
     fn a_slow_initial_key_does_not_lose_the_remaining_tiles_of_a_static_page() {
         let start = Instant::now();
         let mut flow = stream::Flow::new();
-        flow.seat("writer", false, false, start);
-        flow.seat("observer", false, false, start);
+        let [writer, observer] = ["writer", "observer"].map(|viewer| {
+            let pictures = Arc::new(Pictures::default());
+            let viewing = Viewing {
+                decoders: &[Decoder {
+                    codec: Codec::H264,
+                    hardware: true,
+                    detail: true,
+                }],
+                anchors: false,
+            };
+            assert!(flow.watch(viewer, viewing, &pictures, false, start));
+            pictures
+        });
         flow.rate("observer", 1_000_000, Some("writer"), start);
-        flow.frame(1, FrameKind::Key, None, 50_000, start, |_| 0);
-        flow.ack("writer", 1, start + Duration::from_millis(60));
-        let now = start + Duration::from_millis(400);
-        let writer = Pictures::default();
-        let observer = Pictures::default();
-        let patch = tile(1, 0);
-        let image = Encoded {
+        let image = |kind, detail, bytes| Encoded {
             codec: Codec::H264,
-            kind: FrameKind::Delta,
+            kind,
             region: None,
             mark: None,
-            detail: Some(patch.clone()),
-            data: Bytes::new(),
+            detail,
+            data: Bytes::from(vec![0; bytes]),
         };
-        flow.broadcast(
-            1,
-            image,
-            now,
-            |_| 0,
-            |name, _, bytes| {
-                if name == "writer" {
-                    writer.push(bytes)
-                } else {
-                    observer.push(bytes)
-                }
-            },
-        );
+        flow.broadcast(image(FrameKind::Key, None, 50_000), start);
+        for pictures in [&writer, &observer] {
+            assert!(pictures.take().is_some());
+        }
+        flow.ack("writer", 1, start + Duration::from_millis(60));
+        let now = start + Duration::from_millis(400);
+        let patch = tile(1, 0);
+        flow.broadcast(image(FrameKind::Delta, Some(patch.clone()), 0), now);
         assert_eq!(writer.take().as_ref(), Some(patch.bytes()));
         assert_ne!(flow.detail_rate("writer", now), 0);
         assert_eq!(flow.detail_rate("observer", now), 0);

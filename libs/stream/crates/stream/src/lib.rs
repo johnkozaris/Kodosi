@@ -12,7 +12,7 @@ pub mod sound;
 pub mod viewer;
 
 pub use codec::{Codec, Decoder, EncoderCommand, Format, Settings, Viewing, choose};
-pub use flow::{Ask, Delivery, Flow, HOPELESS};
+pub use flow::{Ask, Flow, HOPELESS};
 pub use frame::{Encoded, FrameKind, Region};
 pub use pace::{Pace, Pacer};
 pub use viewer::Size;

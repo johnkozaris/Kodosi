@@ -1,13 +1,14 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use bytes::Bytes;
 use stream::{
-    Ask, Codec, Flow, FrameKind,
+    Ask, Codec, Encoded, Flow, FrameKind, Viewing,
     media::{self, Link, Packer, Unpacker},
-    viewer::Frame,
+    viewer::Pictures,
 };
 
 const STEP: Duration = Duration::from_micros(250);
@@ -174,7 +175,12 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
     let (pacing, transported) = ((case.capacity * 1.25) as u64, (case.capacity * 0.7) as u64);
     let mut random = Random(0x9e37_79b9_7f4a_7c15 ^ seed.wrapping_mul(0x2545_f491_4f6c_dd1d));
     let mut flow = Flow::new();
-    flow.seat(VIEWER, true, false, start);
+    let pictures = Arc::new(Pictures::default());
+    let viewing = Viewing {
+        decoders: &[],
+        anchors: true,
+    };
+    flow.watch(VIEWER, viewing, &pictures, false, start);
     flow.rate(VIEWER, transported, Some(VIEWER), start);
     flow.keyframe_asked(start);
     let mut encoder = Encoder {
@@ -215,7 +221,7 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
         if step % LIVE_EVERY == 0 {
             flow.steer(Some(VIEWER), now);
             assert_eq!(flow.hopeless(now), Vec::<String>::new(), "{}", case.name);
-            encoder.repair = flow.ask(now, |_| 0).or(encoder.repair);
+            encoder.repair = flow.ask(now).or(encoder.repair);
             encoder.held.extend(flow.held());
         }
         let mut change = None;
@@ -229,18 +235,17 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
                 changes.push((now, id));
                 shown.push(None);
             }
-            let delivery = flow.frame(id, frame.kind, frame.mark, frame.bytes, now, |_| 0);
-            encoder.repair = delivery.ask.or(encoder.repair);
-            if delivery.to.iter().any(|viewer| viewer == VIEWER) {
-                let message = Frame {
-                    id,
-                    codec: Codec::H264,
-                    kind: frame.kind,
-                    region: None,
-                    detail: None,
-                    data: Bytes::from(vec![0; frame.bytes]),
-                }
-                .encode();
+            let picture = Encoded {
+                codec: Codec::H264,
+                kind: frame.kind,
+                mark: frame.mark,
+                region: None,
+                detail: None,
+                data: Bytes::from(vec![0; frame.bytes]),
+            };
+            encoder.repair = flow.broadcast(picture, now).or(encoder.repair);
+            assert_eq!(flow.latest(), id);
+            while let Some(message) = pictures.take() {
                 let link = Link {
                     rtt,
                     pacing,
@@ -281,7 +286,7 @@ fn run(case: Case, loss: f64, seed: u64, stall: Option<Duration>) -> Outcome {
         }
         for id in packer.lost() {
             flow.lost(VIEWER, id, now);
-            encoder.repair = flow.ask(now, |_| 0).or(encoder.repair);
+            encoder.repair = flow.ask(now).or(encoder.repair);
         }
 
         while let Some((_, shard)) = wire.pop_front_if(|(due, _)| *due <= now) {

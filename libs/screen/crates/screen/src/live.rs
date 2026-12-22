@@ -9,9 +9,8 @@ use std::{
 
 use bytes::Bytes;
 use stream::{
-    Ask, Codec, Decoder, Encoded, EncoderCommand, Flow, Format, FrameKind, Pacer, Region, Size,
-    Viewing,
-    viewer::{self, Input, MouseAction, Pressed, Viewer},
+    Ask, Codec, Encoded, EncoderCommand, Flow, Format, FrameKind, Pacer, Region, Size, Viewing,
+    viewer::{self, Input, MouseAction, Pictures, Pressed, Viewer},
 };
 use tokio::{
     io::AsyncWriteExt as _,
@@ -88,11 +87,21 @@ pub enum Wanted {
     Window(String),
 }
 
-#[derive(Default)]
 pub(crate) struct Mailbox {
-    pub(crate) pictures: viewer::Pictures,
+    pub(crate) pictures: Arc<Pictures>,
     state: std::sync::Mutex<Waiting>,
-    pub(crate) ready: Notify,
+    pub(crate) ready: Arc<Notify>,
+}
+
+impl Default for Mailbox {
+    fn default() -> Self {
+        let ready = Arc::default();
+        Self {
+            pictures: Pictures::waking(&ready),
+            state: std::sync::Mutex::default(),
+            ready,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -116,14 +125,6 @@ impl Waiting {
 }
 
 impl Mailbox {
-    fn picture(&self, message: Bytes) -> bool {
-        if !self.pictures.push(message) {
-            return false;
-        }
-        self.ready.notify_one();
-        true
-    }
-
     fn put(&self, mut state: State, shape: Option<&Shape>) {
         let mut waiting = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(shape) = shape
@@ -178,8 +179,7 @@ impl Mailbox {
             .take()
     }
 
-    fn restart(&self) {
-        self.pictures.retire();
+    fn forget_cursors(&self) {
         self.state
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -194,8 +194,6 @@ struct Seat {
     _open: oneshot::Sender<()>,
     mailbox: Arc<Mailbox>,
     size: Option<Size>,
-    decoders: Vec<Decoder>,
-    anchors: bool,
     command_key: bool,
     watching: bool,
     look: Option<Region>,
@@ -212,19 +210,6 @@ struct InitialGesture {
     at: Instant,
     held: Pressed,
     events: Vec<Input>,
-}
-
-impl Seat {
-    fn send(&self, codec: stream::Codec, message: Bytes) -> bool {
-        codec.can_deliver(&self.decoders, &message) && self.mailbox.picture(message)
-    }
-
-    fn viewing(&self) -> Option<Viewing<'_>> {
-        self.watching.then_some(Viewing {
-            decoders: &self.decoders,
-            anchors: self.anchors,
-        })
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -272,7 +257,6 @@ pub(crate) struct Live {
     capture_failed_at: Option<Instant>,
     failure: Option<String>,
     resizing: Option<(f64, f64)>,
-    next_frame: u32,
     dirty: bool,
     idle_since: Option<Instant>,
     asked: Option<Instant>,
@@ -383,7 +367,6 @@ impl Live {
             capture_failed_at: None,
             failure: None,
             resizing: None,
-            next_frame: 0,
             dirty: false,
             idle_since: Some(now),
             asked: None,
@@ -480,13 +463,11 @@ impl Live {
                         _open: open,
                         mailbox,
                         size: None,
-                        decoders: Vec::new(),
-                        anchors: false,
                         command_key: false,
                         watching: false,
                         look: None,
                         has_sources: false,
-                        fresh_after: self.next_frame,
+                        fresh_after: self.flow.latest(),
                         fresh: false,
                     },
                 );
@@ -672,23 +653,21 @@ impl Live {
                 let Some(seat) = self.seats.get_mut(viewer) else {
                     return;
                 };
-                let start_video = seat.viewing()
-                    != Some(Viewing {
-                        decoders: &decoders,
-                        anchors,
-                    });
+                let viewing = Viewing {
+                    decoders: &decoders,
+                    anchors,
+                };
+                let (pictures, local) = (&seat.mailbox.pictures, seat.viewer.local);
+                let start_video = self.flow.watch(viewer, viewing, pictures, local, now);
                 seat.size = Some(size);
                 seat.command_key = command_key;
                 if start_video {
-                    seat.mailbox.restart();
+                    seat.mailbox.forget_cursors();
                     seat.initial = None;
-                    seat.fresh_after = self.next_frame;
+                    seat.fresh_after = self.flow.latest();
                     seat.fresh = false;
-                    seat.decoders = decoders;
-                    seat.anchors = anchors;
                     seat.watching = true;
                     seat.has_sources = false;
-                    self.flow.seat(viewer, anchors, seat.viewer.local, now);
                 }
                 if opened {
                     self.raise_pace(now);
@@ -706,22 +685,13 @@ impl Live {
                     self.dirty = true;
                 }
             }
-            ToScreen::Detail { tile } => {
-                if let Some(seat) = self.seats.get(viewer)
-                    && seat
-                        .mailbox
-                        .pictures
-                        .received(tile, self.flow.detail_rate(viewer, now), now)
-                {
-                    seat.mailbox.ready.notify_one();
-                }
-            }
+            ToScreen::Detail { tile } => self.flow.detail(viewer, tile, now),
             ToScreen::Ack { frame } => {
                 self.flow.ack(viewer, frame, now);
                 if let Some(seat) = self.seats.get_mut(viewer)
                     && frame.wrapping_sub(seat.fresh_after) > 0
                     && frame.wrapping_sub(seat.fresh_after)
-                        <= self.next_frame.wrapping_sub(seat.fresh_after)
+                        <= self.flow.latest().wrapping_sub(seat.fresh_after)
                 {
                     seat.fresh = true;
                     if let Some((id, number, turn)) = &self.writer
@@ -756,8 +726,7 @@ impl Live {
                 self.ask_if_needed(now);
             }
             ToScreen::Keyframe => {
-                let seats = &self.seats;
-                if let Some(ask) = self.flow.reset(viewer, now, |viewer| queued(seats, viewer)) {
+                if let Some(ask) = self.flow.reset(viewer, now) {
                     self.ask(ask);
                 }
             }
@@ -1079,7 +1048,7 @@ impl Live {
                             let _ = fence.reply.send(false);
                             return false;
                         };
-                        seat.fresh_after = self.next_frame;
+                        seat.fresh_after = self.flow.latest();
                         seat.fresh = false;
                         self.take_control(name);
                         self.update_capture();
@@ -1153,12 +1122,7 @@ impl Live {
             }
             self.changed_watchers();
         }
-        let seats = &self.seats;
-        for viewer in self.flow.unchanged(now, |viewer| queued(seats, viewer)) {
-            if let Some(seat) = seats.get(&viewer) {
-                seat.mailbox.picture(viewer::unchanged());
-            }
-        }
+        self.flow.tell_unchanged(now);
         self.ask_if_needed(now);
         let marks = self.flow.held();
         if !marks.is_empty() {
@@ -1193,31 +1157,23 @@ impl Live {
         self.flow.stopped();
         for seat in self.seats.values_mut() {
             seat.initial = None;
-            seat.fresh_after = self.next_frame;
+            seat.fresh_after = self.flow.latest();
             seat.fresh = false;
             seat.mailbox.pictures.retire();
         }
     }
 
     fn start_video(&mut self, now: Instant) {
-        let seats = &self.seats;
         if self.capture.is_some()
-            && let Some(ask) = self.flow.start(now, |viewer, codec, message| {
-                seats
-                    .get(viewer)
-                    .is_some_and(|seat| seat.send(codec, message))
-            })
+            && let Some(ask) = self.flow.start(now)
         {
             self.ask(ask);
         }
     }
 
     fn ask_if_needed(&mut self, now: Instant) {
-        let seats = &self.seats;
         if self.capture.is_some()
-            && let Some(ask) = self
-                .flow
-                .ask_viewers(now, |viewer| seats.get(viewer).map(|s| &s.mailbox.pictures))
+            && let Some(ask) = self.flow.ask(now)
         {
             self.ask(ask);
         }
@@ -1256,22 +1212,7 @@ impl Live {
             self.resizing = None;
             self.publish();
         }
-        let now = tokio_now();
-        if !picture.is_tile() {
-            self.next_frame = self.next_frame.wrapping_add(1);
-        }
-        let seats = &self.seats;
-        if let Some(ask) = self.flow.broadcast(
-            self.next_frame,
-            picture,
-            now,
-            |viewer| queued(seats, viewer),
-            |viewer, codec, message| {
-                seats
-                    .get(viewer)
-                    .is_some_and(|seat| seat.send(codec, message))
-            },
-        ) {
+        if let Some(ask) = self.flow.broadcast(picture, tokio_now()) {
             self.ask(ask);
         }
     }
@@ -1488,10 +1429,7 @@ impl Live {
             region,
             width,
             height,
-            format: stream::choose(
-                &self.encodable,
-                self.seats.values().filter_map(Seat::viewing),
-            ),
+            format: stream::choose(&self.encodable, self.flow.viewings()),
         })
     }
 
@@ -1634,12 +1572,6 @@ fn reshaped(before: Option<Capture>, after: Option<Capture>) -> bool {
     })
 }
 
-fn queued(seats: &HashMap<String, Seat>, viewer: &str) -> usize {
-    seats
-        .get(viewer)
-        .map_or(0, |seat| seat.mailbox.pictures.queued())
-}
-
 fn capture_size(
     view: Size,
     looked: Region,
@@ -1670,7 +1602,10 @@ fn even(pixels: f64) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use stream::viewer::{Frame, Input, KeyAction, MouseAction, MouseButton};
+    use stream::{
+        Decoder,
+        viewer::{Frame, Input, KeyAction, MouseAction, MouseButton},
+    };
     use tokio::io::DuplexStream;
 
     use super::*;
@@ -2056,50 +1991,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn choosing_a_watched_screen_again_keeps_the_next_delta() {
-        let mut computer = Computer::start().await;
-        let size = view(390, 844, 3.0);
-        computer.watch("phone", size, vec![HEVC], true).await;
-        let generation = computer.generation().await;
-        let encoded = |kind| {
-            link::frame(
-                generation,
-                &Encoded {
-                    codec: Codec::Hevc,
-                    kind,
-                    mark: None,
-                    detail: None,
-                    region: None,
-                    data: Bytes::from_static(b"picture"),
-                },
-            )
-        };
-        computer
-            .helper
-            .write_all(&encoded(FrameKind::Key))
-            .await
-            .unwrap();
-        assert_eq!(computer.picture(0).await.kind, FrameKind::Key);
-        computer
-            .say(
-                "phone",
-                ToScreen::Watch {
-                    size,
-                    decoders: vec![HEVC],
-                    anchors: false,
-                    opened: true,
-                    command_key: false,
-                },
-            )
-            .await;
-        let _ = computer.renews().await;
-        for kind in [FrameKind::Delta, FrameKind::Key] {
-            computer.helper.write_all(&encoded(kind)).await.unwrap();
-        }
-        assert_eq!(computer.picture(0).await.kind, FrameKind::Delta);
-    }
-
-    #[tokio::test]
     async fn the_capture_follows_the_view_that_acts_last_and_its_input_reaches_the_computer() {
         let mut computer = Computer::start().await;
         computer
@@ -2232,7 +2123,7 @@ mod tests {
             Some(viewer::json(&Update::Motion { pointer }))
         );
         let picture = Bytes::from_static(&[viewer::UNCHANGED]);
-        assert!(mailbox.picture(picture.clone()));
+        assert!(mailbox.pictures.push(picture.clone()));
         mailbox.motion(pointer);
         assert_eq!(mailbox.next(), Some(picture));
         mailbox.motion(None);

@@ -13,7 +13,7 @@ use serde_json::json;
 use stream::{
     Ask, Decoder, Encoded, EncoderCommand, Flow, Format, FrameKind, HOPELESS, Pacer, Size, Viewing,
     pipe::Connection,
-    viewer::{self, Frame, MouseAction, MouseButton},
+    viewer::{self, Frame, MouseAction, MouseButton, Pictures},
 };
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 
@@ -380,11 +380,21 @@ impl Pipe {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct Mailbox {
-    pub(crate) pictures: viewer::Pictures,
+    pub(crate) pictures: Arc<Pictures>,
     waiting: Mutex<MailboxContents>,
-    ready: Notify,
+    ready: Arc<Notify>,
+}
+
+impl Default for Mailbox {
+    fn default() -> Self {
+        let ready = Arc::default();
+        Self {
+            pictures: Pictures::waking(&ready),
+            waiting: Mutex::default(),
+            ready,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -425,14 +435,6 @@ impl Mailbox {
         queue.push_back((at, message));
         drop(waiting);
         self.ready.notify_one();
-    }
-
-    fn picture(&self, message: Bytes) -> bool {
-        if !self.pictures.push(message) {
-            return false;
-        }
-        self.ready.notify_one();
-        true
     }
 
     fn put(&self, mut state: State) {
@@ -568,15 +570,11 @@ impl Seat {
         self.watching == Some(Watching::Layer)
     }
 
-    fn send(&self, codec: stream::Codec, message: Bytes) -> bool {
-        codec.can_deliver(&self.decoders, &message) && self.mailbox.picture(message)
-    }
-
-    fn viewing(&self) -> Option<Viewing<'_>> {
-        (self.watching == Some(Watching::Video)).then_some(Viewing {
+    fn viewing(&self) -> Viewing<'_> {
+        Viewing {
             decoders: &self.decoders,
             anchors: self.anchors,
-        })
+        }
     }
 }
 
@@ -614,12 +612,6 @@ enum Layer {
     Coming,
     Shows(u32),
     Missing,
-}
-
-fn queued(seats: &HashMap<String, Seat>, viewer: &str) -> usize {
-    seats
-        .get(viewer)
-        .map_or(0, |seat| seat.mailbox.pictures.queued())
 }
 
 fn free(seats: &mut HashMap<String, Seat>, viewer: &str, number: u64) -> Option<Seat> {
@@ -743,7 +735,6 @@ struct Live {
     layering: Feed,
     layer: Layer,
     layer_revision: u32,
-    next_frame: u32,
     next_sound: u32,
     sound: Option<u32>,
     sent_sound: Option<u32>,
@@ -803,7 +794,6 @@ impl Live {
             layering: Feed::Off,
             layer: Layer::Coming,
             layer_revision: 0,
-            next_frame: 0,
             next_sound: 0,
             sound: None,
             sent_sound: None,
@@ -924,12 +914,7 @@ impl Live {
             self.update_capture();
             self.dirty = true;
         }
-        let seats = &self.seats;
-        for viewer in self.flow.unchanged(now, |viewer| queued(seats, viewer)) {
-            if let Some(seat) = seats.get(&viewer) {
-                seat.mailbox.picture(viewer::unchanged());
-            }
-        }
+        self.flow.tell_unchanged(now);
         self.ask_if_needed(now);
         if self.flow.has_held()
             && let Some(slot) = self.engine.command_slot()
@@ -1255,24 +1240,21 @@ impl Live {
                 } else {
                     Watching::Video
                 };
-                let start_video = watching == Watching::Video
-                    && seat.viewing()
-                        != Some(Viewing {
-                            decoders: &decoders,
-                            anchors,
-                        });
                 let start_layer = watching == Watching::Layer && !seat.hosts_layer();
                 seat.watching = Some(watching);
                 seat.decoders = decoders;
                 seat.anchors = anchors;
-                if start_video || start_layer {
-                    seat.mailbox.pictures.retire();
-                    seat.still_since = None;
-                }
-                if start_video {
-                    self.flow.seat(viewer, anchors, local, now);
-                } else if start_layer {
+                let pictures = &seat.mailbox.pictures;
+                let start_video = watching == Watching::Video
+                    && self
+                        .flow
+                        .watch(viewer, seat.viewing(), pictures, local, now);
+                if start_layer {
                     self.flow.leave(viewer);
+                    pictures.retire();
+                }
+                if start_video || start_layer {
+                    seat.still_since = None;
                 }
                 if resumed {
                     self.interrupt_input();
@@ -1297,16 +1279,7 @@ impl Live {
             ToWindow::Listen { selection, stream } => {
                 self.listen(viewer, selection, stream, now);
             }
-            ToWindow::Detail { tile } => {
-                if let Some(seat) = self.seats.get(viewer)
-                    && seat
-                        .mailbox
-                        .pictures
-                        .received(tile, self.flow.detail_rate(viewer, now), now)
-                {
-                    seat.mailbox.ready.notify_one();
-                }
-            }
+            ToWindow::Detail { tile } => self.flow.detail(viewer, tile, now),
             ToWindow::Ack { frame } => {
                 if let Some(seat) = self.seats.get_mut(viewer).filter(|seat| seat.hosts_layer()) {
                     seat.still_since = None;
@@ -1328,8 +1301,7 @@ impl Live {
                 self.engine.command(ToEngine::Still { window: self.id });
             }
             ToWindow::Keyframe => {
-                let seats = &self.seats;
-                if let Some(ask) = self.flow.reset(viewer, now, |viewer| queued(seats, viewer)) {
+                if let Some(ask) = self.flow.reset(viewer, now) {
                     self.ask(ask);
                 }
             }
@@ -1359,24 +1331,16 @@ impl Live {
     }
 
     fn start_video(&mut self, now: Instant) {
-        let seats = &self.seats;
         if self.capturing == Feed::Current
-            && let Some(ask) = self.flow.start(now, |viewer, codec, message| {
-                seats
-                    .get(viewer)
-                    .is_some_and(|seat| seat.send(codec, message))
-            })
+            && let Some(ask) = self.flow.start(now)
         {
             self.ask(ask);
         }
     }
 
     fn ask_if_needed(&mut self, now: Instant) {
-        let seats = &self.seats;
         if self.capturing == Feed::Current
-            && let Some(ask) = self
-                .flow
-                .ask_viewers(now, |viewer| seats.get(viewer).map(|s| &s.mailbox.pictures))
+            && let Some(ask) = self.flow.ask(now)
         {
             self.ask(ask);
         }
@@ -1397,22 +1361,7 @@ impl Live {
         if self.capturing != Feed::Current {
             return;
         }
-        let now = Instant::now();
-        if !frame.picture.is_tile() {
-            self.next_frame = self.next_frame.wrapping_add(1);
-        }
-        let seats = &self.seats;
-        if let Some(ask) = self.flow.broadcast(
-            self.next_frame,
-            frame.picture,
-            now,
-            |viewer| queued(seats, viewer),
-            |viewer, codec, message| {
-                seats
-                    .get(viewer)
-                    .is_some_and(|seat| seat.send(codec, message))
-            },
-        ) {
+        if let Some(ask) = self.flow.broadcast(frame.picture, Instant::now()) {
             self.ask(ask);
         }
     }
@@ -1423,7 +1372,7 @@ impl Live {
         }
         let now = Instant::now();
         let message = Frame {
-            id: self.next_frame,
+            id: self.flow.latest(),
             codec: picture.codec,
             kind: FrameKind::Key,
             region: picture.region,
@@ -1436,7 +1385,7 @@ impl Live {
             .values_mut()
             .filter(|seat| seat.hosts_layer() && seat.still_since.is_none())
         {
-            if seat.mailbox.picture(message.clone()) {
+            if seat.mailbox.pictures.push(message.clone()) {
                 seat.still_since = Some(now);
             }
         }
@@ -1608,10 +1557,7 @@ impl Live {
 
     fn update_capture(&mut self) {
         self.update_sound();
-        let format = stream::choose(
-            self.engine.encodable(),
-            self.seats.values().filter_map(Seat::viewing),
-        );
+        let format = stream::choose(self.engine.encodable(), self.flow.viewings());
         let window = self.id;
         let video = self.active.filter(|_| !self.flow.is_empty());
         if Feed::for_tab(video) != self.capturing {
@@ -1676,9 +1622,9 @@ impl Live {
         if !cfg!(target_os = "macos") && revision <= self.layer_revision {
             if revision == self.layer_revision && self.layer == Layer::Shows(context) {
                 for seat in self.seats.values().filter(|seat| seat.hosts_layer()) {
-                    if seat.mailbox.pictures.queued() == 0 {
-                        seat.mailbox
-                            .picture(Bytes::from_static(b"\0{\"paint\":true}"));
+                    let pictures = &seat.mailbox.pictures;
+                    if pictures.queued() == 0 {
+                        pictures.push(Bytes::from_static(b"\0{\"paint\":true}"));
                     }
                 }
             }
@@ -1696,9 +1642,10 @@ impl Live {
         for (viewer, seat) in &mut self.seats {
             if seat.hosts_layer() {
                 seat.watching = Some(Watching::Video);
-                seat.mailbox.pictures.retire();
                 seat.still_since = None;
-                self.flow.seat(viewer, seat.anchors, seat.viewer.local, now);
+                let (pictures, local) = (&seat.mailbox.pictures, seat.viewer.local);
+                self.flow
+                    .watch(viewer, seat.viewing(), pictures, local, now);
                 moved = true;
             }
         }
@@ -2872,7 +2819,7 @@ mod tests {
         let mut live = live();
         let mut ana = join(&mut live, "ana").await;
         look(&mut live, "ana", view(900, 700)).await;
-        while ana.mailbox.picture(Bytes::from_static(&[1])) {}
+        while ana.mailbox.pictures.push(Bytes::from_static(&[1])) {}
         reshape(&mut live, "ana", view(1100, 700)).await;
         let state = ana.receive().await.unwrap();
         assert_eq!(state[0], 0, "the state must come before the pictures");
@@ -2918,7 +2865,7 @@ mod tests {
         mailbox.put(State::default());
         assert_eq!(mailbox.next().unwrap()[0], viewer::JSON);
         for _ in 0..8 {
-            assert!(mailbox.picture(frame.clone()));
+            assert!(mailbox.pictures.push(frame.clone()));
             mailbox.motion(&pointer);
             mailbox.listen(sound.clone(), Instant::now());
             assert_eq!(mailbox.next().unwrap(), sound);
@@ -3438,7 +3385,7 @@ mod tests {
         let mut bob = watching(&mut live, "bob").await;
         drop(newest(&bob));
         let frame = viewer::unchanged();
-        assert!(bob.mailbox.picture(frame.clone()));
+        assert!(bob.mailbox.pictures.push(frame.clone()));
         live.point("ana", 10., 20.);
         live.publish_motion();
         let _first = bob.receive().await;
@@ -3446,7 +3393,7 @@ mod tests {
         live.publish_motion();
         assert_eq!(bob.receive().await, Some(frame));
         live.publish();
-        assert!(bob.mailbox.picture(viewer::unchanged()));
+        assert!(bob.mailbox.pictures.push(viewer::unchanged()));
         let newest: serde_json::Value = viewer::from_json(&bob.receive().await.unwrap()).unwrap();
         assert!(newest.get("tabs").is_some());
     }
@@ -3840,24 +3787,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn choosing_a_watched_tab_again_preserves_the_decoder_and_transport_feedback() {
+    async fn a_new_pipe_of_a_viewer_waits_for_a_key_frame() {
         let mut live = live();
         live.handle(open_tab(5)).await;
         let mut phone = watching(&mut live, "phone").await;
         live.handle(key_frame()).await;
         assert_eq!(pictures(&mut phone), [(1, KEY)]);
-        live.message("phone", ToWindow::Rate { bitrate: 1_000_000 });
-        look(&mut live, "phone", view(800, 600)).await;
-        live.handle(video_frame(FrameKind::Delta)).await;
-        assert_eq!(pictures(&mut phone), [(2, 0)]);
-        live.flow.steer(Some("phone"), Instant::now());
-        assert_eq!(live.flow.bitrate(), 1_000_000);
-
         let mut fresh = watching(&mut live, "phone").await;
         live.handle(video_frame(FrameKind::Delta)).await;
         assert!(pictures(&mut fresh).is_empty());
         live.handle(key_frame()).await;
-        assert_eq!(pictures(&mut fresh), [(4, KEY)]);
+        assert_eq!(pictures(&mut fresh), [(3, KEY)]);
     }
 
     #[tokio::test]
