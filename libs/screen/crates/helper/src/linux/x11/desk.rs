@@ -6,35 +6,29 @@ use std::{
 };
 
 use rustix::event::{EventfdFlags, PollFd, PollFlags};
-use screen::link::{MOST_CLIPBOARD, Window as Source, WindowId};
+use screen::link::{Window as Source, WindowId};
 use stream::viewer::{Input, MouseButton};
 use tokio::sync::{mpsc, oneshot};
 use x11rb::{
-    CURRENT_TIME, NONE,
+    CURRENT_TIME,
     connection::Connection as _,
     protocol::{
         Event as Happened,
         randr::{self, ConnectionExt as _},
-        xfixes::{self, ConnectionExt as _},
         xinput::KeyEventFlags,
-        xproto::{
-            self, Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, Mapping,
-            PropMode, SelectionNotifyEvent, SelectionRequestEvent, Window, WindowClass,
-        },
+        xproto::{self, ConnectionExt as _, Mapping, Window},
         xtest::ConnectionExt as _,
     },
     rust_connection::RustConnection,
-    wrapper::ConnectionExt as _,
 };
 use xkeysym::Keysym;
 
-use super::{Monitor, Server, keys, problem, window};
+use super::{Monitor, Server, keyboard::Keyboard, keys, problem, selection::Selection, window};
 use crate::{
     common::MESSAGES,
     desktop::Event,
     linux::{
         away::Presence,
-        clipboard::PRIVATE,
         hand::{Hand, Pending, placed},
         typing::{Hands, Held, Stroke},
     },
@@ -47,13 +41,6 @@ const WHEEL_UP: u8 = 4;
 const WHEEL_DOWN: u8 = 5;
 const WHEEL_LEFT: u8 = 6;
 const WHEEL_RIGHT: u8 = 7;
-/// Where a key keeps its characters, and whether Shift and the third level lead there.
-const LEVELS: [(usize, bool, bool); 4] = [
-    (0, false, false),
-    (1, true, false),
-    (4, false, true),
-    (5, true, true),
-];
 
 type Step = Box<dyn FnOnce(&mut Desked) + Send>;
 
@@ -133,167 +120,9 @@ fn wake(fd: &OwnedFd) {
     let _ = rustix::io::write(fd, &1_u64.to_ne_bytes());
 }
 
-struct Atoms {
-    clipboard: Atom,
-    utf8: Atom,
-    targets: Atom,
-    text: Atom,
-    incr: Atom,
-    private: Atom,
-    landing: Atom,
-}
-
-impl Atoms {
-    fn intern(x: &RustConnection) -> Result<Self, String> {
-        let atom = |name: &[u8]| -> Result<Atom, String> {
-            Ok(x.intern_atom(false, name)
-                .map_err(problem)?
-                .reply()
-                .map_err(problem)?
-                .atom)
-        };
-        Ok(Self {
-            clipboard: atom(b"CLIPBOARD")?,
-            utf8: atom(b"UTF8_STRING")?,
-            targets: atom(b"TARGETS")?,
-            text: atom(b"TEXT")?,
-            incr: atom(b"INCR")?,
-            private: atom(PRIVATE.as_bytes())?,
-            landing: atom(b"KODOSI_SCREEN_CLIPBOARD")?,
-        })
-    }
-}
-
-struct Keyboard {
-    first: u8,
-    per: usize,
-    keysyms: Vec<u32>,
-    spares: Vec<u8>,
-    next_spare: usize,
-    lent: Vec<u8>,
-}
-
-impl Keyboard {
-    fn read(x: &RustConnection) -> Result<Self, String> {
-        let setup = x.setup();
-        let (first, last) = (setup.min_keycode, setup.max_keycode);
-        let mapping = x
-            .get_keyboard_mapping(first, last.saturating_sub(first).saturating_add(1))
-            .map_err(problem)?
-            .reply()
-            .map_err(problem)?;
-        let per = usize::from(mapping.keysyms_per_keycode).max(1);
-        let spares = mapping
-            .keysyms
-            .chunks(per)
-            .zip(first..=last)
-            .filter(|(keysyms, _)| keysyms.iter().all(|keysym| *keysym == 0))
-            .map(|(_, key)| key)
-            .collect();
-        Ok(Self {
-            first,
-            per,
-            keysyms: mapping.keysyms,
-            spares,
-            next_spare: 0,
-            lent: Vec::new(),
-        })
-    }
-
-    fn reread(&mut self, x: &RustConnection) {
-        if let Ok(mut read) = Self::read(x) {
-            read.spares.retain(|spare| !self.lent.contains(spare));
-            read.spares.extend(self.lent.iter().copied());
-            read.lent = std::mem::take(&mut self.lent);
-            read.next_spare = self.next_spare;
-            *self = read;
-        }
-    }
-
-    fn find(&self, keysym: Keysym) -> Option<Stroke> {
-        let keysym = keysym.raw();
-        if keysym == 0 {
-            return None;
-        }
-        LEVELS.into_iter().find_map(|(level, shift, third)| {
-            let mut keys = self.keysyms.chunks(self.per);
-            let place = keys.position(|keysyms| keysyms.get(level) == Some(&keysym))?;
-            Some(Stroke {
-                key: u32::from(self.first) + u32::try_from(place).ok()?,
-                shift,
-                third,
-            })
-        })
-    }
-
-    fn key(&self, keysym: Keysym) -> Option<u32> {
-        self.find(keysym).map(|stroke| stroke.key).or_else(|| {
-            let mut keys = self.keysyms.chunks(self.per);
-            let place = keys.position(|keysyms| keysyms.contains(&keysym.raw()))?;
-            Some(u32::from(self.first) + u32::try_from(place).ok()?)
-        })
-    }
-
-    fn third(&self) -> Option<u32> {
-        self.key(Keysym::ISO_Level3_Shift)
-            .or_else(|| self.key(Keysym::Mode_switch))
-    }
-
-    fn lend(&mut self, x: &RustConnection, keysym: Keysym) -> Option<Stroke> {
-        if self.spares.is_empty() {
-            return None;
-        }
-        let spare = self.spares[self.next_spare % self.spares.len()];
-        self.next_spare = self.next_spare.wrapping_add(1);
-        let keysyms = vec![keysym.raw(); self.per];
-        drop(x.change_keyboard_mapping(1, spare, u8::try_from(self.per).ok()?, &keysyms));
-        let at = usize::from(spare.checked_sub(self.first)?) * self.per;
-        self.keysyms
-            .get_mut(at..at + self.per)?
-            .copy_from_slice(&keysyms);
-        if !self.lent.contains(&spare) {
-            self.lent.push(spare);
-        }
-        Some(Stroke {
-            key: spare.into(),
-            shift: false,
-            third: false,
-        })
-    }
-
-    fn give_back(&mut self, x: &RustConnection) {
-        let Ok(per) = u8::try_from(self.per) else {
-            return;
-        };
-        let empty = vec![0; self.per];
-        for spare in self.lent.drain(..) {
-            drop(x.change_keyboard_mapping(1, spare, per, &empty));
-        }
-    }
-}
-
 fn pixel((x, y): (f64, f64)) -> (i16, i16) {
     let whole = |at: f64| at.round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16;
     (whole(x), whole(y))
-}
-
-fn clipboard_window(x: &RustConnection, root: Window) -> Result<Window, String> {
-    let window = x.generate_id().map_err(problem)?;
-    x.create_window(
-        0,
-        window,
-        root,
-        -1,
-        -1,
-        1,
-        1,
-        0,
-        WindowClass::INPUT_ONLY,
-        0,
-        &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
-    )
-    .map_err(problem)?;
-    Ok(window)
 }
 
 struct Directed {
@@ -306,22 +135,16 @@ pub(super) struct Desked {
     x: RustConnection,
     takes_input: bool,
     root: Window,
-    window: Window,
-    atoms: Atoms,
     keyboard: Keyboard,
+    clipboard: Selection,
     windows: Option<window::Catalog>,
     directed: Option<Directed>,
     events: mpsc::UnboundedSender<Event>,
     hand: Arc<Hand>,
-    presence: Option<Presence>,
     injected: HashMap<u16, bool>,
     held: Held,
     at: Option<(i16, i16)>,
     wheel: (f64, f64),
-    put: Option<String>,
-    reading: Option<u64>,
-    requestor: Option<Window>,
-    incoming: Option<Vec<u8>>,
 }
 
 impl Desked {
@@ -340,19 +163,7 @@ impl Desked {
             .get(screen)
             .ok_or("the X server has no such screen")?
             .root;
-        let window = clipboard_window(&x, root)?;
-        let atoms = Atoms::intern(&x)?;
-        if x.xfixes_query_version(5, 0)
-            .ok()
-            .and_then(|asked| asked.reply().ok())
-            .is_some()
-        {
-            drop(x.xfixes_select_selection_input(
-                window,
-                atoms.clipboard,
-                xfixes::SelectionEventMask::SET_SELECTION_OWNER,
-            ));
-        }
+        let clipboard = Selection::open(&x, root, events.clone(), presence)?;
         if x.randr_query_version(1, 5)
             .ok()
             .and_then(|asked| asked.reply().ok())
@@ -372,22 +183,16 @@ impl Desked {
             x,
             takes_input,
             root,
-            window,
-            atoms,
             keyboard,
+            clipboard,
             windows,
             directed: None,
             events,
             hand,
-            presence,
             injected: HashMap::new(),
             held: Held::default(),
             at: None,
             wheel: (0.0, 0.0),
-            put: None,
-            reading: None,
-            requestor: None,
-            incoming: None,
         })
     }
 
@@ -434,14 +239,10 @@ impl Desked {
     }
 
     fn end(&mut self) {
-        self.cancel_read();
+        self.clipboard.cancel(&self.x);
         self.release();
         self.keyboard.give_back(&self.x);
         drop(self.x.flush());
-    }
-
-    fn available(&self) -> bool {
-        self.presence.as_ref().and_then(Presence::away).is_none()
     }
 
     /// Hears the person at the computer over this window.
@@ -476,8 +277,7 @@ impl Desked {
     }
 
     pub(super) fn follow_copies(&mut self, reading: Option<u64>) {
-        self.cancel_read();
-        self.reading = reading;
+        self.clipboard.follow(&self.x, reading);
     }
 
     // Some apps ignore events that another program sends them (XSendEvent): a terminal always,
@@ -563,44 +363,7 @@ impl Desked {
                 self.keyboard.reread(&self.x);
             }
             Happened::RandrScreenChangeNotify(_) => drop(self.events.send(Event::Changed)),
-            Happened::XfixesSelectionNotify(changed)
-                if changed.selection == self.atoms.clipboard =>
-            {
-                self.cancel_read();
-                if self.available()
-                    && self.reading.is_some()
-                    && changed.owner != self.window
-                    && changed.owner != NONE
-                {
-                    self.requestor = clipboard_window(&self.x, self.root).ok();
-                    self.convert(self.atoms.targets, changed.timestamp);
-                }
-            }
-            Happened::SelectionNotify(converted)
-                if Some(converted.requestor) == self.requestor
-                    && converted.selection == self.atoms.clipboard =>
-            {
-                if converted.target == self.atoms.targets {
-                    self.forms_arrive(converted);
-                } else if converted.target == self.atoms.utf8
-                    && converted.property == self.atoms.landing
-                {
-                    self.copied_arrives();
-                }
-            }
-            Happened::PropertyNotify(changed)
-                if Some(changed.window) == self.requestor
-                    && changed.atom == self.atoms.landing
-                    && changed.state == xproto::Property::NEW_VALUE
-                    && self.incoming.is_some() =>
-            {
-                self.copied_part_arrives();
-            }
-            Happened::SelectionRequest(request) => self.give_clipboard(request),
-            Happened::SelectionClear(cleared) if cleared.selection == self.atoms.clipboard => {
-                self.put = None;
-            }
-            _ => {}
+            other => self.clipboard.happened(&self.x, other),
         }
     }
 
@@ -645,6 +408,10 @@ impl Desked {
             ));
         }
         monitors.into_iter().map(|(_, monitor)| monitor).collect()
+    }
+
+    pub(super) fn put(&mut self, text: String) -> bool {
+        self.clipboard.put(&self.x, text)
     }
 
     /// Says whether the input was played.
@@ -698,169 +465,6 @@ impl Desked {
     pub(super) fn release(&mut self) {
         self.let_go();
         self.wheel = (0.0, 0.0);
-    }
-
-    pub(super) fn take_clipboard(&mut self, text: String) -> bool {
-        if !self.available() {
-            return false;
-        }
-        self.cancel_read();
-        drop(
-            self.x
-                .set_selection_owner(self.window, self.atoms.clipboard, CURRENT_TIME),
-        );
-        let owner = self
-            .x
-            .get_selection_owner(self.atoms.clipboard)
-            .ok()
-            .and_then(|asked| asked.reply().ok())
-            .map(|reply| reply.owner);
-        self.put = (owner == Some(self.window)).then_some(text);
-        self.put.is_some()
-    }
-
-    fn give_clipboard(&self, request: &SelectionRequestEvent) {
-        let property = if request.property == NONE {
-            request.target
-        } else {
-            request.property
-        };
-        let given = match &self.put {
-            Some(text) if request.selection == self.atoms.clipboard => {
-                if request.target == self.atoms.targets {
-                    let targets = [
-                        self.atoms.targets,
-                        self.atoms.utf8,
-                        self.atoms.text,
-                        AtomEnum::STRING.into(),
-                    ];
-                    self.x
-                        .change_property32(
-                            PropMode::REPLACE,
-                            request.requestor,
-                            property,
-                            AtomEnum::ATOM,
-                            &targets,
-                        )
-                        .is_ok()
-                } else if [self.atoms.utf8, self.atoms.text, AtomEnum::STRING.into()]
-                    .contains(&request.target)
-                {
-                    self.x
-                        .change_property8(
-                            PropMode::REPLACE,
-                            request.requestor,
-                            property,
-                            self.atoms.utf8,
-                            text.as_bytes(),
-                        )
-                        .is_ok()
-                } else {
-                    false
-                }
-            }
-            _ => false,
-        };
-        let answer = SelectionNotifyEvent {
-            response_type: xproto::SELECTION_NOTIFY_EVENT,
-            sequence: 0,
-            time: request.time,
-            requestor: request.requestor,
-            selection: request.selection,
-            target: request.target,
-            property: if given { property } else { NONE },
-        };
-        drop(
-            self.x
-                .send_event(false, request.requestor, EventMask::NO_EVENT, answer),
-        );
-    }
-
-    fn cancel_read(&mut self) {
-        self.incoming = None;
-        if let Some(window) = self.requestor.take() {
-            drop(self.x.destroy_window(window));
-        }
-    }
-
-    fn convert(&self, target: Atom, time: xproto::Timestamp) {
-        let Some(window) = self.requestor else {
-            return;
-        };
-        drop(self.x.convert_selection(
-            window,
-            self.atoms.clipboard,
-            target,
-            self.atoms.landing,
-            time,
-        ));
-    }
-
-    fn forms_arrive(&self, converted: &SelectionNotifyEvent) {
-        if converted.property == self.atoms.landing
-            && self.available()
-            && let Some(landed) = self.landed()
-            && landed.type_ == u32::from(AtomEnum::ATOM)
-            && let Some(forms) = landed.value32()
-            && permitted_text(forms, self.atoms.utf8, self.atoms.private)
-        {
-            self.convert(self.atoms.utf8, converted.time);
-        }
-    }
-
-    fn copied_arrives(&mut self) {
-        let Some(landed) = self.landed() else {
-            return;
-        };
-        if landed.type_ == self.atoms.incr {
-            self.incoming = Some(Vec::new());
-        } else {
-            self.copied(landed.value);
-        }
-    }
-
-    fn copied_part_arrives(&mut self) {
-        let Some(landed) = self.landed() else {
-            self.incoming = None;
-            return;
-        };
-        let Some(mut incoming) = self.incoming.take() else {
-            return;
-        };
-        if landed.value.is_empty() {
-            self.copied(incoming);
-        } else if incoming.len() + landed.value.len() <= MOST_CLIPBOARD {
-            incoming.extend_from_slice(&landed.value);
-            self.incoming = Some(incoming);
-        }
-    }
-
-    fn landed(&self) -> Option<xproto::GetPropertyReply> {
-        let longest = u32::try_from(MOST_CLIPBOARD.div_ceil(4)).ok()?;
-        self.x
-            .get_property(
-                true,
-                self.requestor?,
-                self.atoms.landing,
-                AtomEnum::ANY,
-                0,
-                longest,
-            )
-            .ok()?
-            .reply()
-            .ok()
-            .filter(|landed| landed.bytes_after == 0)
-    }
-
-    fn copied(&self, bytes: Vec<u8>) {
-        if bytes.is_empty() || bytes.len() > MOST_CLIPBOARD {
-            return;
-        }
-        if let Some(reading) = self.reading
-            && let Ok(text) = String::from_utf8(bytes)
-        {
-            drop(self.events.send(Event::Copied { reading, text }));
-        }
     }
 }
 
@@ -936,17 +540,6 @@ impl Hands for Desked {
     }
 }
 
-fn permitted_text(forms: impl Iterator<Item = Atom>, utf8: Atom, private: Atom) -> bool {
-    let mut offered = false;
-    for form in forms {
-        if form == private {
-            return false;
-        }
-        offered |= form == utf8;
-    }
-    offered
-}
-
 fn notches(pixels: &mut f64) -> i32 {
     let taken = (*pixels / WHEEL_STEP).trunc();
     if taken.abs() > MOST_NOTCHES {
@@ -955,17 +548,4 @@ fn notches(pixels: &mut f64) -> i32 {
     }
     *pixels = taken.mul_add(-WHEEL_STEP, *pixels);
     taken as i32
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn clipboard_requires_an_explicit_non_private_text_offer() {
-        let permitted = |forms: &[u32]| super::permitted_text(forms.iter().copied(), 7, 8);
-        assert!(permitted(&[1, 7]));
-        assert!(!permitted(&[]));
-        assert!(!permitted(&[1]));
-        assert!(!permitted(&[7, 8]));
-        assert!(!permitted(&[8, 7]));
-    }
 }

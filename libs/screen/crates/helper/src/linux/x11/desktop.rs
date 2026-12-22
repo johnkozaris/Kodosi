@@ -282,7 +282,7 @@ impl Desktop for X11 {
     }
 
     async fn put(&mut self, text: String) -> bool {
-        let put = self.desk.ask(move |desk| desk.take_clipboard(text)).await;
+        let put = self.desk.ask(move |desk| desk.put(text)).await;
         put == Some(true)
     }
 

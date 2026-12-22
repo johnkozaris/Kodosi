@@ -1,8 +1,10 @@
 mod capture;
 mod desk;
 mod desktop;
+mod keyboard;
 mod keys;
 mod picture;
+mod selection;
 mod window;
 
 use std::{
