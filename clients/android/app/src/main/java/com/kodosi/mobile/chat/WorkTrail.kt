@@ -85,8 +85,7 @@ internal fun TrailChip(
     active: Boolean = false,
     caution: Boolean = false,
     readyIcon: AppSymbol? = null,
-    added: String = "",
-    removed: String = "",
+    extra: @Composable () -> Unit = {},
     onClick: () -> Unit
 ) {
     val colors = KodosiTheme.colors
@@ -112,8 +111,7 @@ internal fun TrailChip(
             },
             maxLines = 1
         )
-        if (added.isNotEmpty()) Text(added, style = ChatType.monoCaption, color = colors.ready)
-        if (removed.isNotEmpty()) Text(removed, style = ChatType.monoCaption, color = colors.danger)
+        extra()
     }
 }
 

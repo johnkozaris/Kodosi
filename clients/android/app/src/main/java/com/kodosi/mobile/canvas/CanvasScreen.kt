@@ -44,6 +44,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.scale
 import com.kodosi.mobile.sessions.SessionFace
@@ -66,7 +67,6 @@ import com.kodosi.mobile.ui.SectionDock
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.fade
 import java.nio.ByteBuffer
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -367,15 +367,8 @@ private fun CanvasFile(
     var failure by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(item.revision, retry) {
-        try {
-            content = model.canvas.content(session, item)
-            failure = null
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            content = null
-            failure = error.localizedMessage ?: model.words.didNotWork
-        }
+        failure = failureOf(model.words.didNotWork) { content = model.canvas.content(session, item) }
+        if (failure != null) content = null
     }
     val bytes = content
     when {

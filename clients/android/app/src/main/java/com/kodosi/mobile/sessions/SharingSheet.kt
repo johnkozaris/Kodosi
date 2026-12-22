@@ -1,23 +1,15 @@
 package com.kodosi.mobile.sessions
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.border
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -33,12 +25,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -50,7 +39,7 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.projects.Project
-import com.kodosi.mobile.runtime.Refused
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -58,6 +47,7 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.CheckRow
+import com.kodosi.mobile.ui.ChoicePill
 import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.KodosiButton
@@ -74,10 +64,6 @@ import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.Unfolding
-import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.snappy
-import com.kodosi.mobile.ui.well
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -185,11 +171,11 @@ private fun OwnerChoices(
             ) {
                 projects.projects.forEach { project ->
                     val selected = projectId == project.id
-                    ProjectChoice(project, selected, enabled = !saving) {
+                    ChoicePill(project.name, selected, enabled = !saving, choose = {
                         projectId = if (selected) null else project.id
                         chosen = had
                         failure = null
-                    }
+                    }) { ProjectMark(project.id, 22.dp) }
                 }
             }
         }
@@ -250,7 +236,7 @@ private fun OwnerChoices(
             setSaving(true)
             failure = null
             scope.launch {
-                try {
+                failure = failureOf(model.words.didNotWork) {
                     if (projectChanged) {
                         model.sessions.attach(session, target)
                     } else {
@@ -262,11 +248,6 @@ private fun OwnerChoices(
                     }
                     close()
                     return@launch
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Refused) {
-                } catch (error: Exception) {
-                    failure = error.localizedMessage ?: model.words.didNotWork
                 }
                 sent = null
                 setSaving(false)
@@ -337,50 +318,4 @@ private fun SectionLabel(text: String) {
         color = KodosiTheme.colors.inkMuted,
         modifier = Modifier.padding(start = 4.dp).semantics { heading() }
     )
-}
-
-@Composable
-private fun ProjectChoice(project: Project, selected: Boolean, enabled: Boolean, choose: () -> Unit) {
-    val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, snappy(), label = "project press")
-    Row(
-        Modifier
-            .selectable(
-                selected,
-                interaction,
-                indication = null,
-                enabled = enabled,
-                role = Role.RadioButton,
-                onClick = choose
-            )
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .then(
-                if (selected) {
-                    Modifier.raised(colors, CircleShape, fill = colors.lifted)
-                } else {
-                    Modifier.well(colors, CircleShape)
-                }
-            )
-            .border(1.5.dp, if (focused) colors.accentStrong else Color.Transparent, CircleShape)
-            .defaultMinSize(minHeight = 38.dp).padding(start = 8.dp, end = 13.dp, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        ProjectMark(project.id, 22.dp)
-        Text(
-            project.name,
-            style = KodosiType.subhead,
-            color = if (selected) colors.ink else colors.inkMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-        if (selected) AppIcon(AppSymbol.CHECK, Modifier.size(10.dp), tint = colors.accentStrong)
-    }
 }

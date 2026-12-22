@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.chat.SpeechAccount
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.IconTile
@@ -38,7 +39,6 @@ import com.kodosi.mobile.ui.MenuPicker
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.well
 import java.util.Locale
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -49,6 +49,7 @@ internal fun SpeechSettings(speech: SpeechAccount) {
     var editing by remember(state.revision) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var problem by remember(state.revision) { mutableStateOf<String?>(null) }
+    val didNotWork = stringResource(R.string.did_not_work)
     var region by remember(state, editing) { mutableStateOf(state.region) }
     val voice = remember(state, editing) { TextFieldState(state.voice) }
     val key = remember(state, editing) { TextFieldState() }
@@ -57,7 +58,7 @@ internal fun SpeechSettings(speech: SpeechAccount) {
         saving = true
         problem = null
         scope.launch {
-            try {
+            problem = failureOf(didNotWork) {
                 speech.save(
                     enabled,
                     key.text.toString(),
@@ -66,13 +67,8 @@ internal fun SpeechSettings(speech: SpeechAccount) {
                     remove
                 )
                 editing = false
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                problem = error.localizedMessage
-            } finally {
-                saving = false
             }
+            saving = false
         }
     }
 

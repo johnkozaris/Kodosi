@@ -8,7 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.AppModel
-import kotlinx.coroutines.CancellationException
+import com.kodosi.mobile.runtime.failureOf
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -71,13 +71,7 @@ internal fun rememberAgentModels(
         val ask = request ?: return@LaunchedEffect
         if (launcher == null || agent == null) return@LaunchedEffect
         failure = null
-        try {
-            catalog = launcher.models(agent, ask, launching)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = error.localizedMessage ?: didNotWork
-        }
+        failure = failureOf(didNotWork) { catalog = launcher.models(agent, ask, launching) }
         request = null
     }
     val ask = { request = true }

@@ -4,53 +4,26 @@ import android.content.Context
 import android.content.res.Configuration
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.EnterExitState
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicSecureTextField
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -64,33 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.password
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -99,50 +54,31 @@ import com.kodosi.mobile.AgentPictures
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
-import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
-import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
-import com.kodosi.mobile.ui.AgentMark
-import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.ConfirmDialog
-import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.EmptyState
-import com.kodosi.mobile.ui.HelperMarks
 import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiMenu
-import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiTheme
-import com.kodosi.mobile.ui.KodosiType
-import com.kodosi.mobile.ui.LocalScreenRefresh
-import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.ReconnectingNotice
-import com.kodosi.mobile.ui.SegmentOption
-import com.kodosi.mobile.ui.SegmentedPill
-import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.TextEntryDialog
-import com.kodosi.mobile.ui.UndimmedOnPaper
-import com.kodosi.mobile.ui.bezel
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
-import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.raised
+import com.kodosi.mobile.ui.dropSent
 import com.kodosi.mobile.ui.rememberLocalNetworkGate
-import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.terminalTile
-import com.kodosi.mobile.ui.well
 import java.io.File
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -284,7 +220,7 @@ fun SessionScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.weight(1f)) {
-                    Header(
+                    SessionHeader(
                         session,
                         online,
                         model.account::retryConnection,
@@ -423,13 +359,11 @@ fun SessionScreen(
                             submitting = true
                             scope.launch {
                                 try {
-                                    if (view?.submit(text) == true && draft.text.toString() == text) {
-                                        draft.clearText()
-                                        if (composing) {
-                                            composerOpen = false
-                                            focus.clearFocus()
-                                            keyboard?.hide()
-                                        }
+                                    val sent = view?.submit(text) == true && draft.dropSent(text)
+                                    if (sent && composing && draft.text.isEmpty()) {
+                                        composerOpen = false
+                                        focus.clearFocus()
+                                        keyboard?.hide()
                                     }
                                 } finally {
                                     submitting = false
@@ -549,128 +483,6 @@ fun SessionScreen(
     }
 }
 
-@Composable
-private fun InterruptedInput(connection: TerminalConnection, held: InterruptedTyping, live: Boolean) {
-    val colors = KodosiTheme.colors
-    val scope = rememberCoroutineScope()
-    val text = held.words.text
-    Row(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Column(Modifier.weight(1f)) {
-            val label = if (text.isNotEmpty()) R.string.terminal_unsent_text else R.string.terminal_typing_interrupted
-            Text(
-                stringResource(label),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = KodosiType.subhead,
-                color = colors.ink
-            )
-            if (text.isNotEmpty()) {
-                Text(
-                    "•".repeat(Character.codePointCount(text, 0, text.length).coerceAtMost(16)),
-                    Modifier.clearAndSetSemantics {},
-                    maxLines = 1,
-                    style = KodosiType.footnote,
-                    color = colors.inkMuted
-                )
-            }
-        }
-        if (text.isNotEmpty()) {
-            KodosiButton(
-                stringResource(R.string.terminal_review),
-                onClick = { held.reviewing = true },
-                enabled = live && !held.pasting,
-                kind = ButtonKind.SECONDARY
-            )
-            ActionIcon(AppSymbol.TRASH, R.string.terminal_discard_text, {
-                connection.resume(held)
-            }, enabled = !held.pasting)
-        } else {
-            KodosiButton(
-                stringResource(R.string.control_resume),
-                onClick = { connection.resume(held) },
-                enabled = live,
-                kind = ButtonKind.SECONDARY
-            )
-        }
-    }
-    if (live && held.reviewing) ReviewTyping(held) { scope.launch { connection.paste(held) } }
-}
-
-@Composable
-private fun ReviewTyping(held: InterruptedTyping, paste: () -> Unit) {
-    val colors = KodosiTheme.colors
-    val title = stringResource(R.string.terminal_unsent_text)
-    DisposableEffect(held) { onDispose { held.reviewing = false } }
-    val dismiss = { if (!held.pasting) held.reviewing = false }
-    val typing = WindowInsets.isImeVisible
-    val keepKeyboard = remember { typing }
-    Dialog(
-        onDismissRequest = dismiss,
-        properties = DialogProperties(
-            securePolicy = SecureFlagPolicy.SecureOn,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-            windowTitle = title
-        )
-    ) {
-        UndimmedOnPaper()
-        val focus = remember { FocusRequester() }
-        val keyboard = LocalSoftwareKeyboardController.current
-        if (keepKeyboard && LocalWindowInfo.current.isWindowFocused) {
-            LaunchedEffect(Unit) {
-                focus.requestFocus()
-                keyboard?.show()
-            }
-        }
-        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.BottomCenter) {
-            Spacer(
-                Modifier.matchParentSize().clickable(null, indication = null, onClick = dismiss).clearAndSetSemantics {}
-            )
-            Column(
-                Modifier.padding(horizontal = 10.dp, vertical = 6.dp).widthIn(max = 600.dp).fillMaxWidth()
-                    .raised(colors, RoundedCornerShape(Radius.sheet), elevation = Elevation.FLOATING)
-                    .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    stringResource(R.string.terminal_paste_note),
-                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                    style = KodosiType.footnote,
-                    color = colors.inkMuted
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss, enabled = !held.pasting)
-                    BasicSecureTextField(
-                        held.words,
-                        enabled = !held.pasting,
-                        textObfuscationMode = TextObfuscationMode.Visible,
-                        inputTransformation = InputTransformation {
-                            if (!InterruptedTyping.plainLine(asCharSequence())) revertAllChanges()
-                        },
-                        textStyle = KodosiType.body.copy(color = colors.ink, fontFamily = FontFamily.Monospace),
-                        cursorBrush = SolidColor(colors.accent),
-                        modifier = Modifier.weight(1f).focusRequester(focus).well(colors).padding(14.dp).semantics {
-                            contentDescription = title
-                            password()
-                        }
-                    )
-                    KodosiButton(
-                        stringResource(R.string.paste),
-                        onClick = paste,
-                        enabled = held.words.text.isNotEmpty() && !held.pasting
-                    )
-                }
-            }
-        }
-    }
-}
-
 private suspend fun pasteFiles(model: AppModel, context: Context, session: RuntimeSession, items: List<Uri>) {
     if (items.size > SentFiles.MOST_PASTED) {
         val most = SentFiles.MOST_PASTED
@@ -695,478 +507,5 @@ private suspend fun pasteFiles(model: AppModel, context: Context, session: Runti
         }
     } finally {
         SentFiles.discard(files)
-    }
-}
-
-@Composable
-private fun SessionActions(
-    model: AppModel,
-    session: RuntimeSession,
-    view: TerminalView?,
-    back: () -> Unit,
-    canvas: (String?) -> Unit,
-    rename: () -> Unit,
-    share: () -> Unit,
-    close: () -> Unit,
-    find: (() -> Unit)? = null
-) {
-    val scope = rememberCoroutineScope()
-    var menu by remember { mutableStateOf(false) }
-    Box {
-        ActionIcon(AppSymbol.MENU, R.string.session_actions, { menu = true }, open = menu)
-        KodosiMenu(menu, { menu = false }) {
-            if (find != null) {
-                KodosiMenuItem(text = { Text(stringResource(R.string.chat_find)) }, onClick = {
-                    menu = false
-                    find()
-                })
-            }
-            if (session.canControl || session.canvas?.browser != null) {
-                KodosiMenuItem(text = { Text(stringResource(R.string.wake_browser)) }, onClick = {
-                    menu = false
-                    canvas("browser")
-                })
-            }
-            KodosiMenuItem(
-                text = { Text(stringResource(if (session.isOwner) R.string.share_menu else R.string.sharing)) },
-                onClick = {
-                    menu = false
-                    share()
-                }
-            )
-            if (session.isOwner) {
-                KodosiMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = {
-                    menu = false
-                    rename()
-                })
-                KodosiMenuItem(text = {
-                    Text(stringResource(R.string.interrupt))
-                }, enabled = session.canControl, onClick = {
-                    menu = false
-                    scope.launch { model.runAction { model.sessions.act("session.interrupt", session) } }
-                })
-                KodosiMenuItem(text = { Text(stringResource(R.string.close_session)) }, onClick = {
-                    menu = false
-                    close()
-                })
-                if (session.hostOffline) {
-                    KodosiMenuItem(text = { Text(stringResource(R.string.hide_session)) }, onClick = {
-                        menu = false
-                        scope.launch {
-                            model.runAction {
-                                model.sessions.act("session.hide", session)
-                                back()
-                            }
-                        }
-                    })
-                }
-            } else {
-                KodosiMenuItem(text = { Text(stringResource(R.string.leave_session)) }, onClick = {
-                    menu = false
-                    scope.launch {
-                        model.runAction {
-                            model.sessions.act("session.leave", session)
-                            back()
-                        }
-                    }
-                })
-            }
-            LocalScreenRefresh.current?.let { refresh ->
-                KodosiMenuItem(text = { Text(stringResource(R.string.refresh_screen)) }, onClick = {
-                    menu = false
-                    refresh()
-                })
-            }
-            if (view != null) {
-                KodosiMenuItem(text = {
-                    Text(stringResource(R.string.paste))
-                }, enabled = session.canControl && view.canPaste, onClick = {
-                    menu = false
-                    view.pasteClipboard()
-                })
-                KodosiMenuItem(text = { Text(stringResource(R.string.select_text)) }, onClick = {
-                    menu = false
-                    view.selectAll()
-                })
-            }
-        }
-    }
-}
-
-@Composable
-private fun <T : Any> NameSign(value: T?, label: String, content: @Composable (T) -> Unit) {
-    val fading = fade<Float>()
-    val pop = snappy<Float>()
-    AnimatedContent(
-        value,
-        transitionSpec = {
-            (fadeIn(fading) + scaleIn(pop, initialScale = 0.6f)) togetherWith
-                (fadeOut(fading) + scaleOut(pop, targetScale = 0.6f)) using SizeTransform(clip = false)
-        },
-        contentKey = { it != null },
-        label = label
-    ) { shown ->
-        if (shown != null) {
-            Row {
-                Spacer(Modifier.width(6.dp))
-                content(shown)
-            }
-        }
-    }
-}
-
-private sealed interface HeaderLine {
-    data class Caption(val words: String, val color: Color) : HeaderLine
-
-    data class Place(val host: String, val folder: String?, val system: String?) : HeaderLine
-}
-
-@Composable
-private fun Header(
-    session: RuntimeSession,
-    online: Boolean,
-    retryConnection: () -> Unit,
-    back: () -> Unit,
-    rename: () -> Unit,
-    showChanges: () -> Unit,
-    system: String?
-) {
-    val colors = KodosiTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(end = 4.dp)
-    ) {
-        ActionIcon(AppSymbol.BACK, R.string.back, back)
-        AgentMark(
-            session.agent,
-            24.dp,
-            account = session.programAccount,
-            activity = if (session.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(
-            Modifier.weight(1f).heightIn(min = 48.dp).clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                enabled = session.isOwner,
-                role = Role.Button,
-                onClickLabel = stringResource(R.string.rename),
-                onClick = rename
-            ),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Crossfade(session.name, Modifier.weight(1f, fill = false), fade(), label = "name") { name ->
-                    Text(
-                        name,
-                        style = KodosiType.headline,
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                NameSign(session.helpers.takeIf { it > 0 }, "helpers") { count ->
-                    HelperMarks(session.agent, count, account = session.programAccount)
-                }
-                NameSign(session.sign(), "sign") { sign -> StatusSign(sign, 13.dp) }
-            }
-            val line = if (session.unreachable(online)) {
-                captionOf(session, online).let { (words, color) -> HeaderLine.Caption(words, color) }
-            } else {
-                val host = session.hostName ?: stringResource(R.string.remote_computer)
-                HeaderLine.Place(
-                    if (session.direct) "$host · ${stringResource(R.string.straight_connection)}" else host,
-                    session.folderName,
-                    system
-                )
-            }
-            Crossfade(line, animationSpec = fade(), label = "line") { shown ->
-                when (shown) {
-                    is HeaderLine.Caption -> Text(
-                        shown.words,
-                        style = KodosiType.footnote,
-                        color = shown.color,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    is HeaderLine.Place -> Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppIcon(computerSymbol(shown.system), Modifier.size(10.dp), tint = colors.inkFaint)
-                        Text(
-                            shown.host,
-                            style = KodosiType.caption,
-                            color = colors.inkFaint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        shown.folder?.let {
-                            AppIcon(AppSymbol.FORWARD, Modifier.size(7.dp), tint = colors.inkFaint)
-                            AppIcon(AppSymbol.FOLDER, Modifier.size(10.dp))
-                            Text(
-                                it,
-                                style = KodosiType.caption,
-                                color = colors.inkMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        session.changes?.let { changes -> BranchChangesKey(changes, showChanges) }
-        if (session.isConnected && session.unreachable(online)) {
-            KodosiButton(stringResource(R.string.try_again), onClick = retryConnection, kind = ButtonKind.GHOST)
-        }
-    }
-}
-
-private sealed interface Cover {
-    data object KeptScreen : Cover
-
-    data class Card(val title: String, val message: String?, val working: Boolean, val action: CoverAction?) : Cover
-}
-
-private enum class CoverAction { CONNECT, RECONNECT, RETRY, WAKE, WAKING }
-
-@Composable
-private fun coverOf(
-    session: RuntimeSession,
-    online: Boolean,
-    state: TerminalConnection.State,
-    opened: OpenResult?,
-    power: ComputerPower?,
-    keptScreen: Boolean
-): Cover? {
-    val connecting = if (keptScreen) {
-        Cover.KeptScreen
-    } else {
-        Cover.Card(stringResource(R.string.connecting), null, working = true, action = null)
-    }
-    val unavailable = stringResource(R.string.session_not_available)
-    return when {
-        !session.isConnected -> when {
-            session.connectionState == RuntimeSession.Connection.BLOCKED ->
-                Cover.Card(statusLabel(session), session.message, working = false, action = null)
-
-            session.unreachable(online) -> Cover.Card(
-                stringResource(R.string.offline),
-                stringResource(R.string.session_opens_when_connection_back),
-                working = false,
-                action = CoverAction.RECONNECT
-            )
-
-            session.status == RuntimeSession.Status.OFFLINE -> Cover.Card(
-                statusLabel(session),
-                power?.problem ?: stringResource(R.string.session_opens_when_back),
-                working = power?.waking == true,
-                action = when {
-                    power?.waking == true -> CoverAction.WAKING
-                    power?.canWake == true -> CoverAction.WAKE
-                    else -> null
-                }
-            )
-
-            session.connectionState == RuntimeSession.Connection.OFFLINE &&
-                (opened != null || session.message != null || !session.canOpen) -> Cover.Card(
-                statusLabel(session),
-                opened?.failure ?: session.message,
-                working = false,
-                action = if (session.canOpen) CoverAction.CONNECT else null
-            )
-
-            else -> connecting
-        }
-
-        session.unreachable(online) && state !is TerminalConnection.State.Closed -> null
-
-        else -> when (state) {
-            TerminalConnection.State.Rendered -> null
-
-            TerminalConnection.State.Connecting -> connecting
-
-            is TerminalConnection.State.Closed ->
-                Cover.Card(
-                    unavailable,
-                    state.reason ?: stringResource(R.string.session_closed),
-                    false,
-                    CoverAction.RETRY
-                )
-
-            is TerminalConnection.State.Failed -> Cover.Card(unavailable, state.message, false, CoverAction.RETRY)
-        }
-    }
-}
-
-@Composable
-private fun CoverLayer(cover: Cover.Card?, connect: () -> Unit, reconnect: () -> Unit, wake: () -> Unit) {
-    val fading = fade<Float>()
-    AnimatedContent(
-        cover,
-        Modifier.fillMaxSize(),
-        transitionSpec = { (fadeIn(fading) togetherWith fadeOut(fading)).using(null) },
-        label = "cover"
-    ) { shown ->
-        if (shown != null) {
-            StateCard(shown.title, shown.message, shown.working) {
-                when (shown.action) {
-                    CoverAction.CONNECT -> KodosiButton(stringResource(R.string.connect), onClick = connect)
-                    CoverAction.RECONNECT -> KodosiButton(stringResource(R.string.try_again), onClick = reconnect)
-                    CoverAction.RETRY -> KodosiButton(stringResource(R.string.try_again), onClick = connect)
-                    CoverAction.WAKE -> KodosiButton(stringResource(R.string.wake_computer), onClick = wake)
-                    CoverAction.WAKING -> KodosiButton(stringResource(R.string.waking), onClick = {}, enabled = false)
-                    null -> Unit
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StateCard(title: String, message: String?, working: Boolean, action: @Composable () -> Unit) {
-    val colors = KodosiTheme.colors
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        modifier = Modifier.fillMaxSize().background(colors.terminal).padding(24.dp)
-    ) {
-        if (working) {
-            ProgressCaption(title)
-        } else {
-            Text(title, style = KodosiType.headline, color = colors.ink, textAlign = TextAlign.Center)
-        }
-        if (message != null) {
-            Text(
-                message,
-                style = KodosiType.footnote,
-                color = colors.inkMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.widthIn(max = 320.dp)
-            )
-        }
-        action()
-    }
-}
-
-@Composable
-private fun KeyRow(view: TerminalView?, control: Boolean, look: TerminalLook, actions: @Composable () -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        KeyCap("esc", stringResource(R.string.key_escape), look = look) { view?.press(TerminalKernel.Key.ESCAPE) }
-        KeyCap("tab", stringResource(R.string.key_tab), look = look) { view?.press(TerminalKernel.Key.TAB) }
-        KeyCap("ctrl", stringResource(R.string.key_control), on = control, look = look) {
-            view?.let { it.control = !it.control }
-        }
-        Spacer(Modifier.width(2.dp))
-        KeyCap("", stringResource(R.string.key_left), symbol = AppSymbol.ARROW_LEFT, look = look) {
-            view?.press(TerminalKernel.Key.LEFT)
-        }
-        KeyCap("", stringResource(R.string.key_up), symbol = AppSymbol.ARROW_UP, look = look) {
-            view?.press(TerminalKernel.Key.UP)
-        }
-        KeyCap("", stringResource(R.string.key_down), symbol = AppSymbol.ARROW_DOWN, look = look) {
-            view?.press(TerminalKernel.Key.DOWN)
-        }
-        KeyCap("", stringResource(R.string.key_right), symbol = AppSymbol.ARROW_RIGHT, look = look) {
-            view?.press(TerminalKernel.Key.RIGHT)
-        }
-        Spacer(Modifier.width(2.dp))
-        actions()
-    }
-}
-
-@Composable
-private fun KeyCap(
-    cap: String,
-    label: String = cap,
-    on: Boolean = false,
-    symbol: AppSymbol? = null,
-    look: TerminalLook,
-    press: () -> Unit
-) {
-    val colors = look.colors
-    val shape = RoundedCornerShape(Radius.sm)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val fill = when {
-        on && colors.paper -> colors.ink
-        on -> colors.accentSoft
-        else -> colors.lifted
-    }
-    val ink = when {
-        on && colors.paper -> colors.raised
-        on -> colors.accentStrong
-        else -> colors.inkMuted
-    }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            .clickable(interaction, indication = null, role = Role.Button, onClick = press)
-            .semantics {
-                contentDescription = label
-                if (on) selected = true
-            }
-            .padding(horizontal = 4.dp, vertical = 3.dp)
-    ) {
-        Box(
-            Modifier.defaultMinSize(minWidth = 32.dp, minHeight = 42.dp)
-                .bezel(colors, shape, if (pressed) lerp(fill, Color.Black, 0.08f) else fill, quiet = true)
-                .border(1.5.dp, if (focused) colors.accentStrong else Color.Transparent, shape)
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (symbol == null) {
-                Text(
-                    cap,
-                    style = KodosiType.footnote.copy(fontFamily = FontFamily.Monospace, fontSize = 12.5.sp),
-                    color = ink,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            } else {
-                AppIcon(symbol, Modifier.size(12.dp), tint = ink)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FaceSwitch(chatting: Boolean, choose: (Boolean) -> Unit) {
-    SegmentedPill(
-        listOf(
-            SegmentOption(stringResource(R.string.terminal), AppSymbol.TERMINAL),
-            SegmentOption(stringResource(R.string.chat), AppSymbol.CHAT)
-        ),
-        if (chatting) 1 else 0,
-        symbolic = true
-    ) { choose(it == 1) }
-}
-
-@Composable
-private fun BranchChangesKey(changes: BranchChanges, show: () -> Unit) {
-    val description = stringResource(R.string.branch_changes, changes.added, changes.removed)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.show_changes), onClick = show)
-            .semantics { contentDescription = description }
-            .padding(horizontal = 8.dp)
-    ) {
-        Text(
-            "+${changes.added} \u2212${changes.removed}",
-            style = KodosiType.caption,
-            color = KodosiTheme.colors.inkMuted,
-            maxLines = 1
-        )
     }
 }

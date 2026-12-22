@@ -32,9 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kodosi.mobile.runtime.decimal
-import com.kodosi.mobile.runtime.number
-import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.KodosiTheme
@@ -45,16 +42,17 @@ import com.kodosi.mobile.ui.personTint
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.JsonObject
 
 @Composable
-internal fun BrowserPointers(latest: JsonObject, browser: CanvasBrowser, feed: BrowserFeed, zoom: VideoZoom) {
+internal fun BrowserPointers(page: IntSize, browser: CanvasBrowser, feed: BrowserFeed, zoom: VideoZoom) {
     BoxWithConstraints(Modifier.fillMaxSize().clearAndSetSemantics {}) {
-        val width = latest.number("width")?.toFloat() ?: return@BoxWithConstraints
-        val height = latest.number("height")?.toFloat() ?: return@BoxWithConstraints
         val area = IntSize(constraints.maxWidth, constraints.maxHeight)
-        val placement = zoom.placement(width, height, area.width.toFloat(), area.height.toFloat())
-            ?: return@BoxWithConstraints
+        val placement = zoom.placement(
+            page.width.toFloat(),
+            page.height.toFloat(),
+            area.width.toFloat(),
+            area.height.toFloat()
+        ) ?: return@BoxWithConstraints
         val project: (Offset) -> Offset = { placement.viewPoint(it, area.width.toFloat(), area.height.toFloat()) }
         key(feed) { HumanPointers(feed, area, project) }
         AgentHighlight(browser, feed, area, project)
@@ -66,12 +64,12 @@ internal fun BrowserPointers(latest: JsonObject, browser: CanvasBrowser, feed: B
 private fun HumanPointers(feed: BrowserFeed, area: IntSize, project: (Offset) -> Offset) {
     val pointers by feed.pointers.collectAsStateWithLifecycle()
     for ((viewer, pointer) in pointers) {
-        val x = pointer.decimal("x")?.toFloat() ?: continue
-        val y = pointer.decimal("y")?.toFloat() ?: continue
+        val x = pointer.x.toFloat()
+        val y = pointer.y.toFloat()
         if (!x.isFinite() || !y.isFinite()) continue
         key(viewer) {
-            val tint = personTint(pointer.string("person").orEmpty())
-            val name = pointer.string("name").orEmpty().take(80)
+            val tint = personTint(pointer.person)
+            val name = pointer.name.take(80)
             val point by animateOffsetAsState(
                 Offset(x, y),
                 if (reducedMotion() || KodosiTheme.colors.paper) snap() else tween(33, easing = LinearEasing),
@@ -99,16 +97,16 @@ private fun AgentPointer(browser: CanvasBrowser, feed: BrowserFeed, area: IntSiz
     val address = browser.tabs.firstOrNull { it.active }?.url
     var lastTouch by remember { mutableLongStateOf(touches) }
     var lastAddress by remember { mutableStateOf(address) }
-    var shown by remember { mutableStateOf<JsonObject?>(null) }
+    var shown by remember { mutableStateOf<CanvasBrowser.Doing?>(null) }
     var clicks by remember { mutableIntStateOf(0) }
     LaunchedEffect(browser.doing, browser.highlight != null, touches, address) {
         if (touches != lastTouch || address != lastAddress || browser.highlight != null) {
             shown = null
         } else {
-            browser.doing?.takeIf { it["point"] is JsonObject }?.let {
+            browser.doing?.takeIf { it.point != null }?.let {
                 if (it != shown) {
                     shown = it
-                    if (it.string("kind") == "click") clicks++
+                    if (it.kind == "click") clicks++
                 }
             }
         }
@@ -120,16 +118,18 @@ private fun AgentPointer(browser: CanvasBrowser, feed: BrowserFeed, area: IntSiz
         }
     }
     val action = shown ?: return
-    val point = action["point"] as? JsonObject ?: return
-    val x = point.number("x")?.toFloat() ?: return
-    val y = point.number("y")?.toFloat() ?: return
-    val source by animateOffsetAsState(Offset(x, y), snappy(), label = "agent pointer")
-    val kind = AgentKind.named(action.string("agent"))
+    val point = action.point ?: return
+    val source by animateOffsetAsState(
+        Offset(point.x.toFloat(), point.y.toFloat()),
+        snappy(),
+        label = "agent pointer"
+    )
+    val kind = AgentKind.named(action.agent)
     CanvasPointer(
         Rect(project(source), Size.Zero),
         area,
-        clicks = if (action.string("kind") == "click") clicks else 0,
-        pressed = browser.doing?.string("kind") == "click"
+        clicks = if (action.kind == "click") clicks else 0,
+        pressed = browser.doing?.kind == "click"
     ) {
         AgentMark(
             kind,
@@ -144,16 +144,14 @@ private fun AgentHighlight(browser: CanvasBrowser, feed: BrowserFeed, area: IntS
     val touches by feed.touches.collectAsStateWithLifecycle()
     val dismissed by feed.dismissedHighlight.collectAsStateWithLifecycle()
     var lastTouch by remember { mutableLongStateOf(touches) }
-    var shown by remember { mutableStateOf<JsonObject?>(null) }
-    var lastVisible by remember { mutableStateOf<JsonObject?>(null) }
+    var shown by remember { mutableStateOf<CanvasBrowser.Highlight?>(null) }
+    var lastVisible by remember { mutableStateOf<CanvasBrowser.Highlight?>(null) }
     LaunchedEffect(browser.highlight, touches, dismissed) {
         if (touches != lastTouch) {
-            shown?.number("at")?.let(feed::dismissHighlight)
+            shown?.at?.let(feed::dismissHighlight)
             shown = null
         } else {
-            val next = browser.highlight
-            val at = next?.number("at")
-            shown = if (next != null && at != dismissed) next else null
+            shown = browser.highlight?.takeIf { it.at != dismissed }
         }
         if (shown != null) lastVisible = shown
         lastTouch = touches
@@ -164,20 +162,22 @@ private fun AgentHighlight(browser: CanvasBrowser, feed: BrowserFeed, area: IntS
         label = "highlight fade"
     )
     val active = shown ?: lastVisible.takeIf { alpha > 0.01f } ?: return
-    val x = active.decimal("x")?.toFloat() ?: return
-    val y = active.decimal("y")?.toFloat() ?: return
-    val width = active.decimal("width")?.toFloat() ?: return
-    val height = active.decimal("height")?.toFloat() ?: return
-    if (!x.isFinite() || !y.isFinite() || !width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) {
-        return
-    }
+    if (active.width <= 0 || active.height <= 0) return
     val motion = snappy<Offset>()
-    val origin by animateOffsetAsState(Offset(x, y), motion, label = "highlight pos")
-    val size by animateOffsetAsState(Offset(width, height), motion, label = "highlight size")
+    val origin by animateOffsetAsState(
+        Offset(active.x.toFloat(), active.y.toFloat()),
+        motion,
+        label = "highlight pos"
+    )
+    val size by animateOffsetAsState(
+        Offset(active.width.toFloat(), active.height.toFloat()),
+        motion,
+        label = "highlight size"
+    )
     val topLeft = project(origin)
     val bottomRight = project(origin + size)
     if (bottomRight.x <= 0 || bottomRight.y <= 0 || topLeft.x >= area.width || topLeft.y >= area.height) return
-    val kind = AgentKind.named(active.string("agent"))
+    val kind = AgentKind.named(active.agent)
     Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
         CanvasPointer(Rect(topLeft, bottomRight), area, pointing = true) {
             AgentMark(kind, 18.dp)

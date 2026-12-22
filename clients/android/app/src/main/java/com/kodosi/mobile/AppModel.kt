@@ -35,13 +35,13 @@ import com.kodosi.mobile.people.PeopleStore
 import com.kodosi.mobile.projects.ProjectStore
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NetworkWatch
-import com.kodosi.mobile.runtime.Refused
 import com.kodosi.mobile.runtime.RuntimeEnvironment
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeEventInbox
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeHandle
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.Launcher
 import com.kodosi.mobile.sessions.RuntimeSession
@@ -54,7 +54,6 @@ import com.kodosi.mobile.share.ShareShortcuts
 import com.kodosi.mobile.share.deliverShare
 import com.kodosi.mobile.sharing.SharingApprovals
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -567,6 +566,8 @@ class AppModel(
         if (userId != null || previous != null) {
             if (sessionTarget.value?.account != userId) sessionTarget.value = null
         }
+        val left = if (userId == null) !restoring else previous != null && previous != userId
+        if (left) SentFiles.clipboardPicture(application).delete()
         dosiTalk.end()
         account.reset(userId)
         sessions.reset()
@@ -752,13 +753,6 @@ class AppModel(
     }
 
     suspend fun runAction(work: suspend () -> Unit) {
-        try {
-            work()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Refused) {
-        } catch (failure: Exception) {
-            notify(failure.localizedMessage ?: words.didNotWork)
-        }
+        failureOf(words.didNotWork) { work() }?.let(::notify)
     }
 }

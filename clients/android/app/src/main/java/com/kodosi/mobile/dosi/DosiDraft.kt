@@ -1,13 +1,13 @@
 package com.kodosi.mobile.dosi
 
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.chat.DraftAttachment
 import com.kodosi.mobile.chat.DraftAttachments
 import com.kodosi.mobile.runtime.RuntimeFailure
+import com.kodosi.mobile.ui.dropSent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -41,7 +41,7 @@ internal class DosiDraft(val scope: CoroutineScope) {
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 send(text, sent)
-                if (batch === attachments && words.text.toString() == text) words.clearText()
+                if (batch === attachments) words.dropSent(text)
                 batch.discard(sent)
             } catch (error: RuntimeFailure) {
                 if (batch === attachments) failure = error.localizedMessage

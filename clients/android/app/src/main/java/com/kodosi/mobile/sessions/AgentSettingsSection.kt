@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.runtime.RuntimeJson
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
@@ -27,7 +28,6 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.MenuPicker
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SwitchRow
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal fun RuntimeSession.changesAgent(): Boolean {
@@ -55,20 +55,14 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
     val change: (AgentSettings) -> Unit = { choice ->
         changing = true
         scope.launch {
-            try {
+            failure = failureOf(model.words.didNotWork) {
                 model.sessions.act(
                     "session.agent",
                     session,
                     fields("change" to RuntimeJson.encodeToJsonElement(AgentSettings.serializer(), choice))
                 )
-                failure = null
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                failure = error.localizedMessage ?: model.words.didNotWork
-            } finally {
-                changing = false
             }
+            changing = false
         }
     }
 

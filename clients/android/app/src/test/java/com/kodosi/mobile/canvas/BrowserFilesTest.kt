@@ -13,8 +13,8 @@ import org.junit.Test
 
 class BrowserFilesTest {
     private val files = BrowserFiles()
-    private val request = fields("id" to "first", "several" to true)
-    private val replacement = fields("id" to "next", "several" to false)
+    private val request = BrowserWindow.Chooser("first", several = true)
+    private val replacement = BrowserWindow.Chooser("next", several = false)
     private val sent = mutableListOf<JsonObject>()
 
     @Test

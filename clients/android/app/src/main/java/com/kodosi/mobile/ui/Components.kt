@@ -223,7 +223,7 @@ fun ProgressCaption(text: String, modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
-        modifier = modifier
+        modifier = modifier.semantics(mergeDescendants = true) {}
     ) {
         KodosiSpinner(Modifier.size(16.dp))
         Spacer(Modifier.width(10.dp))

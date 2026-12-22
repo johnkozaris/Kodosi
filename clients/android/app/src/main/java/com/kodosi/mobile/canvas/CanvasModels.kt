@@ -90,11 +90,67 @@ data class CanvasBrowser(
     val changed: Long,
     val tabs: List<BrowserTab> = emptyList(),
     val getting: Int? = null,
-    val doing: JsonObject? = null,
-    val highlight: JsonObject? = null,
+    val doing: Doing? = null,
+    val highlight: Highlight? = null,
     val problem: String? = null,
     val ownSignIns: Boolean = false
-)
+) {
+    @Serializable
+    data class Doing(val agent: String, val kind: String, val point: Point? = null)
+
+    @Serializable
+    data class Point(val x: Long, val y: Long)
+
+    @Serializable
+    data class Highlight(val agent: String, val x: Long, val y: Long, val width: Long, val height: Long, val at: Long)
+}
+
+/** What the browser tells the people who watch it. */
+@Serializable
+data class BrowserWindow(
+    val tabs: List<Tab> = emptyList(),
+    val selection: Long? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    val menu: Menu? = null,
+    val dialog: Dialog? = null,
+    val downloads: List<Download> = emptyList(),
+    val adblock: Adblock = Adblock()
+) {
+    @Serializable
+    data class Tab(
+        val id: String,
+        val title: String,
+        val address: String,
+        val active: Boolean,
+        val loading: Boolean,
+        val blocked: Int
+    )
+
+    @Serializable
+    data class Pointer(val viewer: String, val person: String, val name: String, val x: Double, val y: Double)
+
+    @Serializable
+    data class Menu(val id: Long, val items: List<MenuItem>, val context: MenuContext? = null)
+
+    @Serializable
+    data class MenuItem(val label: String, val enabled: Boolean)
+
+    @Serializable
+    data class MenuContext(val selection: String, val link: String? = null)
+
+    @Serializable
+    data class Dialog(val id: String, val origin: String, val kind: String, val message: String, val text: String)
+
+    @Serializable
+    data class Chooser(val id: String, val several: Boolean)
+
+    @Serializable
+    data class Download(val name: String, val done: Boolean)
+
+    @Serializable
+    data class Adblock(val enabled: Boolean = true, val paused: Boolean = false)
+}
 
 @Serializable
 data class BrowserTab(val id: String, val title: String, val url: String, val active: Boolean = false)

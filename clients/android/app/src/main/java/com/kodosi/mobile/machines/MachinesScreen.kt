@@ -20,7 +20,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
-import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
@@ -33,6 +32,7 @@ import com.kodosi.mobile.ui.ListButton
 import com.kodosi.mobile.ui.ListGroup
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.PageHeader
+import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.rememberLocalNetworkGate
 
@@ -92,7 +92,7 @@ fun MachinesScreen(model: AppModel, back: (() -> Unit)?, terminal: (String) -> U
                                         size = ButtonSize.SMALL
                                     )
                                 }
-                                AppIcon(AppSymbol.FORWARD, Modifier.size(10.dp), tint = colors.inkFaint)
+                                RowArrow()
                             }
                         }
                     }

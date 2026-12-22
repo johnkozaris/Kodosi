@@ -131,7 +131,12 @@ internal fun Modifier.stepMatch(target: String?): Modifier {
     }
 }
 
-internal data class ChatFindHit(val entryIndex: Int, val targetId: String, val matchesLabel: Boolean = false) {
+internal data class ChatFindHit(
+    val entryIndex: Int,
+    val targetId: String,
+    val matchesLabel: Boolean = false,
+    val filePath: String? = null
+) {
     fun matches(query: String, writings: (String) -> ChatWriting?): Boolean =
         matchesLabel || writings(targetId)?.text?.contains(query, ignoreCase = true) != false
 }
@@ -155,10 +160,13 @@ internal fun <T> rememberFindHits(
 internal fun ChatRow.findCandidates(index: Int, query: String): List<ChatFindHit> {
     fun one() = listOf(ChatFindHit(index, id))
     fun String.has(live: Boolean = false) = live || contains(query, ignoreCase = true)
+    fun ChatTool.matchingFile(): String? = (detail as? ChatToolDetail.Change)?.files?.firstOrNull { file ->
+        file.path.has() || file.display?.has() == true || file.lines.any { it.text.has() }
+    }?.path
     fun ChatTool.matches(): Boolean = name.has() || target.has() || when (val d = detail) {
         is ChatToolDetail.Command -> d.command.has() || d.output.has()
 
-        is ChatToolDetail.Change -> d.files.any { it.path.has() || it.lines.any { line -> line.text.has() } }
+        is ChatToolDetail.Change -> matchingFile() != null
 
         is ChatToolDetail.Mcp -> listOf(d.server, d.tool, d.input, d.output, d.error).any { it.has() }
 
@@ -206,7 +214,7 @@ internal fun ChatRow.findCandidates(index: Int, query: String): List<ChatFindHit
                         val command = (tool.detail as? ChatToolDetail.Command)?.command
                         ChatFindHit(index, item.id, tool.name.has() || tool.target.has() || command?.has() == true)
                     } else if (tool.matches()) {
-                        ChatFindHit(index, item.id)
+                        ChatFindHit(index, item.id, filePath = tool.matchingFile())
                     } else {
                         null
                     }

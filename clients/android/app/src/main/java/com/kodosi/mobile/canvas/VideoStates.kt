@@ -1,7 +1,5 @@
 package com.kodosi.mobile.canvas
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +30,7 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.well
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -120,9 +119,7 @@ internal fun FirstWait() {
 internal fun CopiesToClipboard(feed: VideoFeed) {
     val context = LocalContext.current
     LaunchedEffect(feed) {
-        feed.copies.collect {
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", it))
-        }
+        feed.copies.collect { context.copyText(it) }
     }
 }
 

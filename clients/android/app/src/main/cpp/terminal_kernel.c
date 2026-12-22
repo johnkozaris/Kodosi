@@ -71,8 +71,8 @@ typedef struct {
     uint32_t shown;
 } Contrast;
 
+// TerminalKernel.kt makes one call at a time.
 typedef struct {
-    pthread_mutex_t lock;
     GhosttyTerminal terminal;
     GhosttyRenderState render;
     GhosttyKeyEncoder keys;
@@ -87,6 +87,12 @@ typedef struct {
     bool clipboard_read;
     int64_t held_since;
 } Kernel;
+
+// Makes the call only while everything before it succeeded.
+#define THEN(call)                                      \
+    do {                                                \
+        if (result == GHOSTTY_SUCCESS) result = (call); \
+    } while (0)
 
 static JavaVM *java_vm;
 static jclass kernel_class;
@@ -335,16 +341,10 @@ static GhosttyResult restore_history(GhosttySnapshotDecoder decoder, size_t size
 static GhosttyResult paint(GhosttyTerminal terminal, bool light) {
     const Look *look = look_of(light);
     GhosttyResult result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &look->foreground);
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &look->background);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &look->cursor);
-    }
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &look->background));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &look->cursor));
     GhosttyColorRgb palette[256];
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette);
-    }
+    THEN(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, palette));
     if (result == GHOSTTY_SUCCESS) {
         memcpy(palette, look->ansi, sizeof(look->ansi));
         result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
@@ -361,39 +361,17 @@ static GhosttyResult configure(GhosttyTerminal terminal, bool console, Kernel *k
     const size_t scrollback_lines = SCROLLBACK_LINES;
     const size_t scrollback_bytes = SCROLLBACK_BYTES;
     GhosttyResult result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, kernel);
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, (const void *)clipboard_write);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ, (const void *)clipboard_read);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, (const void *)render_hold);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_limit);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_GLYPH_PROTOCOL, &glyphs);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK, &pull_scrollback);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &cursor);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback_bytes);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &scrollback_lines);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = paint(terminal, kernel->light);
-    }
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, (const void *)clipboard_write));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ, (const void *)clipboard_read));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, (const void *)render_hold));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_limit));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_GLYPH_PROTOCOL, &glyphs));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK, &pull_scrollback));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &cursor));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &scrollback_bytes));
+    THEN(ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &scrollback_lines));
+    THEN(paint(terminal, kernel->light));
     return result;
 }
 
@@ -430,48 +408,23 @@ static jint install(Kernel *kernel, const uint8_t *snapshot, size_t size, uint64
     const bool track_last_cell = true;
     const uint64_t image_limit = KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES;
     GhosttyResult result = ghostty_snapshot_decoder_new_buf(NULL, &decoder, snapshot, size);
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY, &compress);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result =
-            ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_limit);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_snapshot_decoder_ready(decoder, &terminal);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = restore_history(decoder, size);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = configure(terminal, console, kernel);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_new(NULL, &render);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_update(render, terminal);
-    }
+    THEN(ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY, &compress));
+    THEN(ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT, &image_limit));
+    THEN(ghostty_snapshot_decoder_ready(decoder, &terminal));
+    THEN(restore_history(decoder, size));
+    THEN(configure(terminal, console, kernel));
+    THEN(ghostty_render_state_new(NULL, &render));
+    THEN(ghostty_render_state_update(render, terminal));
     uint16_t state_cols = 0;
     uint16_t state_rows = 0;
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_COLS, &state_cols);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_ROWS, &state_rows);
-    }
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_COLS, &state_cols));
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_ROWS, &state_rows));
     if (result == GHOSTTY_SUCCESS && (state_cols != cols || state_rows != rows)) {
         result = GHOSTTY_INVALID_VALUE;
     }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_key_encoder_new(NULL, &keys);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_mouse_encoder_new(NULL, &mouse);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_mouse_encoder_set(mouse, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &track_last_cell);
-    }
+    THEN(ghostty_key_encoder_new(NULL, &keys));
+    THEN(ghostty_mouse_encoder_new(NULL, &mouse));
+    THEN(ghostty_mouse_encoder_set(mouse, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &track_last_cell));
     ghostty_snapshot_decoder_free(decoder);
     if (result != GHOSTTY_SUCCESS) {
         ghostty_key_encoder_free(keys);
@@ -571,27 +524,13 @@ static jint frame(Kernel *kernel, Output *output, bool every) {
     GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FULL;
     uint64_t placements = 0;
     bool mouse_tracking = false;
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION, &placements);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse_tracking);
-    }
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_COLS, &cols));
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows));
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors));
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor));
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty));
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION, &placements));
+    THEN(ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse_tracking));
     if (result != GHOSTTY_SUCCESS || (uint64_t)cols * rows > MAX_VISIBLE_CELLS) {
         return -KERNEL_REJECTED;
     }
@@ -615,12 +554,8 @@ static jint frame(Kernel *kernel, Output *output, bool every) {
     GhosttyRenderStateRowIterator row_iterator = NULL;
     GhosttyRenderStateRowCells cells = NULL;
     result = ghostty_render_state_row_iterator_new(NULL, &row_iterator);
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &row_iterator);
-    }
-    if (result == GHOSTTY_SUCCESS) {
-        result = ghostty_render_state_row_cells_new(NULL, &cells);
-    }
+    THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &row_iterator));
+    THEN(ghostty_render_state_row_cells_new(NULL, &cells));
     uint16_t row = 0;
     while (result == GHOSTTY_SUCCESS && ghostty_render_state_row_iterator_next(row_iterator)) {
         if (row >= rows) {
@@ -649,19 +584,13 @@ static jint frame(Kernel *kernel, Output *output, bool every) {
         bool wrapped = false;
         bool continuation = false;
         result = ghostty_render_state_row_get(row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_RAW, &raw_row);
-        if (result == GHOSTTY_SUCCESS) {
-            result = ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP, &wrapped);
-        }
-        if (result == GHOSTTY_SUCCESS) {
-            result = ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, &continuation);
-        }
+        THEN(ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP, &wrapped));
+        THEN(ghostty_row_get(raw_row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION, &continuation));
         uint8_t *row_flags = reserve(output, 1);
         if (row_flags != NULL) {
             *row_flags = ROW_CHANGED | (wrapped ? ROW_WRAPS : 0) | (continuation ? ROW_CONTINUES : 0);
         }
-        if (result == GHOSTTY_SUCCESS) {
-            result = ghostty_render_state_row_get(row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cells);
-        }
+        THEN(ghostty_render_state_row_get(row_iterator, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cells));
         uint16_t column = 0;
         while (result == GHOSTTY_SUCCESS && ghostty_render_state_row_cells_next(cells)) {
             if (column >= cols) {
@@ -680,12 +609,8 @@ static jint frame(Kernel *kernel, Output *output, bool every) {
             bool has_background =
                 ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &background) ==
                 GHOSTTY_SUCCESS;
-            if (result == GHOSTTY_SUCCESS) {
-                result = ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw);
-            }
-            if (result == GHOSTTY_SUCCESS) {
-                result = ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
-            }
+            THEN(ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw));
+            THEN(ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide));
             uint8_t *cell = reserve(output, CELL_BYTES);
             uint8_t text_length = 0;
             if (result == GHOSTTY_SUCCESS && !(style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
@@ -859,7 +784,6 @@ JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeCre
     if (kernel == NULL) {
         return 0;
     }
-    pthread_mutex_init(&kernel->lock, NULL);
     return (jlong)(intptr_t)kernel;
 }
 
@@ -869,7 +793,6 @@ JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeDest
     (void)type;
     Kernel *kernel = kernel_of(handle);
     release(kernel);
-    pthread_mutex_destroy(&kernel->lock);
     free(kernel);
 }
 
@@ -884,10 +807,7 @@ JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeInst
     if (bytes == NULL || size < 0) {
         return KERNEL_REJECTED;
     }
-    pthread_mutex_lock(&kernel->lock);
-    jint result = install(kernel, bytes, (size_t)size, (uint64_t)next_sequence, rows, cols, console);
-    pthread_mutex_unlock(&kernel->lock);
-    return result;
+    return install(kernel, bytes, (size_t)size, (uint64_t)next_sequence, rows, cols, console);
 }
 
 JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeWrite(JNIEnv *env, jclass type,
@@ -900,10 +820,7 @@ JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeWrit
     if (bytes == NULL || size < 0) {
         return KERNEL_REJECTED;
     }
-    pthread_mutex_lock(&kernel->lock);
-    jint result = write_bytes(kernel, bytes, (size_t)size, (uint64_t)sequence);
-    pthread_mutex_unlock(&kernel->lock);
-    return result;
+    return write_bytes(kernel, bytes, (size_t)size, (uint64_t)sequence);
 }
 
 JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeResize(JNIEnv *env, jclass type,
@@ -916,7 +833,6 @@ JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeResi
     if (rows <= 0 || cols <= 0 || rows > UINT16_MAX || cols > UINT16_MAX || cell_width < 0 || cell_height < 0) {
         return KERNEL_REJECTED;
     }
-    pthread_mutex_lock(&kernel->lock);
     jint result = KERNEL_OK;
     if (!kernel->admitted) {
         result = KERNEL_NOT_READY;
@@ -926,7 +842,6 @@ JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeResi
                                        (uint32_t)cell_height) != GHOSTTY_SUCCESS) {
         result = KERNEL_REJECTED;
     }
-    pthread_mutex_unlock(&kernel->lock);
     return result;
 }
 
@@ -935,13 +850,11 @@ JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeLook
     (void)env;
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     kernel->light = light;
     memset(kernel->contrast, 0, sizeof(kernel->contrast));
     if (kernel->admitted) {
         paint(kernel->terminal, kernel->light);
     }
-    pthread_mutex_unlock(&kernel->lock);
 }
 
 JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeFrame(JNIEnv *env, jclass type,
@@ -957,10 +870,7 @@ JNIEXPORT jint JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeFram
     if (output.start == NULL) {
         return -KERNEL_REJECTED;
     }
-    pthread_mutex_lock(&kernel->lock);
-    jint result = frame(kernel, &output, every);
-    pthread_mutex_unlock(&kernel->lock);
-    return result;
+    return frame(kernel, &output, every);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeEncodeKey(JNIEnv *env, jclass type,
@@ -970,9 +880,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     (void)type;
     Kernel *kernel = kernel_of(handle);
     const char *utf8 = text != NULL ? (*env)->GetStringUTFChars(env, text, NULL) : NULL;
-    pthread_mutex_lock(&kernel->lock);
     jbyteArray encoded = encode_key(env, kernel, key, modifiers, utf8);
-    pthread_mutex_unlock(&kernel->lock);
     if (utf8 != NULL) {
         (*env)->ReleaseStringUTFChars(env, text, utf8);
     }
@@ -990,9 +898,7 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
         return NULL;
     }
     (*env)->GetByteArrayRegion(env, text, 0, length, (jbyte *)copy);
-    pthread_mutex_lock(&kernel->lock);
     jbyteArray encoded = encode_paste(env, kernel, copy, (size_t)length);
-    pthread_mutex_unlock(&kernel->lock);
     free(copy);
     return encoded;
 }
@@ -1002,7 +908,6 @@ JNIEXPORT jboolean JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_native
     (void)env;
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     bool moved = false;
     if (kernel->admitted) {
         GhosttyTerminalScrollbar before;
@@ -1018,7 +923,6 @@ JNIEXPORT jboolean JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_native
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &after);
         moved = before.offset != after.offset;
     }
-    pthread_mutex_unlock(&kernel->lock);
     return moved;
 }
 
@@ -1047,7 +951,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     JNIEnv *env, jclass type, jlong handle, jint column, jint row) {
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     GhosttyGridRef ref = {0};
     jbyteArray result = NULL;
     size_t length = 0;
@@ -1060,7 +963,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
         }
         free(bytes);
     }
-    pthread_mutex_unlock(&kernel->lock);
     return result;
 }
 
@@ -1096,7 +998,6 @@ JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeSele
     (void)env;
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     if (kernel->admitted) {
         GhosttySelection selection = {0};
         GhosttyResult result = GHOSTTY_NO_VALUE;
@@ -1120,14 +1021,12 @@ JNIEXPORT void JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeSele
             ghostty_terminal_set(kernel->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
         }
     }
-    pthread_mutex_unlock(&kernel->lock);
 }
 
 JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeSelected(
     JNIEnv *env, jclass type, jlong handle) {
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     GhosttySelection selection = {0};
     GhosttyFormatter formatter = NULL;
     const bool unwrap = true;
@@ -1147,7 +1046,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
         free(bytes);
     }
     ghostty_formatter_free(formatter);
-    pthread_mutex_unlock(&kernel->lock);
     return result;
 }
 
@@ -1160,7 +1058,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
         return NULL;
     }
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     GhosttyMouseEvent event = NULL;
     jbyteArray result = NULL;
     if (kernel->admitted && ghostty_mouse_event_new(NULL, &event) == GHOSTTY_SUCCESS) {
@@ -1185,7 +1082,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
         }
     }
     ghostty_mouse_event_free(event);
-    pthread_mutex_unlock(&kernel->lock);
     return result;
 }
 
@@ -1193,7 +1089,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     JNIEnv *env, jclass type, jlong handle) {
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     jbyteArray result = NULL;
     if (kernel->clipboard_kind != 0 || kernel->clipboard_read) {
         result = (*env)->NewByteArray(env, (jsize)kernel->clipboard_len + 1);
@@ -1210,7 +1105,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
         kernel->clipboard_kind = 0;
         kernel->clipboard_read = false;
     }
-    pthread_mutex_unlock(&kernel->lock);
     return result;
 }
 
@@ -1219,10 +1113,7 @@ JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeHel
     (void)env;
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
-    jlong result = kernel->held_since == 0 ? -1 : (jlong)(monotonic_millis() - kernel->held_since);
-    pthread_mutex_unlock(&kernel->lock);
-    return result;
+    return kernel->held_since == 0 ? -1 : (jlong)(monotonic_millis() - kernel->held_since);
 }
 
 JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeTick(
@@ -1230,7 +1121,6 @@ JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeTic
     (void)env;
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     GhosttyKittyGraphics graphics = NULL;
     uint64_t next = 0;
     jlong result = -1;
@@ -1239,7 +1129,6 @@ JNIEXPORT jlong JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeTic
         ghostty_kitty_graphics_animation_tick(graphics, (uint64_t)now, &next) == GHOSTTY_SUCCESS) {
         result = next > (uint64_t)now ? (jlong)(next - (uint64_t)now) : 0;
     }
-    pthread_mutex_unlock(&kernel->lock);
     return result;
 }
 
@@ -1247,7 +1136,6 @@ JNIEXPORT jlongArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     JNIEnv *env, jclass type, jlong handle) {
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     GhosttyRenderStateImageIterator iterator = NULL;
     GhosttyKittyGraphics graphics = NULL;
     jlong *placements = NULL;
@@ -1301,7 +1189,6 @@ JNIEXPORT jlongArray JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nati
     }
     free(placements);
     ghostty_render_state_image_iterator_free(iterator);
-    pthread_mutex_unlock(&kernel->lock);
     return result;
 }
 
@@ -1309,7 +1196,6 @@ JNIEXPORT jobject JNICALL Java_com_kodosi_mobile_sessions_TerminalKernel_nativeI
     JNIEnv *env, jclass type, jlong handle, jlong id, jlong expected_generation, jlong maximum_pixels) {
     (void)type;
     Kernel *kernel = kernel_of(handle);
-    pthread_mutex_lock(&kernel->lock);
     GhosttyKittyGraphics graphics = NULL;
     GhosttyKittyGraphicsImage image = NULL;
     uint32_t width = 0, height = 0;
@@ -1385,6 +1271,5 @@ finish:
         (*env)->ExceptionClear(env);
         bitmap = NULL;
     }
-    pthread_mutex_unlock(&kernel->lock);
     return bitmap;
 }

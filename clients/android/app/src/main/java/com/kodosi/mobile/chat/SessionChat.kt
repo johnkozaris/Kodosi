@@ -11,11 +11,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import com.kodosi.mobile.canvas.DocumentLink
-import com.kodosi.mobile.runtime.Refused
+import com.kodosi.mobile.runtime.NotSent
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.ui.dropSent
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -478,7 +479,7 @@ class SessionChat internal constructor(
     internal suspend fun sendShared(destination: String, text: String, pictures: List<File>, files: List<File>) {
         val pipe = link?.pipe
         if (pipe == null || !scope.isActive || sending.value || view.value.messageDestination != destination) {
-            throw Refused(store.unavailable)
+            throw NotSent(store.unavailable)
         }
         watchers++
         sending.value = true
@@ -532,13 +533,9 @@ class SessionChat internal constructor(
                     sent.filterIsInstance<DraftFile>().map { it.file },
                     literal = message.literal
                 )
-                val currentText = draft.text
                 if (batch !== attachments || !sameDraft(target)) {
                     forget(target.draftKey, typed, submittedLiteral)
-                } else if (typed.isNotEmpty() && currentText.startsWith(typed)) {
-                    val space = currentText.getOrNull(typed.length) == ' ' &&
-                        currentText.getOrNull(typed.length + 1)?.isWhitespace() != true
-                    draft.edit { replace(0, if (space) typed.length + 1 else typed.length, "") }
+                } else if (draft.dropSent(typed)) {
                     keepInsertedTextLiteral()
                 }
                 batch.discard(sent)
@@ -550,7 +547,7 @@ class SessionChat internal constructor(
                 }
                 if (draft.text.toString().trim() != message.words) {
                     attempt = null
-                } else if (failure is Refused) {
+                } else if (failure is NotSent) {
                     attempt = message.copy(id = UuidV7.generate())
                 }
                 unsent.value = failure.message

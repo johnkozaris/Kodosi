@@ -85,7 +85,7 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
         // Without words to send, the other computer pastes what it copied itself, such as a picture.
         if (text == null) {
             key("v", "KeyV", 86, CONTROL)
-        } else if (canPaste(text)) {
+        } else if (canPaste(text, pasteTooLarge)) {
             feed.paste(text)
         }
     }

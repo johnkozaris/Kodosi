@@ -33,9 +33,12 @@ import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -175,20 +178,32 @@ internal class DocumentPage(
     private var left = CompletableDeferred<Unit>()
     private var preferences: JsonObject = fields()
 
+    // A large file takes long to encode. The page gets what comes after it in the same order.
+    private val scripts = Channel<suspend () -> String>(Channel.UNLIMITED)
+    private val writing = scope.launch { for (script in scripts) call(script()) }
+
     init {
-        link.onFrame = { frame -> call("deliver(${JsonPrimitive(Base64.getEncoder().encodeToString(frame))})") }
+        link.onFrame = { frame ->
+            scripts.trySend {
+                withContext(Dispatchers.Default) { "deliver('${Base64.getEncoder().encodeToString(frame)}')" }
+            }
+        }
         link.onNews = { news ->
             when (news) {
-                DocumentLink.News.Open -> if (live) call("attach()")
+                DocumentLink.News.Open -> if (live) inOrder("attach()")
 
-                is DocumentLink.News.Lost -> call("detach()")
+                is DocumentLink.News.Lost -> inOrder("detach()")
 
                 DocumentLink.News.Closed -> {
-                    call("detach()")
+                    inOrder("detach()")
                     openFailed = live
                 }
             }
         }
+    }
+
+    private fun inOrder(script: String) {
+        scripts.trySend { script }
     }
 
     override fun options() = "kind: ${JsonPrimitive(kind)}, preferences: $preferences, left: () => tell('left')"
@@ -247,12 +262,12 @@ internal class DocumentPage(
         live = false
         joining?.cancel()
         left = CompletableDeferred()
-        call("leave()")
+        inOrder("leave()")
         leaving = scope.launch {
             // What was typed last is still on its way to the file.
             if (ready) withTimeoutOrNull(LEAVING_MILLIS) { left.await() }
             link.detach()
-            call("detach()")
+            inOrder("detach()")
             if (!stopped) web.onPause()
         }
     }
@@ -291,6 +306,7 @@ internal class DocumentPage(
         if (closed) return
         joining?.cancel()
         leaving?.cancel()
+        writing.cancel()
         link.close()
         super.close()
     }

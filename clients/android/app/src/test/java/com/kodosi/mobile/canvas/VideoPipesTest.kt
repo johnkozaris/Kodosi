@@ -13,7 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -75,6 +75,6 @@ class VideoPipesTest {
         sent.reply("document.open")
         feed.close()
         runCurrent()
-        assertFalse("width" in feed.window.value)
+        assertNull(feed.window.value)
     }
 }

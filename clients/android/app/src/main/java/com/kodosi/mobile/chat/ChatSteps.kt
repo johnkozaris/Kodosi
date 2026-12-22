@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -158,7 +161,7 @@ private val ChatTool.mark: WorkMark
         ?.fold(state.mark) { mark, child -> maxOf(mark, child.state.mark) } ?: state.mark
 
 @Composable
-internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: String? = null, hold: () -> Unit) {
+internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findHit: ChatFindHit? = null, hold: () -> Unit) {
     val colors = KodosiTheme.colors
     val anchorId = items.first().id
     var open by rememberSaveable(anchorId) { mutableStateOf(false) }
@@ -167,7 +170,7 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
     var filesOpen by rememberSaveable("$anchorId.files") { mutableStateOf(false) }
     var attention by remember(anchorId) { mutableStateOf<String?>(null) }
 
-    val match = findTarget?.let { target -> items.firstOrNull { it.id == target } }
+    val match = findHit?.let { hit -> items.firstOrNull { it.id == hit.targetId } }
     LaunchedEffect(match?.id) {
         if (match == null) return@LaunchedEffect
         open = true
@@ -279,8 +282,6 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
                         }
                     ) {
                         if (changedFiles.isNotEmpty()) {
-                            val added = changedFiles.sumOf { it.added }
-                            val removed = changedFiles.sumOf { it.removed }
                             val fileLabel = if (changedFiles.size == 1) {
                                 changedFiles.first().fileName
                             } else {
@@ -289,9 +290,13 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
                             }
                             TrailChip(
                                 label = fileLabel,
-                                added = "+$added",
-                                removed = "−$removed",
-                                active = filesOpen
+                                active = filesOpen,
+                                extra = {
+                                    LineCounts(
+                                        changedFiles.sumOf { it.added },
+                                        changedFiles.sumOf { it.removed }
+                                    )
+                                }
                             ) {
                                 hold()
                                 filesOpen = !filesOpen
@@ -330,7 +335,7 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
                 }
 
                 if (filesOpen && changedFiles.isNotEmpty()) {
-                    ChangedFilesExplorer(changedFiles, findTarget, hold)
+                    ChangedFilesExplorer(changedFiles, findHit?.filePath, hold)
                 }
 
                 if (showRail && railEntries.isNotEmpty()) {
@@ -351,12 +356,14 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
                                             entry.item,
                                             hold,
                                             showAttention = entry.item.id == attention,
-                                            selected = entry.item.id == findTarget
+                                            selected = entry.item.id == findHit?.targetId
                                         )
 
                                         is TrailRailEntry.FileBatch -> ChatFileBatchLine(
                                             entry,
-                                            matchedItem = entry.items.firstOrNull { it.id == findTarget },
+                                            match = findHit?.takeIf { hit ->
+                                                entry.items.any { it.id == hit.targetId }
+                                            },
                                             hold = hold
                                         )
                                     }
@@ -392,15 +399,13 @@ private fun ScopeTab(label: String, active: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ChatFileBatchLine(batch: TrailRailEntry.FileBatch, matchedItem: ChatItem?, hold: () -> Unit) {
+private fun ChatFileBatchLine(batch: TrailRailEntry.FileBatch, match: ChatFindHit?, hold: () -> Unit) {
     val colors = KodosiTheme.colors
     var open by rememberSaveable(batch.key) { mutableStateOf(false) }
-    val matchedPath = ((matchedItem?.body as? ChatBody.Tool)?.tool?.detail as? ChatToolDetail.Change)
-        ?.files?.firstOrNull()?.path
-    LaunchedEffect(matchedItem?.id) { if (matchedItem != null) open = true }
+    LaunchedEffect(match) { if (match != null) open = true }
     Column {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(matchedItem?.id).clickable(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(match?.targetId).clickable(
                 remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Button
@@ -419,20 +424,18 @@ private fun ChatFileBatchLine(batch: TrailRailEntry.FileBatch, matchedItem: Chat
                 color = colors.ink,
                 modifier = Modifier.weight(1f)
             )
-            Text("+${batch.added}", style = ChatType.monoCaption, color = colors.ready)
-            Spacer(Modifier.width(4.dp))
-            Text("−${batch.removed}", style = ChatType.monoCaption, color = colors.danger)
+            LineCounts(batch.added, batch.removed)
             Spacer(Modifier.width(8.dp))
             WorkChevron(open)
         }
         Unfolding(open) {
-            Box(Modifier.padding(start = 32.dp)) { ChangedFilesExplorer(batch.files, matchedPath, hold) }
+            Box(Modifier.padding(start = 32.dp)) { ChangedFilesExplorer(batch.files, match?.filePath, hold) }
         }
     }
 }
 
 @Composable
-private fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findTarget: String?, hold: () -> Unit) {
+private fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findPath: String?, hold: () -> Unit) {
     val colors = KodosiTheme.colors
     if (files.size == 1) {
         val only = files.first()
@@ -446,8 +449,7 @@ private fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findTarget: Stri
                     overflow = TextOverflow.MiddleEllipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                Text("+${only.added}", style = ChatType.monoCaption, color = colors.ready)
-                Text("−${only.removed}", style = ChatType.monoCaption, color = colors.danger)
+                LineCounts(only.added, only.removed)
             }
             ChangeLines(only.lines)
         }
@@ -456,10 +458,6 @@ private fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findTarget: Stri
     val filterState = rememberTextFieldState()
     var scope by remember { mutableStateOf("") }
     var openId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(findTarget) {
-        val target = findTarget ?: return@LaunchedEffect
-        files.firstOrNull { it.id == target || it.path == target }?.let { openId = it.id }
-    }
     val dirs = remember(files) {
         val counts = LinkedHashMap<String, Int>()
         files.forEach { f -> if (f.topDir.isNotEmpty()) counts[f.topDir] = (counts[f.topDir] ?: 0) + 1 }
@@ -471,6 +469,18 @@ private fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findTarget: Stri
             (scope.isEmpty() || f.topDir == scope) &&
                 (query.isEmpty() || f.displayPath.contains(query, ignoreCase = true))
         }
+    }
+    val list = rememberLazyListState()
+    LaunchedEffect(findPath) {
+        val hit = files.firstOrNull { it.path == findPath } ?: return@LaunchedEffect
+        val at = filtered.indexOf(hit)
+        if (at < 0) {
+            scope = ""
+            filterState.clearText()
+            withFrameNanos {}
+        }
+        openId = hit.id
+        list.scrollToItem(if (at < 0) files.indexOf(hit) else at)
     }
     val hairline = colors.hairline
     Column(
@@ -506,7 +516,7 @@ private fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findTarget: Stri
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 220.dp), state = list) {
             items(filtered, key = { it.id }) { file ->
                 val expanded = openId == file.id
                 val rowShape = RoundedCornerShape(6.dp)
@@ -531,9 +541,7 @@ private fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findTarget: Stri
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("+${file.added}", style = ChatType.monoCaption, color = colors.ready)
-                        Spacer(Modifier.width(4.dp))
-                        Text("−${file.removed}", style = ChatType.monoCaption, color = colors.danger)
+                        LineCounts(file.added, file.removed)
                     }
                     if (expanded && file.lines.isNotEmpty()) {
                         ChangeLines(file.lines)
@@ -542,6 +550,15 @@ private fun ChangedFilesExplorer(files: List<ChangedFileEntry>, findTarget: Stri
                 }
             }
         }
+    }
+}
+
+/** How many lines a change added and took away. */
+@Composable
+private fun LineCounts(added: Int, removed: Int) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("+$added", style = ChatType.monoCaption, color = KodosiTheme.colors.ready)
+        Text("−$removed", style = ChatType.monoCaption, color = KodosiTheme.colors.danger)
     }
 }
 
@@ -690,8 +707,7 @@ private fun StepDetail(id: String, tool: ChatTool, modifier: Modifier = Modifier
                             overflow = TextOverflow.MiddleEllipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Text("+${file.added}", style = ChatType.monoCaption, color = colors.ready)
-                        Text("−${file.removed}", style = ChatType.monoCaption, color = colors.danger)
+                        LineCounts(file.added, file.removed)
                     }
                     ChangeLines(file.lines)
                 }

@@ -39,11 +39,15 @@ internal fun Context.copiedText(): String? = try {
     null
 }
 
-internal fun canPaste(text: String): Boolean = try {
-    text.length <= MOST_PASTED && '\u0000' !in text &&
-        text.encodeToByteArray(throwOnInvalidSequence = true).size <= MOST_PASTED
-} catch (_: CharacterCodingException) {
-    false
+internal fun canPaste(text: String, tooLarge: () -> Unit): Boolean {
+    if ('\u0000' in text) return false
+    val fits = try {
+        text.length <= MOST_PASTED && text.encodeToByteArray(throwOnInvalidSequence = true).size <= MOST_PASTED
+    } catch (_: CharacterCodingException) {
+        return false
+    }
+    if (!fits) tooLarge()
+    return fits
 }
 
 internal abstract class StreamInput(context: Context, private val feed: VideoFeed) : FrameLayout(context) {
@@ -78,6 +82,8 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
             field = value
             if (value) missedTouch = false else interrupt()
         }
+
+    var pasteTooLarge: () -> Unit = {}
 
     /** Whether typed words go out. */
     var typing = false
@@ -186,7 +192,8 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
     protected abstract fun move(from: Offset, to: Offset, factor: Float)
 
     protected open fun paste() {
-        context.copiedText()?.takeIf(::canPaste)?.let { feed.input(fields("kind" to "text", "text" to it)) }
+        context.copiedText()?.takeIf { canPaste(it, pasteTooLarge) }
+            ?.let { feed.input(fields("kind" to "text", "text" to it)) }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

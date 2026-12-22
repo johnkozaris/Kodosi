@@ -114,9 +114,7 @@ fun LinkActions(content: @Composable () -> Unit) {
                     }
                 } else {
                     KodosiTextButton(onClick = {
-                        context.getSystemService(
-                            ClipboardManager::class.java
-                        ).setPrimaryClip(ClipData.newPlainText("", address))
+                        context.copyText(address)
                         pending = null
                     }) { Text(stringResource(R.string.copy)) }
                 }
@@ -128,6 +126,9 @@ fun LinkActions(content: @Composable () -> Unit) {
 
 private fun launch(context: Context, address: String): Boolean =
     context.launchExternal(Intent(Intent.ACTION_VIEW, address.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+
+internal fun Context.copyText(text: String, label: String = "") =
+    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
 
 internal fun Context.launchExternal(intent: Intent): Boolean = try {
     startActivity(intent)

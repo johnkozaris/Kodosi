@@ -30,6 +30,9 @@ private fun element(value: Any?): JsonElement = when (value) {
 inline fun <reified T> RuntimeEvent.value(key: String): T =
     RuntimeJson.decodeFromJsonElement(payload[key] ?: throw InvalidEvent("Missing $key in $type"))
 
+/** The object as [T], or null when it does not fit. */
+inline fun <reified T> JsonObject.decoded(): T? = runCatching { RuntimeJson.decodeFromJsonElement<T>(this) }.getOrNull()
+
 fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
 fun JsonObject.number(key: String): Long? = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull

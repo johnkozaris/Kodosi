@@ -7,16 +7,22 @@ import android.util.Base64
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
+import com.kodosi.mobile.runtime.decoded
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.number
-import com.kodosi.mobile.runtime.objects
-import com.kodosi.mobile.runtime.string
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+
+/** The parts of a message that the window does not keep. */
+@Serializable
+private class BrowserNews(
+    val motion: List<BrowserWindow.Pointer>? = null,
+    val pointers: List<BrowserWindow.Pointer> = emptyList(),
+    val icons: Map<String, String> = emptyMap(),
+    val chooser: BrowserWindow.Chooser? = null
+)
 
 class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, decoders: List<JsonObject>) :
     VideoFeed(pipes, session, "browser", scope, decoders) {
@@ -24,9 +30,9 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
     internal val sound: StateFlow<BrowserSound?>
         field = MutableStateFlow<BrowserSound?>(null)
     private var nextListener = 0
-    val window: StateFlow<JsonObject>
-        field = MutableStateFlow(fields())
-    private val remote = RemotePointers(emptyMap<String, JsonObject>())
+    val window: StateFlow<BrowserWindow?>
+        field = MutableStateFlow<BrowserWindow?>(null)
+    private val remote = RemotePointers(emptyMap<String, BrowserWindow.Pointer>())
     val pointers = remote.shown
     val icons: StateFlow<Map<String, ImageBitmap>>
         field = MutableStateFlow(emptyMap<String, ImageBitmap>())
@@ -88,7 +94,7 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
             mute()
             return@execute
         }
-        val selection = window.value.number("selection") ?: return@execute
+        val selection = window.value?.selection ?: return@execute
         if (!watching) return@execute
         val listener = ++nextListener
         sound.value = BrowserSound.listen(listener, work, context) {
@@ -103,46 +109,38 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
         val listener = sound.value ?: return
         sound.value = null
         listener.close()
-        if (watching) post(fields("type" to "listen", "selection" to window.value.number("selection")))
+        if (watching) post(fields("type" to "listen", "selection" to window.value?.selection))
     }
 
     override fun disconnected() {
         mute()
-        window.value = JsonObject(window.value - setOf("selection", "menu", "dialog"))
+        window.value = window.value?.copy(selection = null, menu = null, dialog = null)
         remote.replace(emptyMap())
         files.disconnected()
     }
 
     override fun take(message: JsonObject) {
-        val motion = "motion" in message
-        val positions = buildMap {
-            if (motion) putAll(remote.latest)
-            for (pointer in message.objects(if (motion) "motion" else "pointers")) {
-                val viewer = pointer.string("viewer") ?: continue
-                put(viewer, pointer)
-            }
+        val news = message.decoded<BrowserNews>() ?: return
+        news.motion?.let { moved -> return remote.move(remote.latest + moved.associateBy { it.viewer }) }
+        val next = message.decoded<BrowserWindow>() ?: return
+        val before = window.value
+        remote.replace(news.pointers.associateBy { it.viewer })
+        if (before?.selection != next.selection) mute()
+        files.received(news.chooser)
+        if (news.icons.isNotEmpty() || (icons.value.isNotEmpty() && next.tabs != before?.tabs)) {
+            keepIcons(news.icons, next.tabs)
         }
-        if (motion) return remote.move(positions)
-        remote.replace(positions)
-        if (window.value["selection"] != message["selection"]) mute()
-        files.received(message["chooser"] as? JsonObject)
-        val changed = message["icons"] as? JsonObject
-        if (!changed.isNullOrEmpty() || (icons.value.isNotEmpty() && message["tabs"] != window.value["tabs"])) {
-            keepIcons(message)
-        }
-        window.value = JsonObject(message - setOf("copied", "icons", "chooser", "pointers"))
+        window.value = next
     }
 
-    private fun keepIcons(state: JsonObject) {
+    private fun keepIcons(changed: Map<String, String>, tabs: List<BrowserWindow.Tab>) {
         val kept = icons.value.toMutableMap()
-        (state["icons"] as? JsonObject)?.forEach { (tab, png) ->
-            val bytes = runCatching { Base64.decode((png as? JsonPrimitive)?.contentOrNull.orEmpty(), Base64.DEFAULT) }
-                .getOrNull()
+        for ((tab, png) in changed) {
+            val bytes = runCatching { Base64.decode(png, Base64.DEFAULT) }.getOrNull()
             val icon = bytes?.takeIf { it.isNotEmpty() }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             if (icon == null) kept.remove(tab) else kept[tab] = icon.asImageBitmap()
         }
-        val open = state.objects("tabs").mapNotNull { it.string("id") }.toSet()
-        kept.keys.retainAll(open)
+        kept.keys.retainAll(tabs.map { it.id }.toSet())
         if (kept != icons.value) icons.value = kept
     }
 }

@@ -147,7 +147,7 @@
     <string name="project_unavailable">此项目已不可用。</string>
     <string name="projects_empty_title">你的项目</string>
     <string name="projects_empty_message">聊天、任务和会话，尽在一处。</string>
-    <string name="projects_truncated">还有更多项目。刷新以查看最新项目。</string>
+    <string name="projects_truncated">部分项目未显示。</string>
     <string name="invitations">邀请</string>
     <string name="accept">接受…</string>
     <string name="decline">拒绝</string>

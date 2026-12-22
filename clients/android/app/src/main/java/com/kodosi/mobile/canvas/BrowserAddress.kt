@@ -5,6 +5,15 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
+
+internal fun pageHost(address: String, includePort: Boolean = false): String? {
+    val parsed = runCatching { address.toUri() }.getOrNull() ?: return null
+    val scheme = parsed.scheme?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    val host = parsed.host?.trimEnd('.')?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (includePort && parsed.port >= 0) "$host:${parsed.port}" else host
+}
 
 class BrowserAddress(tab: BrowserTab?) {
     val state = TextFieldState(tab.pageAddress)

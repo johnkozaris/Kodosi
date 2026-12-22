@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -465,6 +466,64 @@ fun KodosiSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, label: St
                     .background(Color.White, CircleShape)
             )
         }
+    }
+}
+
+/** One of a few things to choose from, side by side. */
+@Composable
+fun ChoicePill(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    choose: () -> Unit,
+    modifier: Modifier = Modifier,
+    mark: @Composable () -> Unit
+) {
+    val colors = KodosiTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val scale by animateFloatAsState(if (pressed && !colors.paper) 0.97f else 1f, snappy(), label = "choice press")
+    Row(
+        modifier
+            .selectable(
+                selected,
+                interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = choose
+            )
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .then(
+                if (selected) {
+                    Modifier.raised(colors, CircleShape, fill = colors.lifted)
+                } else {
+                    Modifier.well(colors, CircleShape)
+                }
+            )
+            .border(
+                1.5.dp,
+                if (focused || (colors.paper && pressed)) colors.accentStrong else Color.Transparent,
+                CircleShape
+            )
+            .defaultMinSize(minHeight = 38.dp).padding(start = 8.dp, end = 13.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        mark()
+        Text(
+            label,
+            style = KodosiType.subhead,
+            color = if (selected) colors.ink else colors.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (selected) AppIcon(AppSymbol.CHECK, Modifier.size(10.dp), tint = colors.accentStrong)
     }
 }
 

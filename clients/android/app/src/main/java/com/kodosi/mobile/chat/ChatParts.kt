@@ -1,7 +1,5 @@
 package com.kodosi.mobile.chat
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
@@ -61,6 +59,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalPowerSaving
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.StatusSign
+import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.snappy
@@ -99,7 +98,7 @@ internal fun CopyKey(text: String, face: Dp) {
         if (copied) AppSymbol.CHECK else AppSymbol.COPY,
         if (copied) R.string.copied else R.string.copy,
         {
-            context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+            context.copyText(text)
             receipt = text
         },
         face = face

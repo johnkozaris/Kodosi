@@ -61,6 +61,15 @@ internal fun compactIme(): Boolean {
         window.smallestScreenWidthDp < 600
 }
 
+/** Takes away the words that went out and keeps what someone typed after them. */
+internal fun TextFieldState.dropSent(sent: String): Boolean {
+    val now = text
+    if (sent.isEmpty() || !now.startsWith(sent)) return false
+    val space = now.getOrNull(sent.length) == ' ' && now.getOrNull(sent.length + 1)?.isWhitespace() != true
+    edit { replace(0, if (space) sent.length + 1 else sent.length, "") }
+    return true
+}
+
 @Composable
 fun MessageComposer(
     draft: TextFieldState,

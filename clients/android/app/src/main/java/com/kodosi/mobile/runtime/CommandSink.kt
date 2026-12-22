@@ -1,5 +1,6 @@
 package com.kodosi.mobile.runtime
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
@@ -11,9 +12,22 @@ open class RuntimeFailure(message: String) : Exception(message)
 
 class LostAnswer(message: String) : RuntimeFailure(message)
 
-open class NotSent(message: String) : RuntimeFailure(message)
+class NotSent(message: String) : RuntimeFailure(message)
 
-class Refused(message: String) : NotSent(message)
+/** A person's own No, which needs no words. */
+class Refused(message: String) : RuntimeFailure(message)
+
+/** Why [work] failed, in words for a person. Null when it did not, or when they said No themselves. */
+inline fun failureOf(otherwise: String, work: () -> Unit): String? = try {
+    work()
+    null
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Refused) {
+    null
+} catch (failure: Exception) {
+    failure.localizedMessage ?: otherwise
+}
 
 class CommandSink(private val words: Words) {
     enum class Delivery { CALLER, APP }
@@ -78,7 +92,7 @@ class CommandSink(private val words: Words) {
             }
             val limit = if (type in MAY_ASK_OWNER) OWNER_ANSWER_TIME + ANSWER_TIME else ANSWER_TIME
             return withTimeoutOrNull(limit) { answer.await() } ?: throw RuntimeFailure(words.unavailable)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        } catch (cancelled: CancellationException) {
             synchronized(pending) {
                 if (pending.remove(requestId) != null) {
                     abandoned.addLast(Abandoned(requestId, type))
@@ -103,7 +117,13 @@ class CommandSink(private val words: Words) {
         }
         if (failed) {
             val message = event.string("message") ?: words.didNotWork
-            waiting.answer.completeExceptionally(if (event.refused) Refused(message) else RuntimeFailure(message))
+            waiting.answer.completeExceptionally(
+                when {
+                    !event.refused -> RuntimeFailure(message)
+                    operation in SENDS -> NotSent(message)
+                    else -> Refused(message)
+                }
+            )
         } else {
             waiting.answer.complete(event)
         }
@@ -137,6 +157,9 @@ class CommandSink(private val words: Words) {
         const val ANSWER_TIME = 60_000L
 
         val UNTIMED = setOf("chat.send", "canvas.attach", "chat.picture", "session.paste")
+
+        // The runtime calls these refused when it sent nothing. Nobody was asked.
+        val SENDS = setOf("chat.send", "dosi.send", "session.paste")
 
         const val OWNER_ANSWER_TIME = 5 * 60_000L
         val MAY_ASK_OWNER = setOf(

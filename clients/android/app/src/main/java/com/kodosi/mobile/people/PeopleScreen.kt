@@ -1,7 +1,5 @@
 package com.kodosi.mobile.people
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.Refused
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
 import com.kodosi.mobile.ui.ActionIcon
@@ -72,12 +70,14 @@ import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.ScanCode
 import com.kodosi.mobile.ui.ScanCodeCard
 import com.kodosi.mobile.ui.SectionTitle
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.Utf8Limit
 import com.kodosi.mobile.ui.canScanCodes
+import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.CancellationException
@@ -263,17 +263,11 @@ private fun AddFriendDialog(model: AppModel, dismiss: () -> Unit) {
         failure = null
         sending = true
         scope.launch {
-            try {
+            failure = failureOf(model.words.didNotWork) {
                 model.people.act("friends.befriend", friend)
                 dismiss()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Refused) {
-            } catch (error: Exception) {
-                failure = error.localizedMessage ?: model.words.didNotWork
-            } finally {
-                sending = false
             }
+            sending = false
         }
     }
     KodosiDialog(
@@ -379,17 +373,12 @@ fun ReportDialog(model: AppModel, person: Person, dismiss: () -> Unit) {
                 failure = null
                 sending = true
                 scope.launch {
-                    try {
+                    failure = failureOf(model.words.didNotWork) {
                         model.people.report(person.handle, note.text.toString())
                         dismiss()
                         model.notify(received)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        failure = error.localizedMessage ?: model.words.didNotWork
-                    } finally {
-                        sending = false
                     }
+                    sending = false
                 }
             }, kind = ButtonKind.DANGER, enabled = !sending)
         },
@@ -446,10 +435,7 @@ private fun InviteDialog(model: AppModel, dismiss: () -> Unit) {
         },
         dismissButton = {
             KodosiTextButton(onClick = {
-                invite?.let {
-                    context.getSystemService(ClipboardManager::class.java)
-                        .setPrimaryClip(ClipData.newPlainText(label, it.text))
-                }
+                invite?.let { context.copyText(it.text, label) }
             }, enabled = invite != null) { Text(stringResource(R.string.copy_invite)) }
         }
     )
@@ -504,7 +490,7 @@ private fun FriendCard(
                     }
                     Text("@${person.handle}", style = KodosiType.footnote, color = colors.inkMuted)
                 }
-                if (open != null) AppIcon(AppSymbol.FORWARD, Modifier.size(11.dp).padding(top = 4.dp))
+                if (open != null) RowArrow(Modifier.padding(top = 4.dp))
             }
             if (person.identityState == "changed") {
                 Text(stringResource(R.string.identity_changed), style = KodosiType.footnote, color = colors.caution)

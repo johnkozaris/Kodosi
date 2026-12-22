@@ -1,7 +1,5 @@
 package com.kodosi.mobile.chat
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -92,6 +90,7 @@ import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.compactIme
+import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberEndFollowing
@@ -276,13 +275,14 @@ internal fun ChatThread(
                     contentType = { if (it is ThreadEntry.Agent) it.row.kind::class else it::class }
                 ) { entry ->
                     val selected = matchHit != null && entries[matchHit.entryIndex].key == entry.key
-                    val target = if (selected) matchHit.targetId else null
+                    val hit = if (selected) matchHit else null
+                    val target = hit?.targetId
                     Box(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(selected && target == entry.key)
                             .animateItem(fade(), snappy(), fade())
                     ) {
                         CompositionLocalProvider(LocalFindPassage provides passage.takeIf { target == entry.key }) {
-                            Entry(entry, doing, agent, terminals, latestAnswerId, target, openFile) {
+                            Entry(entry, doing, agent, terminals, latestAnswerId, hit, openFile) {
                                 following.on = false
                             }
                         }
@@ -309,7 +309,7 @@ private fun Entry(
     agent: AgentKind,
     terminals: MentionSessions,
     latestAnswerId: String?,
-    findTarget: String?,
+    findHit: ChatFindHit?,
     openFile: (String) -> Unit,
     hold: () -> Unit
 ) {
@@ -335,7 +335,7 @@ private fun Entry(
         }
 
         is ThreadEntry.Agent -> Box(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            AgentRow(entry.row, entry.row.id == latestAnswerId, findTarget, openFile, hold)
+            AgentRow(entry.row, entry.row.id == latestAnswerId, findHit, openFile, hold)
         }
 
         is ThreadEntry.Compacted ->
@@ -354,17 +354,23 @@ private fun Entry(
 }
 
 @Composable
-private fun AgentRow(row: ChatRow, latest: Boolean, findTarget: String?, openFile: (String) -> Unit, hold: () -> Unit) {
+private fun AgentRow(
+    row: ChatRow,
+    latest: Boolean,
+    findHit: ChatFindHit?,
+    openFile: (String) -> Unit,
+    hold: () -> Unit
+) {
     val colors = KodosiTheme.colors
     when (val kind = row.kind) {
-        is ChatRow.Kind.Work -> ChatWork(kind.items, kind.trail, findTarget, hold)
+        is ChatRow.Kind.Work -> ChatWork(kind.items, kind.trail, findHit, hold)
 
         is ChatRow.Kind.Reasoning -> Reasoning(
             row.id,
             kind.text,
             live = true,
             hold,
-            reveal = findTarget == row.id,
+            reveal = findHit?.targetId == row.id,
             writing = writing(row.id, live = true)
         )
 
@@ -372,7 +378,7 @@ private fun AgentRow(row: ChatRow, latest: Boolean, findTarget: String?, openFil
             openFile(kind.key)
         }
 
-        is ChatRow.Kind.Sources -> Sources(row.id, kind.sources, hold, reveal = findTarget == row.id)
+        is ChatRow.Kind.Sources -> Sources(row.id, kind.sources, hold, reveal = findHit?.targetId == row.id)
 
         is ChatRow.Kind.Answer -> Column {
             Answer(kind.text, kind.live, hold, writing(row.id, kind.live))
@@ -549,69 +555,19 @@ private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: Ment
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (isAgent) {
-                Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (relay.person.isEmpty()) {
-                            stringResource(R.string.chat_sent_by_your)
-                        } else {
-                            stringResource(R.string.chat_sent_by_possessive, relay.person)
-                        },
-                        style = KodosiType.caption,
-                        color = colors.inkFaint
-                    )
-                }
-                val chipShape = RoundedCornerShape(50)
-                if (session.isNotEmpty()) {
-                    Row(
-                        Modifier.heightIn(min = 24.dp)
-                            .raised(colors, chipShape, fill = colors.raised)
-                            .clip(chipShape)
-                            .then(
-                                if (peer != null) {
-                                    Modifier.clickable(role = Role.Button) { terminals.open(peer.terminal) }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        AgentMark(kind, 13.dp)
-                        Text(
-                            session,
-                            style = KodosiType.caption,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (peer != null) {
-                            AppIcon(AppSymbol.OPEN, Modifier.size(10.dp), tint = colors.inkFaint)
-                        }
+                RelayNote(
+                    if (relay.person.isEmpty()) {
+                        stringResource(R.string.chat_sent_by_your)
+                    } else {
+                        stringResource(R.string.chat_sent_by_possessive, relay.person)
                     }
-                } else {
-                    Row(
-                        Modifier.heightIn(min = 24.dp)
-                            .raised(colors, chipShape, fill = colors.raised)
-                            .padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        AgentMark(kind, 13.dp)
-                        Text(
-                            relay.agentLabel.ifEmpty { agentLabel(kind) },
-                            style = KodosiType.caption,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.ink,
-                            maxLines = 1
-                        )
-                    }
-                }
+                )
+                RelayChip(
+                    session.ifEmpty { relay.agentLabel.ifEmpty { agentLabel(kind) } },
+                    open = peer?.let { { terminals.open(it.terminal) } }
+                ) { AgentMark(kind, 13.dp) }
             } else if (relay.count <= 1) {
-                Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.chat_sent_by), style = KodosiType.caption, color = colors.inkFaint)
-                }
+                RelayNote(stringResource(R.string.chat_sent_by))
                 Row(
                     Modifier.heightIn(min = 24.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -627,28 +583,12 @@ private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: Ment
                     )
                 }
             } else {
-                Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.chat_sent_by), style = KodosiType.caption, color = colors.inkFaint)
-                }
+                RelayNote(stringResource(R.string.chat_sent_by))
             }
             if (relay.project.isNotEmpty()) {
-                val projShape = RoundedCornerShape(50)
-                Row(
-                    Modifier.heightIn(min = 24.dp)
-                        .raised(colors, projShape, fill = colors.raised)
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    ProjectMark(relay.project, 13.dp)
-                    Text(relay.project, style = KodosiType.caption, color = colors.inkMuted, maxLines = 1)
-                }
+                RelayChip(relay.project, faint = true) { ProjectMark(relay.project, 13.dp) }
             }
-            if (entry.row.at > 0) {
-                Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(ChatWords.time(entry.row.at), style = KodosiType.caption, color = colors.inkFaint)
-                }
-            }
+            if (entry.row.at > 0) RelayNote(ChatWords.time(entry.row.at))
         }
         MessageActions(
             entry.words.text,
@@ -686,6 +626,39 @@ private fun Relayed(entry: ThreadEntry.Person, relay: ChatRelay, terminals: Ment
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RelayNote(text: String) {
+    Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = KodosiType.caption, color = KodosiTheme.colors.inkFaint)
+    }
+}
+
+@Composable
+private fun RelayChip(label: String, faint: Boolean = false, open: (() -> Unit)? = null, mark: @Composable () -> Unit) {
+    val colors = KodosiTheme.colors
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier.heightIn(min = 24.dp)
+            .raised(colors, shape, fill = colors.raised)
+            .clip(shape)
+            .then(if (open != null) Modifier.clickable(role = Role.Button, onClick = open) else Modifier)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        mark()
+        Text(
+            label,
+            style = KodosiType.caption,
+            fontWeight = if (faint) null else FontWeight.SemiBold,
+            color = if (faint) colors.inkMuted else colors.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (open != null) AppIcon(AppSymbol.OPEN, Modifier.size(10.dp), tint = colors.inkFaint)
     }
 }
 
@@ -751,9 +724,7 @@ internal fun MessageActions(
     var pressed by remember { mutableStateOf(IntOffset.Zero) }
     var selecting by remember { mutableStateOf(false) }
     val selection = remember { SelectionState() }
-    val copy = {
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
-    }
+    val copy = { context.copyText(text) }
     LaunchedEffect(selecting) {
         if (!selecting) return@LaunchedEffect
         withFrameNanos {}

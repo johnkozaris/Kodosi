@@ -64,6 +64,7 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MarkActivity
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Still
 import com.kodosi.mobile.ui.UnreadMarkCard
@@ -265,7 +266,7 @@ private fun GroupHeader(
             Text(group.sessions.size.toString(), style = KodosiType.caption, color = colors.inkFaint)
             if (open != null) {
                 Spacer(Modifier.width(6.dp))
-                AppIcon(AppSymbol.FORWARD, Modifier.size(9.dp), tint = colors.inkFaint)
+                RowArrow()
             }
         }
         if (power?.waking == true) {

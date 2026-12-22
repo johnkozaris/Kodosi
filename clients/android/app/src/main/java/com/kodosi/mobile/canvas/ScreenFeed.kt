@@ -7,13 +7,8 @@ import android.view.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.decimal
+import com.kodosi.mobile.runtime.decoded
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.flag
-import com.kodosi.mobile.runtime.number
-import com.kodosi.mobile.runtime.objects
-import com.kodosi.mobile.runtime.string
 import kotlin.math.nextDown
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeMark
@@ -23,9 +18,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
 
 data class Placement(val sourceWidth: Float, val sourceHeight: Float, val look: FrameRegion) {
     fun fit(viewWidth: Float, viewHeight: Float): Float = minOf(viewWidth / look.width, viewHeight / look.height)
@@ -131,6 +126,27 @@ internal data class VideoZoom(val scale: Float = 1f, private val center: Offset 
     }
 }
 
+/** What the screen tells the people who watch it. */
+@Serializable
+private class ScreenNews(
+    val sources: Sources? = null,
+    val source: ScreenFeed.Source? = null,
+    val width: Float = 0f,
+    val height: Float = 0f,
+    val pointer: ScreenFeed.Pointer? = null,
+    val shapes: List<Picture> = emptyList(),
+    val access: ScreenFeed.Access? = null,
+    val away: ScreenFeed.Away? = null,
+    val control: Boolean = false,
+    val generation: Long? = null
+) {
+    @Serializable
+    class Sources(val displays: List<ScreenFeed.Display>, val windows: List<ScreenFeed.Window>)
+
+    @Serializable
+    class Picture(val id: ULong, val png: String, val x: Float, val y: Float, val width: Float, val height: Float)
+}
+
 class ScreenFeed(
     pipes: VideoPipes,
     session: String,
@@ -148,13 +164,18 @@ class ScreenFeed(
 
     override val writer: Long?
         get() = authorization?.takeIf { generation.value == null || generation.value == it }
+
+    @Serializable
     data class Source(val kind: String, val id: Long)
 
+    @Serializable
     data class Display(val id: Long)
 
+    @Serializable
     data class Window(val id: Long, val app: String, val title: String)
 
-    data class Pointer(val x: Float, val y: Float, val shape: String)
+    @Serializable
+    data class Pointer(val x: Float, val y: Float, val shape: ULong)
 
     data class Shape(
         val image: ImageBitmap,
@@ -164,9 +185,20 @@ class ScreenFeed(
         val height: Float
     )
 
+    @Serializable
     data class Access(val screen: Boolean, val input: Boolean)
 
-    enum class Away { LOCKED, ASLEEP, ANOTHER_ACCOUNT }
+    @Serializable
+    enum class Away {
+        @SerialName("locked")
+        LOCKED,
+
+        @SerialName("asleep")
+        ASLEEP,
+
+        @SerialName("anotherAccount")
+        ANOTHER_ACCOUNT
+    }
 
     private data class Size(val width: Float, val height: Float)
 
@@ -179,8 +211,8 @@ class ScreenFeed(
     internal val aiming = MutableStateFlow<Offset?>(null)
     private val remote = RemotePointers<Pointer?>(null)
     val pointer = remote.shown
-    val shapes: StateFlow<Map<String, Shape>>
-        field = MutableStateFlow(emptyMap<String, Shape>())
+    val shapes: StateFlow<Map<ULong, Shape>>
+        field = MutableStateFlow(emptyMap<ULong, Shape>())
     val access: StateFlow<Access?>
         field = MutableStateFlow<Access?>(null)
     val away: StateFlow<Away?>
@@ -323,62 +355,40 @@ class ScreenFeed(
         post(fields("type" to "look", "source" to source.json, "region" to look?.json, "claim" to claim))
     }
 
-    private fun JsonObject.pointerAt(key: String) = (this[key] as? JsonObject)?.let { at ->
-        val shape = (at["shape"] as? JsonPrimitive)?.content ?: return@let null
-        Pointer(at.decimal("x")?.toFloat() ?: 0f, at.decimal("y")?.toFloat() ?: 0f, shape)
-    }
-
     override fun take(message: JsonObject) {
         if ("windowMark" in message) {
-            if (run != null) {
-                windowMark.value = (message["windowMark"] as? JsonObject)?.let {
-                    runCatching { RuntimeJson.decodeFromJsonElement<DesktopState.Marker>(it) }.getOrNull()
-                }
-            }
+            if (run != null) windowMark.value = (message["windowMark"] as? JsonObject)?.decoded()
             return
         }
         if ("move" in message) {
-            val move = message.pointerAt("move")
+            val move = (message["move"] as? JsonObject)?.decoded<Pointer>()
             if (move == null) remote.replace(null) else remote.move(move)
             return
         }
-        (message["sources"] as? JsonObject)?.let { sources ->
-            displays.value = sources.objects("displays").mapNotNull { display -> display.number("id")?.let(::Display) }
-            windows.value = sources.objects("windows").mapNotNull { window ->
-                val id = window.number("id") ?: return@mapNotNull null
-                Window(id, window.string("app").orEmpty(), window.string("title").orEmpty())
-            }
+        val news = message.decoded<ScreenNews>() ?: return
+        news.sources?.let {
+            displays.value = it.displays
+            windows.value = it.windows
         }
-        val shown = (message["source"] as? JsonObject)?.let { shown ->
-            val kind = shown.string("kind") ?: return@let null
-            shown.number("id")?.let { Source(kind, it) }
-        }
-        val width = message.decimal("width")?.toFloat() ?: 0f
-        val height = message.decimal("height")?.toFloat() ?: 0f
-        if (shown != source.value) {
+        if (news.source != source.value) {
             aiming.value = null
-            source.value = shown
+            source.value = news.source
             zoom.value = VideoZoom()
             sentLook = null
         }
-        val measured = Size(width, height)
+        val measured = Size(news.width, news.height)
         if (measured != size.value) {
             size.value = measured
             placing.value++
         }
-        remote.replace(message.pointerAt("pointer"))
-        (message["access"] as? JsonObject)?.let { access.value = Access(it.flag("screen"), it.flag("input")) }
-        away.value = when (message.string("away")) {
-            "locked" -> Away.LOCKED
-            "asleep" -> Away.ASLEEP
-            "anotherAccount" -> Away.ANOTHER_ACCOUNT
-            else -> null
-        }
+        remote.replace(news.pointer)
+        news.access?.let { access.value = it }
+        away.value = news.away
         if (away.value != null || access.value?.screen == false) stale()
         val controlled = control.value
-        control.value = message.flag("control")
+        control.value = news.control
         if (run != null) {
-            val current = message.number("generation")?.takeIf { control.value }
+            val current = news.generation?.takeIf { control.value }
             if (generation.value != current) {
                 generation.value = current
                 if (current != null) {
@@ -394,12 +404,12 @@ class ScreenFeed(
             sendLook()
         }
         if (run != null) return
-        val arrived = message.objects("shapes").mapNotNull(::shape)
-        if (arrived.isNotEmpty()) {
+        if (news.shapes.isNotEmpty()) {
             val next = LinkedHashMap(shapes.value)
-            for ((id, picture) in arrived) {
-                next.remove(id)
-                next[id] = picture
+            for (picture in news.shapes) {
+                val shape = shape(picture) ?: continue
+                next.remove(picture.id)
+                next[picture.id] = shape
             }
             while (next.size > MAX_SHAPES) {
                 val oldest = next.keys.firstOrNull() ?: break
@@ -461,18 +471,10 @@ class ScreenFeed(
         }
     }
 
-    private fun shape(shape: JsonObject): Pair<String, Shape>? {
-        val id = (shape["id"] as? JsonPrimitive)?.content ?: return null
-        val bytes =
-            runCatching { Base64.decode(shape.string("png").orEmpty(), Base64.DEFAULT) }.getOrNull() ?: return null
+    private fun shape(picture: ScreenNews.Picture): Shape? {
+        val bytes = runCatching { Base64.decode(picture.png, Base64.DEFAULT) }.getOrNull() ?: return null
         val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() ?: return null
-        return id to Shape(
-            image,
-            shape.decimal("x")?.toFloat() ?: 0f,
-            shape.decimal("y")?.toFloat() ?: 0f,
-            shape.decimal("width")?.toFloat() ?: 0f,
-            shape.decimal("height")?.toFloat() ?: 0f
-        )
+        return Shape(image, picture.x, picture.y, picture.width, picture.height)
     }
 
     private val Source.json: JsonObject get() = fields("kind" to kind, "id" to id)

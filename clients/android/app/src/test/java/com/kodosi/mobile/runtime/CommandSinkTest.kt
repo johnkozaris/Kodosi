@@ -71,4 +71,17 @@ class CommandSinkTest {
         )
         assertTrue(pending.await().exceptionOrNull() is Refused)
     }
+
+    @Test
+    fun aPasteThatNeverLeftSaysWhy() = runTest {
+        val pending = async(start = CoroutineStart.UNDISPATCHED) { runCatching { sink.request("session.paste") } }
+        val requestId = sent.last("session.paste").string("requestId")
+
+        sink.receive(
+            answer("session.error", requestId, "session.paste", """"message":"Send this in a moment.","refused":true""")
+        )
+        val failure = pending.await().exceptionOrNull()
+        assertTrue(failure is NotSent)
+        assertEquals("Send this in a moment.", failure?.message)
+    }
 }

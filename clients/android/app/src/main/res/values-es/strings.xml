@@ -147,7 +147,7 @@
     <string name="project_unavailable">Este proyecto ya no está disponible.</string>
     <string name="projects_empty_title">Tus proyectos</string>
     <string name="projects_empty_message">Chat, tareas y sesiones, juntos.</string>
-    <string name="projects_truncated">Hay más proyectos. Actualiza para ver los más recientes.</string>
+    <string name="projects_truncated">Algunos proyectos no se muestran.</string>
     <string name="invitations">Invitaciones</string>
     <string name="accept">Aceptar…</string>
     <string name="decline">Rechazar</string>

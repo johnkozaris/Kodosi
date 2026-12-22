@@ -73,9 +73,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.Refused
+import com.kodosi.mobile.runtime.failureOf
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -414,6 +413,7 @@ fun TextEntryDialog(
     val text = rememberTextFieldState(initial)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val didNotWork = stringResource(R.string.did_not_work)
     val scope = rememberCoroutineScope()
     KodosiDialog(
         onDismissRequest = { if (!busy) dismiss() },
@@ -431,17 +431,11 @@ fun TextEntryDialog(
                 error = null
                 busy = true
                 scope.launch {
-                    try {
+                    error = failureOf(didNotWork) {
                         submit(text.text.toString())
                         dismiss()
-                    } catch (failure: CancellationException) {
-                        throw failure
-                    } catch (_: Refused) {
-                    } catch (failure: Exception) {
-                        error = failure.localizedMessage
-                    } finally {
-                        busy = false
                     }
+                    busy = false
                 }
             }) { Text(action) }
         },

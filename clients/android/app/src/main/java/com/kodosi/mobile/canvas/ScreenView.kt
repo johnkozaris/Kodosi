@@ -176,7 +176,12 @@ fun ScreenView(
         Box(Modifier.weight(1f).fillMaxWidth().background(DarkColors.terminal).onSizeChanged { area = it }) {
             key(feed) {
                 AndroidView(
-                    factory = { ScreenSurface(it, feed).also { created -> view = created } },
+                    factory = {
+                        ScreenSurface(it, feed).also { created ->
+                            created.pasteTooLarge = { model.notify(model.words.inputTooLarge) }
+                            view = created
+                        }
+                    },
                     update = {
                         it.interactive = shows == ScreenShows.LIVE && (desktop == null || controls)
                         it.typing = it.interactive

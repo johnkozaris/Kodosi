@@ -1,17 +1,9 @@
 package com.kodosi.mobile.canvas
 
-import android.annotation.SuppressLint
-import android.content.Context
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import android.view.PixelCopy
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -19,15 +11,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,19 +29,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -66,18 +50,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,59 +65,43 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.PopupProperties
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.flag
-import com.kodosi.mobile.runtime.number
-import com.kodosi.mobile.runtime.objects
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
-import com.kodosi.mobile.ui.KodosiColors
-import com.kodosi.mobile.ui.KodosiDialog
-import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiMenuItem
 import com.kodosi.mobile.ui.KodosiSpinner
-import com.kodosi.mobile.ui.KodosiSwitch
-import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ProgressCaption
-import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.well
 import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonObject
 
 @Composable
 fun BrowserScreen(
@@ -178,31 +141,21 @@ fun BrowserScreen(
     val undecodable by feed.undecodable.collectAsStateWithLifecycle()
     val addressFocus = remember { FocusRequester() }
     var view by remember(feed) { mutableStateOf<BrowserSurface?>(null) }
+    val pasteTooLarge = { model.notify(model.words.inputTooLarge) }
     var explaining by remember { mutableStateOf(false) }
     var signInHelp by remember { mutableStateOf(false) }
-    val feedTabs = window.objects("tabs")
+    val feedTabs = window?.tabs.orEmpty()
     val tabs = remember(feedTabs, browser.tabs) {
-        feedTabs.map {
-            BrowserTab(
-                it.string("id").orEmpty(),
-                it.string("title").orEmpty(),
-                it.string("address").orEmpty(),
-                it.flag("active")
-            )
-        }.ifEmpty { browser.tabs }
+        feedTabs.map { BrowserTab(it.id, it.title, it.address, it.active) }.ifEmpty { browser.tabs }
     }
     val awake = browser.state == "awake" && browser.problem == null && !offline &&
-        failure == null && window.isNotEmpty()
-    val connected = awake && "selection" in window
+        failure == null && window != null
+    val connected = awake && window?.selection != null
     LaunchedEffect(feed, connected) {
         if (!connected) feed.stopListening()
     }
-    val adblock = window["adblock"] as? JsonObject
-    val adblockEnabled = adblock?.get("enabled")?.toString() != "false"
-    val adblockPaused = adblockEnabled && adblock?.flag("paused") == true
-    val activeFeedTab = feedTabs.firstOrNull { it.flag("active") }
-    val blockedCount = activeFeedTab?.number("blocked")?.toInt() ?: 0
-    val menu = window["menu"] as? JsonObject
+    val adblock = window?.adblock ?: BrowserWindow.Adblock()
+    val menu = window?.menu
     val selection by feed.files.state.collectAsStateWithLifecycle()
     val chooser = selection.dialog
 
@@ -228,15 +181,13 @@ fun BrowserScreen(
     val address = remember(feed) { BrowserAddress(tab) }
     val addressFocused = address.focused
     val zoom = remember(feed, tab?.id, tab?.url) { mutableStateOf(VideoZoom()) }
-    val page = IntSize(window.number("width")?.toInt() ?: 0, window.number("height")?.toInt() ?: 0)
+    val page = IntSize(window?.width ?: 0, window?.height ?: 0)
     LaunchedEffect(active, tabs.size, tabs.getOrNull(active)) {
         if (active >= 0) strip.keepInView(active)
     }
     SideEffect(tabs, feedTabs) {
         address.follow(tab)
-        feedTabs.firstOrNull { it.flag("active") && !it.flag("loading") }?.let {
-            model.preferences.browsed(it.string("title").orEmpty(), it.string("address").orEmpty())
-        }
+        feedTabs.firstOrNull { it.active && !it.loading }?.let { model.preferences.browsed(it.title, it.address) }
     }
     CopiesToClipboard(feed)
     LifecycleResumeEffect(feed, browser.problem) {
@@ -307,7 +258,7 @@ fun BrowserScreen(
                             choose = { feed.input(fields("kind" to "tab", "id" to tab.id)) },
                             icon = {
                                 val icon = icons[tab.id]
-                                if (feedTabs.any { it.string("id") == tab.id && it.flag("loading") }) {
+                                if (feedTabs.any { it.id == tab.id && it.loading }) {
                                     KodosiSpinner(Modifier.size(12.dp))
                                 } else if (icon != null) {
                                     Image(icon, null, Modifier.size(14.dp).clip(RoundedCornerShape(3.dp)))
@@ -456,9 +407,9 @@ fun BrowserScreen(
             } else {
                 BrowserAdblockKey(
                     enabled = awake,
-                    adblockEnabled = adblockEnabled,
-                    adblockPaused = adblockPaused,
-                    blocked = blockedCount,
+                    adblockEnabled = adblock.enabled,
+                    adblockPaused = adblock.enabled && adblock.paused,
+                    blocked = feedTabs.firstOrNull { it.active }?.blocked ?: 0,
                     address = currentAddress,
                     onChange = { allowBlocking, forSite ->
                         feed.input(fields("kind" to "adblock", "enabled" to allowBlocking, "site" to forSite))
@@ -467,13 +418,16 @@ fun BrowserScreen(
                 KeyboardButton(view, enabled = connected)
             }
         }
-        window.objects("downloads").firstOrNull { !it.flag("done") }?.let {
-            ProgressCaption(it.string("name").orEmpty())
-        }
+        window?.downloads?.firstOrNull { !it.done }?.let { ProgressCaption(it.name) }
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().background(DarkColors.terminal)) {
             key(feed) {
                 AndroidView(
-                    factory = { BrowserSurface(it, feed).also { created -> view = created } },
+                    factory = {
+                        BrowserSurface(it, feed).also { created ->
+                            created.pasteTooLarge = pasteTooLarge
+                            view = created
+                        }
+                    },
                     update = {
                         it.interactive = shows == BrowserShows.LIVE && awake
                         it.typing = connected
@@ -505,7 +459,7 @@ fun BrowserScreen(
                     colorFilter = remember { ColorFilter.colorMatrix(ColorMatrix(RESTING.array)) }
                 )
             }
-            BrowserPointers(window, browser, feed, zoom.value)
+            BrowserPointers(page, browser, feed, zoom.value)
             KodosiTheme(dark = true) {
                 if (shows == BrowserShows.RESTING && (picture || still == null)) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
@@ -570,228 +524,32 @@ fun BrowserScreen(
             }
         }
     }
-    (window["dialog"] as? JsonObject)?.let { dialog ->
-        val id = dialog.string("id") ?: return@let
-        key(id) { BrowserPrompt(id, dialog, feed::input) }
-    }
+    window?.dialog?.let { dialog -> key(dialog.id) { BrowserPrompt(dialog, feed::input) } }
     if (signInHelp) {
-        KodosiDialog(
-            onDismissRequest = { signInHelp = false },
-            title = { Text(stringResource(R.string.browser_sign_in_options)) },
-            text = {
-                val scopeText = if (browser.ownSignIns) {
-                    R.string.browser_shared_explained
-                } else {
-                    R.string.browser_private_sign_ins
-                }
-                Text(stringResource(R.string.browser_passkey_help) + "\n\n" + stringResource(scopeText))
-            },
-            confirmButton = {
-                KodosiTextButton(onClick = { signInHelp = false }) { Text(stringResource(R.string.ok)) }
-            }
-        )
+        val signIns = if (browser.ownSignIns) R.string.browser_shared_explained else R.string.browser_private_sign_ins
+        BrowserHelp(
+            stringResource(R.string.browser_sign_in_options),
+            stringResource(R.string.browser_passkey_help) + "\n\n" + stringResource(signIns)
+        ) { signInHelp = false }
     }
     if (explaining) {
-        KodosiDialog(
-            onDismissRequest = { explaining = false },
-            title = { Text(stringResource(R.string.shared)) },
-            text = { Text(stringResource(R.string.browser_shared_explained)) },
-            confirmButton = {
-                KodosiTextButton(onClick = { explaining = false }) { Text(stringResource(R.string.ok)) }
-            }
-        )
+        BrowserHelp(stringResource(R.string.shared), stringResource(R.string.browser_shared_explained)) {
+            explaining = false
+        }
     }
     if (menu != null) {
-        val choose = { choice: Int? ->
-            feed.input(fields("kind" to "choose", "menu" to menu.number("id"), "choice" to choice))
-        }
-        val pointed = menu["context"] as? JsonObject
-        KodosiDialog(
-            onDismissRequest = { choose(null) },
-            title = { Text(stringResource(R.string.browser_menu)) },
-            text = {
-                Column {
-                    if (pointed == null) {
-                        menu.objects("items").forEachIndexed { index, item ->
-                            KodosiTextButton(onClick = { choose(index) }, enabled = item.flag("enabled")) {
-                                Text(item.string("label").orEmpty())
-                            }
-                        }
-                    } else {
-                        val selection = pointed.string("selection").orEmpty()
-                        val link = pointed.string("link")
-                        KodosiTextButton(onClick = { choose(0) }, enabled = selection.isNotEmpty()) {
-                            Text(stringResource(R.string.copy))
-                        }
-                        if (link != null) {
-                            KodosiTextButton(onClick = { choose(1) }) { Text(stringResource(R.string.copy_link)) }
-                        }
-                        KodosiTextButton(onClick = {
-                            val text = context.copiedText()?.takeIf(::canPaste)
-                            if (text == null) {
-                                choose(null)
-                            } else {
-                                feed.input(fields("kind" to "paste", "menu" to menu.number("id"), "text" to text))
-                            }
-                        }) { Text(stringResource(R.string.paste)) }
-                        if (ask != null) {
-                            KodosiTextButton(onClick = {
-                                choose(null)
-                                ask(selection.ifEmpty { link })
-                            }) { Text(stringResource(R.string.ask_about_this)) }
-                        }
-                        if (notebook != null) {
-                            KodosiTextButton(onClick = {
-                                choose(null)
-                                model.notes.add(selection)
-                            }, enabled = selection.isNotEmpty()) {
-                                AppIcon(AppSymbol.NOTES, Modifier.padding(end = 6.dp))
-                                Text(stringResource(R.string.save_to_notes))
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                KodosiTextButton(onClick = { choose(null) }) { Text(stringResource(R.string.cancel)) }
-            }
-        )
+        BrowserMenu(menu, feed::input, pasteTooLarge, ask, notebook?.let { { words -> model.notes.add(words) } })
     }
     if (chooser != null) {
-        KodosiDialog(
-            onDismissRequest = { feed.files.cancel(chooser, feed::input) },
-            title = { Text(stringResource(R.string.choose_file)) },
-            confirmButton = {
-                KodosiTextButton(onClick = {
-                    if (feed.files.begin(chooser)) {
-                        val picker = if (chooser.flag("several")) multiple else single
-                        try {
-                            picker.launch(arrayOf("*/*"))
-                        } catch (_: android.content.ActivityNotFoundException) {
-                            picked(emptyList())
-                        }
-                    }
-                }) { Text(stringResource(R.string.choose_file)) }
-            },
-            dismissButton = {
-                KodosiTextButton(onClick = {
-                    feed.files.cancel(chooser, feed::input)
-                }) { Text(stringResource(R.string.cancel)) }
+        BrowserFileDialog(chooser, feed.files, feed::input) {
+            val picker = if (chooser.several) multiple else single
+            try {
+                picker.launch(arrayOf("*/*"))
+            } catch (_: android.content.ActivityNotFoundException) {
+                picked(emptyList())
             }
-        )
-    }
-}
-
-@SuppressLint("ViewConstructor")
-internal class BrowserSurface(context: Context, private val feed: BrowserFeed) :
-    StreamInput(context, feed),
-    SurfaceHolder.Callback {
-    private val video = SurfaceView(context).also {
-        addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        it.holder.addCallback(this)
-    }
-    private var page = IntSize.Zero
-    private var pictureSize: IntSize? = null
-    private var zoom: MutableState<VideoZoom>? = null
-
-    fun show(page: IntSize, picture: IntSize?, zoom: MutableState<VideoZoom>) {
-        this.page = page
-        pictureSize = picture
-        this.zoom = zoom
-        place()
-    }
-
-    override fun placement() =
-        zoom?.value?.placement(page.width.toFloat(), page.height.toFloat(), width.toFloat(), height.toFloat())
-
-    private fun place() {
-        val shown = page.takeIf { it.width > 0 && it.height > 0 } ?: pictureSize ?: return
-        if (shown.width <= 0 || shown.height <= 0 || width <= 0 || height <= 0) return
-        val fit = minOf(width.toFloat() / shown.width, height.toFloat() / shown.height)
-        val w = (shown.width * fit).toInt()
-        val h = (shown.height * fit).toInt()
-        if (video.layoutParams.width != w || video.layoutParams.height != h) {
-            video.layoutParams = LayoutParams(w, h, android.view.Gravity.CENTER)
         }
-        val offset = placement()?.translation(width.toFloat(), height.toFloat()) ?: Offset.Zero
-        video.scaleX = zoom?.value?.scale ?: 1f
-        video.scaleY = video.scaleX
-        video.translationX = offset.x
-        video.translationY = offset.y
-        val scaledWidth = w * video.scaleX
-        val scaledHeight = h * video.scaleY
-        placeDetail(
-            (width - w) / 2 + (w - scaledWidth) / 2 + offset.x,
-            (height - h) / 2 + (h - scaledHeight) / 2 + offset.y,
-            scaledWidth,
-            scaledHeight
-        )
     }
-
-    override fun move(from: Offset, to: Offset, factor: Float) {
-        val zoom = zoom ?: return
-        val before = placement() ?: return
-        zoom.value = zoom.value.moved(before, width.toFloat(), height.toFloat(), from, to, factor, maximum = 4f)
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        place()
-        super.onSizeChanged(w, h, oldw, oldh)
-    }
-
-    fun keepStill() {
-        val surface = video.holder.surface ?: return
-        if (!surface.isValid || !feed.shows(surface)) return
-        val still = feed.beginStill(video.width, video.height) ?: return
-        val requested = runCatching {
-            PixelCopy.request(
-                video,
-                still,
-                { copied -> feed.finishStill(still, copied == PixelCopy.SUCCESS) },
-                Handler(Looper.getMainLooper())
-            )
-        }
-        if (requested.isFailure) feed.finishStill(still, false)
-    }
-
-    override fun surfaceCreated(holder: SurfaceHolder) =
-        feed.surface(holder.surface, width, height, resources.displayMetrics.density)
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
-        keepStill()
-        feed.detach(holder.surface)
-    }
-}
-
-@Composable
-private fun BrowserPrompt(id: String, dialog: JsonObject, send: (JsonObject) -> Unit) {
-    val kind = dialog.string("kind")
-    val answer = remember { TextFieldState(dialog.string("text").orEmpty()) }
-    fun reply(accept: Boolean) {
-        val text = if (accept && kind == "prompt") answer.text.toString() else null
-        send(fields("kind" to "dialog", "id" to id, "accept" to accept, "text" to text))
-    }
-    KodosiDialog(
-        onDismissRequest = { reply(kind == "alert") },
-        title = { Text(dialog.string("origin").orEmpty().ifEmpty { stringResource(R.string.browser_dialog) }) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Chromium asks to leave in English.
-                Text(
-                    if (kind == "beforeunload") {
-                        stringResource(R.string.browser_leave)
-                    } else {
-                        dialog.string("message").orEmpty()
-                    }
-                )
-                if (kind == "prompt") KodosiField(answer)
-            }
-        },
-        confirmButton = { KodosiTextButton(onClick = { reply(true) }) { Text(stringResource(R.string.ok)) } },
-        dismissButton = {
-            if (kind != "alert") KodosiTextButton(onClick = { reply(false) }) { Text(stringResource(R.string.cancel)) }
-        }
-    )
 }
 
 @Composable
@@ -820,232 +578,5 @@ private fun BrowserNavigation(feed: BrowserFeed, enabled: Boolean) {
                 }
             }
         }
-    }
-}
-
-private fun pageHost(address: String, includePort: Boolean = false): String? {
-    val parsed = runCatching { address.toUri() }.getOrNull() ?: return null
-    val scheme = parsed.scheme?.lowercase() ?: return null
-    if (scheme != "http" && scheme != "https") return null
-    val host = parsed.host?.trimEnd('.')?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
-    return if (includePort && parsed.port >= 0) "$host:${parsed.port}" else host
-}
-
-@Composable
-private fun BrowserAdblockKey(
-    enabled: Boolean,
-    adblockEnabled: Boolean,
-    adblockPaused: Boolean,
-    blocked: Int,
-    address: String,
-    onChange: (Boolean, Boolean) -> Unit
-) {
-    val colors = KodosiTheme.colors
-    var open by remember { mutableStateOf(false) }
-    val blocking = adblockEnabled && !adblockPaused
-    val host = remember(address) { pageHost(address) }
-    val badge = if (blocking && blocked > 0) (if (blocked > 99) "99+" else blocked.toString()) else null
-    val status = when {
-        !adblockEnabled -> stringResource(R.string.adblock_off)
-        adblockPaused -> stringResource(R.string.adblock_paused)
-        blocked > 0 -> pluralStringResource(R.plurals.adblock_blocked, blocked, blocked)
-        else -> stringResource(R.string.adblock_none)
-    }
-    val label = stringResource(R.string.adblock)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !colors.paper) 0.9f else 1f, snappy(), label = "adblock press")
-    val faceWidth = when {
-        badge == null -> 32.dp
-        blocked > 99 -> 42.dp
-        else -> 38.dp
-    }
-    val iconTint = when {
-        !enabled -> colors.inkFaint.copy(alpha = 0.4f)
-        adblockPaused -> colors.caution
-        !adblockEnabled -> if (open) colors.inkMuted else colors.inkFaint
-        open || pressed -> colors.accentStrong
-        else -> colors.inkMuted
-    }
-    Box {
-        Box(
-            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) { open = !open }
-                .semantics {
-                    contentDescription = label
-                    stateDescription = status
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            val shape = RoundedCornerShape(9.dp)
-            Box(
-                Modifier.size(faceWidth, 32.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .then(if (open) Modifier.raised(colors, shape, fill = colors.lifted) else Modifier)
-            ) {
-                Box(
-                    Modifier.fillMaxSize().graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                ) {
-                    AppIcon(
-                        if (blocking) AppSymbol.SHIELD else AppSymbol.SHIELD_OFF,
-                        Modifier.align(Alignment.Center)
-                            .offset(x = if (badge != null) (-3).dp else 0.dp)
-                            .size(18.dp),
-                        tint = iconTint,
-                        solid = open
-                    )
-                    if (badge != null) {
-                        Box(
-                            Modifier.align(Alignment.BottomEnd)
-                                .padding(end = 1.dp, bottom = 1.dp)
-                                .drawWithContent {
-                                    val gap = 1.5.dp.toPx()
-                                    val radius = 3.5.dp.toPx() + gap
-                                    drawRoundRect(
-                                        Color.Black,
-                                        topLeft = Offset(-gap, -gap),
-                                        size = Size(size.width + gap * 2, size.height + gap * 2),
-                                        cornerRadius = CornerRadius(radius, radius),
-                                        blendMode = BlendMode.DstOut
-                                    )
-                                }
-                        ) {
-                            AdblockBadge(badge, open, colors, Modifier.alpha(0f))
-                        }
-                    }
-                }
-                if (badge != null) {
-                    AdblockBadge(
-                        badge,
-                        open,
-                        colors,
-                        Modifier.align(Alignment.BottomEnd).padding(end = 1.dp, bottom = 1.dp)
-                    )
-                }
-            }
-        }
-        KodosiMenu(expanded = open, onDismissRequest = { open = false }) {
-            val siteMode = adblockEnabled && host != null
-            val title = if (adblockEnabled && host != null) host else label
-            val tileFill = when {
-                !adblockEnabled -> colors.well
-                adblockPaused -> if (colors.paper) colors.well else colors.caution.copy(alpha = 0.18f)
-                else -> colors.readySoft
-            }
-            val tileInk = when {
-                !adblockEnabled -> colors.inkFaint
-                adblockPaused -> colors.caution
-                else -> colors.ready
-            }
-            val toggleLabel = stringResource(
-                if (siteMode) R.string.adblock_site else R.string.adblock_all
-            )
-            Column(
-                Modifier.width(264.dp).padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(32.dp).clip(RoundedCornerShape(Radius.sm)).background(tileFill),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AppIcon(
-                            if (blocking) AppSymbol.SHIELD else AppSymbol.SHIELD_OFF,
-                            Modifier.size(16.dp),
-                            tint = tileInk,
-                            solid = adblockEnabled
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            title,
-                            style = KodosiType.footnote.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            status,
-                            style = KodosiType.caption,
-                            color = if (adblockPaused) colors.caution else colors.inkMuted,
-                            maxLines = 1
-                        )
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth()
-                        .raised(colors, RoundedCornerShape(Radius.md), fill = colors.raised)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        toggleLabel,
-                        Modifier.weight(1f),
-                        style = KodosiType.footnote.copy(fontWeight = FontWeight.Medium),
-                        color = colors.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    KodosiSwitch(
-                        checked = if (siteMode) !adblockPaused else adblockEnabled,
-                        onCheckedChange = { onChange(it, siteMode) },
-                        label = toggleLabel
-                    )
-                }
-                if (host != null) {
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hairline.copy(alpha = 0.6f)))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (adblockEnabled) {
-                            Text(
-                                stringResource(R.string.adblock_turn_off),
-                                Modifier.clickable(role = Role.Button) { onChange(false, false) }
-                                    .padding(vertical = 4.dp),
-                                style = KodosiType.caption.copy(fontWeight = FontWeight.Medium),
-                                color = colors.inkMuted
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            stringResource(R.string.adblock_reloads),
-                            style = KodosiType.caption,
-                            color = colors.inkFaint
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AdblockBadge(text: String, open: Boolean, colors: KodosiColors, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(3.5.dp)
-    Box(
-        modifier.defaultMinSize(minWidth = 13.dp, minHeight = 13.dp)
-            .clip(shape)
-            .background(if (open) colors.accent else colors.lifted)
-            .then(if (open) Modifier else Modifier.border(0.5.dp, colors.hairline, shape))
-            .padding(horizontal = 3.5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text,
-            style = KodosiType.caption.copy(fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold),
-            color = if (open) colors.onAccent else colors.ink,
-            maxLines = 1
-        )
     }
 }

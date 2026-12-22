@@ -29,6 +29,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.people.BlockDialog
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.ReportDialog
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -54,7 +55,6 @@ import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.TextEntryDialog
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.snappy
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -214,16 +214,11 @@ private fun NewTaskDialog(
             KodosiButton(enabled = !busy && title.text.isNotBlank(), onClick = {
                 busy = true
                 scope.launch {
-                    try {
+                    error = failureOf(model.words.didNotWork) {
                         model.projects.createTask(projectId, title.text.toString(), description.text.toString(), chosen)
                         dismiss()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        error = failure.localizedMessage
-                    } finally {
-                        busy = false
                     }
+                    busy = false
                 }
             }) { Text(stringResource(R.string.create)) }
         },

@@ -1,26 +1,16 @@
 package com.kodosi.mobile.sessions
 
-import android.icu.text.MeasureFormat
-import android.icu.util.Measure
-import android.icu.util.MeasureUnit
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +20,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -52,16 +41,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -70,18 +56,19 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.chat.usageWindow
 import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.projects.ProjectStore
-import com.kodosi.mobile.runtime.Refused
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.objects
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
-import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
+import com.kodosi.mobile.ui.ChoicePill
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.IconTile
@@ -96,18 +83,15 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.MenuPicker
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.Radius
+import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.SwitchRow
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.fade
-import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberLocalNetworkGate
-import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.terminalTile
 import com.kodosi.mobile.ui.tint
-import com.kodosi.mobile.ui.well
 import java.text.NumberFormat
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -206,15 +190,11 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
     LaunchedEffect(launcher, attempt, account.online) {
         if (launcher == null || !account.online) return@LaunchedEffect
         failure = null
-        try {
+        failureOf(model.words.didNotWork) {
             launcher.agents(force = true)
             launcher.folders()
             launcher.usage()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = error.localizedMessage ?: model.words.didNotWork
-        }
+        }?.let { failure = it }
     }
     KodosiSheet(
         onDismissRequest = { if (!busy) dismiss() },
@@ -383,7 +363,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                             subtitle = folder?.let { state.folders?.shown(it) ?: it } ?: "~",
                                             leading = { IconTile(AppSymbol.FOLDER, TileTint.teal) }
                                         ) {
-                                            AppIcon(AppSymbol.FORWARD, Modifier.size(11.dp), tint = colors.inkFaint)
+                                            RowArrow()
                                         }
                                     }
                                     ProjectRow(model.projects, projectId, !busy) { projectId = it }
@@ -417,14 +397,14 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                             busy = true
                             failure = null
                             scope.launch {
-                                try {
+                                failureOf(model.words.didNotWork) {
                                     val current = model.account.state.value
                                     if (!current.isReady || !current.online || model.commands.accountEpoch != epoch ||
                                         computer != launcher.computer || launcher.computer !in current.onlineHosts ||
                                         current.otherDevice(launcher.computer) == null ||
                                         launcher.state.value.agent != state.agent
                                     ) {
-                                        return@launch
+                                        return@failureOf
                                     }
                                     launcher.start(
                                         folder,
@@ -436,14 +416,8 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                         dismiss()
                                         started(id)
                                     }
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Refused) {
-                                } catch (error: Exception) {
-                                    failure = error.localizedMessage
-                                } finally {
-                                    busy = false
-                                }
+                                }?.let { failure = it }
+                                busy = false
                             }
                         }
                         val start: @Composable (Modifier) -> Unit = { modifier ->
@@ -507,48 +481,8 @@ private fun ProjectRow(store: ProjectStore, selected: String?, enabled: Boolean,
 
 @Composable
 private fun ProgramChoice(kind: AgentKind, selected: Boolean, enabled: Boolean, choose: () -> Unit) {
-    val colors = KodosiTheme.colors
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val scale by animateFloatAsState(
-        if (pressed && !colors.paper) 0.97f else 1f,
-        snappy(),
-        label = "program press"
-    )
-    Row(
-        Modifier.semantics { this.selected = selected }
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.RadioButton, onClick = choose)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                alpha = if (enabled) 1f else 0.5f
-            }
-            .then(
-                if (selected) {
-                    Modifier.raised(colors, CircleShape, fill = colors.lifted)
-                } else {
-                    Modifier.well(colors, CircleShape)
-                }
-            )
-            .border(
-                1.5.dp,
-                if (focused ||
-                    (colors.paper && pressed)
-                ) {
-                    colors.accentStrong
-                } else {
-                    Color.Transparent
-                },
-                CircleShape
-            )
-            .defaultMinSize(minHeight = 38.dp).padding(start = 8.dp, end = 13.dp, top = 4.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    ChoicePill(agentLabel(kind), selected, enabled, choose, Modifier.alpha(if (enabled) 1f else 0.5f)) {
         AgentMark(kind, 22.dp)
-        Text(agentLabel(kind), style = KodosiType.subhead, color = if (selected) colors.ink else colors.inkMuted)
-        if (selected) AppIcon(AppSymbol.CHECK, Modifier.size(10.dp), tint = colors.accentStrong)
     }
 }
 
@@ -746,53 +680,4 @@ private fun UsageReading(usage: JsonObject, limit: JsonObject) {
     }) { Text(percent, style = KodosiType.mono, color = tint) }
 }
 
-@Composable
-internal fun usageWindow(minutes: Int?, scope: String?): String {
-    if (minutes != null && minutes % 60 != 0) {
-        val duration = minuteWindow(minutes, MeasureFormat.FormatWidth.WIDE)
-        return listOfNotNull(scope, duration).joinToString(", ")
-    }
-    val hours = minutes?.div(60)
-    val days = hours?.takeIf { it > DAY_HOURS && it % DAY_HOURS == 0 }?.div(DAY_HOURS)
-    return if (scope == null) {
-        when {
-            hours == null -> stringResource(R.string.usage_month)
-            hours == WEEK_HOURS -> stringResource(R.string.usage_week)
-            days != null -> pluralStringResource(R.plurals.usage_days, days, days)
-            else -> pluralStringResource(R.plurals.usage_hours, hours, hours)
-        }
-    } else {
-        when {
-            hours == null -> stringResource(R.string.usage_scope_month, scope)
-            hours == WEEK_HOURS -> stringResource(R.string.usage_scope_week, scope)
-            days != null -> pluralStringResource(R.plurals.usage_scope_days, days, scope, days)
-            else -> pluralStringResource(R.plurals.usage_scope_hours, hours, scope, hours)
-        }
-    }
-}
-
-@Composable
-internal fun shortUsageWindow(minutes: Int?, scope: String?): String {
-    if (minutes == null) return scope ?: stringResource(R.string.usage_window_month)
-    val hours = minutes / 60
-    val period = when {
-        minutes % 60 != 0 -> minuteWindow(minutes, MeasureFormat.FormatWidth.NARROW)
-        hours == DAY_HOURS -> stringResource(R.string.usage_window_day)
-        hours == WEEK_HOURS -> stringResource(R.string.usage_window_week)
-        hours % DAY_HOURS == 0 -> stringResource(R.string.usage_window_days, hours / DAY_HOURS)
-        else -> stringResource(R.string.usage_window_hours, hours)
-    }
-    return if (scope == null) period else "$scope · $period"
-}
-
-@Composable
-private fun minuteWindow(minutes: Int, width: MeasureFormat.FormatWidth): String {
-    val locale = LocalConfiguration.current.locales[0]
-    return remember(minutes, width, locale) {
-        MeasureFormat.getInstance(locale, width).format(Measure(minutes, MeasureUnit.MINUTE))
-    }
-}
-
 private const val WAKE = "wake:"
-private const val DAY_HOURS = 24
-private const val WEEK_HOURS = 7 * DAY_HOURS

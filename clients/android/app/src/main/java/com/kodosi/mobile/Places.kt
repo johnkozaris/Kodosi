@@ -15,15 +15,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.CountBadge
 import com.kodosi.mobile.ui.IconTile
-import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.ListButton
 import com.kodosi.mobile.ui.ListGroup
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.PageHeader
+import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.TileTint
 
 internal enum class Place(
@@ -104,7 +103,7 @@ private fun PlaceRow(place: Place, count: Int, open: () -> Unit) {
     ListButton(open) {
         ListLine(stringResource(place.title), leading = { IconTile(place.symbol, place.tint) }) {
             if (count > 0) CountBadge(count)
-            AppIcon(AppSymbol.FORWARD, Modifier.size(10.dp), tint = KodosiTheme.colors.inkFaint)
+            RowArrow()
         }
     }
 }

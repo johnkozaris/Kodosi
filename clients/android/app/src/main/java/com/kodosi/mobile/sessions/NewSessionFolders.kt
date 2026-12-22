@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
@@ -42,8 +43,8 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListButton
 import com.kodosi.mobile.ui.ListLine
+import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.compactIme
-import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun FolderChoices(
@@ -71,17 +72,12 @@ internal fun FolderChoices(
     LaunchedEffect(request) {
         val path = request ?: return@LaunchedEffect
         failure = null
-        try {
+        failure = failureOf(fallback) {
             val next = open(path)
             previousChild = if (listing.parent == next.path) lastName(listing.path) else null
             opened = next
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = error.localizedMessage ?: fallback
-        } finally {
-            if (request == path) request = null
         }
+        request = null
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         val short = compactIme()
@@ -133,7 +129,7 @@ internal fun FolderChoices(
                                 leading = { AppIcon(AppSymbol.FOLDER, Modifier.size(20.dp)) }
                             ) {
                                 if (!recent) {
-                                    AppIcon(AppSymbol.FORWARD, Modifier.size(12.dp), tint = colors.inkFaint)
+                                    RowArrow()
                                 } else if (item == selected) {
                                     AppIcon(AppSymbol.CHECK, tint = colors.accentStrong)
                                 }

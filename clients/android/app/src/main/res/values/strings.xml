@@ -155,7 +155,7 @@
     <string name="project_unavailable">This project is no longer available.</string>
     <string name="projects_empty_title">Your projects</string>
     <string name="projects_empty_message">A chat, tasks and sessions, together.</string>
-    <string name="projects_truncated">There are more projects. Refresh to see the latest.</string>
+    <string name="projects_truncated">Some projects are not shown.</string>
     <string name="invitations">Invitations</string>
     <string name="accept">Accept</string>
     <string name="decline">Decline</string>

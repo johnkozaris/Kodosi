@@ -45,6 +45,9 @@ internal object SentFiles {
             PackageManager.PERMISSION_GRANTED
     }
 
+    /** The picture that a terminal copied last. The clipboard only holds its address. */
+    fun clipboardPicture(context: Context) = File(context.cacheDir, "canvas/clipboard.png")
+
     fun keep(context: Context): File = synchronized(this) {
         val folder = File(context.cacheDir, "sent-files")
         if (!cleared) {

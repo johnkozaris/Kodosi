@@ -147,7 +147,7 @@
     <string name="project_unavailable">このプロジェクトは利用できなくなりました。</string>
     <string name="projects_empty_title">自分のプロジェクト</string>
     <string name="projects_empty_message">チャット、タスク、セッションをひとつに。</string>
-    <string name="projects_truncated">ほかにもプロジェクトがあります。更新すると最新のプロジェクトが表示されます。</string>
+    <string name="projects_truncated">一部のプロジェクトは表示されていません。</string>
     <string name="invitations">招待</string>
     <string name="accept">承認…</string>
     <string name="decline">辞退</string>

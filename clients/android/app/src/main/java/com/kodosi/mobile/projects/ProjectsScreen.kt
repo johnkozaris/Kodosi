@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.sign
 import com.kodosi.mobile.ui.ActionIcon
@@ -65,7 +66,6 @@ import com.kodosi.mobile.ui.SectionTitle
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.UnreadMarkCard
 import java.time.Instant
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -284,20 +284,15 @@ private fun NewProjectDialog(model: AppModel, dismiss: () -> Unit, open: (String
                 onClick = {
                     busy = true
                     scope.launch {
-                        try {
+                        failure = failureOf(model.words.didNotWork) {
                             val id = model.projects.create(name.text.toString())
                             for (friend in inviting) {
                                 model.runAction { model.projects.invite(id, friend) }
                             }
                             dismiss()
                             open(id)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            failure = error.localizedMessage
-                        } finally {
-                            busy = false
                         }
+                        busy = false
                     }
                 }
             ) { Text(stringResource(R.string.create)) }

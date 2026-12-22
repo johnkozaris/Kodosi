@@ -64,7 +64,7 @@ import com.kodosi.mobile.chat.PersonWords
 import com.kodosi.mobile.people.BlockDialog
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.ReportDialog
-import com.kodosi.mobile.runtime.Refused
+import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
@@ -96,7 +96,6 @@ import com.kodosi.mobile.ui.personTint
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.snappy
 import com.kodosi.mobile.ui.tint
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
@@ -122,15 +121,8 @@ fun ProjectScreen(
     LaunchedEffect(projectId, attempt) {
         loading = true
         failure = null
-        try {
-            model.projects.read(projectId)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = error.localizedMessage
-        } finally {
-            loading = false
-        }
+        failure = failureOf(model.words.didNotWork) { model.projects.read(projectId) }
+        loading = false
     }
     BackHandler(section == 4) { section = beforeInfo }
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -586,14 +578,9 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
     fun befriend(member: ProjectMember) {
         failure = null
         scope.launch {
-            try {
+            failureOf(model.words.didNotWork) {
                 model.people.act("friends.befriend", member.handle)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Refused) {
-            } catch (error: Exception) {
-                failure = error.localizedMessage ?: model.words.didNotWork
-            }
+            }?.let { failure = it }
         }
     }
     val mine = catalog.sessions.filter {
@@ -603,16 +590,8 @@ private fun ProjectSessions(model: AppModel, projectId: String, terminal: (Strin
         adding = true
         failure = null
         scope.launch {
-            try {
-                model.sessions.attach(session, projectId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Refused) {
-            } catch (error: Exception) {
-                failure = error.localizedMessage ?: model.words.didNotWork
-            } finally {
-                adding = false
-            }
+            failureOf(model.words.didNotWork) { model.sessions.attach(session, projectId) }?.let { failure = it }
+            adding = false
         }
     }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {

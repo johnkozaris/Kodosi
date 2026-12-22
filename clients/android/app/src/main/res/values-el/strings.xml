@@ -147,7 +147,7 @@
     <string name="project_unavailable">Αυτό το έργο δεν είναι πλέον διαθέσιμο.</string>
     <string name="projects_empty_title">Τα έργα σας</string>
     <string name="projects_empty_message">Συνομιλία, εργασίες και συνεδρίες, μαζί.</string>
-    <string name="projects_truncated">Υπάρχουν κι άλλα έργα. Κάντε ανανέωση για να δείτε τα πιο πρόσφατα.</string>
+    <string name="projects_truncated">Ορισμένα έργα δεν εμφανίζονται.</string>
     <string name="invitations">Προσκλήσεις</string>
     <string name="accept">Αποδοχή…</string>
     <string name="decline">Απόρριψη</string>

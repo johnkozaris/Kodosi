@@ -32,7 +32,8 @@ import android.view.inputmethod.InputMethodManager
 import androidx.core.content.FileProvider
 import androidx.core.graphics.withTranslation
 import com.kodosi.mobile.R
-import java.io.File
+import com.kodosi.mobile.SentFiles
+import com.kodosi.mobile.ui.copyText
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.ceil
@@ -360,9 +361,8 @@ class TerminalView(
 
                 2 -> {
                     val file = withContext(Dispatchers.IO) {
-                        val folder = File(context.cacheDir, "canvas")
-                        check(folder.isDirectory || folder.mkdirs())
-                        File(folder, "clipboard.png").also { file ->
+                        SentFiles.clipboardPicture(context).also { file ->
+                            file.parentFile?.mkdirs()
                             file.outputStream().use { it.write(content, 1, content.size - 1) }
                         }
                     }
@@ -437,11 +437,7 @@ class TerminalView(
                 override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
                 override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                     if (item.itemId == 1) {
-                        connection.kernel.selected()?.let {
-                            context.getSystemService(
-                                ClipboardManager::class.java
-                            ).setPrimaryClip(ClipData.newPlainText("", it))
-                        }
+                        connection.kernel.selected()?.let { context.copyText(it) }
                     } else {
                         pasteClipboard()
                     }

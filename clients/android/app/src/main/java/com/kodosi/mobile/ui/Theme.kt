@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -256,7 +257,7 @@ fun appFamily(font: String): FontFamily? = if (font == "kodosi") KodosiType.kodo
 private val LocalColors = staticCompositionLocalOf { DarkColors }
 
 val LocalEpaper = staticCompositionLocalOf { false }
-internal val LocalReducedMotion = staticCompositionLocalOf { false }
+internal val LocalReducedMotion = compositionLocalOf { false }
 internal val LocalPowerSaving = staticCompositionLocalOf { false }
 
 object KodosiTheme {

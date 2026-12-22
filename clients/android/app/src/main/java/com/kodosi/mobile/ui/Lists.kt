@@ -110,6 +110,11 @@ fun ListButton(
     ) { content() }
 }
 
+/** The arrow at the end of a row that opens something. */
+@Composable
+fun RowArrow(modifier: Modifier = Modifier) =
+    AppIcon(AppSymbol.FORWARD, modifier.size(10.dp), tint = KodosiTheme.colors.inkFaint)
+
 @Composable
 fun SwitchRow(
     title: String,
