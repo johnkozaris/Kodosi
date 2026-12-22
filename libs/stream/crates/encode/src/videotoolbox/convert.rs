@@ -7,7 +7,8 @@ use objc2::{rc::Retained, runtime::ProtocolObject};
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_video::{
     CVAttachmentMode, CVBuffer, CVPixelBuffer, CVPixelBufferGetBaseAddress,
-    CVPixelBufferGetBytesPerRow, CVPixelBufferGetIOSurface, CVPixelBufferLockBaseAddress,
+    CVPixelBufferGetBytesPerRow, CVPixelBufferGetDataSize, CVPixelBufferGetHeight,
+    CVPixelBufferGetIOSurface, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,
     CVPixelBufferLockFlags, CVPixelBufferPool, CVPixelBufferUnlockBaseAddress,
     kCVImageBufferColorPrimaries_ITU_R_709_2, kCVImageBufferColorPrimariesKey,
     kCVImageBufferTransferFunction_ITU_R_709_2, kCVImageBufferTransferFunctionKey,
@@ -402,16 +403,23 @@ fn copy_rows(
     height: usize,
     stride: usize,
 ) -> Result<(), String> {
-    let row = width * 4;
-    if stride < row || bgra.len() < stride * (height - 1) + row {
-        return Err("the picture is smaller than its size".to_owned());
+    let row = crate::bgra_row(width, height, stride, bgra.len())
+        .ok_or("the picture is smaller than its size")?;
+    if CVPixelBufferGetWidth(buffer) != width || CVPixelBufferGetHeight(buffer) != height {
+        return Err("the staging buffer has the wrong dimensions".to_owned());
     }
-    // SAFETY: the buffer is locked while rows that fit its stride are written.
+    let flags = CVPixelBufferLockFlags(0);
+    // SAFETY: the source and locked destination are independent buffers. Both
+    // strides and the last row are checked before copying. Unlock exactly once.
     unsafe {
-        CVPixelBufferLockBaseAddress(buffer, CVPixelBufferLockFlags(0));
+        if CVPixelBufferLockBaseAddress(buffer, flags) != 0 {
+            return Err("could not lock the staging buffer".to_owned());
+        }
         let base = CVPixelBufferGetBaseAddress(buffer).cast::<u8>();
         let target = CVPixelBufferGetBytesPerRow(buffer);
-        if !base.is_null() && target >= row {
+        let fits = !base.is_null()
+            && crate::bgra_row(width, height, target, CVPixelBufferGetDataSize(buffer)).is_some();
+        if fits {
             for line in 0..height {
                 ptr::copy_nonoverlapping(
                     bgra.as_ptr().add(line * stride),
@@ -420,7 +428,9 @@ fn copy_rows(
                 );
             }
         }
-        CVPixelBufferUnlockBaseAddress(buffer, CVPixelBufferLockFlags(0));
+        if CVPixelBufferUnlockBaseAddress(buffer, flags) != 0 || !fits {
+            return Err("could not stage the entire picture".to_owned());
+        }
     }
     Ok(())
 }
@@ -450,6 +460,17 @@ fn tag(picture: &CVBuffer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_incomplete_copy_does_not_reuse_the_previous_picture() {
+        let buffer = Pool::new(kCVPixelFormatType_32BGRA, 16, 8)
+            .unwrap()
+            .take()
+            .unwrap();
+        copy_rows(&buffer, &[1; 512], 16, 8, 64).unwrap();
+        let stride = CVPixelBufferGetBytesPerRow(&buffer) + 4;
+        assert!(copy_rows(&buffer, &vec![0; stride * 8], stride / 4, 8, stride).is_err());
+    }
 
     #[test]
     fn metal_reports_changed_rgb_blocks_including_partial_edges_and_reuses_no_old_bits() {

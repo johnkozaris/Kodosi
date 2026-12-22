@@ -23,6 +23,15 @@ mod videotoolbox;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 const FRAME_RATE: u32 = Pace::Acting.frame_rate();
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn bgra_row(width: usize, height: usize, stride: usize, bytes: usize) -> Option<usize> {
+    let row = width.checked_mul(4)?;
+    let needed = stride
+        .checked_mul(height.checked_sub(1)?)?
+        .checked_add(row)?;
+    (row > 0 && row <= stride && needed <= bytes).then_some(row)
+}
+
 const RETRY: Duration = Duration::from_millis(100);
 
 fn retry_after(refusals: u32) -> Duration {

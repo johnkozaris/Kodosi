@@ -185,11 +185,7 @@ impl Layer {
     ) -> Option<Ticket> {
         let shared = &self.worker.as_ref()?.shared;
         let size = bounds(width, height)?;
-        if stride < width * 4
-            || bytes.len() < stride.checked_mul(height - 1)?.checked_add(width * 4)?
-        {
-            return None;
-        }
+        crate::bgra_row(width, height, stride, bytes.len())?;
         let mut state = shared.lock();
         state.capture(bytes, size, stride, region, changed);
         Some(Ticket {
