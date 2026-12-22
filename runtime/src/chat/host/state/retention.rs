@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
+use super::super::{ChatNote, MOST_DIALOGUE, MOST_STEPS};
 use super::{Chat, ChatBody, ChatChange, ChatItem, ToolDetail, ToolKind, ToolState};
-use crate::chat::{ChatNote, MOST_DIALOGUE, MOST_STEPS};
 
 // Step previews are optional detail. Never spend the conversation budget on them.
 const RECENT_STEPS: usize = 40;

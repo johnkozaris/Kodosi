@@ -19,8 +19,8 @@ use super::{
     state::{Chat, ends_of, start_of},
 };
 
-pub(crate) const HISTORY: &str = include_str!("../../links/copilot-history.mjs");
-pub(crate) const EXTENSION: &str = include_str!("../../links/copilot.mjs");
+pub(crate) const HISTORY: &str = include_str!("../../../links/copilot-history.mjs");
+pub(crate) const EXTENSION: &str = include_str!("../../../links/copilot.mjs");
 const DRAWS: &str = "image_generation";
 const MOST_HELPERS: usize = 256;
 const MOST_SAID: usize = 400;

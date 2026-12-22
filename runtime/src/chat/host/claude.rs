@@ -22,7 +22,7 @@ use super::{
 };
 use crate::text::without_escapes;
 
-pub(crate) const MODULE: &str = include_str!("../../links/claude.js");
+pub(crate) const MODULE: &str = include_str!("../../../links/claude.js");
 pub(super) const VERSION: u64 = 1;
 const REFUSED_WITH_WORDS: &str = "The user doesn't want to proceed with this tool use. The tool \
     use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To \

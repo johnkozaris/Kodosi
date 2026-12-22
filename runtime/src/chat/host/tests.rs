@@ -13,25 +13,25 @@ use super::{
 
 macro_rules! record {
     ($name:literal) => {
-        include_str!(concat!("fixtures/claude/", $name, ".jsonl"))
+        include_str!(concat!("../fixtures/claude/", $name, ".jsonl"))
     };
 }
 
 macro_rules! codex {
     ($name:literal) => {
-        include_str!(concat!("fixtures/codex/", $name, ".jsonl"))
+        include_str!(concat!("../fixtures/codex/", $name, ".jsonl"))
     };
 }
 
 macro_rules! copilot {
     ($name:literal) => {
-        include_str!(concat!("fixtures/copilot/", $name, ".jsonl"))
+        include_str!(concat!("../fixtures/copilot/", $name, ".jsonl"))
     };
 }
 
 macro_rules! antigravity {
     ($name:literal) => {
-        include_str!(concat!("fixtures/antigravity/", $name, ".jsonl"))
+        include_str!(concat!("../fixtures/antigravity/", $name, ".jsonl"))
     };
 }
 
@@ -292,7 +292,7 @@ impl Play {
 
 #[test]
 fn the_reply_replay_matches_the_reconnected_transcript() {
-    let mut frames = include_str!("fixtures/clients/replies.jsonl")
+    let mut frames = include_str!("../fixtures/clients/replies.jsonl")
         .lines()
         .map(|line| serde_json::from_str::<ChatFrame>(line).unwrap());
     let Some(ChatFrame::Snapshot(start)) = frames.next() else {
@@ -4145,7 +4145,7 @@ async fn the_next_host_ends_a_server_of_codex_that_the_host_before_left() {
     };
 
     const NAME: &str =
-        "chat::tests::the_next_host_ends_a_server_of_codex_that_the_host_before_left";
+        "chat::host::tests::the_next_host_ends_a_server_of_codex_that_the_host_before_left";
     const LEFT: &str = "KODOSI_TEST_LEFT_SERVER";
     if let Some(address) = std::env::var_os(LEFT) {
         let _server = UnixListener::bind(&address).expect("the address is free");

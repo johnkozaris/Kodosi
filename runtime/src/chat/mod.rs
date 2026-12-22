@@ -1,110 +1,22 @@
-use serde::{Deserialize, Serialize};
-
-#[cfg(all(feature = "host", unix))]
-mod acp;
 #[cfg(feature = "host")]
-mod agent;
-#[cfg(feature = "host")]
-mod antigravity;
-#[cfg(feature = "host")]
-mod asked;
-#[cfg(feature = "host")]
-mod claude;
-#[cfg(feature = "host")]
-mod codex;
-#[cfg(feature = "host")]
-mod codex_link;
-#[cfg(feature = "host")]
-mod copilot;
-#[cfg(feature = "host")]
-mod diff;
-#[cfg(feature = "host")]
-mod form;
-#[cfg(feature = "host")]
-mod http;
-#[cfg(feature = "host")]
-mod link;
-#[cfg(feature = "host")]
-mod mention;
-#[cfg(feature = "host")]
-mod pictures;
-#[cfg(feature = "host")]
-pub(crate) mod relay;
-#[cfg(feature = "host")]
-mod room;
-#[cfg(feature = "host")]
-mod rows;
-#[cfg(feature = "host")]
-mod state;
-#[cfg(all(test, feature = "host"))]
-mod tests;
+mod host;
 mod transcript;
 #[cfg(feature = "host")]
 mod words;
 
-#[cfg(all(feature = "host", unix))]
-pub(crate) use acp::{Choices as AcpChoices, run as run_acp};
-#[cfg(feature = "host")]
-pub(crate) use claude::MODULE as CLAUDE_MODULE;
-#[cfg(feature = "host")]
-pub(crate) use copilot::{
-    EXTENSION as COPILOT_EXTENSION, HISTORY as COPILOT_HISTORY,
-    tool_succeeded as copilot_tool_succeeded,
-};
-#[cfg(feature = "host")]
-pub(crate) use link::{Links, SessionChat, report_shown};
-#[cfg(feature = "host")]
-pub(crate) use mention::Peer;
-#[cfg(feature = "host")]
-pub(crate) use room::ChatHandle;
-pub(crate) use transcript::transcript;
+use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]
-pub(crate) const CHAT_MODULE: &str = include_str!("../../links/chat.mjs");
-#[cfg(feature = "host")]
-pub(crate) const LINK_VARIABLE: &str = "KODOSI_AGENT_LINK";
-#[cfg(feature = "host")]
-pub(crate) const PIPE_VARIABLE: &str = "KODOSI_AGENT_PIPE";
-#[cfg(feature = "host")]
-pub(crate) const CODEX_VARIABLE: &str = "KODOSI_CODEX_SERVER";
+pub(crate) use host::*;
+pub(crate) use transcript::transcript;
 
 pub const CHAT_PIPE: &str = "chat";
 pub const MOST_MESSAGE_ID: usize = 64;
+pub(crate) const MOST_MESSAGE: usize = 64 * 1024;
 
 pub fn is_message_id(id: &str) -> bool {
     (1..=MOST_MESSAGE_ID).contains(&id.len())
 }
-#[cfg(feature = "host")]
-const MOST_STEPS: usize = 1024;
-#[cfg(feature = "host")]
-const MOST_DIALOGUE: usize = 1536;
-#[cfg(feature = "host")]
-const MOST_QUEUED: usize = 16;
-pub(crate) const MOST_MESSAGE: usize = 64 * 1024;
-#[cfg(feature = "host")]
-const MOST_CALLS: usize = 4096;
-#[cfg(feature = "host")]
-const MOST_QUESTIONS: usize = 8;
-#[cfg(feature = "host")]
-const MOST_OPTIONS: usize = 16;
-#[cfg(feature = "host")]
-const MOST_TEXT: usize = 48 * 1024;
-#[cfg(feature = "host")]
-const MOST_OUTPUT: usize = 4 * 1024;
-#[cfg(feature = "host")]
-const MOST_TARGET: usize = 400;
-#[cfg(feature = "host")]
-const MOST_LINES: usize = 160;
-#[cfg(feature = "host")]
-const MOST_ASKS: usize = 16;
-#[cfg(feature = "host")]
-const MOST_TASKS: usize = 64;
-#[cfg(feature = "host")]
-const MOST_COMMANDS: usize = 256;
-#[cfg(feature = "host")]
-const MOST_SETTINGS: usize = 256;
-#[cfg(feature = "host")]
-const MOST_CHOICES: usize = 64;
 
 pub type ChatFrame = Frame<Box<ChatSnapshot>, ChatUpdate>;
 
