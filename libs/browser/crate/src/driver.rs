@@ -181,7 +181,12 @@ async fn serve(
                     Ask::Answer(answer) => out.push(Message::text(answer)),
                     Ask::Dialog { target, accept, text, id, session } => {
                         let sent = match engine.tab_of(&target) {
-                            Some(tab) => dialogs.answer_tab(tab, accept, text).await,
+                            Some(tab) if dialogs.shows(tab) => {
+                                dialogs.answer_tab(tab, accept, text).await
+                            }
+                            Some(tab) => engine.try_command(
+                                ToEngine::Dialog { tab, id: None, accept, text },
+                            ),
                             None => false,
                         };
                         let reply = if sent {

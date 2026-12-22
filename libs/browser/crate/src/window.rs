@@ -190,6 +190,11 @@ impl Dialogs {
         }
     }
 
+    /// Whether the window reports the prompts of this tab. It reports only those of the tab in front.
+    pub(crate) fn shows(&self, tab: i64) -> bool {
+        in_front(&self.state.borrow(), &tab.to_string())
+    }
+
     pub(crate) async fn answer_tab(
         &mut self,
         tab: i64,
@@ -197,7 +202,7 @@ impl Dialogs {
         text: Option<String>,
     ) -> bool {
         let tab = tab.to_string();
-        let shown = |s: &State| s.tabs.iter().any(|t| t.active && t.id == tab);
+        let shown = |s: &State| in_front(s, &tab);
         let id = {
             let ready = self.state.wait_for(|s| !shown(s) || s.dialog.is_some());
             let Ok(Ok(state)) = tokio::time::timeout(ATTACH_LIMIT, ready).await else {
@@ -230,6 +235,10 @@ impl Dialogs {
             .wait_for(|s| s.dialog.as_ref().is_none_or(|d| d.id != id));
         matches!(tokio::time::timeout(ATTACH_LIMIT, retired).await, Ok(Ok(_)))
     }
+}
+
+fn in_front(state: &State, tab: &str) -> bool {
+    state.tabs.iter().any(|t| t.active && t.id == tab)
 }
 
 impl Window {
