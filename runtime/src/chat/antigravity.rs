@@ -7,13 +7,14 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatAsk, ChatBody, ChatCommand, ChatContext, ChatControl,
-    ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTask, ChatTool, MOST_OPTIONS,
-    MOST_OUTPUT, MOST_TARGET, MOST_TEXT, TaskState, ToolDetail, ToolKind, ToolState, TurnEnd,
+    AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatMode,
+    ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTask, ChatTool, MOST_OPTIONS, MOST_OUTPUT,
+    MOST_TARGET, MOST_TEXT, TaskState, ToolDetail, ToolKind, ToolState, TurnEnd,
     agent::{
         Agent, Places, Route, Stop, answer, ask_name, list, native_command, pictured, reasoning,
         remember, show_state, slash, stop_open, text, visible_content, words,
     },
+    asked::Asked,
     diff,
     form::Form,
     mention::{picture, with_pictures},
@@ -44,7 +45,7 @@ pub(super) struct Antigravity {
     items: HashMap<String, String>,
     writing: Option<String>,
     told: Option<String>,
-    asked: HashMap<String, Asked>,
+    asked: Asked<Ask>,
     calls: VecDeque<Value>,
     sent: u64,
     options: Vec<Value>,
@@ -77,12 +78,7 @@ struct Handed {
     pictures: Vec<ChatPicture>,
 }
 
-struct Asked {
-    item: String,
-    asks: Asks,
-}
-
-enum Asks {
+enum Ask {
     Permission { options: Vec<Value> },
     Form(Form),
 }
@@ -683,7 +679,10 @@ impl Antigravity {
         let (looked_at, for_person) = pictures_of(update);
         self.show_pictures(chat, at, for_person);
         let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
-        let asking = self.asked.values().any(|asked| asked.item == item);
+        let asking = chat
+            .asks()
+            .iter()
+            .any(|open| open.shown.item.as_ref() == Some(&item));
         let places = Places::of(chat);
         chat.change_tool(&item, |tool| {
             news(tool, update, &places);
@@ -780,26 +779,14 @@ impl Antigravity {
             chat.change_tool(&item, |tool| tool.state = ToolState::Denied);
             return;
         };
-        chat.change_tool(&item, |tool| tool.state = ToolState::Asking);
-        chat.ask(ChatAsk {
-            id: ask.clone(),
-            item: Some(item.clone()),
-            body,
-        });
-        self.asked.insert(
-            ask,
-            Asked {
-                item,
-                asks: Asks::Permission { options },
-            },
-        );
+        self.asked
+            .open(chat, &ask, Some(item), body, Ask::Permission { options });
     }
 
     fn form(&mut self, chat: &mut Chat, ask: String, params: &Value, at: u64) {
         let Some((questions, form)) = Form::antigravity(params) else {
             return;
         };
-        let first = questions[0].question.clone();
         let item = self
             .items
             .get(text(params, "toolCallId"))
@@ -808,41 +795,21 @@ impl Antigravity {
                 chat.push(
                     at,
                     ChatBody::Tool {
-                        tool: Box::new(ChatTool {
-                            name: ASK_QUESTION.to_owned(),
-                            kind: ToolKind::Question,
-                            state: ToolState::Asking,
-                            target: String::new(),
-                            detail: None,
-                            pictures: Vec::new(),
-                            picture_target: String::new(),
-                            words: None,
-                            caption: None,
-                        }),
+                        tool: Box::new(ChatTool::hosted(
+                            ASK_QUESTION,
+                            ToolKind::Question,
+                            ToolState::Asking,
+                        )),
                     },
                 )
             });
         chat.change_tool(&item, |tool| {
             tool.kind = ToolKind::Question;
-            tool.state = ToolState::Asking;
-            tool.target.clone_from(&first);
-            tool.detail = Some(ToolDetail::Question {
-                questions: questions.clone(),
-                answers: Vec::new(),
-            });
+            tool.target.clone_from(&questions[0].question);
         });
-        chat.ask(ChatAsk {
-            id: ask.clone(),
-            item: Some(item.clone()),
-            body: AskBody::Question { questions },
-        });
-        self.asked.insert(
-            ask,
-            Asked {
-                item,
-                asks: Asks::Form(form),
-            },
-        );
+        let body = AskBody::Question { questions };
+        self.asked
+            .open(chat, &ask, Some(item), body, Ask::Form(form));
     }
 
     fn end_turn(
@@ -879,8 +846,7 @@ impl Antigravity {
                 ms: at.saturating_sub(turn.at),
             },
         );
-        self.asked.clear();
-        chat.close_asks(|_| true)
+        self.asked.close(chat, |_| true)
     }
 
     fn is_latest(&self, prompt: &str) -> bool {
@@ -921,8 +887,8 @@ impl Antigravity {
     }
 
     fn cancelled(&self, ask: &str) -> Value {
-        match self.asked.get(ask).map(|asked| &asked.asks) {
-            Some(Asks::Form(_)) => unanswered(FORM),
+        match self.asked.get(ask) {
+            Some(Ask::Form(_)) => unanswered(FORM),
             _ => unanswered("session/request_permission"),
         }
     }
@@ -965,8 +931,7 @@ impl Agent for Antigravity {
                 if let Some(command) = self.cancel(chat) {
                     self.calls.push_back(command);
                 }
-                self.asked.clear();
-                chat.close_asks(|_| true)
+                self.asked.close(chat, |_| true)
             }
             "end" => return self.lost(chat),
             _ => Vec::new(),
@@ -990,8 +955,7 @@ impl Agent for Antigravity {
         self.calls.clear();
         chat.take_back_all();
         stop_open(chat);
-        self.asked.clear();
-        let closed = chat.close_asks(|_| true);
+        let closed = self.asked.close(chat, |_| true);
         self.show(chat);
         closed
     }
@@ -1041,9 +1005,9 @@ impl Agent for Antigravity {
         answer: &ChatAnswer,
         by: Option<&ChatPerson>,
     ) -> Option<Value> {
-        let options = match &self.asked.get(ask)?.asks {
-            Asks::Form(form) => return form.decision(chat, answer, by),
-            Asks::Permission { options } => options,
+        let options = match self.asked.get(ask)? {
+            Ask::Form(form) => return form.decision(chat, answer, by),
+            Ask::Permission { options } => options,
         };
         let chosen = |kind: &str| {
             options
@@ -1074,42 +1038,29 @@ impl Agent for Antigravity {
     }
 
     fn answered(&mut self, chat: &mut Chat, ask: &str, decision: &Value) -> bool {
-        let Some(asked) = self.asked.remove(ask) else {
-            return true;
-        };
-        chat.close_asks(|open| open.id == ask);
-        match &asked.asks {
-            Asks::Form(form) => {
-                let given = form.labels(&decision["content"]);
-                let accepted = text(decision, "action") == "accept";
-                chat.change_tool(&asked.item, |tool| {
-                    tool.state = if accepted {
-                        ToolState::Running
-                    } else {
-                        ToolState::Stopped
-                    };
-                    if let Some(ToolDetail::Question { answers, .. }) = &mut tool.detail {
-                        *answers = given;
-                    }
-                });
+        self.asked.settle(chat, ask, |asked| match asked {
+            Ask::Form(form) => {
+                let state = if text(decision, "action") == "accept" {
+                    ToolState::Running
+                } else {
+                    ToolState::Stopped
+                };
+                (state, form.labels(&decision["content"]))
             }
-            Asks::Permission { options } => {
+            Ask::Permission { options } => {
                 let chosen = decision.pointer("/outcome/optionId");
                 let refused = options
                     .iter()
                     .find(|option| Some(&option["optionId"]) == chosen)
                     .is_none_or(|option| text(option, "kind").starts_with("reject"));
-                chat.change_tool(&asked.item, |tool| {
-                    if tool.state == ToolState::Asking {
-                        tool.state = if refused {
-                            ToolState::Denied
-                        } else {
-                            ToolState::Running
-                        };
-                    }
-                });
+                let state = if refused {
+                    ToolState::Denied
+                } else {
+                    ToolState::Running
+                };
+                (state, Vec::new())
             }
-        }
+        });
         self.show(chat);
         true
     }
