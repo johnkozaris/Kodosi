@@ -203,28 +203,18 @@ fn emu(points: f64) -> i64 {
 }
 
 fn plain_tree(text: &str) -> Result<Node, String> {
-    let paragraph = schema().node_id("paragraph").unwrap_or_default();
-    let mut paragraphs = Vec::new();
-    for line in text.split('\n') {
-        let content = if line.is_empty() {
-            Fragment::default()
-        } else {
-            Fragment::from_array(vec![
-                Node::text(schema(), line, Vec::new()).map_err(|failed| failed.0)?,
-            ])
+    let paragraph = |line: &str| {
+        let words = match line {
+            "" => Vec::new(),
+            line => vec![Node::text(schema(), line, Vec::new())?],
         };
-        paragraphs.push(
-            Node::new(schema(), paragraph, None, content, Vec::new()).map_err(|failed| failed.0)?,
-        );
-    }
-    Node::new(
-        schema(),
-        schema().top_node(),
-        None,
-        Fragment::from_array(paragraphs),
-        Vec::new(),
-    )
-    .map_err(|failed| failed.0)
+        Node::named(schema(), "paragraph", None, words)
+    };
+    text.split('\n')
+        .map(paragraph)
+        .collect::<Result<_, _>>()
+        .and_then(|paragraphs| Node::named(schema(), "doc", None, paragraphs))
+        .map_err(|failed| failed.0)
 }
 
 fn shape_of<'m>(model: &'m Model, slide: &str, shape: &str) -> Result<&'m Shape, String> {

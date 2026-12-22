@@ -127,6 +127,19 @@ impl Node {
         })))
     }
 
+    pub fn named(
+        schema: &Schema,
+        name: &str,
+        attrs: Option<&Value>,
+        content: Vec<Self>,
+    ) -> Result<Self, Failed> {
+        let Some(kind) = schema.node_id(name) else {
+            return failed(format!("There is no node type {name} in this schema"));
+        };
+        let content = Fragment::from_array(content);
+        Self::new(schema, kind, attrs, content, Vec::new())
+    }
+
     pub fn text(schema: &Schema, text: &str, marks: Vec<Mark>) -> Result<Self, Failed> {
         let units: Vec<u16> = text.encode_utf16().collect();
         Self::text_units(schema, units.into(), marks)

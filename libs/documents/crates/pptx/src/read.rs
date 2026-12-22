@@ -4,7 +4,7 @@ use document::{Assets, Unreadable, hex, short_hash};
 use package::{Package, Relation, relation_id};
 use roxmltree::{Document, Node as Xml};
 use serde_json::{Map, Value, json};
-use text::{Fragment, Mark, Node};
+use text::{Mark, Node};
 
 use crate::model::{Model, SHAPE_IDS, Shape, Slide, Sourced, number_in, schema};
 
@@ -131,14 +131,7 @@ fn placeholder_key(shape: Xml<'_, '_>) -> Option<String> {
 }
 
 fn node(name: &str, attrs: Value, content: Vec<Node>) -> Result<Node, text::Failed> {
-    let kind = schema().node_id(name).unwrap_or_default();
-    Node::new(
-        schema(),
-        kind,
-        Some(&attrs),
-        Fragment::from_array(content),
-        Vec::new(),
-    )
+    Node::named(schema(), name, Some(&attrs), content)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -355,16 +348,7 @@ impl Reader<'_, '_> {
             match child.tag_name().name() {
                 "pPr" | "endParaRPr" => {}
                 "r" => self.run(child, &mut inlines)?,
-                "br" => {
-                    let kind = schema().node_id("hardBreak").unwrap_or_default();
-                    inlines.push(Node::new(
-                        schema(),
-                        kind,
-                        None,
-                        Fragment::default(),
-                        Vec::new(),
-                    )?);
-                }
+                "br" => inlines.push(Node::named(schema(), "hardBreak", None, Vec::new())?),
                 _ => {
                     let raw = self.keep(xml_of(child));
                     let text: String = child

@@ -215,14 +215,7 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
     if blocks.is_empty() {
         blocks.push(node("paragraph", json!({ "id": "empty" }), Vec::new()).map_err(broken)?);
     }
-    let doc = Node::new(
-        schema(),
-        schema().top_node(),
-        None,
-        Fragment::from_array(blocks),
-        Vec::new(),
-    )
-    .map_err(broken)?;
+    let doc = Node::named(schema(), "doc", None, blocks).map_err(broken)?;
     let (raws, sources) = (reader.raws, reader.sources);
     Ok(Model {
         doc,
@@ -252,19 +245,11 @@ pub(crate) fn picture_relation<'a>(drawing: Xml<'a, '_>) -> Option<&'a str> {
 }
 
 pub(crate) fn empty_paragraph() -> Result<Node, text::Failed> {
-    let kind = schema().node_id("paragraph").unwrap_or_default();
-    Node::new(schema(), kind, None, Fragment::default(), Vec::new())
+    Node::named(schema(), "paragraph", None, Vec::new())
 }
 
 fn node(name: &str, attrs: Value, content: Vec<Node>) -> Result<Node, text::Failed> {
-    let kind = schema().node_id(name).unwrap_or_default();
-    Node::new(
-        schema(),
-        kind,
-        Some(&attrs),
-        Fragment::from_array(content),
-        Vec::new(),
-    )
+    Node::named(schema(), name, Some(&attrs), content)
 }
 
 impl<'input> Reader<'_, 'input> {

@@ -17,8 +17,6 @@ pub struct SchemaSpec {
     pub nodes: Vec<NodeSpec>,
     #[serde(default)]
     pub marks: Vec<MarkSpec>,
-    #[serde(default)]
-    pub top_node: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -92,7 +90,6 @@ pub struct Schema {
     node_ids: HashMap<String, NodeId>,
     mark_ids: HashMap<String, MarkId>,
     matches: Vec<MatchState>,
-    top: NodeId,
     text: NodeId,
 }
 
@@ -141,10 +138,6 @@ impl Schema {
                 excluded: Vec::new(),
             });
         }
-        let top_name = spec.top_node.as_deref().unwrap_or("doc");
-        let top = *node_ids
-            .get(top_name)
-            .ok_or_else(|| BadSchema(format!("no top node {top_name}")))?;
         let text = *node_ids
             .get("text")
             .ok_or_else(|| BadSchema("no text node".to_owned()))?;
@@ -193,7 +186,6 @@ impl Schema {
             node_ids,
             mark_ids,
             matches,
-            top,
             text,
         })
     }
@@ -204,10 +196,6 @@ impl Schema {
 
     pub fn mark_id(&self, name: &str) -> Option<MarkId> {
         self.mark_ids.get(name).copied()
-    }
-
-    pub fn top_node(&self) -> NodeId {
-        self.top
     }
 
     pub fn text_node(&self) -> NodeId {

@@ -179,14 +179,5 @@ pub(crate) fn line_node(text: &str) -> Result<Node, Failed> {
     } else {
         vec![text_node(text)?]
     };
-    let line = schema()
-        .node_id("line")
-        .ok_or_else(|| Failed("The schema has no line".to_owned()))?;
-    Node::new(
-        schema(),
-        line,
-        None,
-        Fragment::from_array(content),
-        Vec::new(),
-    )
+    Node::named(schema(), "line", None, content)
 }

@@ -182,8 +182,8 @@ pub(crate) fn guide() -> Guide {
     }
 }
 
-fn node_kind(name: &str) -> text::NodeId {
-    schema().node_id(name).unwrap_or_default()
+fn node_of(name: &str, attrs: Option<&Value>, content: Vec<Node>) -> Result<Node, String> {
+    Node::named(schema(), name, attrs, content).map_err(|failed| failed.0)
 }
 
 fn mark_of(name: &str, attrs: Option<&Value>) -> Result<Mark, String> {
@@ -205,20 +205,12 @@ pub(crate) fn paragraph_of(
         None => Vec::new(),
     };
     let content = if text.is_empty() {
-        Fragment::default()
+        Vec::new()
     } else {
-        Fragment::from_array(vec![
-            Node::text(schema(), text, marks).map_err(|failed| failed.0)?,
-        ])
+        vec![Node::text(schema(), text, marks).map_err(|failed| failed.0)?]
     };
-    Node::new(
-        schema(),
-        node_kind("paragraph"),
-        Some(&json!({ "style": style, "id": id, "inserted": by })),
-        content,
-        Vec::new(),
-    )
-    .map_err(|failed| failed.0)
+    let attrs = json!({ "style": style, "id": id, "inserted": by });
+    node_of("paragraph", Some(&attrs), content)
 }
 
 fn table_of(rows: &[Vec<String>], id: &str) -> Result<Node, String> {
@@ -226,36 +218,12 @@ fn table_of(rows: &[Vec<String>], id: &str) -> Result<Node, String> {
     for row in rows {
         let mut cells = Vec::with_capacity(row.len());
         for cell in row {
-            cells.push(
-                Node::new(
-                    schema(),
-                    node_kind("tableCell"),
-                    None,
-                    Fragment::from_array(vec![paragraph_of(cell, None, None, None)?]),
-                    Vec::new(),
-                )
-                .map_err(|failed| failed.0)?,
-            );
+            let paragraph = paragraph_of(cell, None, None, None)?;
+            cells.push(node_of("tableCell", None, vec![paragraph])?);
         }
-        built.push(
-            Node::new(
-                schema(),
-                node_kind("tableRow"),
-                None,
-                Fragment::from_array(cells),
-                Vec::new(),
-            )
-            .map_err(|failed| failed.0)?,
-        );
+        built.push(node_of("tableRow", None, cells)?);
     }
-    Node::new(
-        schema(),
-        node_kind("table"),
-        Some(&json!({ "id": id })),
-        Fragment::from_array(built),
-        Vec::new(),
-    )
-    .map_err(|failed| failed.0)
+    node_of("table", Some(&json!({ "id": id })), built)
 }
 
 fn block_start(doc: &Node, block: &str) -> Option<(usize, Node)> {

@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use document::{Answer, Assets, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use text::{Fragment, Node, Schema, SchemaSpec, Step};
+use text::{Node, Schema, SchemaSpec, Step};
 
 use crate::lines::{Text, line_node};
 
@@ -93,18 +93,11 @@ impl Format for Plain {
 
     fn read(file: &[u8], _assets: &mut Assets) -> Result<Model, Unreadable> {
         let text = text_of(file)?;
-        let lines: Vec<Node> = split(text)
+        let doc = split(text)
             .map(line_node)
             .collect::<Result<_, _>>()
+            .and_then(|lines| Node::named(schema(), "doc", None, lines))
             .map_err(|failed| Unreadable(failed.0))?;
-        let doc = Node::new(
-            schema(),
-            schema().top_node(),
-            None,
-            Fragment::from_array(lines),
-            Vec::new(),
-        )
-        .map_err(|failed| Unreadable(failed.0))?;
         Ok(Model { doc })
     }
 
