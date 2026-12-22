@@ -1,3 +1,5 @@
+//! Which sessions a computer shows, in which order, and beside which canvas.
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
@@ -327,6 +329,15 @@ impl Stage {
         }
     }
 
+    /// The selected session, or else the first one.
+    fn stand_one_alone(&mut self) {
+        let selected = self.selected.clone().filter(|id| self.on_stage(id));
+        if let Some(id) = selected.or_else(|| self.staged.first().cloned()) {
+            self.select(Some(id.clone()));
+            self.stand_alone(&id);
+        }
+    }
+
     fn stand_alone(&mut self, id: &str) {
         self.focused = Some(id.to_owned());
         self.follow_canvas(id);
@@ -471,17 +482,7 @@ impl Stage {
                 }
                 self.close_canvas();
             }
-            Layout::Single => {
-                let shown = self
-                    .selected
-                    .clone()
-                    .filter(|selected| self.on_stage(selected))
-                    .or_else(|| self.staged.first().cloned());
-                if let Some(id) = shown {
-                    self.select(Some(id.clone()));
-                    self.stand_alone(&id);
-                }
-            }
+            Layout::Single => self.stand_one_alone(),
         }
     }
 
@@ -720,15 +721,7 @@ impl Stage {
             self.select(self.staged.first().cloned());
         }
         if self.single() && self.focused.is_none() {
-            let shown = self
-                .selected
-                .clone()
-                .filter(|selected| self.on_stage(selected))
-                .or_else(|| self.staged.first().cloned());
-            if let Some(target) = shown {
-                self.select(Some(target.clone()));
-                self.stand_alone(&target);
-            }
+            self.stand_one_alone();
         }
     }
 
