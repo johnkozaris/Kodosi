@@ -3,7 +3,7 @@
 //! each hold one part of it.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, HashMap},
     sync::Arc,
     time::Duration,
 };
@@ -26,10 +26,11 @@ use crate::{
     terminal::SessionChange,
 };
 use attention::Shown;
+use backend::Publications;
 use completion::Completion;
 use events::Answer;
 use handle::{COMMAND_CAPACITY, Consumer, MAX_QUEUED_INPUT_BYTES, Request};
-use input::InputNotice;
+use input::Inputs;
 #[cfg(feature = "host")]
 use local::{Local, remove_files};
 use remotes::Starting;
@@ -187,17 +188,12 @@ struct Runtime {
     visible: HashMap<Uuid, Shown>,
     attention: attention::Attention,
     unread: unread::UnreadMarks,
-    project_latest: HashMap<String, u64>,
-    project_seen: project_seen::ProjectSeen,
-    project_unread: unread::UnreadMarks,
-    project_looked: BTreeSet<String>,
+    projects: project_seen::Projects,
     faces: faces::Faces,
     drafts: drafts::Drafts,
     order: order::Order,
     wakes: wake::Wakes,
-    typing: HashMap<Uuid, usize>,
-    inputs: u64,
-    input_notices: HashMap<Uuid, InputNotice>,
+    inputs: Inputs,
     details: session_details::Details,
     dosi_watch: dosi::Watch,
     #[cfg(feature = "host")]
@@ -216,12 +212,7 @@ struct Runtime {
     terminals_owner: Option<String>,
     #[cfg(feature = "host")]
     sign_in_origin: Option<Origin>,
-    #[cfg(feature = "host")]
-    publishing: BTreeSet<Uuid>,
-    #[cfg(feature = "host")]
-    retiring: BTreeSet<Uuid>,
-    unpublishing: BTreeSet<Uuid>,
-    administering: BTreeSet<Uuid>,
+    publications: Publications,
     jobs: JoinSet<Job>,
     #[cfg(feature = "host")]
     cleanup: tokio_util::task::TaskTracker,
@@ -232,6 +223,51 @@ struct Runtime {
     cached_events: BTreeMap<String, Value>,
     catalog: std::sync::Mutex<catalog::Catalog>,
     answers: std::sync::Mutex<HashMap<String, Answer>>,
+}
+
+/// What starts beside the runtime and stays with it.
+struct Parts {
+    network: BackendClient,
+    events: broadcast::Sender<Event>,
+    changes: mpsc::Sender<SessionChange>,
+    details: watch::Sender<u64>,
+    #[cfg(not(feature = "host"))]
+    dosi: crate::dosi::Chat,
+    #[cfg(feature = "host")]
+    dosi: crate::dosi::Engine,
+    #[cfg(feature = "host")]
+    dosi_live: watch::Sender<u64>,
+    #[cfg(feature = "host")]
+    launcher: Arc<crate::agents::Launcher>,
+    #[cfg(feature = "host")]
+    restore: restore::Restore,
+    #[cfg(feature = "host")]
+    links: crate::chat::Links,
+    #[cfg(feature = "host")]
+    services: crate::canvas::CanvasServices,
+    #[cfg(feature = "talk")]
+    talk: Arc<TalkLine>,
+}
+
+fn backend(config: &Config) -> Result<BackendClient> {
+    Ok(BackendClient::new(BackendConfig {
+        api_url: config.backend_url.clone(),
+        issuer: config.oidc_issuer.clone(),
+        client_id: config.oidc_client_id.clone(),
+        scopes: config.oidc_scopes.clone(),
+        data_root: config.data_root.clone(),
+        secret_service: config.secret_service.clone(),
+        isolated: config.isolated,
+    })?)
+}
+
+#[cfg(feature = "host")]
+fn launcher(config: &Config) -> Arc<crate::agents::Launcher> {
+    Arc::new(crate::agents::Launcher::load(
+        &config.data_root,
+        &config.home,
+        &creation::shell(config),
+    ))
 }
 
 #[cfg(feature = "host")]
@@ -251,26 +287,8 @@ fn dosi_engine(
 }
 
 pub async fn start(config: Config) -> Result<RuntimeHandle> {
-    let network = BackendClient::new(BackendConfig {
-        api_url: config.backend_url.clone(),
-        issuer: config.oidc_issuer.clone(),
-        client_id: config.oidc_client_id.clone(),
-        scopes: config.oidc_scopes.clone(),
-        data_root: config.data_root.clone(),
-        secret_service: config.secret_service.clone(),
-        isolated: config.isolated,
-    })?;
+    let network = backend(&config)?;
     let network_events = network.events();
-    let project_seen = project_seen::ProjectSeen::load(&config.data_root);
-    let faces = faces::Faces::load(&config.data_root);
-    let drafts = drafts::Drafts::load(&config.data_root);
-    let order = order::Order::load(&config.data_root);
-    let wakes = wake::Wakes::load(&config.data_root);
-    let scope = Scope {
-        user: None,
-        epoch: crate::identity::now_ms(),
-        network_generation: network.generation(),
-    };
     let (commands, receiver) = mpsc::channel(COMMAND_CAPACITY);
     let (events, _) = broadcast::channel(256);
     let (changes, change_rx) = mpsc::channel(128);
@@ -280,11 +298,11 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         not(feature = "host"),
         expect(unused_variables, reason = "a viewer answers no calls")
     )]
-    let (details_version, details_heard) = watch::channel(0);
+    let (details, details_heard) = watch::channel(0);
     #[cfg(feature = "host")]
     let (dosi_live, dosi_live_heard) = watch::channel(0);
     #[cfg(feature = "talk")]
-    let talk_line = Arc::new(TalkLine::default());
+    let talk = Arc::new(TalkLine::default());
     let handle = RuntimeHandle {
         commands,
         events: events.clone(),
@@ -297,18 +315,14 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         #[cfg(feature = "host")]
         dosi_live: dosi_live_heard,
         #[cfg(feature = "talk")]
-        talk: Arc::clone(&talk_line),
+        talk: Arc::clone(&talk),
     };
     #[cfg(feature = "host")]
     let host_lock = crate::local_host::lock_data_root(&config.data_root).await?;
     #[cfg(not(feature = "host"))]
     drop(client_count);
     #[cfg(feature = "host")]
-    let launcher = Arc::new(crate::agents::Launcher::load(
-        &config.data_root,
-        &config.home,
-        &creation::shell(&config),
-    ));
+    let launcher = launcher(&config);
     #[cfg(feature = "host")]
     {
         let notes = crate::agents::notes_folder(&config.data_root);
@@ -324,10 +338,6 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     #[cfg(feature = "host")]
     let restore = restore::Restore::load(&config.data_root);
     #[cfg(feature = "host")]
-    let dosi_shown = dosi_canvas::Kept::load(&config.data_root);
-    #[cfg(feature = "host")]
-    let terminals_owner = restore.owner();
-    #[cfg(feature = "host")]
     {
         crate::canvas::close_left(&config.data_root).await;
         restore.keep_returning(&config.data_root).await;
@@ -338,7 +348,6 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     let (dosi, dosi_messages) = dosi_engine(&config, &launcher);
     #[cfg(not(feature = "host"))]
     let (dosi, dosi_messages) = crate::dosi::Chat::load(&config.data_root);
-    let notes = crate::notes::Notebook::load(&config.data_root, cfg!(feature = "host"));
     #[cfg(feature = "host")]
     let services =
         crate::canvas::CanvasServices::new(&config.data_root, config.isolated, network.owner());
@@ -352,105 +361,28 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     if let Some(servers) = links.codex_servers() {
         launcher.serve_codex(servers);
     }
-    let runtime = Runtime {
-        host: cfg!(feature = "host").then_some(config.host),
-        pipes: HashMap::new(),
-        messages: HashMap::new(),
-        coming: pictures::Coming::new(&config.data_root),
-        direct: HashMap::new(),
-        #[cfg(feature = "host")]
-        services,
-        #[cfg(feature = "host")]
-        links,
-        #[cfg(feature = "host")]
-        recent: crate::folders::Recent::load(&config.data_root),
-        #[cfg(feature = "host")]
-        restore,
-        #[cfg(feature = "host")]
-        look: look::HostLook::load(&config.data_root),
-        #[cfg(feature = "host")]
-        power: power::Power::load(&config.data_root),
-        #[cfg(feature = "host")]
-        mentions: messages::Mentions::default(),
-        #[cfg(feature = "host")]
-        agent_changes: changes::AgentChanges::default(),
-        #[cfg(feature = "host")]
-        restart: restart::Restart::default(),
-        person: None,
-        #[cfg(feature = "host")]
+    let runtime = Runtime::new(
         config,
-        #[cfg(feature = "host")]
-        launcher,
-        dosi,
-        notes,
-        speech: speech::Speech::default(),
-        network,
-        events,
-        scope,
-        #[cfg(feature = "host")]
-        local: HashMap::new(),
-        #[cfg(feature = "host")]
-        creating: HashMap::new(),
-        listed: HashMap::new(),
-        remotes: HashMap::new(),
-        starting: HashMap::new(),
-        views: HashMap::new(),
-        visible: HashMap::new(),
-        attention: attention::Attention::default(),
-        unread: unread::UnreadMarks::default(),
-        project_latest: HashMap::new(),
-        project_seen,
-        project_unread: unread::UnreadMarks::default(),
-        project_looked: BTreeSet::new(),
-        faces,
-        drafts,
-        order,
-        wakes,
-        typing: HashMap::new(),
-        inputs: 0,
-        input_notices: HashMap::new(),
-        details: session_details::Details::new(details_version),
-        #[cfg(feature = "host")]
-        dosi_canvas: None,
-        #[cfg(feature = "host")]
-        meeting: None,
-        #[cfg(feature = "host")]
-        dosi_shown,
-        dosi_canvases_told: None,
-        dosi_watch: dosi::Watch::default(),
-        #[cfg(feature = "host")]
-        dosi_live,
-        #[cfg(feature = "talk")]
-        talk: talk::Talks::new(talk_line),
-        link_connects: 0,
-        next_reconnects: tokio::time::Instant::now(),
-        pausing: None,
-        online: true,
-        consumers: HashMap::new(),
-        leaving: FuturesUnordered::new(),
-        approvals: BTreeMap::new(),
-        lane: sharing::Lane::default(),
-        #[cfg(feature = "host")]
-        terminals_owner,
-        #[cfg(feature = "host")]
-        sign_in_origin: None,
-        #[cfg(feature = "host")]
-        publishing: BTreeSet::new(),
-        #[cfg(feature = "host")]
-        retiring: BTreeSet::new(),
-        unpublishing: BTreeSet::new(),
-        administering: BTreeSet::new(),
-        jobs: JoinSet::new(),
-        #[cfg(feature = "host")]
-        cleanup: tokio_util::task::TaskTracker::new(),
-        changes,
-        initializing: true,
-        auth_pending: false,
-        latest_auth: None,
-        cached_events: BTreeMap::new(),
-        catalog: std::sync::Mutex::default(),
-        answers: std::sync::Mutex::new(HashMap::new()),
-    };
+        Parts {
+            network,
+            events,
+            changes,
+            details,
+            dosi,
+            #[cfg(feature = "host")]
+            dosi_live,
+            #[cfg(feature = "host")]
+            launcher,
+            #[cfg(feature = "host")]
+            restore,
+            #[cfg(feature = "host")]
+            links,
+            #[cfg(feature = "host")]
+            services,
+            #[cfg(feature = "talk")]
+            talk,
+        },
+    );
     #[cfg(feature = "host")]
     let server = crate::local_host::serve(
         handle.clone(),
@@ -480,6 +412,103 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
 }
 
 impl Runtime {
+    fn new(config: Config, parts: Parts) -> Self {
+        let root = &config.data_root;
+        Self {
+            host: cfg!(feature = "host").then_some(config.host),
+            pipes: HashMap::new(),
+            messages: HashMap::new(),
+            coming: pictures::Coming::new(root),
+            direct: HashMap::new(),
+            #[cfg(feature = "host")]
+            services: parts.services,
+            #[cfg(feature = "host")]
+            links: parts.links,
+            #[cfg(feature = "host")]
+            recent: crate::folders::Recent::load(root),
+            #[cfg(feature = "host")]
+            terminals_owner: parts.restore.owner(),
+            #[cfg(feature = "host")]
+            restore: parts.restore,
+            #[cfg(feature = "host")]
+            look: look::HostLook::load(root),
+            #[cfg(feature = "host")]
+            power: power::Power::load(root),
+            #[cfg(feature = "host")]
+            mentions: messages::Mentions::default(),
+            #[cfg(feature = "host")]
+            agent_changes: changes::AgentChanges::default(),
+            #[cfg(feature = "host")]
+            restart: restart::Restart::default(),
+            person: None,
+            #[cfg(feature = "host")]
+            launcher: parts.launcher,
+            dosi: parts.dosi,
+            notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
+            speech: speech::Speech::default(),
+            scope: Scope {
+                user: None,
+                epoch: crate::identity::now_ms(),
+                network_generation: parts.network.generation(),
+            },
+            network: parts.network,
+            events: parts.events,
+            #[cfg(feature = "host")]
+            local: HashMap::new(),
+            #[cfg(feature = "host")]
+            creating: HashMap::new(),
+            listed: HashMap::new(),
+            remotes: HashMap::new(),
+            starting: HashMap::new(),
+            views: HashMap::new(),
+            visible: HashMap::new(),
+            attention: attention::Attention::default(),
+            unread: unread::UnreadMarks::default(),
+            projects: project_seen::Projects::load(root),
+            faces: faces::Faces::load(root),
+            drafts: drafts::Drafts::load(root),
+            order: order::Order::load(root),
+            wakes: wake::Wakes::load(root),
+            inputs: Inputs::default(),
+            details: session_details::Details::new(parts.details),
+            #[cfg(feature = "host")]
+            dosi_canvas: None,
+            #[cfg(feature = "host")]
+            meeting: None,
+            #[cfg(feature = "host")]
+            dosi_shown: dosi_canvas::Kept::load(root),
+            dosi_canvases_told: None,
+            dosi_watch: dosi::Watch::default(),
+            #[cfg(feature = "host")]
+            dosi_live: parts.dosi_live,
+            #[cfg(feature = "talk")]
+            talk: talk::Talks::new(parts.talk),
+            link_connects: 0,
+            next_reconnects: tokio::time::Instant::now(),
+            pausing: None,
+            online: true,
+            consumers: HashMap::new(),
+            leaving: FuturesUnordered::new(),
+            approvals: BTreeMap::new(),
+            lane: sharing::Lane::default(),
+            #[cfg(feature = "host")]
+            sign_in_origin: None,
+            publications: Publications::default(),
+            jobs: JoinSet::new(),
+            #[cfg(feature = "host")]
+            cleanup: tokio_util::task::TaskTracker::new(),
+            changes: parts.changes,
+            initializing: true,
+            auth_pending: false,
+            latest_auth: None,
+            cached_events: BTreeMap::new(),
+            catalog: std::sync::Mutex::default(),
+            answers: std::sync::Mutex::default(),
+            #[cfg(feature = "host")]
+            config,
+        }
+    }
+
     fn in_scope(&self, scope: &Scope) -> bool {
         scope == &self.scope
             && scope.network_generation == self.network.generation()
@@ -552,7 +581,7 @@ impl Runtime {
             offline,
             attention,
             self.unread.due(&watched),
-            self.project_unread.due(&self.project_looked),
+            self.projects.due(),
             self.pipes_due(),
             self.catalog().due(),
             self.faces.due(),
@@ -770,7 +799,7 @@ impl Runtime {
         self.power.saved().await;
         #[cfg(feature = "host")]
         self.launcher.saved().await;
-        self.project_seen.saved().await;
+        self.projects.seen.saved().await;
         self.faces.saved().await;
         self.drafts.saved().await;
         self.order.saved().await;

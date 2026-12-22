@@ -1,5 +1,7 @@
 //! What a person, an agent or a command types into a session.
 
+use std::collections::HashMap;
+
 use bytes::Bytes;
 use futures_util::FutureExt as _;
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
@@ -20,13 +22,49 @@ pub(super) fn input_failure(error: Error) -> Error {
     }
 }
 
-pub(super) struct InputNotice {
-    pub(super) through: u64,
-    pub(super) unconfirmed: bool,
+/// What is on its way to the sessions, and what of it did not arrive.
+#[derive(Default)]
+pub(super) struct Inputs {
+    waiting: HashMap<Uuid, usize>,
+    sent: u64,
+    notices: HashMap<Uuid, InputNotice>,
+}
+
+impl Inputs {
+    pub(super) fn notice(&self, session: &str) -> Option<crate::text::Text> {
+        if self.notices.is_empty() {
+            return None;
+        }
+        let notice = self.notices.get(&Uuid::parse_str(session).ok()?)?;
+        Some(notice.text())
+    }
+
+    #[cfg(test)]
+    pub(super) fn waits(&self, session: &Uuid) -> bool {
+        self.waiting.contains_key(session)
+    }
+
+    pub(super) fn arrived(&mut self, session: Uuid) {
+        if let Some(waiting) = self.waiting.get_mut(&session) {
+            *waiting = waiting.saturating_sub(1);
+            if *waiting == 0 {
+                self.waiting.remove(&session);
+            }
+        }
+    }
+
+    pub(super) fn retain(&mut self, keep: impl Fn(&Uuid) -> bool) {
+        self.notices.retain(|session, _| keep(session));
+    }
+}
+
+struct InputNotice {
+    through: u64,
+    unconfirmed: bool,
 }
 
 impl InputNotice {
-    pub(super) fn text(&self) -> crate::text::Text {
+    fn text(&self) -> crate::text::Text {
         if self.unconfirmed {
             text!("Input delivery is unconfirmed. Check the terminal before sending again.")
         } else {
@@ -47,11 +85,12 @@ impl Runtime {
         let changed = match &result {
             Ok(())
                 if self
-                    .input_notices
+                    .inputs
+                    .notices
                     .get(&session)
                     .is_some_and(|notice| number > notice.through) =>
             {
-                self.input_notices.remove(&session);
+                self.inputs.notices.remove(&session);
                 true
             }
             Err(Error::Input { unconfirmed, .. })
@@ -78,14 +117,15 @@ impl Runtime {
 
     pub(super) fn note_input_failure(&mut self, session: Uuid, unconfirmed: bool) -> bool {
         let old = self
-            .input_notices
+            .inputs
+            .notices
             .get(&session)
             .map(|notice| notice.unconfirmed);
         let unconfirmed = unconfirmed || old == Some(true);
-        self.input_notices.insert(
+        self.inputs.notices.insert(
             session,
             InputNotice {
-                through: self.inputs,
+                through: self.inputs.sent,
                 unconfirmed,
             },
         );
@@ -97,7 +137,8 @@ impl Runtime {
         let admitted = self.job_capacity().and_then(|()| {
             if remote
                 && self
-                    .typing
+                    .inputs
+                    .waiting
                     .get(&session)
                     .is_some_and(|waiting| *waiting >= MAX_TYPING)
             {
@@ -128,20 +169,20 @@ impl Runtime {
             .and_then(|target| self.admit_input(session, target));
         match result {
             Ok(target) => {
-                self.inputs += 1;
-                let number = self.inputs;
+                self.inputs.sent += 1;
+                let number = self.inputs.sent;
                 let admission = match target {
                     #[cfg(feature = "host")]
                     TerminalTarget::Local(terminal) => {
                         terminal.write_input(connection, bytes).boxed()
                     }
                     TerminalTarget::Remote(terminal) => {
-                        *self.typing.entry(session).or_default() += 1;
+                        *self.inputs.waiting.entry(session).or_default() += 1;
                         // Clearing an earlier warning requires a host receipt. Normal typing stays pipelined.
                         let written = terminal.write_input(
                             connection,
                             bytes,
-                            self.input_notices.contains_key(&session),
+                            self.inputs.notices.contains_key(&session),
                         );
                         async move { written.await.map_err(input_failure) }.boxed()
                     }
@@ -158,7 +199,9 @@ impl Runtime {
                     }
                 });
             }
-            Err(error) => self.finish_input(session, incarnation, self.inputs, Err(error), reply),
+            Err(error) => {
+                self.finish_input(session, incarnation, self.inputs.sent, Err(error), reply)
+            }
         }
     }
 }

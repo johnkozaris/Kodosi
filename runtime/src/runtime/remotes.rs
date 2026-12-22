@@ -41,8 +41,8 @@ impl Runtime {
                 .local
                 .get_mut(&remote.id)
                 .filter(|local| local.terminal.incarnation_id == remote.incarnation_id)
-                && !self.administering.contains(&remote.id)
-                && !self.publishing.contains(&remote.id)
+                && !self.publications.administering.contains(&remote.id)
+                && !self.publications.publishing.contains(&remote.id)
             {
                 local.entry.project_name = remote.project_name.clone().filter(|_| {
                     local.entry.project_id == remote.project_id.map(|id| id.to_string())
@@ -60,8 +60,9 @@ impl Runtime {
             .map(|remote| remote.id)
             .collect::<Vec<_>>();
         self.reconcile_views(&desired);
-        self.input_notices.retain(|id, _| {
-            self.listed
+        let listed = &self.listed;
+        self.inputs.retain(|id| {
+            listed
                 .get(id)
                 .is_some_and(|old| desired.get(id) == Some(&old.incarnation_id))
         });
@@ -222,12 +223,12 @@ impl Runtime {
         });
         for remote in orphaned {
             if remote.owner_user_id != identity.user_id
-                || self.unpublishing.contains(&remote.id)
+                || self.publications.unpublishing.contains(&remote.id)
                 || self.job_capacity().is_err()
             {
                 continue;
             }
-            self.unpublishing.insert(remote.id);
+            self.publications.unpublishing.insert(remote.id);
             let network = self.network.clone();
             let generation = self.scope.network_generation;
             self.spawn(async move {

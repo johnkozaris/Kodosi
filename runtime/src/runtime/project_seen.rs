@@ -1,12 +1,12 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
 };
 
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Runtime, saver::Saver};
+use super::{Runtime, saver::Saver, unread::UnreadMarks};
 use crate::{Error, Result};
 
 pub(super) struct ProjectSeen {
@@ -53,6 +53,35 @@ impl ProjectSeen {
     }
 }
 
+/// What this account has seen of its projects, and what is new in them.
+pub(super) struct Projects {
+    pub(super) latest: HashMap<String, u64>,
+    pub(super) seen: ProjectSeen,
+    pub(super) unread: UnreadMarks,
+    pub(super) looked: BTreeSet<String>,
+}
+
+impl Projects {
+    pub(super) fn load(data_root: &Path) -> Self {
+        Self {
+            latest: HashMap::new(),
+            seen: ProjectSeen::load(data_root),
+            unread: UnreadMarks::default(),
+            looked: BTreeSet::new(),
+        }
+    }
+
+    pub(super) fn forget_account(&mut self) {
+        self.latest.clear();
+        self.unread = UnreadMarks::default();
+        self.looked.clear();
+    }
+
+    pub(super) fn due(&self) -> Option<tokio::time::Instant> {
+        self.unread.due(&self.looked)
+    }
+}
+
 impl Runtime {
     pub(super) fn project_name(&self, id: &str) -> Option<String> {
         self.cached_events
@@ -67,7 +96,7 @@ impl Runtime {
     }
 
     pub(super) fn take_back_projects(&mut self, now: tokio::time::Instant) {
-        for id in self.project_unread.look(&self.project_looked, now) {
+        for id in self.projects.unread.look(&self.projects.looked, now) {
             if let Ok(id) = Uuid::parse_str(&id) {
                 self.take_back_mark(crate::network::Marked::Project(id));
             }
@@ -75,7 +104,7 @@ impl Runtime {
     }
 
     pub(super) fn with_unread(&self, mut snapshot: Value) -> Value {
-        let seen = self.project_seen.of(self.scope.user.as_deref());
+        let seen = self.projects.seen.of(self.scope.user.as_deref());
         for project in snapshot
             .get_mut("projects")
             .and_then(Value::as_array_mut)
@@ -87,9 +116,10 @@ impl Runtime {
                 .and_then(|seen| seen.get(id))
                 .copied()
                 .unwrap_or_default();
-            let unread = self.project_unread.contains(id)
+            let unread = self.projects.unread.contains(id)
                 || self
-                    .project_latest
+                    .projects
+                    .latest
                     .get(id)
                     .is_some_and(|latest| *latest > position);
             project["unread"] = json!(unread);
@@ -116,15 +146,15 @@ impl Runtime {
             }
         }
         if snapshot["projectsTruncated"] == true {
-            self.project_unread.keep_unlisted(&present, &mut marked);
+            self.projects.unread.keep_unlisted(&present, &mut marked);
         } else {
-            self.project_latest.retain(|id, _| present.contains(id));
+            self.projects.latest.retain(|id, _| present.contains(id));
             #[cfg(feature = "host")]
             self.mentions.retain_projects(&present);
         }
-        self.project_unread.listed(marked, &BTreeSet::new());
-        let marks = &self.project_unread;
-        self.project_looked.retain(|id| marks.contains(id));
+        self.projects.unread.listed(marked, &BTreeSet::new());
+        let marks = &self.projects.unread;
+        self.projects.looked.retain(|id| marks.contains(id));
         snapshot
     }
 
@@ -141,7 +171,7 @@ impl Runtime {
             return;
         };
         let user = self.scope.user.as_deref();
-        let known = self.project_latest.get(id).copied().unwrap_or_default();
+        let known = self.projects.latest.get(id).copied().unwrap_or_default();
         let latest = content["messages"]
             .as_array()
             .into_iter()
@@ -154,10 +184,10 @@ impl Runtime {
             .max()
             .filter(|latest| *latest > known);
         if let Some(latest) = latest {
-            self.project_latest.insert(id.to_owned(), latest);
+            self.projects.latest.insert(id.to_owned(), latest);
         }
         let cleared = content["clearedPosition"].as_u64().unwrap_or_default();
-        let marked = user.is_some_and(|user| self.project_seen.raise(user, id, cleared, latest));
+        let marked = user.is_some_and(|user| self.projects.seen.raise(user, id, cleared, latest));
         if latest.is_some() || (marked && cleared > 0) {
             self.publish_projects();
         }
@@ -170,8 +200,8 @@ impl Runtime {
         looking: bool,
     ) -> Result<()> {
         self.raise_seen(project, position)?;
-        if looking && self.project_unread.contains(project) {
-            self.project_looked.insert(project.to_owned());
+        if looking && self.projects.unread.contains(project) {
+            self.projects.looked.insert(project.to_owned());
             self.take_back_projects(tokio::time::Instant::now());
         }
         Ok(())
@@ -183,7 +213,7 @@ impl Runtime {
             .user
             .as_deref()
             .ok_or_else(|| Error::Refused(text!("Sign in to use projects.")))?;
-        if self.project_seen.raise(user, project, position, None) {
+        if self.projects.seen.raise(user, project, position, None) {
             self.publish_projects();
         }
         Ok(())

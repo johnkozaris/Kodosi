@@ -141,8 +141,8 @@ impl Runtime {
             return;
         };
         tokio::spawn(canvas.place.close(true));
-        if canvas.published || self.publishing.contains(&canvas.id) {
-            self.retiring.insert(canvas.id);
+        if canvas.published || self.publications.publishing.contains(&canvas.id) {
+            self.publications.retiring.insert(canvas.id);
         }
         self.tell_dosi_canvases();
     }

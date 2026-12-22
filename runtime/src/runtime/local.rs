@@ -236,8 +236,8 @@ impl Runtime {
         if let Some(local) = self.local.remove(&id) {
             self.cleanup
                 .spawn(local.stop(false, self.unused_branch(id, &local)));
-            if local.published || self.publishing.contains(&id) {
-                self.retiring.insert(id);
+            if local.published || self.publications.publishing.contains(&id) {
+                self.publications.retiring.insert(id);
             }
         }
         self.publish_catalog();

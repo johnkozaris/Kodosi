@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use tokio::time::Instant;
-use uuid::Uuid;
 
 use super::{
     Runtime,
@@ -123,12 +122,8 @@ impl Runtime {
         self.order.sort(self.scope.user.as_deref(), &mut entries);
         for entry in &mut entries {
             show_program(entry);
-            if !self.input_notices.is_empty()
-                && entry.message.is_none()
-                && let Ok(id) = Uuid::parse_str(&entry.id)
-                && let Some(notice) = self.input_notices.get(&id)
-            {
-                entry.message = Some(notice.text());
+            if entry.message.is_none() {
+                entry.message = self.inputs.notice(&entry.id);
             }
         }
         entries

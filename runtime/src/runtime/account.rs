@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Runtime, Scope, dosi, speech, unread};
+use super::{Runtime, Scope, backend::Publications, dosi, speech, unread};
 use crate::{Error, Result};
 
 impl Runtime {
@@ -47,7 +47,7 @@ impl Runtime {
         self.wakes.forget_account();
         self.listed.clear();
         self.remotes.clear();
-        self.input_notices.clear();
+        self.inputs.retain(|_| false);
         self.reopen_pipes();
         self.starting.clear();
         self.faces.forget_transitions();
@@ -55,21 +55,14 @@ impl Runtime {
         self.dosi_canvases_told = None;
         #[cfg(feature = "host")]
         self.restart.retell();
-        self.project_latest.clear();
-        self.project_unread = unread::UnreadMarks::default();
-        self.project_looked.clear();
+        self.projects.forget_account();
         self.attention.forget_account();
         self.unread = unread::UnreadMarks::default();
         #[cfg(feature = "host")]
         self.mentions.clear();
         self.latest_auth = None;
-        self.administering.clear();
         self.forget_approvals();
-        #[cfg(feature = "host")]
-        self.publishing.clear();
-        #[cfg(feature = "host")]
-        self.retiring.clear();
-        self.unpublishing.clear();
+        self.publications = Publications::default();
         #[cfg(feature = "host")]
         for local in self.local.values_mut() {
             local.published = false;

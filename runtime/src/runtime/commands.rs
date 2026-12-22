@@ -294,10 +294,10 @@ impl Runtime {
                 project_id, unread, ..
             } => {
                 if *unread {
-                    self.project_looked.remove(project_id);
-                    self.project_unread.marking(project_id, false);
+                    self.projects.looked.remove(project_id);
+                    self.projects.unread.marking(project_id, false);
                 } else {
-                    let latest = self.project_latest.get(project_id).copied();
+                    let latest = self.projects.latest.get(project_id).copied();
                     self.raise_seen(project_id, latest.unwrap_or_default())?;
                 }
                 self.job_capacity()?;
@@ -652,7 +652,7 @@ impl Runtime {
         self.require_owner(id)?;
         #[cfg(feature = "host")]
         if self.local.get(&id).is_some_and(|local| !local.published)
-            && !self.publishing.contains(&id)
+            && !self.publications.publishing.contains(&id)
         {
             if let Command::RenameSession { name, .. } = command {
                 self.rename_here(id, name);

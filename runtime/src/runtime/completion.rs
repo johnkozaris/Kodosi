@@ -288,12 +288,7 @@ impl Runtime {
                 reply,
                 result,
             } => {
-                if let Some(waiting) = self.typing.get_mut(&session) {
-                    *waiting = waiting.saturating_sub(1);
-                    if *waiting == 0 {
-                        self.typing.remove(&session);
-                    }
-                }
+                self.inputs.arrived(session);
                 if current {
                     self.finish_input(session, incarnation, number, result, reply);
                 } else if let Some(reply) = reply {
@@ -431,11 +426,11 @@ impl Runtime {
                 }
             }
             Completion::Unpublished { id, result } if current => {
-                self.unpublishing.remove(&id);
+                self.publications.unpublishing.remove(&id);
                 match result {
                     Ok(()) => {
                         #[cfg(feature = "host")]
-                        self.retiring.remove(&id);
+                        self.publications.retiring.remove(&id);
                     }
                     Err(error) => tracing::debug!(%id, %error, "session retirement deferred"),
                 }
@@ -461,8 +456,8 @@ impl Runtime {
                 }
                 (Ok(()), crate::network::Marked::Project(id)) => {
                     let id = id.to_string();
-                    self.project_looked.remove(&id);
-                    if self.project_unread.taken_back(&id) {
+                    self.projects.looked.remove(&id);
+                    if self.projects.unread.taken_back(&id) {
                         self.publish_projects();
                     }
                 }

@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 #[cfg(feature = "host")]
 use std::path::{Path, PathBuf};
 
@@ -444,154 +445,40 @@ async fn generic_terminal_command_cannot_bypass_subscription_admission() {
 pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();
     let config = Config::isolated(&kodosi_os::fs::canonicalize(root.path()).unwrap()).unwrap();
-    let project_seen = project_seen::ProjectSeen::load(&config.data_root);
-    let faces = faces::Faces::load(&config.data_root);
-    let drafts = drafts::Drafts::load(&config.data_root);
-    let order = order::Order::load(&config.data_root);
-    let wakes = wake::Wakes::load(&config.data_root);
-    let network = BackendClient::new(BackendConfig {
-        api_url: config.backend_url.clone(),
-        issuer: config.oidc_issuer.clone(),
-        client_id: config.oidc_client_id.clone(),
-        scopes: config.oidc_scopes.clone(),
-        data_root: config.data_root.clone(),
-        secret_service: config.secret_service.clone(),
-        isolated: config.isolated,
-    })
-    .unwrap();
-    let scope = Scope {
-        user: None,
-        epoch: 0,
-        network_generation: network.generation(),
+    #[cfg(feature = "host")]
+    let (data_root, launcher) = (config.data_root.clone(), launcher(&config));
+    let parts = Parts {
+        network: backend(&config).unwrap(),
+        events: broadcast::channel(256).0,
+        changes: mpsc::channel(128).0,
+        details: watch::channel(0).0,
+        #[cfg(not(feature = "host"))]
+        dosi: crate::dosi::Chat::load(&config.data_root).0,
+        #[cfg(feature = "host")]
+        dosi: dosi_engine(&config, &launcher).0,
+        #[cfg(feature = "host")]
+        dosi_live: watch::channel(0).0,
+        #[cfg(feature = "host")]
+        launcher,
+        #[cfg(feature = "host")]
+        restore: restore::Restore::load(&data_root),
+        #[cfg(feature = "host")]
+        links: crate::chat::Links::unserved(),
+        #[cfg(feature = "host")]
+        services: crate::canvas::CanvasServices::new(&data_root, true, watch::channel(None).1),
+        #[cfg(feature = "talk")]
+        talk: Arc::default(),
     };
-    let (events, _) = broadcast::channel(256);
-    let (changes, _) = mpsc::channel(128);
+    let mut runtime = Runtime::new(config, parts);
+    runtime.scope.epoch = 0;
+    runtime.person = Some("Ana".to_owned());
+    runtime.initializing = false;
+    runtime.host = Some(crate::HostKind::Background);
     #[cfg(feature = "host")]
-    let launcher = Arc::new(crate::agents::Launcher::load(
-        &config.data_root,
-        &config.home,
-        &creation::shell(&config),
-    ));
-    #[cfg(feature = "host")]
-    let dosi_shown = dosi_canvas::Kept::load(&config.data_root);
-    (
-        Runtime {
-            pipes: HashMap::new(),
-            messages: HashMap::new(),
-            coming: pictures::Coming::new(&config.data_root),
-            direct: HashMap::new(),
-            #[cfg(feature = "host")]
-            services: crate::canvas::CanvasServices::new(
-                &config.data_root,
-                true,
-                watch::channel(None).1,
-            ),
-            #[cfg(feature = "host")]
-            links: crate::chat::Links::unserved(),
-            #[cfg(feature = "host")]
-            dosi: crate::dosi::Engine::load(
-                &config.data_root,
-                &config.home,
-                Arc::new(crate::dosi::Installed {
-                    launcher: Arc::clone(&launcher),
-                    shell: creation::shell(&config),
-                    home: config.home.clone(),
-                }),
-            )
-            .0,
-            #[cfg(not(feature = "host"))]
-            dosi: crate::dosi::Chat::load(&config.data_root).0,
-            notes: crate::notes::Notebook::load(&config.data_root, true),
-            speech: speech::Speech::default(),
-            #[cfg(feature = "host")]
-            launcher,
-            #[cfg(feature = "host")]
-            recent: crate::folders::Recent::load(&config.data_root),
-            #[cfg(feature = "host")]
-            restore: restore::Restore::load(&config.data_root),
-            #[cfg(feature = "host")]
-            look: look::HostLook::load(&config.data_root),
-            #[cfg(feature = "host")]
-            power: power::Power::unheld(&config.data_root),
-            #[cfg(feature = "host")]
-            mentions: messages::Mentions::default(),
-            #[cfg(feature = "host")]
-            agent_changes: changes::AgentChanges::default(),
-            #[cfg(feature = "host")]
-            restart: restart::Restart::default(),
-            person: Some("Ana".to_owned()),
-            #[cfg(feature = "host")]
-            config,
-            network,
-            events,
-            scope,
-            #[cfg(feature = "host")]
-            local: HashMap::new(),
-            #[cfg(feature = "host")]
-            creating: HashMap::new(),
-            listed: HashMap::new(),
-            remotes: HashMap::new(),
-            starting: HashMap::new(),
-            views: HashMap::new(),
-            typing: HashMap::new(),
-            inputs: 0,
-            input_notices: HashMap::new(),
-            details: session_details::Details::new(watch::channel(0).0),
-            #[cfg(feature = "host")]
-            dosi_canvas: None,
-            #[cfg(feature = "host")]
-            meeting: None,
-            #[cfg(feature = "host")]
-            dosi_shown,
-            dosi_canvases_told: None,
-            dosi_watch: dosi::Watch::default(),
-            #[cfg(feature = "host")]
-            dosi_live: watch::channel(0).0,
-            #[cfg(feature = "talk")]
-            talk: talk::Talks::new(Arc::default()),
-            link_connects: 0,
-            next_reconnects: Instant::now(),
-            pausing: None,
-            online: true,
-            consumers: HashMap::new(),
-            leaving: FuturesUnordered::new(),
-            approvals: BTreeMap::new(),
-            lane: sharing::Lane::default(),
-            #[cfg(feature = "host")]
-            terminals_owner: None,
-            #[cfg(feature = "host")]
-            sign_in_origin: None,
-            #[cfg(feature = "host")]
-            publishing: BTreeSet::new(),
-            #[cfg(feature = "host")]
-            retiring: BTreeSet::new(),
-            unpublishing: BTreeSet::new(),
-            administering: BTreeSet::new(),
-            jobs: JoinSet::new(),
-            #[cfg(feature = "host")]
-            cleanup: tokio_util::task::TaskTracker::new(),
-            changes,
-            initializing: false,
-            auth_pending: false,
-            latest_auth: None,
-            cached_events: BTreeMap::new(),
-            catalog: std::sync::Mutex::default(),
-            answers: std::sync::Mutex::new(HashMap::new()),
-            host: Some(crate::HostKind::Background),
-            visible: HashMap::new(),
-            attention: attention::Attention::default(),
-            unread: unread::UnreadMarks::default(),
-            project_latest: HashMap::new(),
-            project_seen,
-            project_unread: unread::UnreadMarks::default(),
-            project_looked: BTreeSet::new(),
-            faces,
-            drafts,
-            order,
-            wakes,
-        },
-        root,
-    )
+    {
+        runtime.power = power::Power::unheld(&data_root);
+    }
+    (runtime, root)
 }
 
 fn remote_session(id: Uuid, incarnation_id: Uuid) -> RemoteSession {
@@ -2024,7 +1911,7 @@ async fn reconnect_preserves_unconfirmed_typing_until_new_input_is_acknowledged(
             _ => panic!("unexpected request"),
         }
     }
-    while runtime.typing.contains_key(&remote.id) {
+    while runtime.inputs.waits(&remote.id) {
         complete_next_job(&mut runtime).await;
     }
     result.await.unwrap().unwrap();
@@ -2086,8 +1973,8 @@ async fn sessions_hosted_by_an_earlier_run_are_ended_instead_of_listed() {
     runtime.replace_remotes(vec![orphan.clone(), other.clone()]);
     assert!(!runtime.remotes.contains_key(&orphan.id));
     assert!(runtime.remotes.contains_key(&other.id));
-    assert!(runtime.unpublishing.contains(&orphan.id));
-    assert!(!runtime.unpublishing.contains(&other.id));
+    assert!(runtime.publications.unpublishing.contains(&orphan.id));
+    assert!(!runtime.publications.unpublishing.contains(&other.id));
 }
 
 #[tokio::test]
@@ -2226,8 +2113,8 @@ async fn a_known_empty_project_does_not_swallow_the_first_unread_post_after_rest
         runtime.with_unread(json!({"projects":[{"id":project}]}))["projects"][0]["unread"] == true
     };
     runtime.content_changed(&json!({"projectId":project,"messages":[]}));
-    runtime.project_seen.saved().await;
-    runtime.project_seen = project_seen::ProjectSeen::load(&root.path().join("core"));
+    runtime.projects.seen.saved().await;
+    runtime.projects.seen = project_seen::ProjectSeen::load(&root.path().join("core"));
     let post = json!({"projectId":project,"messages":[{"position":1,"authorId":"ana"}]});
     runtime.content_changed(&post);
     assert!(unread(&mut runtime));
@@ -2235,7 +2122,7 @@ async fn a_known_empty_project_does_not_swallow_the_first_unread_post_after_rest
     assert!(!unread(&mut runtime));
 
     runtime.scope.user = Some("another".to_owned());
-    runtime.project_latest.clear();
+    runtime.projects.latest.clear();
     runtime.content_changed(&post);
     assert!(
         !unread(&mut runtime),
@@ -2894,7 +2781,7 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
             expected_project_id: runtime.local[&id].entry.project_id.clone(),
             expected_user_ids: vec![],
         };
-        runtime.administering.insert(id);
+        runtime.publications.administering.insert(id);
         runtime.sharing_changed(&json!({
             "sessionId": id, "incarnationId": incarnation, "sharedWith": [],
             "projectId": project_id, "projectSequence": 1

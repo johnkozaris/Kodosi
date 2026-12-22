@@ -1,5 +1,7 @@
 //! What the server reports and what the runtime asks of it.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -8,6 +10,17 @@ use crate::{
     Command, Error, Result,
     network::{BackendEvent, BackendReply, RemoteSession},
 };
+
+/// Changes of the server's list of sessions that are on their way.
+#[derive(Default)]
+pub(super) struct Publications {
+    #[cfg(feature = "host")]
+    pub(super) publishing: BTreeSet<Uuid>,
+    #[cfg(feature = "host")]
+    pub(super) retiring: BTreeSet<Uuid>,
+    pub(super) unpublishing: BTreeSet<Uuid>,
+    pub(super) administering: BTreeSet<Uuid>,
+}
 
 impl Runtime {
     pub(super) fn network_event(&mut self, event: BackendEvent) {
@@ -150,7 +163,7 @@ impl Runtime {
             .cloned()
             .and_then(|project| serde_json::from_value::<Option<Uuid>>(project).ok());
         let sequence = event.get("projectSequence").and_then(Value::as_u64);
-        let administering = id.is_some_and(|id| self.administering.contains(&id));
+        let administering = id.is_some_and(|id| self.publications.administering.contains(&id));
         if let (Some(id), Some(incarnation), Some(users), Some(project), Some(sequence)) =
             (id, incarnation, users, project, sequence)
             && let Some(local) = self
@@ -175,13 +188,13 @@ impl Runtime {
 impl Runtime {
     pub(super) fn administer(&mut self, id: Uuid, command: Command) -> Result<()> {
         self.job_capacity()?;
-        let busy = self.administering.contains(&id);
+        let busy = self.publications.administering.contains(&id);
         #[cfg(feature = "host")]
-        let busy = busy || self.publishing.contains(&id);
+        let busy = busy || self.publications.publishing.contains(&id);
         if busy {
             return Err(Error::Busy);
         }
-        self.administering.insert(id);
+        self.publications.administering.insert(id);
         self.network_command(command);
         Ok(())
     }
@@ -253,7 +266,7 @@ impl Runtime {
             return;
         }
         if let Some(id) = command.session_id().and_then(|id| Uuid::parse_str(id).ok()) {
-            self.administering.remove(&id);
+            self.publications.administering.remove(&id);
         }
         match result {
             Ok(reply)

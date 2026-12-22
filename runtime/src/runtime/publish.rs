@@ -22,17 +22,18 @@ impl Runtime {
         }
         let published = self.local.values().filter(|local| local.published).count();
         let available = MAX_PUBLICATIONS_IN_FLIGHT
-            .saturating_sub(self.publishing.len())
+            .saturating_sub(self.publications.publishing.len())
             .min(MAX_JOBS.saturating_sub(self.jobs.len()))
-            .min(
-                MAX_SESSIONS
-                    .saturating_sub(published + self.publishing.len() + self.retiring.len()),
-            );
+            .min(MAX_SESSIONS.saturating_sub(
+                published + self.publications.publishing.len() + self.publications.retiring.len(),
+            ));
         let ids = self
             .local
             .iter()
             .filter(|(id, local)| {
-                !local.published && !local.terminal.is_closed() && !self.publishing.contains(id)
+                !local.published
+                    && !local.terminal.is_closed()
+                    && !self.publications.publishing.contains(id)
             })
             .take(available)
             .map(|(id, _)| *id)
@@ -43,7 +44,9 @@ impl Runtime {
         let waiting = self
             .dosi_canvas
             .as_ref()
-            .filter(|canvas| !canvas.published && !self.publishing.contains(&canvas.id))
+            .filter(|canvas| {
+                !canvas.published && !self.publications.publishing.contains(&canvas.id)
+            })
             .filter(|_| self.jobs.len() < MAX_JOBS)
             .map(|canvas| (canvas.id, canvas.publication()));
         if let Some((id, publication)) = waiting {
@@ -63,7 +66,7 @@ impl Runtime {
     ) {
         let network = self.network.clone();
         let generation = self.scope.network_generation;
-        self.publishing.insert(id);
+        self.publications.publishing.insert(id);
         self.spawn(async move {
             let incarnation = info.incarnation_id;
             let result = if network.generation() == generation {
@@ -91,16 +94,17 @@ impl Runtime {
     pub(super) fn retire_publications(&mut self) {
         let available = MAX_JOBS.saturating_sub(self.jobs.len());
         let ids = self
+            .publications
             .retiring
             .iter()
-            .filter(|id| !self.unpublishing.contains(id))
+            .filter(|id| !self.publications.unpublishing.contains(id))
             .take(available)
             .copied()
             .collect::<Vec<_>>();
         for id in ids {
             let network = self.network.clone();
             let generation = self.scope.network_generation;
-            self.unpublishing.insert(id);
+            self.publications.unpublishing.insert(id);
             self.spawn(async move {
                 let result = if network.generation() == generation {
                     network.unpublish(id).await.map_err(Error::from)
@@ -133,7 +137,7 @@ impl Runtime {
         if !current {
             return;
         }
-        self.publishing.remove(&id);
+        self.publications.publishing.remove(&id);
         match result {
             Ok(()) => {
                 if let Some(local) = self
@@ -148,7 +152,7 @@ impl Runtime {
                     }
                     self.publish_catalog();
                 } else if !self.dosi_canvas_published(id, incarnation) {
-                    self.retiring.insert(id);
+                    self.publications.retiring.insert(id);
                 }
             }
             Err(error) => {
