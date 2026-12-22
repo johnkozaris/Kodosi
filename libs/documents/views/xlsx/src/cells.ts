@@ -44,19 +44,17 @@ export function wholeColumns(change: CellUpdate): boolean {
   return change.kind === "format" && change.range[0] === 0 && change.range[2] === EXCEL_ROWS - 1;
 }
 
+/** What changes from here will say about each cell: its content, its look or both. */
 function pending(sheet: string, changes: readonly Change[]) {
   const edits: Rows<{ content?: boolean; style?: boolean }> = {};
-  function visit(change: Change) {
-    if (change.kind === "group") change.changes.forEach(visit);
-    else if (change.kind === "cells" && change.sheet === sheet) {
-      for (const cell of change.cells) {
-        const fields = ((edits[cell.row] ??= {})[cell.column] ??= {});
-        if (cell.value !== undefined || cell.formula !== undefined) fields.content = true;
-        if (cell.style !== undefined || cell.look) fields.style = true;
-      }
+  for (const change of changes) {
+    if (change.kind !== "cells" || change.sheet !== sheet) continue;
+    for (const cell of change.cells) {
+      const fields = ((edits[cell.row] ??= {})[cell.column] ??= {});
+      if (cell.value !== undefined || cell.formula !== undefined) fields.content = true;
+      if (cell.style !== undefined || cell.look) fields.style = true;
     }
   }
-  changes.forEach(visit);
   return edits;
 }
 

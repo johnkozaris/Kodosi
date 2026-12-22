@@ -1,3 +1,4 @@
+import type { LinkTarget } from "./links";
 import type { Look } from "./look";
 
 type Value = number | boolean | string | { error: string };
@@ -31,85 +32,6 @@ export interface Frozen {
   columns: number;
 }
 
-export type LinkTarget = { href: string } | { location: string };
-
-export interface SheetLink {
-  sheet: string;
-  row: number;
-  column: number;
-  endRow: number;
-  endColumn: number;
-  to: LinkTarget;
-}
-
-export function rangeOf(
-  name: string,
-): { row: number; column: number; endRow: number; endColumn: number } | null {
-  const cells = name.replaceAll("$", "").split(":").map(cellOf);
-  const [first, last = first] = cells;
-  if (!first || !last || cells.length > 2) return null;
-  return {
-    row: Math.min(first.row, last.row),
-    column: Math.min(first.column, last.column),
-    endRow: Math.max(first.row, last.row),
-    endColumn: Math.max(first.column, last.column),
-  };
-}
-
-function cellOf(name: string): { row: number; column: number } | null {
-  const found = /^([A-Za-z]{1,3})([1-9][0-9]*)$/.exec(name);
-  if (!found) return null;
-  const column = [...(found[1] ?? "").toUpperCase()].reduce(
-    (sum, letter) => sum * 26 + letter.charCodeAt(0) - 64,
-    0,
-  );
-  return { row: Number(found[2]) - 1, column: column - 1 };
-}
-
-export function linksOf(sheet: Sheet): SheetLink[] {
-  return sheet.links.flatMap(({ ranges, to }) =>
-    ranges.split(" ").flatMap((name) => {
-      const range = rangeOf(name);
-      return range ? [{ sheet: sheet.id, ...range, to }] : [];
-    }),
-  );
-}
-
-export function linkAt(
-  links: readonly SheetLink[],
-  sheet: string,
-  row: number,
-  column: number,
-): SheetLink | undefined {
-  return links.find(
-    (link) =>
-      link.sheet === sheet &&
-      row >= link.row &&
-      row <= link.endRow &&
-      column >= link.column &&
-      column <= link.endColumn,
-  );
-}
-
-export function moveLink(link: SheetLink, change: Change): SheetLink | null {
-  if (change.kind === "group") {
-    return change.changes.reduce<SheetLink | null>(
-      (moved, inner) => (moved ? moveLink(moved, inner) : null),
-      link,
-    );
-  }
-  if (change.kind === "removeSheet") return change.sheet === link.sheet ? null : link;
-  if ((change.kind !== "rows" && change.kind !== "columns") || change.sheet !== link.sheet) {
-    return link;
-  }
-  const [start, end] =
-    change.kind === "rows" ? (["row", "endRow"] as const) : (["column", "endColumn"] as const);
-  const first = moveLine(link[start], change.at, change.count);
-  const last = moveLine(link[end], change.at, change.count);
-  if (first === null && last === null) return null;
-  return { ...link, [start]: first ?? change.at, [end]: last ?? change.at - 1 };
-}
-
 export interface Snapshot {
   sheets: Sheet[];
   looks: Look[];
@@ -126,7 +48,7 @@ export interface CellChange {
   look?: Look;
 }
 
-type Line = "rows" | "columns";
+export type Line = "rows" | "columns";
 
 export type Change =
   | { kind: "cells"; sheet: string; cells: CellChange[] }
@@ -150,8 +72,7 @@ export type Change =
       rows?: Record<string, boolean>;
       columns?: Record<string, boolean>;
     }
-  | ({ kind: "freeze"; sheet: string } & Frozen)
-  | { kind: "group"; changes: Change[] };
+  | ({ kind: "freeze"; sheet: string } & Frozen);
 
 type Bounds = [number, number, number, number];
 export type Merge = Bounds;
@@ -191,61 +112,67 @@ function moveKeys<V>(record: Record<string, V>, at: number, count: number): Reco
   );
 }
 
-export function moveChange(
-  change: Change,
-  sheet: string,
-  kind: Line,
-  at: number,
-  count: number,
-): Change | null {
-  if (change.kind === "group") {
-    const changes = change.changes.flatMap(
-      (inner) => moveChange(inner, sheet, kind, at, count) ?? [],
-    );
-    return changes.length > 0 ? { kind: "group", changes } : null;
+/** What waits for the host, after a change that others made before it. */
+export function moveChange(change: Change, first: Change): Change | null {
+  if (!("sheet" in change) || !("sheet" in first) || change.sheet !== first.sheet) return change;
+  if (first.kind === "removeSheet") return null;
+  if (first.kind !== "rows" && first.kind !== "columns") return change;
+  const { kind, at, count } = first;
+  const line = (line: number) => moveLine(line, at, count);
+  switch (change.kind) {
+    case "cells": {
+      const key = kind === "rows" ? "row" : "column";
+      const cells = change.cells.flatMap((cell) => {
+        const moved = line(cell[key]);
+        return moved === null ? [] : [{ ...cell, [key]: moved }];
+      });
+      return cells.length > 0 ? { ...change, cells } : null;
+    }
+    case "rows":
+    case "columns": {
+      const moved = change.kind === kind ? line(change.at) : change.at;
+      return moved === null ? null : { ...change, at: moved };
+    }
+    case "size": {
+      const key = kind === "rows" ? "heights" : "widths";
+      const sizes = change[key];
+      return sizes ? { ...change, [key]: moveKeys(sizes, at, count) } : change;
+    }
+    case "hidden": {
+      const lines = change[kind];
+      if (!lines) return change;
+      const moved = { ...change, [kind]: moveKeys(lines, at, count) };
+      const left = Object.keys(moved.rows ?? {}).length + Object.keys(moved.columns ?? {}).length;
+      return left > 0 ? moved : null;
+    }
+    case "freeze":
+      return { ...change, ...moveFrozen(change, kind, at, count) };
+    case "merges": {
+      const moved = (merges: Merge[] = []) =>
+        merges.flatMap((merge) => {
+          const place = moveMerge(merge, kind, at, count);
+          return place ? [place] : [];
+        });
+      const add = moved(change.add);
+      const remove = moved(change.remove);
+      return add.length + remove.length > 0 ? { ...change, add, remove } : null;
+    }
+    default:
+      return change;
   }
-  if (!("sheet" in change) || change.sheet !== sheet) return change;
-  if (change.kind === "cells") {
-    const key = kind === "rows" ? "row" : "column";
-    const cells = change.cells.flatMap((cell) => {
-      const line = moveLine(cell[key], at, count);
-      return line === null ? [] : [{ ...cell, [key]: line }];
-    });
-    return cells.length > 0 ? { ...change, cells } : null;
-  }
-  if (change.kind === kind) {
-    const moved = moveLine(change.at, at, count);
-    return moved === null ? null : { ...change, at: moved };
-  }
-  if (change.kind === "size") {
-    const key = kind === "rows" ? "heights" : "widths";
-    const sizes = change[key];
-    return sizes ? { ...change, [key]: moveKeys(sizes, at, count) } : change;
-  }
-  if (change.kind === "hidden") {
-    const lines = change[kind];
-    if (!lines) return change;
-    const moved = { ...change, [kind]: moveKeys(lines, at, count) };
-    const left = Object.keys(moved.rows ?? {}).length + Object.keys(moved.columns ?? {}).length;
-    return left > 0 ? moved : null;
-  }
-  if (change.kind === "freeze") return { ...change, ...moveFrozen(change, kind, at, count) };
-  if (change.kind === "merges") {
-    const moved = (merges: Merge[] = []) =>
-      merges.map((merge) => moveMerge(merge, kind, at, count)).filter((merge) => merge !== null);
-    const add = moved(change.add);
-    const remove = moved(change.remove);
-    return add.length + remove.length > 0 ? { ...change, add, remove } : null;
-  }
-  return change;
 }
 
+/** A merged block that loses lines at its edge shrinks, and one of a single cell is none. */
 function moveMerge(merge: Merge, kind: Line, at: number, count: number): Merge | null {
   const [top, left, bottom, right] = merge;
-  const first = moveLine(kind === "rows" ? top : left, at, count);
-  const last = moveLine(kind === "rows" ? bottom : right, at, count);
-  if (first === null || last === null) return null;
-  return kind === "rows" ? [first, left, last, right] : [top, first, bottom, last];
+  const [start, end] = kind === "rows" ? [top, bottom] : [left, right];
+  const first = moveLine(start, at, count);
+  const last = moveLine(end, at, count);
+  if (first === null && last === null) return null;
+  const from = first ?? at;
+  const to = last ?? at - 1;
+  const moved: Merge = kind === "rows" ? [from, left, to, right] : [top, from, bottom, to];
+  return moved[0] === moved[2] && moved[1] === moved[3] ? null : moved;
 }
 
 function sameLook(a: Look | undefined, b: Look | undefined): boolean {
@@ -288,10 +215,6 @@ export class SheetFitting {
       case "cells":
         if (!this.held.has(change.sheet)) return this.gone(change);
         return { ...change, cells: change.cells.map((cell) => this.restoreStyle(cell)) };
-      case "group": {
-        const changes = change.changes.flatMap((inner) => this.fit(inner) ?? []);
-        return changes.length > 0 ? { kind: "group", changes } : null;
-      }
       case "addSheet":
         if (this.held.has(change.id)) return null;
         this.held.add(change.id);
@@ -315,35 +238,20 @@ export class SheetFitting {
 /** What was typed in these edits, each cell on its own line. */
 export function typedIn(changes: readonly Change[]): string {
   return changes
-    .flatMap((change) => {
-      if (change.kind === "group") return typedIn(change.changes) || [];
-      if (change.kind !== "cells") return [];
-      return change.cells.flatMap(({ value, formula }) => {
-        if (formula) return `=${formula}`;
-        if (value == null) return [];
-        return typeof value === "object" ? value.error : String(value);
-      });
+    .flatMap((change) => (change.kind === "cells" ? change.cells : []))
+    .flatMap(({ value, formula }) => {
+      if (formula) return `=${formula}`;
+      if (value == null) return [];
+      return typeof value === "object" ? value.error : String(value);
     })
     .join("\n");
 }
 
-export function withoutSheet(change: Change, sheet: string): Change | null {
-  if (change.kind === "group") {
-    const changes = change.changes.flatMap((inner) => withoutSheet(inner, sheet) ?? []);
-    return changes.length > 0 ? { kind: "group", changes } : null;
-  }
-  return "sheet" in change && change.sheet === sheet ? null : change;
-}
-
-export function movesLines(change: Change): boolean {
-  if (change.kind === "group") return change.changes.some(movesLines);
-  return change.kind === "rows" || change.kind === "columns";
+export function movesLines({ kind }: Change): boolean {
+  return kind === "rows" || kind === "columns";
 }
 
 export function movePlace(place: Place, change: Change): Place {
-  if (change.kind === "group") {
-    return change.changes.reduce((moved, inner) => movePlace(moved, inner), place);
-  }
   if ((change.kind !== "rows" && change.kind !== "columns") || change.sheet !== place.sheet) {
     return place;
   }
@@ -357,71 +265,30 @@ export function movePlace(place: Place, change: Change): Place {
   return moved;
 }
 
+/** Whether a change says something else about the cell that someone types in. */
 export function touches(change: Change, sheet: string, row: number, column: number): boolean {
+  if (!("sheet" in change) || change.sheet !== sheet) return false;
   switch (change.kind) {
-    case "group":
-      return change.changes.some((inner) => touches(inner, sheet, row, column));
     case "cells":
-      return (
-        change.sheet === sheet &&
-        change.cells.some((cell) => cell.row === row && cell.column === column)
-      );
+      return change.cells.some((cell) => cell.row === row && cell.column === column);
     case "columnStyle":
-      return change.sheet === sheet && change.column === column;
+      return change.column === column;
     case "clear":
     case "format": {
       const [top, left, bottom, right] = change.range;
-      return (
-        change.sheet === sheet && top <= row && row <= bottom && left <= column && column <= right
-      );
+      return top <= row && row <= bottom && left <= column && column <= right;
     }
     case "rows":
-      return change.sheet === sheet && moveLine(row, change.at, change.count) !== row;
+      return moveLine(row, change.at, change.count) !== row;
     case "columns":
-      return change.sheet === sheet && moveLine(column, change.at, change.count) !== column;
+      return moveLine(column, change.at, change.count) !== column;
     case "removeSheet":
-      return change.sheet === sheet;
+      return true;
     default:
       return false;
   }
 }
 
 export function hides(change: Change, sheet: string, kind: Line, line: number): boolean {
-  if (change.kind === "group") {
-    return change.changes.some((inner) => hides(inner, sheet, kind, line));
-  }
   return change.kind === "hidden" && change.sheet === sheet && String(line) in (change[kind] ?? {});
-}
-
-export function syncLooks(
-  change: Change,
-  looks: (Look | undefined)[],
-  onStyle: (index: number, look: Look) => void,
-): boolean {
-  function register(index: number | null | undefined, look: Look | null | undefined): boolean {
-    if (index == null) return true;
-    const known = looks[index];
-    if (known) return !look || sameLook(known, look);
-    if (!look) return false;
-    looks[index] = look;
-    onStyle(index, look);
-    return true;
-  }
-
-  switch (change.kind) {
-    case "group":
-      return change.changes.every((inner) => syncLooks(inner, looks, onStyle));
-    case "cells":
-      return change.cells.every((cell) => register(cell.style, cell.look));
-    case "format":
-    case "columnStyle":
-      return register(change.style, change.look);
-    default:
-      return true;
-  }
-}
-
-export function freezes(change: Change, sheet: string): boolean {
-  if (change.kind === "group") return change.changes.some((inner) => freezes(inner, sheet));
-  return change.kind === "freeze" && change.sheet === sheet;
 }
