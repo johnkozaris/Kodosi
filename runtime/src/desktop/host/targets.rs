@@ -233,7 +233,7 @@ impl Session {
                 if let Some(computer) = computer {
                     let link = match route {
                         Some(link) if link.computer.device == computer.device => link,
-                        _ => remote::Route::open(self, computer.clone(), Uuid::now_v7()).await?,
+                        _ => Route::open(self, computer.clone(), Uuid::now_v7()).await?,
                     };
                     let mut result = link
                         .tool(
@@ -299,7 +299,7 @@ impl Session {
                         }
                     }
                     run.state.computer = Some(computer.clone());
-                    run.route = Some(remote::Route::open(self, computer, id).await?);
+                    run.route = Some(Route::open(self, computer, id).await?);
                 } else {
                     let (listing, mut entries) = self.catalog().await?;
                     let index = select(entries.iter().map(|e| &e.window), &window)?;
@@ -399,7 +399,7 @@ impl Session {
         &self,
         request: &str,
         active: Option<(String, u64)>,
-        route: Option<remote::Route>,
+        route: Option<Route>,
     ) -> Result<(), &'static str> {
         let Some((id, generation)) = active else {
             return Ok(());
