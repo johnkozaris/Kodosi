@@ -80,7 +80,7 @@ enum Order {
     Fence(Option<WindowId>, Option<u64>, oneshot::Sender<bool>),
     WindowInput(u64, Input, oneshot::Sender<()>),
     LetGo,
-    Put(String, oneshot::Sender<()>),
+    Put(String, oneshot::Sender<bool>),
     Copies(Option<u64>),
     Sources(oneshot::Sender<(Vec<Monitor>, Vec<Source>)>),
 }
@@ -152,10 +152,10 @@ impl Desk {
         self.order(Order::Copies(wanted));
     }
 
-    pub(super) async fn put(&self, text: String) {
+    pub(super) async fn put(&self, text: String) -> bool {
         let (reply, put) = oneshot::channel();
         self.order(Order::Put(text, reply));
-        drop(put.await);
+        put.await.unwrap_or(false)
     }
 
     pub(super) async fn sources(&self) -> (Vec<Monitor>, Vec<Source>) {
@@ -566,8 +566,7 @@ impl Desked {
                 }
             }
             Order::Put(text, reply) => {
-                self.take_clipboard(text);
-                let _ = reply.send(());
+                let _ = reply.send(self.take_clipboard(text));
             }
             Order::Copies(generation) => {
                 self.cancel_read();
@@ -1088,7 +1087,8 @@ impl Desked {
         self.wheel = (0.0, 0.0);
     }
 
-    fn take_clipboard(&mut self, text: String) {
+    fn take_clipboard(&mut self, text: String) -> bool {
+        self.cancel_read();
         drop(
             self.x
                 .set_selection_owner(self.window, self.atoms.clipboard, CURRENT_TIME),
@@ -1100,6 +1100,7 @@ impl Desked {
             .and_then(|asked| asked.reply().ok())
             .map(|reply| reply.owner);
         self.put = (owner == Some(self.window)).then_some(text);
+        self.put.is_some()
     }
 
     fn give_clipboard(&self, request: &SelectionRequestEvent) {

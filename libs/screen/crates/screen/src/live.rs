@@ -787,10 +787,22 @@ impl Live {
                     self.show(Some(source));
                 }
             }
-            ToScreen::Clipboard { text } => {
-                if self.pinned.is_none() && self.available() && text.len() <= MOST_CLIPBOARD {
-                    self.say(ToHelper::Clipboard { text });
+            ToScreen::Paste { text } => {
+                if self.pinned.is_some()
+                    || !self.available()
+                    || !self.access.input
+                    || !self.seats.get(viewer).is_some_and(|seat| seat.watching)
+                    || text.is_empty()
+                    || text.len() > MOST_CLIPBOARD
+                    || text.contains('\0')
+                {
+                    return;
                 }
+                if self.take_control(viewer) {
+                    self.update_capture();
+                }
+                self.raise_pace(now);
+                self.say(ToHelper::Paste { text });
             }
             ToScreen::Look {
                 source,
@@ -1942,7 +1954,7 @@ mod tests {
         computer
             .say(
                 "phone",
-                ToScreen::Clipboard {
+                ToScreen::Paste {
                     text: "done".to_owned(),
                 },
             )
@@ -1956,7 +1968,7 @@ mod tests {
                     rates.push(bitrate);
                     None
                 }
-                ToHelper::Clipboard { .. } => Some(()),
+                ToHelper::Paste { .. } => Some(()),
                 _ => None,
             })
             .await;
@@ -2032,7 +2044,7 @@ mod tests {
         computer
             .say(
                 "phone",
-                ToScreen::Clipboard {
+                ToScreen::Paste {
                     text: "ready".to_owned(),
                 },
             )
@@ -2042,7 +2054,7 @@ mod tests {
                 ToHelper::Encoder {
                     command: EncoderCommand::Keyframe,
                 } => Some(true),
-                ToHelper::Clipboard { .. } => Some(false),
+                ToHelper::Paste { .. } => Some(false),
                 _ => None,
             })
             .await;
@@ -2369,7 +2381,7 @@ mod tests {
         computer
             .say(
                 "phone",
-                ToScreen::Clipboard {
+                ToScreen::Paste {
                     text: "late".into(),
                 },
             )
@@ -2377,7 +2389,7 @@ mod tests {
         computer.leave("phone").await;
         let clean = computer
             .next(|said| match said {
-                ToHelper::Input { .. } | ToHelper::Clipboard { .. } => Some(false),
+                ToHelper::Input { .. } | ToHelper::Paste { .. } => Some(false),
                 ToHelper::Notice { notice: None } => Some(true),
                 _ => None,
             })
@@ -2711,7 +2723,7 @@ mod tests {
             .watch("phone", view(800, 600, 1.0), Vec::new(), true)
             .await;
         for message in [
-            ToScreen::Clipboard {
+            ToScreen::Paste {
                 text: "stale".to_owned(),
             },
             ToScreen::Input {
@@ -2730,24 +2742,28 @@ mod tests {
                 .await
                 .unwrap();
         }
+        for text in [
+            String::new(),
+            "cut\0here".to_owned(),
+            "é".repeat(MOST_CLIPBOARD / 2 + 1),
+        ] {
+            computer.say("phone", ToScreen::Paste { text }).await;
+        }
+        let current = "é".repeat(MOST_CLIPBOARD / 2);
+        let paste = viewer::json(&serde_json::json!({"type": "paste", "text": current}));
         computer
-            .say(
-                "phone",
-                ToScreen::Clipboard {
-                    text: "current".to_owned(),
-                },
-            )
+            .say("phone", viewer::from_json(&paste).unwrap())
             .await;
         let text = computer
             .next(|said| match said {
-                ToHelper::Clipboard { text }
+                ToHelper::Paste { text }
                 | ToHelper::Input {
                     input: Input::Text { text },
                 } => Some(text),
                 _ => None,
             })
             .await;
-        assert_eq!(text, "current");
+        assert_eq!(text, current);
     }
 
     #[tokio::test]
@@ -2816,7 +2832,7 @@ mod tests {
         computer
             .say(
                 "phone",
-                ToScreen::Clipboard {
+                ToScreen::Paste {
                     text: marker.clone(),
                 },
             )
@@ -2842,7 +2858,7 @@ mod tests {
             )
             .await;
         let take = |said| match said {
-            ToHelper::Input { .. } | ToHelper::Clipboard { .. } => Some(said),
+            ToHelper::Input { .. } | ToHelper::Paste { .. } => Some(said),
             _ => None,
         };
         assert_eq!(
@@ -2851,10 +2867,7 @@ mod tests {
                 input: key(KeyAction::Down)
             }
         );
-        assert_eq!(
-            computer.next(take).await,
-            ToHelper::Clipboard { text: marker }
-        );
+        assert_eq!(computer.next(take).await, ToHelper::Paste { text: marker });
         assert_eq!(
             computer.next(take).await,
             ToHelper::Input {
@@ -3034,7 +3047,7 @@ mod tests {
                         assert_eq!(hands, writing);
                         Some(serial)
                     }
-                    ToHelper::Clipboard { .. }
+                    ToHelper::Paste { .. }
                     | ToHelper::Input { .. }
                     | ToHelper::WindowInput { .. } => panic!("watching gave access"),
                     _ => None,
@@ -3076,7 +3089,7 @@ mod tests {
                 computer
                     .say(
                         "phone",
-                        ToScreen::Clipboard {
+                        ToScreen::Paste {
                             text: "private".into(),
                         },
                     )
@@ -3155,7 +3168,7 @@ mod tests {
                 let (sent, input) = computer
                     .next(|command| match command {
                         ToHelper::WindowInput { serial, input } => Some((serial, input)),
-                        ToHelper::Input { .. } | ToHelper::Clipboard { .. } => {
+                        ToHelper::Input { .. } | ToHelper::Paste { .. } => {
                             panic!("unscoped access")
                         }
                         _ => None,

@@ -3,6 +3,7 @@
 #include "canvas/BrowserSurface.hpp"
 #include "canvas/VideoDecoder.hpp"
 #include "canvas/VideoNode.hpp"
+#include "platform/ClipboardPrivacy.hpp"
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/CanvasModel.hpp"
 
@@ -36,6 +37,7 @@ constexpr char messageTag = 0;
 constexpr std::chrono::milliseconds gpuWait { 500 };
 constexpr int settleWait = 250;
 constexpr qsizetype mostTyped = 16 * 1024;
+constexpr qsizetype mostClipboardBytes = 1024 * 1024;
 constexpr int mostWaitingStates = 64;
 constexpr qsizetype mostWaitingStateBytes = 8 * 1024 * 1024;
 constexpr qsizetype mostKeptBytes = 64 * 1024 * 1024;
@@ -1037,13 +1039,30 @@ void StreamVideo::press(int key, const QString& typed, bool down, int modifiers)
 
 void StreamVideo::type(const QString& text)
 {
-    if (!text.isEmpty())
-        input({ { QStringLiteral("kind"), QStringLiteral("text") }, { QStringLiteral("text"), text.left(mostTyped) } });
+    if (!text.isEmpty() && text.size() <= mostTyped)
+        input({ { QStringLiteral("kind"), QStringLiteral("text") }, { QStringLiteral("text"), text } });
 }
 
-void StreamVideo::paste()
+QString StreamVideo::clipboardText() const
 {
-    type(QGuiApplication::clipboard()->text());
+    const auto ready = [this] {
+        return !windowOnly() && watching() && takesInput() && showing() == QStringLiteral("live") && m_documents;
+    };
+    if (!ready())
+        return {};
+    // Reading another application's clipboard can run a nested event loop or renew the pipe.
+    const QPointer<const StreamVideo> alive(this);
+    const auto connection = m_documents->connection(m_pipe);
+    if (connection.isEmpty())
+        return {};
+    const auto* board = QGuiApplication::clipboard();
+    const QPointer<const QMimeData> data(board->mimeData());
+    const auto text = clipboard::shareableText(data);
+    if (!data || board->mimeData() != data || !alive || !ready() || connection != m_documents->connection(m_pipe) || text.isEmpty()
+        || text.size() > mostClipboardBytes || text.contains(QChar::Null) || !text.isValidUtf16()
+        || text.toUtf8().size() > mostClipboardBytes)
+        return {};
+    return text;
 }
 
 QSize StreamVideo::pictureSize() const

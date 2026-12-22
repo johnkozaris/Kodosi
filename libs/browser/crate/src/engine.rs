@@ -776,7 +776,14 @@ impl Engine {
                 tab,
                 selection,
                 link,
-            } => to_tab(tab, Event::Context { selection, link }),
+            } => to_tab(
+                tab,
+                Event::Context {
+                    tab,
+                    selection,
+                    link,
+                },
+            ),
             FromEngine::Copied { tab, text } => to_tab(tab, Event::Copied(text)),
             FromEngine::Icon { tab, png } => to_tab(tab, Event::Icon { tab, png }),
             FromEngine::Dialog { tab, dialog } => to_tab(tab, Event::Dialog { tab, dialog }),

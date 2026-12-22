@@ -20,7 +20,6 @@ constexpr qreal closest = 4;
 constexpr qreal smallestPointer = 0.6;
 constexpr int largestPointer = 256;
 constexpr int mostCursorScale = 4;
-constexpr qsizetype mostClipboardBytes = 1024 * 1024;
 
 QSizeF measured(qreal width, qreal height)
 {
@@ -421,14 +420,11 @@ void ScreenVideo::show(const QString& kind, qint64 id)
         { QStringLiteral("source"), QJsonObject { { QStringLiteral("kind"), kind }, { QStringLiteral("id"), id } } } });
 }
 
-void ScreenVideo::giveClipboard()
+void ScreenVideo::paste()
 {
-    if (windowOnly() || !takesInput())
-        return;
-    const auto text = QGuiApplication::clipboard()->text();
-    if (text.isEmpty() || text.toUtf8().size() > mostClipboardBytes)
-        return;
-    post({ { QStringLiteral("type"), QStringLiteral("clipboard") }, { QStringLiteral("text"), text } });
+    const auto text = clipboardText();
+    if (!text.isEmpty())
+        post({ { QStringLiteral("type"), QStringLiteral("paste") }, { QStringLiteral("text"), text } });
 }
 
 void ScreenVideo::looked()

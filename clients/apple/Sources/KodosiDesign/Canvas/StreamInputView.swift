@@ -115,6 +115,10 @@
                              deltaY: Double(-event.scrollingDeltaY * scale), modifiers: ViewerInput.Modifiers(event.modifierFlags)))
         }
 
+        @objc func paste(_: Any?) {
+            feed.pasteFromDevice()
+        }
+
         override func keyDown(with event: NSEvent) {
             if event.modifierFlags.contains(.command) {
                 press(event)

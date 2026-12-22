@@ -1079,10 +1079,7 @@ Item {
                     text: qsTr("Paste")
                     iconName: "paste"
                     visible: !!pageMenu.context
-                    onTriggered: {
-                        pageMenu.choose();
-                        video.paste();
-                    }
+                    onTriggered: video.paste(pageMenu.list.id)
                 }
                 MenuSeparator {
                     visible: ask.visible || save.visible

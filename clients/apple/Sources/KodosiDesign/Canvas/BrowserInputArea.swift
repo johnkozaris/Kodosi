@@ -104,9 +104,8 @@ struct BrowserInputArea {
             let paste = MenuAction.item(String(localized: "Paste", bundle: .module),
                                         enabled: NSPasteboard.general.availableType(from: [.string]) != nil)
             { [weak self] in
-                guard let self, self.feed === feed, feed.window.menu == menu else { return }
-                feed.send(.choose(menu: menu.id, choice: nil))
-                self.paste(nil)
+                guard let self, self.feed === feed else { return }
+                feed.paste(Pasteboard.text(), from: menu)
             }
             paste.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
             native.addItem(paste)
@@ -169,12 +168,6 @@ struct BrowserInputArea {
                 removeTrackingArea(area)
             }
             addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
-        }
-
-        @objc func paste(_: Any?) {
-            if let text = NSPasteboard.general.string(forType: .string), !text.isEmpty {
-                feed.send(.text(text))
-            }
         }
 
         @objc func copy(_: Any?) {

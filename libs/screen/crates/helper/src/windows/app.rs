@@ -98,7 +98,7 @@ impl Window {
         }
     }
 
-    pub(super) fn put_clipboard(self, text: &str) {
+    pub(super) fn put_clipboard(self, text: &str) -> bool {
         // SAFETY: `SendMessageW` returns only after the window procedure has read `text`.
         unsafe {
             SendMessageW(
@@ -107,7 +107,8 @@ impl Window {
                 Some(WPARAM(0)),
                 Some(LPARAM(std::ptr::from_ref(&text) as isize)),
             )
-        };
+            .0 != 0
+        }
     }
 
     fn close(self) {
@@ -261,7 +262,7 @@ unsafe extern "system" fn procedure(
         PUT_CLIPBOARD => {
             // SAFETY: `lparam` points to a `&str` that outlives this `SendMessageW` call.
             let text = unsafe { *(lparam.0 as *const &str) };
-            clipboard::write(window, text);
+            return LRESULT(isize::from(clipboard::write(window, text)));
         }
         WM_WTSSESSION_CHANGE | WM_DISPLAYCHANGE => with(Shell::changed),
         WM_POWERBROADCAST if wparam.0 == usize::try_from(PBT_POWERSETTINGCHANGE).unwrap_or(0) => {

@@ -1,7 +1,6 @@
 package com.kodosi.mobile.canvas
 
 import android.annotation.SuppressLint
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -80,12 +79,8 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
 
     override fun placement() = feed.placement(width.toFloat(), height.toFloat())
 
-    override fun paste(): Boolean {
-        if (feed.run != null) return false
-        val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-        val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
-        if (!text.isNullOrEmpty() && text.encodeToByteArray().size <= MOST_PASTED) feed.clipboard(text)
-        return true
+    override fun paste() {
+        if (feed.run == null) context.pastedText()?.let(feed::paste)
     }
 
     override fun move(from: Offset, to: Offset, factor: Float) =
@@ -112,9 +107,5 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
         // RenderThread may latch the new timestamp after this callback. A
         // static screen need not produce another frame to reveal it.
         postOnAnimation(committed)
-    }
-
-    private companion object {
-        const val MOST_PASTED = 1024 * 1024
     }
 }

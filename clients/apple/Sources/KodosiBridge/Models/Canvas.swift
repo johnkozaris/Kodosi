@@ -457,6 +457,7 @@ public enum BrowserInput: Encodable, Equatable, Sendable {
     case newTab
     case closeTab(String)
     case choose(menu: Int, choice: Int?)
+    case paste(menu: Int, text: String)
     case dialog(accept: Bool, text: String?)
     case files([String], chooser: String)
     case adblock(enabled: Bool, site: Bool)
@@ -493,6 +494,10 @@ public enum BrowserInput: Encodable, Equatable, Sendable {
             try container.encode("choose", forKey: .kind)
             try container.encode(menu, forKey: .menu)
             try container.encodeIfPresent(choice, forKey: .choice)
+        case let .paste(menu, text):
+            try container.encode("paste", forKey: .kind)
+            try container.encode(menu, forKey: .menu)
+            try container.encode(text, forKey: .text)
         case let .dialog(accept, text):
             try container.encode("dialog", forKey: .kind)
             try container.encode(accept, forKey: .accept)

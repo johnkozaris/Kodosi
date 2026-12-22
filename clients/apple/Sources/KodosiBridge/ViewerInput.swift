@@ -1,4 +1,8 @@
 public enum ViewerInput: Encodable, Equatable, Sendable {
+    static func canPaste(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= 1024 * 1024 && !text.utf8.contains(0)
+    }
+
     public enum MouseEvent: String, Encodable, Sendable {
         case mousePressed = "press", mouseReleased = "release", mouseMoved = "move", mouseWheel = "wheel"
     }

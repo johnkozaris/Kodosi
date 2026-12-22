@@ -56,7 +56,6 @@ public:
     Q_INVOKABLE void pointer(const QString& action, qreal x, qreal y, int button, int clicks, int modifiers);
     Q_INVOKABLE void wheel(qreal x, qreal y, QPoint pixels, QPoint angle, int phase, int modifiers);
     Q_INVOKABLE bool key(int key, const QString& text, int modifiers, bool down);
-    Q_INVOKABLE void paste();
     Q_INVOKABLE void step(const QVariantMap& input);
     Q_INVOKABLE void retry();
 
@@ -82,6 +81,7 @@ protected:
     virtual void settled() { }
     virtual void moved() { }
 
+    [[nodiscard]] QString clipboardText() const;
     void post(const QJsonObject& message, bool motion = false);
     void listen(std::shared_ptr<BrowserSound> sound);
     void join();

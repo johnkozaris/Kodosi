@@ -5,7 +5,7 @@ use screen::link::MOST_CLIPBOARD;
 use tokio::{
     io::{AsyncReadExt as _, AsyncWriteExt as _},
     net::unix::pipe,
-    sync::{mpsc, watch},
+    sync::{mpsc, oneshot, watch},
 };
 use zbus::{
     DeserializeDict, DynamicType, MatchRule, MessageStream, OwnedObjectPath, Type, Variant,
@@ -29,7 +29,7 @@ const TRANSFER_LIMIT: Duration = Duration::from_secs(2);
 
 pub(super) struct Clipboard {
     capture: watch::Sender<Option<u64>>,
-    puts: watch::Sender<Option<String>>,
+    puts: mpsc::Sender<(String, oneshot::Sender<u64>)>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -49,10 +49,11 @@ impl Clipboard {
         let signals = MessageStream::for_match_rule(rule, desktop.bus(), None)
             .await
             .ok()?;
-        let (puts, put) = watch::channel(None);
+        let (puts, put) = mpsc::channel(1);
         let (capture, active) = watch::channel(None);
         let session = Session {
             active,
+            paste: 0,
             bus: desktop.bus().clone(),
             session: OwnedObjectPath::from(desktop.session().to_owned()),
         };
@@ -68,8 +69,13 @@ impl Clipboard {
         self.capture.send_replace(generation);
     }
 
-    pub(super) fn put(&self, text: String) {
-        self.puts.send_replace(Some(text));
+    pub(super) async fn put(&self, text: String) -> Option<u64> {
+        let (reply, result) = oneshot::channel();
+        self.puts.try_send((text, reply)).ok()?;
+        tokio::time::timeout(TRANSFER_LIMIT, result)
+            .await
+            .ok()?
+            .ok()
     }
 }
 
@@ -80,6 +86,7 @@ impl Drop for Clipboard {
 }
 
 struct Session {
+    paste: u64,
     active: watch::Receiver<Option<u64>>,
     bus: zbus::Connection,
     session: OwnedObjectPath,
@@ -93,9 +100,9 @@ struct Owner {
 }
 
 async fn run(
-    session: Session,
+    mut session: Session,
     mut signals: MessageStream,
-    mut puts: watch::Receiver<Option<String>>,
+    mut puts: mpsc::Receiver<(String, oneshot::Sender<u64>)>,
     events: mpsc::UnboundedSender<Event>,
     presence: super::away::Presence,
 ) {
@@ -110,15 +117,26 @@ async fn run(
                     return;
                 }
             }
-            changed = puts.changed() => {
-                if changed.is_err() || presence.away().is_some() {
+            put = puts.recv() => {
+                let Some((text, mut reply)) = put else { return };
+                if presence.away().is_some() {
                     return;
                 }
-                let Some(text) = puts.borrow_and_update().clone() else {
-                    continue;
+                let Some(generation) = *session.active.borrow() else { continue };
+                // A late SetSelection must never offer old data after the caller gave up.
+                let accepted = tokio::select! {
+                    biased;
+                    () = reply.closed() => false,
+                    accepted = session.offer() => accepted,
                 };
-                if session.offer().await {
+                let paste = session.paste.wrapping_add(1);
+                if accepted && presence.away().is_none()
+                    && *session.active.borrow() == Some(generation) && reply.send(paste).is_ok()
+                {
+                    session.paste = paste;
                     offered = Some(text);
+                } else {
+                    offered = None;
                 }
             }
         }
@@ -155,7 +173,13 @@ impl Session {
                     && let Some(text) = self.read(kind).await
                     && *self.active.borrow() == Some(generation)
                 {
-                    return events.send(Event::Copied { generation, text }).is_ok();
+                    return events
+                        .send(Event::Copied {
+                            generation,
+                            paste: self.paste,
+                            text,
+                        })
+                        .is_ok();
                 }
             }
             Some("SelectionTransfer") => {

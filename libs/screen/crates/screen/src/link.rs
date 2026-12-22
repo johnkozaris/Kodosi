@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use stream::{Codec, Encoded, EncoderCommand, FrameKind, Region, Settings, viewer::Input};
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 const MOST_MESSAGE: usize = 16 * 1024 * 1024;
 pub const MOST_CLIPBOARD: usize = 1024 * 1024;
 const JSON: u8 = 0;
@@ -55,7 +55,7 @@ pub enum ToHelper {
     },
     Ask,
     Look,
-    Clipboard {
+    Paste {
         text: String,
     },
     Quit,

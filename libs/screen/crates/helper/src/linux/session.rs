@@ -37,6 +37,7 @@ pub(super) enum Event {
     Stopped,
     Copied {
         generation: u64,
+        paste: u64,
         text: String,
     },
     Failed(u64, String),
@@ -129,7 +130,7 @@ struct Session {
     awake: Option<OwnedObjectPath>,
     hand: Arc<Hand>,
     pointed: Option<(Instant, (f64, f64))>,
-    copied: Option<String>,
+    copied: Option<(u64, String)>,
 }
 
 enum Sharing {
@@ -221,14 +222,21 @@ impl Session {
             }
             ToHelper::WindowInput { .. } => return false,
             ToHelper::Notice { notice } => self.notice(notice).await,
-            ToHelper::Clipboard { text } => {
-                if !self.shows() || !self.access.screen {
-                    return true;
-                }
-                self.copied = Some(text.clone());
-                if let Some(clipboard) = self.linked().and_then(|linked| linked.clipboard.as_ref())
+            ToHelper::Paste { text } => {
+                if self.shows()
+                    && self.access.screen
+                    && self.access.input
+                    && self.capture.is_some()
+                    && !self.hand.busy()
+                    && let Some(linked) = self.linked()
+                    && linked.hands.is_some()
+                    && let Some(clipboard) = &linked.clipboard
+                    && let Some(paste) = clipboard.put(text.clone()).await
                 {
-                    clipboard.put(text);
+                    self.copied = Some((paste, text));
+                    for key in common::paste_keys() {
+                        self.play(key);
+                    }
                 }
             }
             ToHelper::Ask => self.ask().await,
@@ -587,16 +595,21 @@ impl Session {
                 }
             }
             Event::Stopped => self.stopped().await,
-            Event::Copied { generation, text } => {
+            Event::Copied {
+                generation,
+                paste,
+                text,
+            } => {
                 if self.shows()
                     && self.access.screen
                     && self
                         .frames
                         .as_ref()
                         .is_some_and(|frames| frames.generation == generation)
-                    && self.copied.as_ref() != Some(&text)
+                    // A read queued before SetSelection can finish after the new paste.
+                    && self.copied.as_ref().is_none_or(|(last, prior)| *last == paste && prior != &text)
                 {
-                    self.copied = Some(text.clone());
+                    self.copied = Some((paste, text.clone()));
                     self.tell(FromHelper::Copied { generation, text }).await;
                 }
             }

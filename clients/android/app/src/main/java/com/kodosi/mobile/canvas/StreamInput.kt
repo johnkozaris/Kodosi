@@ -1,6 +1,8 @@
 package com.kodosi.mobile.canvas
 
 import android.annotation.SuppressLint
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -27,6 +29,27 @@ import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
 import kotlin.math.hypot
+
+private const val MOST_PASTED = 1024 * 1024
+
+// Read only plain text. Coercing a URI can open the file or a content provider.
+internal fun Context.pastedText(): String? = try {
+    val clip = getSystemService(ClipboardManager::class.java).primaryClip
+    if (clip == null || clip.itemCount != 1 ||
+        clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+    ) {
+        null
+    } else {
+        clip.getItemAt(0).text?.toString()?.takeIf {
+            it.length in 1..MOST_PASTED && '\u0000' !in it &&
+                it.encodeToByteArray(throwOnInvalidSequence = true).size <= MOST_PASTED
+        }
+    }
+} catch (_: RuntimeException) {
+    null
+} catch (_: CharacterCodingException) {
+    null
+}
 
 internal abstract class StreamInput(context: Context, private val feed: VideoFeed) : FrameLayout(context) {
     protected val detailPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -154,7 +177,9 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
 
     protected abstract fun move(from: Offset, to: Offset, factor: Float)
 
-    protected open fun paste(): Boolean = false
+    protected open fun paste() {
+        context.pastedText()?.let { feed.input(fields("kind" to "text", "text" to it)) }
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         feed.resize(w, h, resources.displayMetrics.density)
@@ -519,7 +544,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
             override fun performContextMenuAction(id: Int): Boolean {
                 if (!current()) return false
                 if (id != android.R.id.paste && id != android.R.id.pasteAsPlainText) return false
-                if (paste()) key("v", "KeyV", 86, CONTROL)
+                paste()
                 return true
             }
             override fun sendKeyEvent(event: KeyEvent): Boolean = current() && this@StreamInput.dispatchKeyEvent(event)
@@ -564,8 +589,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         }
         val modifiers = modifiers(event.metaState)
         if (keyCode == KeyEvent.KEYCODE_PASTE) {
-            if (!paste()) return super.onKeyDown(keyCode, event)
-            key("v", "KeyV", 86, CONTROL)
+            paste()
             return true
         }
         if (named != null) {
@@ -585,8 +609,9 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         val text = String(Character.toChars(composed ?: char))
         if (modifiers and 7 == 0) {
             feed.input(fields("kind" to "text", "text" to text))
+        } else if (modifiers == CONTROL && text.equals("v", ignoreCase = true)) {
+            paste()
         } else {
-            if (modifiers == CONTROL && text == "v") paste()
             key(text, "Key${text.uppercase()}", text.uppercase().first().code, modifiers)
         }
         return true

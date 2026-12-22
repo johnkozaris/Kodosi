@@ -7,18 +7,6 @@ struct ScreenInputArea {
     let inside: Binding<Bool>
 }
 
-extension ScreenFeed {
-    func paste(_ text: String?) {
-        guard canControl, !window else { return }
-        if let text {
-            sendClipboard(text)
-        }
-        guard let key = ViewerKeys.key(macKeyCode: 9) else { return }
-        press(key, typed: "v", down: true, modifiers: .meta)
-        press(key, typed: "v", down: false, modifiers: .meta)
-    }
-}
-
 #if os(macOS)
     import AppKit
 
@@ -136,11 +124,6 @@ extension ScreenFeed {
             }
         }
 
-        @objc func paste(_: Any?) {
-            guard !feed.window else { return }
-            feed.paste(NSPasteboard.general.string(forType: .string))
-        }
-
         private func stopPanning() {
             panning?.invalidate()
             panning = nil
@@ -196,29 +179,18 @@ extension ScreenFeed {
     import UIKit
 
     extension ScreenInputArea: UIViewRepresentable {
-        func makeUIView(context _: Context) -> ScreenTouchView {
-            ScreenTouchView(target: feed)
+        func makeUIView(context _: Context) -> TouchInputView {
+            TouchInputView(target: feed)
         }
 
-        func updateUIView(_ view: ScreenTouchView, context _: Context) {
+        func updateUIView(_ view: TouchInputView, context _: Context) {
             view.target = feed
             view.trackpad = feed.trackpad
             view.wantsKeyboard(typing)
         }
 
-        static func dismantleUIView(_ view: ScreenTouchView, coordinator _: ()) {
+        static func dismantleUIView(_ view: TouchInputView, coordinator _: ()) {
             view.interrupt()
-        }
-    }
-
-    final class ScreenTouchView: TouchInputView {
-        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-            action == #selector(paste(_:)) ? (target as? ScreenFeed)?.window == false && UIPasteboard.general.hasStrings : super.canPerformAction(action, withSender: sender)
-        }
-
-        override func paste(_: Any?) {
-            guard (target as? ScreenFeed)?.window == false else { return }
-            (target as? ScreenFeed)?.paste(UIPasteboard.general.string)
         }
     }
 #endif

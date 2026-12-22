@@ -132,7 +132,7 @@ impl Session {
             sources: Sources::default(),
             capture: None,
             hands: Hands::new(),
-            clipboard: Clipboard::new(),
+            clipboard: Clipboard::default(),
             bound: None,
             writer: None,
             requested: false,
@@ -264,9 +264,17 @@ impl Session {
                     self.look().await;
                 }
             }
-            ToHelper::Clipboard { text } => {
-                if self.bound.is_none() && self.watched && self.available() {
-                    self.clipboard.put(&text);
+            ToHelper::Paste { text } => {
+                if self.bound.is_none()
+                    && self.watched
+                    && self.active().is_some()
+                    && self.access.input
+                    && !hand::busy()
+                    && self.clipboard.put(&text)
+                {
+                    for key in common::paste_keys() {
+                        self.play(&key).await;
+                    }
                 }
             }
             ToHelper::Ask => {

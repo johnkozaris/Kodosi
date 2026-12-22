@@ -81,6 +81,10 @@ pub(crate) enum Act {
         #[serde(default)]
         choice: Option<u32>,
     },
+    Paste {
+        menu: u32,
+        text: String,
+    },
     Dialog {
         accept: bool,
         #[serde(default)]

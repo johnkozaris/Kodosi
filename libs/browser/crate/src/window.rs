@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -50,7 +50,7 @@ const MOST_LINE: usize = 1024;
 const MOST_ADDRESS: usize = 8 * 1024;
 const MOST_MESSAGE: usize = 16 * 1024;
 const MOST_ITEMS: usize = 1000;
-const CONTEXT_MENU: u32 = u32::MAX;
+static MENUS: AtomicU32 = AtomicU32::new(1);
 const COPY_SELECTION: u32 = 0;
 const COPY_LINK: u32 = 1;
 const BLANK: &str = "about:blank";
@@ -103,6 +103,7 @@ pub(crate) enum Event {
         items: Vec<MenuItem>,
     },
     Context {
+        tab: i64,
         selection: String,
         link: Option<String>,
     },
@@ -587,10 +588,16 @@ fn free(seats: &mut HashMap<String, Seat>, viewer: &str, number: u64) -> Option<
     taken.then(|| seats.remove(viewer)).flatten()
 }
 
-struct OpenMenu {
-    tab: i64,
-    frame: i64,
-    menu: u32,
+enum OpenMenu {
+    List {
+        tab: i64,
+        frame: i64,
+        menu: u32,
+    },
+    Context {
+        selection: String,
+        link: Option<String>,
+    },
 }
 
 struct Waiting {
@@ -632,11 +639,6 @@ impl Waiting {
             })
             .collect()
     }
-}
-
-struct Context {
-    selection: String,
-    link: Option<String>,
 }
 
 enum Selection {
@@ -717,7 +719,6 @@ struct Live {
     icons: BTreeMap<String, String>,
     new_icons: BTreeMap<String, String>,
     open_menu: Option<OpenMenu>,
-    context: Option<Context>,
     dialogs: Vec<(i64, Dialog)>,
     chooser: Option<Waiting>,
     downloads: HashMap<String, usize>,
@@ -779,7 +780,6 @@ impl Live {
             icons: BTreeMap::new(),
             new_icons: BTreeMap::new(),
             open_menu: None,
-            context: None,
             dialogs: Vec::new(),
             chooser: None,
             downloads: HashMap::new(),
@@ -1120,8 +1120,20 @@ impl Live {
                 frame,
                 menu,
                 items,
-            } => self.open_list(tab, frame, menu, items),
-            Event::Context { selection, link } => self.context_menu(&selection, link),
+            } => {
+                if self.active == Some(tab) && !self.switching() {
+                    self.open_list(tab, frame, menu, items);
+                }
+            }
+            Event::Context {
+                tab,
+                selection,
+                link,
+            } => {
+                if self.active == Some(tab) && !self.switching() {
+                    self.context_menu(&selection, link);
+                }
+            }
             Event::Copied(text) => self.copy(&text),
             Event::Icon { tab, png } => self.icon(tab, png),
             Event::Dialog { tab, mut dialog } => {
@@ -1443,6 +1455,7 @@ impl Live {
         if switched {
             self.retire_tab();
         } else if changed_address {
+            self.close_menu(None);
             self.flow.invalidate_picture();
             self.dismiss_chooser();
         }
@@ -1701,6 +1714,7 @@ impl Live {
                 && person(&control.viewer) == person(viewer)
         });
         if own {
+            self.close_menu(None);
             self.dismiss_chooser();
             self.control = Some(Control::of(viewer));
         }
@@ -1792,6 +1806,11 @@ impl Live {
     }
 
     fn interrupt_input(&mut self) {
+        self.close_menu(None);
+        self.release_device();
+    }
+
+    fn release_device(&mut self) {
         if let Some(answer) = self.device.interrupt(self.engine.devtools()) {
             self.answer = Some(answer);
         }
@@ -1878,11 +1897,14 @@ impl Live {
         }
     }
 
-    fn input(&mut self, viewer: &str, event: Input) {
-        let switching = self
-            .control
+    fn switching(&self) -> bool {
+        self.control
             .as_ref()
-            .is_some_and(|control| control.selection.is_some());
+            .is_some_and(|control| control.selection.is_some())
+    }
+
+    fn input(&mut self, viewer: &str, event: Input) {
+        let switching = self.switching();
         let (acts, activity) = match &event {
             Input::Device(input) => {
                 if let viewer::Input::Mouse { x, y, .. } = input {
@@ -1904,6 +1926,27 @@ impl Live {
                 );
                 (acts, !hover)
             }
+            Input::Browser(Act::Paste { menu, .. } | Act::Choose { menu, .. }) => {
+                let Some(open) = self.state.menu.as_ref() else {
+                    return;
+                };
+                if switching
+                    || !self.in_control(viewer)
+                    || open.id != *menu
+                    || open.viewer != viewer
+                {
+                    return;
+                }
+                if let Input::Browser(Act::Paste { text, .. }) = &event
+                    && (open.context.is_none()
+                        || text.is_empty()
+                        || text.len() > MOST_TEXT
+                        || text.contains('\0'))
+                {
+                    return;
+                }
+                (true, true)
+            }
             Input::Browser(Act::Back | Act::Forward) if switching => return,
             Input::Browser(Act::Files { .. } | Act::CancelInput) => (false, false),
             Input::Browser(_) => (true, true),
@@ -1924,24 +1967,7 @@ impl Live {
                         ..
                     }
                 );
-                let starts = matches!(
-                    input,
-                    viewer::Input::Mouse {
-                        action: MouseAction::Press,
-                        ..
-                    } | viewer::Input::Key {
-                        action: viewer::KeyAction::Down,
-                        ..
-                    } | viewer::Input::Text { .. }
-                );
-                if let Some(session) = self.active_session()
-                    && let Ok(answer) = self.device.send(self.engine.devtools(), session, input)
-                {
-                    self.may_download |= starts;
-                    if answer.is_some() {
-                        self.answer = answer;
-                    }
-                }
+                self.dispatch(input);
                 if moving {
                     return;
                 }
@@ -1949,6 +1975,27 @@ impl Live {
             Input::Browser(act) => self.act(viewer, act),
         }
         self.follow();
+    }
+
+    fn dispatch(&mut self, input: viewer::Input) {
+        let starts = matches!(
+            input,
+            viewer::Input::Mouse {
+                action: MouseAction::Press,
+                ..
+            } | viewer::Input::Key {
+                action: viewer::KeyAction::Down,
+                ..
+            } | viewer::Input::Text { .. }
+        );
+        if let Some(session) = self.active_session()
+            && let Ok(answer) = self.device.send(self.engine.devtools(), session, input)
+        {
+            self.may_download |= starts;
+            if answer.is_some() {
+                self.answer = answer;
+            }
+        }
     }
 
     fn known_tab(&self, id: &str) -> Option<i64> {
@@ -1963,7 +2010,8 @@ impl Live {
         match act {
             Act::CancelInput => {
                 if self.in_control(viewer) {
-                    self.interrupt_input();
+                    // A viewer can lose focus to the context menu itself.
+                    self.release_device();
                 }
             }
             Act::Open { address } => self.navigate(Navigation::Open(input::address(&address))),
@@ -1989,7 +2037,11 @@ impl Live {
                     self.engine.command(ToEngine::CloseTab { tab });
                 }
             }
-            Act::Choose { menu, choice } => self.choose(viewer, menu, choice),
+            Act::Choose { choice, .. } => self.close_menu(choice),
+            Act::Paste { text, .. } => {
+                self.close_menu(None);
+                self.dispatch(viewer::Input::Text { text });
+            }
             Act::Dialog { accept, text } => self.answer_dialog(accept, text),
             Act::Files { chooser, paths } => self.give_files(viewer, &chooser, &paths),
             Act::Adblock { enabled, site } => self.set_adblock(site, enabled),
@@ -2057,7 +2109,7 @@ impl Live {
         let Some(viewer) = self.control.as_ref().map(|control| control.viewer.clone()) else {
             return;
         };
-        self.open_menu = Some(OpenMenu { tab, frame, menu });
+        self.open_menu = Some(OpenMenu::List { tab, frame, menu });
         let items = items
             .into_iter()
             .take(MOST_ITEMS)
@@ -2066,7 +2118,7 @@ impl Live {
                 ..item
             })
             .collect();
-        self.state.menu = Some(self.menu_of(viewer, menu, items, None));
+        self.state.menu = Some(self.menu_of(viewer, items, None));
         self.dirty = true;
     }
 
@@ -2078,22 +2130,15 @@ impl Live {
             selection: cut(selection, MOST_LINE),
             link: link.as_deref().map(|link| cut(link, MOST_ADDRESS)),
         };
-        self.open_menu = None;
-        self.context = Some(Context {
+        self.open_menu = Some(OpenMenu::Context {
             selection: cut(selection, MOST_TEXT),
             link,
         });
-        self.state.menu = Some(self.menu_of(viewer, CONTEXT_MENU, Vec::new(), Some(context)));
+        self.state.menu = Some(self.menu_of(viewer, Vec::new(), Some(context)));
         self.dirty = true;
     }
 
-    fn menu_of(
-        &self,
-        viewer: String,
-        id: u32,
-        items: Vec<MenuItem>,
-        context: Option<MenuContext>,
-    ) -> Menu {
+    fn menu_of(&self, viewer: String, items: Vec<MenuItem>, context: Option<MenuContext>) -> Menu {
         let (x, y) = self
             .state
             .pointers
@@ -2107,7 +2152,8 @@ impl Live {
                 )
             });
         Menu {
-            id,
+            // Viewer actions belong to this opening, even if the engine reuses its menu ID.
+            id: MENUS.fetch_add(1, Ordering::Relaxed),
             viewer,
             x,
             y,
@@ -2129,38 +2175,35 @@ impl Live {
         }
     }
 
-    fn choose(&mut self, viewer: &str, menu: u32, choice: Option<u32>) {
-        if self
-            .state
-            .menu
-            .take_if(|open| open.id == menu && open.viewer == viewer)
-            .is_none()
-        {
+    fn close_menu(&mut self, choice: Option<u32>) {
+        let Some(shown) = self.state.menu.take() else {
             return;
-        }
+        };
         self.dirty = true;
-        if menu == CONTEXT_MENU {
-            let copy = self.context.take().and_then(|context| match choice {
-                Some(COPY_SELECTION) => Some(context.selection).filter(|words| !words.is_empty()),
-                Some(COPY_LINK) => context.link,
-                _ => None,
-            });
-            if let Some(text) = copy {
-                self.copied = Some(Copied {
-                    viewer: viewer.to_owned(),
-                    text,
+        match self.open_menu.take() {
+            Some(OpenMenu::Context { selection, link }) => {
+                let copy = match choice {
+                    Some(COPY_SELECTION) => Some(selection).filter(|words| !words.is_empty()),
+                    Some(COPY_LINK) => link,
+                    _ => None,
+                };
+                if let Some(text) = copy {
+                    self.copied = Some(Copied {
+                        viewer: shown.viewer,
+                        text,
+                    });
+                }
+            }
+            Some(OpenMenu::List { tab, frame, menu }) => {
+                self.may_download |= choice.is_some();
+                self.engine.command(ToEngine::Pick {
+                    tab,
+                    frame,
+                    menu,
+                    choice,
                 });
             }
-            return;
-        }
-        if let Some(open) = self.open_menu.take().filter(|open| open.menu == menu) {
-            self.may_download |= choice.is_some();
-            self.engine.command(ToEngine::Pick {
-                tab: open.tab,
-                frame: open.frame,
-                menu,
-                choice,
-            });
+            None => {}
         }
     }
 
@@ -3197,6 +3240,43 @@ mod tests {
             .map(|text| serde_json::from_str::<serde_json::Value>(&text).unwrap())
             .filter(|message| message["method"].as_str().unwrap().starts_with("Input."))
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_context_paste_belongs_to_one_open_menu_on_one_tab_for_one_viewer() {
+        let mut live = live();
+        let (engine, _commands, mut messages) = Engine::idle_with_queues();
+        let tabs = vec![attached(&engine, 1), attached(&engine, 2)];
+        live.engine = engine;
+        live.tabs(tabs.clone(), Some(1));
+        let _phone = watching(&mut live, "phone").await;
+        let _other = watching(&mut live, "other").await;
+        let paste = |menu| json!({"kind":"paste","menu":menu,"text":"only here"});
+        live.context_menu("", None);
+        let first = live.state.menu.as_ref().unwrap().id;
+        live.tabs(tabs, Some(2));
+        live.handle(Event::Context {
+            tab: 1,
+            selection: "late".to_owned(),
+            link: None,
+        })
+        .await;
+        say(&mut live, "phone", paste(first)).await;
+        assert!(live.state.menu.is_none());
+        live.context_menu("", None);
+        let current = live.state.menu.as_ref().unwrap().id;
+        say(&mut live, "phone", paste(first)).await;
+        say(&mut live, "other", paste(current)).await;
+        say(&mut live, "other", json!({"kind":"choose","menu":first})).await;
+        assert!(sent_input(&mut messages).is_empty());
+        assert!(live.in_control("phone"));
+        say(&mut live, "phone", paste(current)).await;
+        say(&mut live, "phone", paste(current)).await;
+        let sent = sent_input(&mut messages);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["method"], "Input.insertText");
+        assert_eq!(sent[0]["sessionId"], "session2");
+        assert_eq!(sent[0]["params"]["text"], "only here");
     }
 
     #[tokio::test]

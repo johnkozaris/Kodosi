@@ -9,10 +9,29 @@ use std::{
 
 use bytes::Bytes;
 use screen::link::{self, Message, ToHelper};
+use stream::viewer::{Input, KeyAction};
 use stream_encode::{Encoder, Output, Settings};
 use tokio::{io::AsyncWriteExt as _, sync::mpsc};
 
 pub(crate) const MESSAGES: usize = 64;
+
+// The viewer sends one paste. Only the helper that installed the text can press the shortcut.
+pub(crate) fn paste_keys() -> [Input; 2] {
+    const CONTROL: u8 = 2;
+    const META: u8 = 4;
+    [KeyAction::Down, KeyAction::Up].map(|action| Input::Key {
+        action,
+        key: "v".into(),
+        code: "KeyV".into(),
+        text: None,
+        key_code: 86,
+        modifiers: if cfg!(target_os = "macos") {
+            META
+        } else {
+            CONTROL
+        },
+    })
+}
 
 pub(crate) fn run(session: impl Future<Output = ()>) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()

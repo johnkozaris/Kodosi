@@ -20,6 +20,7 @@ public:
     ~BrowserVideo() override;
     [[nodiscard]] bool listening() const { return m_listener != nullptr; }
     [[nodiscard]] bool waitingForSound() const;
+    Q_INVOKABLE void paste(qint64 menu = -1);
     Q_INVOKABLE void toggleSound();
     Q_INVOKABLE void mute();
 

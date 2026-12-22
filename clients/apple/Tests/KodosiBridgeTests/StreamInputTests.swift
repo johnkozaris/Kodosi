@@ -6,6 +6,12 @@ import Testing
 @MainActor
 private final class RecordingTarget: InputTarget {
     var events: [ViewerInput] = []
+    let canPaste = true
+    var pastes = 0
+
+    func pasteFromDevice() {
+        pastes += 1
+    }
 
     func send(_ input: ViewerInput) {
         events.append(input)
@@ -28,6 +34,21 @@ struct StreamInputTests {
     private let start = CGPoint(x: 8, y: 36)
     private let end = CGPoint(x: 24, y: 50)
     private let target = RecordingTarget()
+
+    @Test func `hardware Paste never sends a second raw shortcut`() throws {
+        let v = try #require(ViewerKeys.key(macKeyCode: 9))
+        var held = InputPresses()
+        held.key(v, typed: "V", down: true, modifiers: .meta, on: target)
+        held.key(v, typed: "V", down: false, modifiers: [], on: target)
+        held.release(on: target)
+        #expect(target.pastes == 1)
+        #expect(target.events.isEmpty)
+
+        held.key(v, typed: "v", down: true, modifiers: .control, on: target)
+        held.key(v, typed: "v", down: false, modifiers: .control, on: target)
+        #expect(target.pastes == 1)
+        #expect(target.events.count == 2)
+    }
 
     @Test func `interrupted drag ends on its own target`() throws {
         let shift = try #require(ViewerKeys.key(macKeyCode: 56))

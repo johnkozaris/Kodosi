@@ -1,7 +1,6 @@
 package com.kodosi.mobile.canvas
 
 import android.annotation.SuppressLint
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -653,10 +652,12 @@ fun BrowserScreen(
                             KodosiTextButton(onClick = { choose(1) }) { Text(stringResource(R.string.copy_link)) }
                         }
                         KodosiTextButton(onClick = {
-                            choose(null)
-                            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-                            val words = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
-                            if (!words.isNullOrEmpty()) feed.input(fields("kind" to "text", "text" to words.toString()))
+                            val text = context.pastedText()
+                            if (text == null) {
+                                choose(null)
+                            } else {
+                                feed.input(fields("kind" to "paste", "menu" to menu.number("id"), "text" to text))
+                            }
                         }) { Text(stringResource(R.string.paste)) }
                         if (ask != null) {
                             KodosiTextButton(onClick = {

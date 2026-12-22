@@ -52,7 +52,7 @@ public:
     Q_INVOKABLE void showWhole();
     Q_INVOKABLE void followMark();
     Q_INVOKABLE void show(const QString& kind, qint64 id);
-    Q_INVOKABLE void giveClipboard();
+    Q_INVOKABLE void paste();
 
 signals:
     void sourcesChanged();

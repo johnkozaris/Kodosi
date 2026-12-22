@@ -2,7 +2,7 @@
     import KodosiBridge
     import UIKit
 
-    class TouchInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
+    final class TouchInputView: UIView, UIKeyInput, UIGestureRecognizerDelegate {
         private static let dragDistance: CGFloat = 10
         private static let slowestMomentum: CGFloat = 20
 
@@ -139,6 +139,17 @@
 
         var autocorrectionType = UITextAutocorrectionType.no
         var autocapitalizationType = UITextAutocapitalizationType.none
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(paste(_:)) {
+                return target.canPaste && UIPasteboard.general.hasStrings
+            }
+            return super.canPerformAction(action, withSender: sender)
+        }
+
+        override func paste(_: Any?) {
+            target.pasteFromDevice()
+        }
 
         func insertText(_ text: String) {
             if text == "\n", let enter = ViewerKeys.key(hidUsage: 0x28) {

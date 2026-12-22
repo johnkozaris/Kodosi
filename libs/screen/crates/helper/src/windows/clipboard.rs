@@ -52,9 +52,10 @@ impl Clipboard {
         now != std::mem::replace(&mut self.seen, now)
     }
 
-    pub(super) fn put(&mut self, window: Window, text: &str) {
-        window.put_clipboard(text);
+    pub(super) fn put(&mut self, window: Window, text: &str) -> bool {
+        let set = window.put_clipboard(text);
         self.seen = sequence();
+        set
     }
 }
 
@@ -63,27 +64,29 @@ fn sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
-pub(super) fn write(owner: HWND, text: &str) {
+pub(super) fn write(owner: HWND, text: &str) -> bool {
     if !open(Some(owner)) {
-        return;
+        return false;
     }
     let units: Vec<u16> = text.encode_utf16().chain([0]).collect();
     // SAFETY: the clipboard is open, the memory holds the text, and the clipboard owns the memory.
     unsafe {
-        if EmptyClipboard().is_ok()
-            && let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, size_of_val(units.as_slice()))
-        {
+        let set = if let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, size_of_val(units.as_slice())) {
             let locked = GlobalLock(memory).cast::<u16>();
             let set = !locked.is_null() && {
                 locked.copy_from_nonoverlapping(units.as_ptr(), units.len());
                 drop(GlobalUnlock(memory));
-                SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(memory.0))).is_ok()
+                EmptyClipboard().is_ok()
+                    && SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(memory.0))).is_ok()
             };
             if !set {
                 drop(GlobalFree(Some(memory)));
             }
-        }
-        drop(CloseClipboard());
+            set
+        } else {
+            false
+        };
+        CloseClipboard().is_ok() && set
     }
 }
 
@@ -110,8 +113,10 @@ fn text() -> Option<String> {
             return None;
         }
         let all = std::slice::from_raw_parts(locked, units);
-        let end = all.iter().position(|unit| *unit == 0).unwrap_or(units);
-        let text = String::from_utf16(&all[..end]).ok();
+        let text = all
+            .iter()
+            .position(|unit| *unit == 0)
+            .and_then(|end| String::from_utf16(&all[..end]).ok());
         drop(GlobalUnlock(memory));
         text.filter(|text| !text.is_empty() && text.len() <= MOST_CLIPBOARD)
     }
@@ -121,7 +126,7 @@ fn private() -> bool {
     PRIVATE.into_iter().any(|name| held(name).is_some())
         || ALLOWED
             .into_iter()
-            .any(|name| held(name).is_some_and(says_no))
+            .any(|name| held(name).is_some_and(|format| !allowed(format)))
 }
 
 fn held(name: PCWSTR) -> Option<u32> {
@@ -132,7 +137,7 @@ fn held(name: PCWSTR) -> Option<u32> {
     }
 }
 
-fn says_no(format: u32) -> bool {
+fn allowed(format: u32) -> bool {
     // SAFETY: the clipboard is open, so its data stays valid while it is read.
     unsafe {
         let Ok(data) = GetClipboardData(format) else {
@@ -146,9 +151,9 @@ fn says_no(format: u32) -> bool {
         if locked.is_null() {
             return false;
         }
-        let no = locked.read_unaligned() == 0;
+        let allowed = locked.read_unaligned() == 1;
         drop(GlobalUnlock(memory));
-        no
+        allowed
     }
 }
 

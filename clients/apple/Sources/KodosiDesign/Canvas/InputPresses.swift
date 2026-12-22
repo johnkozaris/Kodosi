@@ -42,6 +42,11 @@ struct InputPresses {
     }
 
     mutating func key(_ key: ViewerKeys.Key, typed: String?, down: Bool, modifiers: ViewerInput.Modifiers, on target: any InputTarget) {
+        // Hardware keys may arrive here without a platform paste action.
+        if down, modifiers == .meta, typed?.lowercased() == "v" {
+            target.pasteFromDevice()
+            return
+        }
         if let index = keys.firstIndex(where: { $0.code == key.code }) {
             if !down {
                 keys.remove(at: index)

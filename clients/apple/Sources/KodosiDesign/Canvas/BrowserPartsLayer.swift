@@ -71,13 +71,8 @@ struct BrowserPartsLayer: View {
                     feed.send(.choose(menu: menu.id, choice: BrowserWindow.MenuContext.copyLink))
                 }
             }
-            PasteButton(payloadType: String.self) { [feed, id = menu.id] words in
-                Task {
-                    feed.send(.choose(menu: id, choice: nil))
-                    if let text = words.first, !text.isEmpty {
-                        feed.send(.text(text))
-                    }
-                }
+            PasteButton(payloadType: String.self) { [feed] words in
+                Task { @MainActor in feed.paste(words.first, from: menu) }
             }
             .labelStyle(.titleAndIcon)
             .buttonBorderShape(.roundedRectangle(radius: Radius.sm))
@@ -134,16 +129,5 @@ struct BrowserPartsLayer: View {
         .background(RaisedBackground(shape: RoundedRectangle(cornerRadius: Radius.md, style: .continuous), fill: theme.colors.lifted, elevation: .lifted))
         .transition(.scale(scale: 0.96).combined(with: .opacity))
         .accessibilityIdentifier("canvas.browser.dialog")
-    }
-}
-
-enum Pasteboard {
-    static func copy(_ words: String) {
-        #if os(macOS)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(words, forType: .string)
-        #else
-            UIPasteboard.general.string = words
-        #endif
     }
 }

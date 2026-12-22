@@ -141,15 +141,16 @@ Item {
             Keys.onPressed: event => {
                 if (!root.live || !root.controls)
                     return;
-                if (root.controlled && event.matches(StandardKey.Paste)) {
+                if (event.matches(StandardKey.Paste)) {
                     event.accepted = true;
+                    video.paste();
                     return;
                 }
-                if (event.matches(StandardKey.Paste))
-                    video.giveClipboard();
                 event.accepted = video.key(event.key, event.text, event.modifiers, true);
             }
-            Keys.onReleased: event => event.accepted = video.key(event.key, event.text, event.modifiers, false)
+            Keys.onReleased: event => {
+                event.accepted = event.matches(StandardKey.Paste) || video.key(event.key, event.text, event.modifiers, false);
+            }
 
             MouseArea {
                 id: area

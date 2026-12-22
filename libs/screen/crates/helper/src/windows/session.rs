@@ -291,9 +291,17 @@ impl Session {
                     self.look().await;
                 }
             }
-            ToHelper::Clipboard { text } => {
-                if self.bound.is_none() && self.watched && self.available() {
-                    self.clipboard.put(self.window, &text);
+            ToHelper::Paste { text } => {
+                if self.bound.is_none()
+                    && self.watched
+                    && self.available()
+                    && self.capture.is_some()
+                    && !hand::busy()
+                    && self.clipboard.put(self.window, &text)
+                {
+                    for key in common::paste_keys() {
+                        self.play(&key).await;
+                    }
                 }
             }
             ToHelper::Ask => {}

@@ -236,14 +236,21 @@ impl Session {
                 }
             }
             ToHelper::Notice { notice } => self.notice(notice).await,
-            ToHelper::Clipboard { text } => {
-                if self.bound.is_some() || !self.watched || !self.available() || !self.access.screen
+            ToHelper::Paste { text } => {
+                if self.bound.is_none()
+                    && self.watched
+                    && self.available()
+                    && self.access.screen
+                    && self.access.input
+                    && self.capture.is_some()
+                    && !self.hand.busy()
+                    && let Some(desk) = &self.desk
+                    && desk.put(text.clone()).await
                 {
-                    return true;
-                }
-                self.copied = Some(text.clone());
-                if let Some(desk) = &self.desk {
-                    desk.put(text).await;
+                    self.copied = Some(text);
+                    for key in common::paste_keys() {
+                        self.play(key).await;
+                    }
                 }
             }
             ToHelper::Ask => {}

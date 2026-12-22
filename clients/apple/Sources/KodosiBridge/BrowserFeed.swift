@@ -163,6 +163,7 @@ public final class BrowserFeed {
         joined = false
         mute()
         window.selection = nil
+        window.menu = nil
         settling?.cancel()
         if !pointers.isEmpty {
             pointers.removeAll()
@@ -243,6 +244,20 @@ public final class BrowserFeed {
         } catch is CancellationError {
         } catch {
             failure = error.localizedDescription
+        }
+    }
+
+    public func paste(_ text: String?, from menu: BrowserWindow.Menu? = nil) {
+        guard joined, !asleep, showing == .live else { return }
+        if let menu {
+            guard menu.context != nil, window.menu == menu else { return }
+            guard let text, ViewerInput.canPaste(text) else {
+                send(.choose(menu: menu.id, choice: nil))
+                return
+            }
+            send(.paste(menu: menu.id, text: text))
+        } else if let text, ViewerInput.canPaste(text) {
+            send(.text(text))
         }
     }
 

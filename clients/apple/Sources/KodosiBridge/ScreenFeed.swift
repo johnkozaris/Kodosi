@@ -8,7 +8,6 @@ public final class ScreenFeed {
     private static let settle = Duration.milliseconds(250)
     private static let lookEvery = Duration.milliseconds(200)
     private static let closest: CGFloat = 4
-    private static let mostClipboard = 1024 * 1024
 
     public private(set) var picture = VideoPicture.waiting
     public private(set) var failure: String?
@@ -219,9 +218,10 @@ public final class ScreenFeed {
         }
     }
 
-    public func sendClipboard(_ text: String) {
-        guard !window, canControl, !text.isEmpty, text.utf8.count <= Self.mostClipboard else { return }
-        channel.post(ToScreen.clipboard(text))
+    public func paste(_ text: String?) {
+        guard !window, canControl, let text, ViewerInput.canPaste(text) else { return }
+        channel.post(ToScreen.paste(text))
+        sendSize()
     }
 
     public func share() async throws {
@@ -505,7 +505,7 @@ private enum ToScreen: Encodable {
     case input(ViewerInput, generation: UInt64?)
     case show(ScreenSource)
     case look(CGRect?, of: ScreenSource, claim: Bool)
-    case clipboard(String)
+    case paste(String)
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: Field.self)
@@ -532,8 +532,8 @@ private enum ToScreen: Encodable {
             try container.encode("look", forKey: .type)
             try container.encode(source, forKey: .source)
             try container.encode(look.map(Region.init), forKey: .region)
-        case let .clipboard(text):
-            try container.encode("clipboard", forKey: .type)
+        case let .paste(text):
+            try container.encode("paste", forKey: .type)
             try container.encode(text, forKey: .text)
         }
     }

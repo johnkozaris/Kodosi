@@ -52,7 +52,7 @@ pub(crate) enum ToScreen {
     Lost {
         frame: u32,
     },
-    Clipboard {
+    Paste {
         text: String,
     },
 }

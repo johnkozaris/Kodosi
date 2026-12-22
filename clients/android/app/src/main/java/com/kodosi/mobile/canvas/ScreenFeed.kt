@@ -409,8 +409,8 @@ class ScreenFeed(
         }
     }
 
-    fun clipboard(text: String) = execute {
-        if (run == null && takesInput) post(fields("type" to "clipboard", "text" to text))
+    internal fun paste(text: String) = execute {
+        if (run == null && takesInput) post(fields("type" to "paste", "text" to text))
     }
 
     internal fun textureMade(made: SurfaceTexture, width: Int, height: Int, density: Float) {
