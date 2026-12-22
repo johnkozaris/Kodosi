@@ -106,7 +106,8 @@ playing through rotation. It follows another device's choice of display or windo
 take control.
 
 The screen and shared browser keep the last picture dimmed during a connection loss and show
-“Reconnecting” only after a delay. Opening a sleeping browser wakes it. A single line explains
+“Reconnecting” only after a delay. Touches wait for a fresh picture, and what you type into a page
+still arrives. Opening a sleeping browser wakes it. A single line explains
 when the computer is locked, asleep, offline, using another account, missing permissions or
 no longer sharing. Only an unexpected failure gets a **Try again** action.
 

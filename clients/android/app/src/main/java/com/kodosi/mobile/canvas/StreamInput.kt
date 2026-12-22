@@ -70,12 +70,25 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
     private var lastPoint = Offset.Zero
     private var touching = false
     private var editor: InputConnection? = null
+
+    /** Whether touches and the pointer act. They act on what the picture shows, so they need a live one. */
     var interactive = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) missedTouch = false else interrupt()
+        }
+
+    /** Whether typed words go out. */
+    var typing = false
         set(value) {
             if (field == value) return
             field = value
             if (value) resumeEditor() else suspendInput()
         }
+
+    // A touch while the picture was late did nothing. What is typed after it was meant for another field.
+    private var missedTouch = false
     private var clickCount = 0
     private var clickButton = ""
     private var clickX = 0f
@@ -391,7 +404,6 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         clickButton = ""
         pairAt = -1L
         fingers = null
-        accent = 0
         clearAim()
         stopFling()
     }
@@ -413,11 +425,12 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
 
     private fun suspendInput() {
         editor = null
+        accent = 0
         interrupt()
     }
 
     private fun resumeEditor() {
-        if (interactive && editor == null && isFocused && hasWindowFocus()) {
+        if (typing && editor == null && isFocused && hasWindowFocus()) {
             context.getSystemService(InputMethodManager::class.java).restartInput(this)
         }
     }
@@ -435,7 +448,10 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!interactive) return false
+        if (!interactive) {
+            missedTouch = true
+            return false
+        }
         if (event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE) {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) touching = true
             if (!touching) return true
@@ -508,7 +524,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         return object : BaseInputConnection(this, false) {
             private var composing = ""
 
-            private fun current() = editor === this && interactive && isAttachedToWindow && isFocused
+            private fun current() = editor === this && typing && !missedTouch && isAttachedToWindow && isFocused
 
             override fun closeConnection() {
                 if (editor === this) editor = null
@@ -569,7 +585,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         )
     }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (!interactive) return super.onKeyDown(keyCode, event)
+        if (!typing || missedTouch) return super.onKeyDown(keyCode, event)
         val named = when (keyCode) {
             KeyEvent.KEYCODE_ENTER -> Triple("Enter", "Enter", 13)
             KeyEvent.KEYCODE_DEL -> Triple("Backspace", "Backspace", 8)

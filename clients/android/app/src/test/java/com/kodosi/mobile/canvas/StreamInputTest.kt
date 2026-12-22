@@ -40,7 +40,7 @@ class StreamInputTest {
     fun interruptedScreenGesturesReleaseAtTheLastValidPoint() = interrupted(browser = false)
 
     @Test
-    fun lateKeyboardCallbacksCannotInsertTextAfterReconnect() = runTest {
+    fun typedTextFollowsTheConnectionAndNotThePicture() = runTest {
         val sent = SentCommands()
         val pipes = VideoPipes(sent.sink, StandardTestDispatcher(testScheduler).asExecutor())
         val feed = BrowserFeed(pipes, "terminal", this, emptyList())
@@ -51,7 +51,9 @@ class StreamInputTest {
             override fun move(from: Offset, to: Offset, factor: Float) = Unit
         }
         activity.setContentView(view)
+        view.layout(0, 0, 800, 500)
         view.interactive = true
+        view.typing = true
         view.requestFocus()
         feed.show(true)
         runCurrent()
@@ -61,8 +63,8 @@ class StreamInputTest {
         runCurrent()
         val before = view.onCreateInputConnection(EditorInfo())
         assertTrue(before.setComposingText("before", 1))
-        view.interactive = false
-        view.interactive = true
+        view.typing = false
+        view.typing = true
         before.finishComposingText()
         val paused = view.onCreateInputConnection(EditorInfo())
         assertTrue(paused.setComposingText("paused", 1))
@@ -78,12 +80,22 @@ class StreamInputTest {
         assertTrue(current.setComposingText("live", 1))
         assertTrue(current.finishComposingText())
         current.finishComposingText()
+        pipes.stale(pipe, true)
+        view.interactive = false
+        assertTrue(current.commitText("late picture", 1))
+        val touch = MotionEvent.obtain(0, 10, MotionEvent.ACTION_DOWN, 20f, 200f, 0)
+        view.onTouchEvent(touch)
+        touch.recycle()
+        current.commitText("after a touch that did nothing", 1)
+        pipes.stale(pipe, false)
+        view.interactive = true
+        assertTrue(current.commitText("live again", 1))
         runCurrent()
         val texts = inputs(sent).map { it.string("text") }
         controller.pause().stop().destroy()
         feed.close()
         runCurrent()
-        assertEquals(listOf("live"), texts)
+        assertEquals(listOf("live", "late picture", "live again"), texts)
     }
 
     @Test

@@ -78,6 +78,9 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
         still.value = null
     }
 
+    // The page has its field also while its picture is late.
+    override val takesWords get() = watching
+
     override fun watchRequest(request: JsonObject) = files.watch(request)
 
     fun toggleSound(context: Context) = execute {

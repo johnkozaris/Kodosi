@@ -322,6 +322,8 @@ abstract class VideoFeed(
 
     protected open val takesInput: Boolean get() = liveOrUnstarted
 
+    protected open val takesWords: Boolean get() = takesInput
+
     protected open val writer: Long? get() = null
 
     fun input(value: JsonObject) {
@@ -335,13 +337,13 @@ abstract class VideoFeed(
         val kind = value.string("kind")
         val action = value.string("action")
         // The picture can stop in the middle of a drag. The button must still come up.
-        val needsPicture = when (kind) {
-            "mouse" -> action != "release"
-            "key" -> action != "up"
-            "text" -> true
-            else -> false
+        val taken = when (kind) {
+            "mouse" -> action == "release" || takesInput
+            "key" -> action == "up" || takesWords
+            "text" -> takesWords
+            else -> true
         }
-        if (needsPicture && !takesInput) return
+        if (!taken) return
         inputAt = System.nanoTime()
         pipes.wake(this)
         post(

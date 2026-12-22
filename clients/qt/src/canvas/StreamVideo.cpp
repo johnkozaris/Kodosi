@@ -1046,7 +1046,7 @@ void StreamVideo::type(const QString& text)
 std::optional<QString> StreamVideo::clipboardText() const
 {
     const auto ready = [this] {
-        return !windowOnly() && watching() && takesInput() && showing() == QStringLiteral("live") && m_documents;
+        return !windowOnly() && watching() && takesInput() && m_documents;
     };
     if (!ready())
         return std::nullopt;

@@ -17,7 +17,14 @@ public final class BrowserFeed {
     public private(set) var window = BrowserWindow()
     public private(set) var pointers: [BrowserWindow.Pointer] = []
     public private(set) var icons: [String: CGImage] = [:]
-    public private(set) var picture = VideoPicture.waiting
+    public private(set) var picture = VideoPicture.waiting {
+        didSet {
+            if picture == .live {
+                missedPress = false
+            }
+        }
+    }
+
     public private(set) var failure: String?
     public private(set) var problem: String?
     public private(set) var offline = false
@@ -52,6 +59,7 @@ public final class BrowserFeed {
     @ObservationIgnored private var sentSize: VideoSize?
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var holding = false
+    @ObservationIgnored private var missedPress = false
     @ObservationIgnored private var joined = false
     @ObservationIgnored private var opened = false
     @ObservationIgnored private var asleep = false
@@ -248,8 +256,12 @@ public final class BrowserFeed {
         }
     }
 
+    public var takesWords: Bool {
+        joined && !asleep && (showing == .live || showing == .resting && !missedPress)
+    }
+
     public func paste(_ text: String?, from menu: BrowserWindow.Menu? = nil) {
-        guard joined, !asleep, showing == .live else { return }
+        guard takesWords else { return }
         if let menu {
             guard menu.context != nil, window.menu == menu else { return }
             guard let text, ViewerInput.canPaste(text) else {
@@ -268,7 +280,7 @@ public final class BrowserFeed {
 
     public func send(_ event: BrowserInput) {
         if case let .viewer(input) = event {
-            guard showing != .resting || input.isRelease else { return }
+            guard takes(input) else { return }
             channel.post(ToBrowserWindow.input(event), motion: input.isMotion)
             if input.isPlainMove { return }
         } else {
@@ -284,6 +296,19 @@ public final class BrowserFeed {
             break
         }
         sendSize()
+    }
+
+    /// A click on a late picture can hit something that is no longer there, so it is held back. Typed words go to the field
+    /// that has the keyboard, unless a click that would have moved it was held back.
+    private func takes(_ input: ViewerInput) -> Bool {
+        guard showing == .resting, !input.isRelease else { return true }
+        switch input {
+        case .mouse(.mousePressed, _, _, _, _, _, _, _):
+            missedPress = true
+            return false
+        case .mouse: return false
+        case .key, .text: return !missedPress
+        }
     }
 
     public func give(_ files: [URL], to chooser: BrowserWindow.Chooser) async {

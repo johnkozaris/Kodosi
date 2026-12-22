@@ -194,9 +194,9 @@ fun BrowserScreen(
     }
     val awake = browser.state == "awake" && browser.problem == null && !offline &&
         failure == null && window.isNotEmpty()
-    val canListen = awake && "selection" in window
-    LaunchedEffect(feed, canListen) {
-        if (!canListen) feed.stopListening()
+    val connected = awake && "selection" in window
+    LaunchedEffect(feed, connected) {
+        if (!connected) feed.stopListening()
     }
     val adblock = window["adblock"] as? JsonObject
     val adblockEnabled = adblock?.get("enabled")?.toString() != "false"
@@ -337,7 +337,7 @@ fun BrowserScreen(
                 AppSymbol.SPEAKER,
                 if (sound == null) R.string.browser_listen else R.string.browser_mute,
                 { feed.toggleSound(context) },
-                enabled = canListen || sound != null,
+                enabled = connected || sound != null,
                 open = sound != null,
                 solid = sound != null
             )
@@ -466,7 +466,7 @@ fun BrowserScreen(
                         feed.input(fields("kind" to "adblock", "enabled" to allowBlocking, "site" to forSite))
                     }
                 )
-                KeyboardButton(view, enabled = shows == BrowserShows.LIVE && awake)
+                KeyboardButton(view, enabled = connected)
             }
         }
         window.objects("downloads").firstOrNull { !it.flag("done") }?.let {
@@ -478,6 +478,7 @@ fun BrowserScreen(
                     factory = { BrowserSurface(it, feed).also { created -> view = created } },
                     update = {
                         it.interactive = shows == BrowserShows.LIVE && awake
+                        it.typing = connected
                         it.show(page, pictureSize, zoom)
                     },
                     modifier = Modifier.fillMaxSize()

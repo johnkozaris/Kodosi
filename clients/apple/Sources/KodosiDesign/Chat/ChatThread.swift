@@ -265,7 +265,7 @@ private struct ChatTranscript: View {
         }
     }
 
-    // An unchanged row keeps the action that it was drawn with. This one holds no copy of the conversation.
+    /// An unchanged row keeps the action that it was drawn with. This one holds no copy of the conversation.
     private var hold: () -> Void {
         let following = $following
         return { following.wrappedValue = false }

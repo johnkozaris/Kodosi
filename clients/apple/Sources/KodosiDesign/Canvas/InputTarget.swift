@@ -21,7 +21,7 @@ protocol InputTarget: AnyObject {
 
 extension BrowserFeed: InputTarget {
     var canPaste: Bool {
-        showing == .live
+        takesWords
     }
 
     func pasteFromDevice() {

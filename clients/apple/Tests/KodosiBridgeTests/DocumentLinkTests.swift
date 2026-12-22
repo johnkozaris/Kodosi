@@ -319,6 +319,52 @@ func `a rejected part retires the whole pipe before another edit can complete th
 }
 
 @MainActor
+@Test(.timeLimit(.minutes(1))) func `typed words reach the page while its picture is late, unless a click was held back`() async throws {
+    let log = ProjectCommandLog()
+    let commands = CommandSink { data in
+        log.append(data)
+        return 0
+    }
+    let video = VideoPipes()
+    let store = canvasStore(commands: commands, videoPipes: video)
+    let feed = store.feed("session")
+    let watching = Task { await feed.watch() }
+    defer { watching.cancel() }
+    let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
+    _ = try await log.next("document.send")
+    func typed() throws -> String? {
+        guard let message = log.take("document.send")?["data"] as? String else { return nil }
+        let bytes = try #require(Data(base64Encoded: message))
+        let fields = try #require(JSONSerialization.jsonObject(with: bytes.dropFirst()) as? [String: Any])
+        return (fields["input"] as? [String: Any])?["text"] as? String
+    }
+    func late(_ stale: Bool) async throws {
+        video.stale(pipe, stale)
+        try await waitForUpdate { feed.showing == (stale ? .resting : .live) }
+    }
+
+    let surface = NSObject()
+    feed.show(on: surface, ScreenDisplay())
+    #expect(try ScreenDisplay.frame.withUnsafeBytes { try video.frame(pipe, #require(VideoFrame(codec: 0, region: nil, bytes: $0))) })
+    try await waitForUpdate { feed.showing == .live }
+
+    try await late(true)
+    feed.send(.text("on"))
+    #expect(try typed() == "on")
+    feed.paste("pasted")
+    #expect(try typed() == "pasted")
+    feed.send(.mouse(.mousePressed, x: 10, y: 10, button: .left))
+    feed.send(.text("elsewhere"))
+    feed.paste("elsewhere")
+    #expect(try typed() == nil)
+
+    try await late(false)
+    try await late(true)
+    feed.send(.text("again"))
+    #expect(try typed() == "again")
+}
+
+@MainActor
 @Test func `cached feeds and chat do not keep a discarded canvas alive`() {
     var store: CanvasStore? = canvasStore(commands: CommandSink())
     var chats: ChatStore? = chatStore()

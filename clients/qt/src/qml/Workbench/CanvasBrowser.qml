@@ -26,6 +26,8 @@ Item {
         : video.showing
     readonly property bool live: showing === "live"
     readonly property bool pictured: live || showing === "resting"
+    // A click while the picture was late did nothing. What is typed after it was meant for another field.
+    property bool missedClick: false
     readonly property bool canNavigate: browserState === "awake" && !offline && pictured
     readonly property bool blank: !!activeTab && activeTab.loading !== true
         && (activeTab.address.length === 0 || activeTab.address === "about:blank")
@@ -56,6 +58,10 @@ Item {
         picking = fileRequest;
         if (!Models.DesktopFiles.requestPageFiles(sessionId, fileRequest, parts.chooser.several === true))
             video.step({ kind: "files", chooser: fileRequest, paths: [] });
+    }
+    onLiveChanged: {
+        if (live)
+            missedClick = false;
     }
     onCanNavigateChanged: {
         if (!canNavigate)
@@ -745,7 +751,7 @@ Item {
                     video.step({ kind: "cancelInput" });
             }
             Keys.onPressed: event => {
-                if (!root.live)
+                if (!root.pictured || root.missedClick)
                     return;
                 pointer.shown = null;
                 highlight.dismiss();
@@ -797,6 +803,16 @@ Item {
                         Models.Canvas.wake(root.sessionId);
                     else
                         video.retry();
+                }
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: root.pictured && !root.live
+                acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+
+                onPressed: {
+                    surface.forceActiveFocus();
+                    root.missedClick = true;
                 }
             }
             MouseArea {

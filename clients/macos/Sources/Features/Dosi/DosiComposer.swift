@@ -135,9 +135,9 @@ struct DosiComposer: View {
         let talk = deps.dosiDictation
         if talk.phase != .off {
             StopKey(tint: theme.colors.accent, label: Text("Stop dictation"), action: finishDictation)
-            .tip("Stop dictation")
-            .accessibilityIdentifier("dosi.dictate.stop")
-            .transition(AnyTransition.pop)
+                .tip("Stop dictation")
+                .accessibilityIdentifier("dosi.dictate.stop")
+                .transition(AnyTransition.pop)
         } else {
             HStack(spacing: 4) {
                 if talk.available, deps.canAskDosi, !deps.talkingToWindow {

@@ -97,7 +97,7 @@ public struct CanvasBrowserView: View {
                 }
                 if onScreen, pictured, browser.state == .awake {
                     BrowserInputArea(feed: feed, typing: typing, keyRequest: keyRequest, ask: ask)
-                        .allowsHitTesting(showing == .live && feed.window.dialog == nil)
+                        .allowsHitTesting(feed.window.dialog == nil)
                 }
                 if onScreen, showing == .live {
                     BrowserPointersLayer(feed: feed)

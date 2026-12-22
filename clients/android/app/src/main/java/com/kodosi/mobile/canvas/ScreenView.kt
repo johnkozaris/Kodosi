@@ -179,6 +179,7 @@ fun ScreenView(
                     factory = { ScreenSurface(it, feed).also { created -> view = created } },
                     update = {
                         it.interactive = shows == ScreenShows.LIVE && (desktop == null || controls)
+                        it.typing = it.interactive
                         it.place(placement, region, pictureSize)
                         it.rest(shows == ScreenShows.RESTING)
                         it.trackpad = trackpad && controls

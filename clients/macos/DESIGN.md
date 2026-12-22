@@ -227,6 +227,8 @@ back, which turns into a Reconnecting pill if that takes a while; one line under
 when the computer is away; and Try again only when something broke unexpectedly. A spinner without
 words appears only while waiting for a first picture, and a green check says Copied for a moment.
 A covered window keeps the last browser picture, or says Viewing paused if none has arrived.
+A click on a dimmed picture does nothing, because it could hit something that is no longer there.
+What is typed into a page still arrives, unless such a click came first.
 A screen that takes no input has one `caution` line between its bar and its picture.
 
 The browser and native windows use the same copper arrow. Open corners mark the target without
