@@ -635,6 +635,9 @@ ApplicationWindow {
 
         target: Models.SessionActions
     }
+    KeyboardRest {
+        onRested: (stageLoader.item as SessionStage)?.scheduleTerminalFocus()
+    }
     Item {
         id: documentParking
 

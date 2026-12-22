@@ -487,6 +487,7 @@ qt_add_qml_module(kodosi-ui
         qml/Shell/CommandPalette.qml
         qml/Shell/DeviceApproval.qml
         qml/Shell/KeepRunningQuestion.qml
+        qml/Shell/KeyboardRest.qml
         qml/Shell/MachinesSheet.qml
         qml/Shell/NotesPage.qml
         qml/Shell/NotesWindow.qml
