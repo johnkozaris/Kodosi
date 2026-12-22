@@ -55,7 +55,14 @@ pub enum Op {
 }
 
 pub(crate) fn guide() -> Guide {
-    let page = || field("page", "page number", true, "From 1");
+    let page = || {
+        field(
+            "page",
+            "page number",
+            true,
+            "From 1, counted after the ops before it",
+        )
+    };
     Guide {
         format: "pdf".to_owned(),
         ops: vec![

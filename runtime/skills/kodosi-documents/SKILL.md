@@ -63,7 +63,8 @@ Each operation is a JSON object identified by `"op"`:
   optional `width`/`height` (defaulting to 24 pt), and `kind` (`Text`, `FreeText`, or `Highlight`,
   which only changes how other PDF apps show it); `read` returns no text positions, so verify
   placement with `kodosi doc render`. `redact` permanently removes content in
-  `[left, bottom, right, top]` rects and saves immediately.
+  `[left, bottom, right, top]` rects and saves immediately. Each op in a batch counts the pages as
+  the ops before it left them: after `removePage` 1, the page that `read` numbered 3 is page 2.
 - Text files: `{ "op": "replaceText", "find": "port: 80\n", "with": "port: 8080\n" }` matches
   uniquely (including multi-line strings); include more surrounding context or pass `"all": true`.
   `insertLines`, `replaceLines`, and `deleteLines` take line numbers as of your `--base` revision,
