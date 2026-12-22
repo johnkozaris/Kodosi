@@ -956,7 +956,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_program_in_front_shows_its_arguments_variables_and_process_group() {
-        const NAME: &str = "pty::unix::tests::the_program_in_front_shows_its_arguments_variables_and_process_group";
+        const NAME: &str =
+            "unix::tests::the_program_in_front_shows_its_arguments_variables_and_process_group";
         if env::var_os("KODOSI_TEST_HOME").is_some() {
             use std::io::Write as _;
             writeln!(std::io::stdout(), "PROBE-READY").unwrap();
@@ -996,7 +997,7 @@ mod tests {
     fn a_terminal_program_ends_on_signals_its_host_blocks_and_ignores() {
         use nix::sys::signal::{SigHandler, SigSet, Signal, signal};
         const NAME: &str =
-            "pty::unix::tests::a_terminal_program_ends_on_signals_its_host_blocks_and_ignores";
+            "unix::tests::a_terminal_program_ends_on_signals_its_host_blocks_and_ignores";
         const HOST: &str = "KODOSI_TEST_HOST_BLOCKS_SIGNALS";
         if env::var_os(HOST).is_none() {
             let output = std::process::Command::new(env::current_exe().unwrap())
