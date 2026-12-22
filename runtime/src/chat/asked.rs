@@ -16,6 +16,11 @@ impl<T> Asked<T> {
         self.0.get(id)
     }
 
+    pub(super) fn find(&self, is: impl Fn(&T) -> bool) -> Option<String> {
+        let (id, _) = self.0.iter().find(|(_, about)| is(about))?;
+        Some(id.clone())
+    }
+
     pub(super) fn open(
         &mut self,
         chat: &mut Chat,

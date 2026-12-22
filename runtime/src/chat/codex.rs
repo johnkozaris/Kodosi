@@ -6,8 +6,8 @@ use std::{
 use serde_json::{Map, Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatAsk, ChatBody, ChatChild, ChatContext, ChatControl,
-    ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTask, ChatTool,
+    AskAlways, AskBody, ChatAnswer, ChatBody, ChatChild, ChatContext, ChatControl, ChatFacts,
+    ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatPicture, ChatTask, ChatTool,
     MOST_OUTPUT, MOST_QUESTIONS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail,
     ToolKind, ToolState, TurnEnd,
     agent::{
@@ -15,6 +15,7 @@ use super::{
         pictured, question, reasoning, remember, retract, show_state, slash, sources, stop_open,
         text, visible_content, words, writing,
     },
+    asked::Asked,
     diff, pictures,
     state::{Chat, ends_of, joined, start_of},
 };
@@ -44,7 +45,7 @@ pub(super) struct Codex {
     history_pages: usize,
     summary_part: Option<(String, u64)>,
     children: VecDeque<(String, Child)>,
-    asked: HashMap<String, Asked>,
+    asked: Asked<Ask>,
     calls: VecDeque<Value>,
     handed: VecDeque<Handed>,
     pending: Option<PendingCommand>,
@@ -192,18 +193,10 @@ impl Turn {
     }
 }
 
-struct Asked {
-    kind: AskKind,
-    item: String,
-    offer: Option<Value>,
-    questions: Vec<String>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum AskKind {
-    Command,
-    Change,
-    Question,
+enum Ask {
+    Terminal,
+    Approval { offer: Option<Value> },
+    Question { ids: Vec<String> },
     Plan,
 }
 
@@ -726,7 +719,7 @@ impl Codex {
         self.last_ended = None;
         self.children.clear();
         self.summary_part = None;
-        self.asked.clear();
+        self.asked = Asked::default();
         self.handed.clear();
         self.pending = None;
         self.command_tail = None;
@@ -1032,23 +1025,15 @@ impl Codex {
                 let Some(ask) = ask_name(&params["requestId"]) else {
                     return Vec::new();
                 };
-                if let Some(asked) = self.asked.remove(&ask) {
-                    let answered = match asked.kind {
-                        AskKind::Question
-                            if self.turn.as_ref().is_some_and(|turn| turn.stopped) =>
-                        {
-                            ToolState::Stopped
-                        }
-                        AskKind::Question | AskKind::Plan => ToolState::Done,
-                        AskKind::Command | AskKind::Change => ToolState::Running,
+                let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
+                return self.asked.settle(chat, &ask, |ask| {
+                    let state = match ask {
+                        Ask::Approval { .. } => ToolState::Running,
+                        Ask::Question { .. } if stopped => ToolState::Stopped,
+                        Ask::Question { .. } | Ask::Plan | Ask::Terminal => ToolState::Done,
                     };
-                    chat.change_tool(&asked.item, |tool| {
-                        if tool.state == ToolState::Asking {
-                            tool.state = answered;
-                        }
-                    });
-                }
-                return chat.close_asks(|open| open.id == ask);
+                    (state, Vec::new())
+                });
             }
             "thread/tokenUsage/updated" => {
                 let usage = &params["tokenUsage"];
@@ -1562,41 +1547,21 @@ impl Codex {
             return;
         };
         let ask = format!("plan:{item}");
-        if !chat.can_ask(&ask) {
-            return;
-        }
-        chat.change_tool(&item, |tool| tool.state = ToolState::Asking);
-        chat.ask(ChatAsk {
-            id: ask.clone(),
-            item: Some(item.clone()),
-            body: AskBody::Plan {
+        if chat.can_ask(&ask) {
+            let body = AskBody::Plan {
                 text,
                 choices: vec![PlanChoice::Go],
-            },
-        });
-        self.asked.insert(
-            ask,
-            Asked {
-                kind: AskKind::Plan,
-                item,
-                offer: None,
-                questions: Vec::new(),
-            },
-        );
+            };
+            self.asked.open(chat, &ask, Some(item), body, Ask::Plan);
+        }
     }
 
     fn close_plan(&mut self, chat: &mut Chat) -> Vec<String> {
-        let planned = self
-            .asked
-            .iter()
-            .filter(|(_, asked)| asked.kind == AskKind::Plan)
-            .map(|(ask, asked)| (ask.clone(), asked.item.clone()))
-            .collect::<Vec<_>>();
-        for (ask, item) in &planned {
-            self.asked.remove(ask);
-            chat.change_tool(item, |tool| tool.state = ToolState::Done);
-        }
-        chat.close_asks(|open| planned.iter().any(|(ask, _)| *ask == open.id))
+        let Some(plan) = self.asked.find(|ask| matches!(ask, Ask::Plan)) else {
+            return Vec::new();
+        };
+        self.asked
+            .settle(chat, &plan, |_| (ToolState::Done, Vec::new()))
     }
 
     fn said_by_person(&mut self, chat: &mut Chat, item: &Value, at: u64) -> Option<String> {
@@ -1648,13 +1613,9 @@ impl Codex {
         })
     }
 
-    fn terminal_question(&mut self, chat: &mut Chat, id: String) {
-        self.asked.remove(&id);
-        chat.ask(ChatAsk {
-            id,
-            item: None,
-            body: AskBody::Terminal,
-        });
+    fn terminal_question(&mut self, chat: &mut Chat, ask: &str) {
+        self.asked
+            .open(chat, ask, None, AskBody::Terminal, Ask::Terminal);
     }
 
     fn request(&mut self, chat: &mut Chat, event: &Value) {
@@ -1669,20 +1630,20 @@ impl Codex {
         if !self.is_ours(params) {
             return;
         }
-        let kind = match text(event, "m") {
-            "item/commandExecution/requestApproval" => AskKind::Command,
-            "item/fileChange/requestApproval" => AskKind::Change,
-            "item/tool/requestUserInput" => return self.question(chat, ask, event, params),
+        let command = match text(event, "m") {
+            "item/commandExecution/requestApproval" => Some(text(params, "command")),
+            "item/fileChange/requestApproval" => None,
+            "item/tool/requestUserInput" => return self.question(chat, &ask, event, params),
             "item/permissions/requestApproval" | "mcpServer/elicitation/request" => {
-                return self.terminal_question(chat, ask);
+                return self.terminal_question(chat, &ask);
             }
             _ => return,
         };
         let Some(item) = self.items.get(text(params, "itemId")).cloned() else {
-            return self.terminal_question(chat, ask);
+            return self.terminal_question(chat, &ask);
         };
         let offered = params["availableDecisions"].as_array().map(Vec::as_slice);
-        if kind == AskKind::Command
+        if command.is_some()
             && (!params["additionalPermissions"].is_null()
                 || !params["networkApprovalContext"].is_null()
                 || offered.is_some_and(|options| {
@@ -1690,48 +1651,28 @@ impl Codex {
                         || !options.iter().any(|value| value == "cancel")
                 }))
         {
-            return self.terminal_question(chat, ask);
+            return self.terminal_question(chat, &ask);
         }
         let Some(tool) = chat.tool(&item).cloned() else {
-            return self.terminal_question(chat, ask);
+            return self.terminal_question(chat, &ask);
         };
-        let command = text(params, "command");
-        let (always, offer) = match kind {
-            AskKind::Command => command_offer(offered.unwrap_or_default(), command),
-            AskKind::Change => {
+        let (always, offer) = match command {
+            Some(command) => command_offer(offered.unwrap_or_default(), command),
+            None => {
                 let target = params["grantRoot"].as_str().unwrap_or(&tool.target);
                 AskAlways::rule(target.to_owned(), true)
                     .map(|rule| (rule, json!("acceptForSession")))
             }
-            AskKind::Question | AskKind::Plan => None,
         }
         .unzip();
-        let Some(body) = AskBody::permission(
-            tool,
-            (kind == AskKind::Command).then_some(command),
-            always,
-            String::new(),
-        ) else {
-            return self.terminal_question(chat, ask);
+        let Some(body) = AskBody::permission(tool, command, always, String::new()) else {
+            return self.terminal_question(chat, &ask);
         };
-        chat.change_tool(&item, |tool| tool.state = ToolState::Asking);
-        chat.ask(ChatAsk {
-            id: ask.clone(),
-            item: Some(item.clone()),
-            body,
-        });
-        self.asked.insert(
-            ask,
-            Asked {
-                kind,
-                item,
-                offer,
-                questions: Vec::new(),
-            },
-        );
+        self.asked
+            .open(chat, &ask, Some(item), body, Ask::Approval { offer });
     }
 
-    fn question(&mut self, chat: &mut Chat, ask: String, event: &Value, params: &Value) {
+    fn question(&mut self, chat: &mut Chat, ask: &str, event: &Value, params: &Value) {
         let given = list(params, "questions")
             .take(MOST_QUESTIONS + 1)
             .collect::<Vec<_>>();
@@ -1752,38 +1693,18 @@ impl Codex {
             at,
             ChatBody::Tool {
                 tool: Box::new(ChatTool {
-                    name: "request_user_input".to_owned(),
-                    kind: ToolKind::Question,
-                    state: ToolState::Asking,
                     target: questions[0].question.clone(),
-                    detail: Some(ToolDetail::Question {
-                        questions: questions.clone(),
-                        answers: Vec::new(),
-                    }),
-                    pictures: Vec::new(),
-                    picture_target: String::new(),
-                    words: None,
-                    caption: None,
+                    ..ChatTool::hosted("request_user_input", ToolKind::Question, ToolState::Asking)
                 }),
             },
         );
-        chat.ask(ChatAsk {
-            id: ask.clone(),
-            item: Some(item.clone()),
-            body: AskBody::Question { questions },
-        });
-        self.asked.insert(
-            ask,
-            Asked {
-                kind: AskKind::Question,
-                item,
-                offer: None,
-                questions: given
-                    .iter()
-                    .map(|question| text(question, "id").to_owned())
-                    .collect(),
-            },
-        );
+        let ids = given
+            .iter()
+            .map(|question| text(question, "id").to_owned())
+            .collect();
+        let body = AskBody::Question { questions };
+        self.asked
+            .open(chat, ask, Some(item), body, Ask::Question { ids });
     }
 
     fn end_turn(&mut self, chat: &mut Chat, turn: &Value, at: u64) -> Vec<String> {
@@ -1842,8 +1763,7 @@ impl Codex {
                     .unwrap_or_default(),
             },
         );
-        self.asked.clear();
-        chat.close_asks(|_| true)
+        self.asked.close(chat, |_| true)
     }
 
     fn request_history(&mut self, chat: &Chat, thread: &str) {
@@ -2066,8 +1986,7 @@ impl Agent for Codex {
             })
         });
         stop_open(chat);
-        self.asked.clear();
-        let closed = chat.close_asks(|_| true);
+        let closed = self.asked.close(chat, |_| true);
         self.show(chat);
         closed
     }
@@ -2116,88 +2035,60 @@ impl Agent for Codex {
         answer: &ChatAnswer,
         by: Option<&ChatPerson>,
     ) -> Option<Value> {
-        let asked = self.asked.get(ask)?;
-        match (asked.kind, answer) {
-            (AskKind::Question, answer) => return answers_for(&asked.questions, answer),
+        Some(match (self.asked.get(ask)?, answer) {
+            (Ask::Question { ids }, answer) => return answers_for(ids, answer),
             (
-                AskKind::Plan,
+                Ask::Plan,
                 ChatAnswer::Plan {
                     choice: PlanChoice::Go,
                 },
             ) => {
                 self.said = Some((IMPLEMENT.to_owned(), by.cloned()));
                 self.implement = true;
-                return Some(json!({"implement": true}));
+                json!({"implement": true})
             }
-            (AskKind::Plan, ChatAnswer::Deny { text }) => {
+            (Ask::Plan, ChatAnswer::Deny { text }) => {
                 self.said = text
                     .as_deref()
                     .map(str::trim)
                     .filter(|words| !words.is_empty())
                     .map(|words| (words.to_owned(), by.cloned()));
-                return Some(json!({"implement": false}));
+                json!({"implement": false})
             }
-            (AskKind::Plan, _) => return None,
-            _ => {}
-        }
-        let decision = match (asked.kind, answer) {
-            (_, ChatAnswer::Allow) => json!("accept"),
-            (AskKind::Command | AskKind::Change, ChatAnswer::Always) => asked.offer.clone()?,
-            (_, ChatAnswer::Deny { text }) => {
+            (Ask::Approval { .. }, ChatAnswer::Allow) => json!({"decision": "accept"}),
+            (Ask::Approval { offer }, ChatAnswer::Always) => json!({"decision": offer.as_ref()?}),
+            (Ask::Approval { .. }, ChatAnswer::Deny { text }) => {
                 self.said = text
                     .as_deref()
                     .map(str::trim)
                     .filter(|words| !words.is_empty())
                     .map(|words| (words.to_owned(), by.cloned()));
-                json!("cancel")
+                json!({"decision": "cancel"})
             }
             _ => return None,
-        };
-        Some(json!({"decision": decision}))
+        })
     }
 
     fn answered(&mut self, chat: &mut Chat, ask: &str, decision: &Value) -> bool {
-        let Some(asked) = self.asked.remove(ask) else {
-            return true;
-        };
-        chat.close_asks(|open| open.id == ask);
-        if asked.kind == AskKind::Plan {
-            chat.change_tool(&asked.item, |tool| tool.state = ToolState::Done);
-            self.show(chat);
-            return false;
-        }
-        if asked.kind == AskKind::Question {
-            let given = asked
-                .questions
-                .iter()
-                .map(|id| {
+        let provider_waits = !matches!(self.asked.get(ask), Some(Ask::Plan));
+        self.asked.settle(chat, ask, |ask| match ask {
+            Ask::Question { ids } => {
+                let given = ids.iter().map(|id| {
                     list(&decision["answers"][id], "answers")
                         .filter_map(Value::as_str)
                         .collect::<Vec<_>>()
                         .join(", ")
-                })
-                .collect::<Vec<_>>();
-            chat.change_tool(&asked.item, |tool| {
-                tool.state = ToolState::Done;
-                if let Some(ToolDetail::Question { answers, .. }) = &mut tool.detail {
-                    *answers = given;
-                }
-            });
-            self.show(chat);
-            return true;
-        }
-        let refused = text(decision, "decision") == "cancel";
-        chat.change_tool(&asked.item, |tool| {
-            if tool.state == ToolState::Asking {
-                tool.state = if refused {
-                    ToolState::Denied
-                } else {
-                    ToolState::Running
-                };
+                });
+                (ToolState::Done, given.collect())
             }
+            Ask::Approval { .. } if text(decision, "decision") == "cancel" => {
+                (ToolState::Denied, Vec::new())
+            }
+            Ask::Approval { .. } => (ToolState::Running, Vec::new()),
+            Ask::Plan | Ask::Terminal => (ToolState::Done, Vec::new()),
         });
         self.show(chat);
-        true
+        provider_waits
     }
 
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value> {
@@ -2353,12 +2244,8 @@ impl Agent for Codex {
     }
 
     fn stop(&mut self, chat: &mut Chat) -> Stop {
-        let questions = chat.asks().iter().any(|open| {
-            self.asked
-                .get(&open.id)
-                .is_none_or(|asked| asked.kind == AskKind::Question)
-        });
-        if !chat.asks().is_empty() && !questions {
+        let question = |ask: &Ask| matches!(ask, Ask::Question { .. } | Ask::Terminal);
+        if !chat.asks().is_empty() && self.asked.find(question).is_none() {
             return Stop::Decisions(
                 chat.asks()
                     .iter()
