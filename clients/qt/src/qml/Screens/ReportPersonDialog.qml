@@ -84,10 +84,9 @@ KDialog {
         spacing: 12
 
         PlainLabel {
-            Layout.fillWidth: true
             color: KodosiTheme.inkMuted
             text: qsTr("Kodosi gets their user name and what you write here.")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         Well {
             Layout.fillWidth: true
@@ -126,11 +125,10 @@ KDialog {
         }
         PlainLabel {
             id: failureNote
-            Layout.fillWidth: true
             visible: root.failure.length > 0
             color: KodosiTheme.danger
             text: root.failure
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

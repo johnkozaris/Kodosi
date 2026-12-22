@@ -90,7 +90,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 6
                                     KIcon { size: KodosiTheme.scaled(12); name: "repository"; solid: chip.current; color: chip.current ? KodosiTheme.accentStrong : KodosiTheme.inkMuted }
-                                    PlainLabel { text: chip.modelData.name; color: chip.current ? KodosiTheme.ink : KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; font.weight: chip.current ? Font.DemiBold : Font.Medium }
+                                    Footnote { text: chip.modelData.name; color: chip.current ? KodosiTheme.ink : KodosiTheme.inkMuted; font.weight: chip.current ? Font.DemiBold : Font.Medium }
                                 }
                             }
                             background: Item {
@@ -149,7 +149,7 @@ Item {
                     spacing: 10
 
                     Tag { text: "#" + entry.modelData.number; tone: entry.modelData.closed ? Tag.Ready : Tag.Neutral }
-                    PlainLabel { Layout.fillWidth: true; text: entry.modelData.title; font.weight: Font.Medium; elide: Text.ElideRight }
+                    PlainLabel { Layout.fillWidth: true; text: entry.modelData.title; font.weight: Font.Medium }
                     KButton {
                         compact: true
                         variant: entry.imported ? KButton.Ghost : KButton.Tinted

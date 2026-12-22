@@ -19,11 +19,10 @@ Row {
         name: "check"
         color: KodosiTheme.ready
     }
-    PlainLabel {
+    Footnote {
         id: confirmation
         anchors.verticalCenter: parent.verticalCenter
         text: qsTr("Kodosi got your report.")
         color: KodosiTheme.ready
-        font.pixelSize: KodosiTheme.fontFootnote
     }
 }

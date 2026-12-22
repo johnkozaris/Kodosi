@@ -63,11 +63,10 @@ Item {
                 onPicked: value => Models.DesktopState.settingsSection = value
             }
             PlainLabel {
-                Layout.fillWidth: true
                 color: KodosiTheme.danger
                 text: Models.DesktopSettings.error
                 visible: text.length > 0
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             Loader {
                 Layout.fillWidth: true

@@ -45,7 +45,7 @@ Item {
         ColumnLayout {
             spacing: 1
             PlainLabel { text: qsTr("%1 joined").arg(Identity.personName(root.user)); color: root.look.ink; font.weight: Font.DemiBold }
-            PlainLabel { text: qsTr("Full control"); color: root.look.inkMuted; font.pixelSize: KodosiTheme.fontCaption }
+            Caption { text: qsTr("Full control"); color: root.look.inkMuted }
         }
     }
     SequentialAnimation {

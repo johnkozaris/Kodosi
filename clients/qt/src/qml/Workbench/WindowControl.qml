@@ -87,14 +87,11 @@ Item {
                 text: [root.control.computer?.name, root.control.window || root.session.name].filter(Boolean).join(" · ")
                 elide: Text.ElideMiddle
             }
-            PlainLabel {
-                Layout.fillWidth: true
+            Caption {
                 text: root.caption()
                 color: KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontCaption
-                wrapMode: Text.Wrap
+                wraps: true
                 maximumLineCount: 2
-                elide: Text.ElideRight
             }
         }
         KButton {
@@ -126,13 +123,11 @@ Item {
         anchors.rightMargin: 6
         spacing: 4
         Actions { Layout.fillWidth: true }
-        PlainLabel {
+        Caption {
             visible: !!root.control.watching?.length
             Layout.fillWidth: true
             text: (root.control.watching || []).join(", ")
-            elide: Text.ElideRight
             color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontCaption
         }
     }
     KDialog {

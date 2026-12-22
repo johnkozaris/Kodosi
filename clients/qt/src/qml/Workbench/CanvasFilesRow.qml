@@ -106,12 +106,11 @@ RowLayout {
                                 solid: tab.selected
                                 color: tab.selected ? KodosiTheme.accentStrong : KodosiTheme.inkFaint
                             }
-                            PlainLabel {
+                            Footnote {
                                 Layout.fillWidth: true
                                 text: tab.modelData.name
                                 color: tab.modelData.missing === true ? KodosiTheme.inkFaint
                                     : tab.selected || tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 elide: Text.ElideMiddle
                             }

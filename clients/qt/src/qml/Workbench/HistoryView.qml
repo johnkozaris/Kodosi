@@ -127,22 +127,17 @@ KSheet {
 
                                 PlainLabel {
                                     id: title
-                                    Layout.fillWidth: true
                                     text: conversation.modelData.title || Models.Sessions.folderName(conversation.modelData.workingDirectory) || conversation.modelData.nativeConversationId
                                     font.weight: Font.Medium
-                                    wrapMode: Text.WordWrap
+                                    wraps: true
                                     maximumLineCount: 2
-                                    elide: Text.ElideRight
                                 }
                                 RowLayout {
                                     spacing: 5
                                     KIcon { size: KodosiTheme.scaled(10); name: "folder"; color: KodosiTheme.inkFaint }
-                                    PlainLabel {
+                                    Caption {
                                         Layout.fillWidth: true
                                         text: Models.Sessions.folderName(conversation.modelData.workingDirectory)
-                                        color: KodosiTheme.inkFaint
-                                        font.pixelSize: KodosiTheme.fontCaption
-                                        elide: Text.ElideRight
                                     }
                                 }
                             }
@@ -284,16 +279,14 @@ KSheet {
                 }
             }
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Footnote {
             Layout.leftMargin: 22
             Layout.rightMargin: 22
             Layout.topMargin: 8
             color: KodosiTheme.danger
-            font.pixelSize: KodosiTheme.fontFootnote
             text: root.history.error
             visible: root.history.error.length > 0
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         RowLayout {
             Layout.fillWidth: true

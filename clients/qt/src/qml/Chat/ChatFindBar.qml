@@ -105,11 +105,10 @@ RowLayout {
         onAccepted: root.move(1)
         Keys.onEscapePressed: root.close()
     }
-    PlainLabel {
+    Caption {
         visible: field.text.trim().length > 0
         text: (root.matches.length ? root.match + 1 : 0) + "/" + root.matches.length
         color: root.look.inkMuted
-        font.pixelSize: KodosiTheme.fontCaption
     }
     KIconButton {
         glyph: "arrow-up"

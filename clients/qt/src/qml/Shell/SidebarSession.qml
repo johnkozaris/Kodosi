@@ -80,7 +80,6 @@ KKey {
                 text: root.summary || root.session.name || ""
                 color: root.selected || root.staged ? KodosiTheme.ink : KodosiTheme.inkMuted
                 font.weight: root.selected ? Font.DemiBold : Font.Medium
-                elide: Text.ElideRight
             }
             Item {
                 id: caption
@@ -98,14 +97,12 @@ KKey {
                     session: root.session
                     color: KodosiTheme.inkFaint
                 }
-                PlainLabel {
+                Caption {
                     id: dot
                     x: place.width + 4
                     anchors.verticalCenter: parent.verticalCenter
                     visible: place.shown && activity.shown
                     text: "\u00b7"
-                    color: KodosiTheme.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
                 ActivityLine {
                     id: activity

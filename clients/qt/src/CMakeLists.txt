@@ -492,6 +492,8 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/NewDot.qml
         qml/Controls/NoticePill.qml
         qml/Controls/PersonAvatar.qml
+        qml/Controls/Caption.qml
+        qml/Controls/Footnote.qml
         qml/Controls/PlainLabel.qml
         qml/Controls/ProblemNote.qml
         qml/Controls/ProgressRing.qml

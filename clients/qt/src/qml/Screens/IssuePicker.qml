@@ -93,14 +93,11 @@ ColumnLayout {
                     color: row.modelData.failed ? KodosiTheme.danger : row.modelData.header ? KodosiTheme.inkFaint : KodosiTheme.ink
                     font.pixelSize: row.modelData.header ? KodosiTheme.fontCaption : KodosiTheme.fontBody
                     wrapMode: row.modelData.failed ? Text.Wrap : Text.NoWrap
-                    elide: Text.ElideRight
                 }
                 Spinner { visible: !!row.modelData.loading }
-                PlainLabel {
+                Caption {
                     visible: !row.modelData.header && !row.modelData.byNumber
                     text: "#" + (row.modelData.number || "")
-                    color: KodosiTheme.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
                 KIcon {
                     visible: !row.modelData.header
@@ -110,10 +107,7 @@ ColumnLayout {
                     color: row.imported ? KodosiTheme.ready : KodosiTheme.inkMuted
                 }
             }
-            background: Rectangle {
-                radius: KodosiTheme.radiusMd
-                color: KodosiTheme.alpha(KodosiTheme.ink, row.hovered && row.enabled ? 0.06 : 0)
-            }
+            fill: KodosiTheme.alpha(KodosiTheme.ink, row.hovered && row.enabled ? 0.06 : 0)
             onClicked: {
                 Models.Projects.act({ type: "importIssue", repositoryId: modelData.repositoryId, number: modelData.number })
                 if (modelData.byNumber)

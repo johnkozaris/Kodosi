@@ -100,12 +100,10 @@ Item {
 
                 contentItem: RowLayout {
                     spacing: 7
-                    PlainLabel {
+                    Footnote {
                         Layout.fillWidth: true
                         text: queueKey.text
                         color: queueKey.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        elide: Text.ElideRight
                     }
                     FoldTriangle {
                         size: 10
@@ -146,7 +144,6 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: [waiting.modelData.text || ""].concat((waiting.modelData.attachments || []).map(file => file.name)).filter(word => word.length > 0).join(" · ")
                         font.pixelSize: KodosiTheme.fontFootnote
-                        elide: Text.ElideRight
                         ToolTip.visible: hover.hovered && truncated
                         ToolTip.text: text
                         ToolTip.delay: Tip.delay
@@ -189,13 +186,10 @@ Item {
                 radius: 3
                 color: KodosiTheme.caution
             }
-            PlainLabel {
-                Layout.fillWidth: true
+            Footnote {
                 text: connection.offline ? qsTranslate("SessionTile", "Offline")
                     : connection.problem || qsTranslate("SessionTile", "Connecting")
-                color: KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
-                wrapMode: Text.Wrap
+                wraps: true
             }
             KButton {
                 visible: connection.offline

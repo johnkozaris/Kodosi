@@ -49,13 +49,11 @@ Raised {
             name: root.copied ? "check" : "warning"
             color: root.copied ? KodosiTheme.darkLook.ready : KodosiTheme.darkLook.ink
         }
-        PlainLabel {
+        Footnote {
             id: label
-            Layout.fillWidth: true
             text: root.copied ? qsTr("Copied") : qsTr("Too much text to paste. Try a smaller selection.")
-            wrapMode: Text.WordWrap
+            wraps: true
             color: KodosiTheme.darkLook.ink
-            font.pixelSize: KodosiTheme.fontFootnote
         }
     }
 }

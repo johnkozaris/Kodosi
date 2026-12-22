@@ -130,11 +130,10 @@ Item {
                         name: "chevron-left"
                         color: KodosiTheme.ink
                     }
-                    PlainLabel {
+                    Footnote {
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Back")
                         color: KodosiTheme.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.weight: Font.DemiBold
                     }
                 }
@@ -230,13 +229,12 @@ Item {
                         spacing: 7
                         opacity: newSpot.hidden ? 0 : 1
                         KIcon { Layout.leftMargin: 12; size: KodosiTheme.scaled(13); name: "add"; color: KodosiTheme.accentInk }
-                        PlainLabel { id: newTerminalTitle; Layout.fillWidth: true; text: qsTr("New"); color: KodosiTheme.accentInk; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                        PlainLabel {
+                        PlainLabel { id: newTerminalTitle; Layout.fillWidth: true; text: qsTr("New"); color: KodosiTheme.accentInk; font.weight: Font.DemiBold }
+                        Caption {
                             Layout.rightMargin: 10
                             visible: 12 + KodosiTheme.scaled(13) + 2 * newTerminalRow.spacing + newTerminalTitle.implicitWidth + implicitWidth + 10 <= newTerminalRow.width
                             text: Models.Shortcuts.hints.newTerminal
                             color: KodosiTheme.alpha(KodosiTheme.accentInk, 0.6)
-                            font.pixelSize: KodosiTheme.fontCaption
                             opacity: newTerminal.hovered ? 1 : 0
 
                             Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionHover } }
@@ -364,10 +362,8 @@ Item {
                             backing: KodosiTheme.ground
                         }
                     }
-                    background: Rectangle {
-                        radius: KodosiTheme.radiusMd
-                        color: KodosiTheme.alpha(KodosiTheme.ink, account.hovered ? 0.06 : 0)
-                    }
+                    radius: KodosiTheme.radiusMd
+                    fill: KodosiTheme.alpha(KodosiTheme.ink, account.hovered ? 0.06 : 0)
                     onClicked: root.showAccount()
                 }
                 SidebarMenu {

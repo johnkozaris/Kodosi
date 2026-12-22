@@ -35,14 +35,13 @@ ColumnLayout {
         Layout.bottomMargin: 40
         visible: root.chat.settings.length === 0
     }
-    PlainLabel {
+    Footnote {
         Layout.fillWidth: true
         Layout.topMargin: 12
         Layout.bottomMargin: 12
         visible: root.shown.length === 0 && root.chat.settings.length > 0
         text: qsTr("No setting matches")
         color: root.look.inkFaint
-        font.pixelSize: KodosiTheme.fontFootnote
         horizontalAlignment: Text.AlignHCenter
     }
     ListView {
@@ -81,11 +80,9 @@ ColumnLayout {
                     spacing: 10
 
                     PlainLabel {
-                        Layout.fillWidth: true
                         text: row.modelData.label
                         color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontBody
-                        wrapMode: Text.WordWrap
+                        wraps: true
                     }
                     KIcon {
                         visible: row.locked
@@ -128,21 +125,19 @@ ColumnLayout {
                         }
                     }
                 }
-                PlainLabel {
+                Footnote {
                     width: parent.width
                     visible: row.modelData.description.length > 0
                     text: row.modelData.description
                     color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
-                PlainLabel {
+                Caption {
                     width: parent.width
                     visible: row.modelData.refusal.length > 0
                     text: row.modelData.refusal
                     color: root.look.caution
-                    font.pixelSize: KodosiTheme.fontCaption
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
             }
         }

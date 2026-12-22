@@ -54,7 +54,7 @@ Item {
                 Layout.topMargin: 50
                 spacing: 4
                 PlainLabel { text: qsTr("Friends"); font.pixelSize: KodosiTheme.fontLarge; font.weight: Font.DemiBold; font.letterSpacing: -0.6 }
-                PlainLabel { text: qsTr("%n friends", "", root.friends.length); color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote }
+                Footnote { text: qsTr("%n friends", "", root.friends.length) }
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -146,8 +146,8 @@ Item {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
-                            PlainLabel { Layout.fillWidth: true; text: incoming.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                            PlainLabel { Layout.fillWidth: true; text: qsTr("Wants to be your friend"); color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; elide: Text.ElideRight }
+                            PlainLabel { Layout.fillWidth: true; text: incoming.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
+                            Footnote { Layout.fillWidth: true; text: qsTr("Wants to be your friend") }
                         }
                         KButton {
                             variant: KButton.Primary
@@ -200,9 +200,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
 
-                            PlainLabel {
-                                color: KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
+                            Footnote {
                                 text: qsTr("Request sent to %1").arg(outgoing.modelData.displayName || outgoing.modelData.handle)
                             }
                             KIconButton {
@@ -255,10 +253,10 @@ Item {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    PlainLabel { Layout.fillWidth: true; text: friend.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                    PlainLabel { Layout.fillWidth: true; text: friend.fullName; font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
                                     RowLayout {
                                         spacing: 6
-                                        PlainLabel { text: "@" + friend.modelData.handle; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote }
+                                        Footnote { text: "@" + friend.modelData.handle }
                                         Tag { visible: friend.modelData.verified === true && !friend.changed; text: qsTr("Verified"); iconName: "verified.fill"; tone: Tag.Ready }
                                         Tag { visible: friend.changed; text: qsTr("Identity changed"); iconName: "exclaim"; tone: Tag.Caution }
                                     }
@@ -307,14 +305,11 @@ Item {
                                 visible: friend.changed
                                 spacing: 8
 
-                                PlainLabel {
-                                    Layout.fillWidth: true
+                                Footnote {
                                     text: friend.modelData.inviteNeeded === true
                                         ? qsTr("Their identity changed. Verify it with a new invite from them.")
                                         : qsTr("Their identity changed. Trust it only if they told you so.")
-                                    color: KodosiTheme.inkMuted
-                                    font.pixelSize: KodosiTheme.fontFootnote
-                                    wrapMode: Text.WordWrap
+                                    wraps: true
                                 }
                                 KButton {
                                     compact: true
@@ -384,7 +379,7 @@ Item {
                                                 PlainLabel { text: shared.modelData.name; font.pixelSize: KodosiTheme.fontFootnote; font.weight: Font.Medium }
                                             }
                                         }
-                                        background: Rectangle { radius: 14; color: KodosiTheme.alpha(KodosiTheme.ink, shared.hovered ? 0.1 : 0.06) }
+                                        fill: KodosiTheme.alpha(KodosiTheme.ink, shared.hovered ? 0.1 : 0.06)
                                         onClicked: Models.SessionActions.activate(modelData.id)
                                     }
                                 }
@@ -412,8 +407,8 @@ Item {
                         spacing: 10
 
                         PersonAvatar { name: blocked.modelData.displayName || blocked.modelData.handle; key: blocked.modelData.userId; size: 28 }
-                        PlainLabel { text: blocked.modelData.displayName || blocked.modelData.handle; elide: Text.ElideRight }
-                        PlainLabel { Layout.fillWidth: true; text: "@" + blocked.modelData.handle; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; elide: Text.ElideRight }
+                        PlainLabel { text: blocked.modelData.displayName || blocked.modelData.handle }
+                        Footnote { Layout.fillWidth: true; text: "@" + blocked.modelData.handle }
                         KButton {
                             compact: true
                             text: qsTr("Unblock")
@@ -453,7 +448,7 @@ Item {
             width: 340
             color: KodosiTheme.inkMuted
             text: qsTr("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

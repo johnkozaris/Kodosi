@@ -198,14 +198,12 @@ Flickable {
                 }
             }
         }
-        PlainLabel {
+        Caption {
             width: parent.width
             leftPadding: 10
             visible: !root.projectsFolded && Models.Projects.catalogTruncated
             text: qsTr("Some projects are not shown.")
-            color: KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         Item { width: 1; height: 14 }
         Repeater {
@@ -280,16 +278,14 @@ Flickable {
                                 solid: true
                                 color: KodosiTheme.inkFaint
                             }
-                            PlainLabel {
+                            Caption {
                                 id: folderLabel
                                 Layout.fillWidth: true
                                 Layout.maximumWidth: Math.ceil(implicitWidth)
                                 Layout.minimumWidth: Math.min(implicitWidth, 40)
                                 text: folder.group.name || ""
                                 color: folderHeader.hovered ? KodosiTheme.inkMuted : KodosiTheme.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption
                                 font.weight: Font.Medium
-                                elide: Text.ElideRight
                             }
                             FoldTriangle { size: KodosiTheme.scaled(8); open: !folder.folded }
                             Item { Layout.fillWidth: true }

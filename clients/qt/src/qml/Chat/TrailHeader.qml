@@ -24,10 +24,7 @@ KKey {
     Accessible.checked: open
     Accessible.name: [words, failed > 0 ? qsTr("%n failed", "", failed) : "", duration].filter(Boolean).join(", ")
     Accessible.description: tip
-    background: Rectangle {
-        radius: KodosiTheme.radiusXs
-        color: root.hovered ? root.look.raised : "transparent"
-    }
+    fill: root.hovered ? root.look.raised : "transparent"
     contentItem: RowLayout {
         spacing: 6
 
@@ -39,13 +36,11 @@ KKey {
             visible: root.sign !== null
             sourceComponent: root.sign
         }
-        PlainLabel {
+        Footnote {
             Layout.fillWidth: true
             Layout.maximumWidth: Math.ceil(implicitWidth)
             text: root.words
             color: root.ink
-            font.pixelSize: KodosiTheme.fontFootnote
-            elide: Text.ElideRight
         }
         Rectangle {
             visible: root.failed > 0
@@ -54,17 +49,15 @@ KKey {
             radius: 3
             color: root.look.caution
         }
-        PlainLabel {
+        Footnote {
             visible: root.failed > 0
             text: qsTr("%n failed", "", root.failed)
             color: root.look.caution
-            font.pixelSize: KodosiTheme.fontFootnote
         }
-        PlainLabel {
+        Footnote {
             visible: root.duration.length > 0
             text: root.duration
             color: root.look.inkFaint
-            font.pixelSize: KodosiTheme.fontFootnote
         }
     }
 }

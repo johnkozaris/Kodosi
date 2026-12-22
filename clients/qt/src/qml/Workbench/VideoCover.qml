@@ -89,12 +89,11 @@ Item {
             iconName: card.iconName
         }
         PlainLabel {
-            Layout.fillWidth: true
             text: card.line
             font.pixelSize: KodosiTheme.fontHeadline
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         KButton {
             Layout.alignment: Qt.AlignHCenter

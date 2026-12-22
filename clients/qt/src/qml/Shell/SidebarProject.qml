@@ -47,7 +47,6 @@ KKey {
             text: root.entry.name || ""
             color: root.selected || root.hovered || root.unread ? KodosiTheme.ink : KodosiTheme.inkMuted
             font.weight: root.selected || root.unread ? Font.DemiBold : Font.Medium
-            elide: Text.ElideRight
         }
         NewDot {
             Layout.rightMargin: 12
@@ -65,10 +64,7 @@ KKey {
             color: KodosiTheme.glowOrange
         }
     }
-    background: Rectangle {
-        radius: KodosiTheme.radiusMd
-        color: KodosiTheme.alpha(KodosiTheme.ink, !root.selected && (root.hovered || root.visualFocus) ? 0.06 : 0)
-    }
+    fill: KodosiTheme.alpha(KodosiTheme.ink, !root.selected && (root.hovered || root.visualFocus) ? 0.06 : 0)
 
     SessionDropArea {
         anchors.fill: parent

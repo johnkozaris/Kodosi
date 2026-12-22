@@ -321,13 +321,12 @@ KPopover {
             fill: root.look.lifted
             elevation: 2
 
-            PlainLabel {
+            Footnote {
                 id: place
 
                 anchors.centerIn: parent
                 text: qsTr("%1 of %2", "the place of a picture among the chat's pictures").arg(root.index + 1).arg(root.count)
                 color: root.look.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
                 font.features: { "tnum": 1 }
                 Accessible.ignored: true
             }
@@ -441,7 +440,7 @@ KPopover {
 
             Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
 
-            PlainLabel {
+            Footnote {
                 id: captionWords
 
                 x: 12
@@ -449,11 +448,9 @@ KPopover {
                 width: parent.width - 24
                 text: root.caption
                 color: root.look.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
+                wraps: true
                 maximumLineCount: 3
-                elide: Text.ElideRight
                 Accessible.ignored: true
             }
         }

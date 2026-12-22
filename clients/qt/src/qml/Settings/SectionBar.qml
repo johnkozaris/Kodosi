@@ -71,16 +71,14 @@ Item {
                     solid: cell.selected
                     color: cell.selected ? KodosiTheme.accentStrong : word.color
                 }
-                PlainLabel {
+                Caption {
                     id: word
 
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.min(implicitWidth, Math.max(0, cell.width - 16 - KodosiTheme.scaled(12) - face.spacing))
                     text: cell.modelData.label
                     color: cell.selected || cell.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontCaption
                     font.weight: Font.Medium
-                    elide: Text.ElideRight
 
                     Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
                 }

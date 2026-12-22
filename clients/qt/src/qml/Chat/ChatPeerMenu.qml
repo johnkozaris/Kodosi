@@ -12,17 +12,14 @@ KMenu {
 
     minimumWidth: 180
 
-    PlainLabel {
+    Caption {
         visible: root.titled
         height: visible ? implicitHeight : 0
         leftPadding: 10
         topPadding: 4
         bottomPadding: 2
         text: root.target ? root.target.name : ""
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
         font.weight: Font.Medium
-        elide: Text.ElideRight
     }
     KMenuItem {
         text: qsTr("Mention")

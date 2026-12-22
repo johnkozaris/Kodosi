@@ -31,12 +31,9 @@ KPopover {
             font.pixelSize: KodosiTheme.fontHeadline
             font.weight: Font.DemiBold
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Footnote {
             text: qsTr("Dosi forgets this chat, here and on your other computers.")
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         RowLayout {
             spacing: 6

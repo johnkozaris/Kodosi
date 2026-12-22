@@ -33,7 +33,7 @@ KDialog {
             color: KodosiTheme.inkMuted
             text: qsTr("Your sessions keep running, and Kodosi stays in the system tray.")
             width: parent.width
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         PlainLabel {
             color: KodosiTheme.inkMuted
@@ -41,14 +41,12 @@ KDialog {
                 ? qsTr("If Kodosi quits, your sessions stop, and start again when it opens.") + " " + qsTr("Dosi's work on this computer stops.")
                 : qsTr("If Kodosi quits, your sessions stop, and start again when it opens.")
             width: parent.width
-            wrapMode: Text.WordWrap
+            wraps: true
         }
-        PlainLabel {
-            color: KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
+        Caption {
             text: qsTr("You can change it later in Settings.")
             width: parent.width
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

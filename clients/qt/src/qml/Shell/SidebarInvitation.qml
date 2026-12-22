@@ -41,15 +41,12 @@ Item {
                     Layout.fillWidth: true
                     text: root.entry.projectName || ""
                     font.weight: Font.DemiBold
-                    elide: Text.ElideRight
                 }
-                PlainLabel {
+                Caption {
                     Layout.fillWidth: true
                     visible: !!root.entry.inviterName
                     text: qsTr("%1 invited you").arg(root.entry.inviterName || "")
                     color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontCaption
-                    elide: Text.ElideRight
                 }
             }
         }

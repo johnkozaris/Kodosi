@@ -80,26 +80,21 @@ KPopover {
             PlainLabel {
                 Accessible.name: text
                 Accessible.role: Accessible.StaticText
-                Layout.fillWidth: true
                 font.pixelSize: KodosiTheme.fontTitle
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
                 text: root.outdated ? qsTr("Kodosi was updated") : qsTr("Kodosi could not start")
                 visible: root.failed
-                wrapMode: Text.Wrap
+                wraps: true
             }
-            PlainLabel {
+            Footnote {
                 Accessible.name: text
                 Accessible.role: Accessible.StaticText
-                Layout.fillWidth: true
-                color: KodosiTheme.inkMuted
-                elide: Text.ElideRight
-                font.pixelSize: KodosiTheme.fontFootnote
                 horizontalAlignment: Text.AlignHCenter
                 maximumLineCount: 5
                 text: Models.ApplicationLifecycle.errorText
                 visible: root.failed
-                wrapMode: Text.Wrap
+                wraps: true
             }
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter

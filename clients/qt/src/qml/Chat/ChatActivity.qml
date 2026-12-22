@@ -141,11 +141,10 @@ Flickable {
                     name: "tasks"
                     color: root.look.inkMuted
                 }
-                PlainLabel {
+                Caption {
                     text: tasks.done + "/" + tasks.list.length
                     color: root.look.inkMuted
                     font.family: "monospace"
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
                 RollingText {
                     Layout.fillWidth: true
@@ -203,12 +202,11 @@ Flickable {
                                 border.color: root.look.inkFaint
                             }
                         }
-                        PlainLabel {
+                        Footnote {
                             width: parent.width - 19
                             text: task.modelData.text
                             color: task.modelData.state === "working" ? root.look.ink : root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            wrapMode: Text.WordWrap
+                            wraps: true
                         }
                     }
                 }
@@ -230,12 +228,10 @@ Flickable {
                     name: "agents"
                     color: root.look.inkMuted
                 }
-                PlainLabel {
+                Footnote {
                     Layout.fillWidth: true
                     text: helpers.title
                     color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    elide: Text.ElideRight
                 }
                 FoldTriangle { size: KodosiTheme.scaled(11); open: helpers.open; color: root.look.inkFaint }
             }
@@ -294,24 +290,20 @@ Flickable {
                                 Row {
                                     width: parent.width
 
-                                    PlainLabel {
+                                    Footnote {
                                         id: kindWords
 
                                         width: Math.min(implicitWidth, parent.width)
                                         visible: helper.name.length > 0
                                         text: helper.name
                                         color: root.look.ink
-                                        font.pixelSize: KodosiTheme.fontFootnote
                                         font.weight: Font.DemiBold
-                                        elide: Text.ElideRight
                                     }
-                                    PlainLabel {
+                                    Footnote {
                                         width: Math.max(0, parent.width - (kindWords.visible ? kindWords.width : 0))
                                         visible: helper.task.length > 0
                                         text: helper.name.length > 0 ? " " + helper.task : helper.task
                                         color: helper.name.length > 0 ? root.look.inkMuted : root.look.ink
-                                        font.pixelSize: KodosiTheme.fontFootnote
-                                        elide: Text.ElideRight
                                     }
                                 }
                                 Row {
@@ -327,24 +319,22 @@ Flickable {
                                         name: helper.doing ? helper.doing.icon || "tools" : "tools"
                                         color: root.look.inkFaint
                                     }
-                                    PlainLabel {
+                                    Caption {
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: helper.doing !== null
                                         width: Math.max(0, Math.min(implicitWidth, parent.width - 27 - stepsWords.implicitWidth))
                                         text: helper.doing ? helper.doing.target : ""
                                         color: root.look.inkMuted
                                         font.family: "monospace"
-                                        font.pixelSize: KodosiTheme.fontCaption
                                         elide: Text.ElideMiddle
                                     }
-                                    PlainLabel {
+                                    Caption {
                                         id: stepsWords
 
                                         anchors.verticalCenter: parent.verticalCenter
                                         visible: helper.steps > 0
                                         text: helper.stepWords
                                         color: root.look.inkFaint
-                                        font.pixelSize: KodosiTheme.fontCaption
                                         font.features: { "tnum": 1 }
                                     }
                                 }
@@ -518,7 +508,7 @@ Flickable {
                             }
                         }
                     }
-                    PlainLabel {
+                    Caption {
                         id: refusalLabel
 
                         anchors.right: parent.right
@@ -526,11 +516,9 @@ Flickable {
                         visible: !waiting.terminal && text.length > 0
                         text: waiting.refusal
                         color: root.look.caution
-                        font.pixelSize: KodosiTheme.fontCaption
                         horizontalAlignment: Text.AlignRight
-                        wrapMode: Text.Wrap
+                        wraps: true
                         maximumLineCount: 3
-                        elide: Text.ElideRight
                     }
                     KKey {
                         id: showTerminal
@@ -544,10 +532,7 @@ Flickable {
                         Accessible.name: showWords.text
                         onClicked: root.terminalRequested()
 
-                        background: Rectangle {
-                            radius: height / 2
-                            color: root.look.accentSoft
-                        }
+                        fill: root.look.accentSoft
                         contentItem: Item {
                             Row {
                                 id: showRow
@@ -561,13 +546,12 @@ Flickable {
                                     name: "terminal"
                                     color: showWords.color
                                 }
-                                PlainLabel {
+                                Caption {
                                     id: showWords
 
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: qsTr("Command needs terminal view")
                                     color: showTerminal.hovered ? root.look.accent : root.look.accentStrong
-                                    font.pixelSize: KodosiTheme.fontCaption
                                     font.weight: Font.Medium
                                 }
                             }

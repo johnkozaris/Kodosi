@@ -59,12 +59,9 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 12
 
-        PlainLabel {
+        Footnote {
             Layout.fillWidth: true
             text: root.note
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
-            elide: Text.ElideRight
         }
         KButton {
             compact: true

@@ -138,7 +138,7 @@ ColumnLayout {
                     qsTr("The sessions on this computer keep running. You cannot undo this.")])
                 .join("\n\n")
             width: 380
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

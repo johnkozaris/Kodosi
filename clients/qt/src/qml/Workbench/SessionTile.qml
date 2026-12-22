@@ -241,17 +241,11 @@ Item {
                         root.renaming = true;
                     }
 
-                    background: Rectangle {
-                        radius: KodosiTheme.radiusXs
-                        color: nameButton.hovered && nameButton.enabled
-                            ? KodosiTheme.mix(root.look.lifted, root.look.ink, 0.1) : "transparent"
-                        Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
-                    }
+                    fill: nameButton.hovered && nameButton.enabled ? KodosiTheme.mix(root.look.lifted, root.look.ink, 0.1) : "transparent"
                     contentItem: PlainLabel {
                         text: root.sessionName
                         color: root.look.ink
                         font.weight: Font.DemiBold
-                        elide: Text.ElideRight
                         verticalAlignment: Text.AlignVCenter
                     }
                 }
@@ -319,11 +313,10 @@ Item {
                         name: Models.Devices.computerIcons[root.session.hostDeviceId || ""] || "machines"
                         color: root.look.inkMuted
                     }
-                    PlainLabel {
+                    Caption {
                         visible: location.host.length > 0
                         text: location.host
                         color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontCaption
                         font.weight: Font.Medium
                     }
                     KIcon {
@@ -340,12 +333,11 @@ Item {
                         name: location.placeGlyph
                         color: KodosiTheme.mix(root.look.ink, root.look.inkMuted, 0.35)
                     }
-                    PlainLabel {
+                    Caption {
                         Layout.fillWidth: true
                         visible: location.place.length > 0
                         text: location.place
                         color: KodosiTheme.mix(root.look.ink, root.look.inkMuted, 0.35)
-                        font.pixelSize: KodosiTheme.fontCaption
                         font.weight: Font.Medium
                         elide: Text.ElideMiddle
                     }
@@ -409,10 +401,8 @@ Item {
                     look: root.look
                     size: 12
                 }
-                PlainLabel {
+                Caption {
                     color: root.away || root.unreachable ? root.look.caution : root.look.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
-                    elide: Text.ElideRight
                     text: root.lostComputer && root.power.problem ? root.power.problem
                         : root.remoteState || (root.closing ? qsTr("Closing") : "")
                     visible: text.length > 0
@@ -439,12 +429,10 @@ Item {
 
                     onClicked: Models.Account.retryConnection()
                 }
-                PlainLabel {
+                Caption {
                     Layout.fillWidth: true
                     Layout.maximumWidth: Math.ceil(implicitWidth)
                     color: root.look.inkFaint
-                    elide: Text.ElideRight
-                    font.pixelSize: KodosiTheme.fontCaption
                     text: root.notice
                     visible: root.notice.length > 0
                 }

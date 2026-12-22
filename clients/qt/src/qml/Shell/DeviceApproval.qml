@@ -118,14 +118,11 @@ ColumnLayout {
             }
         }
     }
-    PlainLabel {
-        Layout.fillWidth: true
+    Footnote {
         visible: Models.Devices.notice.length > 0
         text: Models.Devices.notice
-        color: KodosiTheme.inkMuted
-        font.pixelSize: KodosiTheme.fontFootnote
         horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.WordWrap
+        wraps: true
     }
     Connections {
         function onAccountDataCleared() { root.recovering = false; }
@@ -146,7 +143,7 @@ ColumnLayout {
             color: KodosiTheme.inkMuted
             text: qsTr("Your other devices lose access until you approve them again from this computer. Friends must trust you again, and you make your projects again. When your account has devices, this computer waits a day. If you have another device or a recovery key, cancel and use it: you keep your friends and projects.")
             width: 380
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

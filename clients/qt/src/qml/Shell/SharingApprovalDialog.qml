@@ -190,9 +190,8 @@ KDialog {
                 PlainLabel {
                     id: heading
 
-                    Layout.fillWidth: true
                     text: root.shown.title ?? ""
-                    wrapMode: Text.Wrap
+                    wraps: true
                     font.pixelSize: KodosiTheme.fontTitle
                     font.weight: Font.DemiBold
                 }
@@ -208,15 +207,13 @@ KDialog {
                         name: "terminal"
                         color: KodosiTheme.caution
                     }
-                    PlainLabel {
+                    Footnote {
                         id: asker
 
-                        Layout.fillWidth: true
                         Layout.alignment: Qt.AlignTop
                         text: root.shown.asker ?? ""
                         color: KodosiTheme.caution
-                        wrapMode: Text.Wrap
-                        font.pixelSize: KodosiTheme.fontFootnote
+                        wraps: true
                         font.weight: Font.DemiBold
                     }
                     FontMetrics {
@@ -225,9 +222,8 @@ KDialog {
                     }
                 }
                 PlainLabel {
-                    Layout.fillWidth: true
                     text: root.shown.message ?? ""
-                    wrapMode: Text.Wrap
+                    wraps: true
                 }
                 CheckBox {
                     id: consent
@@ -311,11 +307,10 @@ KDialog {
                             PlainLabel {
                                 id: consentText
 
-                                Layout.fillWidth: true
                                 Layout.alignment: Qt.AlignTop
                                 Layout.topMargin: Math.max(0, (tick.height - consentLine.height) / 2)
                                 text: consent.text
-                                wrapMode: Text.Wrap
+                                wraps: true
                                 Accessible.ignored: true
                             }
                             FontMetrics {

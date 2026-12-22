@@ -63,13 +63,11 @@ RowLayout {
                 color: node.reached ? KodosiTheme.accentInk : node.active ? KodosiTheme.ink : KodosiTheme.inkFaint
             }
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Caption {
             text: node.label
             color: node.reached || node.active ? KodosiTheme.ink : KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     component Line: Item {

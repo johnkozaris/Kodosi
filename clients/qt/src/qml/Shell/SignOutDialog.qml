@@ -14,6 +14,6 @@ KDialog {
         color: KodosiTheme.inkMuted
         text: qsTr("Sharing stops. The sessions on this computer keep running.")
         width: 340
-        wrapMode: Text.WordWrap
+        wraps: true
     }
 }

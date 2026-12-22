@@ -37,11 +37,10 @@ Item {
         Accessible.description: root.foldable ? (root.folded ? qsTr("Collapsed") : qsTr("Expanded")) : ""
         contentItem: RowLayout {
             spacing: 6
-            PlainLabel {
+            Footnote {
                 Layout.leftMargin: 8
                 text: root.title
                 color: titleButton.enabled && titleButton.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
                 font.weight: Font.DemiBold
                 verticalAlignment: Text.AlignVCenter
             }

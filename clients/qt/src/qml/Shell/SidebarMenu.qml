@@ -76,9 +76,7 @@ KKey {
                 Layout.fillWidth: true
                 Layout.rightMargin: Models.People.incoming.length > 0 ? 0 : 10
                 text: qsTr("Menu")
-                color: KodosiTheme.ink
                 font.weight: Font.DemiBold
-                elide: Text.ElideRight
             }
             CountBadge {
                 Layout.rightMargin: 10

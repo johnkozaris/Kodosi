@@ -67,7 +67,7 @@ Item {
                     size: KodosiTheme.scaled(11)
                     open: lane.open
                 }
-                PlainLabel { text: lane.title; color: KodosiTheme.inkMuted; font.pixelSize: KodosiTheme.fontFootnote; font.weight: Font.DemiBold }
+                Footnote { text: lane.title; font.weight: Font.DemiBold }
                 RollingText { text: String(cards.count); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontFootnote }
             }
             onClicked: Models.Projects.setPresentation("completed", !root.presentation.completed)
@@ -169,14 +169,12 @@ Item {
                     spacing: 6
 
                     PlainLabel {
-                        Layout.fillWidth: true
                         text: card.modelData.title
                         color: card.modelData.closed ? KodosiTheme.inkMuted : KodosiTheme.ink
                         font.weight: Font.Medium
                         font.strikeout: card.modelData.closed
-                        wrapMode: Text.WordWrap
+                        wraps: true
                         maximumLineCount: card.expanded ? 8 : 2
-                        elide: Text.ElideRight
 
                         TapHandler { onTapped: Models.Projects.setPresentation("expandedTask", card.expanded ? "" : card.modelData.id) }
                     }

@@ -347,11 +347,10 @@ Item {
                             name: "clock"
                             color: KodosiTheme.inkFaint
                         }
-                        PlainLabel {
+                        Footnote {
                             anchors.verticalCenter: parent.verticalCenter
                             text: entry.row.cancellation || qsTr("Waiting for %1").arg(entry.row.waiting || "")
                             color: KodosiTheme.inkFaint
-                            font.pixelSize: KodosiTheme.fontFootnote
                         }
                         KIconButton {
                             anchors.verticalCenter: parent.verticalCenter
@@ -484,15 +483,14 @@ Item {
                                     solid: true
                                     color: KodosiTheme.caution
                                 }
-                                PlainLabel {
+                                Footnote {
                                     anchors.verticalCenter: parent.verticalCenter
                                     // An unsent message has no other title than its reason.
                                     width: Math.min(implicitWidth, cardColumn.width - x)
                                     text: card.unsent ? entry.row.text || "" : entry.row.tone === "signIn" ? qsTr("Dosi needs you to sign in")
                                         : qsTr("Dosi stopped")
-                                    wrapMode: Text.Wrap
+                                    wraps: true
                                     color: KodosiTheme.ink
-                                    font.pixelSize: KodosiTheme.fontFootnote
                                     font.weight: Font.DemiBold
                                 }
                             }

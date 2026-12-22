@@ -120,11 +120,10 @@ Item {
                 spacing: 16
 
                 PlainLabel {
-                    Layout.fillWidth: true
                     text: qsTr("This is %1").arg(Models.Projects.selectedProject.name || "")
                     font.pixelSize: KodosiTheme.fontHeadline
                     font.weight: Font.DemiBold
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
                 Repeater {
                     model: [
@@ -138,7 +137,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 11
                         IconTile { iconName: step.modelData.icon; tint: step.modelData.tint; size: 26 }
-                        PlainLabel { Layout.fillWidth: true; text: step.modelData.text; color: KodosiTheme.inkMuted; wrapMode: Text.WordWrap }
+                        PlainLabel { text: step.modelData.text; color: KodosiTheme.inkMuted; wraps: true }
                     }
                 }
             }
@@ -188,15 +187,13 @@ Item {
                             Models.Projects.act({ type: "read", before: root.confirmed[0].position });
                         }
                     }
-                    PlainLabel {
+                    Caption {
                         anchors.centerIn: parent
                         width: parent.width - 24
                         visible: parent.trimmed
                         horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
+                        wraps: true
                         text: qsTr("Kodosi removed the oldest messages to make space for new ones.")
-                        color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
                     }
                 }
                 footer: Item { width: 1; height: 8 }
@@ -228,7 +225,7 @@ Item {
                         visible: entry.newDay
                         date: entry.sent
                     }
-                    PlainLabel {
+                    Footnote {
                         width: parent.width
                         visible: entry.deleted
                         leftPadding: entry.own ? 0 : 38
@@ -236,7 +233,6 @@ Item {
                         horizontalAlignment: entry.own ? Text.AlignRight : Text.AlignLeft
                         text: qsTr("Message deleted")
                         color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.italic: true
                     }
                     Item {
@@ -293,14 +289,12 @@ Item {
                                     visible: !entry.own && !entry.grouped
                                     spacing: 6
                                     PlainLabel { text: entry.isAgent ? entry.modelData.agent : entry.modelData.authorName; font.weight: Font.DemiBold }
-                                    PlainLabel {
+                                    Caption {
                                         readonly property var author: Models.Projects.members.find(member => member.userId === entry.modelData.authorId)
                                         visible: !entry.isAgent && !!author
                                         text: author ? "@" + author.handle : ""
-                                        color: KodosiTheme.inkFaint
-                                        font.pixelSize: KodosiTheme.fontCaption
                                     }
-                                    PlainLabel { visible: entry.isAgent; text: qsTr("for %1").arg(entry.modelData.authorName); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption }
+                                    Caption { visible: entry.isAgent; text: qsTr("for %1").arg(entry.modelData.authorName) }
                                     KKey {
                                         id: chip
                                         visible: entry.terminal !== null
@@ -317,7 +311,7 @@ Item {
                                             horizontalAlignment: Text.AlignHCenter
                                             verticalAlignment: Text.AlignVCenter
                                         }
-                                        background: Rectangle { radius: 9; color: chip.hovered ? KodosiTheme.mix(KodosiTheme.accentSoft, KodosiTheme.accent, 0.2) : KodosiTheme.accentSoft }
+                                        fill: chip.hovered ? KodosiTheme.mix(KodosiTheme.accentSoft, KodosiTheme.accent, 0.2) : KodosiTheme.accentSoft
                                         onClicked: root.terminalRequested(entry.modelData.terminalId)
                                     }
                                     PlainLabel { text: Qt.formatTime(entry.sent, "hh:mm"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption2 }
@@ -459,22 +453,16 @@ Item {
             Layout.rightMargin: 12
             spacing: 4
             PlainLabel {
-                Layout.fillWidth: true
                 text: root.returned?.text || ""
-                wrapMode: Text.Wrap
+                wraps: true
                 maximumLineCount: 2
-                elide: Text.ElideRight
             }
             RowLayout {
                 KIcon { name: "warning"; color: KodosiTheme.caution }
-                PlainLabel {
-                    Layout.fillWidth: true
+                Footnote {
                     text: root.returned?.reason || ""
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    color: KodosiTheme.inkMuted
-                    wrapMode: Text.Wrap
+                    wraps: true
                     maximumLineCount: 3
-                    elide: Text.ElideRight
                 }
                 KButton {
                     text: qsTr("Add to draft")
@@ -585,7 +573,7 @@ Item {
         PlainLabel {
             width: 340
             color: KodosiTheme.inkMuted
-            wrapMode: Text.WordWrap
+            wraps: true
             text: qsTr("Everyone in the project sees that a message was deleted.")
         }
     }
@@ -600,7 +588,7 @@ Item {
         PlainLabel {
             width: 340
             color: KodosiTheme.inkMuted
-            wrapMode: Text.WordWrap
+            wraps: true
             text: qsTr("The messages up to now disappear from all your devices. Everyone else keeps them.")
         }
     }

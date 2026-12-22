@@ -155,20 +155,17 @@ Item {
                 color: KodosiTheme.inkMuted
                 size: KodosiTheme.scaled(15)
             }
-            PlainLabel {
+            Footnote {
                 text: root.computerName
                 elide: Text.ElideMiddle
-                font.pixelSize: KodosiTheme.fontFootnote
-                color: KodosiTheme.inkMuted
             }
         }
         Rectangle { visible: root.remote; Layout.fillWidth: true; implicitHeight: 1; color: KodosiTheme.hairline }
         PlainLabel {
             visible: root.remote && text.length > 0
-            Layout.fillWidth: true
             Layout.margins: 12
             text: root.launcher.folderError
-            wrapMode: Text.Wrap
+            wraps: true
             color: KodosiTheme.danger
         }
         RowLayout {
@@ -195,12 +192,11 @@ Item {
                     font.weight: Font.DemiBold
                     elide: Text.ElideMiddle
                 }
-                PlainLabel {
+                Caption {
                     Layout.fillWidth: true
                     text: root.shown(root.listing.path || "")
                     visible: text !== root.folderName(root.listing.path || "")
                     font.family: "monospace"
-                    font.pixelSize: KodosiTheme.fontCaption
                     color: KodosiTheme.inkMuted
                     elide: Text.ElideMiddle
                 }

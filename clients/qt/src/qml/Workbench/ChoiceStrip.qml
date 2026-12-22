@@ -72,16 +72,14 @@ Item {
                 onClicked: root.picked(modelData.id)
 
                 contentItem: Item {
-                    PlainLabel {
+                    Caption {
                         anchors.fill: parent
                         visible: segment.auto || !root.bars
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         text: segment.modelData.label
                         color: segment.selected ? (segment.modelData.caution === true ? KodosiTheme.caution : KodosiTheme.ink) : KodosiTheme.inkMuted
-                        font.pixelSize: KodosiTheme.fontCaption
                         font.weight: Font.DemiBold
-                        elide: Text.ElideRight
                     }
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter

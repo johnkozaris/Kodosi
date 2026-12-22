@@ -11,12 +11,10 @@ ColumnLayout {
 
     spacing: 8
 
-    PlainLabel {
+    Caption {
         Layout.leftMargin: 4
         visible: root.title.length > 0
         text: root.title
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
         font.weight: Font.Medium
     }
     Item {
@@ -32,13 +30,10 @@ ColumnLayout {
             width: parent.width
         }
     }
-    PlainLabel {
-        Layout.fillWidth: true
+    Caption {
         Layout.leftMargin: 4
         visible: root.footer.length > 0
         text: root.footer
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
-        wrapMode: Text.WordWrap
+        wraps: true
     }
 }

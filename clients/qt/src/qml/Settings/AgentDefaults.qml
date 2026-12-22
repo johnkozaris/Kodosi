@@ -93,11 +93,9 @@ ListGroup {
             count: root.efforts.length
             barHeight: 10
         }
-        PlainLabel {
+        Footnote {
             visible: root.contextLabel.length > 0
             text: root.contextLabel
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
         }
         KButton {
             id: modelButton

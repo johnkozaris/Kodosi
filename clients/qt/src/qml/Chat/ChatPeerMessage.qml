@@ -30,11 +30,10 @@ Item {
     Accessible.role: Accessible.StaticText
     Accessible.name: qsTr("%1: %2").arg(agentName || person, (handed.item as ChatHandOff)?.words ?? Mentions.plain(parts))
 
-    component Note: PlainLabel {
+    component Note: Caption {
         height: head.tall
         verticalAlignment: Text.AlignVCenter
         color: root.look.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
     }
     component Chip: TrailChip {
         horizontalPadding: 8
@@ -100,11 +99,10 @@ Item {
                     key: root.relay ? root.person : root.line.byId || ""
                     size: 15
                 }
-                PlainLabel {
+                Caption {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.person
                     color: root.relay ? root.look.ink : root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontCaption
                     font.weight: Font.DemiBold
                 }
             }
@@ -167,15 +165,14 @@ Item {
                     text: qsTr("%1 messages in %2").arg(root.count).arg(root.project)
                     color: root.look.ink
                     font.weight: Font.Medium
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
-                PlainLabel {
+                Footnote {
                     visible: root.count > 1 && root.person.length > 0
                     width: Math.min(implicitWidth, said.widest)
                     text: root.person
                     color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
                 MentionText {
                     visible: root.count <= 1 && !handed.active && root.text.length > 0

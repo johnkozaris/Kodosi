@@ -292,13 +292,11 @@ Item {
                                             smooth: true
                                         }
                                     }
-                                    PlainLabel {
+                                    Footnote {
                                         Layout.fillWidth: true
                                         text: tab.title
                                         color: tab.selected || tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                        font.pixelSize: KodosiTheme.fontFootnote
                                         font.weight: Font.Medium
-                                        elide: Text.ElideRight
                                     }
                                 }
                             }
@@ -362,7 +360,7 @@ Item {
                 standardButtons: Dialog.Ok
                 PlainLabel {
                     width: 340
-                    wrapMode: Text.WordWrap
+                    wraps: true
                     text: qsTr("Passkeys aren’t available here. On the site, choose another option like a code or approval in its app.")
                         + "\n\n" + (root.browser.ownSignIns === true ? sharedTag.explanation
                             : qsTr("For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session."))
@@ -473,11 +471,10 @@ Item {
                 spacing: 5
 
                 AgentMark { kind: Models.Agents.kindNamed(root.browser.last ? root.browser.last.agent : ""); size: 14 }
-                PlainLabel {
+                Caption {
                     Layout.fillWidth: true
                     text: root.browser.last ? root.browser.last.agent + " · " + root.browser.last.words : ""
                     color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontCaption
                     elide: Text.ElideMiddle
                 }
             }
@@ -748,14 +745,12 @@ Item {
                         height: name.implicitHeight + 2
                         radius: height / 2
                         color: person.tint
-                        PlainLabel {
+                        Caption {
                             id: name
                             anchors.centerIn: parent
                             width: Math.max(0, parent.width - 10)
                             text: person.peer ? person.peer.name : ""
                             color: KodosiTheme.onTint
-                            font.pixelSize: KodosiTheme.fontCaption
-                            elide: Text.ElideRight
                         }
                     }
                 }
@@ -778,7 +773,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.max(0, Math.min(implicitWidth, parent.width - 24))
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
+                wraps: true
                 leftPadding: 16
                 rightPadding: 16
                 topPadding: 9
@@ -958,7 +953,7 @@ Item {
                                 PlainLabel {
                                     width: parent.width
                                     text: pageDialog.message
-                                    wrapMode: Text.Wrap
+                                    wraps: true
                                 }
                             }
                         }

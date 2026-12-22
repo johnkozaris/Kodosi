@@ -61,7 +61,7 @@ Dialog {
             anchors.rightMargin: 22
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 6
-            wrapMode: Text.Wrap
+            wraps: true
             font.pixelSize: KodosiTheme.fontHeadline + 2
             font.weight: Font.DemiBold
             text: root.title

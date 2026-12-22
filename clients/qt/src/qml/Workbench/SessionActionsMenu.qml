@@ -39,15 +39,13 @@ KMenu {
         onTriggered: root.findRequested()
     }
     KMenuSeparator { visible: find.visible && !root.agentOnly }
-    PlainLabel {
+    Caption {
         visible: agentChanges.shown
         height: visible ? implicitHeight : 0
         leftPadding: 10
         topPadding: 4
         bottomPadding: 2
         text: agentChanges.shown ? Models.Agents.label(agentChanges.agent) : ""
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
         font.weight: Font.Medium
     }
     AgentChoiceMenu {

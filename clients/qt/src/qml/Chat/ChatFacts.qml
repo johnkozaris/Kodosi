@@ -113,14 +113,13 @@ Item {
             name: mark.icon || "ask"
             color: mark.ink
         }
-        PlainLabel {
+        Footnote {
             id: wordLabel
 
             anchors.verticalCenter: parent.verticalCenter
             visible: mark.named
             text: mark.word
             color: mark.ink
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
             Accessible.ignored: true
         }
@@ -143,12 +142,11 @@ Item {
 
         spacing: 6
 
-        PlainLabel {
+        Footnote {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 160)
             text: face.name
             color: face.ink
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
             elide: Text.ElideMiddle
         }
@@ -164,12 +162,11 @@ Item {
 
             HoverHandler { id: barsHover }
         }
-        PlainLabel {
+        Footnote {
             anchors.verticalCenter: parent.verticalCenter
             visible: face.level < 0 && face.effort.length > 0
             text: face.effort
             color: face.ink
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
         }
         ModeMark {
@@ -260,16 +257,14 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
 
-            PlainLabel {
+            Footnote {
                 text: usageLine.title
                 color: usageLine.look.ink
-                font.pixelSize: KodosiTheme.fontFootnote
             }
-            PlainLabel {
+            Caption {
                 visible: text.length > 0
                 text: usageLine.detail
                 color: usageLine.look.inkMuted
-                font.pixelSize: KodosiTheme.fontCaption
                 font.features: { "tnum": 1 }
             }
         }
@@ -415,25 +410,23 @@ Item {
                                 look: root.look
                                 limit: ({ used: root.facts.context ?? 0, level: root.facts.contextLevel || "normal" })
                             }
-                            PlainLabel {
+                            Footnote {
                                 id: contextWords
 
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: root.named
                                 text: qsTr("%1% context").arg(root.facts.context ?? 0)
                                 color: root.levelInk(root.facts.contextLevel || "", usageKey.ink)
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 font.features: { "tnum": 1 }
                             }
-                            PlainLabel {
+                            Footnote {
                                 id: contextPercent
 
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: !root.named
                                 text: qsTr("%1%").arg(root.facts.context ?? 0)
                                 color: root.levelInk(root.facts.contextLevel || "", usageKey.ink)
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 font.features: { "tnum": 1 }
                             }
@@ -451,35 +444,32 @@ Item {
                                 look: root.look
                                 limit: root.limit
                             }
-                            PlainLabel {
+                            Footnote {
                                 id: limitWords
 
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: root.named
                                 text: qsTr("%1 %2%").arg(root.limit ? root.limit.window : "").arg(root.limit ? root.limit.used : 0)
                                 color: root.levelInk(root.limit ? root.limit.level : "", usageKey.ink)
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 font.features: { "tnum": 1 }
                             }
-                            PlainLabel {
+                            Footnote {
                                 id: limitPercent
 
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: !root.named
                                 text: qsTr("%1%").arg(root.limit ? root.limit.used : 0)
                                 color: root.levelInk(root.limit ? root.limit.level : "", usageKey.ink)
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.Medium
                                 font.features: { "tnum": 1 }
                             }
                         }
-                        PlainLabel {
+                        Footnote {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: !root.context && root.limit === null
                             text: root.spentWords
                             color: usageKey.ink
-                            font.pixelSize: KodosiTheme.fontFootnote
                             font.weight: Font.Medium
                             font.features: { "tnum": 1 }
                         }
@@ -593,11 +583,10 @@ Item {
                                     border.width: 1.5
                                     border.color: root.look.inkMuted
 
-                                    PlainLabel {
+                                    Caption {
                                         anchors.centerIn: parent
                                         text: "$"
                                         color: root.look.inkMuted
-                                        font.pixelSize: KodosiTheme.fontCaption
                                         font.weight: Font.DemiBold
                                     }
                                 }
@@ -654,11 +643,10 @@ Item {
                         name: "sync"
                         color: root.look.inkMuted
                     }
-                    PlainLabel {
+                    Footnote {
                         anchors.verticalCenter: parent.verticalCenter
                         text: String(root.facts.background ?? 0)
                         color: root.look.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
                     }
                 }
             }

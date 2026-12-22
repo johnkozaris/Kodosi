@@ -250,13 +250,12 @@ ColumnLayout {
             spacing: 16
 
             PlainLabel {
-                Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.showing
                 color: KodosiTheme.inkMuted
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("On the new phone, open Kodosi and sign in. Then choose Scan the code on your computer.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             ScanCode {
                 Layout.alignment: Qt.AlignHCenter
@@ -266,12 +265,11 @@ ColumnLayout {
                 rows: Models.Devices.offerQr
                 Accessible.name: qsTr("QR code for the new phone")
             }
-            PlainLabel {
+            Footnote {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.showing
                 color: KodosiTheme.inkFaint
-                font.pixelSize: KodosiTheme.fontFootnote
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("Waiting for the phone")
             }
@@ -284,7 +282,6 @@ ColumnLayout {
                 size: 48
             }
             PlainLabel {
-                Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.phase === "approved" || offer.phase === "ended"
                 font.pixelSize: KodosiTheme.fontHeadline + 2
@@ -293,25 +290,23 @@ ColumnLayout {
                 text: offer.phase === "ended" ? qsTr("This code no longer works.")
                     : Models.Devices.offerDetail.length > 0 ? qsTr("%1 is approved.").arg(Models.Devices.offerDetail)
                     : qsTr("The device is approved.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             PlainLabel {
-                Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.phase === "approved"
                 color: KodosiTheme.inkMuted
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("It can use your sessions and projects now.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             PlainLabel {
-                Layout.fillWidth: true
                 Layout.preferredWidth: 340
                 visible: offer.phase === "failed"
                 color: KodosiTheme.danger
                 horizontalAlignment: Text.AlignHCenter
                 text: Models.Devices.offerDetail
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             KButton {
                 Layout.alignment: Qt.AlignHCenter
@@ -336,7 +331,7 @@ ColumnLayout {
             color: KodosiTheme.inkMuted
             text: qsTr("It gets all your sessions, projects and friends. Approve it only if you have that device with you.")
             width: 380
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     KDialog {
@@ -352,7 +347,7 @@ ColumnLayout {
             color: KodosiTheme.inkMuted
             text: qsTr("The recovery key that you have now stops working.")
             width: 340
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     KDialog {
@@ -370,10 +365,9 @@ ColumnLayout {
             width: 400
 
             PlainLabel {
-                Layout.fillWidth: true
                 color: KodosiTheme.inkMuted
                 text: qsTr("Keep it in a safe place, such as a password manager. It approves a new device when you have no other device. Kodosi does not show it again.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             // Selection copy would bypass the sensitive clipboard formats.
             PlainLabel {
@@ -418,7 +412,7 @@ ColumnLayout {
             text: revoke.removesRecoveryKey ? qsTr("The recovery key stops working. You can make a new one.")
                 : Models.Devices.hasRecoveryKey ? qsTr("It loses access until you approve it again. Kodosi does not undo what it already did. If it was lost or stolen, also make a new recovery key.")
                 : qsTr("It loses access until you approve it again. Kodosi does not undo what it already did.")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

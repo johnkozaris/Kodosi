@@ -56,14 +56,12 @@ KKey {
             name: Models.Devices.computerIcons[root.group.computerId || ""] || "machines"
             color: KodosiTheme.inkFaint
         }
-        PlainLabel {
+        Footnote {
             Layout.fillWidth: true
             Layout.maximumWidth: Math.ceil(implicitWidth)
             text: root.group.computerTitle || ""
             color: root.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.DemiBold
-            elide: Text.ElideRight
         }
         KIcon {
             visible: root.group.computerOffline === true

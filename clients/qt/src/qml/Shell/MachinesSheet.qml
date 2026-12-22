@@ -178,7 +178,6 @@ KSheet {
                                     text: row.modelData.label
                                     color: row.modelData.online === true ? KodosiTheme.ink : KodosiTheme.inkMuted
                                     font.weight: Font.Medium
-                                    elide: Text.ElideRight
                                 }
                                 BreathingDot {
                                     Layout.rightMargin: 12
@@ -193,10 +192,8 @@ KSheet {
                                     color: KodosiTheme.inkFaint
                                 }
                             }
-                            background: Rectangle {
-                                radius: KodosiTheme.radiusLg
-                                color: KodosiTheme.alpha(KodosiTheme.ink, !row.selected && row.hovered ? 0.06 : 0)
-                            }
+                            radius: KodosiTheme.radiusLg
+                            fill: KodosiTheme.alpha(KodosiTheme.ink, !row.selected && row.hovered ? 0.06 : 0)
 
                             onClicked: root.shown = modelData.deviceId
                         }
@@ -239,25 +236,20 @@ KSheet {
                                 text: root.machine.label || ""
                                 font.pixelSize: KodosiTheme.fontTitle
                                 font.weight: Font.DemiBold
-                                elide: Text.ElideRight
                             }
-                            PlainLabel {
+                            Footnote {
                                 Layout.fillWidth: true
                                 visible: text.length > 0
                                 text: root.machine.kind || ""
-                                color: KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
                             }
                         }
                         BreathingDot {
                             visible: !!root.power.busy
                             color: KodosiTheme.glowOrange
                         }
-                        PlainLabel {
+                        Footnote {
                             visible: !!root.power.busy
                             text: root.power.busy === "testing" ? qsTr("Checking…") : qsTr("Waking…")
-                            color: KodosiTheme.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
                         }
                         KButton {
                             text: qsTr("Wake")
@@ -343,23 +335,19 @@ KSheet {
                             Layout.minimumHeight: 28
                             spacing: 8
 
-                            PlainLabel {
+                            Caption {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: 4
                                 text: qsTr("Agents")
-                                color: KodosiTheme.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption
                                 font.weight: Font.Medium
                             }
                             BreathingDot {
                                 visible: root.launcher.checkingUpdates === true
                                 color: KodosiTheme.glowOrange
                             }
-                            PlainLabel {
+                            Footnote {
                                 visible: root.launcher.checkingUpdates === true
                                 text: qsTr("Checking…")
-                                color: KodosiTheme.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
                             }
                             KButton {
                                 compact: true
@@ -427,11 +415,9 @@ KSheet {
                                         visible: agentRow.updating
                                         color: KodosiTheme.glowOrange
                                     }
-                                    PlainLabel {
+                                    Footnote {
                                         visible: agentRow.updating
                                         text: qsTr("Updating…")
-                                        color: KodosiTheme.inkMuted
-                                        font.pixelSize: KodosiTheme.fontFootnote
                                     }
                                     StatusSign {
                                         visible: !agentRow.running && agentRow.upToDate
@@ -464,9 +450,8 @@ KSheet {
                                 spacing: 10
 
                                 PlainLabel {
-                                    Layout.fillWidth: true
                                     text: failedRow.modelData.message || ""
-                                    wrapMode: Text.WordWrap
+                                    wraps: true
                                     padding: 10
                                     leftPadding: 12
                                     font.pixelSize: KodosiTheme.fontFootnote
@@ -535,7 +520,7 @@ KSheet {
             width: 340
             color: KodosiTheme.inkMuted
             text: [qsTr("Its sessions pause until it wakes."), sleep.warning].filter(part => part.length > 0).join("\n\n")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     MachineQuestion {
@@ -551,7 +536,7 @@ KSheet {
             width: 340
             color: KodosiTheme.inkMuted
             text: qsTr("Kodosi puts it to sleep, then wakes it.")
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

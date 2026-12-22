@@ -132,24 +132,22 @@ Item {
                     solid: key.selected
                     color: key.selected ? root.look.accentStrong : root.look.inkMuted
                 }
-                PlainLabel {
+                Footnote {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: key.words.length > 0
                     width: Math.min(implicitWidth, 160)
                     text: key.words
                     color: key.selected ? root.look.ink : root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
                     font.weight: Font.Medium
                     elide: Text.ElideMiddle
                 }
-                PlainLabel {
+                Caption {
                     id: number
 
                     anchors.verticalCenter: parent.verticalCenter
                     visible: key.counted
                     text: String(key.count)
                     color: root.look.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
             }
             PlainLabel {

@@ -106,12 +106,11 @@ KSheet {
                 visible: root.stage === "computer"
             }
             PlainLabel {
-                Layout.fillWidth: true
                 visible: root.stage === "failed"
                 text: Models.AppState.error
                 color: KodosiTheme.danger
                 horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             ColumnLayout {
                 Layout.fillWidth: true
@@ -125,13 +124,10 @@ KSheet {
                     font.weight: Font.DemiBold
                     horizontalAlignment: Text.AlignHCenter
                 }
-                PlainLabel {
-                    Layout.fillWidth: true
+                Footnote {
                     text: qsTr("Share a session or make a project.")
-                    color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
                     horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
             }
             Item { Layout.fillHeight: true }

@@ -235,7 +235,6 @@ Item {
                             text: root.session.name || ""
                             color: root.look.ink
                             font.weight: Font.DemiBold
-                            elide: Text.ElideRight
                         }
                     }
                     CanvasSwitch {

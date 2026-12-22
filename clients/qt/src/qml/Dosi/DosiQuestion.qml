@@ -68,14 +68,13 @@ Item {
                     program: root.session ? root.session.program || "" : ""
                     session: root.session
                 }
-                PlainLabel {
+                Footnote {
                     width: parent.width - (mark.visible ? 26 : 0)
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.row.question || ""
                     color: KodosiTheme.ink
-                    font.pixelSize: KodosiTheme.fontFootnote
                     font.weight: Font.DemiBold
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
             }
             Flow {

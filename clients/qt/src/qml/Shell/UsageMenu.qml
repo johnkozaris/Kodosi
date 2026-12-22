@@ -42,14 +42,13 @@ KMenu {
         Accessible.role: Accessible.Grouping
         Accessible.name: qsTr("Usage")
 
-        PlainLabel {
+        Footnote {
             visible: root.sections.length === 0
             leftPadding: 8
             height: 30
             verticalAlignment: Text.AlignVCenter
             text: qsTr("No plan limits to show")
             color: KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontFootnote
         }
         Repeater {
             model: root.sections
@@ -97,11 +96,10 @@ KMenu {
                             program: section.modelData.agent
                             size: 15
                         }
-                        PlainLabel {
+                        Caption {
                             anchors.verticalCenter: parent.verticalCenter
                             text: Models.Agents.label(section.modelData.agent)
                             color: KodosiTheme.inkMuted
-                            font.pixelSize: KodosiTheme.fontCaption
                             font.weight: Font.Medium
                         }
                     }
@@ -113,7 +111,7 @@ KMenu {
                         Repeater {
                             model: section.grouped ? [] : section.windows
 
-                            delegate: PlainLabel {
+                            delegate: Caption {
                                 required property var modelData
 
                                 width: root.column
@@ -121,11 +119,8 @@ KMenu {
                                 text: modelData.scope && modelData.minutes ? modelData.scope + "\n" + modelData.period : modelData.window
                                 maximumLineCount: 2
                                 Accessible.name: modelData.window
-                                color: KodosiTheme.inkFaint
-                                font.pixelSize: KodosiTheme.fontCaption
                                 fontSizeMode: Text.HorizontalFit
                                 minimumPixelSize: Math.round(KodosiTheme.fontCaption * 0.8)
-                                elide: Text.ElideRight
                             }
                         }
                     }
@@ -151,12 +146,8 @@ KMenu {
                         Keys.onReturnPressed: clicked()
                         Keys.onEnterPressed: clicked()
 
-                        background: Rectangle {
-                            radius: KodosiTheme.radiusSm
-                            color: account.hovered || account.visualFocus ? KodosiTheme.mix(KodosiTheme.lifted, KodosiTheme.ink, 0.06) : "transparent"
-
-                            Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
-                        }
+                        radius: KodosiTheme.radiusSm
+                        fill: account.hovered || account.visualFocus ? KodosiTheme.mix(KodosiTheme.lifted, KodosiTheme.ink, 0.06) : "transparent"
                         contentItem: Item {
                             opacity: account.stale ? 0.55 : 1
 
@@ -177,7 +168,6 @@ KMenu {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: account.width - 16 - 29 - Math.max(1, section.columns.length) * root.column - 10
                                     text: account.modelData.title
-                                    color: KodosiTheme.ink
                                     font.weight: Font.Medium
                                     elide: Text.ElideMiddle
                                 }
@@ -190,15 +180,13 @@ KMenu {
                                 Repeater {
                                     model: section.grouped ? section.columns : []
 
-                                    delegate: PlainLabel {
+                                    delegate: Caption {
                                         required property var modelData
                                         width: root.column
                                         height: 20
                                         horizontalAlignment: Text.AlignHCenter
                                         verticalAlignment: Text.AlignVCenter
                                         text: modelData.period
-                                        color: KodosiTheme.inkFaint
-                                        font.pixelSize: KodosiTheme.fontCaption
                                     }
                                 }
                             }
@@ -218,14 +206,12 @@ KMenu {
                                         width: groups.width
                                         height: Math.max(label.implicitHeight, gauges.height)
 
-                                        PlainLabel {
+                                        Footnote {
                                             id: label
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: parent.width - gauges.width - 8
-                                            color: KodosiTheme.inkMuted
-                                            font.pixelSize: KodosiTheme.fontFootnote
                                             text: group.modelData
-                                            wrapMode: Text.Wrap
+                                            wraps: true
                                         }
                                         Row {
                                             id: gauges
@@ -287,7 +273,6 @@ KMenu {
             font.features: { "tnum": 1 }
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: Math.round(KodosiTheme.fontCaption2 * 0.75)
-            elide: Text.ElideRight
         }
     }
 }

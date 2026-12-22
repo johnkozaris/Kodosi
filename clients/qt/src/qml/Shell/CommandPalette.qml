@@ -133,20 +133,17 @@ KSheet {
                         visible: query.text.length === 0
                         text: qsTr("Go to a session, a project or a person")
                         color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontBody
                     }
                 }
                 Keycap { text: "esc" }
             }
         }
-        PlainLabel {
+        Footnote {
             Layout.fillWidth: true
             Layout.topMargin: 14
             Layout.bottomMargin: 24
             visible: root.results.length === 0
             text: qsTr("Nothing matches.")
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
             horizontalAlignment: Text.AlignHCenter
         }
         ListView {
@@ -162,15 +159,13 @@ KSheet {
             spacing: 1
             ScrollBar.vertical: KScrollBar {}
             section.property: "group"
-            section.delegate: PlainLabel {
+            section.delegate: Caption {
                 required property string section
 
                 width: ListView.view.width
                 height: 28
                 leftPadding: 12
                 text: section
-                color: KodosiTheme.inkFaint
-                font.pixelSize: KodosiTheme.fontCaption
                 font.weight: Font.Medium
                 verticalAlignment: Text.AlignBottom
                 bottomPadding: 4
@@ -205,13 +200,10 @@ KSheet {
                             size: 24
                         }
                     }
-                    PlainLabel { text: entry.modelData.title; font.weight: Font.Medium; elide: Text.ElideRight; Layout.maximumWidth: 300 }
-                    PlainLabel {
+                    PlainLabel { text: entry.modelData.title; font.weight: Font.Medium; Layout.maximumWidth: 300 }
+                    Footnote {
                         Layout.fillWidth: true
                         text: entry.modelData.detail || ""
-                        color: KodosiTheme.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                        elide: Text.ElideRight
                     }
                     Keycap { Layout.rightMargin: 8; visible: entry.highlighted; glyph: "return" }
                 }

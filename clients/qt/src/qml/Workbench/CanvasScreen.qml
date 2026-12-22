@@ -108,17 +108,15 @@ Item {
             }
             Item { Layout.fillWidth: true }
         }
-        PlainLabel {
-            Layout.fillWidth: true
+        Footnote {
             Layout.leftMargin: 12
             Layout.rightMargin: 12
             Layout.bottomMargin: 6
             visible: !root.controlled && !root.controls && root.pictured
             text: qsTr("%1 does not allow control. Allow it in Kodosi's settings there.").arg(root.computer)
             color: KodosiTheme.caution
-            font.pixelSize: KodosiTheme.fontFootnote
             font.weight: Font.Medium
-            wrapMode: Text.Wrap
+            wraps: true
         }
         Rectangle {
             id: surface
@@ -300,12 +298,11 @@ Item {
                             mood: "resting"
                             still: true
                         }
-                        PlainLabel {
+                        Footnote {
                             visible: !!marker.box?.note
                             Layout.maximumWidth: Math.max(0, Math.min(172, surface.width - 70))
                             text: marker.box?.note || ""
                             color: KodosiTheme.ink
-                            font.pixelSize: KodosiTheme.fontFootnote
                             wrapMode: Text.Wrap
                             maximumLineCount: 3
                         }

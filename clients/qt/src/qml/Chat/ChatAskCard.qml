@@ -135,12 +135,11 @@ Item {
                     name: root.ask.icon || "tools"
                     color: root.look.inkFaint
                 }
-                PlainLabel {
+                Footnote {
                     Layout.fillWidth: true
                     text: root.ask.title || ""
                     color: root.look.ink
                     font.family: "monospace"
-                    font.pixelSize: KodosiTheme.fontFootnote
                     wrapMode: Text.WrapAnywhere
 
                     ToolTip.visible: titleHover.hovered
@@ -161,12 +160,10 @@ Item {
                     name: "agents"
                     color: root.look.inkFaint
                 }
-                PlainLabel {
+                Caption {
                     Layout.fillWidth: true
                     text: root.ask.helper || ""
                     color: root.look.inkFaint
-                    font.pixelSize: KodosiTheme.fontCaption
-                    elide: Text.ElideRight
                 }
             }
             CodeWell {
@@ -214,15 +211,14 @@ Item {
                     text: root.ask.sessionOnly ? qsTr("Allow %1 for this session").arg(root.ask.always || "")
                         : qsTr("Always %1").arg(root.ask.always || "")
 
-                    contentItem: PlainLabel {
+                    contentItem: Footnote {
                         id: offer
 
                         text: always.text
                         color: always.foreground
                         font.family: root.ask.alwaysCode ? "monospace" : KodosiTheme.fontFamily
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.weight: Font.DemiBold
-                        wrapMode: Text.Wrap
+                        wraps: true
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -274,7 +270,6 @@ Item {
                     text: root.ask.topics || ""
                     color: root.look.ink
                     font.weight: Font.DemiBold
-                    elide: Text.ElideRight
                 }
             }
             Flickable {
@@ -421,17 +416,15 @@ Item {
                                                         text: option.modelData.label
                                                         color: option.on ? root.look.ink : root.look.inkMuted
                                                         font.weight: Font.DemiBold
-                                                        wrapMode: Text.WordWrap
+                                                        wraps: true
                                                     }
-                                                    PlainLabel {
+                                                    Footnote {
                                                         width: parent.width
                                                         visible: text.length > 0
                                                         text: option.modelData.description
                                                         color: root.look.inkFaint
-                                                        font.pixelSize: KodosiTheme.fontFootnote
-                                                        wrapMode: Text.WordWrap
+                                                        wraps: true
                                                         maximumLineCount: 3
-                                                        elide: Text.ElideRight
                                                     }
                                                 }
                                                 KIcon {

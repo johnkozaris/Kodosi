@@ -82,10 +82,8 @@ KSheet {
                         visible: name.activeFocus
                     }
                 }
-                PlainLabel {
+                Footnote {
                     text: Models.Agents.label(root.session.program || "")
-                    color: KodosiTheme.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
                 }
             }
             KIconButton {
@@ -155,13 +153,10 @@ KSheet {
                 }
             }
         }
-        PlainLabel {
-            Layout.fillWidth: true
-            color: KodosiTheme.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
+        Footnote {
             text: root.session.message || ""
             visible: !!root.session.message
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
     KDialog {
@@ -181,7 +176,7 @@ KSheet {
             color: KodosiTheme.inkMuted
             text: qsTr("The session keeps running. The owner can share it with you again.")
             width: 340
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

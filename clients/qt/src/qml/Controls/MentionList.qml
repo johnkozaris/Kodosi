@@ -47,7 +47,7 @@ Item {
                     AgentMark { visible: suggestion.modelData.kind === "terminal"; program: suggestion.modelData.program; size: 22 }
                 }
                 PlainLabel { text: suggestion.modelData.name; color: root.look.ink; font.weight: Font.Medium }
-                PlainLabel { Layout.fillWidth: true; text: suggestion.modelData.detail; color: root.look.inkFaint; font.pixelSize: KodosiTheme.fontCaption; elide: Text.ElideRight }
+                Caption { Layout.fillWidth: true; text: suggestion.modelData.detail; color: root.look.inkFaint }
             }
             background: Item {
                 Bezel {

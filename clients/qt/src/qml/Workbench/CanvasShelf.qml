@@ -77,23 +77,19 @@ KScrollView {
                         }
                         BreathingDot { x: parent.width - 4; y: -3; size: 7; color: KodosiTheme.glowOrange; visible: card.fresh }
                     }
-                    PlainLabel {
+                    Footnote {
                         width: card.width
                         text: card.modelData.name
                         color: card.modelData.missing === true ? KodosiTheme.inkFaint : KodosiTheme.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
                         font.weight: Font.Medium
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideMiddle
                     }
-                    PlainLabel {
+                    Caption {
                         width: card.width
                         text: card.modelData.missing === true ? qsTr("Missing")
                             : FileKinds.name(card.modelData.kind, card.modelData.view) + " · " + FileKinds.size(card.modelData.bytes || 0)
-                        color: KodosiTheme.inkFaint
-                        font.pixelSize: KodosiTheme.fontCaption
                         horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
                     }
                 }
                 background: Item {}

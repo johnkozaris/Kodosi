@@ -412,7 +412,6 @@ ColumnLayout {
                                 visible: mark.selected
                                 text: mark.title
                                 color: mark.modelData.installed ? root.look.ink : root.look.inkMuted
-                                font.pixelSize: KodosiTheme.fontBody
                                 font.weight: Font.DemiBold
                             }
                         }
@@ -464,14 +463,13 @@ ColumnLayout {
                             name: "chevron-left"
                             color: more.hovered ? root.look.ink : root.look.inkMuted
                         }
-                        PlainLabel {
+                        Footnote {
                             id: folded
 
                             anchors.centerIn: parent
                             visible: !root.showsAll
                             text: "+" + tabsRow.hidden
                             color: more.hovered ? root.look.ink : root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
                             font.weight: Font.DemiBold
                         }
                     }
@@ -530,13 +528,11 @@ ColumnLayout {
                         spacing: 5
 
                         KIcon { anchors.verticalCenter: parent.verticalCenter; size: KodosiTheme.scaled(13); name: Models.Devices.computerIcons[root.computer] || "machines"; color: root.look.inkMuted }
-                        PlainLabel {
+                        Footnote {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, 150)
                             text: root.computerName
-                            elide: Text.ElideRight
                             color: computerKey.hovered || computerKey.open ? root.look.ink : root.look.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
                         }
                         KIcon {
                             anchors.verticalCenter: parent.verticalCenter
@@ -548,12 +544,7 @@ ColumnLayout {
                             Behavior on rotation { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
                         }
                     }
-                    background: Rectangle {
-                        radius: KodosiTheme.radiusSm
-                        color: computerKey.hovered || computerKey.open ? root.look.bandHover : "transparent"
-
-                        Behavior on color { ColorAnimation { duration: KodosiTheme.motionHover } }
-                    }
+                    fill: computerKey.hovered || computerKey.open ? root.look.bandHover : "transparent"
                 }
                 KIcon {
                     anchors.verticalCenter: parent.verticalCenter
@@ -562,26 +553,23 @@ ColumnLayout {
                     name: Models.Devices.computerIcons[""]
                     color: root.look.inkMuted
                 }
-                PlainLabel {
+                Footnote {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !root.picksComputer
                     text: qsTr("This computer")
                     color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
                 }
-                PlainLabel {
+                Footnote {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.offline
                     text: "·"
                     color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
                 }
-                PlainLabel {
+                Footnote {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.offline
                     text: qsTr("Offline")
                     color: root.look.caution
-                    font.pixelSize: KodosiTheme.fontFootnote
                 }
                 KButton {
                     anchors.verticalCenter: parent.verticalCenter
@@ -742,12 +730,11 @@ ColumnLayout {
                                 lit: root.look.accent
                                 unlit: KodosiTheme.alpha(root.look.ink, 0.2)
                             }
-                            PlainLabel {
+                            Footnote {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: root.contextLabel.length > 0
                                 text: root.contextLabel
                                 color: root.look.inkMuted
-                                font.pixelSize: KodosiTheme.fontFootnote
                                 font.weight: Font.DemiBold
                             }
                             KIcon {
@@ -987,24 +974,21 @@ ColumnLayout {
                         onClicked: newAccount.submit()
                     }
                 }
-                PlainLabel {
+                Footnote {
                     Layout.fillWidth: true
                     Layout.leftMargin: 40
                     text: newAccount.slug.length === 0 ? qsTr("%1 asks you to sign in the first time.").arg(root.agentLabel)
                         : newAccount.base + "-" + newAccount.slug
                     color: KodosiTheme.inkFaint
                     font.family: newAccount.slug.length === 0 ? Application.font.family : "monospace"
-                    font.pixelSize: KodosiTheme.fontFootnote
                     elide: Text.ElideMiddle
                 }
-                PlainLabel {
-                    Layout.fillWidth: true
+                Footnote {
                     Layout.leftMargin: 40
                     visible: root.launcher.accountError.length > 0
                     text: root.launcher.accountError
                     color: KodosiTheme.caution
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    wrapMode: Text.WordWrap
+                    wraps: true
                 }
             }
         }
@@ -1110,14 +1094,10 @@ ColumnLayout {
                             Layout.fillWidth: true
                             text: qsTr("Fast mode")
                             font.weight: Font.Medium
-                            elide: Text.ElideRight
                         }
-                        PlainLabel {
-                            Layout.fillWidth: true
+                        Footnote {
                             text: qsTr("Answers faster and costs more.")
-                            color: KodosiTheme.inkMuted
-                            font.pixelSize: KodosiTheme.fontFootnote
-                            wrapMode: Text.WordWrap
+                            wraps: true
                         }
                     }
                     KSwitch {

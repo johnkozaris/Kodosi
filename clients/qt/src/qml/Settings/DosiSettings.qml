@@ -75,11 +75,9 @@ ColumnLayout {
                 font.pixelSize: KodosiTheme.fontTitle
                 font.weight: Font.DemiBold
             }
-            PlainLabel {
+            Footnote {
                 Layout.fillWidth: true
                 text: qsTr("Your personal assistant in Kodosi")
-                color: KodosiTheme.inkMuted
-                font.pixelSize: KodosiTheme.fontFootnote
             }
         }
         SegmentedPill {
@@ -149,12 +147,9 @@ ColumnLayout {
             Layout.rightMargin: 4
             spacing: 6
 
-            PlainLabel {
-                Layout.fillWidth: true
+            Caption {
                 text: qsTr("Dosi uses these from your next message.")
-                color: KodosiTheme.inkFaint
-                font.pixelSize: KodosiTheme.fontCaption
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             Row {
                 spacing: 4
@@ -170,11 +165,10 @@ ColumnLayout {
                     name: "check"
                     color: KodosiTheme.ready
                 }
-                PlainLabel {
+                Caption {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Saved")
                     color: KodosiTheme.ready
-                    font.pixelSize: KodosiTheme.fontCaption
                 }
             }
         }
@@ -218,9 +212,8 @@ ColumnLayout {
         PlainLabel {
             required property var modelData
 
-            Layout.fillWidth: true
             text: modelData.message
-            wrapMode: Text.WordWrap
+            wraps: true
             padding: 10
             leftPadding: 12
             font.pixelSize: KodosiTheme.fontFootnote
@@ -333,7 +326,7 @@ ColumnLayout {
                 }
             }
         }
-        PlainLabel {
+        Caption {
             Layout.fillWidth: true
             Layout.leftMargin: 4
             Layout.rightMargin: 4
@@ -344,17 +337,15 @@ ColumnLayout {
                 .arg((field.usage.bytes / 1024).toFixed(1))
                 .arg(field.usage.maxBytes / 1024) : ""
             color: field.usage && !field.usage.valid ? KodosiTheme.danger : KodosiTheme.inkFaint
-            font.pixelSize: KodosiTheme.fontCaption
         }
         RowLayout {
             Layout.fillWidth: true
             visible: field.file.message.length > 0
 
             PlainLabel {
-                Layout.fillWidth: true
                 text: field.file.message
                 color: KodosiTheme.danger
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             KButton {
                 compact: true

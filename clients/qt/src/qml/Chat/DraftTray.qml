@@ -188,12 +188,11 @@ Flickable {
                         name: "doc"
                         color: root.look.inkMuted
                     }
-                    PlainLabel {
+                    Footnote {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(0, Math.min(implicitWidth, KodosiTheme.scaled(180), root.width - 40 - mark.width))
                         text: file.modelData.name
                         color: root.look.ink
-                        font.pixelSize: KodosiTheme.fontFootnote
                         elide: Text.ElideMiddle
                         Accessible.ignored: true
                     }

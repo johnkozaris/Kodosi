@@ -80,7 +80,6 @@ Item {
                         text: root.project.name || ""
                         font.pixelSize: KodosiTheme.fontHeadline
                         font.weight: Font.DemiBold
-                        elide: Text.ElideRight
 
                         TapHandler {
                             enabled: root.owner
@@ -176,7 +175,7 @@ Item {
                             ring: KodosiTheme.surface
                         }
                     }
-                    background: Rectangle { radius: 15; color: KodosiTheme.alpha(KodosiTheme.ink, peopleButton.hovered ? 0.07 : 0) }
+                    fill: KodosiTheme.alpha(KodosiTheme.ink, peopleButton.hovered ? 0.07 : 0)
                     onClicked: people.open()
 
                     KPopover {
@@ -190,7 +189,7 @@ Item {
                         contentItem: ColumnLayout {
                             spacing: 10
 
-                            PlainLabel { text: qsTr("In this project"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
+                            Caption { text: qsTr("In this project"); font.weight: Font.Medium }
                             Repeater {
                                 model: root.members
                                 delegate: RowLayout {
@@ -205,8 +204,8 @@ Item {
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 0
-                                        PlainLabel { Layout.fillWidth: true; text: member.self ? qsTr("%1 (you)").arg(member.fullName) : member.fullName; font.weight: Font.Medium; elide: Text.ElideRight }
-                                        PlainLabel { text: "@" + member.modelData.handle; color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption }
+                                        PlainLabel { Layout.fillWidth: true; text: member.self ? qsTr("%1 (you)").arg(member.fullName) : member.fullName; font.weight: Font.Medium }
+                                        Caption { text: "@" + member.modelData.handle }
                                     }
                                     Tag { visible: member.modelData.isOwner === true; text: qsTr("Owner") }
                                     KIconButton {
@@ -242,7 +241,7 @@ Item {
                                     }
                                 }
                             }
-                            PlainLabel { visible: root.owner; Layout.topMargin: 4; text: qsTr("Invite"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption; font.weight: Font.Medium }
+                            Caption { visible: root.owner; Layout.topMargin: 4; text: qsTr("Invite"); font.weight: Font.Medium }
                             Repeater {
                                 model: root.owner ? Models.People.friends.filter(friend => !root.members.some(member => member.userId === friend.userId)) : []
                                 delegate: RowLayout {
@@ -253,7 +252,7 @@ Item {
                                     spacing: 10
 
                                     PersonAvatar { name: candidate.fullName; key: candidate.modelData.userId; size: 28 }
-                                    PlainLabel { Layout.fillWidth: true; text: candidate.fullName; font.weight: Font.Medium; elide: Text.ElideRight }
+                                    PlainLabel { Layout.fillWidth: true; text: candidate.fullName; font.weight: Font.Medium }
                                     KButton {
                                         compact: true
                                         variant: KButton.Tinted
@@ -417,16 +416,13 @@ Item {
 
                                     KIcon { size: KodosiTheme.scaled(14); name: "friends"; color: KodosiTheme.inkMuted }
                                     PlainLabel {
-                                        Layout.fillWidth: true
                                         text: qsTr("%1 shares sessions here with friends only.").arg(friendOnlyNote.modelData.displayName || friendOnlyNote.modelData.handle)
                                         font.pixelSize: KodosiTheme.fontFootnote
-                                        wrapMode: Text.Wrap
+                                        wraps: true
                                     }
-                                    PlainLabel {
+                                    Footnote {
                                         visible: friendOnlyNote.asked
                                         text: qsTr("Request sent")
-                                        color: KodosiTheme.inkMuted
-                                        font.pixelSize: KodosiTheme.fontFootnote
                                     }
                                     KButton {
                                         visible: !friendOnlyNote.asked
@@ -514,10 +510,9 @@ Item {
                                                         spacing: 7
 
                                                         AgentMark { program: tab.session.program || ""; size: 18; asleep: !tab.selected; session: tab.session }
-                                                        PlainLabel {
+                                                        Footnote {
                                                             text: tab.session.name || qsTr("Session")
                                                             color: tab.selected ? tab.look.ink : tab.hovered ? KodosiTheme.ink : KodosiTheme.inkMuted
-                                                            font.pixelSize: KodosiTheme.fontFootnote
                                                             font.weight: Font.Medium
                                                         }
                                                         AvatarStack { visible: tab.viewers.length > 0; userIds: tab.viewers; size: 16; limit: 2; look: tab.selected ? tab.look : KodosiTheme.look; ring: tab.selected ? tab.look.bandSelected : KodosiTheme.well }
@@ -549,15 +544,13 @@ Item {
                                                 id: addMenu
                                                 KMenuItem { text: qsTr("New session"); iconName: "add"; onTriggered: root.newTerminal() }
                                                 KMenuSeparator { visible: root.mine.length > 0 }
-                                                PlainLabel {
+                                                Caption {
                                                     visible: root.mine.length > 0
                                                     height: visible ? implicitHeight : 0
                                                     leftPadding: 10
                                                     topPadding: 4
                                                     bottomPadding: 2
                                                     text: qsTr("Share one of mine")
-                                                    color: KodosiTheme.inkFaint
-                                                    font.pixelSize: KodosiTheme.fontCaption
                                                     font.weight: Font.Medium
                                                 }
                                                 Instantiator {
@@ -724,7 +717,7 @@ Item {
                                                     ColumnLayout {
                                                         Layout.fillWidth: true
                                                         spacing: 2
-                                                        PlainLabel { Layout.fillWidth: true; text: card.summary || card.session.name || ""; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                                                        PlainLabel { Layout.fillWidth: true; text: card.summary || card.session.name || ""; font.weight: Font.DemiBold }
                                                         RowLayout {
                                                             spacing: 5
                                                             KIcon { size: KodosiTheme.scaled(11); name: Models.Devices.computerIcons[card.session.hostDeviceId || ""] || "machines"; color: KodosiTheme.inkFaint }
@@ -847,7 +840,7 @@ Item {
         PlainLabel {
             width: 340
             color: KodosiTheme.inkMuted
-            wrapMode: Text.WordWrap
+            wraps: true
             text: root.owner ? qsTr("Kodosi deletes the chat and tasks for everyone. The sessions keep running.") : qsTr("You lose its sessions, chat and tasks.")
         }
     }

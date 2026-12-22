@@ -43,12 +43,10 @@ Item {
         StatusSign { session: root.sign }
         PlainLabel {
             id: label
-            Layout.fillWidth: true
             Layout.maximumWidth: 520
             text: root.text
-            wrapMode: Text.WordWrap
+            wraps: true
             maximumLineCount: 3
-            elide: Text.ElideRight
         }
         KButton {
             compact: true

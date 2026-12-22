@@ -40,17 +40,14 @@ Item {
         anchors.rightMargin: 6
         spacing: 8
 
-        PlainLabel {
-            Layout.fillWidth: true
+        Footnote {
             text: root.outside
                 ? qsTr("%1 started by hand doesn't see Kodosi. Start it from Kodosi next time.")
                     .arg(Models.Agents.label(root.session.program || ""))
                 : root.noteText
             color: root.look.inkMuted
-            font.pixelSize: KodosiTheme.fontFootnote
-            wrapMode: Text.WordWrap
+            wraps: true
             maximumLineCount: root.outside ? 2 : 3
-            elide: Text.ElideRight
         }
         KIconButton {
             Accessible.name: qsTr("Dismiss")

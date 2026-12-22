@@ -217,11 +217,10 @@ ColumnLayout {
                 Accessible.name: placeholderText
             }
             PlainLabel {
-                Layout.fillWidth: true
                 Layout.preferredWidth: 330
                 color: KodosiTheme.inkMuted
                 text: qsTr("Copying just mail.example.com excludes sign-ins for example.com.")
-                wrapMode: Text.WordWrap
+                wraps: true
             }
             RowLayout {
                 PlainLabel {
@@ -237,11 +236,10 @@ ColumnLayout {
                 }
             }
             PlainLabel {
-                Layout.fillWidth: true
                 Layout.preferredWidth: 330
                 color: KodosiTheme.inkMuted
                 text: root.signInNotice
-                wrapMode: Text.WordWrap
+                wraps: true
             }
         }
     }
@@ -259,7 +257,7 @@ ColumnLayout {
             color: KodosiTheme.inkMuted
             text: qsTr("Sites forget you in your private sessions on this computer, and open pages reload.")
             width: 380
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }

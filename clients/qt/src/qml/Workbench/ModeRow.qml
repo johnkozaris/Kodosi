@@ -17,12 +17,10 @@ Item {
     Accessible.role: Accessible.Grouping
     Accessible.name: title
 
-    PlainLabel {
+    Caption {
         x: 14
         y: 10
         text: root.title
-        color: KodosiTheme.inkFaint
-        font.pixelSize: KodosiTheme.fontCaption
         font.weight: Font.Medium
     }
     ChoiceStrip {
@@ -35,15 +33,13 @@ Item {
         options: root.options
         onPicked: id => root.picked(id)
     }
-    PlainLabel {
+    Footnote {
         id: detail
 
         x: 14
         y: track.y + track.height + 8
         width: root.width - 28
         text: track.shown ? track.shown.detail : ""
-        color: KodosiTheme.inkMuted
-        font.pixelSize: KodosiTheme.fontFootnote
-        wrapMode: Text.WordWrap
+        wraps: true
     }
 }

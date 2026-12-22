@@ -99,12 +99,10 @@ ColumnLayout {
             }
         }
     }
-    PlainLabel {
-        Layout.fillWidth: true
+    Footnote {
         color: KodosiTheme.danger
-        font.pixelSize: KodosiTheme.fontFootnote
         text: Models.ProviderFiles.error
         visible: root.inspection !== null && Models.ProviderFiles.error.length > 0
-        wrapMode: Text.WordWrap
+        wraps: true
     }
 }

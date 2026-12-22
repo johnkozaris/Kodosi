@@ -18,12 +18,10 @@ Row {
         visible: root.installing
         color: KodosiTheme.glowOrange
     }
-    PlainLabel {
+    Footnote {
         anchors.verticalCenter: parent.verticalCenter
         visible: root.installing
         text: qsTr("Installing…")
-        color: KodosiTheme.inkMuted
-        font.pixelSize: KodosiTheme.fontFootnote
     }
     KButton {
         visible: !root.installing

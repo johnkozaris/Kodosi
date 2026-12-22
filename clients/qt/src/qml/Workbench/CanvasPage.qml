@@ -144,11 +144,10 @@ LocalWebView {
                 mood: "resting"
                 still: true
             }
-            PlainLabel {
+            Footnote {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.askTitle
                 color: KodosiTheme.accentStrong
-                font.pixelSize: KodosiTheme.fontFootnote
                 font.weight: Font.DemiBold
             }
         }

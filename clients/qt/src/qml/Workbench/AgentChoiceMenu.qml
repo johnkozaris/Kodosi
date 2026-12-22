@@ -31,7 +31,7 @@ KMenu {
             }
         }
     }
-    PlainLabel {
+    Footnote {
         visible: root.note.length > 0
         width: root.availableWidth
         height: visible ? implicitHeight : 0
@@ -40,8 +40,6 @@ KMenu {
         topPadding: 6
         bottomPadding: 4
         text: root.note
-        wrapMode: Text.WordWrap
-        color: KodosiTheme.inkMuted
-        font.pixelSize: KodosiTheme.fontFootnote
+        wraps: true
     }
 }

@@ -65,7 +65,7 @@ KDialog {
             visible: root.refused
             text: root.reason
             color: KodosiTheme.inkMuted
-            wrapMode: Text.WordWrap
+            wraps: true
         }
         PlainLabel {
             width: parent.width
@@ -77,7 +77,7 @@ KDialog {
             visible: !root.refused
             text: root.trust
             color: KodosiTheme.inkMuted
-            wrapMode: Text.WordWrap
+            wraps: true
         }
     }
 }
