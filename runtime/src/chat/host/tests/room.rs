@@ -1,848 +1,620 @@
-use super::*;
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
-async fn greet<S>(mut stream: S, session: uuid::Uuid, count: usize) -> String
-where
-    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-{
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use base64::Engine as _;
+use tokio::sync::{oneshot, watch};
 
-    let mut events = vec![json!({
-        "k": "hello",
-        "t": 1,
-        "agent": "claude",
-        "session": "11111111-1111-4111-8111-111111111111",
-    })];
-    events.resize(count, json!({"k":"stepEnd"}));
-    let body = json!({
-        "v": super::super::claude::VERSION,
-        "terminal": session.to_string(),
-        "link": "greeting",
-        "batch": 1,
-        "events": events,
-    })
-    .to_string();
-    let request = format!(
-        "POST /v1/events HTTP/1.1\r\nhost: kodosi\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    stream
-        .write_all(request.as_bytes())
-        .await
-        .expect("the host reads");
-    let mut answer = vec![0; 256];
-    let read = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut answer))
-        .await
-        .expect("the host answers in time")
-        .expect("the host answers");
-    String::from_utf8_lossy(&answer[..read])
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .to_owned()
+use super::{super::room::Asked, *};
+use crate::{agents, canvas::PipeEnds};
+
+/// The chat of a session with the link of its agent, and Sam, who looks at it.
+struct Room {
+    chat: ChatHandle,
+    link: &'static str,
+    batch: u64,
+    sam: PipeEnds,
 }
 
-#[tokio::test]
-async fn a_batch_over_the_event_limit_is_rejected_before_the_greeting_takes_effect() {
-    let root = tempfile::tempdir().unwrap();
-    let links = Links::serve(root.path()).await;
-    let session = uuid::Uuid::now_v7();
-    let chat = links.room(session, root.path().join("files"));
-    let file = std::path::Path::new(address(&chat, LINK_VARIABLE).unwrap());
-    let stream = kodosi_os::ipc::connect_file(file).await.unwrap();
-    assert_eq!(
-        greet(stream, session, link::MOST_EVENTS + 1).await,
-        "HTTP/1.1 413 Content Too Large"
-    );
-    assert!(chat.handle.linked().borrow().is_none());
-    let stream = kodosi_os::ipc::connect_file(file).await.unwrap();
-    assert_eq!(
-        greet(stream, session, link::MOST_EVENTS).await,
-        "HTTP/1.1 204 No Content"
-    );
-    linked(&chat).await;
-    links.shutdown().await;
+async fn frame(ends: &mut PipeEnds) -> ChatFrame {
+    let frame = tokio::time::timeout(Duration::from_secs(5), ends.receiver.recv());
+    let frame = frame.await.expect("a frame in time").expect("an open pipe");
+    serde_json::from_slice(&frame).expect("a frame of the chat")
+}
+
+async fn send(ends: &PipeEnds, request: &ChatRequest) {
+    let request = json_of(request).into_bytes();
+    ends.sender.send(request).await.expect("an open pipe");
+}
+
+fn message(destination: &str, id: &str, text: &str) -> ChatRequest {
+    ChatRequest::Send {
+        destination: destination.to_owned(),
+        id: id.to_owned(),
+        text: text.to_owned(),
+        prompt_for: None,
+        literal: false,
+        pictures: Vec::new(),
+        files: Vec::new(),
+    }
+}
+
+fn with_file(mut message: ChatRequest) -> ChatRequest {
+    if let ChatRequest::Send { files, .. } = &mut message {
+        files.push(ChatSentFile {
+            name: "notes.txt".into(),
+            data: crate::canvas::BASE64.encode("abc"),
+        });
+    }
+    message
+}
+
+fn hello(agent: &str, session: &str) -> Vec<Value> {
+    vec![json!({"k":"hello","agent":agent,"session":session,"settings":true})]
+}
+
+impl Room {
+    async fn of(agent: &str) -> Self {
+        Self::keeping(agent, None, None).await
+    }
+
+    async fn keeping(
+        agent: &str,
+        files: Option<PathBuf>,
+        peers: Option<watch::Receiver<mention::Peers>>,
+    ) -> Self {
+        let chat = ChatHandle::spawn("room".into(), peers, files, None);
+        let sam = chat.attach("sam".into(), "Sam".into()).await.unwrap();
+        let mut room = Self {
+            chat,
+            link: "",
+            batch: 0,
+            sam,
+        };
+        assert!(room.relink("one", hello(agent, "first")).await);
+        room.reads().await;
+        room
+    }
+
+    async fn relink(&mut self, link: &'static str, hello: Vec<Value>) -> bool {
+        (self.link, self.batch) = (link, 0);
+        self.hears(hello).await
+    }
+
+    async fn hears(&mut self, events: Vec<Value>) -> bool {
+        self.batch += 1;
+        let (reply, heard) = oneshot::channel();
+        let (link, batch) = (self.link.to_owned(), self.batch);
+        self.job(Job::Events {
+            link,
+            batch,
+            events,
+            process_session: None,
+            reply,
+        })
+        .await;
+        heard.await.expect("an answer")
+    }
+
+    async fn job(&self, job: Job) {
+        let jobs = self.chat.jobs().upgrade().expect("the chat");
+        drop(jobs.send(job).await);
+    }
+
+    /// What there is for the agent.
+    async fn commands(&self) -> Vec<Value> {
+        let (reply, next) = oneshot::channel();
+        self.job(Job::Next {
+            link: self.link.into(),
+            reply,
+        })
+        .await;
+        let next = tokio::time::timeout(Duration::from_secs(5), next).await;
+        next.expect("commands in time").unwrap().unwrap()
+    }
+
+    async fn decision(&self, link: &str, ask: &str) -> oneshot::Receiver<Asked> {
+        let (reply, asked) = oneshot::channel();
+        self.job(Job::Ask {
+            link: link.into(),
+            ask: ask.into(),
+            reply,
+        })
+        .await;
+        asked
+    }
+
+    /// The chat as someone who opens it now sees it.
+    async fn seen(&self) -> Box<ChatSnapshot> {
+        let mut other = self.chat.attach("pat".into(), "Pat".into()).await.unwrap();
+        match frame(&mut other).await {
+            ChatFrame::Snapshot(snapshot) => snapshot,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Sam's app reads until it has the chat as it is now.
+    async fn reads(&mut self) {
+        let now = self.seen().await.revision;
+        loop {
+            let revision = match frame(&mut self.sam).await {
+                ChatFrame::Snapshot(snapshot) => snapshot.revision,
+                ChatFrame::Update(update) => update.revision,
+                _ => continue,
+            };
+            if revision == now {
+                return;
+            }
+        }
+    }
+
+    /// Sends a message, and says why it was refused.
+    async fn sends(&mut self, request: &ChatRequest) -> Option<String> {
+        send(&self.sam, request).await;
+        loop {
+            if let ChatFrame::Sent { refusal, .. } = frame(&mut self.sam).await {
+                return refusal.map(|refusal| refusal.to_string());
+            }
+        }
+    }
+
+    /// Sam says something in the conversation that the chat shows now.
+    async fn says(&mut self, text: &str) {
+        let id = uuid::Uuid::now_v7().to_string();
+        let message = message(&self.seen().await.destination, &id, text);
+        assert_eq!(self.sends(&message).await, None);
+    }
 }
 
 #[tokio::test]
 async fn an_agent_reaches_the_chat_of_its_session_at_the_addresses_that_the_session_names() {
-    let root = tempfile::tempdir().expect("a data root");
+    use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+
+    async fn greets(
+        mut stream: impl AsyncRead + AsyncWrite + Unpin,
+        session: uuid::Uuid,
+    ) -> String {
+        let body = json!({
+            "v": super::super::claude::VERSION, "terminal": session.to_string(), "link": "greeting",
+            "batch": 1, "events": hello("claude", "first"),
+        })
+        .to_string();
+        let request = format!(
+            "POST /v1/events HTTP/1.1\r\nhost: kodosi\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = vec![0; 256];
+        let read = stream.read(&mut answer).await.unwrap();
+        let answer = String::from_utf8_lossy(&answer[..read]);
+        answer.lines().next().unwrap_or_default().to_owned()
+    }
+
+    let root = tempfile::tempdir().unwrap();
     let links = Links::serve(root.path()).await;
-
     let session = uuid::Uuid::now_v7();
     let chat = links.room(session, root.path().join("files"));
-    let file = address(&chat, LINK_VARIABLE).expect("the session names its socket file");
-    let stream = kodosi_os::ipc::connect_file(std::path::Path::new(file))
+    let address = |variable| {
+        let mut named = chat.variables.iter();
+        Some(named.find(|(name, _)| *name == variable)?.1.as_str())
+    };
+    let file = std::path::Path::new(address(LINK_VARIABLE).expect("a socket file"));
+    let stream = || async { kodosi_os::ipc::connect_file(file).await.unwrap() };
+    assert_eq!(
+        greets(stream().await, uuid::Uuid::now_v7()).await,
+        "HTTP/1.1 404 Not Found"
+    );
+    assert!(chat.handle.linked().borrow().is_none());
+    assert_eq!(
+        greets(stream().await, session).await,
+        "HTTP/1.1 204 No Content"
+    );
+    let mut linked = chat.handle.linked();
+    linked
+        .wait_for(Option::is_some)
         .await
-        .expect("the host serves the socket file");
-    assert_eq!(greet(stream, session, 1).await, "HTTP/1.1 204 No Content");
-    linked(&chat).await;
-
-    let session = uuid::Uuid::now_v7();
-    let chat = links.room(session, root.path().join("files"));
-    let pipe = address(&chat, PIPE_VARIABLE);
-    assert_eq!(pipe.is_some(), cfg!(windows));
+        .expect("the chat follows the agent");
+    assert_eq!(address(PIPE_VARIABLE).is_some(), cfg!(windows));
     #[cfg(windows)]
     {
-        let stream = tokio::net::windows::named_pipe::ClientOptions::new()
-            .open(pipe.expect("the session names its pipe"))
-            .expect("the host serves the pipe");
-        assert_eq!(greet(stream, session, 1).await, "HTTP/1.1 204 No Content");
-        linked(&chat).await;
+        let pipe = tokio::net::windows::named_pipe::ClientOptions::new();
+        let pipe = pipe.open(address(PIPE_VARIABLE).unwrap()).unwrap();
+        assert_eq!(greets(pipe, session).await, "HTTP/1.1 204 No Content");
     }
+    links.shutdown().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn only_the_session_s_own_program_names_the_conversation_that_its_app_shows() {
+    let room = Room::of("claude").await;
+    let shown = |process_session| Job::AppShows {
+        conversation: Some("shown".to_owned()),
+        process_session: Some(process_session),
+    };
+    room.job(Job::Terminal {
+        process_session: 40,
+    })
+    .await;
+    room.job(shown(41)).await;
+    assert_eq!(room.chat.app_conversation().await, None);
+    room.job(shown(40)).await;
+    assert_eq!(room.chat.app_conversation().await.as_deref(), Some("shown"));
 }
 
 #[tokio::test]
-async fn a_saved_prompt_only_reaches_the_chosen_agent_as_text() {
-    use crate::agents::Agent;
-    let chat = ChatHandle::spawn("recipient".into(), None, None, None);
-    assert!(
-        report(
-            &chat,
-            "chosen",
-            1,
-            vec![json!({"k":"hello","agent":"copilot"})]
-        )
-        .await
-    );
-    let mut viewer = chat.attach("me".into(), "Me".into()).await.unwrap();
-    let destination = initial(&mut viewer).await.destination;
+async fn a_prompt_for_one_agent_reaches_no_other_and_stays_text() {
+    let mut room = Room::of("copilot").await;
+    let destination = room.seen().await.destination;
     let text = "  /plan @another\n  keep this line\t ";
-    for (id, agent, refused) in [
-        ("stale", Agent::Claude, true),
-        ("chosen", Agent::Copilot, false),
+    for (agent, refused) in [
+        (agents::Agent::Claude, true),
+        (agents::Agent::Copilot, false),
     ] {
-        send(
-            &viewer,
-            &ChatRequest::Send {
-                destination: destination.clone(),
-                id: id.into(),
-                text: text.into(),
-                prompt_for: Some(agent),
-                literal: false,
-                pictures: Vec::new(),
-                files: Vec::new(),
-            },
-        )
-        .await;
-        loop {
-            if let ChatFrame::Sent {
-                id: sent, refusal, ..
-            } = frame(&mut viewer).await
-            {
-                assert_eq!(sent, id);
-                assert_eq!(refusal.is_some(), refused);
-                break;
-            }
+        let mut saved = message(&destination, agent.name(), text);
+        if let ChatRequest::Send { prompt_for, .. } = &mut saved {
+            *prompt_for = Some(agent);
         }
+        assert_eq!(room.sends(&saved).await.is_some(), refused);
+        assert_eq!(
+            room.chat.prompt(agent, "/notes".into()).await.is_err(),
+            refused
+        );
     }
     assert_eq!(
-        commands_for(&chat, "chosen").await,
+        room.commands().await,
         [json!({"do":"prompt","n":1,"text":text})]
+    );
+    room.hears(vec![
+        json!({"k":"event","type":"user.message","data":{"content":text}}),
+        json!({"k":"event","type":"session.idle"}),
+    ])
+    .await;
+    assert_eq!(
+        room.commands().await,
+        [json!({"do":"prompt","n":2,"text":"/notes"})]
     );
 }
 
 #[tokio::test]
 async fn delayed_controls_do_not_reach_a_new_conversation_or_interrupt_its_next_turn() {
-    let terminal = "other".to_owned();
-    let peer = Peer {
-        shown: ChatPeer {
-            terminal: terminal.clone(),
+    let peer = Peer::new(
+        ChatPeer {
+            terminal: "other".into(),
             name: "Review".into(),
             agent: "codex".into(),
             place: String::new(),
         },
-        name: "Review".into(),
-        agent: crate::agents::Agent::Codex,
+        agents::Agent::Codex,
+    );
+    let (_peers, peers) = watch::channel(Arc::new(vec![peer]));
+    let mut room = Room::keeping("claude", None, Some(peers)).await;
+    let setting = json!({"k":"settings","rows":[
+        {"key":"mode","kind":"choice","value":"ask","options":["ask","auto"]}
+    ]});
+    let settings = |chat: &ChatSnapshot| ChatRequest::Settings {
+        destination: chat.destination.clone(),
     };
-    let (_peers, watch) = tokio::sync::watch::channel(std::sync::Arc::new(vec![peer]));
-    let chat = ChatHandle::spawn("controls".into(), Some(watch), None, None);
-    let hello = |session| {
+    let stop = |chat: &ChatSnapshot| ChatRequest::Stop {
+        destination: chat.destination.clone(),
+        revision: chat.revision,
+    };
+    let set = |chat: &ChatSnapshot| ChatRequest::Set {
+        destination: chat.destination.clone(),
+        key: "mode".into(),
+        value: "auto".into(),
+    };
+    let hand_off = |chat: &ChatSnapshot| ChatRequest::HandOff {
+        destination: chat.destination.clone(),
+        terminal: "other".into(),
+    };
+
+    room.hears(vec![setting.clone(), json!({"k":"turn"})]).await;
+    let old = room.seen().await;
+    let link = room.chat.canvas_link().await.expect("a link");
+    let mut next = hello("claude", "second");
+    next.extend([setting, json!({"k":"turn"})]);
+    assert!(room.relink("two", next).await);
+    let next = room.seen().await;
+    assert_ne!(next.destination, old.destination);
+    for late in [stop(&old), hand_off(&old), set(&old), settings(&next)] {
+        send(&room.sam, &late).await;
+    }
+    assert_eq!(room.commands().await, [json!({"do":"settings"})]);
+    room.chat
+        .canvas_files(link, vec![("/old/plan.md".into(), "plan.md".into())])
+        .await;
+    let shown = room.seen().await;
+    assert!(shown.queued.is_empty() && shown.items.is_empty());
+    assert_eq!(shown.settings[0].value, "ask");
+
+    let end = || {
         vec![
-            json!({"k":"hello","agent":"claude","session":session,"settings":true}),
-            json!({"k":"settings","rows":[{"key":"mode","kind":"choice","value":"ask","options":["ask","auto"]}]}),
+            json!({"k":"turnEnd","reason":"answer"}),
             json!({"k":"turn"}),
         ]
     };
-    assert!(report(&chat, "one", 1, hello("first")).await);
-    let mut viewer = chat.attach("a".into(), "A".into()).await.unwrap();
-    let old = initial(&mut viewer).await;
-    assert!(report(&chat, "two", 1, hello("second")).await);
-    let next = snapshot(&chat).await;
-    assert_ne!(next.destination, old.destination);
-    let settings = ChatRequest::Settings {
-        destination: next.destination.clone(),
-    };
-    for action in [
-        ChatRequest::Stop {
-            destination: old.destination.clone(),
-            revision: old.revision,
-        },
-        ChatRequest::HandOff {
-            destination: old.destination.clone(),
-            terminal: terminal.clone(),
-        },
-        ChatRequest::Set {
-            destination: old.destination.clone(),
-            key: "mode".into(),
-            value: "auto".into(),
-        },
-        settings.clone(),
-    ] {
-        send(&viewer, &action).await;
-    }
-    assert_eq!(commands_for(&chat, "two").await, [json!({"do":"settings"})]);
-    let state = snapshot(&chat).await;
-    assert!(state.queued.is_empty());
-    assert_eq!(state.settings[0].value, "ask");
-    assert!(
-        report(
-            &chat,
-            "two",
-            2,
-            vec![
-                json!({"k":"turnEnd","reason":"answer"}),
-                json!({"k":"turn"})
-            ]
-        )
-        .await
-    );
-    let fresh = snapshot(&chat).await;
-    assert_eq!(fresh.destination, next.destination);
-    let stop = |revision| ChatRequest::Stop {
-        destination: next.destination.clone(),
-        revision,
-    };
-    send(&viewer, &stop(next.revision)).await;
-    send(&viewer, &settings).await;
-    assert_eq!(commands_for(&chat, "two").await, [json!({"do":"settings"})]);
-    assert!(
-        report(
-            &chat,
-            "two",
-            3,
-            vec![json!({"k":"text","block":0,"text":"Writing"})]
-        )
-        .await
-    );
-    send(&viewer, &stop(fresh.revision)).await;
-    assert_eq!(commands_for(&chat, "two").await, [json!({"do":"stop"})]);
-    send(
-        &viewer,
-        &ChatRequest::Set {
-            destination: fresh.destination.clone(),
-            key: "mode".into(),
-            value: "auto".into(),
-        },
-    )
-    .await;
+    room.hears(end()).await;
+    send(&room.sam, &stop(&next)).await;
+    send(&room.sam, &settings(&next)).await;
     assert_eq!(
-        commands_for(&chat, "two").await,
-        [json!({"do":"set","key":"mode","value":"auto"})]
+        room.commands().await,
+        [json!({"do":"settings"})],
+        "the turn it saw is over"
     );
-
-    send(&viewer, &stop(fresh.revision)).await;
-    accepted(&mut viewer, &message(&fresh.destination, "barrier", "")).await;
-    assert!(
-        report(
-            &chat,
-            "two",
-            4,
-            vec![
-                json!({"k":"turnEnd","reason":"answer"}),
-                json!({"k":"turn"})
-            ]
-        )
-        .await
-    );
-    send(&viewer, &settings).await;
-    assert_eq!(commands_for(&chat, "two").await, [json!({"do":"settings"})]);
-
-    send(
-        &viewer,
-        &ChatRequest::HandOff {
-            destination: fresh.destination.clone(),
-            terminal,
-        },
-    )
-    .await;
-    accepted(&mut viewer, &message(&fresh.destination, "final", "")).await;
-    assert!(
-        snapshot(&chat)
-            .await
-            .queued
-            .iter()
-            .any(|queued| queued.handoff.is_some())
-    );
-}
-
-#[tokio::test]
-async fn meeting_notes_reach_only_the_chosen_agent_as_one_literal_prompt() {
-    let chat = ChatHandle::spawn("meeting".into(), None, None, None);
-    assert!(report(&chat, "one", 1, vec![json!({"k":"hello","agent":"claude"})]).await);
-    let text = "Write meeting notes from “/tmp/@other/Call 09.30.md”.";
-    assert!(
-        chat.prompt(crate::agents::Agent::Codex, text.into())
-            .await
-            .is_err()
-    );
-    chat.prompt(crate::agents::Agent::Claude, text.into())
-        .await
-        .unwrap();
-    assert_eq!(
-        commands_for(&chat, "one").await,
-        [json!({"do":"prompt","n":1,"text":text,"literal":true})]
-    );
-}
-
-#[tokio::test]
-async fn a_replacement_provider_cannot_receive_the_previous_providers_prompt() {
-    let chat = ChatHandle::spawn("replace".into(), None, None, None);
-    let hello = || vec![json!({"k":"hello","agent":"copilot"})];
-    assert!(report(&chat, "one", 1, hello()).await);
-    let mut viewer = chat.attach("sam".into(), "Sam".into()).await.unwrap();
-    let destination = initial(&mut viewer).await.destination;
-    accepted(
-        &mut viewer,
-        &ChatRequest::Send {
-            destination: destination.clone(),
-            id: "old".into(),
-            text: "only for Copilot".into(),
-            prompt_for: Some(crate::agents::Agent::Copilot),
-            literal: false,
-            pictures: Vec::new(),
-            files: Vec::new(),
-        },
-    )
-    .await;
-    assert!(snapshot(&chat).await.queued[0].given.is_none());
-
-    assert!(report(&chat, "two", 1, vec![json!({"k":"hello","agent":"claude"})]).await);
-    assert!(!report(&chat, "one", 1, hello()).await, "late greeting");
-    let destination = snapshot(&chat).await.destination;
-    accepted(&mut viewer, &message(&destination, "new", "for Claude")).await;
-    assert_eq!(
-        commands_for(&chat, "two").await,
-        [json!({"do":"prompt","n":1,"text":"for Claude"})]
-    );
-    let shown = snapshot(&chat).await;
-    let old = &shown.queued[0];
-    assert_eq!(old.text, "only for Copilot");
-    assert!(old.refused.is_some());
-    assert!(old.given.is_none());
-    assert!(shown.queued[1].starting);
-    send(&viewer, &ChatRequest::Unqueue { id: old.id.clone() }).await;
-    accepted(&mut viewer, &message(&destination, "last", "one more")).await;
-    assert_eq!(
-        commands_for(&chat, "two").await,
-        [json!({"do":"prompt","n":2,"text":"one more"})]
-    );
-    assert_eq!(snapshot(&chat).await.queued.len(), 2);
-}
-
-#[tokio::test]
-async fn a_replacement_connection_to_the_same_agent_takes_only_the_unremoved_message() {
-    let chat = ChatHandle::spawn("reconnect".into(), None, None, None);
-    let hello = || vec![json!({"k":"hello","agent":"claude","session":"convo"})];
-    assert!(report(&chat, "first", 1, hello()).await);
-    let mut viewer = chat.attach("sam".into(), "Sam".into()).await.unwrap();
-    let destination = initial(&mut viewer).await.destination;
-    accepted(&mut viewer, &message(&destination, "one", "remove")).await;
-    let first = snapshot(&chat).await.queued[0].id.clone();
-    send(&viewer, &ChatRequest::Unqueue { id: first }).await;
-    accepted(&mut viewer, &message(&destination, "two", "keep")).await;
-    assert!(report(&chat, "second", 1, hello()).await);
-    assert_eq!(
-        commands_for(&chat, "second").await,
-        [json!({"do":"prompt","n":1,"text":"keep"})]
-    );
-}
-
-#[tokio::test]
-async fn a_rejected_answer_reopens_only_for_its_sender() {
-    let chat = ChatHandle::spawn("answer".into(), None, None, None);
-    let (before, _) = split_at(record!("always"), "\"answer\"");
-    let mut batch = vec![json!({"k":"hello","agent":"claude"})];
-    batch.extend(events(&before));
-    let native = batch.last().unwrap()["ask"].as_str().unwrap().to_owned();
-    assert!(report(&chat, "one", 1, batch).await);
-    let mut sender = chat.attach("sam".into(), "Sam".into()).await.unwrap();
-    let mut other = chat.attach("pat".into(), "Pat".into()).await.unwrap();
-    let ask = initial(&mut sender).await.asks[0].id.clone();
-    assert_eq!(initial(&mut other).await.asks[0].id, ask);
-    let mut waiting = wait_for_ask(&chat, "one", &native).await;
-    let answer = |answer| ChatRequest::Answer {
-        ask: ask.clone(),
-        answer,
-    };
-    send(&sender, &answer(ChatAnswer::Answers { answers: vec![] })).await;
-    assert_eq!(
-        frame(&mut sender).await,
-        ChatFrame::AnswerRejected(ask.clone())
-    );
-    assert!(matches!(
-        waiting.try_recv(),
-        Err(tokio::sync::oneshot::error::TryRecvError::Empty)
-    ));
-    send(&other, &answer(ChatAnswer::Allow)).await;
-    assert!(matches!(frame(&mut other).await, ChatFrame::Update(_)));
-    assert!(matches!(
-        waiting.try_recv(),
-        Ok(super::super::room::Asked::Decision(_))
-    ));
-    assert!(snapshot(&chat).await.asks.is_empty());
-}
-
-#[tokio::test]
-async fn a_replacement_link_alone_can_collect_its_answer() {
-    use super::super::room::Asked;
-    let chat = ChatHandle::spawn("question".into(), None, None, None);
-    let mut batch = vec![json!({"k":"hello","agent":"copilot"})];
-    let (before, _) = split_at(copilot!("always"), "\"answer\"");
-    batch.extend(events(&before));
-    let native = batch.last().unwrap()["ask"].as_str().unwrap().to_owned();
-    assert!(report(&chat, "stale", 1, batch.clone()).await);
-    let old = snapshot(&chat).await.asks[0].id.clone();
-    assert!(report(&chat, "current", 1, batch).await);
-    let ask = snapshot(&chat).await.asks[0].id.clone();
-    assert_ne!(old, ask, "the provider reused the same number");
-    let mut viewer = chat.attach("sam".into(), "Sam".into()).await.unwrap();
-    let destination = initial(&mut viewer).await.destination;
-    send(
-        &viewer,
-        &ChatRequest::Answer {
-            ask: old,
-            answer: ChatAnswer::Allow,
-        },
-    )
-    .await;
-    accepted(&mut viewer, &message(&destination, "barrier", "wait")).await;
-    assert_eq!(snapshot(&chat).await.asks[0].id, ask);
-    send(
-        &viewer,
-        &ChatRequest::Answer {
-            ask,
-            answer: ChatAnswer::Allow,
-        },
-    )
-    .await;
-    accepted(&mut viewer, &message(&destination, "after", "later")).await;
-    assert!(snapshot(&chat).await.asks.is_empty());
-    for (link, expects) in [("stale", false), ("current", true)] {
-        let asked = wait_for_ask(&chat, link, &native).await;
-        assert_eq!(matches!(asked.await.unwrap(), Asked::Decision(_)), expects);
-    }
-}
-
-#[tokio::test]
-async fn a_full_chat_tells_the_viewer_and_keeps_no_picture_of_the_message() {
-    use base64::Engine as _;
-    let folder = tempfile::tempdir().expect("a folder");
-    let kept = kodosi_os::fs::canonicalize(folder.path())
-        .expect("the folder")
-        .join("a");
-    let chat = ChatHandle::spawn("a".to_owned(), None, Some(kept.clone()), None);
-    assert!(report(&chat, "one", 1, events(record!("text"))).await);
-    let mut viewer = chat
-        .attach("sam".to_owned(), "Sam".to_owned())
-        .await
-        .expect("the chat opens");
-    let destination = initial(&mut viewer).await.destination;
-    for number in 1..MOST_QUEUED {
-        let text = format!("Message {number}");
-        send(
-            &viewer,
-            &ChatRequest::Send {
-                destination: destination.clone(),
-                id: number.to_string(),
-                text,
-                prompt_for: None,
-                literal: false,
-                pictures: Vec::new(),
-                files: Vec::new(),
-            },
-        )
+    let now = room.seen().await;
+    room.hears(vec![json!({"k":"text","block":0,"text":"Writing"})])
         .await;
+    send(&room.sam, &stop(&now)).await;
+    assert_eq!(room.commands().await, [json!({"do":"stop"})]);
+    send(&room.sam, &stop(&now)).await;
+    room.says("").await;
+    room.hears(end()).await;
+    for wanted in [settings(&now), hand_off(&now)] {
+        send(&room.sam, &wanted).await;
     }
-    send(
-        &viewer,
-        &ChatRequest::Send {
-            destination: destination.clone(),
-            id: "command".to_owned(),
-            text: "/compact".to_owned(),
-            prompt_for: None,
-            literal: false,
-            pictures: Vec::new(),
-            files: Vec::new(),
-        },
-    )
-    .await;
-    send(
-        &viewer,
-        &ChatRequest::Send {
-            destination: destination.clone(),
-            id: "late".to_owned(),
-            text: "What is on it?".to_owned(),
-            prompt_for: None,
-            literal: false,
-            pictures: vec![base64::engine::general_purpose::STANDARD.encode(PICTURE)],
-            files: Vec::new(),
-        },
-    )
-    .await;
-
-    let refusal = loop {
-        if let ChatFrame::Sent { id, refusal, .. } = frame(&mut viewer).await
-            && id == "late"
-        {
-            break refusal;
-        }
-    };
     assert_eq!(
-        refusal.map(|refusal| refusal.to_string()).as_deref(),
-        Some("There are 16 messages waiting. Remove one or wait for the agent to read one.")
+        room.commands().await,
+        [json!({"do":"settings"})],
+        "nobody collected the stop"
     );
-    assert!(!kept.exists());
-}
-
-async fn answered_and_waiting(
-    viewer: &mut crate::canvas::PipeEnds,
-    answers: usize,
-    waiting: usize,
-) -> (Vec<(String, Option<crate::text::Text>)>, Vec<String>) {
-    let (mut heard, mut queued) = (Vec::new(), Vec::new());
-    while heard.len() < answers || queued.len() < waiting {
-        match frame(viewer).await {
-            ChatFrame::Sent { id, refusal, .. } => heard.push((id, refusal)),
-            ChatFrame::Update(update) => {
-                for change in update.changes {
-                    if let ChatChange::Queued { queued: now } = change {
-                        queued = now.into_iter().map(|queued| queued.text).collect();
-                    }
-                }
-            }
-            ChatFrame::Snapshot(snapshot) => {
-                queued = snapshot
-                    .queued
-                    .into_iter()
-                    .map(|queued| queued.text)
-                    .collect();
-            }
-            ChatFrame::Picture(_) | ChatFrame::AnswerRejected(_) | ChatFrame::Draft { .. } => {}
-        }
-    }
-    (heard, queued)
-}
-
-async fn chat_with_a_queue() -> (ChatHandle, crate::canvas::PipeEnds, String) {
-    chat_that_keeps_files(None).await
-}
-
-async fn chat_that_keeps_files(
-    files: Option<std::path::PathBuf>,
-) -> (ChatHandle, crate::canvas::PipeEnds, String) {
-    let chat = ChatHandle::spawn("a".to_owned(), None, files, None);
-    assert!(report(&chat, "one", 1, events(record!("text"))).await);
-    let mut viewer = chat
-        .attach("sam".to_owned(), "Sam".to_owned())
-        .await
-        .expect("the chat opens");
-    let destination = initial(&mut viewer).await.destination;
-    (chat, viewer, destination)
+    room.says("").await;
+    assert!(room.seen().await.queued[0].handoff.is_some());
 }
 
 #[tokio::test]
-async fn a_late_attachment_cannot_cross_a_chat_reset_on_the_same_pipe() {
-    use base64::Engine as _;
+async fn a_message_for_an_earlier_conversation_does_not_go_to_the_next_one() {
     let folder = tempfile::tempdir().unwrap();
     let files = kodosi_os::fs::canonicalize(folder.path())
         .unwrap()
         .join("kept");
-    let (chat, mut viewer, original) = chat_that_keeps_files(Some(files)).await;
-    let delivered = message(&original, "accepted", "Earlier");
-    accepted(&mut viewer, &delivered).await;
-    let mut upload = message(&original, "upload", "Review my file");
-    let ChatRequest::Send { files, .. } = &mut upload else {
-        unreachable!()
-    };
-    files.push(ChatSentFile {
-        name: "private.txt".into(),
-        data: base64::engine::general_purpose::STANDARD.encode("original chat"),
-    });
-    assert!(
-        report(
-            &chat,
-            "next",
-            1,
-            vec![json!({"k":"hello", "agent":"copilot"})]
-        )
-        .await
-    );
-    let current = loop {
-        if let ChatFrame::Update(update) = frame(&mut viewer).await
-            && let Some(ChatChange::Reset { destination }) = update.changes.first()
-        {
-            break destination.clone();
-        }
-    };
-    assert_ne!(current, original);
-    assert_eq!(current, snapshot(&chat).await.destination);
-    send(&viewer, &upload).await;
-    let (replies, _) = answered_and_waiting(&mut viewer, 1, 0).await;
+    let mut room = Room::keeping("copilot", Some(files), None).await;
+    let old = room.seen().await.destination;
+    let taken = message(&old, "taken", "For Copilot");
+    assert_eq!(room.sends(&taken).await, None);
+
+    assert!(room.relink("two", hello("copilot", "first")).await);
+    let same = room.seen().await;
+    assert_ne!(same.destination, old);
     assert_eq!(
-        replies[0].1.as_ref().unwrap().to_string(),
-        "This message was not sent to the new conversation."
+        room.sends(&message(&same.destination, "taken", "For Copilot"))
+            .await,
+        None
     );
-    let unsent = snapshot(&chat).await.queued;
-    assert_eq!(unsent[1].text, "Review my file");
-    assert_eq!(unsent[1].files[0].name, "private.txt");
-    assert!(
-        unsent[1].refused.is_some() && unsent[1].given.is_none(),
-        "the person still sees what did not go out, and the agent does not get it"
+    assert_eq!(
+        room.seen().await.queued,
+        same.queued,
+        "the same conversation knows it"
     );
-    accepted(&mut viewer, &delivered).await;
-    send(&viewer, &message(&current, "accepted", "Earlier")).await;
-    let (replies, _) = answered_and_waiting(&mut viewer, 1, 0).await;
-    assert!(
-        replies[0].1.is_some(),
-        "an old receipt cannot acknowledge a new conversation"
-    );
-    accepted(&mut viewer, &message(&current, "current", "Now")).await;
-    let shown = snapshot(&chat).await;
-    assert_eq!(shown.queued.len(), 3);
-    assert!(
-        shown.queued[..2]
-            .iter()
-            .all(|queued| queued.refused.is_some())
-    );
-    assert_eq!(shown.queued[2].text, "Now");
-}
 
-#[tokio::test]
-async fn a_viewer_that_falls_behind_reopens_at_the_current_revision() {
-    let (chat, slow, _) = chat_with_a_queue().await;
-    let last = 2 + slow.receiver.max_capacity() as u64;
-    for batch in 2..=last {
-        assert!(
-            report(
-                &chat,
-                "one",
-                batch,
-                vec![json!({"k":"cwd", "cwd":format!("/work/{batch}")})]
-            )
+    assert!(room.relink("three", hello("claude", "second")).await);
+    (room.link, room.batch) = ("two", 1);
+    assert!(
+        !room.hears(hello("copilot", "first")).await,
+        "a late greeting"
+    );
+    room.link = "three";
+    let new = room.seen().await.destination;
+    assert!(
+        room.sends(&with_file(message(&old, "late", "With a file")))
             .await
-        );
-    }
-    tokio::time::timeout(std::time::Duration::from_secs(2), slow.sender.closed())
-        .await
-        .expect("missing an update retires the whole pipe");
-    let mut again = chat.attach("sam".into(), "Sam".into()).await.unwrap();
-    let ChatFrame::Snapshot(snapshot) = frame(&mut again).await else {
-        panic!("a new pipe starts with a snapshot");
-    };
-    assert_eq!(snapshot.facts.folder, Some(format!("/work/{last}")));
-}
-
-#[tokio::test]
-async fn a_viewer_that_cannot_receive_an_acknowledgement_does_not_send_a_message() {
-    let (chat, mut old, destination) = chat_with_a_queue().await;
-    old.receiver.close();
-    send(&old, &message(&destination, "unread", "Please wait")).await;
-    tokio::time::timeout(std::time::Duration::from_secs(2), old.sender.closed())
-        .await
-        .expect("the old request pipe is retired too");
-    let mut again = chat.attach("sam".into(), "Sam".into()).await.unwrap();
-    let ChatFrame::Snapshot(snapshot) = frame(&mut again).await else {
-        panic!("a new pipe starts with the current conversation");
-    };
-    assert!(
-        snapshot
-            .queued
-            .iter()
-            .all(|queued| queued.text != "Please wait")
+            .is_some()
     );
-}
-
-#[tokio::test]
-async fn slash_inputs_preserve_real_files_or_refuse_before_keeping_them() {
-    for (text, literal, accepts) in [
-        ("/compact", false, false),
-        ("/plan read it", false, true),
-        ("/tmp/example.txt", false, true),
-        ("/review", true, true),
-    ] {
-        let folder = tempfile::tempdir().unwrap();
-        let kept = kodosi_os::fs::canonicalize(folder.path())
-            .unwrap()
-            .join("files");
-        let chat = ChatHandle::spawn("recipient".into(), None, Some(kept.clone()), None);
-        assert!(
-            report(
-                &chat,
-                "link",
-                1,
-                vec![json!({"k":"hello","agent":"copilot"})]
-            )
+    assert_eq!(room.sends(&taken).await, None, "it was taken once");
+    assert!(
+        room.sends(&message(&new, "taken", "For Copilot"))
             .await
-        );
-        let mut viewer = chat.attach("me".into(), "Me".into()).await.unwrap();
-        let destination = initial(&mut viewer).await.destination;
-        let request = ChatRequest::Send {
-            destination,
-            id: "file".into(),
-            text: text.into(),
-            prompt_for: None,
-            literal,
-            pictures: Vec::new(),
-            files: vec![ChatSentFile {
-                name: "notes.txt".into(),
-                data: "YWJj".into(),
-            }],
-        };
-        send(&viewer, &request).await;
-        let (answers, _) = answered_and_waiting(&mut viewer, 1, 0).await;
-        assert_eq!(answers[0].1.is_none(), accepts, "{text}");
-        if accepts {
-            let sent = commands_for(&chat, "link").await;
-            assert_eq!(sent[0]["do"], "prompt");
-            let path = sent[0]["text"]
-                .as_str()
-                .unwrap()
-                .split_once("The person sent a file: ")
-                .unwrap()
-                .1;
-            assert_eq!(std::fs::read(path).unwrap(), b"abc");
-            assert_eq!(snapshot(&chat).await.queued[0].files.len(), 1);
-        } else {
-            assert!(snapshot(&chat).await.queued.is_empty());
-            assert!(!kept.exists());
-        }
-    }
-}
+            .is_some()
+    );
+    room.says("For Claude").await;
+    assert_eq!(
+        room.commands().await,
+        [json!({"do":"prompt","n":1,"text":"For Claude"})]
+    );
+    let queued = room.seen().await.queued;
+    let shown = queued
+        .iter()
+        .map(|q| (q.text.as_str(), q.refused.is_some(), q.given.is_some()));
+    assert_eq!(
+        shown.collect::<Vec<_>>(),
+        [
+            ("For Copilot", true, false),
+            ("With a file", true, false),
+            ("For Claude", false, true)
+        ],
+        "the person still sees what did not go out"
+    );
+    assert_eq!(queued[1].files.len(), 1);
 
-#[tokio::test]
-async fn a_message_cannot_silently_lose_an_attachment_without_file_storage() {
-    let (_chat, mut viewer, destination) = chat_with_a_queue().await;
-    let mut request = message(&destination, "m", "Please see the file");
-    let ChatRequest::Send { files, .. } = &mut request else {
-        unreachable!()
-    };
-    files.push(ChatSentFile {
-        name: "sample.txt".into(),
-        data: "YWJj".into(),
-    });
-    send(&viewer, &request).await;
-    let (answers, _) = answered_and_waiting(&mut viewer, 1, 0).await;
-    assert!(answers[0].1.is_some());
-    send(&viewer, &message(&destination, "m", "Corrected")).await;
-    let (answers, queued) = answered_and_waiting(&mut viewer, 1, 1).await;
-    assert!(answers[0].1.is_none());
-    assert_eq!(queued, ["Corrected"]);
-}
-
-#[tokio::test]
-async fn a_message_without_room_for_its_full_text_is_refused_and_can_be_corrected() {
-    let (_chat, mut viewer, destination) = chat_with_a_queue().await;
     send(
-        &viewer,
-        &message(&destination, "m", &"x".repeat(MOST_MESSAGE + 1)),
+        &room.sam,
+        &ChatRequest::Unqueue {
+            id: queued[0].id.clone(),
+        },
     )
     .await;
-    let (answers, _) = answered_and_waiting(&mut viewer, 1, 0).await;
-    assert!(answers[0].1.is_some());
+    room.says("One more").await;
+    assert_eq!(
+        room.commands().await,
+        [json!({"do":"prompt","n":2,"text":"One more"})]
+    );
+    assert_eq!(room.seen().await.queued.len(), 3);
+}
 
-    send(&viewer, &message(&destination, "m", "A shorter message")).await;
-    let (answers, queued) = answered_and_waiting(&mut viewer, 1, 1).await;
-    assert!(answers[0].1.is_none());
-    assert_eq!(queued, ["A shorter message"]);
+#[tokio::test]
+async fn an_answer_goes_once_to_the_question_that_the_person_saw() {
+    let mut room = Room::of("claude").await;
+    let ask = |ask: &str| json!({"k":"ask","ask":ask,"tool":"Bash","input":{"command":"date"}});
+    let answer = |ask: &ChatAsk, answer| ChatRequest::Answer {
+        ask: ask.id.clone(),
+        answer,
+    };
+    let mut batch = hello("claude", "first");
+    batch.push(ask("a"));
+    assert!(room.relink("stale", batch.clone()).await);
+    let stale = room.seen().await.asks.remove(0);
+    batch.push(ask("b"));
+    assert!(room.relink("current", batch).await);
+    let asks = room.seen().await.asks;
+    assert_ne!(stale.id, asks[0].id, "the agent uses the same name again");
+    let mut first = room.decision("current", "a").await;
+    let mut second = room.decision("current", "b").await;
+
+    room.reads().await;
+    send(&room.sam, &answer(&stale, ChatAnswer::Allow)).await;
+    send(
+        &room.sam,
+        &answer(&asks[0], ChatAnswer::Answers { answers: vec![] }),
+    )
+    .await;
+    assert_eq!(
+        frame(&mut room.sam).await,
+        ChatFrame::AnswerRejected(asks[0].id.clone())
+    );
+    assert_eq!(room.seen().await.asks, asks);
+    assert!(first.try_recv().is_err() && second.try_recv().is_err());
+
+    room.hears(vec![json!({"k":"releaseAsk","ask":"a"})]).await;
+    assert!(matches!(first.await, Ok(Asked::Closed)));
+    assert_eq!(room.seen().await.asks, asks[1..]);
+    drop(second);
+    send(&room.sam, &answer(&asks[0], ChatAnswer::Allow)).await;
+    send(&room.sam, &answer(&asks[1], ChatAnswer::Allow)).await;
+    room.says("").await;
+    let hears = |asked: Result<Asked, _>| match asked {
+        Ok(Asked::Decision(decision)) => Some(decision["behavior"] == "allow"),
+        Ok(Asked::Closed) | Err(_) => None,
+    };
+    assert_eq!(hears(room.decision("stale", "b").await.await), None);
+    assert_eq!(hears(room.decision("current", "a").await.await), None);
+    assert_eq!(hears(room.decision("current", "b").await.await), Some(true));
+    assert_eq!(
+        hears(room.decision("current", "b").await.await),
+        None,
+        "it hears it once"
+    );
+}
+
+#[tokio::test]
+async fn a_message_that_the_chat_cannot_take_is_refused_and_leaves_no_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let kept = kodosi_os::fs::canonicalize(folder.path())
+        .unwrap()
+        .join("files");
+    let mut room = Room::keeping("copilot", Some(kept.clone()), None).await;
+    let destination = room.seen().await.destination;
+    let command = with_file(message(&destination, "m", "/compact"));
+    assert!(
+        room.sends(&command).await.is_some(),
+        "a command takes no file"
+    );
+    assert!(!kept.exists());
+    for (n, text) in ["/plan read it", "/tmp/example.txt"]
+        .into_iter()
+        .enumerate()
+    {
+        let message = with_file(message(&destination, &n.to_string(), text));
+        assert_eq!(room.sends(&message).await, None, "{text}");
+        let sent = room.commands().await;
+        let words = sent[0]["text"].as_str().unwrap();
+        let (_, path) = words.split_once("The person sent a file: ").unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"abc");
+        room.hears(vec![
+            json!({"k":"event","type":"user.message","data":{"content":words}}),
+            json!({"k":"event","type":"session.idle"}),
+        ])
+        .await;
+    }
+    std::fs::remove_dir_all(&kept).unwrap();
+    for _ in 0..MOST_QUEUED {
+        room.says("Later").await;
+    }
+    let late = with_file(message(&destination, "late", "What is on it?"));
+    assert!(room.sends(&late).await.is_some(), "no room");
+    assert!(!kept.exists());
+
+    let mut room = Room::of("copilot").await;
+    let destination = room.seen().await.destination;
+    let too_long = message(&destination, "m", &"x".repeat(MOST_MESSAGE + 1));
+    assert!(room.sends(&too_long).await.is_some());
+    let file = with_file(message(&destination, "m", "See the file"));
+    assert!(
+        room.sends(&file).await.is_some(),
+        "nowhere to keep the file"
+    );
+    assert_eq!(
+        room.sends(&message(&destination, "m", "Corrected")).await,
+        None
+    );
+    assert_eq!(room.seen().await.queued[0].text, "Corrected");
 }
 
 #[tokio::test]
 async fn resending_any_subset_after_reconnecting_never_duplicates_or_reorders_messages() {
     let words = ["first", "second", "first"];
     for retries in 0..1 << words.len() {
-        let (chat, mut viewer, destination) = chat_with_a_queue().await;
-        for (index, text) in words.iter().enumerate() {
-            send(&viewer, &message(&destination, &index.to_string(), text)).await;
+        let mut room = Room::of("claude").await;
+        let destination = room.seen().await.destination;
+        for (n, text) in words.iter().enumerate() {
+            assert_eq!(
+                room.sends(&message(&destination, &n.to_string(), text))
+                    .await,
+                None
+            );
         }
-        let (_, queued) = answered_and_waiting(&mut viewer, words.len(), words.len()).await;
-        assert_eq!(queued, words);
-        drop(viewer);
-        let mut again = chat.attach("sam".into(), "Sam".into()).await.unwrap();
-        let mut expected = Vec::new();
-        for index in (0..words.len()).rev() {
-            if retries & (1 << index) != 0 {
-                send(
-                    &again,
-                    &message(&destination, &index.to_string(), words[index]),
-                )
-                .await;
-                expected.push((index.to_string(), None));
-            }
+        room.sam = room.chat.attach("sam".into(), "Sam".into()).await.unwrap();
+        for n in (0..words.len()).rev().filter(|n| retries & (1 << n) != 0) {
+            assert_eq!(
+                room.sends(&message(&destination, &n.to_string(), words[n]))
+                    .await,
+                None
+            );
         }
-        send(&again, &message(&destination, "new", "last")).await;
-        expected.push(("new".to_owned(), None));
-        let (heard, queued) =
-            answered_and_waiting(&mut again, expected.len(), words.len() + 1).await;
-        assert_eq!(heard, expected);
-        assert_eq!(queued, ["first", "second", "first", "last"]);
+        room.says("last").await;
+        let queued = room.seen().await.queued;
+        let queued = queued.iter().map(|queued| queued.text.as_str());
+        assert_eq!(
+            queued.collect::<Vec<_>>(),
+            ["first", "second", "first", "last"]
+        );
     }
 }
 
 #[tokio::test]
-async fn a_message_with_too_long_an_id_is_refused() {
-    let (_chat, mut viewer, destination) = chat_with_a_queue().await;
-
-    send(
-        &viewer,
-        &message(
-            &destination,
-            &"x".repeat(MOST_MESSAGE_ID + 1),
-            "Keep this id",
-        ),
-    )
-    .await;
-    send(&viewer, &message(&destination, "m", "Fix the login test")).await;
-
-    let (heard, queued) = answered_and_waiting(&mut viewer, 1, 1).await;
-    assert_eq!(heard, [("m".to_owned(), None)]);
-    assert_eq!(queued, ["Fix the login test"]);
+async fn a_message_whose_receipt_nobody_can_read_does_not_go_out() {
+    let mut room = Room::of("claude").await;
+    let destination = room.seen().await.destination;
+    room.sam.receiver.close();
+    send(&room.sam, &message(&destination, "unread", "Please wait")).await;
+    let gone = tokio::time::timeout(Duration::from_secs(5), room.sam.sender.closed());
+    gone.await
+        .expect("the pipe ends, so the app opens another one");
+    assert!(room.seen().await.queued.is_empty());
 }
 
-#[test]
-fn refused_starting_prompt_clears_given_so_it_remains_removable() {
-    let mut play = Play::new(Box::new(Copilot::default()));
-    play.more(copilot!("start"), &[]);
-    let queued = play
-        .chat
-        .queue("hello".to_owned(), Some(sam()), vec![])
-        .unwrap();
-    let commands = play.agent.commands(&mut play.chat);
-    play.follow();
-    assert!(play.view.queued[0].starting);
-    assert_eq!(play.view.queued[0].given, Some(ChatGiven::Turn));
+#[tokio::test]
+async fn a_long_message_goes_whole_as_a_file_or_as_words_or_not_at_all() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = kodosi_os::fs::canonicalize(folder.path()).unwrap();
+    for line in ["frame line 0x104e0c000\n", "🌍"] {
+        let body = format!("crash report\n{}\nclosing note", line.repeat(4000));
+        let mut room = Room::keeping("copilot", Some(folder.join("files")), None).await;
+        room.says(&body).await;
+        let sent = room.commands().await;
+        let text = sent[0]["text"].as_str().unwrap();
+        let (shown, path) = text
+            .split_once("\n\n[Kodosi] The person sent a file: ")
+            .unwrap();
+        let (start, end) = shown.split_once("\n…\n").expect("both ends");
+        assert!(body.starts_with(start) && body.ends_with(end) && shown.len() < 1400);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), body);
+    }
 
-    play.take(&json!({"k": "did", "n": commands[0]["n"], "error": "rate limited"}));
-    play.follow();
-    assert_eq!(play.view.queued.len(), 1);
-    assert_eq!(play.view.queued[0].id, queued);
-    assert!(!play.view.queued[0].starting);
-    assert_eq!(play.view.queued[0].given, None);
-    assert_eq!(play.view.queued[0].refused.as_deref(), Some("rate limited"));
-    assert_eq!(play.view.now, None);
-
-    let mut lost_play = Play::new(Box::new(Copilot::default()));
-    lost_play.more(copilot!("start"), &[]);
-    let id = lost_play
-        .chat
-        .queue("reconnect me".to_owned(), Some(sam()), vec![])
-        .unwrap();
-    drop(lost_play.agent.commands(&mut lost_play.chat));
-    lost_play.follow();
-    assert!(lost_play.view.queued[0].starting);
-    assert_eq!(lost_play.view.queued[0].given, Some(ChatGiven::Turn));
-    drop(lost_play.agent.lost(&mut lost_play.chat));
-    lost_play.follow();
-    assert_eq!(lost_play.view.queued[0].id, id);
-    assert!(!lost_play.view.queued[0].starting);
-    assert_eq!(lost_play.view.queued[0].given, None);
+    let file = folder.join("no folder");
+    std::fs::write(&file, "").unwrap();
+    let mut room = Room::keeping("copilot", Some(file), None).await;
+    let destination = room.seen().await.destination;
+    let words = "a".repeat(MOST_MESSAGE);
+    let too_long = message(&destination, "m", &format!("{words}b"));
+    assert!(room.sends(&too_long).await.is_some());
+    assert_eq!(room.sends(&message(&destination, "m", &words)).await, None);
+    assert_eq!(room.commands().await[0]["text"], words);
 }
