@@ -5,10 +5,10 @@ import Testing
 
 @Test func `a late Dosi file read and save cannot replace a newer draft`() throws {
     func file(_ text: String) throws -> DosiFile {
-        try JSONDecoder().decode(DosiFile.self, from: JSONEncoder().encode(["text": JSONValue.string(text), "edited": .bool(true)]))
+        try JSONDecoder().decode(DosiFile.self, from: JSONEncoder().encode(["text": JSONValue.string(text), "edited": .bool(true), "revision": .string(text)]))
     }
 
-    var draft = DosiDraft()
+    let draft = DosiDraft(.instructions)
     func begin(writing: Bool) throws -> DosiDraft.Request {
         let request = draft.begin(writing: writing)
         return try #require(request)

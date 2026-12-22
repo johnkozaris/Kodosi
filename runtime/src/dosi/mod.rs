@@ -476,8 +476,20 @@ pub struct DosiFound {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DosiInstructions {
+    pub revision: String,
     pub text: String,
     pub edited: bool,
+}
+
+#[cfg(feature = "host")]
+impl DosiInstructions {
+    fn new(text: String, edited: bool) -> Self {
+        Self {
+            revision: WorkspaceWrite::fingerprint(Some(&text)),
+            text,
+            edited,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -532,6 +544,23 @@ pub struct DosiEntry {
 }
 
 #[cfg(feature = "host")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DosiFile {
+    Instructions,
+    Memory,
+}
+
+#[cfg(feature = "host")]
+impl DosiFile {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Instructions => folder::SOUL_FILE,
+            Self::Memory => folder::MEMORY_FILE,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum WorkspaceEdit {
     Instructions(Option<String>),
@@ -540,10 +569,10 @@ pub(crate) enum WorkspaceEdit {
 
 #[cfg(feature = "host")]
 impl WorkspaceEdit {
-    fn file(&self) -> &'static str {
+    fn file(&self) -> DosiFile {
         match self {
-            Self::Instructions(_) => folder::SOUL_FILE,
-            Self::Memory(_) => folder::MEMORY_FILE,
+            Self::Instructions(_) => DosiFile::Instructions,
+            Self::Memory(_) => DosiFile::Memory,
         }
     }
 

@@ -362,6 +362,7 @@
 "This device is not approved.": "此设备未获批准。",
 "This device sends no messages to agents.": "此设备不会向 Agent 发送消息。",
 "This device was removed.": "此设备已被移除。",
+"This file changed. Reload it before saving.": "此文件已更改。请重新加载后再保存。",
 "This file changed on another computer. Your copy is saved here. Save again to use it everywhere.": "此文件已在另一台电脑上更改。你的副本已保存在本机。若要在所有设备上使用此副本，请再次保存。",
 "This file is not on the canvas.": "此文件不在画布上。",
 "This folder is not in a Git repository.": "此文件夹不在 Git 仓库中。",

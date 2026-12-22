@@ -1272,6 +1272,16 @@
                                       },
                                       "session": {
                                         "type": "string"
+                                      },
+                                      "sessionId": {
+                                        "anyOf": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -2749,6 +2759,16 @@
                                                 },
                                                 "session": {
                                                   "type": "string"
+                                                },
+                                                "sessionId": {
+                                                  "anyOf": [
+                                                    {
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
                                                 }
                                               },
                                               "required": [
@@ -3682,6 +3702,16 @@
                                               },
                                               "session": {
                                                 "type": "string"
+                                              },
+                                              "sessionId": {
+                                                "anyOf": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
                                               }
                                             },
                                             "required": [
@@ -16480,6 +16510,9 @@
               }
             ]
           },
+          "expectedRevision": {
+            "type": "string"
+          },
           "requestId": {
             "type": "string"
           },
@@ -16501,7 +16534,8 @@
           "accountUserId",
           "accountEpoch",
           "type",
-          "requestId"
+          "requestId",
+          "expectedRevision"
         ],
         "type": "object"
       },
@@ -16574,6 +16608,9 @@
               }
             ]
           },
+          "expectedRevision": {
+            "type": "string"
+          },
           "requestId": {
             "type": "string"
           },
@@ -16595,7 +16632,8 @@
           "accountUserId",
           "accountEpoch",
           "type",
-          "requestId"
+          "requestId",
+          "expectedRevision"
         ],
         "type": "object"
       },
@@ -29041,11 +29079,15 @@
                   "edited": {
                     "type": "boolean"
                   },
+                  "revision": {
+                    "type": "string"
+                  },
                   "text": {
                     "type": "string"
                   }
                 },
                 "required": [
+                  "revision",
                   "text",
                   "edited"
                 ],
@@ -29563,11 +29605,15 @@
                   "edited": {
                     "type": "boolean"
                   },
+                  "revision": {
+                    "type": "string"
+                  },
                   "text": {
                     "type": "string"
                   }
                 },
                 "required": [
+                  "revision",
                   "text",
                   "edited"
                 ],
@@ -31166,7 +31212,7 @@
     ]
   },
   "ffiAbiVersion": 19,
-  "protocolVersion": 159,
+  "protocolVersion": 160,
   "terminal": {
     "checkpointMaxBytes": 281018368,
     "checkpointSchema": 6,

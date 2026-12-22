@@ -2171,6 +2171,14 @@
         <translation>%1/%2 righe · %3/%4 KB</translation>
     </message>
     <message>
+        <source>Discard edits and reload</source>
+        <translation>Ignora le modifiche e ricarica</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Riprova</translation>
+    </message>
+    <message>
         <source>Dosi&apos;s folder</source>
         <translation>Cartella di Dosi</translation>
     </message>
@@ -5884,6 +5892,13 @@
     <message>
         <source>Offline</source>
         <translation>Offline</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::DosiFile</name>
+    <message>
+        <source>Dosi returned an incomplete file. Try again.</source>
+        <translation>Dosi ha restituito un file incompleto. Riprova.</translation>
     </message>
 </context>
 <context>

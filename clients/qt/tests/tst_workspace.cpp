@@ -186,24 +186,30 @@ private slots:
             f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.result") },
                 { QStringLiteral("operation"), command.value(QStringLiteral("type")) },
                 { QStringLiteral("requestId"), command.value(QStringLiteral("requestId")) },
-                { QStringLiteral("memory"), QJsonObject { { QStringLiteral("text"), text }, { QStringLiteral("edited"), true } } } }, 1);
+                { QStringLiteral("memory"), QJsonObject { { QStringLiteral("text"), text }, { QStringLiteral("edited"), true },
+                    { QStringLiteral("revision"), QStringLiteral("revision-") + text } } } }, 1);
         };
         file->load();
         reply(f.commands.values.last(), QStringLiteral("first"));
         file->load();
         const auto refresh = f.commands.values.last();
         file->setText(QStringLiteral("second"));
+        reply(refresh, QStringLiteral("concurrent edit"));
+        file->load(true);
+        const auto reload = f.commands.values.last();
         file->save();
         const auto write = f.commands.values.last();
         QCOMPARE(write.value(QStringLiteral("text")).toString(), QStringLiteral("second"));
+        QCOMPARE(write.value(QStringLiteral("expectedRevision")).toString(), QStringLiteral("revision-first"));
         file->setText(QStringLiteral("third"));
-        reply(refresh, QStringLiteral("earlier"));
+        reply(reload, QStringLiteral("earlier"));
         QVERIFY(file->saving());
         reply(write, QStringLiteral("second"));
         QVERIFY(file->dirty() && !file->saving());
         QCOMPARE(file->text(), QStringLiteral("third"));
         file->restore();
         QVERIFY(f.commands.values.last().value(QStringLiteral("text")).isNull());
+        QCOMPARE(f.commands.values.last().value(QStringLiteral("expectedRevision")).toString(), QStringLiteral("revision-second"));
         f.workspace.abandonPending(QStringLiteral("lost"));
         QVERIFY(file->dirty() && !file->saving());
         QCOMPARE(file->text(), QStringLiteral("third"));
@@ -269,7 +275,8 @@ private slots:
         f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.result") },
             { QStringLiteral("operation"), read.value(QStringLiteral("type")) },
             { QStringLiteral("requestId"), read.value(QStringLiteral("requestId")) },
-            { QStringLiteral("memory"), QJsonObject { { QStringLiteral("text"), QStringLiteral("Mine") }, { QStringLiteral("edited"), true } } } }, 1);
+            { QStringLiteral("memory"), QJsonObject { { QStringLiteral("text"), QStringLiteral("Mine") },
+                { QStringLiteral("edited"), true }, { QStringLiteral("revision"), QStringLiteral("initial") } } } }, 1);
         QVERIFY(!file->dirty());
         f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },
             { QStringLiteral("dosi"), QJsonObject { { QStringLiteral("memoryProblem"), QStringLiteral("Changed elsewhere") } } } }, 1);

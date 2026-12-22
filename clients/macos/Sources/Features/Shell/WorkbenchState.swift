@@ -72,6 +72,8 @@ final class WorkbenchState {
     private var workSection = Section.sessions
 
     var settingsSection: SettingsSection = .general
+    private(set) var dosiInstructions = DosiDraft(.instructions)
+    private(set) var dosiMemory = DosiDraft(.memory)
     private(set) var selectedSessionId: String?
 
     private(set) var picks = 0
@@ -345,6 +347,8 @@ final class WorkbenchState {
         closeOverlays()
         selectedProjectId = nil
         friendDraft = ""
+        dosiInstructions = DosiDraft(.instructions)
+        dosiMemory = DosiDraft(.memory)
         launcherDraft = LauncherDraft()
         dismissedDeviceRequests = []
         dismissedReset = nil

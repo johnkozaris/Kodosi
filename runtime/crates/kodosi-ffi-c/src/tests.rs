@@ -16,6 +16,7 @@ fn the_memory_meter_accepts_the_same_drafts_as_the_write_command() {
     ] {
         let usage = measure(text.as_bytes());
         let command = Command::DosiWriteMemory {
+            expected_revision: "0".repeat(64),
             request_id: Uuid::now_v7().to_string(),
             text: Some(text),
         };

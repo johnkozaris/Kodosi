@@ -2171,6 +2171,14 @@
         <translation>%1/%2 γραμμές · %3/%4 KB</translation>
     </message>
     <message>
+        <source>Discard edits and reload</source>
+        <translation>Απόρριψη αλλαγών και επαναφόρτωση</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Δοκιμάστε ξανά</translation>
+    </message>
+    <message>
         <source>Dosi&apos;s folder</source>
         <translation>Ο φάκελος του Dosi</translation>
     </message>
@@ -5884,6 +5892,13 @@
     <message>
         <source>Offline</source>
         <translation>Εκτός σύνδεσης</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::DosiFile</name>
+    <message>
+        <source>Dosi returned an incomplete file. Try again.</source>
+        <translation>Το Dosi επέστρεψε ένα ελλιπές αρχείο. Δοκίμασε ξανά.</translation>
     </message>
 </context>
 <context>

@@ -11,12 +11,12 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::{
-    AGENTS, DosiAgent, DosiBody, DosiComputer, DosiFound, DosiInstructions, DosiItem, DosiLive,
+    AGENTS, DosiAgent, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem, DosiLive,
     DosiLiveItem, DosiPage, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice,
-    MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES, TOKEN_VARIABLE, WorkspaceEdit,
+    TOKEN_VARIABLE, WorkspaceEdit,
     adapters::{Adapter, Choice, Event},
     chat::{Account, Chat, Heard, Message, Output},
-    check_memory, context, conversation, expression, folder, live, memory_lines,
+    context, conversation, expression, folder, live,
     process::{self, Child, Spawn},
     store::{ProviderConversation, Saved, Store, TurnTime},
 };
@@ -24,6 +24,8 @@ use crate::{
     Error, Result,
     agents::{self, Agent, AgentChoice, AgentChoiceChange, Launcher},
 };
+
+mod workspace;
 
 const IDLE_LIFE: Duration = Duration::from_mins(10);
 const SETUP_WAIT: Duration = Duration::from_secs(30);
@@ -305,7 +307,7 @@ impl Engine {
             if !switching {
                 self.sync_local_files(out);
             }
-            if let Err(error) = self.prepare_folder(false, switching) {
+            if let Err(error) = self.prepare_folder(switching.then_some(DosiFile::Memory)) {
                 tracing::warn!(%error, "Dosi's folder did not update for the account");
             }
         } else if switching || self.saved.mirrored_memory.is_some() {
@@ -404,8 +406,8 @@ impl Engine {
             agents: self.agents.clone(),
             instructions_edited: self.edited,
             memory_edited: self.memory_edited,
-            instructions_problem: self.chat.workspace_problem(false),
-            memory_problem: self.chat.workspace_problem(true),
+            instructions_problem: self.chat.workspace_problem(DosiFile::Instructions),
+            memory_problem: self.chat.workspace_problem(DosiFile::Memory),
             folder: self.folder.to_string_lossy().into_owned(),
             queued: self
                 .queue
@@ -496,213 +498,8 @@ impl Engine {
     }
 
     pub(crate) fn folder(&mut self) -> std::io::Result<PathBuf> {
-        self.prepare_folder(false, false)?;
+        self.prepare_folder(None)?;
         Ok(self.folder.clone())
-    }
-
-    fn prepare_folder(&mut self, force_soul: bool, force_memory: bool) -> std::io::Result<()> {
-        let soul = mirrored_text(&self.instructions());
-        let memory = mirrored_text(&self.memory_text());
-        let keep_soul = force_soul
-            || (!self.oversized_soul
-                && matches!(
-                    read_edited_file(
-                        &self.folder.join(folder::SOUL_FILE),
-                        self.saved.mirrored_soul.as_deref(),
-                        self.store.instructions().is_none(),
-                        MAX_INSTRUCTIONS_BYTES,
-                        None,
-                    ),
-                    LocalFileEdit::Unchanged
-                ));
-        let keep_memory = force_memory
-            || (!self.oversized_memory
-                && matches!(self.memory_edit(), Some(LocalFileEdit::Unchanged)));
-        let write_soul = keep_soul.then_some(soul.as_str());
-        let write_memory = keep_memory.then_some(memory.as_str());
-        folder::prepare(&self.folder, write_soul, write_memory)?;
-        self.skills_text = Some(folder::skills(&self.folder));
-        let mut changed = false;
-        if let Some(soul) = write_soul {
-            let soul_hash = crate::hex::sha256_hex(soul.as_bytes());
-            if self.saved.mirrored_soul.as_deref() != Some(soul_hash.as_str()) {
-                self.saved.mirrored_soul = Some(soul_hash);
-                changed = true;
-            }
-        }
-        if let Some(memory) = write_memory {
-            let user = self.book_user();
-            let memory_hash = crate::hex::sha256_hex(memory.as_bytes());
-            if self.saved.mirrored_memory_user != user
-                || self.saved.mirrored_memory.as_deref() != Some(memory_hash.as_str())
-            {
-                self.saved.mirrored_memory = Some(memory_hash);
-                self.saved.mirrored_memory_user = user;
-                changed = true;
-            }
-        }
-        if changed {
-            self.save();
-        }
-        Ok(())
-    }
-
-    fn instructions(&self) -> String {
-        self.store
-            .instructions()
-            .unwrap_or_else(|| folder::DEFAULT_SOUL.to_owned())
-    }
-
-    fn memory_text(&self) -> String {
-        self.store
-            .memory(self.chat.book())
-            .unwrap_or_else(|| folder::DEFAULT_MEMORY.to_owned())
-    }
-
-    fn memory_edit(&self) -> Option<LocalFileEdit> {
-        if self.saved.mirrored_memory_user != self.book_user() {
-            return None;
-        }
-        Some(read_edited_file(
-            &self.folder.join(folder::MEMORY_FILE),
-            self.saved.mirrored_memory.as_deref(),
-            self.store.memory(self.chat.book()).is_none(),
-            MAX_MEMORY_BYTES,
-            Some(MAX_MEMORY_LINES),
-        ))
-    }
-
-    fn sync_local_files(&mut self, out: &mut Output) {
-        self.sync_files(false, out);
-    }
-
-    fn sync_files(&mut self, after_turn: bool, out: &mut Output) {
-        match read_edited_file(
-            &self.folder.join(folder::SOUL_FILE),
-            self.saved.mirrored_soul.as_deref(),
-            self.store.instructions().is_none(),
-            MAX_INSTRUCTIONS_BYTES,
-            None,
-        ) {
-            LocalFileEdit::Changed(text, hash) => {
-                self.oversized_soul = false;
-                let normalized = normalized_soul(Some(&text));
-                if self.store.instructions().as_deref() != normalized.as_deref() {
-                    if let Err(error) = self
-                        .chat
-                        .save(WorkspaceEdit::Instructions(normalized.clone()), false, out)
-                        .and_then(|()| self.store.set_instructions(normalized.as_deref()))
-                    {
-                        tracing::warn!(%error, "local SOUL.md edit was not saved");
-                    } else {
-                        self.edited = normalized.is_some();
-                        self.saved.mirrored_soul = Some(hash);
-                        self.save();
-                        self.restart_process();
-                        out.snapshot = true;
-                    }
-                } else {
-                    self.saved.mirrored_soul = Some(hash);
-                    self.save();
-                }
-            }
-            LocalFileEdit::Unchanged => {
-                self.oversized_soul = false;
-            }
-            LocalFileEdit::TooLarge => {
-                self.note_unusable_local_file(folder::SOUL_FILE, true);
-            }
-            LocalFileEdit::Invalid => {
-                self.note_unusable_local_file(folder::SOUL_FILE, false);
-            }
-        }
-        match self.memory_edit() {
-            Some(LocalFileEdit::Changed(text, hash)) => {
-                self.oversized_memory = false;
-                let normalized = normalized_memory(Some(&text));
-                if self.store.memory(self.chat.book()).as_deref() != normalized.as_deref() {
-                    if let Err(error) = self
-                        .chat
-                        .save(WorkspaceEdit::Memory(normalized.clone()), false, out)
-                        .and_then(|()| {
-                            self.store
-                                .set_memory(self.chat.book(), normalized.as_deref())
-                        })
-                    {
-                        tracing::warn!(%error, "local MEMORY.md edit was not saved");
-                    } else {
-                        self.memory_edited = normalized.is_some();
-                        self.saved.mirrored_memory = Some(hash);
-                        self.save();
-                        if !after_turn || !self.turn_ran_tool {
-                            self.restart_process();
-                        }
-                        out.snapshot = true;
-                    }
-                } else {
-                    self.saved.mirrored_memory = Some(hash);
-                    self.save();
-                }
-            }
-            Some(LocalFileEdit::Unchanged) => {
-                self.oversized_memory = false;
-            }
-            Some(LocalFileEdit::TooLarge) => {
-                self.note_unusable_local_file(folder::MEMORY_FILE, true);
-            }
-            Some(LocalFileEdit::Invalid) => {
-                self.note_unusable_local_file(folder::MEMORY_FILE, false);
-            }
-            None => {}
-        }
-        if let Some(known) = &self.skills_text {
-            let skills = folder::skills(&self.folder);
-            if skills != *known {
-                self.skills_text = Some(skills);
-                self.restart_process();
-            }
-        }
-    }
-
-    fn note_unusable_local_file(&mut self, file: &str, too_large: bool) {
-        let is_memory = file == folder::MEMORY_FILE;
-        let flag = if is_memory {
-            &mut self.oversized_memory
-        } else {
-            &mut self.oversized_soul
-        };
-        let kib = if is_memory {
-            MAX_MEMORY_BYTES / 1024
-        } else {
-            MAX_INSTRUCTIONS_BYTES / 1024
-        };
-        if too_large {
-            tracing::warn!(
-                file,
-                kib,
-                "local profile file exceeds sync limit and was not synced"
-            );
-        } else {
-            tracing::warn!(
-                file,
-                "local profile file is not valid UTF-8 text and was not synced"
-            );
-        }
-        if !*flag {
-            *flag = true;
-            let notice = match (too_large, is_memory) {
-                (true, true) => format!(
-                    "(Kodosi note: `{file}` exceeds the {MAX_MEMORY_LINES}-line / {kib} KiB limit, so your local edit was kept on disk but not synced or loaded into your instructions. Trim `{file}`—move longer notes into `notes/` with one-line pointers—to sync it.)"
-                ),
-                (true, false) => format!(
-                    "(Kodosi note: `{file}` exceeds the {kib} KiB sync limit, so your local edit was kept on disk but not synced or loaded into your instructions. Trim `{file}` below {kib} KiB to sync it.)"
-                ),
-                (false, _) => format!(
-                    "(Kodosi note: `{file}` is not valid UTF-8 text, so your local edit was kept on disk but not synced or loaded into your instructions.)"
-                ),
-            };
-            self.notes.push(notice);
-        }
     }
 
     pub(crate) fn send(
@@ -1118,7 +915,7 @@ impl Engine {
         if message.is_none() {
             self.sync_local_files(out);
         }
-        if let Err(error) = self.prepare_folder(false, false) {
+        if let Err(error) = self.prepare_folder(None) {
             self.finish(
                 true,
                 Some(format!("Dosi's folder is not ready: {error}")),
@@ -1262,13 +1059,14 @@ impl Engine {
                 self.heard(synced.heard, out);
                 if let Some(instructions) = synced.instructions
                     && let Err(error) =
-                        self.adopt_instructions(instructions.text.as_deref(), false, out)
+                        self.adopt(&WorkspaceEdit::Instructions(instructions.text), false, out)
                 {
                     tracing::warn!(%error, "Dosi's instructions from another computer were not kept");
                 }
                 if let Some(memory) = synced.memory {
                     self.migrating_memory = None;
-                    if let Err(error) = self.adopt_memory(memory.text.as_deref(), false, out) {
+                    if let Err(error) = self.adopt(&WorkspaceEdit::Memory(memory.text), false, out)
+                    {
                         tracing::warn!(%error, "Dosi's memory from another computer was not kept");
                     }
                 }
@@ -1316,7 +1114,7 @@ impl Engine {
                     {
                         self.memory_edited = true;
                         if self.folder.exists() {
-                            drop(self.prepare_folder(false, false));
+                            drop(self.prepare_folder(None));
                         }
                     }
                     if let Some(text) = self.store.memory(self.chat.book())
@@ -1929,89 +1727,6 @@ impl Engine {
         }
     }
 
-    pub(crate) fn read_instructions(&mut self, out: &mut Output) -> DosiInstructions {
-        self.sync_local_files(out);
-        DosiInstructions {
-            text: self.instructions(),
-            edited: self.edited,
-        }
-    }
-
-    pub(crate) fn write_instructions(
-        &mut self,
-        text: Option<&str>,
-        out: &mut Output,
-    ) -> Result<DosiInstructions> {
-        let text = normalized_soul(text);
-        self.adopt_instructions(text.as_deref(), true, out)?;
-        self.chat
-            .save(WorkspaceEdit::Instructions(text), true, out)?;
-        Ok(DosiInstructions {
-            text: self.instructions(),
-            edited: self.edited,
-        })
-    }
-
-    fn adopt_instructions(
-        &mut self,
-        text: Option<&str>,
-        replace: bool,
-        out: &mut Output,
-    ) -> Result<()> {
-        if self.store.instructions().as_deref() == text {
-            return Ok(());
-        }
-        self.store.set_instructions(text)?;
-        self.edited = text.is_some();
-        if replace {
-            self.oversized_soul = false;
-        }
-        self.prepare_folder(replace, false)?;
-        self.restart_process();
-        out.snapshot = true;
-        Ok(())
-    }
-
-    pub(crate) fn read_memory(&mut self, out: &mut Output) -> DosiInstructions {
-        self.sync_local_files(out);
-        DosiInstructions {
-            text: self.memory_text(),
-            edited: self.memory_edited,
-        }
-    }
-
-    pub(crate) fn write_memory(
-        &mut self,
-        text: Option<&str>,
-        out: &mut Output,
-    ) -> Result<DosiInstructions> {
-        if let Some(text) = text {
-            check_memory(text)?;
-        }
-        let text = normalized_memory(text);
-        self.adopt_memory(text.as_deref(), true, out)?;
-        self.chat.save(WorkspaceEdit::Memory(text), true, out)?;
-        Ok(DosiInstructions {
-            text: self.memory_text(),
-            edited: self.memory_edited,
-        })
-    }
-
-    fn adopt_memory(&mut self, text: Option<&str>, replace: bool, out: &mut Output) -> Result<()> {
-        if self.store.memory(self.chat.book()).as_deref() == text {
-            return Ok(());
-        }
-        self.store.set_memory(self.chat.book(), text)?;
-        self.memory_edited = text.is_some();
-        if replace {
-            self.oversized_memory = false;
-        }
-        self.prepare_folder(false, replace)?;
-        self.restart_process();
-        out.snapshot = true;
-        Ok(())
-    }
-
     pub(crate) fn meeting_folder(&mut self) -> Result<PathBuf> {
         if !self.saved.on {
             return Err(Error::Refused(text!(
@@ -2106,34 +1821,6 @@ impl Engine {
     }
 }
 
-fn mirrored_text(text: &str) -> String {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        String::new()
-    } else {
-        format!("{trimmed}\n")
-    }
-}
-
-fn normalized_soul(text: Option<&str>) -> Option<String> {
-    text.map(str::trim)
-        .filter(|text| !text.is_empty() && *text != folder::DEFAULT_SOUL.trim())
-        .map(str::to_owned)
-}
-
-fn normalized_memory(text: Option<&str>) -> Option<String> {
-    text.map(str::trim)
-        .filter(|text| folder::has_memory_content(text))
-        .map(str::to_owned)
-}
-
-enum LocalFileEdit {
-    Unchanged,
-    Changed(String, String),
-    TooLarge,
-    Invalid,
-}
-
 fn effective_effort(configured: Option<&str>, spoken: bool) -> Option<String> {
     if !spoken {
         return configured.map(str::to_owned);
@@ -2142,45 +1829,6 @@ fn effective_effort(configured: Option<&str>, spoken: bool) -> Option<String> {
         Some("none" | "minimal") => configured.map(str::to_owned),
         _ => Some(SPOKEN_EFFORT.to_owned()),
     }
-}
-
-fn read_edited_file(
-    path: &Path,
-    mirrored_hash: Option<&str>,
-    adopt_without_mirror: bool,
-    max_bytes: usize,
-    max_lines: Option<usize>,
-) -> LocalFileEdit {
-    use std::io::Read as _;
-
-    let Ok(file) = std::fs::File::open(path) else {
-        return LocalFileEdit::Unchanged;
-    };
-    let mut bytes = Vec::new();
-    let most = u64::try_from(max_bytes + 1).unwrap_or(u64::MAX);
-    if file.take(most).read_to_end(&mut bytes).is_err() {
-        return LocalFileEdit::Unchanged;
-    }
-    if bytes.len() > max_bytes {
-        return LocalFileEdit::TooLarge;
-    }
-    let Ok(text) = String::from_utf8(bytes) else {
-        return LocalFileEdit::Invalid;
-    };
-    if max_lines.is_some_and(|max| memory_lines(&text) > max) {
-        return LocalFileEdit::TooLarge;
-    }
-    if text.contains('\0') {
-        return LocalFileEdit::Invalid;
-    }
-    let hash = crate::hex::sha256_hex(text.as_bytes());
-    if mirrored_hash == Some(hash.as_str()) {
-        return LocalFileEdit::Unchanged;
-    }
-    if mirrored_hash.is_none() && !adopt_without_mirror {
-        return LocalFileEdit::Unchanged;
-    }
-    LocalFileEdit::Changed(text, hash)
 }
 
 async fn prepare(

@@ -39,13 +39,13 @@ public:
     QString name() const { return m_name; }
     QString text() const { return m_text; }
     void setText(const QString& text);
-    bool edited() const { return m_edited; }
+    bool edited() const { return m_stored && m_stored->edited; }
     bool loaded() const { return m_stored.has_value(); }
-    bool dirty() const { return m_stored && (!m_problem.isEmpty() || m_text != *m_stored); }
+    bool dirty() const { return m_stored && (!m_problem.isEmpty() || m_text != m_stored->text); }
     bool saving() const { return m_saving; }
     QString message() const { return m_message.isEmpty() ? m_problem : m_message; }
 
-    Q_INVOKABLE void load();
+    Q_INVOKABLE void load(bool discardEdits = false);
     Q_INVOKABLE void save();
     Q_INVOKABLE void restore();
 
@@ -57,11 +57,15 @@ private:
     DosiModel& m_owner;
     const QString m_name;
     QString m_text;
-    std::optional<QString> m_stored;
+    struct Stored {
+        QString text;
+        QString revision;
+        bool edited;
+    };
+    std::optional<Stored> m_stored;
     QString m_request;
     QString m_message;
     QString m_problem;
-    bool m_edited = false;
     bool m_saving = false;
 
     void submit(QJsonValue text);

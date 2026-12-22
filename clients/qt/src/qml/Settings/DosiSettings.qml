@@ -252,6 +252,7 @@ ColumnLayout {
                 editing = false
         }
         Component.onCompleted: {
+            editing = file.dirty
             if (visible)
                 file.load()
         }
@@ -364,12 +365,24 @@ ColumnLayout {
             font.pixelSize: KodosiTheme.fontCaption
             objectName: field.identifier + ".usage"
         }
-        PlainLabel {
+        RowLayout {
             Layout.fillWidth: true
-            visible: text.length > 0
-            text: field.file.message
-            color: KodosiTheme.danger
-            wrapMode: Text.WordWrap
+            visible: field.file.message.length > 0
+
+            PlainLabel {
+                Layout.fillWidth: true
+                text: field.file.message
+                color: KodosiTheme.danger
+                wrapMode: Text.WordWrap
+            }
+            KButton {
+                compact: true
+                text: field.file.dirty ? qsTr("Discard edits and reload") : qsTr("Try again")
+                enabled: !field.file.saving
+                objectName: field.identifier + ".reload"
+                Accessible.id: objectName
+                onClicked: field.file.load(true)
+            }
         }
     }
 

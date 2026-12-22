@@ -182,6 +182,7 @@ public struct DosiFile: Decodable, Equatable, Sendable {
 
     public let text: String
     public let edited: Bool
+    public let revision: String
 }
 
 public struct DosiPage: Decodable, Sendable {

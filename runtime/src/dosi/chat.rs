@@ -18,7 +18,7 @@ use super::{
     store::{Book, Marks, Store},
 };
 #[cfg(feature = "host")]
-use super::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
+use super::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::{Error, Result, network};
 
 const REMOTE_LIFE: i64 = 10 * 60 * 1000;
@@ -1427,9 +1427,9 @@ impl Chat {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn workspace_problem(&self, memory: bool) -> Option<crate::text::Text> {
+    pub(super) fn workspace_problem(&self, file: DosiFile) -> Option<crate::text::Text> {
         match &self.log {
-            Log::Shared(shared) => shared.problem(memory),
+            Log::Shared(shared) => shared.problem(file),
             Log::Local { .. } => None,
         }
     }
@@ -1442,9 +1442,7 @@ impl Chat {
         out: &mut Output,
     ) -> std::io::Result<()> {
         if let Log::Shared(shared) = &mut self.log {
-            let problem = shared
-                .problem(matches!(edit, WorkspaceEdit::Memory(_)))
-                .is_some();
+            let problem = shared.problem(edit.file()).is_some();
             out.saves.extend(shared.save(edit, from_settings)?);
             out.snapshot |= problem;
         }
@@ -1469,11 +1467,11 @@ impl Chat {
         if let Err(failure) = &result
             && !retry
         {
-            tracing::warn!(message = %failure.message, file = edit.file(), "Dosi's file was not shared");
+            tracing::warn!(message = %failure.message, file = edit.file().name(), "Dosi's file was not shared");
         }
-        let memory = matches!(edit, WorkspaceEdit::Memory(_));
+        let file = edit.file();
         out.saves.extend(shared.saved(edit, result));
-        out.snapshot |= shared.problem(memory).is_some();
+        out.snapshot |= shared.problem(file).is_some();
         if retry {
             self.retry_later();
         }

@@ -2158,6 +2158,14 @@
         <translation>%1/%2줄 · %3/%4KB</translation>
     </message>
     <message>
+        <source>Discard edits and reload</source>
+        <translation>수정 사항 버리고 다시 불러오기</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>다시 시도</translation>
+    </message>
+    <message>
         <source>Dosi&apos;s folder</source>
         <translation>Dosi 폴더</translation>
     </message>
@@ -5853,6 +5861,13 @@
     <message>
         <source>Offline</source>
         <translation>오프라인</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::DosiFile</name>
+    <message>
+        <source>Dosi returned an incomplete file. Try again.</source>
+        <translation>Dosi가 반환한 파일이 불완전합니다. 다시 시도하세요.</translation>
     </message>
 </context>
 <context>

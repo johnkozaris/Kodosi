@@ -533,9 +533,9 @@ void DosiFile::setText(const QString& text)
     emit changed();
 }
 
-void DosiFile::load()
+void DosiFile::load(bool discardEdits)
 {
-    if (m_request.isEmpty() && (!m_stored || m_text == *m_stored))
+    if (m_request.isEmpty() && (discardEdits || !m_stored || m_text == m_stored->text))
         submit(QJsonValue::Undefined);
 }
 
@@ -547,7 +547,7 @@ void DosiFile::save()
 
 void DosiFile::restore()
 {
-    if (m_edited)
+    if (edited())
         submit(QJsonValue::Null);
 }
 
@@ -558,8 +558,10 @@ void DosiFile::submit(QJsonValue text)
     const bool writing = !text.isUndefined();
     const auto type = QStringLiteral("dosi.") + m_name + (writing ? QStringLiteral(".write") : QStringLiteral(".read"));
     QJsonObject values;
-    if (writing)
+    if (writing) {
         values.insert(QStringLiteral("text"), text);
+        values.insert(QStringLiteral("expectedRevision"), m_stored->revision);
+    }
     const auto id = m_owner.request(type, std::move(values), m_text, this);
     if (id.isEmpty())
         return;
@@ -574,14 +576,21 @@ void DosiFile::finish(const QJsonObject& event, const QString& submitted)
     if (m_request != event.value(QStringLiteral("requestId")).toString())
         return;
     m_request.clear();
-    m_saving = false;
+    const bool wrote = std::exchange(m_saving, false);
     m_message = event.value(QStringLiteral("message")).toString();
-    if (const auto file = event.value(m_name); file.isObject()) {
-        const auto stored = file.toObject();
-        m_stored = stored.value(QStringLiteral("text")).toString();
-        m_edited = stored.value(QStringLiteral("edited")).toBool();
-        if (m_text == submitted)
-            m_text = *m_stored;
+    // A background read must not silently rebase a draft typed while it was loading.
+    if (event.value(QStringLiteral("type")) == QStringLiteral("dosi.result") && (wrote || m_text == submitted)) {
+        const auto file = event.value(m_name).toObject();
+        const auto text = file.value(QStringLiteral("text"));
+        const auto revision = file.value(QStringLiteral("revision")).toString();
+        const auto edited = file.value(QStringLiteral("edited"));
+        if (revision.isEmpty() || !text.isString() || !edited.isBool()) {
+            m_message = tr("Dosi returned an incomplete file. Try again.");
+        } else {
+            m_stored = Stored { text.toString(), revision, edited.toBool() };
+            if (m_text == submitted)
+                m_text = m_stored->text;
+        }
     }
     emit changed();
 }
@@ -594,7 +603,6 @@ void DosiFile::clear()
     m_request.clear();
     m_message.clear();
     m_saving = false;
-    m_edited = false;
     emit changed();
 }
 

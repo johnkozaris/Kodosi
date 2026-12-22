@@ -312,8 +312,11 @@ public final class DosiStore {
         try await commands.request("dosi.\(file.rawValue).read").value(file.rawValue)
     }
 
-    public func write(_ text: String?, to file: DosiFile.Kind) async throws -> DosiFile {
-        try await commands.request("dosi.\(file.rawValue).write", ["text": text.map(JSONValue.string) ?? .null]).value(file.rawValue)
+    public func write(_ text: String?, to file: DosiFile.Kind, expectedRevision: String) async throws -> DosiFile {
+        try await commands.request("dosi.\(file.rawValue).write", [
+            "text": text.map(JSONValue.string) ?? .null,
+            "expectedRevision": .string(expectedRevision),
+        ]).value(file.rawValue)
     }
 
     public func loadEarlier() async throws {

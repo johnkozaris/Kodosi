@@ -362,6 +362,7 @@
 "This device is not approved.": "Este dispositivo no está aprobado.",
 "This device sends no messages to agents.": "Este dispositivo no envía mensajes a agentes.",
 "This device was removed.": "Este dispositivo se ha quitado.",
+"This file changed. Reload it before saving.": "El archivo ha cambiado. Vuelve a cargarlo antes de guardar.",
 "This file changed on another computer. Your copy is saved here. Save again to use it everywhere.": "El archivo cambió en otro ordenador. Tu copia se guardó aquí. Vuelve a guardarla para usarla en todos tus dispositivos.",
 "This file is not on the canvas.": "Este archivo no está en el lienzo.",
 "This folder is not in a Git repository.": "Esta carpeta no está en un repositorio de Git.",

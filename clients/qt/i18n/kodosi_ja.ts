@@ -2158,6 +2158,14 @@
         <translation>%1/%2 行 · %3/%4 KB</translation>
     </message>
     <message>
+        <source>Discard edits and reload</source>
+        <translation>編集を破棄して再読み込み</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>再試行</translation>
+    </message>
+    <message>
         <source>Dosi&apos;s folder</source>
         <translation>Dosi のフォルダ</translation>
     </message>
@@ -5853,6 +5861,13 @@
     <message>
         <source>Offline</source>
         <translation>オフライン</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::DosiFile</name>
+    <message>
+        <source>Dosi returned an incomplete file. Try again.</source>
+        <translation>Dosi から返されたファイルが不完全です。もう一度お試しください。</translation>
     </message>
 </context>
 <context>

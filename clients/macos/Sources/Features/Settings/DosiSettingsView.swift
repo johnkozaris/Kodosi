@@ -7,8 +7,6 @@ import SwiftUI
 struct DosiSettingsView: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    @State private var instructions = DosiDraft()
-    @State private var memory = DosiDraft()
     @State private var renewing = false
     @State private var message: String?
     @State private var saves = 0
@@ -98,8 +96,8 @@ struct DosiSettingsView: View {
                 }
             }
         }
-        DosiFileEditor(kind: .instructions, draft: $instructions)
-        DosiFileEditor(kind: .memory, draft: $memory)
+        DosiFileEditor(draft: deps.workbench.dosiInstructions)
+        DosiFileEditor(draft: deps.workbench.dosiMemory)
         ListGroup {
             ListRow(String(localized: "Dosi's folder"), subtitle: deps.dosi.snapshot?.folder, monoSubtitle: true) {
                 Button("Show in Finder") {
@@ -210,46 +208,15 @@ struct DosiSettingsView: View {
     }
 }
 
-struct DosiDraft {
-    struct Request {
-        let id = UUID()
-        let text: String
-        let writing: Bool
-    }
-
-    var text = ""
-    private(set) var stored: DosiFile?
-    private var pending: Request?
-    var saving: Bool { pending?.writing == true }
-    var changed: Bool { stored.map { text != $0.text } ?? false }
-
-    mutating func begin(writing: Bool) -> Request? {
-        guard !saving, writing || !changed else { return nil }
-        let request = Request(text: text, writing: writing)
-        pending = request
-        return request
-    }
-
-    mutating func finish(_ request: Request, with file: DosiFile?) -> Bool {
-        guard pending?.id == request.id else { return false }
-        pending = nil
-        if let file {
-            stored = file
-            if text == request.text { text = file.text }
-        }
-        return true
-    }
-}
-
 private struct DosiFileEditor: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
-    let kind: DosiFile.Kind
-    @Binding var draft: DosiDraft
-    @State private var editing = false
-    @State private var message: String?
+    @Bindable var draft: DosiDraft
 
+    private var kind: DosiFile.Kind { draft.kind }
+    private var editing: Bool { draft.editing }
     private var memory: Bool { kind == .memory }
+    private var current: Bool { draft === (memory ? deps.workbench.dosiMemory : deps.workbench.dosiInstructions) }
     private var identifier: String { "settings.dosi.\(kind.rawValue)" }
     private var footer: LocalizedStringKey {
         memory ? "Saved in MEMORY.md and synced across your computers." : "Saved in SOUL.md and synced across your computers."
@@ -271,19 +238,19 @@ private struct DosiFileEditor: View {
             ListGroup(footer: editing && problem == nil ? footer : nil) {
                 ListRow(memory ? String(localized: "Memory") : String(localized: "Instructions"), subtitle: edited ? String(localized: "Yours") : original) {
                     HStack(spacing: 6) {
-                        if editing, edited {
+                        if editing, edited, draft.latest == nil {
                             Button(memory ? "Clear" : "Use the standard ones") { save(nil) }
                                 .buttonStyle(.kodosi(.ghost, size: .small)).disabled(draft.saving)
                                 .accessibilityIdentifier("\(identifier).reset")
                         }
-                        if editing, needsSave {
+                        if editing, needsSave, draft.latest == nil {
                             Button("Save") { save(draft.text) }
                                 .buttonStyle(.kodosi(.primary, size: .small)).disabled(draft.saving || usage?.valid == false)
                                 .accessibilityIdentifier("\(identifier).save")
                                 .transition(AnyTransition.pop)
-                        } else {
+                        } else if draft.latest == nil {
                             Button(editing ? "Done" : "Edit") {
-                                editing.toggle()
+                                draft.editing.toggle()
                                 if editing { Task { await load() } }
                             }
                             .buttonStyle(.kodosi(.secondary, size: .small)).disabled(draft.stored == nil)
@@ -312,7 +279,22 @@ private struct DosiFileEditor: View {
                 }
                 .transition(.opacity)
             }
-            if let message = message ?? problem { ErrorNote(message: message) }
+            if let message = draft.message ?? problem { ErrorNote(message: message) }
+            if let latest = draft.latest {
+                HStack {
+                    Text("Latest").appTextStyle(.footnote)
+                    Spacer()
+                    Button("Use latest") { draft.resolve(keepDraft: false) }
+                    Button("Keep my draft") { draft.resolve(keepDraft: true) }
+                }
+                .buttonStyle(.kodosi(.secondary, size: .small))
+                SteadyScrollView {
+                    Text(verbatim: latest.text)
+                        .font(scaled: 12, design: .monospaced).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                }
+                .frame(maxHeight: 160).fixedSize(horizontal: false, vertical: true).well(Radius.lg)
+            }
         }
         .clipped()
         .animation(theme.motion.snappy, value: needsSave)
@@ -321,27 +303,25 @@ private struct DosiFileEditor: View {
     }
 
     private func load() async {
-        guard let request = draft.begin(writing: false) else { return }
-        await update(request, account: deps.accountEpoch) { try await deps.dosi.read(kind) }
-    }
-
-    private func save(_ text: String?) {
-        guard let request = draft.begin(writing: true) else { return }
-        let epoch = deps.accountEpoch
-        Task {
-            await update(request, account: epoch) { try await deps.dosi.write(text, to: kind) }
+        guard current, let request = draft.begin(writing: false) else { return }
+        do {
+            let file = try await deps.dosi.read(kind)
+            draft.finish(request, with: file)
+        } catch {
+            if !Task.isCancelled { draft.finish(request, with: nil, error: error.localizedDescription) }
         }
     }
 
-    private func update(_ request: DosiDraft.Request, account: UInt64, action: () async throws -> DosiFile) async {
-        guard account == deps.accountEpoch else { return }
-        do {
-            let file = try await action()
-            guard !Task.isCancelled, account == deps.accountEpoch else { return }
-            if draft.finish(request, with: file) { message = nil }
-        } catch {
-            if !Task.isCancelled, account == deps.accountEpoch, draft.finish(request, with: nil) {
-                message = error.localizedDescription
+    private func save(_ text: String?) {
+        guard current, let stored = draft.stored, let request = draft.begin(writing: true) else { return }
+        Task.immediate { [draft] in
+            do {
+                let file = try await deps.dosi.write(text, to: draft.kind, expectedRevision: stored.revision)
+                draft.finish(request, with: file)
+            } catch {
+                guard current else { return }
+                let latest = try? await deps.dosi.read(draft.kind)
+                draft.finish(request, with: latest, error: error.localizedDescription)
             }
         }
     }

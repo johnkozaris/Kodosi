@@ -37,7 +37,7 @@ fn validate_participants(users: &[String]) -> Result<()> {
     Ok(())
 }
 
-pub const VERSION: u32 = 159;
+pub const VERSION: u32 = 160;
 include!(concat!(env!("OUT_DIR"), "/protocol_contract.rs"));
 pub const MAX_COMMAND_BYTES: usize = 2 * 1024 * 1024;
 const MOST_WINDOW_WORDS: usize = 512;
@@ -1234,6 +1234,8 @@ pub enum Command {
     DosiWriteInstructions {
         #[serde(rename = "requestId")]
         request_id: String,
+        #[serde(rename = "expectedRevision")]
+        expected_revision: String,
         #[serde(default)]
         text: Option<String>,
     },
@@ -1246,6 +1248,8 @@ pub enum Command {
     DosiWriteMemory {
         #[serde(rename = "requestId")]
         request_id: String,
+        #[serde(rename = "expectedRevision")]
+        expected_revision: String,
         #[serde(default)]
         text: Option<String>,
     },
@@ -4610,7 +4614,7 @@ pub(crate) mod tests {
             json!({"type":"dosi.setup","requestId":ID,"change":{"type":"pick","agent":"claude","account":"default","model":"opus","effort":"high"}}),
             json!({"type":"dosi.setup","requestId":ID,"change":{"type":"tab","agent":"codex"}}),
             json!({"type":"dosi.instructions.read","requestId":ID}),
-            json!({"type":"dosi.instructions.write","requestId":ID,"text":"# Dosi\n\nBe brief."}),
+            json!({"type":"dosi.instructions.write","requestId":ID,"expectedRevision":"0".repeat(64),"text":"# Dosi\n\nBe brief."}),
             json!({"type":"dosi.history","requestId":ID,"before":ID}),
             json!({"type":"meeting.control","requestId":ID,"target":{"sessionId":ID,"incarnationId":ID,"agent":"codex"},"action":{"kind":"start","source":"Zoom","notes":true,"everyoneKnows":true}}),
             json!({"type":"meeting.reply","requestId":ID,"ticket":ID,"report":{"state":"preparing"}}),

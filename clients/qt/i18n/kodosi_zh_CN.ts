@@ -2158,6 +2158,14 @@
         <translation>%1/%2 行 · %3/%4 KB</translation>
     </message>
     <message>
+        <source>Discard edits and reload</source>
+        <translation>放弃更改并重新加载</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>重试</translation>
+    </message>
+    <message>
         <source>Dosi&apos;s folder</source>
         <translation>Dosi 的文件夹</translation>
     </message>
@@ -5853,6 +5861,13 @@
     <message>
         <source>Offline</source>
         <translation>离线</translation>
+    </message>
+</context>
+<context>
+    <name>kodosi::DosiFile</name>
+    <message>
+        <source>Dosi returned an incomplete file. Try again.</source>
+        <translation>Dosi 返回的文件不完整。请重试。</translation>
     </message>
 </context>
 <context>

@@ -9,7 +9,9 @@ use super::{
     store::Store,
 };
 #[cfg(feature = "host")]
-use super::{Failure, SharedText, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, store::Book};
+use super::{
+    DosiFile, Failure, SharedText, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, store::Book,
+};
 use crate::network::Backoff;
 
 const REASONING_BYTES: usize = 8 * 1024;
@@ -110,7 +112,7 @@ impl PendingSave {
                         tracing::warn!(%error, "Dosi's pending workspace edit could not be updated");
                         self.problem = Some(SaveProblem::Rejected(text!(
                             "{name} could not be saved.",
-                            name = edit.file()
+                            name = edit.file().name()
                         )));
                         return None;
                     }
@@ -350,11 +352,10 @@ impl Shared {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn problem(&self, memory: bool) -> Option<crate::text::Text> {
-        let pending = if memory {
-            &self.memory
-        } else {
-            &self.instructions
+    pub(super) fn problem(&self, file: DosiFile) -> Option<crate::text::Text> {
+        let pending = match file {
+            DosiFile::Instructions => &self.instructions,
+            DosiFile::Memory => &self.memory,
         };
         match pending.problem.as_ref()? {
             SaveProblem::Conflict => Some(text!(
