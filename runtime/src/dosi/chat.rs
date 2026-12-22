@@ -180,7 +180,7 @@ struct Seen {
 }
 
 pub(crate) struct Chat {
-    store: Store,
+    pub(super) store: Store,
     messages: mpsc::Sender<Message>,
     log: Log,
     generation: u64,
@@ -671,25 +671,29 @@ impl Chat {
             folder: String::new(),
             shared: self.book_user().is_some(),
             sync_problem: self.sync_problem(),
-            remote: self.remote_snapshot(),
+            remote: self.remote().map(|remote| DosiRemote {
+                computer: remote.computer.clone(),
+            }),
             conversation,
             items,
             earlier,
             queued: Vec::new(),
-            asks: self.waiting(),
-            last: self.last(),
+            asks: self
+                .waiting()
+                .map(|ask| DosiAsk {
+                    item: ask.item.clone(),
+                    computer: ask.computer.clone(),
+                    cancellation: (ask.state == Asked::Withdrawing)
+                        .then(|| text!("Cancellation pending")),
+                })
+                .collect(),
+            last: self.last.clone(),
         }
     }
 
     pub(crate) fn conversation_id(&self) -> Option<&str> {
         self.conversation()
             .map(|conversation| conversation.id.as_str())
-    }
-
-    fn remote_snapshot(&self) -> Option<DosiRemote> {
-        self.remote().map(|remote| DosiRemote {
-            computer: remote.computer.clone(),
-        })
     }
 
     pub(super) fn conversation_snapshot(&self) -> (Option<DosiConversation>, Vec<DosiItem>, bool) {
@@ -711,21 +715,10 @@ impl Chat {
         (Some(started), items, earlier)
     }
 
-    pub(super) fn waiting(&self) -> Vec<DosiAsk> {
+    fn waiting(&self) -> impl Iterator<Item = &Ask> {
         self.asks
             .iter()
             .filter(|ask| matches!(ask.state, Asked::Waiting | Asked::Withdrawing))
-            .map(|ask| DosiAsk {
-                item: ask.item.clone(),
-                computer: ask.computer.clone(),
-                cancellation: (ask.state == Asked::Withdrawing)
-                    .then(|| text!("Cancellation pending")),
-            })
-            .collect()
-    }
-
-    pub(super) fn last(&self) -> Option<DosiComputer> {
-        self.last.clone()
     }
 
     #[cfg(feature = "host")]
@@ -773,7 +766,7 @@ impl Chat {
                 "Choose one of your computers for Dosi."
             )));
         }
-        if !self.ready() || self.waiting().len() >= MAX_WAITING {
+        if !self.ready() || self.waiting().count() >= MAX_WAITING {
             return Err(Error::Busy);
         }
         let id = self

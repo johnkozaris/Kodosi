@@ -6,10 +6,10 @@ use uuid::Uuid;
 
 use super::{Completion, MAX_JOBS, Runtime};
 #[cfg(feature = "host")]
-use crate::dosi::{DosiFile, WorkspaceWrite};
+use crate::dosi::DosiFile;
 use crate::{
     Command, Error, Event, EventBody, Result,
-    dosi::{DosiComputer, DosiContext, DosiLive, DosiRecord, Failure, Message, Output},
+    dosi::{Chat, DosiComputer, DosiContext, DosiLive, Failure, Message, Output},
     network,
     protocol::{SessionEntry, SessionKind},
 };
@@ -54,6 +54,20 @@ pub(super) struct Watch {
 }
 
 impl Runtime {
+    pub(super) fn dosi_chat(&self) -> &Chat {
+        #[cfg(feature = "host")]
+        return &self.dosi.chat;
+        #[cfg(not(feature = "host"))]
+        &self.dosi
+    }
+
+    pub(super) fn dosi_chat_mut(&mut self) -> &mut Chat {
+        #[cfg(feature = "host")]
+        return &mut self.dosi.chat;
+        #[cfg(not(feature = "host"))]
+        &mut self.dosi
+    }
+
     pub(super) fn dosi_canvases(&self) -> Vec<&SessionEntry> {
         let entries = self.remotes.values().filter(|entry| entry.dosi);
         #[cfg(feature = "host")]
@@ -152,7 +166,7 @@ impl Runtime {
         self.job_capacity()?;
         let permit = SENDING_FILES.try_acquire().map_err(|_| Error::Busy)?;
         let (pictures, files, command) = (pictures.clone(), files.clone(), command.clone());
-        let conversation = self.dosi.conversation_id().map(str::to_owned);
+        let conversation = self.dosi_chat().conversation_id().map(str::to_owned);
         self.spawn(async move {
             let _permit = permit;
             let result = async {
@@ -201,7 +215,7 @@ impl Runtime {
         };
         let mut out = Output::default();
         let sent = result.and_then(|attachments| {
-            if self.dosi.conversation_id() != conversation
+            if self.dosi_chat().conversation_id() != conversation
                 || self.dosi_file_target(device.as_deref())?.0 != canvas
             {
                 return Err(Error::Stale);
@@ -330,7 +344,9 @@ impl Runtime {
                     }
                 }
             }
-            Command::DosiHistory { before, .. } => Some(json!({"page":self.dosi.page(before)})),
+            Command::DosiHistory { before, .. } => {
+                Some(json!({"page":self.dosi_chat().page(before)}))
+            }
             #[cfg(feature = "host")]
             Command::DosiLive { after, .. } => {
                 let (version, live) = self.dosi.live_since(*after);
@@ -428,7 +444,7 @@ impl Runtime {
 
     pub(super) fn dosi_nudge(&mut self, event: &Value) {
         let mut out = Output::default();
-        self.dosi
+        self.dosi_chat_mut()
             .nudge(event.get("sequence").and_then(Value::as_u64), &mut out);
         self.dosi_output(out);
     }
@@ -469,16 +485,44 @@ impl Runtime {
         for typing in out.typing {
             self.type_for_dosi(&typing.session, typing.text);
         }
-        if let Some(user) = self.dosi.book_user() {
+        if let Some(user) = self.dosi_chat().book_user() {
             if let Some(record) = out.write {
-                self.dosi_write(user, record);
+                self.dosi_request(move |network, generation| async move {
+                    let result = network
+                        .dosi_write(user, record)
+                        .await
+                        .map_err(|error| Failure {
+                            retry: !error.never_taken(),
+                            message: error.dosi_text(text!("Dosi couldn't save this message.")),
+                        });
+                    Message::Written { generation, result }
+                });
             }
             if let Some(after) = out.sync {
-                self.dosi_sync(user, after);
+                self.dosi_request(move |network, generation| async move {
+                    Message::Synced {
+                        generation,
+                        result: network.dosi_read(user, after).await,
+                    }
+                });
             }
             #[cfg(feature = "host")]
-            for edit in out.saves {
-                self.dosi_save(user, edit);
+            for write in out.saves {
+                self.dosi_request(move |network, generation| async move {
+                    let result = network
+                        .dosi_save(user, &write)
+                        .await
+                        .map_err(|error| Failure {
+                            retry: error.retry_dosi_save(),
+                            message: error
+                                .dosi_text(text!("Dosi couldn't update your other devices.")),
+                        });
+                    Message::Saved {
+                        generation,
+                        edit: write.edit,
+                        result,
+                    }
+                });
             }
         }
         #[cfg(feature = "talk")]
@@ -486,7 +530,7 @@ impl Runtime {
     }
 
     pub(super) fn watch_dosi(&mut self) {
-        let Some((device, turn)) = self.dosi.watched().filter(|_| self.shows_dosi()) else {
+        let Some((device, turn)) = self.dosi_chat().watched().filter(|_| self.shows_dosi()) else {
             return;
         };
         if self.dosi_watch.turn.as_deref() != Some(turn.as_str()) {
@@ -525,7 +569,7 @@ impl Runtime {
         if self.dosi_watch.turn.as_deref() == Some(turn) {
             let mut out = Output::default();
             let told = result.and_then(live_of).and_then(|(version, live)| {
-                live.is_none_or(|live| self.dosi.live(live, &mut out))
+                live.is_none_or(|live| self.dosi_chat_mut().live(live, &mut out))
                     .then_some(version)
                     .ok_or_else(|| Error::Invalid("the words continue no shown text".to_owned()))
             });
@@ -560,62 +604,18 @@ impl Runtime {
             !self.dosi_watch.asking
                 && self.jobs.len() < MAX_JOBS
                 && self.shows_dosi()
-                && self.dosi.watched().is_some()
+                && self.dosi_chat().watched().is_some()
         })
     }
 
-    fn dosi_write(&self, user: Uuid, record: DosiRecord) {
-        let (network, messages, generation) = (
-            self.network.clone(),
-            self.dosi.sender(),
-            self.dosi.generation(),
-        );
-        tokio::spawn(async move {
-            let result = network
-                .dosi_write(user, record)
-                .await
-                .map_err(|error| Failure {
-                    retry: !error.never_taken(),
-                    message: error.dosi_text(text!("Dosi couldn't save this message.")),
-                });
-            drop(messages.send(Message::Written { generation, result }).await);
-        });
-    }
-
-    fn dosi_sync(&self, user: Uuid, after: u64) {
-        let (network, messages, generation) = (
-            self.network.clone(),
-            self.dosi.sender(),
-            self.dosi.generation(),
-        );
-        tokio::spawn(async move {
-            let result = network.dosi_read(user, after).await;
-            drop(messages.send(Message::Synced { generation, result }).await);
-        });
-    }
-
-    #[cfg(feature = "host")]
-    fn dosi_save(&self, user: Uuid, write: WorkspaceWrite) {
-        let (network, messages, generation) = (
-            self.network.clone(),
-            self.dosi.sender(),
-            self.dosi.generation(),
-        );
-        tokio::spawn(async move {
-            let result = network
-                .dosi_save(user, &write)
-                .await
-                .map_err(|error| Failure {
-                    retry: error.retry_dosi_save(),
-                    message: error.dosi_text(text!("Dosi couldn't update your other devices.")),
-                });
-            let saved = Message::Saved {
-                generation,
-                edit: write.edit,
-                result,
-            };
-            drop(messages.send(saved).await);
-        });
+    fn dosi_request<F>(&self, request: impl FnOnce(network::BackendClient, u64) -> F)
+    where
+        F: Future<Output = Message> + Send + 'static,
+    {
+        let chat = self.dosi_chat();
+        let messages = chat.sender();
+        let reply = request(self.network.clone(), chat.generation());
+        tokio::spawn(async move { drop(messages.send(reply.await).await) });
     }
 
     #[cfg(feature = "host")]

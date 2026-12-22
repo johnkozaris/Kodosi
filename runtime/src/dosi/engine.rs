@@ -12,13 +12,13 @@ use uuid::Uuid;
 
 use super::{
     AGENTS, DosiAgent, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem, DosiLive,
-    DosiLiveItem, DosiPage, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice,
+    DosiLiveItem, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice,
     TOKEN_VARIABLE, WorkspaceEdit,
     adapters::{Adapter, Choice, Event},
     chat::{Account, Chat, Heard, Message, Output},
     context, conversation, expression, folder, live,
     process::{self, Child, Spawn},
-    store::{ProviderConversation, Saved, Store, TurnTime},
+    store::{ProviderConversation, Saved, TurnTime},
 };
 use crate::{
     Error, Result,
@@ -172,8 +172,7 @@ struct Running {
 
 pub(crate) struct Engine {
     runners: Arc<dyn Runners>,
-    chat: Chat,
-    store: Store,
+    pub(crate) chat: Chat,
     folder: PathBuf,
     saved: Saved,
     agents: Vec<DosiAgent>,
@@ -221,7 +220,7 @@ impl Engine {
         runners: Arc<dyn Runners>,
     ) -> (Self, mpsc::Receiver<Message>) {
         let (chat, receiver) = Chat::load(data_root);
-        let store = Store::open(data_root);
+        let store = &chat.store;
         let engine = Self {
             runners,
             folder: folder::path(home),
@@ -249,17 +248,8 @@ impl Engine {
             transcript: None,
             migrating_memory: None,
             chat,
-            store,
         };
         (engine, receiver)
-    }
-
-    pub(crate) fn sender(&self) -> mpsc::Sender<Message> {
-        self.chat.sender()
-    }
-
-    pub(crate) const fn generation(&self) -> u64 {
-        self.chat.generation()
     }
 
     pub(crate) fn share(
@@ -282,14 +272,14 @@ impl Engine {
         self.queue.clear();
         self.quiet();
         // The local book opens before sign-in is restored. Only migrate a genuinely local file.
-        let joining = self.book_user().is_none()
+        let joining = self.chat.book_user().is_none()
             && user.is_some()
             && self.saved.mirrored_memory_user.is_none();
         let local_memory = if joining {
             if self.folder.exists() {
                 self.sync_local_files(out);
             }
-            self.store.memory(super::store::Book::Local)
+            self.chat.store.memory(super::store::Book::Local)
         } else {
             None
         };
@@ -302,7 +292,7 @@ impl Engine {
             self.refresh_agents();
         }
         self.migrating_memory = local_memory;
-        self.memory_edited = self.store.memory(self.chat.book()).is_some();
+        self.memory_edited = self.chat.store.memory(self.chat.book()).is_some();
         if self.folder.exists() {
             if !switching {
                 self.sync_local_files(out);
@@ -386,15 +376,16 @@ impl Engine {
     }
 
     pub(crate) fn snapshot(&self) -> Value {
-        let state = match (self.phase, self.chat.remote()) {
+        let chat = self.chat.details();
+        let state = match self.phase {
             _ if !self.saved.on => DosiState::Off,
-            (Phase::Stopping, _) => DosiState::Stopping,
+            Phase::Stopping => DosiState::Stopping,
             _ if self.checking.is_some() => DosiState::Working,
-            (Phase::Idle, Some(remote)) if remote.stopping() => DosiState::Stopping,
-            (Phase::Working, _) | (Phase::Idle, Some(_)) => DosiState::Working,
-            (Phase::Idle, None) if self.agent().is_none() => DosiState::Unavailable,
-            (Phase::Idle, None) if !self.chat.ready() => DosiState::Connecting,
-            (Phase::Idle, None) => DosiState::Idle,
+            Phase::Working => DosiState::Working,
+            Phase::Idle if chat.remote.is_none() && self.agent().is_none() => {
+                DosiState::Unavailable
+            }
+            Phase::Idle => chat.state,
         };
         let snapshot = DosiSnapshot {
             state,
@@ -414,7 +405,7 @@ impl Engine {
                 .iter()
                 .map(|(message, _)| message.clone())
                 .collect(),
-            ..self.chat.details()
+            ..chat
         };
         json!({"type":"dosi.snapshot","dosi":snapshot})
     }
@@ -453,10 +444,6 @@ impl Engine {
         (version, Some(self.told.since(after, live)))
     }
 
-    pub(crate) fn watched(&self) -> Option<(String, String)> {
-        self.chat.watched()
-    }
-
     #[cfg(feature = "talk")]
     pub(crate) fn works_on(&self, turn: &str) -> bool {
         let here = self.phase != Phase::Idle
@@ -472,21 +459,8 @@ impl Engine {
         self.works_on(turn) || self.chat.awaits(turn)
     }
 
-    #[cfg(feature = "talk")]
-    pub(crate) fn take_back_turn(
-        &mut self,
-        turn: &str,
-        out: &mut Output,
-    ) -> Result<Option<String>> {
-        self.chat.take_back_turn(turn, out)
-    }
-
-    pub(crate) fn live(&mut self, live: DosiLive, out: &mut Output) -> bool {
-        self.chat.live(live, out)
-    }
-
     fn save(&self) {
-        self.store.save(&self.saved);
+        self.chat.store.save(&self.saved);
     }
 
     pub(crate) const fn is_on(&self) -> bool {
@@ -544,21 +518,13 @@ impl Engine {
         Ok(())
     }
 
-    pub(crate) const fn book_user(&self) -> Option<Uuid> {
-        self.chat.book_user()
-    }
-
     pub(crate) fn input_folder(&self) -> PathBuf {
-        super::attachments::folder(&self.folder, self.book_user())
-    }
-
-    pub(crate) fn conversation_id(&self) -> Option<&str> {
-        self.chat.conversation_id()
+        super::attachments::folder(&self.folder, self.chat.book_user())
     }
 
     fn check_files(&mut self, id: String, files: Vec<super::DosiAttachment>) {
         let root = self.input_folder();
-        let messages = self.sender();
+        let messages = self.chat.sender();
         self.checking = Some(id.clone());
         tokio::task::spawn_blocking(move || {
             let result = super::attachments::for_provider(&root, &files);
@@ -844,7 +810,7 @@ impl Engine {
     }
 
     fn beat_later(&self) {
-        if self.book_user().is_some() {
+        if self.chat.book_user().is_some() {
             self.later(
                 BEAT,
                 Run::Beat {
@@ -1095,7 +1061,7 @@ impl Engine {
                     self.quiet();
                 }
                 Heard::Uninstructed => {
-                    if let Some(text) = self.store.instructions()
+                    if let Some(text) = self.chat.store.instructions()
                         && let Err(error) =
                             self.chat
                                 .save(WorkspaceEdit::Instructions(Some(text)), false, out)
@@ -1105,9 +1071,10 @@ impl Engine {
                 }
                 Heard::Unremembered => {
                     let migrated = self.migrating_memory.take();
-                    if self.store.memory(self.chat.book()).is_none()
+                    if self.chat.store.memory(self.chat.book()).is_none()
                         && let Some(local) = migrated
                         && self
+                            .chat
                             .store
                             .set_memory(self.chat.book(), Some(&local))
                             .is_ok()
@@ -1117,7 +1084,7 @@ impl Engine {
                             drop(self.prepare_folder(None));
                         }
                     }
-                    if let Some(text) = self.store.memory(self.chat.book())
+                    if let Some(text) = self.chat.store.memory(self.chat.book())
                         && let Err(error) =
                             self.chat
                                 .save(WorkspaceEdit::Memory(Some(text)), false, out)
@@ -1372,13 +1339,15 @@ impl Engine {
         self.checking = None;
         self.preparing = None;
         let computer = self.chat.computer();
+        if let Some(id) = self.chat.conversation_id()
+            && let Some(work) = self.saved.last_turn(id)
+        {
+            work.active = conversation::now();
+            self.save();
+        }
         let Some(conversation) = self.chat.conversation_mut() else {
             return;
         };
-        if let Some(work) = self.saved.last_turn(&conversation.id) {
-            work.active = conversation::now();
-            self.store.save(&self.saved);
-        }
         let mut settled = conversation.settle(interrupted);
         self.dirty
             .retain(|id| !settled.iter().any(|item| item.id == *id));
@@ -1754,14 +1723,6 @@ impl Engine {
             .ok_or_else(|| {
                 Error::Invalid("That message is not in Dosi's retained conversation.".to_owned())
             })
-    }
-
-    pub(crate) fn page(&self, before: &str) -> DosiPage {
-        self.chat.page(before)
-    }
-
-    pub(crate) fn nudge(&mut self, sequence: Option<u64>, out: &mut Output) {
-        self.chat.nudge(sequence, out);
     }
 
     pub(crate) fn retry_now(&mut self, out: &mut Output) {

@@ -26,9 +26,7 @@ mod tests;
 #[cfg(any(all(test, unix), not(feature = "host")))]
 mod viewer;
 
-#[cfg(any(all(test, unix), not(feature = "host")))]
-pub(crate) use chat::Chat as Viewer;
-pub(crate) use chat::{Failure, Message, Output};
+pub(crate) use chat::{Chat, Failure, Message, Output};
 #[cfg(feature = "host")]
 pub(crate) use conversation::SEARCH_LIMIT;
 #[cfg(feature = "host")]
@@ -365,65 +363,40 @@ impl DosiBody {
             }
             _ => None,
         };
-        Some(match named {
-            Some(named) if action.takes_a_target() => format!("{} {named}.", action.doing()),
+        let (phrase, prefix) = action.spoken();
+        Some(match prefix.zip(named) {
+            Some((prefix, named)) => format!("{prefix} {named}."),
             _ if *action == DosiAction::Read && kind == Some(DosiTargetKind::File) => {
                 "Reading a file.".to_owned()
             }
-            _ => format!("{}.", action.doing_alone()),
+            _ => format!("{phrase}."),
         })
     }
 }
 
 #[cfg(feature = "talk")]
 impl DosiAction {
-    const fn doing(self) -> &'static str {
+    // The full phrase and its prefix when a target is spoken.
+    const fn spoken(self) -> (&'static str, Option<&'static str>) {
         match self {
-            Self::Look => "Looking at",
-            Self::Read => "Reading",
-            Self::Type => "Writing to",
-            Self::Press => "Pressing keys in",
-            Self::Start => "Starting",
-            Self::Interrupt => "Interrupting",
-            Self::Close => "Closing",
-            Self::Show => "Showing",
-            Self::Wait => "Waiting for",
-            Self::Post => "Posting in",
-            Self::Run
-            | Self::Write
-            | Self::Edit
-            | Self::Search
-            | Self::Fetch
-            | Self::Plan
-            | Self::Delegate
-            | Self::Other => "",
-        }
-    }
-
-    const fn takes_a_target(self) -> bool {
-        !self.doing().is_empty()
-    }
-
-    const fn doing_alone(self) -> &'static str {
-        match self {
-            Self::Look => "Taking a look",
-            Self::Read => "Reading",
-            Self::Type => "Writing",
-            Self::Press => "Pressing keys",
-            Self::Start => "Starting it",
-            Self::Interrupt => "Interrupting it",
-            Self::Close => "Closing it",
-            Self::Show => "Showing it",
-            Self::Wait => "Waiting",
-            Self::Post => "Posting",
-            Self::Run => "Running a command",
-            Self::Write => "Writing a file",
-            Self::Edit => "Changing a file",
-            Self::Search => "I'm looking that up",
-            Self::Fetch => "Reading a web page",
-            Self::Plan => "Making a plan",
-            Self::Delegate => "Asking a helper agent",
-            Self::Other => "Working on it",
+            Self::Look => ("Taking a look", Some("Looking at")),
+            Self::Read => ("Reading", Some("Reading")),
+            Self::Type => ("Writing", Some("Writing to")),
+            Self::Press => ("Pressing keys", Some("Pressing keys in")),
+            Self::Start => ("Starting it", Some("Starting")),
+            Self::Interrupt => ("Interrupting it", Some("Interrupting")),
+            Self::Close => ("Closing it", Some("Closing")),
+            Self::Show => ("Showing it", Some("Showing")),
+            Self::Wait => ("Waiting", Some("Waiting for")),
+            Self::Post => ("Posting", Some("Posting in")),
+            Self::Run => ("Running a command", None),
+            Self::Write => ("Writing a file", None),
+            Self::Edit => ("Changing a file", None),
+            Self::Search => ("I'm looking that up", None),
+            Self::Fetch => ("Reading a web page", None),
+            Self::Plan => ("Making a plan", None),
+            Self::Delegate => ("Asking a helper agent", None),
+            Self::Other => ("Working on it", None),
         }
     }
 }

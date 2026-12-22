@@ -28,19 +28,21 @@ impl DosiFile {
 impl Engine {
     fn stored(&self, file: DosiFile) -> Option<String> {
         match file {
-            DosiFile::Instructions => self.store.instructions(),
-            DosiFile::Memory => self.store.memory(self.chat.book()),
+            DosiFile::Instructions => self.chat.store.instructions(),
+            DosiFile::Memory => self.chat.store.memory(self.chat.book()),
         }
     }
 
     fn store_edit(&mut self, edit: &WorkspaceEdit) -> std::io::Result<()> {
         match edit {
             WorkspaceEdit::Instructions(text) => {
-                self.store.set_instructions(text.as_deref())?;
+                self.chat.store.set_instructions(text.as_deref())?;
                 self.edited = text.is_some();
             }
             WorkspaceEdit::Memory(text) => {
-                self.store.set_memory(self.chat.book(), text.as_deref())?;
+                self.chat
+                    .store
+                    .set_memory(self.chat.book(), text.as_deref())?;
                 self.memory_edited = text.is_some();
             }
         }
@@ -114,7 +116,7 @@ impl Engine {
             }
         }
         if let Some(memory) = write_memory {
-            let user = self.book_user();
+            let user = self.chat.book_user();
             let memory_hash = crate::hex::sha256_hex(memory.as_bytes());
             if self.saved.mirrored_memory_user != user
                 || self.saved.mirrored_memory.as_deref() != Some(memory_hash.as_str())
@@ -131,13 +133,15 @@ impl Engine {
     }
 
     pub(super) fn instructions(&self) -> String {
-        self.store
+        self.chat
+            .store
             .instructions()
             .unwrap_or_else(|| folder::DEFAULT_SOUL.to_owned())
     }
 
     pub(super) fn memory_text(&self) -> String {
-        self.store
+        self.chat
+            .store
             .memory(self.chat.book())
             .unwrap_or_else(|| folder::DEFAULT_MEMORY.to_owned())
     }
@@ -149,7 +153,7 @@ impl Engine {
                 MAX_INSTRUCTIONS_BYTES,
                 None,
             ),
-            DosiFile::Memory if self.saved.mirrored_memory_user != self.book_user() => {
+            DosiFile::Memory if self.saved.mirrored_memory_user != self.chat.book_user() => {
                 return matches!(self.folder.join(file.name()).try_exists(), Ok(false))
                     .then_some(LocalFileEdit::Unchanged);
             }

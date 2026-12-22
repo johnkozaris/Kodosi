@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use crate::agents::{Agent, AgentChoiceChange, AgentPick, Runner};
 use crate::dosi::{
-    DosiAgent, DosiBody, DosiComputer, DosiEntry, DosiFile, DosiInstructions, DosiItem, DosiLog,
-    DosiRecord, DosiTone, DosiToolStatus, DosiVoice, Failure, Message, Output, SharedText, Viewer,
-    WorkspaceEdit, WorkspaceResult,
+    Chat as Viewer, DosiAgent, DosiBody, DosiComputer, DosiEntry, DosiFile, DosiInstructions,
+    DosiItem, DosiLog, DosiRecord, DosiTone, DosiToolStatus, DosiVoice, Failure, Message, Output,
+    SharedText, WorkspaceEdit, WorkspaceResult,
     engine::{Answer, Engine, Runners},
 };
 
@@ -235,7 +235,7 @@ impl Rig {
             return;
         };
         loop {
-            let generation = self.engine.generation();
+            let generation = self.engine.chat.generation();
             let mut next = Output::default();
             if let Some(record) = out.write.take() {
                 let mut server = shared.server.lock().unwrap();
@@ -338,7 +338,7 @@ impl Rig {
 
     fn nudge(&mut self) {
         let mut out = Output::default();
-        self.engine.nudge(None, &mut out);
+        self.engine.chat.nudge(None, &mut out);
         self.apply(out);
     }
 
@@ -1040,7 +1040,7 @@ async fn a_failed_request_is_visible_here_but_never_part_of_another_agents_conte
         )
         .unwrap();
     let mut next = Output::default();
-    let generation = laptop.engine.generation();
+    let generation = laptop.engine.chat.generation();
     let sequence = {
         let mut remote = server.lock().unwrap();
         let device = laptop.shared.as_ref().unwrap().device;
@@ -1080,7 +1080,7 @@ async fn an_archived_question_cannot_be_replaced_or_written_to_the_next_chat() {
     let mut out = Output::default();
     host.engine.handle(
         Message::Synced {
-            generation: host.engine.generation(),
+            generation: host.engine.chat.generation(),
             result: Ok(DosiLog {
                 reset: true,
                 ..DosiLog::default()
@@ -1231,7 +1231,7 @@ async fn a_change_during_initial_sync_releases_a_queued_message_once() {
     rig.engine
         .share(Some((user, device.to_string())), || "Mac".into(), &mut out);
     assert_eq!(out.sync, Some(0));
-    let generation = rig.engine.generation();
+    let generation = rig.engine.chat.generation();
     let mut failed = Output::default();
     rig.engine.handle(
         Message::Synced {
@@ -1256,7 +1256,7 @@ async fn a_change_during_initial_sync_releases_a_queued_message_once() {
         ));
     }
     let mut changed = Output::default();
-    rig.engine.nudge(Some(1), &mut changed);
+    rig.engine.chat.nudge(Some(1), &mut changed);
     assert_eq!(changed.sync, Some(0));
     rig.apply(changed);
     rig.idle().await;
@@ -1786,7 +1786,7 @@ async fn an_answer_from_another_device_changes_only_the_answer() {
         },
     ));
     let mut out = Output::default();
-    studio.engine.nudge(None, &mut out);
+    studio.engine.chat.nudge(None, &mut out);
     let after = out.sync.take().unwrap();
     let log = server
         .lock()
@@ -1795,7 +1795,7 @@ async fn an_answer_from_another_device_changes_only_the_answer() {
     let mut typed = Output::default();
     studio.engine.handle(
         Message::Synced {
-            generation: studio.engine.generation(),
+            generation: studio.engine.chat.generation(),
             result: Ok(log),
         },
         &mut typed,
@@ -2473,7 +2473,7 @@ async fn memory_awaiting_retry_survives_a_restart_and_syncs_with_the_same_accoun
         .unwrap();
     rig.engine.handle(
         Message::Saved {
-            generation: rig.engine.generation(),
+            generation: rig.engine.chat.generation(),
             edit: out.saves.pop().unwrap().edit,
             result: Err(Failure {
                 retry: true,
@@ -2538,7 +2538,7 @@ async fn a_coalesced_save_can_lose_its_reply_before_another_offline_edit() {
         .unwrap();
     rig.engine.handle(
         Message::Saved {
-            generation: rig.engine.generation(),
+            generation: rig.engine.chat.generation(),
             edit: out.saves.pop().unwrap().edit,
             result: Ok(WorkspaceResult::Confirmed(1)),
         },
@@ -2602,7 +2602,7 @@ async fn a_corrected_file_can_sync_after_a_definitive_refusal() {
         .unwrap();
     rig.engine.handle(
         Message::Saved {
-            generation: rig.engine.generation(),
+            generation: rig.engine.chat.generation(),
             edit: out.saves.pop().unwrap().edit,
             result: Err(Failure {
                 retry: false,

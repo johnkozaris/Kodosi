@@ -1614,7 +1614,7 @@ struct Runtime {
     #[cfg(feature = "host")]
     dosi: crate::dosi::Engine,
     #[cfg(not(feature = "host"))]
-    dosi: crate::dosi::Viewer,
+    dosi: crate::dosi::Chat,
     #[cfg(feature = "host")]
     dosi_canvas: Option<Box<dosi_canvas::DosiCanvas>>,
     #[cfg(feature = "host")]
@@ -1807,7 +1807,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     #[cfg(feature = "host")]
     let (dosi, dosi_messages) = dosi_engine(&config, &launcher);
     #[cfg(not(feature = "host"))]
-    let (dosi, dosi_messages) = crate::dosi::Viewer::load(&config.data_root);
+    let (dosi, dosi_messages) = crate::dosi::Chat::load(&config.data_root);
     let notes = crate::notes::Notebook::load(&config.data_root, cfg!(feature = "host"));
     #[cfg(feature = "host")]
     let services =
