@@ -1,8 +1,9 @@
+mod process;
+
 use std::{
     collections::{HashMap, hash_map::Entry},
     mem::DropGuard,
     path::{Path, PathBuf},
-    process::Stdio,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicI64, Ordering},
@@ -12,10 +13,10 @@ use std::{
 
 use serde_json::json;
 use stream::{Codec, Size, pipe::Steps};
-use tokio::{
-    process::{Child, Command},
-    sync::{Notify, OwnedRwLockReadGuard, RwLock, mpsc, oneshot, watch},
-};
+use tokio::sync::{OwnedRwLockReadGuard, RwLock, mpsc, oneshot, watch};
+
+pub use process::engine_executable;
+use process::{Life, arguments, ended, launch};
 
 use crate::{
     Error, Privacy,
@@ -32,7 +33,6 @@ const COMMANDS: usize = 4096;
 const REPORTS: usize = 256;
 const QUIT_LIMIT: Duration = Duration::from_secs(5);
 const LINK_FILE: &str = "link.json";
-const BUNDLE_PROGRAM: &str = "Contents/MacOS/Kodosi Browser";
 
 /// Who gets what the browser says.
 #[derive(Default)]
@@ -585,107 +585,5 @@ impl Engine {
             live.tell(move |live| live.tabs(tabs)).await;
         }
         self.placed.send_replace(());
-    }
-}
-
-fn arguments(profile: &Path, link: &Path, system_keychain: bool, privacy: &Privacy) -> Vec<String> {
-    let mut arguments = vec![
-        format!("--kodosi-profile={}", profile.display()),
-        format!("--kodosi-link={}", link.display()),
-        format!("--disable-features={}", features_off(privacy).join(",")),
-        "--disable-blink-features=WebAuth".to_owned(),
-    ];
-    if !privacy.cross_site_cookies {
-        arguments.push("--enable-features=ForceThirdPartyCookieBlockingEnabled".to_owned());
-    }
-    if !system_keychain {
-        arguments.extend([
-            "--use-mock-keychain".to_owned(),
-            "--password-store=basic".to_owned(),
-        ]);
-    }
-    arguments
-}
-
-fn features_off(privacy: &Privacy) -> Vec<&'static str> {
-    // FedCm crashes Alloy-style CEF 158 via null BrowserWindowInterface (CEF #4373).
-    let mut features = vec!["AimEnabled", "FedCm", "PreconnectToSearch"];
-    if !privacy.form_predictions {
-        features.push("AutofillServerCommunication");
-    }
-    features
-}
-
-fn ended(status: std::process::ExitStatus) -> String {
-    if status.code() == Some(crate::link::AS_ROOT) {
-        "it does not run as root, because Chromium's sandbox needs a normal user. Run Kodosi as a normal user.".to_owned()
-    } else {
-        format!("the program ended: {status}")
-    }
-}
-
-/// The process ends with this, and before when this is notified.
-struct Life(Arc<Notify>);
-
-impl Life {
-    fn of(mut process: Child) -> Self {
-        let kill = Arc::<Notify>::default();
-        let killed = Arc::clone(&kill);
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = process.wait() => {}
-                () = killed.notified() => {}
-            }
-        });
-        Self(kill)
-    }
-}
-
-impl Drop for Life {
-    fn drop(&mut self) {
-        self.0.notify_one();
-    }
-}
-
-pub fn engine_executable(engine: &Path) -> PathBuf {
-    if cfg!(target_os = "macos")
-        && engine
-            .extension()
-            .is_some_and(|extension| extension == "app")
-    {
-        engine.join(BUNDLE_PROGRAM)
-    } else {
-        engine.to_path_buf()
-    }
-}
-
-fn launch(engine: &Path, arguments: &[String]) -> Result<Child, Error> {
-    Command::new(engine_executable(engine))
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| Error::Engine(error.to_string()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_profile_that_is_thrown_away_keeps_its_key_out_of_the_system_keychain() {
-        for system_keychain in [true, false] {
-            let options = arguments(
-                Path::new("/p"),
-                Path::new("/p/link.json"),
-                system_keychain,
-                &Privacy::default(),
-            );
-            for flag in ["--use-mock-keychain", "--password-store=basic"] {
-                assert_eq!(options.iter().any(|arg| arg == flag), !system_keychain);
-            }
-        }
     }
 }
