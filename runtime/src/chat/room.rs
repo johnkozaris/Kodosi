@@ -1118,13 +1118,13 @@ async fn picture_frame(
         None => None,
     };
     let (bytes, total) = part.unwrap_or_default();
-    ChatFrame::Picture {
+    ChatFrame::Picture(super::PicturePart {
         name,
         small,
         offset,
         total,
         data: crate::canvas::BASE64.encode(bytes),
-    }
+    })
 }
 
 fn read_request(frame: &[u8]) -> Option<(ChatRequest, Result<Attached, Text>)> {

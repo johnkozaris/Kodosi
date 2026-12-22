@@ -102,11 +102,15 @@ const MOST_SETTINGS: usize = 256;
 #[cfg(feature = "host")]
 const MOST_CHOICES: usize = 64;
 
+pub type ChatFrame = Frame<Box<ChatSnapshot>, ChatUpdate>;
+
+/// The delivery pipe reads facts without building another copy of a conversation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub enum ChatFrame {
-    Snapshot(Box<ChatSnapshot>),
-    Update(ChatUpdate),
+#[specta(inline)]
+pub enum Frame<Snapshot, Update> {
+    Snapshot(Snapshot),
+    Update(Update),
     AnswerRejected(String),
     #[serde(rename_all = "camelCase")]
     Sent {
@@ -115,21 +119,23 @@ pub enum ChatFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refusal: Option<crate::text::Text>,
     },
-    #[serde(rename_all = "camelCase")]
-    Picture {
-        name: String,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        small: bool,
-        offset: u64,
-        total: u64,
-        data: String,
-    },
+    Picture(PicturePart),
     /// The unsent message that this device keeps for the conversation that the next frame names. It never comes from
     /// the session's host.
     Draft {
         key: String,
         draft: crate::protocol::ChatDraft,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct PicturePart {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub small: bool,
+    pub offset: u64,
+    pub total: u64,
+    pub data: String,
 }
 
 pub const SMALL_PICTURE_SIDE: u32 = 640;

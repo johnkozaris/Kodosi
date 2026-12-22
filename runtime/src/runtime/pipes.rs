@@ -13,6 +13,7 @@ use super::{Completion, Runtime, Scope, sharing::Origin};
 use crate::{
     Command, Error, Result,
     canvas::PipeEnds,
+    chat::{ChatFrame, Frame},
     protocol::{SessionStatus, parse_id},
     terminal::SessionChange,
     text::Text,
@@ -188,13 +189,12 @@ impl Runtime {
         tokio::spawn(
             Delivery {
                 pipe,
-                chat: key == crate::chat::CHAT_PIPE,
-                gets_drafts: key == crate::chat::CHAT_PIPE
-                    && self
-                        .consumers
-                        .get(&consumer)
-                        .is_some_and(|joined| joined.origin == Origin::App),
-                conversation: None,
+                chat: (key == crate::chat::CHAT_PIPE).then(|| {
+                    match self.consumers.get(&consumer) {
+                        Some(joined) if joined.origin == Origin::App => ChatReader::App(None),
+                        _ => ChatReader::Other,
+                    }
+                }),
                 carrier,
                 scope: self.scope.clone(),
                 news: heard,
@@ -984,12 +984,15 @@ impl Video {
     }
 }
 
+enum ChatReader {
+    /// Only the app can see unsent words. Remember the last conversation it saw.
+    App(Option<String>),
+    Other,
+}
+
 struct Delivery {
     pipe: Uuid,
-    chat: bool,
-    /// Only the app may see what a person has not sent.
-    gets_drafts: bool,
-    conversation: Option<String>,
+    chat: Option<ChatReader>,
     carrier: Carrier,
     scope: Scope,
     news: mpsc::UnboundedReceiver<News>,
@@ -1126,72 +1129,80 @@ impl Delivery {
             video.queue(Bytes::from(frame));
             return true;
         }
-        let attempt = self.attempt();
-        if self.chat
-            && frame.starts_with(br#"{"sent":"#)
-            && let Ok(crate::chat::ChatFrame::Sent {
+        let Some(reader) = &mut self.chat else {
+            return self.deliver(&frame).await;
+        };
+
+        // Skip items and message bodies. Only a snapshot or a facts change names a
+        // conversation. An empty set of facts, like a null key, ends the old one.
+        #[derive(serde::Deserialize)]
+        struct Facts {
+            #[serde(rename = "draftKey")]
+            key: Option<String>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Snapshot {
+            facts: Facts,
+        }
+        #[derive(serde::Deserialize)]
+        struct Update<'a> {
+            #[serde(borrow)]
+            changes: Vec<Change<'a>>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Change<'a> {
+            change: &'a str,
+            facts: Option<Facts>,
+        }
+
+        let pipe = self.pipe;
+        let facts = match serde_json::from_slice::<Frame<Snapshot, Update>>(&frame) {
+            Ok(Frame::Sent {
                 id,
                 destination,
                 refusal,
-            }) = serde_json::from_slice(&frame)
-        {
-            return self
-                .ended
-                .send(SessionChange::ChatSent {
-                    pipe: self.pipe,
+            }) => {
+                let sent = SessionChange::ChatSent {
+                    pipe,
                     id,
                     destination,
                     refusal,
-                })
-                .await
-                .is_ok();
-        }
-        if self.chat
-            && frame.starts_with(br#"{"picture":"#)
-            && let Ok(crate::chat::ChatFrame::Picture {
-                name,
-                small,
-                offset,
-                total,
-                data,
-            }) = serde_json::from_slice(&frame)
+                };
+                return self.ended.send(sent).await.is_ok();
+            }
+            Ok(Frame::Picture(part)) => {
+                let picture = SessionChange::ChatPicture {
+                    pipe,
+                    attempt: self.attempt(),
+                    part,
+                };
+                return self.ended.send(picture).await.is_ok();
+            }
+            // Only this device writes into its message box.
+            Ok(Frame::Draft { .. }) | Err(_) => return true,
+            Ok(Frame::Snapshot(snapshot)) => Some(snapshot.facts),
+            Ok(Frame::Update(update)) => update
+                .changes
+                .into_iter()
+                .rfind(|change| change.change == "facts")
+                .and_then(|change| change.facts),
+            Ok(Frame::AnswerRejected(_)) => None,
+        };
+        // Deliver the local draft before the first frame that names its conversation.
+        if let (ChatReader::App(previous), Some(facts)) = (reader, facts)
+            && *previous != facts.key
         {
-            return self
-                .ended
-                .send(SessionChange::ChatPicture {
-                    pipe: self.pipe,
-                    attempt,
-                    part: crate::terminal::PicturePart {
-                        name,
-                        small,
-                        offset,
-                        total,
-                        data,
-                    },
-                })
-                .await
-                .is_ok();
+            *previous = facts.key;
+            if let Some(key) = previous.clone()
+                && !self.tell_draft(key).await
+            {
+                return false;
+            }
         }
-        // Only this device writes into its message box.
-        if self.chat && frame.starts_with(br#"{"draft":"#) {
-            return true;
-        }
-        self.tell_draft(&frame).await && self.deliver(&frame).await
+        self.deliver(&frame).await
     }
 
-    /// The unsent message of a conversation goes out before the first frame that names the conversation. The app never
-    /// has to wait for it, so nothing written meanwhile can replace it.
-    async fn tell_draft(&mut self, frame: &[u8]) -> bool {
-        let Some(named) = named_conversation(frame).filter(|_| self.gets_drafts) else {
-            return true;
-        };
-        if named == self.conversation.as_deref() {
-            return true;
-        }
-        self.conversation = named.map(str::to_owned);
-        let Some(key) = self.conversation.clone() else {
-            return true;
-        };
+    async fn tell_draft(&mut self, key: String) -> bool {
         let (reply, draft) = oneshot::channel();
         let named = SessionChange::ChatNamed {
             pipe: self.pipe,
@@ -1202,7 +1213,7 @@ impl Delivery {
             return false;
         }
         let draft = draft.await.unwrap_or_default();
-        match serde_json::to_vec(&crate::chat::ChatFrame::Draft { key, draft }) {
+        match serde_json::to_vec(&ChatFrame::Draft { key, draft }) {
             Ok(frame) => self.deliver(&frame).await,
             Err(_) => true,
         }
@@ -1259,18 +1270,6 @@ impl Delivery {
     async fn send(&self, value: Value) -> bool {
         self.carrier.send(&self.scope, value).await
     }
-}
-
-/// The conversation that a chat frame names, if it names one. JSON escapes the quotes inside a text, so only the field
-/// itself can match.
-fn named_conversation(frame: &[u8]) -> Option<Option<&str>> {
-    const FIELD: &[u8] = br#""draftKey":"#;
-    let at = frame.windows(FIELD.len()).position(|part| part == FIELD)?;
-    let Some(value) = frame[at + FIELD.len()..].strip_prefix(b"\"") else {
-        return Some(None);
-    };
-    let end = value.iter().position(|byte| *byte == b'"')?;
-    Some(std::str::from_utf8(&value[..end]).ok())
 }
 
 async fn next_frame(frames: &mut Option<(Uuid, mpsc::Receiver<Vec<u8>>)>) -> Option<Vec<u8>> {

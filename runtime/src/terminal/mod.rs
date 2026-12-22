@@ -66,14 +66,6 @@ pub(crate) use types::snapshot_limits;
 pub(crate) use types::{AgentRuns, ChatAgent};
 pub(crate) use types::{SessionView, is_valid_folder, no_helpers};
 
-pub(crate) struct PicturePart {
-    pub(crate) name: String,
-    pub(crate) small: bool,
-    pub(crate) offset: u64,
-    pub(crate) total: u64,
-    pub(crate) data: String,
-}
-
 pub(crate) enum SessionChange {
     RemoteEnded {
         id: Uuid,
@@ -209,7 +201,7 @@ pub(crate) enum SessionChange {
     ChatPicture {
         pipe: Uuid,
         attempt: Option<Uuid>,
-        part: PicturePart,
+        part: crate::chat::PicturePart,
     },
     ChatNamed {
         pipe: Uuid,

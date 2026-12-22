@@ -5904,7 +5904,7 @@ async fn answered_and_waiting(
                     .map(|queued| queued.text)
                     .collect();
             }
-            ChatFrame::Picture { .. } | ChatFrame::AnswerRejected(_) | ChatFrame::Draft { .. } => {}
+            ChatFrame::Picture(_) | ChatFrame::AnswerRejected(_) | ChatFrame::Draft { .. } => {}
         }
     }
     (heard, queued)

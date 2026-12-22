@@ -2544,13 +2544,13 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
             }
         }
 
-        let names = |key: Option<&str>| json!({"update":{"revision":1,"changes":[{"kind":"facts","facts":{"draftKey":key}}]}});
+        let names = |key: Option<&str>| json!({"update":{"revision":1,"changes":[{"change":"facts","facts":{"draftKey":key}}]}});
         // The words of a conversation, and the session's computer, cannot ask for a draft or write one.
-        let says = json!({"update":{"text":names(Some(&second)).to_string()}});
+        let says = json!({"update":{"revision":2,"changes":[{"change":"text","id":"a","text":names(Some(&second)).to_string()}]}});
         let fakes = json!({"draft":{"key":first,"draft":{"text":"from the host"}}});
         for (frame, draft) in [
             (
-                names(Some(&first)),
+                json!({"snapshot":{"destination":"chat","revision":0,"state":"idle","facts":{"draftKey":first},"items":[]}}),
                 Some((&first, "/review\n  later\nLast words")),
             ),
             (names(Some(&first)), None),
@@ -2564,7 +2564,7 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
         ] {
             for sent in [&fakes, &frame] {
                 frames
-                    .send(serde_json::to_vec(sent).unwrap())
+                    .send(serde_json::to_vec_pretty(sent).unwrap())
                     .await
                     .unwrap();
             }

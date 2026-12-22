@@ -11,9 +11,9 @@ use uuid::Uuid;
 use super::{Completion, Runtime};
 use crate::{
     Command, Error, Result,
-    chat::ChatRequest,
+    chat::{ChatRequest, PicturePart},
     protocol::parse_id,
-    terminal::{MOST_FILE_BYTES, PictureFormat, PicturePart},
+    terminal::{MOST_FILE_BYTES, PictureFormat},
 };
 
 const FOLDER: &str = "chat-pictures";
