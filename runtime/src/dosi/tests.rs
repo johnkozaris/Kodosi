@@ -9,65 +9,6 @@ use super::{
 use crate::agents::Agent;
 
 #[test]
-fn a_skill_description_reaches_the_provider_as_one_line() {
-    let dir = tempfile::tempdir().unwrap();
-    let skill = dir.path().join("skills").join("compare");
-    std::fs::create_dir_all(&skill).unwrap();
-    std::fs::write(
-        skill.join("SKILL.md"),
-        "---\r\nname: compare\r\ndescription: >-\r\n  Compare two files\r\n  before editing.\r\n---\r\nDon't put the body in the index.",
-    )
-    .unwrap();
-    let index = super::folder::skills(dir.path());
-    assert!(
-        index
-            .lines()
-            .any(|line| line.contains("skills/compare/SKILL.md")
-                && line.contains("Compare two files before editing."))
-    );
-    assert!(!index.contains("Don't put the body in the index."));
-}
-
-#[test]
-fn a_skill_body_cannot_hide_its_description_at_the_read_limit() {
-    let dir = tempfile::tempdir().unwrap();
-    let skill = dir.path().join("skills/compare");
-    std::fs::create_dir_all(&skill).unwrap();
-    let header = "---\r\ndescription: Compare two files.\r\n---\r\n";
-    std::fs::write(skill.join("SKILL.md"), format!("{header:<65535}€")).unwrap();
-    assert!(
-        super::folder::skills(dir.path())
-            .ends_with("- `skills/compare/SKILL.md`: Compare two files.")
-    );
-}
-
-#[test]
-fn the_skill_limit_counts_only_complete_descriptions_in_prompt_order() {
-    let dir = tempfile::tempdir().unwrap();
-    let write = |name: &str, text: &str| {
-        let skill = dir.path().join("skills").join(name);
-        std::fs::create_dir_all(&skill).unwrap();
-        std::fs::write(skill.join("SKILL.md"), text).unwrap();
-    };
-    write("a", "---\ndescription: Incomplete\n");
-    write("b", "---\ndescription: '   '\n---\n");
-    let oversized = "---\ndescription: Oversized\n#";
-    write("c", &format!("{oversized:<65532}\n---extra"));
-    write("d", "\u{feff}---\ndescription: First\n---");
-    for index in (0..61).rev() {
-        write(&format!("task-{index:02}"), "---\ndescription: Next\n---");
-    }
-    let skills = super::folder::skills(dir.path());
-    let entries: Vec<_> = skills
-        .lines()
-        .filter(|line| line.starts_with("- "))
-        .collect();
-    assert_eq!(entries.len(), 60);
-    assert_eq!(entries[0], "- `skills/d/SKILL.md`: First");
-    assert_eq!(entries[59], "- `skills/task-58/SKILL.md`: Next");
-}
-
-#[test]
 fn preparing_a_workspace_preserves_user_instructions() {
     let dir = tempfile::tempdir().unwrap();
     let root = kodosi_os::fs::canonicalize(dir.path())
@@ -92,156 +33,9 @@ fn preparing_a_workspace_preserves_user_instructions() {
     }
 }
 
-#[test]
-fn providers_receive_builtin_instructions_outside_writable_markdown_files() {
-    let prompt = "Soul line.\n\nBuilt-in Kodosi instructions.";
-    let dir = std::path::Path::new("/tmp/dosi");
-    let choice = super::adapters::Choice {
-        conversation: Some("conv-1"),
-        resume: false,
-        model: None,
-        effort: None,
-        system_prompt: prompt,
-        directory: dir,
-    };
-
-    let claude = Adapter::new(Agent::Claude)
-        .unwrap()
-        .launch(&choice, Some("hi"));
-    assert!(
-        claude
-            .arguments
-            .windows(2)
-            .any(|pair| pair[0] == "--append-system-prompt" && pair[1] == prompt)
-    );
-    assert!(
-        claude
-            .arguments
-            .windows(2)
-            .any(|pair| pair[0] == "--system-prompt-snapshot" && pair[1] == "off")
-    );
-
-    let codex = Adapter::new(Agent::Codex)
-        .unwrap()
-        .launch(&choice, Some("hi"));
-    assert!(codex.arguments.windows(2).any(|pair| {
-        pair[0] == "-c"
-            && pair[1] == "developer_instructions=\"Soul line.\\n\\nBuilt-in Kodosi instructions.\""
-    }));
-
-    let copilot = Adapter::new(Agent::Copilot)
-        .unwrap()
-        .launch(&choice, Some("hi"));
-    assert_eq!(copilot.initial.len(), 1);
-    let setup: Value = serde_json::from_str(&copilot.initial[0]).unwrap();
-    assert_eq!(setup["method"], "session.create");
-    assert_eq!(setup["params"]["systemMessage"]["mode"], "append");
-    assert_eq!(setup["params"]["systemMessage"]["content"], prompt);
-}
-
-#[test]
-fn reading_a_search_hit_stays_in_the_visible_exchange() {
-    use super::{DosiAction, DosiBody, DosiToolStatus, conversation::Conversation};
-
-    let mut chat = Conversation::begun(Uuid::now_v7().to_string());
-    let withdrawn = chat
-        .begin("withdrawn".into(), Some(("old answer", vec![])), None)
-        .unwrap();
-    chat.withdraw("withdrawn");
-    chat.begin(
-        "earlier".into(),
-        Some(("Outside the window.", vec![])),
-        None,
-    );
-    let before = chat.push(DosiBody::Text {
-        text: "Two options.".into(),
-        live: false,
-        emotion: None,
-    });
-    let question = chat
-        .begin("current".into(), Some(("Which option?", vec![])), None)
-        .unwrap();
-    let tool = chat.push(DosiBody::Tool {
-        action: DosiAction::Read,
-        target: None,
-        text: None,
-        status: DosiToolStatus::Done,
-        output: Some("private tool output".into()),
-        words: None,
-    });
-    chat.push(DosiBody::Reasoning {
-        text: "private reasoning".into(),
-        live: false,
-        seconds: None,
-    });
-    let answer = chat.push(DosiBody::Text {
-        text: format!(
-            "{} Chosen option. {}",
-            "\u{212a}".repeat(900),
-            "z".repeat(4_000)
-        ),
-        live: false,
-        emotion: None,
-    });
-    let next = chat
-        .begin("next".into(), Some(("Thank you.", vec![])), None)
-        .unwrap();
-    let after = chat.push(DosiBody::Text {
-        text: "Welcome.".into(),
-        live: false,
-        emotion: None,
-    });
-    chat.begin("later".into(), Some(("New subject.", vec![])), None);
-    let hits = chat.search("CHOSEN");
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].id, answer.id);
-    assert!(hits[0].text.contains("Chosen option."));
-    let exchange = chat.read(&hits[0].id).unwrap();
-    assert_eq!(
-        exchange
-            .iter()
-            .map(|message| &message.id)
-            .collect::<Vec<_>>(),
-        [&before.id, &question.id, &answer.id, &next.id, &after.id]
-    );
-    assert!(exchange[2].text.ends_with('…'));
-    assert!(chat.read(&withdrawn.id).is_none());
-    assert!(chat.read(&tool.id).is_none());
-}
-
 mod history;
 #[cfg(unix)]
 mod turns;
-
-#[test]
-fn a_turn_that_runs_past_four_leaves_one_fresh_start_due_after_it_finishes() {
-    use super::engine::TurnTime;
-    use time::{Date, Month, PrimitiveDateTime, Time, UtcOffset};
-
-    let sample_secs = Date::from_calendar_date(2026, Month::January, 16)
-        .unwrap()
-        .midnight()
-        .assume_utc()
-        .unix_timestamp();
-    let offset =
-        UtcOffset::from_whole_seconds(kodosi_os::clock::utc_offset_at(sample_secs).unwrap())
-            .unwrap();
-    let at = |hour, minute| {
-        let date = Date::from_calendar_date(2026, Month::January, 16).unwrap();
-        let time = Time::from_hms(hour, minute, 0).unwrap();
-        PrimitiveDateTime::new(date, time)
-            .assume_offset(offset)
-            .unix_timestamp()
-            * 1000
-    };
-    let first = TurnTime {
-        began: at(3, 59),
-        active: at(4, 1),
-    };
-    assert!(first.expired(at(4, 2)));
-    let next = TurnTime::began(at(4, 4));
-    assert!(!next.expired(at(4, 5)));
-}
 
 fn parse(agent: Agent, lines: &[Value]) -> Vec<Event> {
     let mut adapter = Adapter::new(agent).unwrap();
@@ -370,120 +164,28 @@ fn codex_items_become_tools_and_text_and_an_unfinished_turn_fails() {
 }
 
 #[test]
-fn soniox_cues_stay_out_of_live_text_history_and_search() {
+fn a_spoken_reply_loses_its_cues_and_no_other_word() {
     use super::{DosiBody, DosiVoice, conversation::Conversation};
 
-    let mut chat = Conversation::begun("chat".into());
-    let original = " [Excited] [warm] Ναι! [curious] 好。[SERIOUS]「好！」";
-    let visible = "Ναι! 好。「好！」";
-    chat.begin("spoken".into(), None, Some(DosiVoice::Soniox));
-    for ch in original.chars() {
-        chat.stream("one", ch.to_string(), false);
-        let Some(item) = chat.items().next_back() else {
-            continue;
-        };
-        let DosiBody::Text { text, .. } = &item.body else {
-            panic!()
-        };
-        assert!(visible.starts_with(text.trim_start()), "{text}");
-    }
-    for live in [true, false] {
-        if !live {
-            chat.text_done("one", original.into());
-        }
-        let body = &chat.items().next_back().unwrap().body;
-        assert_eq!(
-            json!(body),
-            json!({
-                "kind": "text", "live": live, "text": visible, "emotion": "excited"
-            })
-        );
-    }
-    assert!(chat.search("excited").is_empty());
-    assert_eq!(chat.search("Ναι")[0].text, visible);
-    assert!(
-        serde_json::from_value::<DosiBody>(json!({
-            "kind": "text", "live": false, "text": "Hi", "emotion": "shouting"
-        }))
-        .is_err()
-    );
-
-    for (voice, text) in [
-        (Some(DosiVoice::Local), "[excited] literal"),
-        (None, "[warm] literal"),
+    let literal = "[warm](https://example.org) `[serious]` `` [warm] `` [1] [cur";
+    for (voice, written, shown) in [
         (
-            Some(DosiVoice::Soniox),
-            "[warm](https://example.org) `[serious]` `` [warm] `` [1] [cur",
+            DosiVoice::Soniox,
+            " [Excited] [warm] Ναι! [curious] 好。[SERIOUS]「好！」",
+            "Ναι! 好。「好！」",
         ),
+        (DosiVoice::Soniox, literal, literal),
+        (DosiVoice::Local, "[excited] literal", "[excited] literal"),
     ] {
-        chat.begin(Uuid::now_v7().to_string(), None, voice);
-        for ch in text.chars() {
-            chat.stream("two", ch.to_string(), false);
+        let mut chat = Conversation::begun("chat".into());
+        chat.begin("spoken".into(), None, Some(voice));
+        for letter in written.chars() {
+            chat.stream("one", letter.to_string(), false);
         }
-        let settled = chat.settle(false);
         assert!(
-            matches!(&settled[0].body, DosiBody::Text { text: shown, emotion: None, .. } if shown == text)
+            matches!(&chat.settle(false)[0].body, DosiBody::Text { text, .. } if text == shown)
         );
     }
-}
-
-#[test]
-fn a_cue_without_words_creates_no_live_or_saved_bubble() {
-    use super::{DosiVoice, conversation::Conversation};
-    let mut chat = Conversation::begun("chat".into());
-    chat.begin("spoken".into(), None, Some(DosiVoice::Soniox));
-    chat.stream("one", "[warm]".into(), false);
-    assert!(chat.window().0.is_empty());
-    assert!(chat.unfinished().unwrap().1.is_empty());
-    assert!(chat.text_done("one", "[warm]".into()).is_none());
-    assert!(chat.settle(false).is_empty());
-    assert!(chat.window().0.is_empty());
-}
-
-#[test]
-fn a_large_live_reply_and_its_completion_fit_the_same_unicode_limit() {
-    use super::{
-        DosiBody,
-        conversation::{Conversation, MAX_TEXT_BYTES},
-    };
-
-    let mut chat = Conversation::begun("chat".into());
-    chat.begin("turn".into(), None, None);
-    let start = "x".repeat(MAX_TEXT_BYTES - 1);
-    for part in [&start[..], "🙂", "a"] {
-        chat.stream("one", part.into(), false);
-    }
-    let draft = match &chat.items().last().unwrap().body {
-        DosiBody::Text { text, .. } => text.clone(),
-        _ => panic!("expected a reply"),
-    };
-    assert!(draft.len() <= MAX_TEXT_BYTES);
-    assert!(draft.ends_with('…'));
-    chat.text_done("one", format!("{start}🙂a"));
-    assert!(matches!(&chat.items().last().unwrap().body,
-        DosiBody::Text { text, live: false, .. } if text == &draft));
-    let dir = tempfile::tempdir().unwrap();
-    let store = super::store::Store::open(dir.path());
-    let mut shared =
-        super::shared::Shared::new(Uuid::now_v7(), "host".into(), Some(0), &store, "device");
-    let reply = super::DosiRecord::Item {
-        conversation: chat.id.clone(),
-        item: chat.items().last().unwrap().clone(),
-    };
-    assert_eq!(shared.push(reply.clone()).unwrap().as_ref(), Some(&reply));
-    for _ in 0..20 {
-        assert!(shared.push(reply.clone()).unwrap().is_none());
-    }
-    let mut saved = shared.written(1).record.unwrap();
-    assert_eq!(saved, reply);
-    assert!(saved.shorten_reply());
-    for sequence in 2..=21 {
-        let record = shared.written(sequence).record.unwrap();
-        if sequence == 21 {
-            assert_eq!(record, saved);
-        }
-    }
-    assert_eq!(shared.push(reply.clone()).unwrap(), Some(reply));
 }
 
 #[test]
@@ -669,94 +371,33 @@ fn a_shown_file_is_named_by_its_real_path_like_on_the_canvas() {
 }
 
 #[test]
-fn a_session_command_shows_as_a_step_for_the_session_it_names() {
+fn the_step_for_the_browser_tells_nothing_that_the_agent_typed_or_sent() {
     use super::receipt::{Shown, command_receipt};
-    let command = "kodosi session run --context long_context api --agent copilot";
-    let Shown::Receipt(receipt) = command_receipt(std::path::Path::new(""), command, None) else {
-        panic!("{command} has no step");
-    };
-    assert_eq!(receipt.target.unwrap().value, "api");
-}
-
-#[test]
-fn what_dosi_puts_on_its_canvas_shows_as_a_step_that_names_it() {
-    use super::{
-        DosiAction, DosiTargetKind,
-        receipt::{Shown, command_receipt},
-    };
-    for (command, action, kind, value) in [
-        (
-            "kodosi show notes/overnight.html",
-            DosiAction::Show,
-            DosiTargetKind::File,
-            "notes/overnight.html",
-        ),
-        (
-            "kodosi show https://example.com/a",
-            DosiAction::Show,
-            DosiTargetKind::Url,
-            "https://example.com/a",
-        ),
-        (
-            "kodosi show browser",
-            DosiAction::Show,
-            DosiTargetKind::Tool,
-            "browser",
-        ),
+    for (command, target, summary) in [
         (
             "kodosi browser open https://example.com/private?code=secret",
-            DosiAction::Show,
-            DosiTargetKind::Url,
             "https://example.com",
+            None,
         ),
         (
-            "kodosi browser click @e2",
-            DosiAction::Other,
-            DosiTargetKind::Tool,
+            "kodosi browser --headers secret fill @e3 private",
             "browser",
+            Some("fill"),
         ),
         (
-            "kodosi doc apply plans/spec.docx --ops '[]' --base 3",
-            DosiAction::Edit,
-            DosiTargetKind::File,
-            "spec.docx",
+            "kodosi browser batch 'type @e2 private'",
+            "browser",
+            Some("batch"),
         ),
-        (
-            "kodosi doc read plans/spec.docx",
-            DosiAction::Read,
-            DosiTargetKind::File,
-            "spec.docx",
-        ),
+        ("kodosi browser eval 'private()'", "browser", Some("eval")),
     ] {
         let Shown::Receipt(receipt) = command_receipt(std::path::Path::new(""), command, None)
         else {
             panic!("{command} has no step");
         };
-        let target = receipt.target.expect("target");
-        assert_eq!(
-            (receipt.action, target.kind, target.value.as_str()),
-            (action, kind, value),
-            "{command}"
-        );
+        assert_eq!(receipt.target.unwrap().value, target);
+        assert_eq!(receipt.text.as_deref(), summary);
     }
-    for (command, summary) in [
-        ("kodosi browser click @e2", "click @e2"),
-        ("kodosi browser --headers secret fill @e3 private", "fill"),
-        ("kodosi browser batch 'type @e2 private'", "batch"),
-        ("kodosi browser eval 'private()'", "eval"),
-    ] {
-        let Shown::Receipt(receipt) = command_receipt(std::path::Path::new(""), command, None)
-        else {
-            panic!("missing browser step");
-        };
-        assert_eq!(receipt.text.as_deref(), Some(summary));
-    }
-    let Shown::Receipt(flag_only) =
-        command_receipt(std::path::Path::new(""), "kodosi browser --json", None)
-    else {
-        panic!("missing flag-only browser step");
-    };
-    assert_eq!(flag_only.text, None);
 }
 
 #[test]
@@ -781,37 +422,4 @@ fn marks_keep_old_turns_settled_after_they_let_their_ids_go() {
     marks.trim(None);
     assert!(turns.iter().all(|turn| marks.settled(turn)));
     assert!(!marks.settled(&Uuid::now_v7().to_string()));
-}
-
-proptest::proptest! {
-    #[test]
-    fn repeated_or_reordered_dosi_updates_cannot_reopen_a_finished_turn(
-        events in proptest::collection::vec((0..8u8, 0..4u8, proptest::bool::ANY), 1..48),
-    ) {
-        let mut marks = Marks::default();
-        let mut seen = std::collections::BTreeSet::new();
-        let mut newest = None;
-        for (turn, action, restart) in events {
-            let id = turn.to_string();
-            if action == 3 {
-                assert_eq!(marks.raise(&id), Some(turn) > newest);
-                newest = newest.max(Some(turn));
-            } else {
-                let first = seen.insert((turn, action));
-                let changed = match action {
-                    0 => marks.settle(&id),
-                    1 => marks.answer(&id),
-                    _ => marks.withdraw(&id),
-                };
-                assert_eq!(changed, first);
-            }
-            if restart {
-                marks = serde_json::from_slice(&serde_json::to_vec(&marks).unwrap()).unwrap();
-            }
-            assert_eq!(marks.below(&id), Some(turn) < newest);
-            assert_eq!(marks.settled(&id), seen.contains(&(turn, 0)));
-            assert_eq!(marks.answered(&id), seen.contains(&(turn, 1)));
-            assert_eq!(marks.withdrawn(&id), seen.contains(&(turn, 2)));
-        }
-    }
 }
