@@ -11,7 +11,7 @@ use std::{
 
 use objc2_core_foundation::Type;
 use objc2_core_video::{CVPixelBufferGetHeight, CVPixelBufferGetWidth};
-use stream::{Codec, Encoded, Format, FrameKind, Pace, Region};
+use stream::{Codec, Encoded, Format, FrameKind, Region};
 
 pub(crate) use self::input::Original;
 use self::{
@@ -20,9 +20,8 @@ use self::{
     session::{Coded, Session, Shape},
 };
 use crate::{
-    Output, Picture, RETRY, Settings, detail,
-    rate::{self, Choice, Rate, SETTLED, SHARP},
-    retry_after,
+    Output, Picture, Settings, detail,
+    rate::{self, Choice, SHARP, Turn},
 };
 
 const MOST_WAITING: usize = 2;
@@ -66,14 +65,11 @@ struct Asked {
 struct Slot {
     picture: Option<Input>,
     changed: f64,
-    drawn_at: Instant,
     asked: VecDeque<Asked>,
     repair: Repair,
     held: Vec<u64>,
     format: Format,
-    rate: Rate,
-    retry_at: Option<Instant>,
-    refusals: u32,
+    turn: Turn,
     failed: bool,
     stop: bool,
 }
@@ -110,7 +106,7 @@ impl Gate {
 
     fn failed_submission(&self, choice: Option<Choice>, problem: String) {
         if let Some(choice) = choice {
-            self.change(|slot| slot.rate.coded(choice, 0, Instant::now()));
+            self.change(|slot| slot.turn.rate.coded(choice, 0, Instant::now()));
         }
         self.fail(problem);
     }
@@ -153,13 +149,12 @@ impl Gate {
         let now = Instant::now();
         if let Some(choice) = asked.choice {
             let carried = sent.filter(|(taken, _)| *taken).map_or(0, |(_, size)| size);
-            slot.rate.coded(choice, carried, now);
+            slot.turn.rate.coded(choice, carried, now);
         }
         match sent {
             Some((false, _)) => {
-                slot.refusals += 1;
                 slot.repair = Repair::Key;
-                slot.retry_at = Some(now + retry_after(slot.refusals));
+                slot.turn.refused(now);
             }
             None if status != 0 => {
                 slot.repair = slot.repair.max(asked.repair);
@@ -171,9 +166,9 @@ impl Gate {
             None => {
                 let repair = if dropped { asked.repair } else { Repair::Key };
                 slot.repair = slot.repair.max(repair);
-                slot.retry_at = Some(now + RETRY);
+                slot.turn.failed(now);
             }
-            Some((true, _)) => slot.refusals = 0,
+            Some((true, _)) => slot.turn.taken(),
         }
         drop(slot);
         self.ready.notify_one();
@@ -188,7 +183,7 @@ impl Gate {
         }
         for skipped in slot.asked.drain(..at) {
             if let Some(choice) = skipped.choice {
-                slot.rate.coded(choice, 0, Instant::now());
+                slot.turn.rate.coded(choice, 0, Instant::now());
             }
         }
         slot.asked.pop_front()
@@ -207,20 +202,16 @@ impl Encoder {
     }
 
     pub(super) fn start(settings: Settings, output: Arc<dyn Output>, stills: bool) -> Self {
-        let now = Instant::now();
         let gate = Arc::new(Gate {
             detail: Mutex::new(detail::Layer::new(settings, output.clone())),
             slot: Mutex::new(Slot {
                 picture: None,
                 changed: 0.0,
-                drawn_at: now,
                 asked: VecDeque::new(),
                 repair: Repair::Key,
                 held: Vec::new(),
                 format: settings.format,
-                rate: Rate::new(settings.bitrate, settings.pace, now),
-                retry_at: None,
-                refusals: 0,
+                turn: Turn::new(settings, Instant::now()),
                 failed: false,
                 stop: false,
             }),
@@ -249,8 +240,6 @@ impl Encoder {
                 }
                 drop(self.gate.change(|slot| {
                     slot.changed = (slot.changed + changed).min(1.0);
-                    slot.drawn_at = Instant::now();
-                    slot.retry_at = None;
                     slot.picture.replace(input)
                 }));
             }
@@ -328,23 +317,15 @@ impl Encoder {
         self.gate.change(|slot| slot.held.extend_from_slice(marks));
     }
 
-    pub(crate) fn set_bitrate(&mut self, bitrate: u32) {
-        self.gate.detail().set_bitrate(bitrate);
-        self.gate
-            .change(|slot| slot.rate.set_bitrate(bitrate, Instant::now()));
-    }
-
-    pub(crate) fn set_pace(&self, pace: Pace) {
-        self.gate.change(|slot| slot.rate.set_pace(pace));
-    }
-
-    pub(crate) fn set_format(&mut self, format: Format) {
-        self.gate
-            .detail()
-            .enable(format.detail && !self.gate.stills);
+    pub(crate) fn configure(&mut self, settings: Settings) {
+        {
+            let mut detail = self.gate.detail();
+            detail.enable(settings.format.detail && !self.gate.stills);
+            detail.set_bitrate(settings.bitrate);
+        }
         self.gate.change(|slot| {
-            slot.format = format;
-            slot.repair = Repair::Key;
+            slot.format = settings.format;
+            slot.turn.rate.configure(settings, Instant::now());
         });
     }
 }
@@ -356,12 +337,6 @@ impl Drop for Encoder {
             drop(worker.join());
         }
     }
-}
-
-enum Making {
-    New,
-    Repair,
-    Pass,
 }
 
 struct Submission {
@@ -411,50 +386,30 @@ fn plan(
     shape: Option<Shape>,
     now: Instant,
 ) -> Result<Submission, Option<Instant>> {
-    let retry_due = slot.retry_at.is_some_and(|at| at <= now);
-    let repair_due = retry_due || (slot.retry_at.is_none() && slot.repair != Repair::None);
-    let ((width, height), making) = match (&slot.picture, last) {
-        (Some(picture), _) => (picture.size(), Making::New),
-        (None, Some(last)) if repair_due => (last.size(), Making::Repair),
-        (None, Some(last)) if !stills && slot.retry_at.is_none() => (last.size(), Making::Pass),
-        _ => return Err(slot.retry_at.filter(|at| *at > now)),
+    let size = match &slot.picture {
+        Some(picture) => Some(picture.size()),
+        None => last.map(Buffer::size),
     };
+    let (width, height) = size.ok_or(None)?;
+    let missed = slot.repair != Repair::None;
     let restart = shape != Some((width, height, slot.format));
     let repair = if stills || restart || (slot.repair == Repair::Recover && !slot.format.anchors) {
         Repair::Key
     } else {
         slot.repair
     };
+    let sharp = slot.turn.rate.sharp();
+    let fresh = slot.picture.is_some().then_some(slot.changed);
+    let whole = repair != Repair::None;
     let pixels = rate::pixels(width, height);
-    let sharp = slot.rate.sharp();
-    let choice = match making {
-        _ if stills => None,
-        Making::New => Some(
-            slot.rate
-                .picture(slot.changed, repair != Repair::None, pixels, now)
-                .map_err(Some)?,
-        ),
-        Making::Repair => Some(
-            slot.rate
-                .repair(repair != Repair::None, pixels, now)
-                .map_err(Some)?,
-        ),
-        Making::Pass => {
-            let settled = slot.drawn_at + SETTLED;
-            if slot.rate.sharp() {
-                return Err(None);
-            }
-            if now < settled {
-                return Err(Some(settled));
-            }
-            Some(slot.rate.pass(pixels, now).ok_or(None)?.map_err(Some)?)
-        }
+    let choice = if stills {
+        slot.turn.still(fresh.is_some(), missed, now)?;
+        None
+    } else {
+        Some(slot.turn.next(fresh, missed, whole, pixels, now)?)
     };
-    if slot.picture.is_some() {
+    if fresh.is_some() {
         slot.changed = 0.0;
-    }
-    if retry_due {
-        slot.retry_at = None;
     }
     slot.repair = Repair::None;
     Ok(Submission {
@@ -483,7 +438,9 @@ fn work(gate: &Arc<Gate>) {
                 Ok(None) => {
                     gate.change(|slot| {
                         if let Some(choice) = submission.choice {
-                            slot.rate.skipped(choice, submission.sharp, Instant::now());
+                            slot.turn
+                                .rate
+                                .skipped(choice, submission.sharp, Instant::now());
                         }
                         slot.repair = slot.repair.max(submission.repair);
                         slot.held.extend(submission.held);

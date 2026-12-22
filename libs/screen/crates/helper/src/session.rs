@@ -9,7 +9,7 @@ use std::{
 use bytes::Bytes;
 use screen::link::{self, Access, Away, FromHelper, Source, Sources, ToHelper, Window, WindowId};
 use stream::viewer::Input;
-use stream_encode::Encoder;
+use stream_encode::{Encoder, EncoderCommand};
 use tokio::sync::mpsc;
 
 use crate::{
@@ -319,7 +319,8 @@ impl<D: Desktop> Session<D> {
         };
         let window = window.as_ref();
         if let Some(capture) = &mut self.capture {
-            capture.frames.lock().encoder.configure(request.settings);
+            let settings = EncoderCommand::Settings(request.settings);
+            capture.frames.lock().encoder.command(&settings);
             let native = &mut capture.native;
             if self.desktop.update(native, request, window).await? {
                 return Ok(());

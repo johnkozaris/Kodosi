@@ -105,7 +105,6 @@ pub struct Crop {
 }
 
 pub struct Encoder {
-    settings: Settings,
     #[cfg(target_os = "macos")]
     backend: videotoolbox::Encoder,
     #[cfg(not(target_os = "macos"))]
@@ -145,7 +144,6 @@ impl Encoder {
     pub fn new(settings: Settings, output: Arc<dyn Output>) -> Self {
         #[cfg(target_os = "macos")]
         return Self {
-            settings,
             backend: videotoolbox::Encoder::new(settings, output),
         };
         #[cfg(not(target_os = "macos"))]
@@ -173,17 +171,16 @@ impl Encoder {
         #[cfg(target_os = "linux")]
         let importer = prepared.as_deref().map(vaapi::Importer::new);
         Self {
-            settings,
             backend: pixels::Encoder::start(settings, output.clone(), move |shared| {
                 #[cfg(target_os = "linux")]
                 let gpu = if imports { prepared } else { vaapi::open() };
                 #[cfg(target_os = "linux")]
                 if let Some(gpu) = gpu
-                    && vaapi::work(gpu, settings, output.as_ref(), shared)
+                    && vaapi::work(gpu, output.as_ref(), shared)
                 {
                     return;
                 }
-                h264::work(settings.bitrate, settings.pace, output.as_ref(), shared);
+                h264::work(output.as_ref(), shared);
             }),
             #[cfg(target_os = "linux")]
             importer,
@@ -198,7 +195,6 @@ impl Encoder {
             pace: Pace::Acting,
         };
         Self {
-            settings,
             backend: videotoolbox::Encoder::start(settings, output, true),
         }
     }
@@ -232,19 +228,6 @@ impl Encoder {
         importer.encode(&mut self.backend, &frame.0, crop, size, region, changed)
     }
 
-    pub fn configure(&mut self, next: Settings) {
-        if next.format != self.settings.format {
-            self.backend.set_format(next.format);
-        }
-        if next.bitrate != self.settings.bitrate {
-            self.backend.set_bitrate(next.bitrate);
-        }
-        if next.pace != self.settings.pace {
-            self.backend.set_pace(next.pace);
-        }
-        self.settings = next;
-    }
-
     pub fn command(&mut self, command: &EncoderCommand) {
         match *command {
             EncoderCommand::Keyframe => self.backend.want_key(),
@@ -256,18 +239,7 @@ impl Encoder {
             EncoderCommand::Held(ref marks) => self.backend.held(marks),
             #[cfg(not(target_os = "macos"))]
             EncoderCommand::Held(_) => {}
-            EncoderCommand::Format(format) => self.configure(Settings {
-                format,
-                ..self.settings
-            }),
-            EncoderCommand::Bitrate(bitrate) => self.configure(Settings {
-                bitrate,
-                ..self.settings
-            }),
-            EncoderCommand::Pace(pace) => self.configure(Settings {
-                pace,
-                ..self.settings
-            }),
+            EncoderCommand::Settings(settings) => self.backend.configure(settings),
         }
     }
 }

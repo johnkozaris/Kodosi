@@ -1,8 +1,8 @@
 use std::time::{Duration, Instant};
 
-use crate::{Pace, due};
+use crate::{Pace, Settings, due, retry_after};
 
-pub(crate) const SETTLED: Duration = Duration::from_millis(50);
+const SETTLED: Duration = Duration::from_millis(50);
 pub(crate) const SHARP: u8 = 22;
 const COARSEST: u8 = 51;
 const LEVELS: usize = COARSEST as usize + 1;
@@ -72,10 +72,10 @@ fn speed(bitrate: u32) -> f64 {
 }
 
 impl Rate {
-    pub(crate) fn new(bitrate: u32, pace: Pace, now: Instant) -> Self {
+    fn new(settings: Settings, now: Instant) -> Self {
         Self {
-            speed: speed(bitrate),
-            pace,
+            speed: speed(settings.bitrate),
+            pace: settings.pace,
             pictured_at: None,
             early_at: None,
             busy_at: None,
@@ -89,20 +89,16 @@ impl Rate {
         }
     }
 
-    pub(crate) fn set_bitrate(&mut self, bitrate: u32, now: Instant) {
+    pub(crate) fn configure(&mut self, settings: Settings, now: Instant) {
         self.drain(now);
-        self.speed = speed(bitrate);
-    }
-
-    pub(crate) fn set_pace(&mut self, pace: Pace) {
-        self.pace = pace;
+        (self.speed, self.pace) = (speed(settings.bitrate), settings.pace);
     }
 
     pub(crate) fn sharp(&self) -> bool {
         self.coarsest().is_none()
     }
 
-    pub(crate) fn picture(
+    fn picture(
         &mut self,
         changed: f64,
         whole: bool,
@@ -148,12 +144,7 @@ impl Rate {
             .is_some_and(|at| now.saturating_duration_since(at) < span)
     }
 
-    pub(crate) fn repair(
-        &mut self,
-        whole: bool,
-        pixels: f64,
-        now: Instant,
-    ) -> Result<Choice, Instant> {
+    fn repair(&mut self, whole: bool, pixels: f64, now: Instant) -> Result<Choice, Instant> {
         if whole
             && self.pace == Pace::Acting
             && let Some(last) = self.pictured_at
@@ -263,7 +254,7 @@ impl Rate {
         }))
     }
 
-    pub(crate) fn pass(&mut self, pixels: f64, now: Instant) -> Option<Result<Choice, Instant>> {
+    fn pass(&mut self, pixels: f64, now: Instant) -> Option<Result<Choice, Instant>> {
         let coarsest = self.coarsest()?;
         self.drain(now);
         let limit = self.carried(PASS);
@@ -368,5 +359,92 @@ impl Rate {
         }
         let sharpened: f64 = self.coded[at + 1..].iter_mut().map(std::mem::take).sum();
         self.coded[at] += sharpened + fresh;
+    }
+}
+
+/// What a hardware encoder makes next, and when: a new picture, the last one again for those who
+/// miss something, or a sharper pass over it.
+pub(crate) struct Turn {
+    pub(crate) rate: Rate,
+    drawn_at: Instant,
+    again_at: Option<Instant>,
+    refusals: u32,
+}
+
+impl Turn {
+    pub(crate) fn new(settings: Settings, now: Instant) -> Self {
+        Self {
+            rate: Rate::new(settings, now),
+            drawn_at: now,
+            again_at: None,
+            refusals: 0,
+        }
+    }
+
+    /// Whether the last picture goes out again now for someone who misses something.
+    fn repairs(&self, missed: bool, now: Instant) -> bool {
+        self.again_at.map_or(missed, |at| at <= now)
+    }
+
+    /// `changed` is the new part of a picture that waits. `whole` says that it builds on none
+    /// before. The answer can also be when to ask again.
+    pub(crate) fn next(
+        &mut self,
+        changed: Option<f64>,
+        missed: bool,
+        whole: bool,
+        pixels: f64,
+        now: Instant,
+    ) -> Result<Choice, Option<Instant>> {
+        let settled = self.drawn_at + SETTLED;
+        let choice = if let Some(changed) = changed {
+            self.rate.picture(changed, whole, pixels, now)
+        } else if self.repairs(missed, now) {
+            self.rate.repair(whole, pixels, now)
+        } else if self.again_at.is_some() {
+            return Err(self.again_at);
+        } else if self.rate.sharp() {
+            return Err(None);
+        } else if now < settled {
+            return Err(Some(settled));
+        } else {
+            self.rate.pass(pixels, now).ok_or(None)?
+        }
+        .map_err(Some)?;
+        if changed.is_some() {
+            self.drawn_at = now;
+        }
+        self.again_at = None;
+        Ok(choice)
+    }
+
+    /// The same for single pictures, which have no rate.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn still(
+        &mut self,
+        fresh: bool,
+        missed: bool,
+        now: Instant,
+    ) -> Result<(), Option<Instant>> {
+        if !fresh && !self.repairs(missed, now) {
+            return Err(self.again_at);
+        }
+        self.again_at = None;
+        Ok(())
+    }
+
+    pub(crate) fn taken(&mut self) {
+        self.refusals = 0;
+    }
+
+    /// Nobody took the picture, so it goes out again after a while.
+    pub(crate) fn refused(&mut self, now: Instant) {
+        self.refusals += 1;
+        self.again_at = Some(now + retry_after(self.refusals));
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn failed(&mut self, now: Instant) {
+        self.again_at = Some(now + crate::RETRY);
     }
 }

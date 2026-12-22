@@ -64,9 +64,7 @@ pub enum EncoderCommand {
     Recover,
     /// Every viewer has the pictures with these marks.
     Held(Vec<u64>),
-    Bitrate(u32),
-    Pace(crate::Pace),
-    Format(Format),
+    Settings(Settings),
 }
 
 impl Default for Format {

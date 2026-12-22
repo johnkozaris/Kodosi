@@ -190,10 +190,10 @@ fn update_encoder(window: i64, command: &EncoderCommand) {
             capture.tab
         };
         match command {
-            EncoderCommand::Format(_) | EncoderCommand::Keyframe | EncoderCommand::Recover => {
+            EncoderCommand::Keyframe | EncoderCommand::Recover => {
                 engine.browser_of(tab).filter(|_| !shared.waits_for_page())
             }
-            EncoderCommand::Pace(_) | EncoderCommand::Held(_) | EncoderCommand::Bitrate(_) => None,
+            EncoderCommand::Settings(_) | EncoderCommand::Held(_) => None,
         }
     });
 }

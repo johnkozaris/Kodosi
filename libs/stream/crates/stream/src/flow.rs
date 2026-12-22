@@ -358,15 +358,12 @@ impl Flow {
         };
         let earlier = std::mem::replace(&mut run.settings, wanted);
         let mut commands = Vec::new();
+        if wanted != earlier {
+            commands.push(EncoderCommand::Settings(wanted));
+        }
         if wanted.format != earlier.format {
-            commands.push(EncoderCommand::Format(wanted.format));
+            commands.push(EncoderCommand::Keyframe);
             (run.key, run.key_at) = (Key::Asked, now);
-        }
-        if wanted.bitrate != earlier.bitrate {
-            commands.push(EncoderCommand::Bitrate(wanted.bitrate));
-        }
-        if wanted.pace != earlier.pace {
-            commands.push(EncoderCommand::Pace(wanted.pace));
         }
         if !run.held.is_empty() {
             commands.push(EncoderCommand::Held(std::mem::take(&mut run.held)));
