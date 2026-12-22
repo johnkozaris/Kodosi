@@ -220,13 +220,22 @@ impl Pins {
         history.verify_current(bundle, Anchor::Root(root), at_ms, false, false)
     }
 
-    pub(crate) fn without_time(bundle: &IdentityBundle, root: &Root) -> Result<VerifiedIdentity> {
+    /// Someone who leaves signs with the devices that the group last knew. Their list can have run
+    /// out since then.
+    pub(crate) fn last_known(
+        bundle: &IdentityBundle,
+        root: &Root,
+        at_ms: u64,
+    ) -> Result<VerifiedIdentity> {
         let mut history = Self {
             path: PathBuf::new(),
             pins: BTreeMap::new(),
         };
-        let now = super::now_ms();
-        history.verify_current(bundle, Anchor::Root(root), now, true, false)
+        history.verify_current(bundle, Anchor::Root(root), at_ms, true, false)
+    }
+
+    pub(crate) fn without_time(bundle: &IdentityBundle, root: &Root) -> Result<VerifiedIdentity> {
+        Self::last_known(bundle, root, super::now_ms())
     }
 
     fn verify_current(

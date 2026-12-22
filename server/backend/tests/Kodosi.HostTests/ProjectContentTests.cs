@@ -377,6 +377,31 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task APersonCanLeaveAfterTheDeviceListThatTheProjectKnowsRanOut()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var owner = await store.UserAsync("owner"); var bob = await store.UserAsync("bob");
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        bob.List.Body = DeviceFixture.ListBody(bob.User.Id, 1, [(bob.Device.Id, bob.Device.Id)], bob.Device.Id, bob.List.IssuedAtMs, now - 10_000);
+        bob.List.Signature = bob.Fixture.Sign(Proofs.Tagged(DomainTags.DeviceListV1, bob.List.Body));
+        var project = Guid.CreateVersion7();
+        await store.Projects.CreateAsync(owner.User.Id, new(project, "Workspace"), ct);
+        store.Db.ProjectMembers.Add(new ProjectMember { ProjectId = project, UserId = bob.User.Id });
+        await store.Db.SaveChangesAsync(ct);
+        TestUser[] both = [owner, bob];
+        var first = KeyState(project, owner, owner, 1, 1, "", both, both, created: now - 30_000);
+        await store.Projects.StoreKeysAsync(project, owner.Approved, Signed(owner, first), ct);
+
+        var history = Convert.ToHexStringLower(SHA256.HashData(first));
+        await store.RefusedAsync(400, () => store.Projects.StoreKeysAsync(project, bob.Approved,
+            Signed(bob, KeyState(project, owner, bob, 2, 1, history, both, both)), ct), "a member who stays signs with an old list");
+        await store.Projects.RemoveMemberAsync(project, bob.Approved, bob.User.Id, ct,
+            Signed(bob, KeyState(project, owner, bob, 2, 2, history, [owner], [owner])));
+        Assert.Equal(2, await store.Db.ProjectKeyStates.CountAsync(x => x.ProjectId == project, ct));
+    }
+
+    [Fact]
     public async Task TheServerStoresOnlyContentThatItsAuthorSignedForTheCurrentKeysOfTheProject()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -254,15 +254,16 @@ pub(crate) fn verify_state(
     {
         return Err(invalid("Speech settings require a private device key."));
     }
-    let signer_bundle = state
-        .members
-        .get(&state.author_id)
-        .or_else(|| previous.and_then(|p| p.state.members.get(&state.author_id)))
-        .ok_or_else(|| invalid("The project update has no member identity."))?;
-    let signer_root = previous
-        .and_then(|p| p.state.members.get(&state.author_id))
-        .map_or_else(|| signer_bundle.root(), IdentityBundle::root)?;
-    let identity = Pins::historical(signer_bundle, &signer_root, state.created_at_ms, None)?;
+    let known = previous.and_then(|p| p.state.members.get(&state.author_id));
+    let identity = match (state.members.get(&state.author_id), known) {
+        (Some(current), known) => {
+            let root = known.unwrap_or(current).root()?;
+            Pins::historical(current, &root, state.created_at_ms, None)?
+        }
+        // Nobody writes with a key made by a person who left. The next member replaces it.
+        (None, Some(known)) => Pins::last_known(known, &known.root()?, state.created_at_ms)?,
+        (None, None) => return Err(invalid("The project update has no member identity.")),
+    };
     let public = &identity
         .devices
         .get(&state.device_id)

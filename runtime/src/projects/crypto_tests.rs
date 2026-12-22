@@ -479,6 +479,40 @@ fn a_project_changes_while_the_device_list_of_an_absent_member_is_past_its_time(
 }
 
 #[test]
+fn a_member_can_leave_after_the_device_list_that_the_project_knows_ran_out() {
+    let alice = person();
+    let bob = person_with(Uuid::now_v7().to_string(), Some(3000));
+    let (first, verified) = project_of(&alice, &bob.1);
+    let (owner, anchor) = (alice.1.user_id.clone(), alice.1.root().unwrap());
+    let judge = |state: &State| {
+        verify_state(
+            &signed(state, &bob.0),
+            state.project_id,
+            &owner,
+            &anchor,
+            Some(&verified),
+        )
+    };
+    let mut by_bob = first;
+    by_bob.version = 2;
+    by_bob.created_at_ms = 5000;
+    by_bob.previous_hash = verified.hash.clone();
+    by_bob.author_id.clone_from(&bob.1.user_id);
+    by_bob.device_id.clone_from(&bob.0.device_id);
+    assert!(
+        judge(&by_bob).is_err(),
+        "a member who stays needs a current device list"
+    );
+
+    let key = secret().unwrap();
+    by_bob.epoch = 2;
+    by_bob.members.remove(&bob.1.user_id);
+    by_bob.previous_key =
+        Some(seal_previous(by_bob.project_id, 2, &key, &secret().unwrap()).unwrap());
+    judge(&by_bob).unwrap();
+}
+
+#[test]
 fn only_the_owner_gives_a_member_a_new_identity_and_only_with_new_project_keys() {
     let alice = person();
     let (bob_keys, bob) = person();

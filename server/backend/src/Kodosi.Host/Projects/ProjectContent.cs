@@ -171,9 +171,10 @@ public sealed partial class ProjectService
             listed.Add(user, identity.ListedAt(updated || user == state.AuthorId ? state.CreatedAtMs : null));
         }
 
-        // A person who leaves signs against their last identity in the project.
+        // A person who leaves signs against their last identity in the project. That list can have run
+        // out since then, and the caller has already proved that the signing device is approved.
         if (prior is not null && !prior.Members.ContainsKey(state.AuthorId)) throw ApiException.Forbidden();
-        var signingDevices = listed.GetValueOrDefault(state.AuthorId) ?? prior?.Members[state.AuthorId].ListedAt(state.CreatedAtMs);
+        var signingDevices = listed.GetValueOrDefault(state.AuthorId) ?? prior?.Members[state.AuthorId].ListedAt(null);
         if (signingDevices is null || !signingDevices.Contains(state.DeviceId))
             throw ApiException.Conflict("The project signing device changed.");
 
