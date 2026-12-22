@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use crate::{
     Answer, Assets, CONTRACT, Catchup, Changed, ClosedReason, Document, Effect, Format, Frame,
-    Guide, Input, Live, Ordered, PipeId, Refused, RefusedReason, Restored, Rev, Seq, Snapshot,
-    ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
+    Input, Live, Ordered, PipeId, Refused, RefusedReason, Restored, Rev, Seq, Snapshot, ToClient,
+    ToDocument, Unreadable, Unwritable, Viewer, contract,
 };
 
 struct Sheet;
@@ -104,13 +104,6 @@ impl Format for Sheet {
 
     fn query(model: &Model, query: String) -> Answer {
         Answer(json!(model.cells.get(&query)))
-    }
-
-    fn guide() -> Guide {
-        Guide {
-            format: "sheet".to_owned(),
-            ops: Vec::new(),
-        }
     }
 
     fn retarget(place: &Value, change: &Change) -> Option<Value> {

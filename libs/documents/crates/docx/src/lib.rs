@@ -9,13 +9,16 @@ mod styles;
 mod writable;
 mod write;
 
-use document::{Answer, Assets, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
 use serde_json::{Value, json};
 
 pub use blank::new_file;
 pub use merge::Written;
 pub use model::{Change, Docx, Model, Query};
 pub use ops::Op;
+
+/// Each op with its fields, as an agent reads them.
+pub const GUIDE: &str = include_str!("../guide.txt");
 
 impl Format for Docx {
     type Model = Model;
@@ -84,10 +87,6 @@ impl Format for Docx {
 
     fn query(model: &Model, query: Query) -> Answer {
         Answer(ops::answer(model, &query))
-    }
-
-    fn guide() -> Guide {
-        ops::guide()
     }
 
     fn map_places<'a>(places: impl Iterator<Item = &'a mut Value>, change: &Change) {

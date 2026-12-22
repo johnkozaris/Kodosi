@@ -1,0 +1,42 @@
+replaceText: Replaces text and keeps its look
+  {"op": "replaceText", "find": …, "with": …}
+  find (text, required): The exact text
+  with (text, required): The new text
+  block (block id, optional): Looks only in this block
+  all (boolean, optional): Replaces each place, not only the first
+insertParagraph: Adds a paragraph
+  {"op": "insertParagraph", "text": …}
+  text (text, required): Its text
+  after (block id, optional): Goes after this block. Without it, at the end
+  style (style id, optional): Its style, such as Heading1
+deleteBlock: Removes a paragraph or a table
+  {"op": "deleteBlock", "block": …}
+  block (block id, required): The block
+setStyle: Sets a paragraph's style
+  {"op": "setStyle", "block": …}
+  block (block id, required): The paragraph
+  style (style id, optional): The style. Without it, the default
+formatText: Adds a look to text
+  {"op": "formatText", "find": …}
+  find (text, required): The exact text
+  block (block id, optional): Looks only in this block
+  bold (boolean, optional): Makes it bold
+  italic (boolean, optional): Makes it italic
+  underline (boolean, optional): Underlines it
+  color (hex color, optional): Its color, such as FF0000
+insertTable: Adds a table
+  {"op": "insertTable", "rows": …}
+  rows (rows of text, required): The cells of each row
+  after (block id, optional): Goes after this block. Without it, at the end
+setCell: Replaces the text of a table cell
+  {"op": "setCell", "table": …, "row": …, "column": …, "text": …}
+  table (block id, required): The table
+  row (number, required): Its row, from 0
+  column (number, required): Its column, from 0
+  text (text, required): The new text
+acceptChanges: Accepts tracked changes: insertions stay and deletions go
+  {"op": "acceptChanges"}
+  block (block id, optional): Only in this block
+rejectChanges: Rejects tracked changes: insertions go and deletions stay
+  {"op": "rejectChanges"}
+  block (block id, optional): Only in this block

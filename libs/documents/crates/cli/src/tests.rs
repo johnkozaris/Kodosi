@@ -190,26 +190,3 @@ async fn a_second_writer_cannot_replace_the_first_document() {
     assert!(rig.read(&file).await.to_string().contains("First writer"));
     rig.agents.documents.close().await;
 }
-
-#[tokio::test]
-async fn a_file_of_operations_and_an_inline_edit_produce_the_same_change() {
-    let rig = rig();
-    let file = rig.path("ops.json");
-    let op = json!({ "op": "insertLines", "text": "Ω", "after": 1 });
-    std::fs::write(&file, op.to_string()).unwrap();
-    let from_file = crate::parse_ops(file.display().to_string()).await.unwrap();
-    let inline = crate::parse_ops(json!([op]).to_string()).await.unwrap();
-    assert_eq!(from_file, inline);
-    assert_eq!(
-        crate::ops_change("docx", from_file, true, "Agent"),
-        json!({
-            "kind": "ops", "ops": [op], "track": true, "author": "Agent"
-        })
-    );
-    assert_eq!(
-        crate::ops_change("txt", inline, false, ""),
-        json!({
-            "kind": "ops", "ops": [op]
-        })
-    );
-}

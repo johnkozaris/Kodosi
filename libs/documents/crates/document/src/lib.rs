@@ -7,8 +7,7 @@ pub use contract::{
     ToClient, ToDocument, Viewer, hash_from_hex, hex,
 };
 pub use format::{
-    Answer, Assets, FileIds, Format, Guide, GuideField, GuideOp, Ordered, Refused, Snapshot,
-    Unreadable, Unwritable, guide_field, guide_op, short_hash,
+    Answer, Assets, FileIds, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable, short_hash,
 };
 pub use live::{
     Document, Effect, Input, Live, MOST_HISTORY_BYTES, PipeId, Restored, journal_parts,

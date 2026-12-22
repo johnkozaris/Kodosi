@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use document::{Guide, Ordered, Refused, guide_field as field, guide_op as op};
+use document::{Ordered, Refused};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use text::{Fragment, Node, Slice, Step};
@@ -68,94 +68,6 @@ pub enum Op {
     RemoveSlide {
         slide: String,
     },
-}
-
-pub(crate) fn guide() -> Guide {
-    let slide = || field("slide", "slide id", true, "The slide");
-    let shape = || field("shape", "shape id", true, "The shape");
-    let at = |name: &str| field(name, "points", true, "In points from the top left");
-    let maybe = |name: &str| field(name, "points", false, "The new value, in points");
-    Guide {
-        format: "pptx".to_owned(),
-        ops: vec![
-            op(
-                "setText",
-                "Replaces all the text of a shape",
-                vec![
-                    slide(),
-                    shape(),
-                    field("text", "text", true, "One line for each paragraph"),
-                ],
-            ),
-            op(
-                "replaceText",
-                "Replaces text and keeps its look",
-                vec![
-                    field("find", "text", true, "The exact text"),
-                    field("with", "text", true, "The new text"),
-                    field("slide", "slide id", false, "Looks only on this slide"),
-                ],
-            ),
-            op(
-                "moveShape",
-                "Moves or sizes a shape",
-                vec![
-                    slide(),
-                    shape(),
-                    maybe("x"),
-                    maybe("y"),
-                    maybe("width"),
-                    maybe("height"),
-                ],
-            ),
-            op(
-                "setFill",
-                "Sets the color of a shape that is not a table or a chart",
-                vec![
-                    slide(),
-                    shape(),
-                    field("color", "hex color", true, "Such as FF0000"),
-                ],
-            ),
-            op(
-                "addTextBox",
-                "Adds a text box",
-                vec![
-                    slide(),
-                    field("text", "text", true, "Its text"),
-                    at("x"),
-                    at("y"),
-                    at("width"),
-                    at("height"),
-                ],
-            ),
-            op("removeShape", "Removes a shape", vec![slide(), shape()]),
-            op(
-                "addSlide",
-                "Adds an empty slide",
-                vec![field(
-                    "after",
-                    "slide id",
-                    false,
-                    "Goes after this slide. Without it, at the end",
-                )],
-            ),
-            op(
-                "moveSlide",
-                "Moves a slide",
-                vec![
-                    slide(),
-                    field(
-                        "after",
-                        "slide id",
-                        false,
-                        "Goes after this slide. Without it, first",
-                    ),
-                ],
-            ),
-            op("removeSlide", "Removes a slide", vec![slide()]),
-        ],
-    }
 }
 
 fn targets(op: &Op) -> Option<(&str, &str)> {

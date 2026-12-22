@@ -5,7 +5,7 @@ mod place;
 
 use std::sync::LazyLock;
 
-use document::{Answer, Assets, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use text::{Node, Schema, SchemaSpec, Step};
@@ -14,6 +14,9 @@ use crate::lines::{Text, line_node};
 
 pub use merge::Written;
 pub use ops::Op;
+
+/// Each op with its fields, as an agent reads them.
+pub const GUIDE: &str = include_str!("../guide.txt");
 
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let spec: SchemaSpec = serde_json::from_str(include_str!("../schema.json"))
@@ -218,10 +221,6 @@ impl Format for Plain {
 
     fn query(model: &Model, query: Query) -> Answer {
         Answer(ops::answer(&model.doc, &query))
-    }
-
-    fn guide() -> Guide {
-        ops::guide()
     }
 
     fn map_places<'a>(places: impl Iterator<Item = &'a mut Value>, change: &Change) {

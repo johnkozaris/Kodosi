@@ -1,6 +1,7 @@
+mod seat;
+
 use std::{
     collections::HashMap,
-    fmt::Write as _,
     io::{Read as _, Write as _},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
@@ -8,20 +9,16 @@ use std::{
 };
 
 use clap::{Args, Subcommand};
-use document::{CONTRACT, Catchup, Format, Frame, Guide, ToClient, ToDocument, contract};
-use documents::{Documents, Formats, OpenError, Pipe, Viewer, format};
+use documents::{Documents, Formats, OpenError, Viewer, format};
 use docx::Docx;
 use pdf::Pdf;
 use plain::Plain;
 use pptx::Pptx;
+use seat::Seat;
 use serde_json::{Value, json};
-use tokio::{
-    sync::{OwnedMappedMutexGuard, OwnedMutexGuard},
-    time::Instant,
-};
+use tokio::sync::{OwnedMappedMutexGuard, OwnedMutexGuard};
 use xlsx::Xlsx;
 
-const ANSWER_LIMIT: Duration = Duration::from_mins(1);
 const SEAT_KEPT: Duration = Duration::from_secs(30);
 const FORGET_EVERY: Duration = Duration::from_secs(5);
 const MOST_TEXT: u64 = 32 * 1024 * 1024;
@@ -99,34 +96,26 @@ pub struct GuideArguments {
 }
 
 impl Command {
+    /// The files that the command names, seen from this folder.
     #[must_use]
-    pub fn rooted(self, folder: &Path) -> Self {
-        match self {
-            Self::New(arguments) => Self::New(NewArguments {
-                file: folder.join(arguments.file),
-                from: arguments.from.map(|from| folder.join(from)),
-            }),
-            Self::Read(arguments) => Self::Read(ReadArguments {
-                file: folder.join(arguments.file),
-                ..arguments
-            }),
-            Self::Apply(arguments) => Self::Apply(ApplyArguments {
-                file: folder.join(arguments.file),
-                ops: if arguments.ops.trim_start().starts_with(['[', '{']) {
-                    arguments.ops
-                } else {
-                    folder.join(arguments.ops).display().to_string()
-                },
-                ..arguments
-            }),
-            Self::Check(arguments) => Self::Check(FileArguments {
-                file: folder.join(arguments.file),
-            }),
-            Self::Selection(arguments) => Self::Selection(FileArguments {
-                file: folder.join(arguments.file),
-            }),
-            Self::Guide(arguments) => Self::Guide(arguments),
-        }
+    pub fn rooted(mut self, folder: &Path) -> Self {
+        let file = match &mut self {
+            Self::New(arguments) => {
+                arguments.from = arguments.from.take().map(|from| folder.join(from));
+                &mut arguments.file
+            }
+            Self::Apply(arguments) => {
+                if !is_json(&arguments.ops) {
+                    arguments.ops = folder.join(&arguments.ops).display().to_string();
+                }
+                &mut arguments.file
+            }
+            Self::Read(arguments) => &mut arguments.file,
+            Self::Check(arguments) | Self::Selection(arguments) => &mut arguments.file,
+            Self::Guide(_) => return self,
+        };
+        *file = folder.join(&file);
+        self
     }
 }
 
@@ -143,41 +132,71 @@ pub fn formats() -> Formats {
     )
 }
 
-fn kind_of(path: &Path) -> Result<&'static str, Failed> {
-    let extension = path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if TEXT_EXTENSIONS.contains(&extension.as_str()) {
-        return Ok("text");
-    }
-    ["docx", "xlsx", "pptx", "pdf"]
-        .into_iter()
-        .find(|kind| *kind == extension)
-        .ok_or_else(|| {
-            Failed::Says(
-                "This command takes .docx, .xlsx, .pptx and .pdf files, and text files such as \
-                 .txt, .json, .yaml, .yml, .toml and .xml."
-                    .to_owned(),
-            )
-        })
+#[derive(Clone, Copy)]
+enum Kind {
+    Docx,
+    Xlsx,
+    Pptx,
+    Pdf,
+    Text,
 }
 
-fn read_query(kind: &str, place: Option<&str>) -> Result<Value, Failed> {
-    Ok(match (kind, place) {
-        ("text", place) => {
-            let (from, to) = place.map_or(Ok((None, None)), lines_of)?;
-            json!({ "kind": "read", "from": from, "to": to })
+impl Kind {
+    fn named(extension: &str) -> Option<Self> {
+        Some(match extension.to_ascii_lowercase().as_str() {
+            "docx" => Self::Docx,
+            "xlsx" => Self::Xlsx,
+            "pptx" => Self::Pptx,
+            "pdf" => Self::Pdf,
+            extension if TEXT_EXTENSIONS.contains(&extension) => Self::Text,
+            _ => return None,
+        })
+    }
+
+    fn of(path: &Path) -> Result<Self, Failed> {
+        path.extension()
+            .and_then(|extension| Self::named(extension.to_str()?))
+            .ok_or_else(|| {
+                Failed::Says(
+                    "This command takes .docx, .xlsx, .pptx and .pdf files, and text files such as \
+                     .txt, .json, .yaml, .yml, .toml and .xml."
+                        .to_owned(),
+                )
+            })
+    }
+
+    fn query(self, place: Option<&str>) -> Result<Value, Failed> {
+        Ok(match self {
+            Self::Docx => json!({ "kind": "read", "block": place }),
+            Self::Xlsx => json!(xlsx::Query::read(place)),
+            Self::Pptx => json!({ "kind": "read", "slide": place }),
+            Self::Pdf => json!({
+                "kind": "read",
+                "page": place.and_then(|page| page.parse::<u32>().ok()),
+            }),
+            Self::Text => {
+                let (from, to) = place.map_or(Ok((None, None)), lines_of)?;
+                json!({ "kind": "read", "from": from, "to": to })
+            }
+        })
+    }
+
+    fn change(self, ops: &Value, track: bool, author: &str) -> Value {
+        match self {
+            Self::Docx => json!({ "kind": "ops", "track": track, "author": author, "ops": ops }),
+            _ => json!({ "kind": "ops", "ops": ops }),
         }
-        ("docx", place) => json!({ "kind": "read", "block": place }),
-        ("xlsx", place) => json!(xlsx::Query::read(place)),
-        ("pptx", place) => json!({ "kind": "read", "slide": place }),
-        (_, place) => json!({
-            "kind": "read",
-            "page": place.and_then(|page| page.parse::<u32>().ok()),
-        }),
-    })
+    }
+
+    fn guide(self) -> &'static str {
+        match self {
+            Self::Docx => docx::GUIDE,
+            Self::Xlsx => xlsx::GUIDE,
+            Self::Pptx => pptx::GUIDE,
+            Self::Pdf => pdf::GUIDE,
+            Self::Text => plain::GUIDE,
+        }
+    }
 }
 
 fn lines_of(place: &str) -> Result<(Option<usize>, Option<usize>), Failed> {
@@ -197,27 +216,19 @@ fn lines_of(place: &str) -> Result<(Option<usize>, Option<usize>), Failed> {
     })
 }
 
-fn ops_change(kind: &str, ops: Value, track: bool, author: &str) -> Value {
-    let mut body = if kind == "docx" {
-        json!({ "kind": "ops", "track": track, "author": author })
+fn is_json(ops: &str) -> bool {
+    ops.trim_start().starts_with(['[', '{'])
+}
+
+async fn parse_ops(ops: String) -> Result<Value, Failed> {
+    let source = if is_json(&ops) {
+        ops
     } else {
-        json!({ "kind": "ops" })
+        tokio::task::spawn_blocking(move || read_text(Path::new(&ops)))
+            .await
+            .map_err(std::io::Error::other)??
     };
-    body["ops"] = ops;
-    body
-}
-
-async fn parse_ops(text: String) -> Result<Value, Failed> {
-    if text.trim_start().starts_with(['[', '{']) {
-        return decode_ops(&text);
-    }
-    tokio::task::spawn_blocking(move || decode_ops(&read_text(Path::new(&text))?))
-        .await
-        .map_err(std::io::Error::other)?
-}
-
-fn decode_ops(source: &str) -> Result<Value, Failed> {
-    let parsed: Value = serde_json::from_str(source)
+    let parsed: Value = serde_json::from_str(&source)
         .map_err(|error| Failed::Says(format!("The ops are not JSON: {error}")))?;
     Ok(if parsed.is_array() {
         parsed
@@ -226,60 +237,34 @@ fn decode_ops(source: &str) -> Result<Value, Failed> {
     })
 }
 
-fn guide_of(kind: &str) -> Result<Guide, Failed> {
-    match kind.trim_start_matches('.').to_ascii_lowercase().as_str() {
-        "docx" => Ok(Docx::guide()),
-        "xlsx" => Ok(Xlsx::guide()),
-        "pptx" => Ok(Pptx::guide()),
-        "pdf" => Ok(Pdf::guide()),
-        kind if kind == "text" || TEXT_EXTENSIONS.contains(&kind) => Ok(Plain::guide()),
-        other => Err(Failed::Says(format!(
-            "There is no format {other}. Use docx, xlsx, pptx, pdf or text."
-        ))),
-    }
-}
-
-fn guide_text(guide: &Guide, op: Option<&str>) -> Result<String, Failed> {
+fn guide(format: &str, op: Option<&str>) -> Result<String, Failed> {
+    let kind = match format.trim_start_matches('.') {
+        "text" => Some(Kind::Text),
+        extension => Kind::named(extension),
+    };
+    let guide = kind.map(Kind::guide).ok_or_else(|| {
+        Failed::Says(format!(
+            "There is no format {format}. Use docx, xlsx, pptx, pdf or text."
+        ))
+    })?;
+    let Some(op) = op else {
+        return Ok(guide.to_owned());
+    };
+    // An op starts at the margin, and what belongs to it is indented.
+    let mut here = false;
     let mut text = String::new();
-    let mut found = false;
-    for item in &guide.ops {
-        if op.is_some_and(|op| op != item.name) {
-            continue;
+    for line in guide.split_inclusive('\n') {
+        if !line.starts_with(' ') {
+            here = line.split(':').next() == Some(op);
         }
-        found = true;
-        let _ = writeln!(text, "{}: {}", item.name, item.does);
-        let shape = std::iter::once(format!("\"op\": \"{}\"", item.name))
-            .chain(
-                item.fields
-                    .iter()
-                    .filter(|field| field.required)
-                    .map(|field| format!("\"{}\": …", field.name)),
-            )
-            .collect::<Vec<_>>()
-            .join(", ");
-        let _ = writeln!(text, "  {{{shape}}}");
-        for field in &item.fields {
-            let need = if field.required {
-                "required"
-            } else {
-                "optional"
-            };
-            let _ = writeln!(
-                text,
-                "  {} ({}, {need}): {}",
-                field.name, field.kind, field.does
-            );
+        if here {
+            text.push_str(line);
         }
     }
-    if found {
-        Ok(text)
-    } else {
-        Err(Failed::Says(format!(
-            "The format {} has no op {}.",
-            guide.format,
-            op.unwrap_or_default()
-        )))
+    if text.is_empty() {
+        return Err(Failed::Says(format!("The format {format} has no op {op}.")));
     }
+    Ok(text)
 }
 
 fn new_file(file: &Path, from: Option<&Path>) -> Result<String, Failed> {
@@ -293,11 +278,13 @@ fn new_file(file: &Path, from: Option<&Path>) -> Result<String, Failed> {
         .and_then(|extension| extension.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let bytes = match kind_of(file)? {
-        "docx" => docx::new_file(source.as_deref()),
-        "xlsx" => xlsx::new_file(source.as_deref().map(|text| (extension.as_str(), text))),
-        "pptx" => pptx::new_file(source.as_deref()),
-        _ => Err("This command makes .docx, .xlsx and .pptx files.".to_owned()),
+    let bytes = match Kind::of(file)? {
+        Kind::Docx => docx::new_file(source.as_deref()),
+        Kind::Xlsx => xlsx::new_file(source.as_deref().map(|text| (extension.as_str(), text))),
+        Kind::Pptx => pptx::new_file(source.as_deref()),
+        Kind::Pdf | Kind::Text => {
+            Err("This command makes .docx, .xlsx and .pptx files.".to_owned())
+        }
     }
     .map_err(Failed::Says)?;
     publish_new(file, &bytes).map_err(|error| match error.kind() {
@@ -352,148 +339,6 @@ fn read_text(path: &Path) -> Result<String, Failed> {
     Ok(text)
 }
 
-fn random_client() -> Result<String, Failed> {
-    let number = getrandom::u64().map_err(|error| Failed::Io(error.into()))?;
-    Ok(format!("agent-{number}"))
-}
-
-struct Seat {
-    viewer: Viewer,
-    pipe: Pipe,
-    can_edit: bool,
-    revision_prefix: String,
-    client: String,
-    seq: u64,
-    next_query: u64,
-    used_at: Instant,
-}
-
-impl Seat {
-    async fn open(documents: &Documents, path: &Path, viewer: Viewer) -> Result<Self, Failed> {
-        let mut pipe = documents.open(path, viewer.clone()).await?;
-        let client = random_client()?;
-        let join = ToDocument::Join {
-            contract: CONTRACT,
-            client: client.clone(),
-            epoch: 0,
-            rev: 0,
-            fresh: true,
-        };
-        send(&pipe, &join).await?;
-        loop {
-            match message(&mut pipe).await? {
-                ToClient::Joined {
-                    epoch,
-                    can_edit,
-                    seq,
-                    catchup: Catchup::Snapshot { .. } | Catchup::Missed { .. },
-                    ..
-                } => {
-                    return Ok(Self {
-                        viewer,
-                        pipe,
-                        revision_prefix: format!("{epoch:x}-"),
-                        can_edit,
-                        client,
-                        seq: seq.unwrap_or(0),
-                        next_query: 1,
-                        used_at: Instant::now(),
-                    });
-                }
-                ToClient::Closed { reason } => {
-                    return Err(Failed::Says(format!("The document closed: {reason:?}.")));
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn revision(&self, rev: u64) -> String {
-        format!("{}{rev}", self.revision_prefix)
-    }
-
-    async fn query(&mut self, body: Value) -> Result<(String, Value), Failed> {
-        let (rev, answer) = self.ask(|id| ToDocument::Query { id, body }).await?;
-        Ok((self.revision(rev), answer))
-    }
-
-    async fn ask(&mut self, asked: impl FnOnce(u64) -> ToDocument) -> Result<(u64, Value), Failed> {
-        let id = self.next_query;
-        self.next_query += 1;
-        send(&self.pipe, &asked(id)).await?;
-        loop {
-            if let ToClient::Answer {
-                id: answered,
-                rev,
-                body,
-            } = message(&mut self.pipe).await?
-                && answered == id
-            {
-                return Ok((rev, body));
-            }
-        }
-    }
-
-    async fn apply(&mut self, base: &str, body: Value) -> Result<String, Failed> {
-        let base = base
-            .strip_prefix(&self.revision_prefix)
-            .and_then(|rev| rev.parse().ok())
-            .ok_or_else(|| {
-                Failed::Refused(
-                    "This revision belongs to a different document or opening. Read again.".into(),
-                )
-            })?;
-        self.seq += 1;
-        let seq = self.seq;
-        send(&self.pipe, &ToDocument::Change { seq, base, body }).await?;
-        loop {
-            let answer = message(&mut self.pipe).await.map_err(|failed| {
-                Failed::Says(format!(
-                    "{failed} The change may have gone in. Read again before you send it again."
-                ))
-            })?;
-            match answer {
-                ToClient::Changed(changed)
-                    if changed.client == self.client && changed.seq == seq =>
-                {
-                    return Ok(self.revision(changed.rev));
-                }
-                ToClient::Refused {
-                    seq: refused,
-                    detail,
-                    reason,
-                } if refused == seq => {
-                    self.seq -= 1;
-                    return Err(Failed::Refused(detail.unwrap_or_else(|| {
-                        format!("The change was refused: {reason:?}. Read again.")
-                    })));
-                }
-                _ => {}
-            }
-        }
-    }
-}
-
-async fn send(pipe: &Pipe, message: &ToDocument) -> Result<(), Failed> {
-    pipe.send(contract::encode_message(message))
-        .await
-        .map_err(|closed| Failed::Says(closed.to_string()))
-}
-
-async fn message(pipe: &mut Pipe) -> Result<ToClient, Failed> {
-    loop {
-        let frame = tokio::time::timeout(ANSWER_LIMIT, pipe.receive())
-            .await
-            .map_err(|_| Failed::Says("The document did not answer.".to_owned()))?
-            .ok_or_else(|| Failed::Says("The document closed.".to_owned()))?;
-        match contract::decode::<ToClient>(&frame) {
-            Ok(Frame::Message(message)) => return Ok(message),
-            Ok(Frame::Asset { .. }) => {}
-            Err(error) => return Err(Failed::Says(error.to_string())),
-        }
-    }
-}
-
 type Seats = HashMap<(String, PathBuf), Arc<tokio::sync::Mutex<Option<Seat>>>>;
 
 fn lock(seats: &Mutex<Seats>) -> MutexGuard<'_, Seats> {
@@ -514,7 +359,7 @@ async fn forget_idle(seats: Weak<Mutex<Seats>>) {
             };
             idle.get_mut()
                 .as_ref()
-                .is_some_and(|seat| !seat.pipe.is_closed() && seat.used_at.elapsed() < SEAT_KEPT)
+                .is_some_and(|seat| !seat.is_closed() && seat.used_at.elapsed() < SEAT_KEPT)
         });
         if seats.is_empty() {
             return;
@@ -540,6 +385,7 @@ impl Agents {
         viewer: &Viewer,
         path: &Path,
     ) -> Result<OwnedMappedMutexGuard<Option<Seat>, Seat>, Failed> {
+        Kind::of(path)?;
         let path = documents::real_path(path).await?;
         let slot = {
             let mut seats = lock(&self.seats);
@@ -550,7 +396,7 @@ impl Agents {
         };
         let mut vacant = match OwnedMutexGuard::try_map(slot.lock_owned().await, |slot| {
             slot.as_mut()
-                .filter(|seat| seat.viewer == *viewer && !seat.pipe.is_closed())
+                .filter(|seat| seat.viewer == *viewer && !seat.is_closed())
         }) {
             Ok(seat) => return Ok(seat),
             Err(slot) => slot,
@@ -561,62 +407,48 @@ impl Agents {
     }
 
     pub async fn run(&self, viewer: &Viewer, command: Command) -> Result<String, Failed> {
-        match command {
-            Command::New(arguments) => tokio::task::spawn_blocking(move || {
-                new_file(&arguments.file, arguments.from.as_deref())
-            })
-            .await
-            .map_err(std::io::Error::other)?,
+        let answer = match command {
+            Command::New(arguments) => {
+                return tokio::task::spawn_blocking(move || {
+                    new_file(&arguments.file, arguments.from.as_deref())
+                })
+                .await
+                .map_err(std::io::Error::other)?;
+            }
             Command::Guide(arguments) => {
-                guide_text(&guide_of(&arguments.format)?, arguments.op.as_deref())
+                return guide(&arguments.format, arguments.op.as_deref());
             }
             Command::Read(arguments) => {
-                let body = read_query(kind_of(&arguments.file)?, arguments.place.as_deref())?;
+                let query = Kind::of(&arguments.file)?.query(arguments.place.as_deref())?;
                 let mut seat = self.seat(viewer, &arguments.file).await?;
-                let (rev, answer) = seat.query(body).await?;
-                seat.used_at = Instant::now();
-                let editable = seat.can_edit;
-                drop(seat);
-                let mut response = json!({ "rev": rev, "content": answer });
-                if !editable {
-                    response["readOnly"] = Value::Bool(true);
+                let (rev, content) = seat.query(query).await?;
+                let mut answer = json!({ "rev": rev, "content": content });
+                if !seat.can_edit {
+                    answer["readOnly"] = json!(true);
                 }
-                Ok(pretty(&response))
+                answer
             }
             Command::Check(arguments) => {
-                kind_of(&arguments.file)?;
                 let mut seat = self.seat(viewer, &arguments.file).await?;
-                let (rev, answer) = seat.query(json!({ "kind": "check" })).await?;
-                seat.used_at = Instant::now();
-                drop(seat);
-                Ok(pretty(&json!({ "rev": rev, "problems": answer })))
+                let (rev, problems) = seat.query(json!({ "kind": "check" })).await?;
+                json!({ "rev": rev, "problems": problems })
             }
             Command::Apply(arguments) => {
-                let kind = kind_of(&arguments.file)?;
+                let kind = Kind::of(&arguments.file)?;
                 let ops = parse_ops(arguments.ops).await?;
+                let change = kind.change(&ops, arguments.track, &viewer.name);
                 let mut seat = self.seat(viewer, &arguments.file).await?;
-                let body = ops_change(kind, ops, arguments.track, &viewer.name);
-                let rev = seat.apply(&arguments.base, body).await?;
-                seat.used_at = Instant::now();
-                drop(seat);
-                Ok(pretty(&json!({ "rev": rev })))
+                json!({ "rev": seat.apply(&arguments.base, change).await? })
             }
             Command::Selection(arguments) => {
-                kind_of(&arguments.file)?;
                 let mut seat = self.seat(viewer, &arguments.file).await?;
-                let (_, people) = seat.ask(|id| ToDocument::People { id }).await?;
-                seat.used_at = Instant::now();
-                drop(seat);
-                Ok(pretty(&json!({ "people": people })))
+                json!({ "people": seat.people().await? })
             }
-        }
+        };
+        let mut text = serde_json::to_string_pretty(&answer).unwrap_or_default();
+        text.push('\n');
+        Ok(text)
     }
-}
-
-fn pretty(value: &Value) -> String {
-    let mut text = serde_json::to_string_pretty(value).unwrap_or_default();
-    text.push('\n');
-    text
 }
 
 #[cfg(test)]

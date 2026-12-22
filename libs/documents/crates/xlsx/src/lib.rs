@@ -12,12 +12,15 @@ mod write;
 use std::collections::HashSet;
 
 use document::{
-    Answer, Assets, FileIds, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable,
+    Answer, Assets, FileIds, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable,
 };
 
 pub use blank::new_file;
 pub use model::{Cell, CellChange, Change, Model, Query, Value, Xlsx};
 pub use ops::Op;
+
+/// Each op with its fields, as an agent reads them.
+pub const GUIDE: &str = include_str!("../guide.txt");
 
 impl Format for Xlsx {
     type Model = Model;
@@ -118,10 +121,6 @@ impl Format for Xlsx {
 
     fn query(model: &Model, query: Query) -> Answer {
         Answer(ops::answer(model, &query, calculate::CALCULATION_TIME))
-    }
-
-    fn guide() -> Guide {
-        ops::guide()
     }
 
     fn map_places<'a>(places: impl Iterator<Item = &'a mut serde_json::Value>, change: &Change) {

@@ -6,12 +6,15 @@ mod read;
 mod writable;
 mod write;
 
-use document::{Answer, Assets, Format, Guide, Ordered, Refused, Snapshot, Unreadable, Unwritable};
+use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
 use serde_json::Value;
 
 pub use blank::new_file;
 pub use model::{Change, Model, Pptx, Query, Shape, ShapeFields, Slide};
 pub use ops::Op;
+
+/// Each op with its fields, as an agent reads them.
+pub const GUIDE: &str = include_str!("../guide.txt");
 
 impl Format for Pptx {
     type Model = Model;
@@ -81,10 +84,6 @@ impl Format for Pptx {
 
     fn query(model: &Model, query: Query) -> Answer {
         Answer(ops::answer(model, &query))
-    }
-
-    fn guide() -> Guide {
-        ops::guide()
     }
 }
 

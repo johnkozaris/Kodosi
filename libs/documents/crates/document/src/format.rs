@@ -86,46 +86,6 @@ pub struct Unreadable(pub String);
 #[error("The file cannot be written: {0}")]
 pub struct Unwritable(pub String);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuideOp {
-    pub name: String,
-    pub does: String,
-    pub fields: Vec<GuideField>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GuideField {
-    pub name: String,
-    pub kind: String,
-    pub required: bool,
-    pub does: String,
-}
-
-#[must_use]
-pub fn guide_op(name: &str, does: &str, fields: Vec<GuideField>) -> GuideOp {
-    GuideOp {
-        name: name.to_owned(),
-        does: does.to_owned(),
-        fields,
-    }
-}
-
-#[must_use]
-pub fn guide_field(name: &str, kind: &str, required: bool, does: &str) -> GuideField {
-    GuideField {
-        name: name.to_owned(),
-        kind: kind.to_owned(),
-        required,
-        does: does.to_owned(),
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Guide {
-    pub format: String,
-    pub ops: Vec<GuideOp>,
-}
-
 pub trait Format: 'static {
     type Model: Clone + Send;
     type Change: Serialize + DeserializeOwned + Clone + Send + 'static;
@@ -185,8 +145,6 @@ pub trait Format: 'static {
     }
 
     fn query(model: &Self::Model, query: Self::Query) -> Answer;
-
-    fn guide() -> Guide;
 
     /// A sealing change such as a redaction saves at once, so no journal keeps what it removed.
     fn seals(_change: &Self::Change) -> bool {

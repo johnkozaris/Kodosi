@@ -5,8 +5,8 @@ use std::{
 };
 
 use document::{
-    Answer, Assets, CONTRACT, Catchup, ClosedReason, Format, Frame, Guide, Ordered, Refused,
-    Snapshot, ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
+    Answer, Assets, CONTRACT, Catchup, ClosedReason, Format, Frame, Ordered, Refused, Snapshot,
+    ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
 };
 use documents::{Documents, Formats, Pipe, format};
 use serde_json::{Value, json};
@@ -56,13 +56,6 @@ impl Format for Notes {
 
     fn seals(change: &Self::Change) -> bool {
         change.0 == "redacted"
-    }
-
-    fn guide() -> Guide {
-        Guide {
-            format: "notes".to_owned(),
-            ops: Vec::new(),
-        }
     }
 }
 
