@@ -80,7 +80,7 @@ pub enum ToEngine {
     NewTab {
         window: i64,
         address: String,
-        ask: Option<i64>,
+        ask: i64,
     },
     CloseTab {
         tab: i64,
@@ -124,7 +124,7 @@ pub enum ToEngine {
     Quit,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineTab {
     pub id: i64,
@@ -137,6 +137,9 @@ pub struct EngineTab {
     pub blocked: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dialog: Option<Dialog>,
+    /// The number that came with the wish to open it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,10 +193,6 @@ pub enum FromEngine {
     },
     PageOpened {
         page: i64,
-        target: String,
-    },
-    TabOpened {
-        ask: i64,
         target: String,
     },
 }

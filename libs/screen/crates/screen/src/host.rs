@@ -11,21 +11,21 @@ use std::{
 
 use bytes::Bytes;
 use stream::{
-    pipe::Connection,
+    pipe::{self, Steps},
     viewer::{self, Viewer},
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     process::Command,
-    sync::{Mutex, mpsc, oneshot, watch},
+    sync::{Mutex, oneshot, watch},
 };
 
 use crate::{
     link::{self, Access, Away, FromHelper, Message, Notice, VERSION, Window, WindowId},
-    live::{Calls, Event, Live, Mailbox, Wanted, WindowViewer},
+    live::{Bind, Calls, Live, Wanted, WindowViewer},
 };
 
-const EVENTS: usize = 1024;
+const STEPS: usize = 1024;
 const HELLO_LIMIT: Duration = Duration::from_secs(15);
 static BINDINGS: AtomicU64 = AtomicU64::new(1);
 
@@ -81,13 +81,11 @@ pub struct Catalog {
     pub obstructed: bool,
     pub stopped: bool,
     pub last_input: Option<std::time::Instant>,
-    pub(crate) listed: u64,
 }
 
 #[derive(Clone)]
 pub struct Listing {
-    events: mpsc::Sender<Event>,
-    priority: mpsc::Sender<Event>,
+    live: Steps<Live>,
     pub current: watch::Receiver<Catalog>,
     #[cfg(target_os = "linux")]
     pub login: Option<Arc<crate::WindowLogin>>,
@@ -127,7 +125,7 @@ impl Binding {
             binding: self.id,
             begin_input: Box::new(begin_input),
         };
-        Screens::join(self.listing.events.clone(), viewer, Some(window)).await
+        join(self.listing.live.clone(), viewer, Some(window)).await
     }
 
     pub async fn fence(&self, generation: u64, writer: Option<String>) -> Result<(), Error> {
@@ -135,11 +133,7 @@ impl Binding {
     }
 
     pub async fn end(&self) -> Result<(), Error> {
-        let result = self.change(None, 0, None).await;
-        if result.is_err() {
-            drop(self.listing.priority.try_send(Event::AbortBinding(self.id)));
-        }
-        result
+        self.change(None, 0, None).await
     }
 
     async fn change(
@@ -148,29 +142,36 @@ impl Binding {
         generation: u64,
         writer: Option<String>,
     ) -> Result<(), Error> {
-        let (reply, wait) = oneshot::channel();
-        let change = Event::Fence {
+        let wish = Bind {
             id: self.id,
             target,
             generation,
             writer,
             operator: self.operator.clone(),
-            reply,
         };
-        tokio::time::timeout(Duration::from_secs(3), async {
-            self.listing
-                .priority
-                .send(change)
-                .await
-                .map_err(|_| Error::Stopped)?;
-            if wait.await == Ok(true) {
-                Ok(())
-            } else {
-                Err(Error::Stopped)
-            }
-        })
-        .await
-        .unwrap_or(Err(Error::Stopped))
+        let (reply, agreed) = oneshot::channel();
+        self.listing
+            .live
+            .tell(move |live| live.bind(wish, reply))
+            .await;
+        match agreed.await {
+            Ok(true) => Ok(()),
+            _ => Err(Error::Stopped),
+        }
+    }
+}
+
+/// The pipe takes the viewer's place back when it is dropped, also while this waits.
+async fn join(
+    live: Steps<Live>,
+    viewer: Viewer,
+    window: Option<WindowViewer>,
+) -> Result<Pipe, Error> {
+    let (pipe, place) = pipe::Pipe::new(viewer, live.clone());
+    match live.ask(move |live| live.join(place, window)).await {
+        Some(true) => Ok(Pipe(pipe)),
+        Some(false) => Err(Error::Occupied),
+        None => Err(Error::Stopped),
     }
 }
 
@@ -195,7 +196,7 @@ struct Running {
 }
 
 struct Linked {
-    events: mpsc::Sender<Event>,
+    live: Steps<Live>,
     owner: Option<String>,
 }
 
@@ -211,84 +212,26 @@ impl Screens {
     }
 
     pub async fn watch(&self, viewer: Viewer) -> Result<Pipe, Error> {
-        let events = self.live(Start::Desktop).await?;
-        Self::join(events, viewer, None).await
+        join(self.live(Start::Desktop).await?, viewer, None).await
     }
 
     pub async fn windows(&self) -> Result<Listing, Error> {
-        #[cfg(target_os = "macos")]
-        self.access().await?;
-        let events = self.live(Start::Helper).await?;
-        let (reply, response) = oneshot::channel();
-        events
-            .send(Event::Catalog(reply))
-            .await
-            .map_err(|_| Error::Stopped)?;
-        let (mut current, priority) = response.await.map_err(|_| Error::Stopped)?;
-        if current.borrow().access.screen && current.borrow().away.is_none() {
-            drop(
-                tokio::time::timeout(
-                    Duration::from_secs(3),
-                    current.wait_for(|catalog| {
-                        catalog.listed != 0 || !catalog.access.screen || catalog.away.is_some()
-                    }),
-                )
-                .await,
-            );
-        }
+        let (live, _) = self.look().await?;
+        let current = live.ask(|live| live.catalog.subscribe()).await;
         #[cfg(target_os = "linux")]
         let login = {
             let running = self.shared.live.lock().await;
-            if !running
-                .linked
-                .as_ref()
-                .is_some_and(|l| l.events.same_channel(&events))
-            {
+            let linked = running.linked.as_ref();
+            if !linked.is_some_and(|linked| linked.live.same(&live)) {
                 return Err(Error::Stopped);
             }
             running.login.clone()
         };
         Ok(Listing {
-            events,
-            priority,
-            current,
+            live,
+            current: current.ok_or(Error::Stopped)?,
             #[cfg(target_os = "linux")]
             login,
-        })
-    }
-
-    async fn join(
-        events: mpsc::Sender<Event>,
-        viewer: Viewer,
-        window: Option<WindowViewer>,
-    ) -> Result<Pipe, Error> {
-        let (seated, admitted) = oneshot::channel();
-        let (connection, open) = Connection::new(&viewer, events.clone(), |viewer, seat| {
-            Event::Leave { viewer, seat }
-        });
-        let mailbox = Arc::default();
-        events
-            .send(Event::Join {
-                window,
-                viewer,
-                seat: connection.seat(),
-                open,
-                seated,
-                mailbox: Arc::clone(&mailbox),
-            })
-            .await
-            .map_err(|_| Error::Stopped)?;
-        // The connection must already own the leave action if this wait is cancelled.
-        admitted.await.map_err(|_| {
-            if events.is_closed() {
-                Error::Stopped
-            } else {
-                Error::Occupied
-            }
-        })?;
-        Ok(Pipe {
-            connection,
-            mailbox,
         })
     }
 
@@ -298,61 +241,55 @@ impl Screens {
             .wanted
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = wanted.clone();
-        let live = self
-            .shared
-            .live
-            .lock()
-            .await
-            .linked
-            .as_ref()
-            .map(|linked| linked.events.clone());
+        let running = self.shared.live.lock().await;
+        let live = running.linked.as_ref().map(|linked| linked.live.clone());
+        drop(running);
         if let Some(live) = live {
-            drop(live.send(Event::Show(wanted)).await);
+            live.tell(move |live| live.want(wanted)).await;
         }
     }
 
     pub async fn access(&self) -> Result<Access, Error> {
-        let access = self.read_access().await?;
-        // macOS answers a process whether it may record the screen as it was when the process
-        // started, so a helper that may not record ends and a new one reads the answer now.
-        if cfg!(target_os = "macos") && !access.screen && self.renew().await {
-            return self.read_access().await;
-        }
-        Ok(access)
+        Ok(self.look().await?.1)
     }
 
-    async fn read_access(&self) -> Result<Access, Error> {
-        let events = self.live(Start::Helper).await?;
+    /// Starts the helper if none runs, and has it look at the computer again.
+    async fn look(&self) -> Result<(Steps<Live>, Access), Error> {
+        let looked = self.look_once().await?;
+        // macOS answers a process whether it may record the screen as it was when the process
+        // started, so a helper that may not record ends and a new one reads the answer now.
+        if cfg!(target_os = "macos") && !looked.1.screen && self.renew().await {
+            return self.look_once().await;
+        }
+        Ok(looked)
+    }
+
+    async fn look_once(&self) -> Result<(Steps<Live>, Access), Error> {
+        let live = self.live(Start::Helper).await?;
         let (reply, access) = oneshot::channel();
-        events
-            .send(Event::Access(reply))
-            .await
-            .map_err(|_| Error::Stopped)?;
-        tokio::time::timeout(HELLO_LIMIT, access)
+        live.tell(move |live| live.look(reply)).await;
+        let access = tokio::time::timeout(HELLO_LIMIT, access)
             .await
             .map_err(|_| Error::Helper("the screen helper did not answer in time".to_owned()))?
-            .map_err(|_| Error::Stopped)
+            .map_err(|_| Error::Stopped)?;
+        Ok((live, access))
     }
 
     async fn renew(&self) -> bool {
         let mut running = self.shared.live.lock().await;
-        let Some(linked) = running.linked.as_ref() else {
+        let Some(linked) = &running.linked else {
             return false;
         };
-        let (reply, renewed) = oneshot::channel();
-        if linked.events.send(Event::Renew(reply)).await.is_err() || renewed.await != Ok(true) {
-            return false;
+        let renewed = linked.live.ask(Live::renew).await == Some(true);
+        if renewed {
+            running.linked = None;
         }
-        running.linked = None;
-        true
+        renewed
     }
 
     pub async fn ask(&self) -> Result<(), Error> {
-        self.live(Start::Helper)
-            .await?
-            .send(Event::Ask)
-            .await
-            .map_err(|_| Error::Stopped)
+        let live = self.live(Start::Helper).await?;
+        live.ask(Live::ask).await.ok_or(Error::Stopped)
     }
 
     pub async fn stop(&self) {
@@ -361,7 +298,7 @@ impl Screens {
             (running.linked.take(), running.kept.take())
         };
         if let Some(linked) = linked {
-            drop(linked.events.send(Event::Stop).await);
+            linked.live.tell(Live::stop).await;
         }
         drop(kept);
     }
@@ -373,18 +310,18 @@ impl Screens {
             .map_or(true, |running| running.keeps_a_desktop())
     }
 
-    async fn live(&self, starting: Start) -> Result<mpsc::Sender<Event>, Error> {
+    async fn live(&self, starting: Start) -> Result<Steps<Live>, Error> {
         let mut running = self.shared.live.lock().await;
         let owner = self.shared.settings.owner.borrow().clone();
         if let Some(linked) = running
             .linked
             .as_ref()
-            .filter(|linked| !linked.events.is_closed() && linked.owner == owner)
+            .filter(|linked| !linked.live.is_closed() && linked.owner == owner)
         {
-            return Ok(linked.events.clone());
+            return Ok(linked.live.clone());
         }
         if let Some(earlier) = running.linked.take() {
-            drop(earlier.events.send(Event::Stop).await);
+            earlier.live.tell(Live::stop).await;
         }
         if running
             .kept
@@ -407,7 +344,7 @@ impl Screens {
                 return Err(error);
             }
         };
-        let (events, receiver) = mpsc::channel(EVENTS);
+        let (steps, taken) = Steps::new(STEPS);
         let wanted = self
             .shared
             .wanted
@@ -419,20 +356,15 @@ impl Screens {
             stopped: Arc::clone(&self.shared.settings.stopped),
             problem: Arc::clone(&self.shared.settings.problem),
         };
-        let (live, reader) = Live::new(
-            started,
-            wanted,
-            calls,
-            owner.clone(),
-            self.shared.settings.owner.clone(),
-        );
-        tokio::spawn(live.run(reader, receiver));
+        let (live, reader) = Live::new(started, wanted, calls, owner.clone());
+        let owners = self.shared.settings.owner.clone();
+        tokio::spawn(live.run(reader, taken, owners));
         running.linked = Some(Linked {
-            events: events.clone(),
+            live: steps.clone(),
             owner,
         });
         drop(running);
-        Ok(events)
+        Ok(steps)
     }
 }
 
@@ -588,63 +520,15 @@ async fn hello(
     }
 }
 
-pub struct Pipe {
-    connection: Connection<Event>,
-    mailbox: Arc<Mailbox>,
-}
+pub struct Pipe(pipe::Pipe<Live>);
 
 impl Pipe {
     pub async fn send(&self, message: &[u8]) -> Result<(), Error> {
-        let message = viewer::from_json(message).ok_or(Error::Malformed)?;
-        self.connection
-            .send(|viewer, seat| Event::Message {
-                viewer,
-                seat,
-                message,
-            })
-            .await
-            .map_err(|_| Error::Stopped)
+        let said = viewer::from_json(message).ok_or(Error::Malformed)?;
+        self.0.send(said).await.then_some(()).ok_or(Error::Stopped)
     }
 
     pub async fn receive(&mut self) -> Option<Bytes> {
-        let mailbox = &self.mailbox;
-        self.connection
-            .receive(&mailbox.pictures.ready, || mailbox.next())
-            .await
-    }
-}
-
-#[cfg(test)]
-mod cancellation {
-    use super::*;
-    #[tokio::test]
-    async fn leaving_after_admission_before_poll_releases_the_seat() {
-        let (events, mut live) = mpsc::channel(2);
-        let viewer = Viewer {
-            id: "laptop".into(),
-            person: "person".into(),
-            name: "person".into(),
-            local: false,
-        };
-        let mut joining = Box::pin(Screens::join(events.clone(), viewer, None));
-        tokio::select! {
-            biased;
-            _ = &mut joining => panic!("a join requires admission"),
-            () = std::future::ready(()) => {}
-        }
-        let Event::Join {
-            seated,
-            seat,
-            open: _open,
-            ..
-        } = live.try_recv().unwrap()
-        else {
-            panic!()
-        };
-        seated.send(()).unwrap();
-        drop(joining);
-        assert!(
-            matches!(live.try_recv(), Ok(Event::Leave{viewer,seat:leaving}) if viewer=="laptop" && leaving==seat)
-        );
+        self.0.receive().await
     }
 }

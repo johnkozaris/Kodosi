@@ -1,4 +1,3 @@
-use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use stream::{
     Size, Viewing,
@@ -94,14 +93,17 @@ pub(crate) enum Act {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(untagged)]
-pub(crate) enum ToViewer {
-    State(Box<State>),
-    Motion { motion: Vec<Pointer> },
+pub(crate) struct Motion {
+    pub(crate) motion: Vec<Pointer>,
 }
 
-impl ToViewer {
-    pub(crate) fn encode(&self) -> Bytes {
-        viewer::json(self)
+impl State {
+    /// What was only said once must not get lost with a state that nobody read.
+    pub(crate) fn after(mut self, earlier: Self) -> Self {
+        self.copied = self.copied.or(earlier.copied);
+        for (tab, icon) in earlier.icons {
+            self.icons.entry(tab).or_insert(icon);
+        }
+        self
     }
 }

@@ -52,7 +52,10 @@ mod host {
     use tokio::sync::{Mutex, OwnedRwLockReadGuard, watch};
 
     use crate::{
+        adblock::MOST_EXCLUDED_HOSTS,
         engine::Engine,
+        link::ToEngine,
+        message::Adblock,
         page::HostPage,
         sign_ins::{self, CopyError, SignIns},
         window::Window,
@@ -123,118 +126,72 @@ mod host {
         }
     }
 
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub(crate) struct AdblockConfig {
-        pub(crate) enabled: bool,
-        pub(crate) excluded: Vec<String>,
-    }
-
-    impl AdblockConfig {
-        pub(crate) fn from_privacy(privacy: &Privacy) -> Self {
-            Self {
-                enabled: privacy.adblock,
-                excluded: privacy.excluded_hosts.clone(),
+    impl Privacy {
+        /// What a browser has to know of it while it runs.
+        pub(crate) fn command(&self) -> ToEngine {
+            ToEngine::Adblock {
+                enabled: self.adblock,
+                excluded: self.excluded_hosts.clone(),
             }
         }
 
-        pub(crate) fn state_for(&self, address: Option<&str>) -> crate::message::Adblock {
-            let paused = self.enabled
-                && address
-                    .and_then(crate::adblock::page_host)
-                    .is_some_and(|host| self.excluded.binary_search(&host).is_ok());
-            crate::message::Adblock {
-                enabled: self.enabled,
-                paused,
-            }
-        }
-    }
-
-    pub(crate) struct AdblockControl {
-        privacy: RwLock<Privacy>,
-        adblock: watch::Sender<AdblockConfig>,
-        on_privacy: Option<SavePrivacy>,
-    }
-
-    impl AdblockControl {
-        pub(crate) fn new(privacy: Privacy, on_privacy: Option<SavePrivacy>) -> Self {
-            let privacy = privacy.normalized();
-            let adblock = watch::Sender::new(AdblockConfig::from_privacy(&privacy));
-            Self {
-                privacy: RwLock::new(privacy),
-                adblock,
-                on_privacy,
+        pub(crate) fn state_for(&self, address: Option<&str>) -> Adblock {
+            let host = address.and_then(crate::adblock::page_host);
+            let excluded =
+                host.is_some_and(|host| self.excluded_hosts.binary_search(&host).is_ok());
+            Adblock {
+                enabled: self.adblock,
+                paused: self.adblock && excluded,
             }
         }
 
-        pub(crate) fn privacy(&self) -> Privacy {
-            self.privacy
-                .read()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
-        }
-
-        pub(crate) fn watch(&self) -> watch::Receiver<AdblockConfig> {
-            self.adblock.subscribe()
-        }
-
-        pub(crate) fn replace(&self, privacy: Privacy) -> (Privacy, Privacy) {
-            let privacy = privacy.normalized();
-            let next_adblock = AdblockConfig::from_privacy(&privacy);
-            let earlier = std::mem::replace(
-                &mut *self.privacy.write().unwrap_or_else(PoisonError::into_inner),
-                privacy.clone(),
-            );
-            self.adblock.send_if_modified(|current| {
-                if *current == next_adblock {
-                    false
-                } else {
-                    *current = next_adblock;
-                    true
-                }
-            });
-            (earlier, privacy)
-        }
-
-        pub(crate) fn change(&self, site: Option<&str>, enabled: bool) -> Option<AdblockConfig> {
-            let (updated, config) = {
-                let mut privacy = self.privacy.write().unwrap_or_else(PoisonError::into_inner);
-                let changed = match site {
-                    Some(host) => {
-                        let host = crate::adblock::normalize_host(host)?;
-                        if enabled {
-                            let before = privacy.excluded_hosts.len();
-                            privacy.excluded_hosts.retain(|known| known != &host);
-                            privacy.excluded_hosts.len() != before
-                        } else if privacy.excluded_hosts.binary_search(&host).is_err()
-                            && privacy.excluded_hosts.len() < crate::adblock::MOST_EXCLUDED_HOSTS
-                        {
-                            privacy.excluded_hosts.push(host);
-                            privacy.excluded_hosts.sort();
-                            true
-                        } else {
-                            false
-                        }
-                    }
-                    None => std::mem::replace(&mut privacy.adblock, enabled) != enabled,
-                };
-                if !changed {
-                    return None;
-                }
-                let config = AdblockConfig::from_privacy(&privacy);
-                (privacy.clone(), config)
+        fn block_on(&mut self, site: &str, blocked: bool) -> bool {
+            let Some(host) = crate::adblock::normalize_host(site) else {
+                return false;
             };
-            if let Some(save) = &self.on_privacy {
-                save(updated);
-            }
-            self.adblock.send_if_modified(|current| {
-                if *current == config {
-                    false
-                } else {
-                    *current = config.clone();
-                    true
+            match self.excluded_hosts.binary_search(&host) {
+                Ok(at) if blocked => drop(self.excluded_hosts.remove(at)),
+                Err(at) if !blocked && self.excluded_hosts.len() < MOST_EXCLUDED_HOSTS => {
+                    self.excluded_hosts.insert(at, host);
                 }
+                _ => return false,
+            }
+            true
+        }
+    }
+
+    /// What someone chose about privacy. Each window hears when it changes.
+    pub(crate) struct Blocker {
+        privacy: watch::Sender<Privacy>,
+        save: Option<SavePrivacy>,
+    }
+
+    impl Blocker {
+        pub(crate) fn new(privacy: Privacy, save: Option<SavePrivacy>) -> Self {
+            Self {
+                privacy: watch::Sender::new(privacy.normalized()),
+                save,
+            }
+        }
+
+        fn privacy(&self) -> Privacy {
+            self.privacy.borrow().clone()
+        }
+
+        pub(crate) fn watch(&self) -> watch::Receiver<Privacy> {
+            self.privacy.subscribe()
+        }
+
+        /// Blocks everywhere, or on one site. Says no if that was so before.
+        pub(crate) fn change(&self, site: Option<&str>, blocked: bool) -> bool {
+            let changed = self.privacy.send_if_modified(|privacy| match site {
+                Some(site) => privacy.block_on(site, blocked),
+                None => std::mem::replace(&mut privacy.adblock, blocked) != blocked,
             });
-            Some(config)
+            if changed && let Some(save) = &self.save {
+                save(self.privacy());
+            }
+            changed
         }
     }
 
@@ -251,8 +208,9 @@ mod host {
         program: RwLock<PathBuf>,
         profiles: PathBuf,
         system_keychain: bool,
-        adblock: Arc<AdblockControl>,
-        shared_adblocks: Mutex<HashMap<String, Arc<AdblockControl>>>,
+        blocker: Arc<Blocker>,
+        /// Shared profiles keep their own list of sites, which nobody saves.
+        shared_blockers: Mutex<HashMap<String, Arc<Blocker>>>,
         engines: Mutex<HashMap<String, Arc<Engine>>>,
         windows: Mutex<HashMap<(String, String), Window>>,
     }
@@ -263,36 +221,30 @@ mod host {
                 program: RwLock::new(settings.engine),
                 profiles: settings.profiles,
                 system_keychain: settings.system_keychain,
-                adblock: Arc::new(AdblockControl::new(settings.privacy, settings.on_privacy)),
-                shared_adblocks: Mutex::default(),
+                blocker: Arc::new(Blocker::new(settings.privacy, settings.on_privacy)),
+                shared_blockers: Mutex::default(),
                 engines: Mutex::default(),
                 windows: Mutex::default(),
             }
         }
 
         pub fn privacy(&self) -> Privacy {
-            self.adblock.privacy()
+            self.blocker.privacy()
         }
 
-        async fn adblock_for(&self, profile: &str, shared: bool) -> Arc<AdblockControl> {
+        async fn blocker_of(&self, profile: &str, shared: bool) -> Arc<Blocker> {
             if !shared {
-                return Arc::clone(&self.adblock);
+                return Arc::clone(&self.blocker);
             }
-            let mut shared_adblocks = self.shared_adblocks.lock().await;
-            Arc::clone(
-                shared_adblocks
-                    .entry(profile.to_owned())
-                    .or_insert_with(|| {
-                        let host = self.adblock.privacy();
-                        Arc::new(AdblockControl::new(
-                            Privacy {
-                                excluded_hosts: Vec::new(),
-                                ..host
-                            },
-                            None,
-                        ))
-                    }),
-            )
+            let mut blockers = self.shared_blockers.lock().await;
+            let blocker = blockers.entry(profile.to_owned()).or_insert_with(|| {
+                let own = Privacy {
+                    excluded_hosts: Vec::new(),
+                    ..self.blocker.privacy()
+                };
+                Arc::new(Blocker::new(own, None))
+            });
+            Arc::clone(blocker)
         }
 
         pub async fn open(&self, place: Place) -> Result<Window, Error> {
@@ -302,9 +254,9 @@ mod host {
             if let Some(window) = windows.get(&key) {
                 return Ok(window.clone());
             }
-            let adblock = self.adblock_for(&place.profile, place.shared).await;
-            let (engine, _opening) = self.engine(&place.profile, &adblock).await?;
-            let window = crate::window::open(engine, &place.address, place.folder, adblock)?;
+            let blocker = self.blocker_of(&place.profile, place.shared).await;
+            let (engine, _opening) = self.engine(&place.profile, &blocker).await?;
+            let window = crate::window::open(engine, &place.address, place.folder, blocker)?;
             windows.insert(key, window.clone());
             drop(windows);
             Ok(window)
@@ -319,7 +271,7 @@ mod host {
         async fn engine(
             &self,
             profile: &str,
-            adblock: &Arc<AdblockControl>,
+            blocker: &Blocker,
         ) -> Result<(Arc<Engine>, OwnedRwLockReadGuard<()>), Error> {
             let mut engines = self.engines.lock().await;
             if let Some(engine) = engines.get(profile) {
@@ -333,14 +285,12 @@ mod host {
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
-            let privacy = adblock.privacy();
             let engine = Engine::start(
                 &program,
                 &self.profiles,
                 profile,
                 self.system_keychain,
-                &privacy,
-                adblock.watch(),
+                &blocker.privacy(),
             )
             .await?;
             let using = engine.acquire().await;
@@ -354,19 +304,17 @@ mod host {
         }
 
         pub async fn use_privacy(&self, privacy: Privacy) {
-            let (earlier, privacy) = self.adblock.replace(privacy);
+            let privacy = privacy.normalized();
+            let earlier = self.blocker.privacy.send_replace(privacy.clone());
             if !earlier.needs_restart(&privacy) {
-                let shared_adblocks = self.shared_adblocks.lock().await;
-                for control in shared_adblocks.values() {
-                    let mut current = control.privacy();
-                    current.adblock = privacy.adblock;
-                    control.replace(current);
+                for blocker in self.shared_blockers.lock().await.values() {
+                    blocker.change(None, privacy.adblock);
                 }
                 return;
             }
             let mut windows = self.windows.lock().await;
             let mut engines = self.engines.lock().await;
-            let mut shared_adblocks = self.shared_adblocks.lock().await;
+            let mut shared_blockers = self.shared_blockers.lock().await;
             for window in windows.values() {
                 window.restart().await;
             }
@@ -376,7 +324,7 @@ mod host {
                 engine.stop().await;
             }
             engines.clear();
-            shared_adblocks.clear();
+            shared_blockers.clear();
         }
 
         pub async fn host_page(
@@ -387,8 +335,8 @@ mod host {
             (width, height): (u32, u32),
             script: &str,
         ) -> Result<HostPage, Error> {
-            let adblock = self.adblock_for(profile, shared).await;
-            let (engine, opening) = self.engine(profile, &adblock).await?;
+            let blocker = self.blocker_of(profile, shared).await;
+            let (engine, opening) = self.engine(profile, &blocker).await?;
             let page = HostPage::open(Arc::clone(&engine), folder, width, height, script).await;
             drop(opening);
             if page.is_err() {
@@ -402,39 +350,35 @@ mod host {
             profile: &str,
             sign_ins: SignIns,
         ) -> Result<usize, CopyError> {
-            let (engine, using) = self.engine(profile, &self.adblock).await?;
+            let (engine, using) = self.engine(profile, &self.blocker).await?;
             let folder = self.profiles.join(profile);
-            let added = sign_ins::add(engine.devtools(), &folder, sign_ins).await;
+            let added = sign_ins::add(&engine.devtools, &folder, sign_ins).await;
             drop(using);
             engine.stop_if_idle().await;
             added
         }
 
         pub async fn remove_copied_sign_ins(&self, profile: &str) -> Result<usize, CopyError> {
-            let (engine, using) = self.engine(profile, &self.adblock).await?;
+            let (engine, using) = self.engine(profile, &self.blocker).await?;
             let folder = self.profiles.join(profile);
-            let removed = sign_ins::remove(engine.devtools(), &folder).await;
+            let removed = sign_ins::remove(&engine.devtools, &folder).await;
             drop(using);
             engine.stop_if_idle().await;
             removed
         }
 
         pub async fn remove_profile(&self, profile: &str) -> Result<(), Error> {
-            let windows: Vec<Window> = self
-                .windows
-                .lock()
-                .await
-                .extract_if(|(owner, _), _| owner == profile)
-                .map(|(_, window)| window)
-                .collect();
-            for window in &windows {
+            // Until its folder is gone, nobody can open the profile again.
+            let mut windows = self.windows.lock().await;
+            let mut engines = self.engines.lock().await;
+            let ends = windows.extract_if(|(owner, _), _| owner == profile);
+            for (_, window) in ends.collect::<Vec<_>>() {
                 window.close().await;
             }
-            let engine = self.engines.lock().await.remove(profile);
-            if let Some(engine) = engine {
+            if let Some(engine) = engines.remove(profile) {
                 engine.stop().await;
             }
-            self.shared_adblocks.lock().await.remove(profile);
+            self.shared_blockers.lock().await.remove(profile);
             remove_profile_dir(&self.profiles.join(profile)).await?;
             Ok(())
         }
@@ -448,7 +392,7 @@ mod host {
             for engine in engines.values() {
                 engine.stop().await;
             }
-            self.shared_adblocks.lock().await.clear();
+            self.shared_blockers.lock().await.clear();
         }
     }
 

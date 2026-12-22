@@ -642,18 +642,6 @@ impl Engine {
 
     fn report(&mut self) {
         self.reports.sent(Instant::now());
-        for tab in self.tabs.values_mut() {
-            if let (Some(ask), Some(target)) = (tab.ask, &tab.target) {
-                if !self.link.send(&FromEngine::TabOpened {
-                    ask,
-                    target: target.clone(),
-                }) {
-                    self.report_soon();
-                    return;
-                }
-                tab.ask = None;
-            }
-        }
         let tabs = self
             .tabs
             .iter()
@@ -670,6 +658,7 @@ impl Engine {
                     .map(|window| window.shared.sound.selection()),
                 loading: tab.loading,
                 blocked: filters::blocked(*id),
+                ask: tab.ask,
                 dialog: tab.dialog.as_ref().map(|pending| pending.dialog.clone()),
             })
             .collect();
@@ -780,11 +769,7 @@ impl Engine {
         if let Some(tab) = self.tabs.get_mut(&browser) {
             tab.target = Some(target);
             tab.observer = None;
-            if tab.ask.is_some() {
-                self.report();
-            } else {
-                self.report_soon();
-            }
+            self.report_soon();
         } else if let Some(page) = self.page_of_browser.get(&browser).copied() {
             if let Some(known) = self.pages.get_mut(&page) {
                 known.observer = None;
@@ -1229,7 +1214,7 @@ fn update_encoder(window: i64, command: &EncoderCommand) {
             capture.tab
         };
         match command {
-            EncoderCommand::Format(_) | EncoderCommand::Keyframe | EncoderCommand::Recover(_) => {
+            EncoderCommand::Format(_) | EncoderCommand::Keyframe | EncoderCommand::Recover => {
                 engine.browser_of(tab).filter(|_| !shared.waits_for_page())
             }
             EncoderCommand::Pace(_) | EncoderCommand::Held(_) | EncoderCommand::Bitrate(_) => None,
@@ -1344,7 +1329,7 @@ fn activate(tab: i64) {
     }
 }
 
-fn new_tab(window: i64, address: &str, ask: Option<i64>) {
+fn new_tab(window: i64, address: &str, ask: i64) {
     let shared = with(|engine| {
         let known = engine
             .windows
@@ -1354,7 +1339,7 @@ fn new_tab(window: i64, address: &str, ask: Option<i64>) {
     })
     .flatten();
     if let Some((shared, focus)) = shared {
-        open_tab(window, address, ask, Some(focus), shared);
+        open_tab(window, address, Some(ask), Some(focus), shared);
     }
 }
 

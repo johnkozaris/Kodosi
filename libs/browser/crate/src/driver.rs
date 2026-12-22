@@ -145,7 +145,7 @@ async fn serve(
     let Ok(driver) = tokio_tungstenite::accept_hdr_async(stream, admission).await else {
         return;
     };
-    let Ok(mut browser) = engine.devtools().session().await else {
+    let Ok(mut browser) = engine.devtools.session().await else {
         return;
     };
     let (mut to_driver, mut from_driver) = driver.split();
@@ -201,8 +201,8 @@ async fn serve(
                         if opening.len() == MOST_OPENING {
                             out.push(Message::text(failure(id, None, "Too many tabs are opening.")));
                         } else {
-                            let tab = engine.open_tab(window, &address);
-                            opening.spawn(async move { (id, tab.wait().await) });
+                            let (engine, ask) = (Arc::clone(&engine), engine.open_tab(window, &address));
+                            opening.spawn(async move { (id, engine.opened(ask).await) });
                         }
                     }
                 }

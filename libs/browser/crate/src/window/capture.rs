@@ -4,7 +4,7 @@ use bytes::Bytes;
 use stream::{Encoded, FrameKind, viewer::Frame};
 
 use super::{Live, Seat, Watching};
-use crate::link::{EncodedFrame, ToEngine};
+use crate::link::{EngineTab, ToEngine};
 
 pub(super) const RETRY_CAPTURE: Duration = Duration::from_secs(1);
 
@@ -19,22 +19,30 @@ pub(super) enum Layer {
 }
 
 impl Live {
+    /// The tab in front, whose page people see.
+    pub(super) fn front(&self) -> Option<&EngineTab> {
+        self.tabs.iter().find(|tab| tab.selection.is_some())
+    }
+
     pub(super) fn stop_video(&mut self) {
         self.flow.stop();
         for seat in self.seats.values_mut() {
-            seat.mailbox.pictures.retire();
+            seat.place.mailbox.pictures.retire();
             seat.still_since = None;
         }
     }
 
-    pub(super) fn frame(&mut self, frame: EncodedFrame) {
-        if self.capturing.is_none() {
-            return;
-        }
-        self.flow.frame(frame.picture, Instant::now());
+    pub(crate) fn capture_failed(&mut self) {
+        self.stop_video();
+        self.capturing = None;
+        self.capture_failed_at = Some(Instant::now());
     }
 
-    pub(super) fn still(&mut self, picture: Encoded) {
+    pub(crate) fn frame(&mut self, picture: Encoded) {
+        self.flow.frame(picture, Instant::now());
+    }
+
+    pub(crate) fn still(&mut self, picture: Encoded) {
         if self.layering.is_none() {
             return;
         }
@@ -53,7 +61,7 @@ impl Live {
             .values_mut()
             .filter(|seat| seat.hosts_layer() && seat.still_since.is_none())
         {
-            if seat.mailbox.pictures.push(message.clone()) {
+            if seat.place.mailbox.pictures.push(message.clone()) {
                 seat.still_since = Some(now);
             }
         }
@@ -71,7 +79,7 @@ impl Live {
             && seat.watching.is_some()
             && seat.listener.map(|(id, _)| id) != stream
         {
-            seat.mailbox.silence();
+            seat.place.mailbox.silence();
             seat.listener = stream.map(|id| (id, now));
             self.update_sound();
         }
@@ -99,7 +107,7 @@ impl Live {
     pub(super) fn update_capture(&mut self) {
         self.update_sound();
         let window = self.id;
-        let front = self.active.map(|tab| (tab, self.state.selection));
+        let front = self.front().map(|tab| (tab.id, tab.selection));
         let video = front.filter(|_| !self.flow.is_empty());
         if video != self.capturing {
             self.capturing = video;
@@ -127,14 +135,14 @@ impl Live {
         }
     }
 
-    pub(super) fn show_layer(&mut self, context: u32, revision: u32) {
+    pub(crate) fn show_layer(&mut self, context: u32, revision: u32) {
         if self.layer == Layer::Missing || (!cfg!(target_os = "macos") && self.layering.is_none()) {
             return;
         }
         if !cfg!(target_os = "macos") && revision <= self.layer_revision {
             if revision == self.layer_revision && self.layer == Layer::Shows(context) {
                 for seat in self.seats.values().filter(|seat| seat.hosts_layer()) {
-                    let pictures = &seat.mailbox.pictures;
+                    let pictures = &seat.place.mailbox.pictures;
                     if pictures.queued() == 0 {
                         pictures.push(Bytes::from_static(b"\0{\"paint\":true}"));
                     }
@@ -147,7 +155,7 @@ impl Live {
         self.publish();
     }
 
-    pub(super) fn take_video(&mut self) {
+    pub(crate) fn take_video(&mut self) {
         let now = Instant::now();
         self.layer = Layer::Missing;
         let mut moved = false;
@@ -155,8 +163,8 @@ impl Live {
             if seat.hosts_layer() {
                 seat.watching = Some(Watching::Video);
                 seat.still_since = None;
-                let (viewing, pictures) = (seat.viewing.clone(), &seat.mailbox.pictures);
-                let local = seat.viewer.local;
+                let (viewing, pictures) = (seat.viewing.clone(), &seat.place.mailbox.pictures);
+                let local = seat.place.viewer.local;
                 self.flow.watch(viewer, viewing, pictures, local, now);
                 moved = true;
             }

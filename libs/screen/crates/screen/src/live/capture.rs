@@ -38,10 +38,14 @@ impl Live {
         self.dirty = true;
         self.flow.stop();
         for seat in self.seats.values_mut() {
-            seat.initial = None;
-            seat.fresh_after = self.flow.latest();
-            seat.fresh = false;
+            seat.gesture = None;
+            (seat.fresh_after, seat.fresh) = (self.flow.latest(), false);
         }
+    }
+
+    /// Whether this capture is the one that runs. A picture of an earlier one can come late.
+    pub(super) fn shows(&self, generation: u64) -> bool {
+        self.capture.is_some() && generation == self.generation
     }
 
     pub(super) fn frame(&mut self, picture: Encoded) {
@@ -54,19 +58,15 @@ impl Live {
     }
 
     pub(super) fn pick(&self) -> Option<Source> {
-        if let Some((_, target)) = self.pinned {
-            return self
-                .sources
-                .windows
-                .iter()
-                .find(|w| w.identity() == target)
-                .map(|w| Source::Window { id: w.id });
+        if let Some(bound) = &self.bound {
+            let id = bound.target.id;
+            return self.lists(bound.target).then_some(Source::Window { id });
         }
         self.wanted_window().or_else(|| self.sources.main())
     }
 
     pub(super) fn visible_source(&self) -> Option<Source> {
-        match (self.pinned, self.source) {
+        match (&self.bound, self.source) {
             (Some(_), Some(Source::Window { .. })) => Some(Source::Window { id: 1 }),
             (Some(_), _) => None,
             (None, source) => source,
@@ -90,7 +90,7 @@ impl Live {
     }
 
     pub(super) fn next_source(&self) -> Option<Source> {
-        if self.pinned.is_some() {
+        if self.bound.is_some() {
             return self.pick();
         }
         if !self.access.screen
@@ -145,8 +145,7 @@ impl Live {
                 // A late callback from another display or before lock can
                 // outlive Stop. Resizing the same source keeps its encoder.
                 let restart = previous.is_none_or(|old| {
-                    old.source != capture.source
-                        || self.pinned.is_some() && old.size != capture.size
+                    old.source != capture.source || self.bound.is_some() && old.size != capture.size
                 });
                 let settings = if restart {
                     self.generation = self.generation.wrapping_add(1);
@@ -183,7 +182,7 @@ impl Live {
         if !self.available() {
             return None;
         }
-        if self.capture_failed_at.is_some() {
+        if self.failed_at.is_some() {
             return self.capture;
         }
         let source = self.source?;

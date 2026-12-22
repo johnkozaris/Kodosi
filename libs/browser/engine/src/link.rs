@@ -325,6 +325,7 @@ mod tests {
             loading: false,
             dialog: None,
             blocked: 0,
+            ask: None,
         }
     }
 

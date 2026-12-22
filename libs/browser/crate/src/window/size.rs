@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use stream::Size;
+use stream::{Size, pipe::Step};
 
-use super::{Event, Live};
+use super::Live;
 use crate::link::ToEngine;
 
 const ANSWER_LIMIT: Duration = Duration::from_secs(1);
@@ -41,12 +41,12 @@ impl Live {
         }
         if let Some(answer) = self.device.answer.take() {
             self.answering = true;
-            let events = self.events.clone();
-            tokio::spawn(async move {
+            self.work.spawn(async move {
                 drop(tokio::time::timeout(ANSWER_LIMIT, answer.wait()).await);
-                if let Some(events) = events.upgrade() {
-                    drop(events.send(Event::Answered).await);
-                }
+                Box::new(|live: &mut Self| {
+                    live.answering = false;
+                    live.follow();
+                }) as Step<Self>
             });
             return;
         }

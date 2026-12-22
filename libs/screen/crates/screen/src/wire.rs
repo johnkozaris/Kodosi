@@ -4,7 +4,7 @@ use stream::{
     viewer::{Input, Receipt},
 };
 
-use crate::link::{Access, Away, Pointer, Shape, Source, Sources};
+use crate::link::{Access, Away, CursorCache, Pointer, Shape, Source, Sources};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(
@@ -49,13 +49,9 @@ pub(crate) enum ToScreen {
 }
 
 #[derive(Debug, PartialEq, Serialize)]
-#[serde(untagged)]
-pub(crate) enum Update {
-    State(State),
-    Motion {
-        #[serde(rename = "move")]
-        pointer: Option<Pointer>,
-    },
+pub(crate) struct Motion {
+    #[serde(rename = "move")]
+    pub(crate) pointer: Option<Pointer>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -80,6 +76,13 @@ pub(crate) struct State {
 }
 
 impl State {
+    /// The viewer does not get the pictures of pointers in this state after all.
+    pub(crate) fn take_back_shapes(&mut self, given: &mut CursorCache<()>) {
+        for shape in self.shapes.drain(..) {
+            given.forget(shape.id);
+        }
+    }
+
     pub(crate) fn after(mut self, earlier: Self) -> Self {
         if self.sources.is_none() {
             self.sources = earlier.sources;

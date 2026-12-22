@@ -3,13 +3,13 @@ use std::time::{Duration, Instant};
 use stream::viewer::{self, MouseAction, MouseButton};
 
 use super::{
-    Live, MOST_TEXT, Seat, cut,
+    Live, MOST_TEXT, News, Seat, cut,
     tabs::{BLANK, Navigation, Selection},
 };
 use crate::{
     input,
     link::ToEngine,
-    message::{Act, Input, Pointer},
+    message::{Act, Input, Motion, Pointer},
 };
 
 const POINTER_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -48,25 +48,22 @@ impl Live {
         let Some(seat) = self.seats.get(viewer) else {
             return;
         };
-        if let Some(old) = self.state.pointers.iter_mut().find(|p| p.viewer == viewer) {
-            if (old.x, old.y) == (x, y) {
-                return;
-            }
-            (old.x, old.y) = (x, y);
-        } else {
-            self.state.pointers.push(Pointer {
-                viewer: viewer.to_owned(),
-                person: seat.viewer.person.clone(),
-                name: seat.viewer.name.clone(),
-                x,
-                y,
-            });
+        let person = &seat.place.viewer.person;
+        let pointer = Pointer {
+            viewer: viewer.to_owned(),
+            person: person.clone(),
+            name: seat.place.viewer.name.clone(),
+            x,
+            y,
+        };
+        if self.state.pointers.contains(&pointer) {
+            return;
         }
-        if !self.moved.contains(viewer)
-            && self
-                .seats
-                .values()
-                .any(|other| other.watching.is_some() && other.viewer.person != seat.viewer.person)
+        put(&mut self.state.pointers, &pointer);
+        if self
+            .seats
+            .values()
+            .any(|other| other.watching.is_some() && other.place.viewer.person != *person)
         {
             self.moved.insert(viewer.to_owned());
         }
@@ -86,14 +83,27 @@ impl Live {
             .filter(|p| self.moved.contains(&p.viewer))
         {
             for seat in self.seats.values() {
-                if seat.watching.is_some() && seat.viewer.person != pointer.person {
-                    seat.mailbox.motion(pointer);
+                if seat.watching.is_some() && seat.place.viewer.person != pointer.person {
+                    seat.place.mailbox.put(|news| match news {
+                        Some(News::State(mut state)) => {
+                            put(&mut state.pointers, pointer);
+                            News::State(state)
+                        }
+                        Some(News::Motion(mut moved)) => {
+                            put(&mut moved.motion, pointer);
+                            News::Motion(moved)
+                        }
+                        None => News::Motion(Motion {
+                            motion: vec![pointer.clone()],
+                        }),
+                    });
                 }
             }
         }
         self.moved.clear();
     }
 
+    /// An agent works in this window. It takes over from the people when it acts.
     pub(super) fn driven(&mut self, acting: bool) {
         self.used_at = Instant::now();
         if !acting {
@@ -112,7 +122,7 @@ impl Live {
             && self
                 .seats
                 .get(viewer)
-                .is_none_or(|seat| seat.number != waiting.seat)
+                .is_none_or(|seat| seat.place.number != waiting.seat)
         {
             self.dismiss_chooser();
         }
@@ -123,7 +133,10 @@ impl Live {
     }
 
     pub(super) fn opened(&mut self, viewer: &str) {
-        let person = |view: &str| self.seats.get(view).map(|seat| &seat.viewer.person);
+        let person = |view: &str| {
+            let seat = self.seats.get(view)?;
+            Some(&seat.place.viewer.person)
+        };
         let own = self.control.as_ref().is_some_and(|control| {
             self.device.idle()
                 && control.viewer != viewer
@@ -144,21 +157,23 @@ impl Live {
     }
 
     pub(super) fn gone(&mut self, left: &Seat) {
-        self.forget_pointer(&left.viewer.id);
-        if self.in_control(&left.viewer.id) {
+        let left = &left.place.viewer;
+        self.forget_pointer(&left.id);
+        if self.in_control(&left.id) {
             self.interrupt_input();
             self.control = self
                 .seats
                 .values()
-                .min_by_key(|seat| (seat.viewer.person != left.viewer.person, seat.number))
-                .map(|seat| Control::of(&seat.viewer.id));
+                .map(|seat| &seat.place)
+                .min_by_key(|place| (place.viewer.person != left.person, place.number))
+                .map(|place| Control::of(&place.viewer.id));
         }
         self.follow();
     }
 
     pub(super) fn interrupt_input(&mut self) {
         self.close_menu(None);
-        self.device.interrupt(self.engine.devtools());
+        self.device.interrupt(&self.engine.devtools);
     }
 
     pub(super) fn input(&mut self, viewer: &str, event: Input) {
@@ -253,7 +268,7 @@ impl Live {
             } | viewer::Input::Text { .. }
         );
         if let Some(session) = self.active_session()
-            && self.device.send(self.engine.devtools(), session, input)
+            && self.device.send(&self.engine.devtools, session, input)
         {
             self.may_download |= starts;
         }
@@ -264,7 +279,7 @@ impl Live {
             Act::CancelInput => {
                 if self.in_control(viewer) {
                     // A viewer can lose focus to the context menu itself.
-                    self.device.interrupt(self.engine.devtools());
+                    self.device.interrupt(&self.engine.devtools);
                 }
             }
             Act::Open { address } => self.navigate(Navigation::Open(input::address(&address))),
@@ -280,12 +295,12 @@ impl Live {
                 }
             }
             Act::NewTab => {
-                let opening = self.engine.open_tab(self.id, BLANK);
-                self.select(Selection::New(opening));
+                let ask = self.engine.open_tab(self.id, BLANK);
+                self.select(Selection::New(ask));
             }
             Act::CloseTab { id } => {
                 if let Some(tab) = self.known_tab(&id) {
-                    if self.active == Some(tab) {
+                    if self.front().is_some_and(|front| front.id == tab) {
                         self.interrupt_input();
                     }
                     self.engine.command(ToEngine::CloseTab { tab });
@@ -304,7 +319,7 @@ impl Live {
         }
     }
 
-    pub(super) fn copy(&mut self, text: &str) {
+    pub(crate) fn copy(&mut self, text: &str) {
         if self.actor == Actor::Agent {
             return;
         }
@@ -315,5 +330,14 @@ impl Live {
             });
             self.dirty = true;
         }
+    }
+}
+
+/// Each viewer has one pointer.
+fn put(pointers: &mut Vec<Pointer>, pointer: &Pointer) {
+    let mut known = pointers.iter_mut();
+    match known.find(|known| known.viewer == pointer.viewer) {
+        Some(known) => known.clone_from(pointer),
+        None => pointers.push(pointer.clone()),
     }
 }
