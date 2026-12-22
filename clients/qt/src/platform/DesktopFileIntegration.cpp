@@ -18,6 +18,8 @@
 #include <QDebug>
 #endif
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 DesktopFileIntegration::DesktopFileIntegration(QObject* parent)
     : DesktopFileIntegration([](const QUrl& url) { return QDesktopServices::openUrl(url); }, parent)
@@ -71,7 +73,7 @@ QFileDialog* DesktopFileIntegration::beginDialog(const QString& title, const QSt
     clearError();
     dialog->setWindowTitle(title);
     dialog->setAccessibleName(title);
-    dialog->setSupportedSchemes({ QStringLiteral("file") });
+    dialog->setSupportedSchemes({ u"file"_s });
     dialog->setWindowModality(Qt::ApplicationModal);
     return dialog;
 }
@@ -139,7 +141,7 @@ bool DesktopFileIntegration::requestNoteFiles(const bool markdown)
 {
     return pickFiles(markdown ? tr("Import Markdown") : QCoreApplication::translate("DosiComposer", "Attach files"), true,
         [this, markdown](const QList<QUrl>& files) { emit noteFilesPicked(markdown, files); },
-        markdown ? QStringList { QStringLiteral("text/markdown"), QStringLiteral("text/plain") } : QStringList {}, m_notesWindow);
+        markdown ? QStringList { u"text/markdown"_s, u"text/plain"_s } : QStringList {}, m_notesWindow);
 }
 
 bool DesktopFileIntegration::pickFiles(const QString& title, const bool several, Selection done,
@@ -188,8 +190,8 @@ void DesktopFileIntegration::showInFolder(const QString& path)
     const auto folder = QFileInfo(file).absolutePath();
 #ifdef Q_OS_WIN
     QProcess explorer;
-    explorer.setProgram(QStringLiteral("explorer.exe"));
-    explorer.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(file)));
+    explorer.setProgram(u"explorer.exe"_s);
+    explorer.setNativeArguments(u"/select,\"%1\""_s.arg(QDir::toNativeSeparators(file)));
     if (explorer.startDetached())
         clearError();
     else
@@ -204,9 +206,9 @@ void DesktopFileIntegration::showInFolder(const QString& path)
         openFolder(bus.lastError().message());
         return;
     }
-    auto call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"),
-        QStringLiteral("/org/freedesktop/FileManager1"), QStringLiteral("org.freedesktop.FileManager1"),
-        QStringLiteral("ShowItems"));
+    auto call = QDBusMessage::createMethodCall(u"org.freedesktop.FileManager1"_s,
+        u"/org/freedesktop/FileManager1"_s, u"org.freedesktop.FileManager1"_s,
+        u"ShowItems"_s);
     call << QStringList { QUrl::fromLocalFile(file).toString(QUrl::FullyEncoded) } << QString();
     auto* pending = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
     connect(pending, &QDBusPendingCallWatcher::finished, this, [this, openFolder](QDBusPendingCallWatcher* answer) {
@@ -251,10 +253,10 @@ void DesktopFileIntegration::copyText(const QString& text)
 bool DesktopFileIntegration::openWebUrl(const QString& value)
 {
     const QUrl url(value, QUrl::StrictMode);
-    const bool local = url.scheme() == QStringLiteral("http")
-        && (url.host() == QStringLiteral("127.0.0.1") || url.host() == QStringLiteral("localhost")
-            || url.host() == QStringLiteral("::1"));
-    if (value.size() > 4096 || !url.isValid() || (url.scheme() != QStringLiteral("https") && !local)
+    const bool local = url.scheme() == "http"_L1
+        && (url.host() == "127.0.0.1"_L1 || url.host() == "localhost"_L1
+            || url.host() == "::1"_L1);
+    if (value.size() > 4096 || !url.isValid() || (url.scheme() != "https"_L1 && !local)
         || url.host().isEmpty() || !url.userInfo().isEmpty()) {
         fail(tr("The sign-in address is invalid."));
         return false;

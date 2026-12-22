@@ -55,6 +55,8 @@
 #include <QQuickWindow>
 #endif
 
+using namespace Qt::StringLiterals;
+
 namespace {
 
 class AppClaim final {
@@ -106,37 +108,37 @@ int main(int argc, char* argv[])
     kodosi::CanvasWeb::registerScheme();
     QApplication app(argc, argv);
     for (const auto* style : { "Regular", "Bold", "Italic", "BoldItalic" })
-        loadFont(QStringLiteral(":/kodosi/fonts/KodosiNFMono-%1.ttf").arg(QLatin1StringView(style)));
+        loadFont(u":/kodosi/fonts/KodosiNFMono-%1.ttf"_s.arg(QLatin1StringView(style)));
 #ifdef Q_OS_WIN
     QFont::insertSubstitutions(
-        QStringLiteral("monospace"),
-        {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas")});
+        u"monospace"_s,
+        {u"Cascadia Mono"_s, u"Consolas"_s});
 #endif
     app.setQuitOnLastWindowClosed(false);
-    QCoreApplication::setOrganizationName(QStringLiteral("Kodosi"));
-    QCoreApplication::setOrganizationDomain(QStringLiteral("kodosi.com"));
-    QCoreApplication::setApplicationName(QStringLiteral("Kodosi"));
+    QCoreApplication::setOrganizationName(u"Kodosi"_s);
+    QCoreApplication::setOrganizationDomain(u"kodosi.com"_s);
+    QCoreApplication::setApplicationName(u"Kodosi"_s);
     QCoreApplication::setApplicationVersion(QStringLiteral(KODOSI_VERSION));
     kodosi::AppLanguage::install(
-        app, kodosi::AppLanguage::resolved(QSettings().value(QStringLiteral("app/language")).toString()));
+        app, kodosi::AppLanguage::resolved(QSettings().value(u"app/language"_s).toString()));
     kodosi_set_language(kodosi::AppLanguage::current().toUtf8().constData());
     const auto executable = QCoreApplication::applicationFilePath();
 #ifdef Q_OS_LINUX
-    QGuiApplication::setDesktopFileName(QStringLiteral("com.kodosi.Kodosi"));
+    QGuiApplication::setDesktopFileName(u"com.kodosi.Kodosi"_s);
 #endif
     std::optional<QSize> windowSize;
     kodosi::AppActivation launch { .route = {}, .token = kodosi::takeActivationToken(), .appVersion = {} };
     const auto arguments = app.arguments();
     for (int i = 1; i < arguments.size(); ++i) {
-        if (arguments[i] == QStringLiteral("--window-size")) {
+        if (arguments[i] == "--window-size"_L1) {
             if (i + 1 >= arguments.size())
                 return EXIT_FAILURE;
             const auto match
-                = QRegularExpression(QStringLiteral("^([0-9]+)x([0-9]+)$")).match(arguments[++i]);
+                = QRegularExpression(u"^([0-9]+)x([0-9]+)$"_s).match(arguments[++i]);
             if (!match.hasMatch() || match.captured(1).toInt() < 820 || match.captured(2).toInt() < 560)
                 return EXIT_FAILURE;
             windowSize = QSize(match.captured(1).toInt(), match.captured(2).toInt());
-        } else if (!arguments[i].startsWith(QLatin1Char('-'))) {
+        } else if (!arguments[i].startsWith(u'-')) {
             if (launch.route)
                 return EXIT_FAILURE;
             launch.route = kodosi::DeepLinkRouter::parse(arguments[i]);
@@ -169,12 +171,12 @@ int main(int argc, char* argv[])
     };
     const auto quietly = [&settings] {
         const auto store = settings();
-        const auto restarted = store->value(QStringLiteral("app/reopensQuietly")).toLongLong();
-        store->remove(QStringLiteral("app/reopensQuietly"));
+        const auto restarted = store->value(u"app/reopensQuietly"_s).toLongLong();
+        store->remove(u"app/reopensQuietly"_s);
         return restarted > 0 && qAbs(QDateTime::currentSecsSinceEpoch() - restarted) < 120;
     }();
     kodosi::AppLanguage::install(
-        app, kodosi::AppLanguage::resolved(settings()->value(QStringLiteral("app/language")).toString()));
+        app, kodosi::AppLanguage::resolved(settings()->value(u"app/language"_s).toString()));
     kodosi_set_language(kodosi::AppLanguage::current().toUtf8().constData());
     kodosi::TerminalSessionRegistry terminalSessions;
     kodosi::RuntimeBridge runtime(terminalSessions);
@@ -197,10 +199,10 @@ int main(int argc, char* argv[])
     kodosi::AgentLauncherModel launcher(runtime);
     kodosi::AppearanceModel appearance(settings());
     QString kodosiFamily;
-    const QStringList weights { QStringLiteral("Regular"), QStringLiteral("Medium"), QStringLiteral("SemiBold"),
-        QStringLiteral("Bold"), QStringLiteral("Heavy") };
+    const QStringList weights { u"Regular"_s, u"Medium"_s, u"SemiBold"_s,
+        u"Bold"_s, u"Heavy"_s };
     for (const auto& weight : weights) {
-        const auto family = loadFont(QStringLiteral(":/kodosi/fonts/KodosiNF-%1.otf").arg(weight));
+        const auto family = loadFont(u":/kodosi/fonts/KodosiNF-%1.otf"_s.arg(weight));
         if (kodosiFamily.isEmpty())
             kodosiFamily = family;
         if (weight == weights.last())
@@ -294,18 +296,18 @@ int main(int argc, char* argv[])
         lifecycle, surfaces, tray, canvas, canvasFiles, documents, notes, canvasWeb, shortcuts, chats, prose, browserSettings,
         screenSharing);
     auto* chatImages = new kodosi::ChatImages(chats);
-    engine.addImageProvider(QStringLiteral("canvas"), new kodosi::CanvasImages(canvasFiles));
-    engine.addImageProvider(QStringLiteral("chat"), chatImages);
+    engine.addImageProvider(u"canvas"_s, new kodosi::CanvasImages(canvasFiles));
+    engine.addImageProvider(u"chat"_s, chatImages);
     QObject::connect(&runtime, &kodosi::CommandSink::accountChanged, &engine, [chatImages] { chatImages->clear(); });
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
         [] { QCoreApplication::exit(EXIT_FAILURE); }, Qt::QueuedConnection);
     lifecycle.beginInitialStart();
-    engine.loadFromModule(QStringLiteral("Kodosi"), QStringLiteral("Main"));
+    engine.loadFromModule(u"Kodosi"_s, u"Main"_s);
     if (engine.rootObjects().isEmpty())
         return EXIT_FAILURE;
     auto* window = qobject_cast<QWindow*>(engine.rootObjects().first());
-    auto* notesWindow = window ? window->findChild<QWindow*>(QStringLiteral("window.notes")) : nullptr;
+    auto* notesWindow = window ? window->findChild<QWindow*>(u"window.notes"_s) : nullptr;
     if (!notesWindow)
         return EXIT_FAILURE;
 #ifdef Q_OS_WIN
@@ -366,7 +368,7 @@ int main(int argc, char* argv[])
     if (lifecycle.restartRequested()) {
         claim.release();
         if (lifecycle.restartsQuietly())
-            settings()->setValue(QStringLiteral("app/reopensQuietly"), QDateTime::currentSecsSinceEpoch());
+            settings()->setValue(u"app/reopensQuietly"_s, QDateTime::currentSecsSinceEpoch());
 #ifdef Q_OS_WIN
         if (kodosi::PackageUpdate::openAgainAfterExit())
             return code;

@@ -10,12 +10,14 @@
 
 #include <limits>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
-const auto service = QStringLiteral("org.freedesktop.Notifications");
-const auto path = QStringLiteral("/org/freedesktop/Notifications");
-const auto interface = QStringLiteral("org.freedesktop.Notifications");
+const auto service = u"org.freedesktop.Notifications"_s;
+const auto path = u"/org/freedesktop/Notifications"_s;
+const auto interface = u"org.freedesktop.Notifications"_s;
 
 QDBusMessage method(const QString& name)
 {
@@ -37,21 +39,21 @@ FreedesktopNotificationDriver::FreedesktopNotificationDriver(QObject* parent)
         service,
         path,
         interface,
-        QStringLiteral("ActionInvoked"),
+        u"ActionInvoked"_s,
         this,
         SLOT(onActionInvoked(uint,QString)));
     (void)m_bus.connect(
         service,
         path,
         interface,
-        QStringLiteral("ActivationToken"),
+        u"ActivationToken"_s,
         this,
         SLOT(onActivationToken(uint,QString)));
     (void)m_bus.connect(
         service,
         path,
         interface,
-        QStringLiteral("NotificationClosed"),
+        u"NotificationClosed"_s,
         this,
         SLOT(onNotificationClosed(uint,uint)));
     connect(
@@ -89,7 +91,7 @@ FreedesktopNotificationDriver::~FreedesktopNotificationDriver()
 {
     QList<QDBusPendingCall> closing;
     for (auto id = m_keysById.cbegin(); id != m_keysById.cend(); ++id) {
-        auto request = method(QStringLiteral("CloseNotification"));
+        auto request = method(u"CloseNotification"_s);
         request.setArguments({QVariant::fromValue(id.key())});
         closing.append(m_bus.asyncCall(request, 1000));
     }
@@ -119,23 +121,23 @@ void FreedesktopNotificationDriver::post(
 
     QVariantMap hints;
     hints.insert(
-        QStringLiteral("desktop-entry"),
-        QStringLiteral("com.kodosi.Kodosi"));
-    hints.insert(QStringLiteral("urgency"),
+        u"desktop-entry"_s,
+        u"com.kodosi.Kodosi"_s);
+    hints.insert(u"urgency"_s,
         QVariant::fromValue(static_cast<uchar>(notification.cue == NotificationCue::List ? 0 : 1)));
     if (notification.cue == NotificationCue::Sound)
-        hints.insert(QStringLiteral("sound-name"), QStringLiteral("message-new-instant"));
+        hints.insert(u"sound-name"_s, u"message-new-instant"_s);
     else
-        hints.insert(QStringLiteral("suppress-sound"), true);
+        hints.insert(u"suppress-sound"_s, true);
 
-    auto request = method(QStringLiteral("Notify"));
+    auto request = method(u"Notify"_s);
     request.setArguments({
-        QStringLiteral("Kodosi"),
+        u"Kodosi"_s,
         QVariant::fromValue(replaced),
-        QStringLiteral("com.kodosi.Kodosi"),
+        u"com.kodosi.Kodosi"_s,
         notification.title,
         notification.body.toHtmlEscaped(),
-        QStringList {QStringLiteral("default"), tr("Open Kodosi")},
+        QStringList {u"default"_s, tr("Open Kodosi")},
         hints,
         -1,
     });
@@ -208,7 +210,7 @@ void FreedesktopNotificationDriver::onActionInvoked(
     const QString& action)
 {
     const auto key = m_keysById.value(id);
-    if (key.isEmpty() || action != QStringLiteral("default")) {
+    if (key.isEmpty() || action != "default"_L1) {
         return;
     }
     emit activated(key, m_activationTokens.take(id));
@@ -239,7 +241,7 @@ void FreedesktopNotificationDriver::onNotificationClosed(
 
 void FreedesktopNotificationDriver::close(const uint id)
 {
-    auto request = method(QStringLiteral("CloseNotification"));
+    auto request = method(u"CloseNotification"_s);
     request.setArguments({QVariant::fromValue(id)});
     (void)m_bus.call(request, QDBus::NoBlock);
 }

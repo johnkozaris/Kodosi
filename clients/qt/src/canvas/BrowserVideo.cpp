@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 struct BrowserVideo::Listener {
     explicit Listener(quint32 stream)
@@ -34,16 +36,16 @@ struct BrowserVideo::Listener {
 };
 
 BrowserVideo::BrowserVideo(QQuickItem* parent)
-    : StreamVideo(QStringLiteral("browser"), parent)
+    : StreamVideo(u"browser"_s, parent)
 {
     connect(this, &StreamVideo::soundReady, this, &BrowserVideo::play);
     connect(this, &StreamVideo::watchEnded, this, [this] {
         mute();
         const auto size = m_window.size();
-        m_window.remove(QStringLiteral("selection"));
-        m_window.remove(QStringLiteral("chooser"));
-        m_window.remove(QStringLiteral("menu"));
-        m_window.remove(QStringLiteral("dialog"));
+        m_window.remove(u"selection"_s);
+        m_window.remove(u"chooser"_s);
+        m_window.remove(u"menu"_s);
+        m_window.remove(u"dialog"_s);
         if (m_window.size() != size)
             emit windowChanged();
     });
@@ -58,15 +60,15 @@ bool BrowserVideo::waitingForSound() const
 
 void BrowserVideo::paste(qint64 menu)
 {
-    const auto selection = m_window.value(QStringLiteral("selection"));
+    const auto selection = m_window.value(u"selection"_s);
     const auto text = clipboardText();
-    if (!text || text->isEmpty() || selection != m_window.value(QStringLiteral("selection")))
+    if (!text || text->isEmpty() || selection != m_window.value(u"selection"_s))
         return;
     if (menu < 0)
-        step({ { QStringLiteral("kind"), QStringLiteral("text") }, { QStringLiteral("text"), *text } });
+        step({ { u"kind"_s, u"text"_s }, { u"text"_s, *text } });
     else
-        step({ { QStringLiteral("kind"), QStringLiteral("paste") }, { QStringLiteral("text"), *text },
-            { QStringLiteral("menu"), menu } });
+        step({ { u"kind"_s, u"paste"_s }, { u"text"_s, *text },
+            { u"menu"_s, menu } });
 }
 
 void BrowserVideo::toggleSound()
@@ -75,7 +77,7 @@ void BrowserVideo::toggleSound()
         mute();
         return;
     }
-    const auto selection = m_window.value(QStringLiteral("selection"));
+    const auto selection = m_window.value(u"selection"_s);
     if (!watching() || offline() || selection.isNull())
         return;
     m_listener = std::make_unique<Listener>(++m_nextListener);
@@ -98,9 +100,9 @@ void BrowserVideo::toggleSound()
         }
     });
     listen(m_listener->sound);
-    post({ { QStringLiteral("type"), QStringLiteral("listen") },
-        { QStringLiteral("selection"), selection.toLongLong() },
-        { QStringLiteral("stream"), static_cast<qint64>(m_nextListener) } });
+    post({ { u"type"_s, u"listen"_s },
+        { u"selection"_s, selection.toLongLong() },
+        { u"stream"_s, static_cast<qint64>(m_nextListener) } });
     emit listeningChanged();
 }
 
@@ -111,8 +113,8 @@ void BrowserVideo::mute()
     listen(nullptr);
     m_listener.reset();
     if (watching()) {
-        post({ { QStringLiteral("type"), QStringLiteral("listen") },
-            { QStringLiteral("selection"), m_window.value(QStringLiteral("selection")).toLongLong() } });
+        post({ { u"type"_s, u"listen"_s },
+            { u"selection"_s, m_window.value(u"selection"_s).toLongLong() } });
     }
     emit listeningChanged();
 }
@@ -145,16 +147,16 @@ void BrowserVideo::play(quint32 stream)
 
 void BrowserVideo::take(const QJsonObject& message)
 {
-    if (message.contains(QStringLiteral("motion"))) {
+    if (message.contains(u"motion"_s)) {
         auto pointers = m_pointers;
-        const auto changes = message.value(QStringLiteral("motion")).toArray();
+        const auto changes = message.value(u"motion"_s).toArray();
         for (const auto change : changes) {
             const auto pointer = change.toObject().toVariantMap();
-            const auto viewer = pointer.value(QStringLiteral("viewer"));
+            const auto viewer = pointer.value(u"viewer"_s);
             if (viewer.toString().isEmpty())
                 continue;
             auto found = std::ranges::find_if(pointers, [&viewer](const QVariant& value) {
-                return value.toMap().value(QStringLiteral("viewer")) == viewer;
+                return value.toMap().value(u"viewer"_s) == viewer;
             });
             if (found == pointers.end())
                 pointers.append(pointer);
@@ -165,13 +167,13 @@ void BrowserVideo::take(const QJsonObject& message)
         return;
     }
     auto state = message;
-    const auto pointers = state.take(QStringLiteral("pointers")).toArray();
-    const auto copied = state.take(QStringLiteral("copied")).toString();
-    const auto icons = state.take(QStringLiteral("icons")).toObject();
+    const auto pointers = state.take(u"pointers"_s).toArray();
+    const auto copied = state.take(u"copied"_s).toString();
+    const auto icons = state.take(u"icons"_s).toObject();
     if (!icons.isEmpty() || !m_icons.isEmpty())
-        keepIcons(icons, state.value(QStringLiteral("tabs")).toArray());
+        keepIcons(icons, state.value(u"tabs"_s).toArray());
     auto window = state.toVariantMap();
-    if (window.value(QStringLiteral("selection")) != m_window.value(QStringLiteral("selection")))
+    if (window.value(u"selection"_s) != m_window.value(u"selection"_s))
         mute();
     if (window != m_window) {
         m_window = std::move(window);
@@ -212,11 +214,11 @@ void BrowserVideo::keepIcons(const QJsonObject& changed, const QJsonArray& tabs)
         if (png.isEmpty())
             kept.remove(icon.key());
         else
-            kept.insert(icon.key(), QStringLiteral("data:image/png;base64,") + png);
+            kept.insert(icon.key(), u"data:image/png;base64,"_s + png);
     }
     QSet<QString> open;
     for (const auto& tab : tabs)
-        open.insert(tab.toObject().value(QStringLiteral("id")).toString());
+        open.insert(tab.toObject().value(u"id"_s).toString());
     for (auto icon = kept.begin(); icon != kept.end();)
         icon = open.contains(icon.key()) ? std::next(icon) : kept.erase(icon);
     if (kept != m_icons) {
@@ -227,7 +229,7 @@ void BrowserVideo::keepIcons(const QJsonObject& changed, const QJsonArray& tabs)
 
 QSizeF BrowserVideo::browserSize() const
 {
-    return QSizeF(m_window.value(QStringLiteral("width")).toReal(), m_window.value(QStringLiteral("height")).toReal());
+    return QSizeF(m_window.value(u"width"_s).toReal(), m_window.value(u"height"_s).toReal());
 }
 
 namespace {

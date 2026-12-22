@@ -29,6 +29,8 @@
 #include <mutex>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 static_assert(static_cast<int>(VideoCodec::H264) == KODOSI_VIDEO_H264
@@ -97,7 +99,7 @@ class VideoStream final : public QObject, public VideoSink {
     Q_OBJECT
 
 public:
-    const bool software = QQuickWindow::sceneGraphBackend() == QStringLiteral("software");
+    const bool software = QQuickWindow::sceneGraphBackend() == "software"_L1;
 
     bool take(const Frame& frame) noexcept override
     {
@@ -356,12 +358,12 @@ private:
         connect(&canvas, &CanvasModel::changed, this, &KeptFeeds::prune);
     }
 
-    static QString feedId(const QString& sessionId, const QString& key) { return sessionId + QLatin1Char('\n') + key; }
+    static QString feedId(const QString& sessionId, const QString& key) { return sessionId + u'\n' + key; }
 
     void prune()
     {
         for (const auto& id : QStringList(m_order)) {
-            if (!m_canvas.holds(id.section(QLatin1Char('\n'), 0, 0), id.section(QLatin1Char('\n'), 1))) {
+            if (!m_canvas.holds(id.section(u'\n', 0, 0), id.section(u'\n', 1))) {
                 m_feeds.remove(id);
                 m_order.removeOne(id);
             }
@@ -391,7 +393,7 @@ private:
 StreamVideo::StreamVideo(const QString& key, QQuickItem* parent)
     : QQuickItem(parent)
     , m_key(key)
-    , m_lastShowing(QStringLiteral("waiting"))
+    , m_lastShowing(u"waiting"_s)
     , m_stream(std::make_shared<VideoStream>())
 {
     setFlag(ItemHasContents);
@@ -399,7 +401,7 @@ StreamVideo::StreamVideo(const QString& key, QQuickItem* parent)
     connect(m_stream.get(), &VideoStream::pictureReady, this, &StreamVideo::showPicture, Qt::QueuedConnection);
     connect(m_stream.get(), &VideoStream::soundReady, this, &StreamVideo::soundReady, Qt::QueuedConnection);
     connect(m_stream.get(), &VideoStream::fellBehind, this, &StreamVideo::fellBehind, Qt::QueuedConnection);
-    if (m_key == QStringLiteral("browser")) {
+    if (m_key == "browser"_L1) {
         connect(m_stream.get(), &VideoStream::layerReady, this, [this] {
             m_stream->readingLayer();
             paintLayer();
@@ -527,8 +529,8 @@ void StreamVideo::takeUp()
 
 void StreamVideo::setWindowOnly(bool enabled)
 {
-    if (enabled && !isComponentComplete() && m_key == QStringLiteral("screen"))
-        m_key = QStringLiteral("desktop-window");
+    if (enabled && !isComponentComplete() && m_key == "screen"_L1)
+        m_key = u"desktop-window"_s;
 }
 
 void StreamVideo::setActive(bool active)
@@ -606,7 +608,7 @@ void StreamVideo::opened(const QString& pipe)
 
 void StreamVideo::watch(bool allowLayer)
 {
-    const bool layer = allowLayer && m_key == QStringLiteral("browser") && m_canvas && m_canvas->hostsSession(m_sessionId);
+    const bool layer = allowLayer && m_key == "browser"_L1 && m_canvas && m_canvas->hostsSession(m_sessionId);
     if (!layer)
         stopLayer();
     else if (!m_layer && !m_layerDeadline.isActive())
@@ -617,18 +619,18 @@ void StreamVideo::watch(bool allowLayer)
     const auto gpu = m_stream->software ? nullptr
         : videoGpu(layer || std::exchange(waited, true) ? std::chrono::milliseconds {} : gpuWait);
     const auto decoder = [&gpu](const QString& codec, VideoCodec decoded) {
-        return QJsonObject { { QStringLiteral("codec"), codec },
-            { QStringLiteral("detail"), true },
-            { QStringLiteral("hardware"), gpu && gpu->decodes(decoded) } };
+        return QJsonObject { { u"codec"_s, codec },
+            { u"detail"_s, true },
+            { u"hardware"_s, gpu && gpu->decodes(decoded) } };
     };
-    post({ { QStringLiteral("type"), QStringLiteral("watch") },
-        { QStringLiteral("size"), m_sentSize },
-        { QStringLiteral("decoders"),
-            QJsonArray { decoder(QStringLiteral("h264"), VideoCodec::H264),
-                decoder(QStringLiteral("hevc"), VideoCodec::Hevc) } },
-        { QStringLiteral("anchors"), true },
-        { QStringLiteral("layer"), layer },
-        { QStringLiteral("opened"), m_canvas && m_canvas->takeChoice(m_sessionId, m_key) } });
+    post({ { u"type"_s, u"watch"_s },
+        { u"size"_s, m_sentSize },
+        { u"decoders"_s,
+            QJsonArray { decoder(u"h264"_s, VideoCodec::H264),
+                decoder(u"hevc"_s, VideoCodec::Hevc) } },
+        { u"anchors"_s, true },
+        { u"layer"_s, layer },
+        { u"opened"_s, m_canvas && m_canvas->takeChoice(m_sessionId, m_key) } });
 }
 
 void StreamVideo::received(quint64 generation, const QByteArray& message)
@@ -636,8 +638,8 @@ void StreamVideo::received(quint64 generation, const QByteArray& message)
     if (!m_stream->tookState(generation, message.size()))
         return;
     auto state = QJsonDocument::fromJson(message).object();
-    if (windowOnly() && state.contains(QStringLiteral("control"))) {
-        const auto writer = state.value(QStringLiteral("generation")).toInteger();
+    if (windowOnly() && state.contains(u"control"_s)) {
+        const auto writer = state.value(u"generation"_s).toInteger();
         if (writer != m_generation) {
             m_generation = writer;
             m_fresh = false;
@@ -646,17 +648,17 @@ void StreamVideo::received(quint64 generation, const QByteArray& message)
             if (writer > 0) {
                 QTimer::singleShot(400, this, [this, writer] {
                     if (writer == m_generation && !m_fresh)
-                        post({ { QStringLiteral("type"), QStringLiteral("keyframe") } });
+                        post({ { u"type"_s, u"keyframe"_s } });
                 });
             }
         }
     }
-    if (m_key == QStringLiteral("browser")) {
+    if (m_key == "browser"_L1) {
         if (m_layer || m_layerDeadline.isActive())
             layerState(state);
-        state.remove(QStringLiteral("layer"));
-        state.remove(QStringLiteral("layerProcess"));
-        state.remove(QStringLiteral("layerRevision"));
+        state.remove(u"layer"_s);
+        state.remove(u"layerProcess"_s);
+        state.remove(u"layerRevision"_s);
     }
     take(state);
 }
@@ -688,11 +690,11 @@ void StreamVideo::layerState(const QJsonObject& state)
         stopLayer();
         return;
     }
-    const auto revision = state.value(QStringLiteral("layerRevision")).toInteger(-1);
+    const auto revision = state.value(u"layerRevision"_s).toInteger(-1);
     if (revision <= 0 || m_layerRevision == revision)
         return;
-    const auto process = state.value(QStringLiteral("layerProcess")).toInteger();
-    const auto context = state.value(QStringLiteral("layer")).toInteger(-1);
+    const auto process = state.value(u"layerProcess"_s).toInteger();
+    const auto context = state.value(u"layer"_s).toInteger(-1);
     if (process <= 0 || process > UINT32_MAX || context < 0 || context > UINT32_MAX || revision > UINT32_MAX)
         return;
     m_layer = BrowserSurface::open(
@@ -814,15 +816,15 @@ QString StreamVideo::showing() const
     if (const auto reason = away(); !reason.isEmpty())
         return reason;
     if (!m_problem.isEmpty())
-        return QStringLiteral("failed");
+        return u"failed"_s;
     if (m_frame || !m_pixels.isNull())
-        return m_live ? QStringLiteral("live") : QStringLiteral("resting");
-    return QStringLiteral("waiting");
+        return m_live ? u"live"_s : u"resting"_s;
+    return u"waiting"_s;
 }
 
 QString StreamVideo::away() const
 {
-    return m_offline ? QStringLiteral("offline") : QString();
+    return m_offline ? u"offline"_s : QString();
 }
 
 void StreamVideo::restate()
@@ -865,34 +867,34 @@ void StreamVideo::post(const QJsonObject& message, bool motion)
 QJsonObject StreamVideo::sizeMessage() const
 {
     const auto scale = QQuickItem::window() ? QQuickItem::window()->devicePixelRatio() : 1.0;
-    return { { QStringLiteral("width"), qRound(width()) }, { QStringLiteral("height"), qRound(height()) },
-        { QStringLiteral("scale"), scale } };
+    return { { u"width"_s, qRound(width()) }, { u"height"_s, qRound(height()) },
+        { u"scale"_s, scale } };
 }
 
 void StreamVideo::input(const QJsonObject& event)
 {
-    const auto kind = event.value(QStringLiteral("kind")).toString();
-    const auto action = event.value(QStringLiteral("action")).toString();
-    const bool releases = (kind == QStringLiteral("key") && action == QStringLiteral("up"))
-        || (m_holding && kind == QStringLiteral("mouse") && action == QStringLiteral("release"));
+    const auto kind = event.value(u"kind"_s).toString();
+    const auto action = event.value(u"action"_s).toString();
+    const bool releases = (kind == "key"_L1 && action == "up"_L1)
+        || (m_holding && kind == "mouse"_L1 && action == "release"_L1);
     if (!takesInput() && !(releases && (!windowOnly() || m_authorized > 0)))
         return;
-    if (windowOnly() && !m_generation && kind == QStringLiteral("mouse") && action == QStringLiteral("move") && !m_holding)
+    if (windowOnly() && !m_generation && kind == "mouse"_L1 && action == "move"_L1 && !m_holding)
         return;
-    const bool motion = kind == QStringLiteral("mouse") && (action == QStringLiteral("move") || action == QStringLiteral("wheel"));
+    const bool motion = kind == "mouse"_L1 && (action == "move"_L1 || action == "wheel"_L1);
     if (windowOnly())
-        post({ { QStringLiteral("type"), QStringLiteral("windowInput") }, { QStringLiteral("input"), event },
-                 { QStringLiteral("generation"), m_authorized } }, motion);
+        post({ { u"type"_s, u"windowInput"_s }, { u"input"_s, event },
+                 { u"generation"_s, m_authorized } }, motion);
     else
-        post({ { QStringLiteral("type"), QStringLiteral("input") }, { QStringLiteral("input"), event } }, motion);
-    if (kind == QStringLiteral("cancelInput")) {
+        post({ { u"type"_s, u"input"_s }, { u"input"_s, event } }, motion);
+    if (kind == "cancelInput"_L1) {
         m_holding = false;
-    } else if (kind == QStringLiteral("mouse")) {
-        if (action == QStringLiteral("move") && event.value(QStringLiteral("button")).toString() == QStringLiteral("none"))
+    } else if (kind == "mouse"_L1) {
+        if (action == "move"_L1 && event.value(u"button"_s).toString() == "none"_L1)
             return;
-        if (action == QStringLiteral("press"))
+        if (action == "press"_L1)
             m_holding = true;
-        else if (action == QStringLiteral("release"))
+        else if (action == "release"_L1)
             m_holding = false;
     }
     sendSize();
@@ -904,7 +906,7 @@ void StreamVideo::sendSize()
     if (m_holding || size == m_sentSize)
         return;
     m_sentSize = size;
-    post({ { QStringLiteral("type"), QStringLiteral("size") }, { QStringLiteral("size"), size } });
+    post({ { u"type"_s, u"size"_s }, { u"size"_s, size } });
 }
 
 void StreamVideo::step(const QVariantMap& input)
@@ -917,15 +919,15 @@ void StreamVideo::pointer(const QString& action, qreal x, qreal y, int button, i
     const auto at = streamPoint(QPointF(x, y), m_holding);
     if (!at)
         return;
-    const bool moving = action == QStringLiteral("move");
-    const auto name = button == Qt::LeftButton ? QStringLiteral("left")
-        : button == Qt::RightButton            ? QStringLiteral("right")
-        : button == Qt::MiddleButton           ? QStringLiteral("middle")
-                                               : QStringLiteral("none");
-    input({ { QStringLiteral("kind"), QStringLiteral("mouse") }, { QStringLiteral("action"), action },
-        { QStringLiteral("x"), at->x() }, { QStringLiteral("y"), at->y() }, { QStringLiteral("button"), name },
-        { QStringLiteral("clicks"), moving ? 0 : std::clamp(clicks, 0, 3) },
-        { QStringLiteral("modifiers"), viewerModifiers(modifiers) } });
+    const bool moving = action == "move"_L1;
+    const auto name = button == Qt::LeftButton ? u"left"_s
+        : button == Qt::RightButton            ? u"right"_s
+        : button == Qt::MiddleButton           ? u"middle"_s
+                                               : u"none"_s;
+    input({ { u"kind"_s, u"mouse"_s }, { u"action"_s, action },
+        { u"x"_s, at->x() }, { u"y"_s, at->y() }, { u"button"_s, name },
+        { u"clicks"_s, moving ? 0 : std::clamp(clicks, 0, 3) },
+        { u"modifiers"_s, viewerModifiers(modifiers) } });
 }
 
 void StreamVideo::wheel(qreal x, qreal y, QPoint pixels, QPoint angle, int phase, int modifiers)
@@ -935,9 +937,9 @@ void StreamVideo::wheel(qreal x, qreal y, QPoint pixels, QPoint angle, int phase
         return;
     const bool notch = phase == Qt::NoScrollPhase && !angle.isNull();
     const auto delta = notch || pixels.isNull() ? angle * 100 / 120 : pixels;
-    input({ { QStringLiteral("kind"), QStringLiteral("mouse") }, { QStringLiteral("action"), QStringLiteral("wheel") },
-        { QStringLiteral("x"), at->x() }, { QStringLiteral("y"), at->y() }, { QStringLiteral("deltaX"), -delta.x() },
-        { QStringLiteral("deltaY"), -delta.y() }, { QStringLiteral("modifiers"), viewerModifiers(modifiers) } });
+    input({ { u"kind"_s, u"mouse"_s }, { u"action"_s, u"wheel"_s },
+        { u"x"_s, at->x() }, { u"y"_s, at->y() }, { u"deltaX"_s, -delta.x() },
+        { u"deltaY"_s, -delta.y() }, { u"modifiers"_s, viewerModifiers(modifiers) } });
 }
 
 namespace {
@@ -951,11 +953,11 @@ struct ViewerKey {
 std::optional<ViewerKey> viewerKey(int key)
 {
     if (key >= Qt::Key_A && key <= Qt::Key_Z)
-        return ViewerKey { QStringLiteral("Key") + QChar(u'A' + (key - Qt::Key_A)), {}, 65 + key - Qt::Key_A };
+        return ViewerKey { u"Key"_s + QChar(u'A' + (key - Qt::Key_A)), {}, 65 + key - Qt::Key_A };
     if (key >= Qt::Key_0 && key <= Qt::Key_9)
-        return ViewerKey { QStringLiteral("Digit") + QChar(u'0' + (key - Qt::Key_0)), {}, 48 + key - Qt::Key_0 };
+        return ViewerKey { u"Digit"_s + QChar(u'0' + (key - Qt::Key_0)), {}, 48 + key - Qt::Key_0 };
     if (key >= Qt::Key_F1 && key <= Qt::Key_F12) {
-        const auto name = QStringLiteral("F%1").arg(key - Qt::Key_F1 + 1);
+        const auto name = u"F%1"_s.arg(key - Qt::Key_F1 + 1);
         return ViewerKey { name, name, 112 + key - Qt::Key_F1 };
     }
     struct Entry {
@@ -1022,25 +1024,25 @@ void StreamVideo::press(int key, const QString& typed, bool down, int modifiers)
     const auto found = viewerKey(key);
     const bool command = modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
     QString text;
-    if (down && found->code == QStringLiteral("Space"))
-        text = QStringLiteral(" ");
-    else if (down && found->named == QStringLiteral("Enter"))
-        text = QStringLiteral("\r");
+    if (down && found->code == "Space"_L1)
+        text = u" "_s;
+    else if (down && found->named == "Enter"_L1)
+        text = u"\r"_s;
     else if (down && found->named.isEmpty() && !command)
         text = typed;
-    QJsonObject event { { QStringLiteral("kind"), QStringLiteral("key") },
-        { QStringLiteral("action"), down ? QStringLiteral("down") : QStringLiteral("up") },
-        { QStringLiteral("key"), found->named.isEmpty() ? typed : found->named }, { QStringLiteral("code"), found->code },
-        { QStringLiteral("keyCode"), found->windows }, { QStringLiteral("modifiers"), viewerModifiers(modifiers) } };
+    QJsonObject event { { u"kind"_s, u"key"_s },
+        { u"action"_s, down ? u"down"_s : u"up"_s },
+        { u"key"_s, found->named.isEmpty() ? typed : found->named }, { u"code"_s, found->code },
+        { u"keyCode"_s, found->windows }, { u"modifiers"_s, viewerModifiers(modifiers) } };
     if (!text.isEmpty())
-        event.insert(QStringLiteral("text"), text);
+        event.insert(u"text"_s, text);
     input(event);
 }
 
 void StreamVideo::type(const QString& text)
 {
     if (!text.isEmpty() && text.size() <= mostTyped)
-        input({ { QStringLiteral("kind"), QStringLiteral("text") }, { QStringLiteral("text"), text } });
+        input({ { u"kind"_s, u"text"_s }, { u"text"_s, text } });
 }
 
 std::optional<QString> StreamVideo::clipboardText()

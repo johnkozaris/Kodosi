@@ -17,6 +17,8 @@
 #include <optional>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -28,7 +30,7 @@ using Failure = GhosttyTerminalKernel::Failure;
 
 std::unexpected<Failure> needsCheckpoint(const QStringView action)
 {
-    return refused(Failure::Code::MissingCheckpoint, QStringLiteral("%1 requires a checkpoint.").arg(action));
+    return refused(Failure::Code::MissingCheckpoint, u"%1 requires a checkpoint."_s.arg(action));
 }
 
 static_assert(static_cast<int>(TerminalKeyAction::Release) == GHOSTTY_KEY_ACTION_RELEASE);
@@ -362,7 +364,7 @@ public:
         GhosttyGridRef cell {};
         if (revision != viewportRevision || column >= currentFrame->columns || row >= currentFrame->rows
             || ghostty_terminal_grid_ref(terminal.get(), point, &cell) != GHOSTTY_SUCCESS) {
-            return refused(Failure::Code::StaleFrame, QStringLiteral("The terminal does not show that cell now."));
+            return refused(Failure::Code::StaleFrame, u"The terminal does not show that cell now."_s);
         }
         return cell;
     }
@@ -512,7 +514,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
         || checkpoint.snapshot.size() > KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES
         || static_cast<std::uint64_t>(checkpoint.rows) * checkpoint.columns
             > static_cast<std::uint64_t>(maximumVisibleCells)) {
-        return refused(Failure::Code::ResourceLimit, QStringLiteral("Checkpoint dimensions or snapshot size are invalid."));
+        return refused(Failure::Code::ResourceLimit, u"Checkpoint dimensions or snapshot size are invalid."_s);
     }
 
     std::scoped_lock lock(m_impl->mutex);
@@ -604,7 +606,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
     }
     if ((*candidateFrame)->rows != checkpoint.rows
         || (*candidateFrame)->columns != checkpoint.columns) {
-        return refused(Failure::Code::GhosttyRejected, QStringLiteral("Snapshot dimensions do not match callback metadata."));
+        return refused(Failure::Code::GhosttyRejected, u"Snapshot dimensions do not match callback metadata."_s);
     }
     KeyEncoderHandle candidateKeyEncoder;
     result = ghostty_key_encoder_new(nullptr, std::out_ptr(candidateKeyEncoder));
@@ -643,7 +645,7 @@ std::expected<bool, Failure> GhosttyTerminalKernel::writeData(const TerminalData
     if (!m_impl->ready())
         return needsCheckpoint(u"Raw terminal data");
     if (data.sequence != m_impl->nextSequence) {
-        return refused(Failure::Code::SequenceMismatch, QStringLiteral("Raw terminal data is not the next contiguous frame."));
+        return refused(Failure::Code::SequenceMismatch, u"Raw terminal data is not the next contiguous frame."_s);
     }
 
     ghostty_terminal_vt_write(
@@ -723,7 +725,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::applyResize(
     if (!m_impl->ready())
         return needsCheckpoint(u"Terminal resize");
     if (rows == 0 || columns == 0 || atSequence != m_impl->nextSequence) {
-        return refused(Failure::Code::SequenceMismatch, QStringLiteral("Terminal resize does not match the current sequence boundary."));
+        return refused(Failure::Code::SequenceMismatch, u"Terminal resize does not match the current sequence boundary."_s);
     }
 
     m_impl->resetGesture();
@@ -938,7 +940,7 @@ std::expected<QString, Failure> GhosttyTerminalKernel::linkAt(
     }
     const auto link = QString::fromUtf8(*uri);
     if (link.toUtf8() != *uri) {
-        return refused(Failure::Code::GhosttyRejected, QStringLiteral("Terminal link URI is not valid UTF-8."));
+        return refused(Failure::Code::GhosttyRejected, u"Terminal link URI is not valid UTF-8."_s);
     }
     return link;
 }
@@ -991,7 +993,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::dragSelection(
         return std::unexpected(cell.error());
     }
     if (!m_impl->pressing) {
-        return refused(Failure::Code::StaleFrame, QStringLiteral("The terminal changed since the selection began."));
+        return refused(Failure::Code::StaleFrame, u"The terminal changed since the selection began."_s);
     }
     const GhosttySurfacePosition position {drag.pointer.x, drag.pointer.y};
     const GhosttySelectionGestureGeometry geometry {

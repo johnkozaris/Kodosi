@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 WindowPlace::WindowPlace(QSettings& settings, QString group)
     : m_settings(settings)
@@ -27,7 +29,7 @@ void WindowPlace::attach(QWindow* window, const Start& start, std::optional<QSiz
     const QRect available = screen ? screen->availableGeometry() : QRect(QPoint(), start.size);
     window->setMinimumSize(start.smallest.boundedTo(available.size()));
     QRect geometry = m_settings
-                         .value(m_group + QStringLiteral("/geometry"),
+                         .value(m_group + u"/geometry"_s,
                              QRect(available.topLeft() + QPoint(start.inset, start.inset), start.size))
                          .toRect();
     if (size)
@@ -37,7 +39,7 @@ void WindowPlace::attach(QWindow* window, const Start& start, std::optional<QSiz
     geometry.moveTop(std::clamp(geometry.top(), available.top(), available.bottom() - geometry.height() + 1));
     window->setGeometry(geometry);
     window->installEventFilter(this);
-    if (!size && m_settings.value(m_group + QStringLiteral("/maximized"), false).toBool())
+    if (!size && m_settings.value(m_group + u"/maximized"_s, false).toBool())
         window->setWindowState(Qt::WindowMaximized);
 }
 void WindowPlace::save()
@@ -45,9 +47,9 @@ void WindowPlace::save()
     m_soon.stop();
     if (!std::exchange(m_unsaved, false))
         return;
-    m_settings.setValue(m_group + QStringLiteral("/maximized"), m_maximized);
+    m_settings.setValue(m_group + u"/maximized"_s, m_maximized);
     if (m_geometry.isValid())
-        m_settings.setValue(m_group + QStringLiteral("/geometry"), m_geometry);
+        m_settings.setValue(m_group + u"/geometry"_s, m_geometry);
     m_settings.sync();
     if (m_settings.status() != QSettings::NoError)
         emit notSaved();

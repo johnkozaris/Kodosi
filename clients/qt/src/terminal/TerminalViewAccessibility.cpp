@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 QString TerminalView::accessibleText() const
@@ -18,11 +20,11 @@ QString TerminalView::accessibleText() const
         for (std::uint16_t column = 0; column < m_frame->columns; ++column) {
             const auto* cell = m_frame->cell(column, row);
             if (cell != nullptr && cell->width != 0) {
-                text += cell->grapheme.isEmpty() ? QStringLiteral(" ") : cell->grapheme;
+                text += cell->grapheme.isEmpty() ? u" "_s : cell->grapheme;
             }
         }
         if (row + 1 < m_frame->rows) {
-            text += QLatin1Char('\n');
+            text += u'\n';
         }
     }
     return text;

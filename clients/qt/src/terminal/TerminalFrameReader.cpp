@@ -6,6 +6,8 @@
 #include <memory>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -196,7 +198,7 @@ GhosttyTerminalKernel::Result buildFrame(
 
     const auto cellCount = static_cast<std::uint64_t>(columns) * rows;
     if (cellCount > static_cast<std::uint64_t>(maximumVisibleCells)) {
-        return refused(Failure::Code::ResourceLimit, QStringLiteral("Terminal viewport exceeds the native renderer cell limit."));
+        return refused(Failure::Code::ResourceLimit, u"Terminal viewport exceeds the native renderer cell limit."_s);
     }
 
     auto frame = std::make_shared<TerminalFrame>();
@@ -254,7 +256,7 @@ GhosttyTerminalKernel::Result buildFrame(
     std::uint16_t row = 0;
     while (ghostty_render_state_row_iterator_next(iterator)) {
         if (row >= rows) {
-            return refused(Failure::Code::GhosttyRejected, QStringLiteral("Ghostty render state yielded too many rows."));
+            return refused(Failure::Code::GhosttyRejected, u"Ghostty render state yielded too many rows."_s);
         }
 
         GhosttyRenderStateRowSelection selection =
@@ -292,7 +294,7 @@ GhosttyTerminalKernel::Result buildFrame(
         std::uint16_t column = 0;
         while (ghostty_render_state_row_cells_next(cells)) {
             if (column >= columns) {
-                return refused(Failure::Code::GhosttyRejected, QStringLiteral("Ghostty render state yielded too many columns."));
+                return refused(Failure::Code::GhosttyRejected, u"Ghostty render state yielded too many columns."_s);
             }
 
             auto grapheme = readGrapheme(cells);
@@ -383,12 +385,12 @@ GhosttyTerminalKernel::Result buildFrame(
             ++column;
         }
         if (column != columns) {
-            return refused(Failure::Code::GhosttyRejected, QStringLiteral("Ghostty render row width does not match its metadata."));
+            return refused(Failure::Code::GhosttyRejected, u"Ghostty render row width does not match its metadata."_s);
         }
         ++row;
     }
     if (row != rows || frame->cells.size() != static_cast<qsizetype>(cellCount)) {
-        return refused(Failure::Code::GhosttyRejected, QStringLiteral("Ghostty render grid dimensions do not match its metadata."));
+        return refused(Failure::Code::GhosttyRejected, u"Ghostty render grid dimensions do not match its metadata."_s);
     }
 
     result = ghostty_render_state_clean(renderState);

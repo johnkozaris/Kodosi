@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+using namespace Qt::StringLiterals;
+
 Q_LOGGING_CATEGORY(kodosiPerformance, "kodosi.performance")
 
 namespace kodosi {
@@ -20,7 +22,7 @@ ScopedPerformanceSpan::~ScopedPerformanceSpan()
         return;
     }
     qCInfo(kodosiPerformance).noquote()
-        << QStringLiteral("category=terminal operation=%1 duration_ms=%2 outcome=%3")
+        << u"category=terminal operation=%1 duration_ms=%2 outcome=%3"_s
                .arg(m_operation, QString::number(elapsed), m_outcome);
 }
 

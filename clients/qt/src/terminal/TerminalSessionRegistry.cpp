@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -233,11 +235,11 @@ bool TerminalSessionRegistry::unregisterSurface(const TerminalSurfaceIdentity& i
 void TerminalSessionRegistry::receiveData(TerminalData data) noexcept
 {
     ScopedPerformanceSpan span(
-        QStringLiteral("frame.apply"),
+        u"frame.apply"_s,
         8);
     const auto entries = m_impl->exact(data.subscription);
     if (entries.empty()) {
-        span.setOutcome(QStringLiteral("stale"));
+        span.setOutcome(u"stale"_s);
         return;
     }
     for (const auto& entry : entries) {
@@ -258,16 +260,16 @@ void TerminalSessionRegistry::receiveData(TerminalData data) noexcept
 void TerminalSessionRegistry::receiveControl(TerminalControl control) noexcept
 {
     ScopedPerformanceSpan span(
-        QStringLiteral("frame.control"),
+        u"frame.control"_s,
         8);
     const auto entries = m_impl->exact(control.subscription);
     if (entries.empty()) {
-        span.setOutcome(QStringLiteral("stale"));
+        span.setOutcome(u"stale"_s);
         return;
     }
     const auto object = QJsonDocument::fromJson(control.json).object();
-    const auto type = object.value(QStringLiteral("type")).toString();
-    if (type == QStringLiteral("term.resize")) {
+    const auto type = object.value(u"type"_s).toString();
+    if (type == "term.resize"_L1) {
         const auto number = [&object](const QString& field) { return object.value(field).toInteger(); };
         for (const auto& entry : entries) {
             if (waits(entry)) {
@@ -276,32 +278,32 @@ void TerminalSessionRegistry::receiveControl(TerminalControl control) noexcept
             publishFrame(
                 entry,
                 entry->kernel.applyResize(
-                    static_cast<std::uint64_t>(number(QStringLiteral("atSequence"))),
-                    static_cast<std::uint16_t>(number(QStringLiteral("rows"))),
-                    static_cast<std::uint16_t>(number(QStringLiteral("cols"))),
-                    static_cast<std::uint32_t>(number(QStringLiteral("cellWidthPixels"))),
-                    static_cast<std::uint32_t>(number(QStringLiteral("cellHeightPixels")))));
+                    static_cast<std::uint64_t>(number(u"atSequence"_s)),
+                    static_cast<std::uint16_t>(number(u"rows"_s)),
+                    static_cast<std::uint16_t>(number(u"cols"_s)),
+                    static_cast<std::uint32_t>(number(u"cellWidthPixels"_s)),
+                    static_cast<std::uint32_t>(number(u"cellHeightPixels"_s))));
         }
-    } else if (type == QStringLiteral("term.closed")) {
-        const auto reason = object.value(QStringLiteral("reason")).toString();
+    } else if (type == "term.closed"_L1) {
+        const auto reason = object.value(u"reason"_s).toString();
         for (const auto& entry : entries) {
             publish(entry, &Listener::closed, reason);
         }
-    } else if (type == QStringLiteral("term.focusApplied")
-        || type == QStringLiteral("term.focusRejected")) {
+    } else if (type == "term.focusApplied"_L1
+        || type == "term.focusRejected"_L1) {
         const TerminalFocusOutcome outcome {
-            .applied = type == QStringLiteral("term.focusApplied"),
-            .requestId = object.value(QStringLiteral("requestId")).toString(),
-            .reason = object.value(QStringLiteral("reason")).toString(),
+            .applied = type == "term.focusApplied"_L1,
+            .requestId = object.value(u"requestId"_s).toString(),
+            .reason = object.value(u"reason"_s).toString(),
         };
         for (const auto& entry : entries) {
             publish(entry, &Listener::focusCompleted, outcome);
         }
-    } else if (type == QStringLiteral("term.resizeApplied")
-        || type == QStringLiteral("term.resizeRejected")) {
+    } else if (type == "term.resizeApplied"_L1
+        || type == "term.resizeRejected"_L1) {
         const TerminalResizeOutcome outcome {
-            .applied = type == QStringLiteral("term.resizeApplied"),
-            .requestId = object.value(QStringLiteral("requestId")).toString(),
+            .applied = type == "term.resizeApplied"_L1,
+            .requestId = object.value(u"requestId"_s).toString(),
         };
         for (const auto& entry : entries) {
             publish(entry, &Listener::resizeCompleted, outcome);
@@ -321,11 +323,11 @@ bool TerminalSessionRegistry::installCheckpoint(
     TerminalCheckpoint checkpoint) noexcept
 {
     ScopedPerformanceSpan span(
-        QStringLiteral("frame.checkpoint"),
+        u"frame.checkpoint"_s,
         16);
     const auto targets = m_impl->checkpointTargets(checkpoint.subscription, checkpoint.nextSequence);
     if (!targets) {
-        span.setOutcome(QStringLiteral("stale"));
+        span.setOutcome(u"stale"_s);
         return false;
     }
     if (targets->entries.empty()) {
@@ -358,9 +360,9 @@ bool TerminalSessionRegistry::installCheckpoint(
         }
     }
     if (!allAccepted) {
-        span.setOutcome(QStringLiteral("rejected"));
+        span.setOutcome(u"rejected"_s);
     } else if (!anyCurrent) {
-        span.setOutcome(QStringLiteral("inactive"));
+        span.setOutcome(u"inactive"_s);
     }
     return allAccepted && anyCurrent;
 }

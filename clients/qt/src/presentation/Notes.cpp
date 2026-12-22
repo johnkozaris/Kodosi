@@ -36,13 +36,13 @@ QJsonArray attached(const QStringList& paths)
     for (const auto& path : paths) {
         const QFileInfo info(path);
         const auto kind = kinds.mimeTypeForFile(info).name();
-        QJsonObject file { { QStringLiteral("name"), info.fileName() }, { QStringLiteral("mime"), kind },
-            { QStringLiteral("size"), info.size() }, { QStringLiteral("localPath"), path } };
-        const qint64 most = kind.startsWith(QStringLiteral("image/")) ? 4 * 1024 * 1024 : 22 * 1024;
+        QJsonObject file { { u"name"_s, info.fileName() }, { u"mime"_s, kind },
+            { u"size"_s, info.size() }, { u"localPath"_s, path } };
+        const qint64 most = kind.startsWith("image/"_L1) ? 4 * 1024 * 1024 : 22 * 1024;
         if (const auto bytes = bounded(path, std::min(budget, most))) {
             budget -= bytes->size();
-            file.insert(QStringLiteral("size"), bytes->size());
-            file.insert(QStringLiteral("data"), QString::fromLatin1(bytes->toBase64()));
+            file.insert(u"size"_s, bytes->size());
+            file.insert(u"data"_s, QString::fromLatin1(bytes->toBase64()));
         }
         files.append(file);
     }
@@ -62,7 +62,7 @@ QJsonArray written(const QStringList& paths)
         if (utf8.hasError())
             continue;
         budget -= bytes->size();
-        notes.append(QJsonObject { { QStringLiteral("name"), QFileInfo(path).fileName() }, { QStringLiteral("text"), text } });
+        notes.append(QJsonObject { { u"name"_s, QFileInfo(path).fileName() }, { u"text"_s, text } });
     }
     return notes;
 }
@@ -88,8 +88,8 @@ void Notes::add(const QString& words)
 {
     if (!m_notebook)
         return;
-    const QJsonObject frame { { QStringLiteral("type"), QStringLiteral("add") },
-        { QStringLiteral("day"), QDate::currentDate().toString(Qt::ISODate) }, { QStringLiteral("text"), words } };
+    const QJsonObject frame { { u"type"_s, u"add"_s },
+        { u"day"_s, QDate::currentDate().toString(Qt::ISODate) }, { u"text"_s, words } };
     send(*m_notebook, QString::fromUtf8(QJsonDocument(frame).toJson(QJsonDocument::Compact)));
 }
 

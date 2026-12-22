@@ -50,10 +50,10 @@ QString terminalSymbolFamily()
 {
     static const auto family = [] {
         const QStringList preferred {
-            QStringLiteral("Kodosi NF Mono"),
-            QStringLiteral("Symbols Nerd Font Mono"),
-            QStringLiteral("JetBrainsMono Nerd Font Mono"),
-            QStringLiteral("MesloLGLDZ Nerd Font Mono"),
+            u"Kodosi NF Mono"_s,
+            u"Symbols Nerd Font Mono"_s,
+            u"JetBrainsMono Nerd Font Mono"_s,
+            u"MesloLGLDZ Nerd Font Mono"_s,
         };
         const auto installed = QFontDatabase::families();
         for (const auto& candidate : preferred) {
@@ -90,7 +90,7 @@ QStringList terminalFamilies(const QString& requestedFamily)
 {
 #ifdef Q_OS_WIN
     if (requestedFamily == u"monospace") {
-        return {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas")};
+        return {u"Cascadia Mono"_s, u"Consolas"_s};
     }
 #endif
     return {requestedFamily};
@@ -231,16 +231,16 @@ TerminalView::TerminalView(QQuickItem* parent)
     accessible->set_readOnly(true);
     accessible->set_multiLine(true);
     accessible->set_selectableText(true);
-    configureTerminalFont(m_font, QStringLiteral("JetBrains Mono"));
+    configureTerminalFont(m_font, u"JetBrains Mono"_s);
     m_font.setPixelSize(14);
-    m_historyCompressionTimer.setObjectName(QStringLiteral("terminal.historyCompressionTimer"));
+    m_historyCompressionTimer.setObjectName(u"terminal.historyCompressionTimer"_s);
     m_historyCompressionTimer.setSingleShot(true);
     connect(&m_historyCompressionTimer, &QTimer::timeout, this, [this] {
         if (m_kernel != nullptr && m_kernel->compressHistory()) {
             m_historyCompressionTimer.start(0);
         }
     });
-    m_refreshTimer.setObjectName(QStringLiteral("terminal.refreshTimer"));
+    m_refreshTimer.setObjectName(u"terminal.refreshTimer"_s);
     m_refreshTimer.setSingleShot(true);
     m_refreshTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_refreshTimer, &QTimer::timeout, this, [this] {
@@ -248,7 +248,7 @@ TerminalView::TerminalView(QQuickItem* parent)
             show(m_kernel->refreshFrame());
         }
     });
-    m_cursorBlinkTimer.setObjectName(QStringLiteral("terminal.cursorBlinkTimer"));
+    m_cursorBlinkTimer.setObjectName(u"terminal.cursorBlinkTimer"_s);
     m_cursorBlinkTimer.setInterval(500);
     connect(&m_cursorBlinkTimer, &QTimer::timeout, this, [this] {
         if (!blinkEligible()) {
@@ -316,7 +316,7 @@ QJsonObject TerminalView::startSize(
         return {};
     }
     QFont font(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    configureTerminalFont(font, fontFamily.trimmed().isEmpty() ? QStringLiteral("JetBrains Mono") : fontFamily.trimmed());
+    configureTerminalFont(font, fontFamily.trimmed().isEmpty() ? u"JetBrains Mono"_s : fontFamily.trimmed());
     font.setPixelSize(terminalFontPixels.clamp(fontPixelSize));
     const auto cell = TerminalRasterizer::cellSize(font, terminalLineHeights.clamp(lineHeight), devicePixelRatio);
     if (cell.width() <= 0.0 || cell.height() <= 0.0) {
@@ -324,10 +324,10 @@ QJsonObject TerminalView::startSize(
     }
     const auto grid = gridOfView(view, cell, devicePixelRatio);
     return {
-        {QStringLiteral("cols"), grid.columns},
-        {QStringLiteral("rows"), grid.rows},
-        {QStringLiteral("cellWidthPixels"), static_cast<qint64>(grid.cellWidthPixels)},
-        {QStringLiteral("cellHeightPixels"), static_cast<qint64>(grid.cellHeightPixels)},
+        {u"cols"_s, grid.columns},
+        {u"rows"_s, grid.rows},
+        {u"cellWidthPixels"_s, static_cast<qint64>(grid.cellWidthPixels)},
+        {u"cellHeightPixels"_s, static_cast<qint64>(grid.cellHeightPixels)},
     };
 }
 
@@ -869,7 +869,7 @@ void TerminalView::drainFrame(const std::uint64_t epoch)
         return;
     }
     if (m_frameMailbox.takeOutput(epoch) && m_kernel != nullptr) {
-        ScopedPerformanceSpan span(QStringLiteral("frame.build"), 8);
+        ScopedPerformanceSpan span(u"frame.build"_s, 8);
         show(m_kernel->latestFrame());
     }
     auto frame = m_frameMailbox.take(epoch);

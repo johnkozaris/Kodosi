@@ -17,11 +17,13 @@
 #include <algorithm>
 #include <optional>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 QString preWrapped(const QString& html)
 {
-    return QStringLiteral("<span style=\"white-space:pre-wrap\">") + html + QStringLiteral("</span>");
+    return u"<span style=\"white-space:pre-wrap\">"_s + html + u"</span>"_s;
 }
 
 /// The first room for the runtime's answer about these words.
@@ -42,7 +44,7 @@ QJsonArray runtimeBlocks(const QString& text, const QString& folder, const QStri
         },
         room(words));
     if (!blocks) {
-        qWarning().noquote() << QStringLiteral("The words of an agent could not be read: error %1").arg(blocks.error());
+        qWarning().noquote() << u"The words of an agent could not be read: error %1"_s.arg(blocks.error());
         return {};
     }
     return QJsonDocument::fromJson(*blocks).array();
@@ -66,14 +68,14 @@ std::optional<Written> runtimeWritten(const QByteArray& words, const QString& fo
         },
         room(words));
     if (!read) {
-        qWarning().noquote() << QStringLiteral("The words that an agent writes could not be read: error %1").arg(read.error());
+        qWarning().noquote() << u"The words that an agent writes could not be read: error %1"_s.arg(read.error());
         return std::nullopt;
     }
     const auto written = QJsonDocument::fromJson(*read).object();
-    return Written { .blocks = written.value(QStringLiteral("blocks")).toArray(),
-        .settled = static_cast<qsizetype>(written.value(QStringLiteral("settled")).toInteger()),
-        .from = static_cast<qsizetype>(written.value(QStringLiteral("from")).toInteger()),
-        .drawn = static_cast<qsizetype>(written.value(QStringLiteral("drawn")).toInteger()) };
+    return Written { .blocks = written.value(u"blocks"_s).toArray(),
+        .settled = static_cast<qsizetype>(written.value(u"settled"_s).toInteger()),
+        .from = static_cast<qsizetype>(written.value(u"from"_s).toInteger()),
+        .drawn = static_cast<qsizetype>(written.value(u"drawn"_s).toInteger()) };
 }
 
 QJsonArray runtimeRuns(const QByteArray& words, const QByteArray& named)
@@ -85,8 +87,8 @@ QJsonArray runtimeRuns(const QByteArray& words, const QByteArray& named)
         },
         room(words));
     if (!runs) {
-        qWarning().noquote() << QStringLiteral("The words of a person could not be read: error %1").arg(runs.error());
-        return { QJsonObject { { QStringLiteral("text"), QString::fromUtf8(words) } } };
+        qWarning().noquote() << u"The words of a person could not be read: error %1"_s.arg(runs.error());
+        return { QJsonObject { { u"text"_s, QString::fromUtf8(words) } } };
     }
     return QJsonDocument::fromJson(*runs).array();
 }
@@ -101,25 +103,25 @@ QString fileAddress(const QString& path)
 QString runsHtml(const QJsonArray& runs)
 {
     const auto tagged = [](const QString& words, const QString& tag) {
-        return u'<' + tag + u'>' + words + QStringLiteral("</") + tag + u'>';
+        return u'<' + tag + u'>' + words + u"</"_s + tag + u'>';
     };
     QString out;
     for (const auto& value : runs) {
         const auto run = value.toObject();
-        auto words = run.value(QStringLiteral("text")).toString().toHtmlEscaped();
-        if (run.value(QStringLiteral("code")).toBool())
-            words = tagged(words, QStringLiteral("code"));
-        if (run.value(QStringLiteral("struck")).toBool())
-            words = tagged(words, QStringLiteral("s"));
-        if (run.value(QStringLiteral("emphasis")).toBool())
-            words = tagged(words, QStringLiteral("i"));
-        if (run.value(QStringLiteral("strong")).toBool())
-            words = tagged(words, QStringLiteral("b"));
-        const auto link = run.value(QStringLiteral("link")).toString();
-        const auto file = run.value(QStringLiteral("file")).toString();
+        auto words = run.value(u"text"_s).toString().toHtmlEscaped();
+        if (run.value(u"code"_s).toBool())
+            words = tagged(words, u"code"_s);
+        if (run.value(u"struck"_s).toBool())
+            words = tagged(words, u"s"_s);
+        if (run.value(u"emphasis"_s).toBool())
+            words = tagged(words, u"i"_s);
+        if (run.value(u"strong"_s).toBool())
+            words = tagged(words, u"b"_s);
+        const auto link = run.value(u"link"_s).toString();
+        const auto file = run.value(u"file"_s).toString();
         const auto target = !link.isEmpty() ? link : file.isEmpty() ? QString {} : fileAddress(file);
         if (!target.isEmpty())
-            words = QStringLiteral("<a href=\"") + target.toHtmlEscaped() + QStringLiteral("\">") + words + QStringLiteral("</a>");
+            words = u"<a href=\""_s + target.toHtmlEscaped() + u"\">"_s + words + u"</a>"_s;
         out += words;
     }
     return out;
@@ -132,20 +134,20 @@ QString richText(const QJsonArray& runs)
 
 QVariantMap shaped(const QJsonObject& block)
 {
-    const auto kind = block.value(QStringLiteral("kind")).toString();
+    const auto kind = block.value(u"kind"_s).toString();
     QVariantList lists;
-    const auto levels = block.value(QStringLiteral("lists")).toArray();
+    const auto levels = block.value(u"lists"_s).toArray();
     for (const auto& list : levels)
         lists.append(list.toInt());
-    QVariantMap shaped { { QStringLiteral("kind"), kind }, { QStringLiteral("lists"), lists },
-        { QStringLiteral("quote"), block.value(QStringLiteral("quote")).toInt() },
-        { QStringLiteral("mark"), block.value(QStringLiteral("mark")).toString() } };
-    if (block.contains(QStringLiteral("number")))
-        shaped.insert(QStringLiteral("number"), block.value(QStringLiteral("number")).toInteger());
-    if (kind == QStringLiteral("code")) {
-        shaped.insert(QStringLiteral("language"), block.value(QStringLiteral("language")).toString());
-        shaped.insert(QStringLiteral("text"), block.value(QStringLiteral("text")).toString());
-    } else if (kind == QStringLiteral("table")) {
+    QVariantMap shaped { { u"kind"_s, kind }, { u"lists"_s, lists },
+        { u"quote"_s, block.value(u"quote"_s).toInt() },
+        { u"mark"_s, block.value(u"mark"_s).toString() } };
+    if (block.contains(u"number"_s))
+        shaped.insert(u"number"_s, block.value(u"number"_s).toInteger());
+    if (kind == "code"_L1) {
+        shaped.insert(u"language"_s, block.value(u"language"_s).toString());
+        shaped.insert(u"text"_s, block.value(u"text"_s).toString());
+    } else if (kind == "table"_L1) {
         const auto cells = [](const QJsonArray& row) {
             QVariantList cells;
             for (const auto& cell : row)
@@ -153,15 +155,15 @@ QVariantMap shaped(const QJsonObject& block)
             return cells;
         };
         QVariantList rows;
-        const auto lines = block.value(QStringLiteral("rows")).toArray();
+        const auto lines = block.value(u"rows"_s).toArray();
         for (const auto& row : lines)
             rows.append(QVariant(cells(row.toArray())));
-        shaped.insert(QStringLiteral("sides"), block.value(QStringLiteral("sides")).toArray().toVariantList());
-        shaped.insert(QStringLiteral("header"), cells(block.value(QStringLiteral("header")).toArray()));
-        shaped.insert(QStringLiteral("rows"), rows);
-    } else if (kind != QStringLiteral("rule")) {
-        shaped.insert(QStringLiteral("level"), block.value(QStringLiteral("level")).toInt());
-        shaped.insert(QStringLiteral("html"), richText(block.value(QStringLiteral("runs")).toArray()));
+        shaped.insert(u"sides"_s, block.value(u"sides"_s).toArray().toVariantList());
+        shaped.insert(u"header"_s, cells(block.value(u"header"_s).toArray()));
+        shaped.insert(u"rows"_s, rows);
+    } else if (kind != "rule"_L1) {
+        shaped.insert(u"level"_s, block.value(u"level"_s).toInt());
+        shaped.insert(u"html"_s, richText(block.value(u"runs"_s).toArray()));
     }
     return shaped;
 }
@@ -172,20 +174,20 @@ QVariantMap placed(const QJsonObject& block, qsizetype index, const QVariantMap&
     int above = 0;
     int quoteBefore = 0;
     if (index > 0) {
-        const auto lists = placed.value(QStringLiteral("lists")).toList();
-        const auto earlierLists = earlier.value(QStringLiteral("lists")).toList();
-        quoteBefore = earlier.value(QStringLiteral("quote")).toInt();
-        if (placed.value(QStringLiteral("kind")).toString() == QStringLiteral("heading"))
-            above = placed.value(QStringLiteral("level")).toInt() < 3 ? 18 : 14;
-        else if (earlier.value(QStringLiteral("kind")).toString() == QStringLiteral("heading"))
+        const auto lists = placed.value(u"lists"_s).toList();
+        const auto earlierLists = earlier.value(u"lists"_s).toList();
+        quoteBefore = earlier.value(u"quote"_s).toInt();
+        if (placed.value(u"kind"_s).toString() == "heading"_L1)
+            above = placed.value(u"level"_s).toInt() < 3 ? 18 : 14;
+        else if (earlier.value(u"kind"_s).toString() == "heading"_L1)
             above = 6;
         else if (!lists.isEmpty() && !earlierLists.isEmpty() && (lists.first().toInt() > 0) == (earlierLists.first().toInt() > 0))
             above = 5;
         else
             above = 10;
     }
-    placed.insert({ { QStringLiteral("key"), QString::number(index) }, { QStringLiteral("above"), above },
-        { QStringLiteral("quoteBefore"), quoteBefore } });
+    placed.insert({ { u"key"_s, QString::number(index) }, { u"above"_s, above },
+        { u"quoteBefore"_s, quoteBefore } });
     return placed;
 }
 }
@@ -193,7 +195,7 @@ QVariantMap placed(const QJsonObject& block, qsizetype index, const QVariantMap&
 ProseReading::ProseReading(QObject* parent)
     : KeyedListModel(parent)
 {
-    setKey(QStringLiteral("key"));
+    setKey(u"key"_s);
 }
 
 void ProseReading::read(const QString& text, const QString& folder, const QStringList& shown)
@@ -270,48 +272,48 @@ ChatProse::Lines ChatProse::lines(const QString& text, const QString& folder, co
     const auto plain = [](const QJsonArray& runs) {
         QString words;
         for (const auto& run : runs)
-            words += run.toObject().value(QStringLiteral("text")).toString();
+            words += run.toObject().value(u"text"_s).toString();
         return words;
     };
     const auto row = [](const QJsonArray& cells, const auto& words) {
         QStringList row;
         for (const auto& cell : cells)
             row.append(words(cell.toArray()));
-        return row.join(QStringLiteral(", "));
+        return row.join(u", "_s);
     };
     QStringList rich;
     QStringList plainLines;
     for (const auto& value : runtimeBlocks(text, folder, shown)) {
         const auto block = value.toObject();
-        const auto kind = block.value(QStringLiteral("kind")).toString();
+        const auto kind = block.value(u"kind"_s).toString();
         QString line;
         QString words;
-        if (kind == QStringLiteral("code")) {
-            words = block.value(QStringLiteral("text")).toString();
-            line = QStringLiteral("<code>") + words.toHtmlEscaped() + QStringLiteral("</code>");
-        } else if (kind == QStringLiteral("table")) {
-            QStringList rows { row(block.value(QStringLiteral("header")).toArray(), runsHtml) };
-            QStringList plainRows { row(block.value(QStringLiteral("header")).toArray(), plain) };
-            for (const auto& cells : block.value(QStringLiteral("rows")).toArray()) {
+        if (kind == "code"_L1) {
+            words = block.value(u"text"_s).toString();
+            line = u"<code>"_s + words.toHtmlEscaped() + u"</code>"_s;
+        } else if (kind == "table"_L1) {
+            QStringList rows { row(block.value(u"header"_s).toArray(), runsHtml) };
+            QStringList plainRows { row(block.value(u"header"_s).toArray(), plain) };
+            for (const auto& cells : block.value(u"rows"_s).toArray()) {
                 rows.append(row(cells.toArray(), runsHtml));
                 plainRows.append(row(cells.toArray(), plain));
             }
             line = rows.join(u'\n');
             words = plainRows.join(u'\n');
-        } else if (kind != QStringLiteral("rule")) {
-            line = runsHtml(block.value(QStringLiteral("runs")).toArray());
-            words = plain(block.value(QStringLiteral("runs")).toArray());
+        } else if (kind != "rule"_L1) {
+            line = runsHtml(block.value(u"runs"_s).toArray());
+            words = plain(block.value(u"runs"_s).toArray());
         }
         if (line.isEmpty())
             continue;
-        const auto mark = block.value(QStringLiteral("mark")).toString();
+        const auto mark = block.value(u"mark"_s).toString();
         QString sign;
-        if (mark == QStringLiteral("number"))
-            sign = QString::number(block.value(QStringLiteral("number")).toInteger()) + QStringLiteral(". ");
-        else if (mark == QStringLiteral("done"))
-            sign = QStringLiteral("\u2713 ");
+        if (mark == "number"_L1)
+            sign = QString::number(block.value(u"number"_s).toInteger()) + u". "_s;
+        else if (mark == "done"_L1)
+            sign = u"\u2713 "_s;
         else if (!mark.isEmpty())
-            sign = QStringLiteral("\u2022 ");
+            sign = u"\u2022 "_s;
         rich.append(sign + line);
         plainLines.append(sign + words);
     }
@@ -333,23 +335,23 @@ QVariantList ChatProse::said(const QString& text, const QJsonArray& names)
     const auto close = [&] {
         if (words.isEmpty())
             return;
-        parts.append(QVariantMap { { QStringLiteral("text"), plain }, { QStringLiteral("html"), runsHtml(words) },
-            { QStringLiteral("mention"), -1 } });
+        parts.append(QVariantMap { { u"text"_s, plain }, { u"html"_s, runsHtml(words) },
+            { u"mention"_s, -1 } });
         words = {};
         plain.clear();
     };
     const auto runs = runtimeRuns(message, named);
     for (const auto& value : runs) {
         const auto run = value.toObject();
-        const auto written = run.value(QStringLiteral("text")).toString();
-        if (!run.contains(QStringLiteral("mention"))) {
+        const auto written = run.value(u"text"_s).toString();
+        if (!run.contains(u"mention"_s)) {
             words.append(run);
             plain += written;
             continue;
         }
         close();
-        parts.append(QVariantMap { { QStringLiteral("text"), written }, { QStringLiteral("html"), written.toHtmlEscaped() },
-            { QStringLiteral("mention"), run.value(QStringLiteral("mention")).toInt() } });
+        parts.append(QVariantMap { { u"text"_s, written }, { u"html"_s, written.toHtmlEscaped() },
+            { u"mention"_s, run.value(u"mention"_s).toInt() } });
     }
     close();
     m_said.insert(key, new QVariantList(parts), key.size() + runCost * runs.size());
@@ -361,15 +363,15 @@ QVariantMap ChatProse::follow(const QString& link, const QString& otherComputer)
     const auto decision = followLink(link, otherComputer);
     switch (decision.action) {
     case LinkDecision::Action::Open:
-        return { { QStringLiteral("action"), QStringLiteral("open") } };
+        return { { u"action"_s, u"open"_s } };
     case LinkDecision::Action::Ask:
-        return { { QStringLiteral("action"), QStringLiteral("ask") }, { QStringLiteral("url"), decision.url },
-            { QStringLiteral("shown"), decision.shown } };
+        return { { u"action"_s, u"ask"_s }, { u"url"_s, decision.url },
+            { u"shown"_s, decision.shown } };
     case LinkDecision::Action::Refuse:
         break;
     }
-    return { { QStringLiteral("action"), QStringLiteral("refuse") }, { QStringLiteral("shown"), decision.shown },
-        { QStringLiteral("reason"), decision.reason } };
+    return { { u"action"_s, u"refuse"_s }, { u"shown"_s, decision.shown },
+        { u"reason"_s, decision.reason } };
 }
 
 }

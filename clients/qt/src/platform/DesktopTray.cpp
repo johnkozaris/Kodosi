@@ -7,6 +7,8 @@
 #include <QMenu>
 #include <QSystemTrayIcon>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 DesktopTray::DesktopTray(DesktopSettings& settings, QObject* parent)
@@ -23,8 +25,8 @@ DesktopTray::DesktopTray(DesktopSettings& settings, QObject* parent)
     m_stopControl->setVisible(false);
     m_menu->addSeparator();
     m_menu->addAction(tr("Quit Kodosi"), this, &DesktopTray::quitRequested);
-    m_icon = std::make_unique<QSystemTrayIcon>(QIcon(QStringLiteral(":/kodosi/kodosi-tray.svg")));
-    m_icon->setToolTip(QStringLiteral("Kodosi"));
+    m_icon = std::make_unique<QSystemTrayIcon>(QIcon(u":/kodosi/kodosi-tray.svg"_s));
+    m_icon->setToolTip(u"Kodosi"_s);
     m_icon->setContextMenu(m_menu.get());
     connect(m_icon.get(), &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick)

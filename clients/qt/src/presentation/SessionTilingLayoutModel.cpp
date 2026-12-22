@@ -9,6 +9,8 @@
 #include <ranges>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -105,16 +107,16 @@ QVariant SessionTilingLayoutModel::data(
 QHash<int, QByteArray> SessionTilingLayoutModel::roleNames() const
 {
     return {
-        {EntryTypeRole, QByteArrayLiteral("entryType")},
-        {StableIdRole, QByteArrayLiteral("stableId")},
-        {SessionIdRole, QByteArrayLiteral("sessionId")},
-        {XRole, QByteArrayLiteral("layoutX")},
-        {YRole, QByteArrayLiteral("layoutY")},
-        {WidthRole, QByteArrayLiteral("layoutWidth")},
-        {HeightRole, QByteArrayLiteral("layoutHeight")},
-        {VisibleRole, QByteArrayLiteral("entryVisible")},
-        {OrientationRole, QByteArrayLiteral("orientation")},
-        {PercentageRole, QByteArrayLiteral("percentage")},
+        {EntryTypeRole, "entryType"_ba},
+        {StableIdRole, "stableId"_ba},
+        {SessionIdRole, "sessionId"_ba},
+        {XRole, "layoutX"_ba},
+        {YRole, "layoutY"_ba},
+        {WidthRole, "layoutWidth"_ba},
+        {HeightRole, "layoutHeight"_ba},
+        {VisibleRole, "entryVisible"_ba},
+        {OrientationRole, "orientation"_ba},
+        {PercentageRole, "percentage"_ba},
     };
 }
 
@@ -178,9 +180,9 @@ QString SessionTilingLayoutModel::neighbor(const QString& sessionId, const QStri
     if (sessionId.isEmpty() || from == m_entries.end()) {
         return {};
     }
-    const auto left = direction == QStringLiteral("left");
-    const auto right = direction == QStringLiteral("right");
-    const auto up = direction == QStringLiteral("up");
+    const auto left = direction == "left"_L1;
+    const auto right = direction == "right"_L1;
+    const auto up = direction == "up"_L1;
     QString nearest;
     auto best = std::pair(std::numeric_limits<qreal>::max(), std::numeric_limits<qreal>::max());
     for (const auto& tile : m_entries) {
@@ -339,7 +341,7 @@ QVector<SessionTilingLayoutModel::Entry> SessionTilingLayoutModel::buildEntries(
 
             tiles.append({
                 .type = EntryType::Tile,
-                .stableId = QStringLiteral("tile:") + id,
+                .stableId = u"tile:"_s + id,
                 .sessionId = id,
                 .x = rect.x(), .y = rect.y(), .width = rect.width(), .height = rect.height(),
                 .visible = !focus || id == m_selectedSessionId,
@@ -348,7 +350,7 @@ QVector<SessionTilingLayoutModel::Entry> SessionTilingLayoutModel::buildEntries(
             if (column + 1 < spans.size()) {
                 columnDividers.append({
                     .type = EntryType::Divider,
-                    .stableId = QStringLiteral("row.%1.column.%2").arg(row).arg(column + 1),
+                    .stableId = u"row.%1.column.%2"_s.arg(row).arg(column + 1),
                     .sessionId = {},
                     .x = x, .y = y, .width = dividerSize, .height = rowHeight,
                     .percentage = spans.at(column) * 100,
@@ -364,7 +366,7 @@ QVector<SessionTilingLayoutModel::Entry> SessionTilingLayoutModel::buildEntries(
         if (row + 1 < m_grid.rows) {
             rowDividers.append({
                 .type = EntryType::Divider,
-                .stableId = QStringLiteral("row.%1").arg(row + 1),
+                .stableId = u"row.%1"_s.arg(row + 1),
                 .sessionId = {},
                 .x = stageInset, .y = y, .width = m_grid.width, .height = dividerSize,
                 .percentage = m_rowProportions.at(row) * 100,

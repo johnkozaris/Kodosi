@@ -7,6 +7,8 @@
 
 #include <algorithm>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 QSGNode* TerminalView::updatePaintNode(
@@ -41,7 +43,7 @@ QSGNode* TerminalView::updatePaintNode(
     if (nodeNeedsTexture || !sameRaster || m_renderedFrame != m_frame
         || m_renderedOptions != options
         || !qFuzzyCompare(m_renderedViewportScale, scale)) {
-        ScopedPerformanceSpan span(QStringLiteral("frame.raster"), 16);
+        ScopedPerformanceSpan span(u"frame.raster"_s, 16);
         const auto painted = sameRaster
             ? TerminalRasterizer::repaintChangedRows(
                   m_renderedImage,
@@ -67,7 +69,7 @@ QSGNode* TerminalView::updatePaintNode(
                 Qt::SmoothTransformation);
         }
         if (image.isNull()) {
-            span.setOutcome(QStringLiteral("invalid"));
+            span.setOutcome(u"invalid"_s);
             forgetRaster();
             delete node;
             return nullptr;
@@ -77,7 +79,7 @@ QSGNode* TerminalView::updatePaintNode(
             m_frame->background.alpha() == 255 ? QQuickWindow::TextureIsOpaque
                                                : QQuickWindow::TextureHasAlphaChannel);
         if (texture == nullptr) {
-            span.setOutcome(QStringLiteral("texture-failed"));
+            span.setOutcome(u"texture-failed"_s);
             forgetRaster();
             delete node;
             return nullptr;

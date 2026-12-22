@@ -9,14 +9,16 @@
 #include <array>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
-const auto tokenKey = QStringLiteral("token");
-const auto sessionKey = QStringLiteral("session");
-const auto notificationKey = QStringLiteral("notification");
-const auto routeErrorKey = QStringLiteral("routeError");
-const auto appVersionKey = QStringLiteral("appVersion");
+const auto tokenKey = u"token"_s;
+const auto sessionKey = u"session"_s;
+const auto notificationKey = u"notification"_s;
+const auto routeErrorKey = u"routeError"_s;
+const auto appVersionKey = u"appVersion"_s;
 constexpr qsizetype maximumWaiting = 16;
 constexpr std::array forwardedErrors {
     DeepLinkParseError::Oversized,
@@ -56,8 +58,8 @@ AppActivation AppActivation::fromJson(const QByteArray& json)
         activation.token = token;
     const auto version = object.value(appVersionKey).toString();
     if (version.size() <= 32 && std::ranges::all_of(version, [](const QChar character) {
-            return character.isLetterOrNumber() || character == QLatin1Char('.') || character == QLatin1Char('-')
-                || character == QLatin1Char('+');
+            return character.isLetterOrNumber() || character == u'.' || character == u'-'
+                || character == u'+';
         }))
         activation.appVersion = version;
     if (auto session = DeepLinkRouter::sessionId(object.value(sessionKey).toString()))

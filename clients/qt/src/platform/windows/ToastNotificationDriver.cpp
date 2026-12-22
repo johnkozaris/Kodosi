@@ -9,6 +9,8 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Notifications.h>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -27,7 +29,7 @@ winrt::hstring shortened(const QString& text)
 
 winrt::hstring group(const QString& computer)
 {
-    return shortened(computer.isEmpty() ? QStringLiteral("this computer") : computer);
+    return shortened(computer.isEmpty() ? u"this computer"_s : computer);
 }
 
 XmlDocument content(const DesktopNotification& notification)

@@ -7,6 +7,9 @@
 #include <QList>
 #include <algorithm>
 #include <cmath>
+
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 struct KnownAgent {
@@ -14,19 +17,19 @@ struct KnownAgent {
 };
 const QList<KnownAgent>& knownAgents()
 {
-    static const QList<KnownAgent> agents { { QStringLiteral("claude"), QStringLiteral("Claude Code") },
-        { QStringLiteral("codex"), QStringLiteral("Codex") }, { QStringLiteral("copilot"), QStringLiteral("Copilot CLI") },
-        { QStringLiteral("cursor"), QStringLiteral("Cursor") }, { QStringLiteral("opencode"), QStringLiteral("OpenCode") },
-        { QStringLiteral("antigravity"), QStringLiteral("Antigravity CLI") } };
+    static const QList<KnownAgent> agents { { u"claude"_s, u"Claude Code"_s },
+        { u"codex"_s, u"Codex"_s }, { u"copilot"_s, u"Copilot CLI"_s },
+        { u"cursor"_s, u"Cursor"_s }, { u"opencode"_s, u"OpenCode"_s },
+        { u"antigravity"_s, u"Antigravity CLI"_s } };
     return agents;
 }
 const QList<std::pair<QString, bool>>& viewerDefaults()
 {
-    static const QList<std::pair<QString, bool>> defaults { { QStringLiteral("documents"), true },
-        { QStringLiteral("documentPages"), true }, { QStringLiteral("darkDocuments"), false },
-        { QStringLiteral("sheets"), true }, { QStringLiteral("darkSheets"), true },
-        { QStringLiteral("presentations"), true }, { QStringLiteral("pdfs"), true },
-        { QStringLiteral("darkPdfs"), false }, { QStringLiteral("texts"), true } };
+    static const QList<std::pair<QString, bool>> defaults { { u"documents"_s, true },
+        { u"documentPages"_s, true }, { u"darkDocuments"_s, false },
+        { u"sheets"_s, true }, { u"darkSheets"_s, true },
+        { u"presentations"_s, true }, { u"pdfs"_s, true },
+        { u"darkPdfs"_s, false }, { u"texts"_s, true } };
     return defaults;
 }
 }
@@ -36,28 +39,28 @@ DesktopSettings::DesktopSettings(std::unique_ptr<QSettings> settings, bool keepR
     , m_keepRunningByDefault(keepRunningByDefault)
 {
     const auto family
-        = m_settings->value(QStringLiteral("terminal/fontFamily"), QStringLiteral("monospace")).toString();
+        = m_settings->value(u"terminal/fontFamily"_s, u"monospace"_s).toString();
     if (!family.trimmed().isEmpty() && family.size() <= 256 && !family.contains(QChar::Null))
         m_fontFamily = family;
-    m_fontSize = terminalFontPixels.clamp(m_settings->value(QStringLiteral("terminal/fontSize"), 13).toInt());
+    m_fontSize = terminalFontPixels.clamp(m_settings->value(u"terminal/fontSize"_s, 13).toInt());
     m_scrollback
-        = terminalScrollbackLines.clamp(m_settings->value(QStringLiteral("terminal/scrollback"), 10000).toInt());
+        = terminalScrollbackLines.clamp(m_settings->value(u"terminal/scrollback"_s, 10000).toInt());
     m_cursor = static_cast<CursorStyle>(
-        std::clamp(m_settings->value(QStringLiteral("terminal/cursor"), 0).toInt(), 0, 2));
-    const auto line = m_settings->value(QStringLiteral("terminal/lineHeight"), 1.0).toDouble();
+        std::clamp(m_settings->value(u"terminal/cursor"_s, 0).toInt(), 0, 2));
+    const auto line = m_settings->value(u"terminal/lineHeight"_s, 1.0).toDouble();
     m_lineHeight = std::isfinite(line) ? terminalLineHeights.clamp(line) : 1.0;
-    m_blink = m_settings->value(QStringLiteral("terminal/blink"), false).toBool();
-    m_directory = m_settings->value(QStringLiteral("terminal/directory")).toString();
-    m_branchFolder = m_settings->value(QStringLiteral("terminal/branchFolder")).toString();
-    m_computer = m_settings->value(QStringLiteral("terminal/computer")).toString();
-    if (const auto keep = m_settings->value(QStringLiteral("app/keepRunning")); keep.isValid())
+    m_blink = m_settings->value(u"terminal/blink"_s, false).toBool();
+    m_directory = m_settings->value(u"terminal/directory"_s).toString();
+    m_branchFolder = m_settings->value(u"terminal/branchFolder"_s).toString();
+    m_computer = m_settings->value(u"terminal/computer"_s).toString();
+    if (const auto keep = m_settings->value(u"app/keepRunning"_s); keep.isValid())
         m_keepRunning = keep.toBool();
-    m_opensCanvas = m_settings->value(QStringLiteral("canvas/opensItself"), true).toBool();
-    m_notifies = m_settings->value(QStringLiteral("app/notifies"), true).toBool();
-    m_updatesAutomatically = m_settings->value(QStringLiteral("app/updatesAutomatically"), true).toBool();
-    m_language = m_settings->value(QStringLiteral("app/language")).toString();
+    m_opensCanvas = m_settings->value(u"canvas/opensItself"_s, true).toBool();
+    m_notifies = m_settings->value(u"app/notifies"_s, true).toBool();
+    m_updatesAutomatically = m_settings->value(u"app/updatesAutomatically"_s, true).toBool();
+    m_language = m_settings->value(u"app/language"_s).toString();
     for (const auto& [name, usual] : viewerDefaults())
-        m_viewers.insert(name, m_settings->value(QStringLiteral("viewers/") + name, usual).toBool());
+        m_viewers.insert(name, m_settings->value(u"viewers/"_s + name, usual).toBool());
 }
 QVariantMap DesktopSettings::viewers() const
 {
@@ -68,20 +71,20 @@ QVariantMap DesktopSettings::viewers() const
 }
 QVariantMap DesktopSettings::shownViews() const
 {
-    return { { QStringLiteral("docx"), m_viewers.value(QStringLiteral("documents")) },
-        { QStringLiteral("xlsx"), m_viewers.value(QStringLiteral("sheets")) },
-        { QStringLiteral("pptx"), m_viewers.value(QStringLiteral("presentations")) },
-        { QStringLiteral("pdf"), m_viewers.value(QStringLiteral("pdfs")) },
-        { QStringLiteral("text"), m_viewers.value(QStringLiteral("texts")) } };
+    return { { u"docx"_s, m_viewers.value(u"documents"_s) },
+        { u"xlsx"_s, m_viewers.value(u"sheets"_s) },
+        { u"pptx"_s, m_viewers.value(u"presentations"_s) },
+        { u"pdf"_s, m_viewers.value(u"pdfs"_s) },
+        { u"text"_s, m_viewers.value(u"texts"_s) } };
 }
 QVariantMap DesktopSettings::viewPreferences() const
 {
-    const auto dark = [this](const QString& name) { return QVariantMap { { QStringLiteral("dark"), m_viewers.value(name) } }; };
-    return { { QStringLiteral("docx"),
-                 QVariantMap { { QStringLiteral("pages"), m_viewers.value(QStringLiteral("documentPages")) },
-                     { QStringLiteral("dark"), m_viewers.value(QStringLiteral("darkDocuments")) } } },
-        { QStringLiteral("xlsx"), dark(QStringLiteral("darkSheets")) }, { QStringLiteral("pptx"), QVariantMap {} },
-        { QStringLiteral("pdf"), dark(QStringLiteral("darkPdfs")) }, { QStringLiteral("text"), QVariantMap {} } };
+    const auto dark = [this](const QString& name) { return QVariantMap { { u"dark"_s, m_viewers.value(name) } }; };
+    return { { u"docx"_s,
+                 QVariantMap { { u"pages"_s, m_viewers.value(u"documentPages"_s) },
+                     { u"dark"_s, m_viewers.value(u"darkDocuments"_s) } } },
+        { u"xlsx"_s, dark(u"darkSheets"_s) }, { u"pptx"_s, QVariantMap {} },
+        { u"pdf"_s, dark(u"darkPdfs"_s) }, { u"text"_s, QVariantMap {} } };
 }
 void DesktopSettings::setViewer(const QString& name, bool on)
 {
@@ -94,13 +97,13 @@ void DesktopSettings::setViewer(const QString& name, bool on)
 QString DesktopSettings::agentOf(const QString& program)
 {
     const auto agent = std::ranges::find(knownAgents(), program, &KnownAgent::id);
-    return agent == knownAgents().end() ? QStringLiteral("shell") : agent->id;
+    return agent == knownAgents().end() ? u"shell"_s : agent->id;
 }
 QString DesktopSettings::agentNamed(const QString& name)
 {
     const auto agent = std::ranges::find_if(
         knownAgents(), [&](const KnownAgent& known) { return name.contains(known.id, Qt::CaseInsensitive); });
-    return agent == knownAgents().end() ? QStringLiteral("shell") : agent->id;
+    return agent == knownAgents().end() ? u"shell"_s : agent->id;
 }
 QString DesktopSettings::agentLabel(const QString& agent)
 {
@@ -109,19 +112,19 @@ QString DesktopSettings::agentLabel(const QString& agent)
 }
 QString DesktopSettings::effortLabel(const QString& effort)
 {
-    if (effort == QStringLiteral("none"))
+    if (effort == "none"_L1)
         return tr("None");
-    if (effort == QStringLiteral("minimal"))
+    if (effort == "minimal"_L1)
         return tr("Minimal");
-    if (effort == QStringLiteral("low"))
+    if (effort == "low"_L1)
         return tr("Low");
-    if (effort == QStringLiteral("medium"))
+    if (effort == "medium"_L1)
         return tr("Medium");
-    if (effort == QStringLiteral("high"))
+    if (effort == "high"_L1)
         return tr("High");
-    if (effort == QStringLiteral("xhigh"))
+    if (effort == "xhigh"_L1)
         return tr("Extra high");
-    if (effort == QStringLiteral("max"))
+    if (effort == "max"_L1)
         return tr("Max");
     return effort.left(1).toUpper() + effort.mid(1);
 }
@@ -231,7 +234,7 @@ QVariantList DesktopSettings::languages() const
 {
     QVariantList languages;
     for (const auto& choice : AppLanguage::choices())
-        languages.append(QVariantMap { { QStringLiteral("tag"), choice.tag }, { QStringLiteral("name"), choice.name } });
+        languages.append(QVariantMap { { u"tag"_s, choice.tag }, { u"name"_s, choice.name } });
     return languages;
 }
 QString DesktopSettings::languageName(const QString& tag) const
@@ -258,7 +261,7 @@ QStringList DesktopSettings::fixedFonts()
 }
 void DesktopSettings::resetTerminal()
 {
-    apply(QStringLiteral("monospace"), 13, Block, 1.0, 10000, false);
+    apply(u"monospace"_s, 13, Block, 1.0, 10000, false);
 }
 void DesktopSettings::clearError()
 {
@@ -269,26 +272,26 @@ void DesktopSettings::clearError()
 }
 bool DesktopSettings::persist()
 {
-    m_settings->setValue(QStringLiteral("terminal/fontFamily"), m_fontFamily);
-    m_settings->setValue(QStringLiteral("terminal/fontSize"), m_fontSize);
-    m_settings->setValue(QStringLiteral("terminal/cursor"), static_cast<int>(m_cursor));
-    m_settings->setValue(QStringLiteral("terminal/lineHeight"), m_lineHeight);
-    m_settings->setValue(QStringLiteral("terminal/scrollback"), m_scrollback);
-    m_settings->setValue(QStringLiteral("terminal/blink"), m_blink);
-    m_settings->setValue(QStringLiteral("terminal/directory"), m_directory);
-    m_settings->setValue(QStringLiteral("terminal/branchFolder"), m_branchFolder);
-    m_settings->setValue(QStringLiteral("terminal/computer"), m_computer);
+    m_settings->setValue(u"terminal/fontFamily"_s, m_fontFamily);
+    m_settings->setValue(u"terminal/fontSize"_s, m_fontSize);
+    m_settings->setValue(u"terminal/cursor"_s, static_cast<int>(m_cursor));
+    m_settings->setValue(u"terminal/lineHeight"_s, m_lineHeight);
+    m_settings->setValue(u"terminal/scrollback"_s, m_scrollback);
+    m_settings->setValue(u"terminal/blink"_s, m_blink);
+    m_settings->setValue(u"terminal/directory"_s, m_directory);
+    m_settings->setValue(u"terminal/branchFolder"_s, m_branchFolder);
+    m_settings->setValue(u"terminal/computer"_s, m_computer);
     if (m_keepRunning)
-        m_settings->setValue(QStringLiteral("app/keepRunning"), *m_keepRunning);
-    m_settings->setValue(QStringLiteral("canvas/opensItself"), m_opensCanvas);
-    m_settings->setValue(QStringLiteral("app/notifies"), m_notifies);
-    m_settings->setValue(QStringLiteral("app/updatesAutomatically"), m_updatesAutomatically);
+        m_settings->setValue(u"app/keepRunning"_s, *m_keepRunning);
+    m_settings->setValue(u"canvas/opensItself"_s, m_opensCanvas);
+    m_settings->setValue(u"app/notifies"_s, m_notifies);
+    m_settings->setValue(u"app/updatesAutomatically"_s, m_updatesAutomatically);
     if (m_language.isEmpty())
-        m_settings->remove(QStringLiteral("app/language"));
+        m_settings->remove(u"app/language"_s);
     else
-        m_settings->setValue(QStringLiteral("app/language"), m_language);
+        m_settings->setValue(u"app/language"_s, m_language);
     for (const auto& [name, on] : m_viewers.asKeyValueRange())
-        m_settings->setValue(QStringLiteral("viewers/") + name, on);
+        m_settings->setValue(u"viewers/"_s + name, on);
     m_settings->sync();
     if (m_settings->status() != QSettings::NoError) {
         m_error = tr("Kodosi could not save its settings.");

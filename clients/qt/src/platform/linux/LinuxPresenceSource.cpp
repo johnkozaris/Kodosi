@@ -13,16 +13,18 @@
 #include <optional>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
-const auto login = QStringLiteral("org.freedesktop.login1");
-const auto loginSession = QStringLiteral("org.freedesktop.login1.Session");
-const auto lockedHint = QStringLiteral("LockedHint");
-const auto active = QStringLiteral("Active");
-const auto properties = QStringLiteral("org.freedesktop.DBus.Properties");
-const auto mutter = QStringLiteral("org.gnome.Mutter.IdleMonitor");
-const auto mutterPath = QStringLiteral("/org/gnome/Mutter/IdleMonitor/Core");
+const auto login = u"org.freedesktop.login1"_s;
+const auto loginSession = u"org.freedesktop.login1.Session"_s;
+const auto lockedHint = u"LockedHint"_s;
+const auto active = u"Active"_s;
+const auto properties = u"org.freedesktop.DBus.Properties"_s;
+const auto mutter = u"org.gnome.Mutter.IdleMonitor"_s;
+const auto mutterPath = u"/org/gnome/Mutter/IdleMonitor/Core"_s;
 constexpr int answerTime = 1000;
 
 class IdleNotifier final : public QWaylandClientExtensionTemplate<IdleNotifier>, public QtWayland::ext_idle_notifier_v1 {
@@ -94,7 +96,7 @@ public:
         : m_bus(bus)
         , m_quiet(std::move(quiet))
     {
-        (void)m_bus.connect(mutter, mutterPath, mutter, QStringLiteral("WatchFired"), this, SLOT(fired(uint)));
+        (void)m_bus.connect(mutter, mutterPath, mutter, u"WatchFired"_s, this, SLOT(fired(uint)));
     }
 
     ~MutterIdleWatch() override
@@ -107,9 +109,9 @@ public:
     {
         remove(std::exchange(m_idleWatch, 0));
         remove(std::exchange(m_activeWatch, 0));
-        m_idleWatch = call<uint>(QStringLiteral("AddIdleWatch"), { QVariant::fromValue(quint64(quietTime.count())) })
+        m_idleWatch = call<uint>(u"AddIdleWatch"_s, { QVariant::fromValue(quint64(quietTime.count())) })
                           .value_or(0);
-        const auto idle = call<quint64>(QStringLiteral("GetIdletime"));
+        const auto idle = call<quint64>(u"GetIdletime"_s);
         setQuiet(idle && *idle >= quint64(quietTime.count()));
     }
 
@@ -143,7 +145,7 @@ private:
     {
         if (watch == 0)
             return;
-        auto request = QDBusMessage::createMethodCall(mutter, mutterPath, mutter, QStringLiteral("RemoveWatch"));
+        auto request = QDBusMessage::createMethodCall(mutter, mutterPath, mutter, u"RemoveWatch"_s);
         request.setArguments({ QVariant::fromValue(watch) });
         (void)m_bus.call(request, QDBus::NoBlock);
     }
@@ -151,7 +153,7 @@ private:
     void setQuiet(const bool quiet)
     {
         if (quiet && m_activeWatch == 0)
-            m_activeWatch = call<uint>(QStringLiteral("AddUserActiveWatch")).value_or(0);
+            m_activeWatch = call<uint>(u"AddUserActiveWatch"_s).value_or(0);
         m_quiet(quiet);
     }
 };
@@ -161,7 +163,7 @@ private:
 std::unique_ptr<IdleWatch> waylandIdleWatch(IdleWatch::Quiet quiet)
 {
     auto* wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
-    if (!QGuiApplication::platformName().startsWith(QStringLiteral("wayland")) || !wayland || !wayland->seat())
+    if (!QGuiApplication::platformName().startsWith("wayland"_L1) || !wayland || !wayland->seat())
         return nullptr;
     auto notifier = std::make_unique<IdleNotifier>();
     if (!notifier->isActive())
@@ -213,24 +215,24 @@ void LinuxPresenceSource::watchSession()
 {
     if (!m_system.isConnected())
         return;
-    const auto manager = QStringLiteral("/org/freedesktop/login1");
-    const auto managerInterface = QStringLiteral("org.freedesktop.login1.Manager");
+    const auto manager = u"/org/freedesktop/login1"_s;
+    const auto managerInterface = u"org.freedesktop.login1.Manager"_s;
     (void)m_system.connect(
-        login, manager, managerInterface, QStringLiteral("PrepareForSleep"), this, SLOT(prepareForSleep(bool)));
-    auto request = QDBusMessage::createMethodCall(login, manager, managerInterface, QStringLiteral("GetSession"));
-    request.setArguments({ QStringLiteral("auto") });
+        login, manager, managerInterface, u"PrepareForSleep"_s, this, SLOT(prepareForSleep(bool)));
+    auto request = QDBusMessage::createMethodCall(login, manager, managerInterface, u"GetSession"_s);
+    request.setArguments({ u"auto"_s });
     const QDBusReply<QDBusObjectPath> session = m_system.call(request, QDBus::Block, answerTime);
     if (!session.isValid())
         return;
     m_session = session.value().path();
-    (void)m_system.connect(login, m_session, properties, QStringLiteral("PropertiesChanged"), this,
+    (void)m_system.connect(login, m_session, properties, u"PropertiesChanged"_s, this,
         SLOT(sessionChanged(QString, QVariantMap, QStringList)));
     readSession();
 }
 
 void LinuxPresenceSource::readSession()
 {
-    auto request = QDBusMessage::createMethodCall(login, m_session, properties, QStringLiteral("GetAll"));
+    auto request = QDBusMessage::createMethodCall(login, m_session, properties, u"GetAll"_s);
     request.setArguments({ loginSession });
     const QDBusReply<QVariantMap> facts = m_system.call(request, QDBus::Block, answerTime);
     if (facts.isValid())

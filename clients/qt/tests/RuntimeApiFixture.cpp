@@ -1,4 +1,6 @@
 #include "RuntimeApiFixture.hpp"
+
+using namespace Qt::StringLiterals;
 extern "C" {
 void* kodosi_start(const kodosi_callbacks_t* callbacks, uintptr_t, void* userdata)
 {
@@ -56,12 +58,12 @@ int32_t kodosi_terminal_disconnect(void*, const char*, const char*, uint64_t)
 }
 int32_t kodosi_video_watch(void*, const char* pipe)
 {
-    runtime_fixture::videoCalls.append(QStringLiteral("watch ") + QString::fromUtf8(pipe));
+    runtime_fixture::videoCalls.append(u"watch "_s + QString::fromUtf8(pipe));
     return KODOSI_FFI_OK;
 }
 int32_t kodosi_video_unwatch(void*, const char* pipe)
 {
-    runtime_fixture::videoCalls.append(QStringLiteral("unwatch ") + QString::fromUtf8(pipe));
+    runtime_fixture::videoCalls.append(u"unwatch "_s + QString::fromUtf8(pipe));
     return KODOSI_FFI_OK;
 }
 }

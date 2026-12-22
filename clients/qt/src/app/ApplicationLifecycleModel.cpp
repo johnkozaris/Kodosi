@@ -284,7 +284,7 @@ void ApplicationLifecycleModel::completeAttempt(
         auto reason = m_outdatedHost ? describe(*m_outdatedHost) : result.error().message;
         m_outdatedHostBusy = m_outdatedHostBusy && hostSessions() == 0;
         if (m_outdatedHostBusy)
-            reason += QLatin1Char('\n') + tr("The earlier Kodosi did not stop.");
+            reason += u'\n' + tr("The earlier Kodosi did not stop.");
         fail(std::move(reason));
         if (m_outdatedHost && !m_outdatedHost->foreground && m_outdatedHost->terminals == 0
             && !std::exchange(m_outdatedHostRestarted, true))
@@ -349,7 +349,7 @@ QString ApplicationLifecycleModel::boundedText(
 {
     for (auto& character : text) {
         if (character.isSpace() || !character.isPrint())
-            character = QLatin1Char(' ');
+            character = u' ';
     }
     text = text.simplified();
     if (text.isEmpty()) {

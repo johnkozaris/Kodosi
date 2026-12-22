@@ -7,39 +7,41 @@
 #include <optional>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
-const auto preferenceKey = QStringLiteral("appearance/preference");
-const auto motionKey = QStringLiteral("appearance/reduceMotion");
-const auto terminalsKey = QStringLiteral("appearance/keepTerminalsDark");
-const auto summaryKey = QStringLiteral("appearance/summaryFirst");
-const auto textSizeKey = QStringLiteral("appearance/textSize");
-const auto appFontKey = QStringLiteral("appearance/appFont");
-const QStringList appFontNames { QStringLiteral("system"), QStringLiteral("kodosi") };
-const QStringList textSizeNames { QStringLiteral("small"), QStringLiteral("normal"), QStringLiteral("large"),
-    QStringLiteral("larger") };
+const auto preferenceKey = u"appearance/preference"_s;
+const auto motionKey = u"appearance/reduceMotion"_s;
+const auto terminalsKey = u"appearance/keepTerminalsDark"_s;
+const auto summaryKey = u"appearance/summaryFirst"_s;
+const auto textSizeKey = u"appearance/textSize"_s;
+const auto appFontKey = u"appearance/appFont"_s;
+const QStringList appFontNames { u"system"_s, u"kodosi"_s };
+const QStringList textSizeNames { u"small"_s, u"normal"_s, u"large"_s,
+    u"larger"_s };
 
 QString preferenceName(const AppearanceModel::Preference preference)
 {
     switch (preference) {
     case AppearanceModel::Preference::System:
-        return QStringLiteral("system");
+        return u"system"_s;
     case AppearanceModel::Preference::Light:
-        return QStringLiteral("light");
+        return u"light"_s;
     case AppearanceModel::Preference::Dark:
-        return QStringLiteral("dark");
+        return u"dark"_s;
     }
     return {};
 }
 
 std::optional<AppearanceModel::Preference> preferenceFromName(const QString& name)
 {
-    if (name == QStringLiteral("system"))
+    if (name == "system"_L1)
         return AppearanceModel::Preference::System;
-    if (name == QStringLiteral("light"))
+    if (name == "light"_L1)
         return AppearanceModel::Preference::Light;
-    if (name == QStringLiteral("dark"))
+    if (name == "dark"_L1)
         return AppearanceModel::Preference::Dark;
     return std::nullopt;
 }
@@ -52,9 +54,9 @@ AppearanceModel::AppearanceModel(std::unique_ptr<QSettings> settings, QObject* p
 {
     Q_ASSERT(m_settings != nullptr);
     m_preference = preferenceFromName(m_settings->value(preferenceKey).toString()).value_or(m_preference);
-    m_reducesMotion = m_settings->value(motionKey).toString() == QStringLiteral("true");
-    m_keepsTerminalsDark = m_settings->value(terminalsKey).toString() == QStringLiteral("true");
-    m_summaryFirst = m_settings->value(summaryKey).toString() == QStringLiteral("true");
+    m_reducesMotion = m_settings->value(motionKey).toString() == "true"_L1;
+    m_keepsTerminalsDark = m_settings->value(terminalsKey).toString() == "true"_L1;
+    m_summaryFirst = m_settings->value(summaryKey).toString() == "true"_L1;
     const auto storedSize = textSizeNames.indexOf(m_settings->value(textSizeKey).toString());
     m_textSize = storedSize < 0 ? TextSize::Normal : static_cast<TextSize>(storedSize);
     const auto storedFont = appFontNames.indexOf(m_settings->value(appFontKey).toString());
@@ -95,7 +97,7 @@ int AppearanceModel::stableBits(const QString& key)
 
 QString AppearanceModel::terminalLook() const
 {
-    return m_dark || m_keepsTerminalsDark ? QStringLiteral("dark") : QStringLiteral("light");
+    return m_dark || m_keepsTerminalsDark ? u"dark"_s : u"light"_s;
 }
 
 bool AppearanceModel::reduceMotion() const noexcept
@@ -172,7 +174,7 @@ bool AppearanceModel::setKeepsTerminalsDark(const bool enabled)
     if (enabled == m_keepsTerminalsDark) {
         return true;
     }
-    if (!store(terminalsKey, enabled ? QStringLiteral("true") : QStringLiteral("false"))) {
+    if (!store(terminalsKey, enabled ? u"true"_s : u"false"_s)) {
         setError(tr(
             "Appearance settings could not be written. The previous preference remains active."));
         return false;
@@ -188,7 +190,7 @@ bool AppearanceModel::setReducesMotion(const bool enabled)
     if (enabled == m_reducesMotion) {
         return true;
     }
-    if (!store(motionKey, enabled ? QStringLiteral("true") : QStringLiteral("false"))) {
+    if (!store(motionKey, enabled ? u"true"_s : u"false"_s)) {
         setError(tr(
             "Motion settings could not be written. The previous choice remains active."));
         return false;
@@ -243,7 +245,7 @@ bool AppearanceModel::setSummaryFirst(const bool enabled)
     if (enabled == m_summaryFirst) {
         return true;
     }
-    if (!store(summaryKey, enabled ? QStringLiteral("true") : QStringLiteral("false"))) {
+    if (!store(summaryKey, enabled ? u"true"_s : u"false"_s)) {
         setError(tr(
             "Title settings could not be written. The previous choice remains active."));
         return false;

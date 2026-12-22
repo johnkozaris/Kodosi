@@ -24,18 +24,18 @@ using namespace chat;
 namespace {
 bool knownItem(const QJsonValue& value)
 {
-    static const QSet<QString> kinds { QStringLiteral("person"), QStringLiteral("text"), QStringLiteral("tool"),
-        QStringLiteral("pictures"), QStringLiteral("turn"), QStringLiteral("note"), QStringLiteral("reasoning"),
-        QStringLiteral("canvasFile"), QStringLiteral("sources") };
+    static const QSet<QString> kinds { u"person"_s, u"text"_s, u"tool"_s,
+        u"pictures"_s, u"turn"_s, u"note"_s, u"reasoning"_s,
+        u"canvasFile"_s, u"sources"_s };
     const auto item = value.toObject();
-    return item.value(QStringLiteral("id")).isString() && item.value(QStringLiteral("at")).isDouble()
+    return item.value(u"id"_s).isString() && item.value(u"at"_s).isDouble()
         && kinds.contains(kindOf(item));
 }
 
 bool knownState(const QJsonValue& value)
 {
-    static const QSet<QString> states { QStringLiteral("away"), QStringLiteral("idle"), QStringLiteral("working"),
-        QStringLiteral("asking") };
+    static const QSet<QString> states { u"away"_s, u"idle"_s, u"working"_s,
+        u"asking"_s };
     return states.contains(value.toString());
 }
 }
@@ -62,18 +62,18 @@ SessionChat::~SessionChat()
 
 QString SessionChat::state() const
 {
-    return m_chat ? m_chat->state : QStringLiteral("away");
+    return m_chat ? m_chat->state : u"away"_s;
 }
 
 bool SessionChat::working() const
 {
     const auto now = state();
-    return now == QStringLiteral("working") || now == QStringLiteral("asking");
+    return now == "working"_L1 || now == "asking"_L1;
 }
 
 bool SessionChat::canWrite() const
 {
-    return m_linked && state() != QStringLiteral("away");
+    return m_linked && state() != "away"_L1;
 }
 
 void SessionChat::watch(bool shown)
@@ -142,7 +142,7 @@ void SessionChat::releaseIdleHistory()
 
 void SessionChat::unqueue(const QString& id)
 {
-    request({ { QStringLiteral("do"), QStringLiteral("unqueue") }, { QStringLiteral("id"), id } });
+    request({ { u"do"_s, u"unqueue"_s }, { u"id"_s, id } });
 }
 
 bool SessionChat::handOff(const QString& sessionId)
@@ -151,21 +151,21 @@ bool SessionChat::handOff(const QString& sessionId)
             return text(peer.toObject(), "terminal") == sessionId;
         }))
         return false;
-    return request({ { QStringLiteral("do"), QStringLiteral("handOff") },
-        { QStringLiteral("destination"), m_chat->destination }, { QStringLiteral("terminal"), sessionId } });
+    return request({ { u"do"_s, u"handOff"_s },
+        { u"destination"_s, m_chat->destination }, { u"terminal"_s, sessionId } });
 }
 
 void SessionChat::stop()
 {
     if (canWrite() && working())
-        request({ { QStringLiteral("do"), QStringLiteral("stop") }, { QStringLiteral("destination"), m_chat->destination },
-            { QStringLiteral("revision"), static_cast<qint64>(m_chat->revision) } });
+        request({ { u"do"_s, u"stop"_s }, { u"destination"_s, m_chat->destination },
+            { u"revision"_s, static_cast<qint64>(m_chat->revision) } });
 }
 
 void SessionChat::askSettings()
 {
     if (canWrite())
-        request({ { QStringLiteral("do"), QStringLiteral("settings") }, { QStringLiteral("destination"), m_chat->destination } });
+        request({ { u"do"_s, u"settings"_s }, { u"destination"_s, m_chat->destination } });
 }
 
 void SessionChat::set(const QString& key, const QString& value)
@@ -174,13 +174,13 @@ void SessionChat::set(const QString& key, const QString& value)
         return;
     for (qsizetype index = 0; index < m_chat->settings.size(); ++index) {
         auto setting = m_chat->settings.at(index).toObject();
-        if (text(setting, "key") != key || setting.value(QStringLiteral("locked")).toBool())
+        if (text(setting, "key") != key || setting.value(u"locked"_s).toBool())
             continue;
-        if (!request({ { QStringLiteral("do"), QStringLiteral("set") }, { QStringLiteral("destination"), m_chat->destination },
-                { QStringLiteral("key"), key }, { QStringLiteral("value"), value } }))
+        if (!request({ { u"do"_s, u"set"_s }, { u"destination"_s, m_chat->destination },
+                { u"key"_s, key }, { u"value"_s, value } }))
             return;
-        setting.insert(QStringLiteral("value"), value);
-        setting.remove(QStringLiteral("refusal"));
+        setting.insert(u"value"_s, value);
+        setting.remove(u"refusal"_s);
         m_chat->settings.replace(index, setting);
         shape();
         return;
@@ -238,31 +238,31 @@ void SessionChat::renew()
 
 std::optional<SessionChat::Snapshot> SessionChat::snapshotFrom(const QJsonObject& value)
 {
-    const auto items = value.value(QStringLiteral("items"));
-    if (!value.value(QStringLiteral("revision")).isDouble() || !knownState(value.value(QStringLiteral("state")))
-        || !value.value(QStringLiteral("facts")).isObject() || !items.isArray())
+    const auto items = value.value(u"items"_s);
+    if (!value.value(u"revision"_s).isDouble() || !knownState(value.value(u"state"_s))
+        || !value.value(u"facts"_s).isObject() || !items.isArray())
         return std::nullopt;
     Snapshot chat;
     chat.destination = text(value, "destination");
     if (chat.destination.isEmpty())
         return std::nullopt;
-    chat.revision = static_cast<quint64>(value.value(QStringLiteral("revision")).toDouble());
-    chat.state = value.value(QStringLiteral("state")).toString();
-    chat.now = value.value(QStringLiteral("now")).toObject();
-    chat.facts = value.value(QStringLiteral("facts")).toObject();
-    chat.rows = value.value(QStringLiteral("rows")).toArray();
+    chat.revision = static_cast<quint64>(value.value(u"revision"_s).toDouble());
+    chat.state = value.value(u"state"_s).toString();
+    chat.now = value.value(u"now"_s).toObject();
+    chat.facts = value.value(u"facts"_s).toObject();
+    chat.rows = value.value(u"rows"_s).toArray();
     for (const auto& item : items.toArray()) {
         if (!knownItem(item))
             return std::nullopt;
         chat.items.append(item.toObject());
     }
-    chat.asks = value.value(QStringLiteral("asks")).toArray();
-    chat.queued = value.value(QStringLiteral("queued")).toArray();
-    chat.tasks = value.value(QStringLiteral("tasks")).toArray();
-    chat.helpers = value.value(QStringLiteral("helpers")).toArray();
-    chat.commands = value.value(QStringLiteral("commands")).toArray();
-    chat.settings = value.value(QStringLiteral("settings")).toArray();
-    chat.peers = value.value(QStringLiteral("peers")).toArray();
+    chat.asks = value.value(u"asks"_s).toArray();
+    chat.queued = value.value(u"queued"_s).toArray();
+    chat.tasks = value.value(u"tasks"_s).toArray();
+    chat.helpers = value.value(u"helpers"_s).toArray();
+    chat.commands = value.value(u"commands"_s).toArray();
+    chat.settings = value.value(u"settings"_s).toArray();
+    chat.peers = value.value(u"peers"_s).toArray();
     return chat;
 }
 
@@ -275,10 +275,10 @@ QJsonObject* SessionChat::Snapshot::lastItem(const QString& id)
 
 bool SessionChat::apply(Snapshot& chat, const QJsonObject& change)
 {
-    const auto kind = change.value(QStringLiteral("change")).toString();
-    if (kind == QStringLiteral("insert")) {
-        const auto index = change.value(QStringLiteral("index")).toInt(-1);
-        const auto items = change.value(QStringLiteral("items"));
+    const auto kind = change.value(u"change"_s).toString();
+    if (kind == "insert"_L1) {
+        const auto index = change.value(u"index"_s).toInt(-1);
+        const auto items = change.value(u"items"_s);
         if (index < 0 || index > chat.items.size() || !items.isArray())
             return false;
         const auto rows = items.toArray();
@@ -287,69 +287,69 @@ bool SessionChat::apply(Snapshot& chat, const QJsonObject& change)
         auto out = chat.items.insert(index, rows.size(), QJsonObject {});
         for (const auto& row : rows)
             *out++ = row.toObject();
-    } else if (kind == QStringLiteral("item")) {
-        const auto item = change.value(QStringLiteral("item"));
+    } else if (kind == "item"_L1) {
+        const auto item = change.value(u"item"_s);
         if (!knownItem(item))
             return false;
         if (auto* found = chat.lastItem(text(item.toObject(), "id")))
             *found = item.toObject();
         else
             chat.items.append(item.toObject());
-    } else if (kind == QStringLiteral("text")) {
+    } else if (kind == "text"_L1) {
         auto* item = chat.lastItem(text(change, "id"));
-        if (!item || (kindOf(*item) != QStringLiteral("text") && kindOf(*item) != QStringLiteral("reasoning")))
+        if (!item || (kindOf(*item) != "text"_L1 && kindOf(*item) != "reasoning"_L1))
             return false;
         auto values = body(*item);
-        values.insert(QStringLiteral("text"), text(values, "text") + text(change, "text"));
-        item->insert(QStringLiteral("body"), values);
-    } else if (kind == QStringLiteral("toolText")) {
+        values.insert(u"text"_s, text(values, "text") + text(change, "text"));
+        item->insert(u"body"_s, values);
+    } else if (kind == "toolText"_L1) {
         auto* item = chat.lastItem(text(change, "id"));
-        if (!item || kindOf(*item) != QStringLiteral("tool"))
+        if (!item || kindOf(*item) != "tool"_L1)
             return false;
         auto values = body(*item);
         auto tool = toolOf(*item);
-        auto detail = tool.value(QStringLiteral("detail")).toObject();
+        auto detail = tool.value(u"detail"_s).toObject();
         const auto shape = detailKind(tool);
-        if (shape != QStringLiteral("command") && shape != QStringLiteral("plan"))
+        if (shape != "command"_L1 && shape != "plan"_L1)
             return false;
-        const auto key = shape == QStringLiteral("command") ? QStringLiteral("output") : QStringLiteral("text");
+        const auto key = shape == "command"_L1 ? u"output"_s : u"text"_s;
         auto words = detail.value(key).toString() + text(change, "text");
-        if (const auto clip = change.value(QStringLiteral("clip")).toObject(); !clip.isEmpty()) {
-            const auto head = clip.value(QStringLiteral("head")).toInt(-1);
-            const auto tail = clip.value(QStringLiteral("tail")).toInt(-1);
+        if (const auto clip = change.value(u"clip"_s).toObject(); !clip.isEmpty()) {
+            const auto head = clip.value(u"head"_s).toInt(-1);
+            const auto tail = clip.value(u"tail"_s).toInt(-1);
             if (head < 0 || tail < 0 || head > words.size() - tail)
                 return false;
             words = words.left(head) + text(clip, "separator") + words.right(tail);
         }
         detail.insert(key, words);
-        tool.insert(QStringLiteral("detail"), detail);
-        values.insert(QStringLiteral("tool"), tool);
-        item->insert(QStringLiteral("body"), values);
-    } else if (kind == QStringLiteral("remove")) {
+        tool.insert(u"detail"_s, detail);
+        values.insert(u"tool"_s, tool);
+        item->insert(u"body"_s, values);
+    } else if (kind == "remove"_L1) {
         const auto id = text(change, "id");
         chat.items.removeIf([&id](const QJsonObject& item) { return text(item, "id") == id; });
-    } else if (kind == QStringLiteral("asks")) {
-        chat.asks = change.value(QStringLiteral("asks")).toArray();
-    } else if (kind == QStringLiteral("queued")) {
-        chat.queued = change.value(QStringLiteral("queued")).toArray();
-    } else if (kind == QStringLiteral("tasks")) {
-        chat.tasks = change.value(QStringLiteral("tasks")).toArray();
-    } else if (kind == QStringLiteral("helpers")) {
-        chat.helpers = change.value(QStringLiteral("helpers")).toArray();
-    } else if (kind == QStringLiteral("commands")) {
-        chat.commands = change.value(QStringLiteral("commands")).toArray();
-    } else if (kind == QStringLiteral("settings")) {
-        chat.settings = change.value(QStringLiteral("settings")).toArray();
-    } else if (kind == QStringLiteral("peers")) {
-        chat.peers = change.value(QStringLiteral("peers")).toArray();
-    } else if (kind == QStringLiteral("facts")) {
-        chat.facts = change.value(QStringLiteral("facts")).toObject();
-    } else if (kind == QStringLiteral("state")) {
-        if (!knownState(change.value(QStringLiteral("state"))))
+    } else if (kind == "asks"_L1) {
+        chat.asks = change.value(u"asks"_s).toArray();
+    } else if (kind == "queued"_L1) {
+        chat.queued = change.value(u"queued"_s).toArray();
+    } else if (kind == "tasks"_L1) {
+        chat.tasks = change.value(u"tasks"_s).toArray();
+    } else if (kind == "helpers"_L1) {
+        chat.helpers = change.value(u"helpers"_s).toArray();
+    } else if (kind == "commands"_L1) {
+        chat.commands = change.value(u"commands"_s).toArray();
+    } else if (kind == "settings"_L1) {
+        chat.settings = change.value(u"settings"_s).toArray();
+    } else if (kind == "peers"_L1) {
+        chat.peers = change.value(u"peers"_s).toArray();
+    } else if (kind == "facts"_L1) {
+        chat.facts = change.value(u"facts"_s).toObject();
+    } else if (kind == "state"_L1) {
+        if (!knownState(change.value(u"state"_s)))
             return false;
-        chat.state = change.value(QStringLiteral("state")).toString();
-        chat.now = change.value(QStringLiteral("now")).toObject();
-    } else if (kind == QStringLiteral("reset")) {
+        chat.state = change.value(u"state"_s).toString();
+        chat.now = change.value(u"now"_s).toObject();
+    } else if (kind == "reset"_L1) {
         chat.destination = text(change, "destination");
         if (chat.destination.isEmpty())
             return false;
@@ -372,7 +372,7 @@ void SessionChat::receive(const QByteArray& frame)
         if (!m_awaitsSnapshot)
             renew();
     };
-    if (value.contains(QStringLiteral("answerRejected"))) {
+    if (value.contains(u"answerRejected"_s)) {
         const auto id = text(value, "answerRejected");
         const auto reply = std::ranges::find_if(m_replies, [&id](const Reply& entry) { return text(entry.question, "id") == id; });
         if (m_awaitsSnapshot || reply == m_replies.end() || reply->state != Reply::State::Sent)
@@ -381,12 +381,12 @@ void SessionChat::receive(const QByteArray& frame)
         refreshQuestion();
         return;
     }
-    if (value.contains(QStringLiteral("draft"))) {
-        m_storedDraft = value.value(QStringLiteral("draft")).toObject();
+    if (value.contains(u"draft"_s)) {
+        m_storedDraft = value.value(u"draft"_s).toObject();
         return;
     }
-    if (value.contains(QStringLiteral("snapshot"))) {
-        auto chat = snapshotFrom(value.value(QStringLiteral("snapshot")).toObject());
+    if (value.contains(u"snapshot"_s)) {
+        auto chat = snapshotFrom(value.value(u"snapshot"_s).toObject());
         if (!chat) {
             unreadable();
             return;
@@ -403,13 +403,13 @@ void SessionChat::receive(const QByteArray& frame)
         emit renewed();
         return;
     }
-    const auto update = value.value(QStringLiteral("update")).toObject();
-    const auto changes = update.value(QStringLiteral("changes"));
-    if (!update.value(QStringLiteral("revision")).isDouble() || !changes.isArray()) {
+    const auto update = value.value(u"update"_s).toObject();
+    const auto changes = update.value(u"changes"_s);
+    if (!update.value(u"revision"_s).isDouble() || !changes.isArray()) {
         unreadable();
         return;
     }
-    const auto revision = static_cast<quint64>(update.value(QStringLiteral("revision")).toDouble());
+    const auto revision = static_cast<quint64>(update.value(u"revision"_s).toDouble());
     if (m_awaitsSnapshot || !m_chat || revision <= m_chat->revision)
         return;
     if (revision != m_chat->revision + 1) {
@@ -417,7 +417,7 @@ void SessionChat::receive(const QByteArray& frame)
         return;
     }
     const auto listed = changes.toArray();
-    const auto outline = update.value(QStringLiteral("outline")).toObject();
+    const auto outline = update.value(u"outline"_s).toObject();
     if (outline.isEmpty() && grows(listed)) {
         for (const auto& value : listed) {
             const auto change = value.toObject();
@@ -441,20 +441,20 @@ void SessionChat::receive(const QByteArray& frame)
         }
     }
     if (!outline.isEmpty()) {
-        const auto from = outline.value(QStringLiteral("from")).toInt(-1);
-        if (from < 0 || from > chat.rows.size() || !outline.value(QStringLiteral("rows")).isArray()) {
+        const auto from = outline.value(u"from"_s).toInt(-1);
+        if (from < 0 || from > chat.rows.size() || !outline.value(u"rows"_s).isArray()) {
             unreadable();
             return;
         }
         while (chat.rows.size() > from)
             chat.rows.removeLast();
-        for (const auto& row : outline.value(QStringLiteral("rows")).toArray())
+        for (const auto& row : outline.value(u"rows"_s).toArray())
             chat.rows.append(row);
     }
     chat.revision = revision;
     const bool stateMoved = chat.state != m_chat->state;
     const bool questionsChanged = chat.asks != m_chat->asks || chat.destination != m_chat->destination;
-    const bool folderChanged = chat.facts.value(QStringLiteral("folder")) != m_chat->facts.value(QStringLiteral("folder"));
+    const bool folderChanged = chat.facts.value(u"folder"_s) != m_chat->facts.value(u"folder"_s);
     m_chat = std::move(chat);
     followDraft();
     if (questionsChanged)
@@ -471,7 +471,7 @@ bool SessionChat::grows(const QJsonArray& changes) const
     for (const auto& value : changes) {
         const auto change = value.toObject();
         const auto kind = text(change, "change");
-        if (kind != QStringLiteral("text") && kind != QStringLiteral("toolText"))
+        if (kind != "text"_L1 && kind != "toolText"_L1)
             return false;
         if (!m_needsShape && !m_written.contains(text(change, "id")))
             return false;

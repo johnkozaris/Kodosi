@@ -30,7 +30,7 @@ bool SessionChat::waitingForAgent() const
 
 bool SessionChat::acceptsWords() const
 {
-    return asking() && kindOf(m_replies.at(m_current).question) != QStringLiteral("terminal");
+    return asking() && kindOf(m_replies.at(m_current).question) != "terminal"_L1;
 }
 
 bool SessionChat::unconfirmed() const
@@ -45,7 +45,7 @@ QVariantMap SessionChat::picks() const
 
 void SessionChat::pick(quint32 version, int index, const QStringList& values)
 {
-    if (version != m_askVersion || !m_visible || !asking() || index < 0 || index >= m_ask.value(QStringLiteral("questions")).toList().size())
+    if (version != m_askVersion || !m_visible || !asking() || index < 0 || index >= m_ask.value(u"questions"_s).toList().size())
         return;
     m_replies[m_current].picks.insert(QString::number(index), values);
     emit picksChanged();
@@ -77,12 +77,12 @@ SessionChat::Draft SessionChat::Draft::inserted(const QString& words)
 
 SessionChat::Draft SessionChat::Draft::stored(const QJsonObject& value)
 {
-    return { value.value(QStringLiteral("text")).toString(), value.value(QStringLiteral("literal")).toBool() };
+    return { value.value(u"text"_s).toString(), value.value(u"literal"_s).toBool() };
 }
 
 QJsonObject SessionChat::Draft::json() const
 {
-    return { { QStringLiteral("text"), text }, { QStringLiteral("literal"), literal } };
+    return { { u"text"_s, text }, { u"literal"_s, literal } };
 }
 
 void SessionChat::changeDraft(Draft draft, bool save)
@@ -131,7 +131,7 @@ void SessionChat::followDraft()
     if (key == m_draftKey)
         return;
     const auto stored = std::exchange(m_storedDraft, {});
-    const auto kept = text(stored, "key") == key ? Draft::stored(stored.value(QStringLiteral("draft")).toObject()) : Draft {};
+    const auto kept = text(stored, "key") == key ? Draft::stored(stored.value(u"draft"_s).toObject()) : Draft {};
     auto next = kept;
     // What was begun before the chat knew its conversation joins the unsent message of that conversation.
     if (m_draftKey.isEmpty() && !m_draft.text.isEmpty())
@@ -153,7 +153,7 @@ bool SessionChat::submit()
     if (!canWrite() || sending())
         return false;
     if (asking())
-        return !words.isEmpty() && sendAnswer({ { QStringLiteral("kind"), QStringLiteral("deny") }, { QStringLiteral("text"), words } });
+        return !words.isEmpty() && sendAnswer({ { u"kind"_s, u"deny"_s }, { u"text"_s, words } });
     if ((words.isEmpty() && m_attachments.empty()) || m_attachments.preparing() > 0 || !m_documents || m_pipe.isEmpty())
         return false;
     const auto attached = m_attachments.contents();
@@ -261,17 +261,17 @@ bool SessionChat::sendAnswer(const QVariantMap& answer)
         return false;
     auto& reply = m_replies[m_current];
     const auto ask = text(reply.question, "id");
-    const auto kind = answer.value(QStringLiteral("kind")).toString();
-    QJsonObject given { { QStringLiteral("kind"), kind } };
-    if (kind == QStringLiteral("deny") && !answer.value(QStringLiteral("text")).toString().isEmpty())
-        given.insert(QStringLiteral("text"), answer.value(QStringLiteral("text")).toString());
-    else if (kind == QStringLiteral("answers"))
-        given.insert(QStringLiteral("answers"), QJsonArray::fromVariantList(answer.value(QStringLiteral("answers")).toList()));
-    else if (kind == QStringLiteral("plan"))
-        given.insert(QStringLiteral("choice"), answer.value(QStringLiteral("choice")).toString());
-    else if (kind != QStringLiteral("allow") && kind != QStringLiteral("always") && kind != QStringLiteral("deny"))
+    const auto kind = answer.value(u"kind"_s).toString();
+    QJsonObject given { { u"kind"_s, kind } };
+    if (kind == "deny"_L1 && !answer.value(u"text"_s).toString().isEmpty())
+        given.insert(u"text"_s, answer.value(u"text"_s).toString());
+    else if (kind == "answers"_L1)
+        given.insert(u"answers"_s, QJsonArray::fromVariantList(answer.value(u"answers"_s).toList()));
+    else if (kind == "plan"_L1)
+        given.insert(u"choice"_s, answer.value(u"choice"_s).toString());
+    else if (kind != "allow"_L1 && kind != "always"_L1 && kind != "deny"_L1)
         return false;
-    const bool sent = request({ { QStringLiteral("do"), QStringLiteral("answer") }, { QStringLiteral("ask"), ask }, { QStringLiteral("answer"), given } });
+    const bool sent = request({ { u"do"_s, u"answer"_s }, { u"ask"_s, ask }, { u"answer"_s, given } });
     reply.state = sent ? Reply::State::Sent : Reply::State::Unconfirmed;
     if (sent) {
         // Only a denial carries the typed words. With any other answer they stay, for the message.
@@ -324,8 +324,8 @@ QString SessionChat::control(const QString& draft) const
     const auto name = words.sliced(1);
     for (const auto& command : m_commands) {
         const auto values = command.toMap();
-        if (values.value(QStringLiteral("name")).toString() == name)
-            return values.value(QStringLiteral("opens")).toString();
+        if (values.value(u"name"_s).toString() == name)
+            return values.value(u"opens"_s).toString();
     }
     return {};
 }

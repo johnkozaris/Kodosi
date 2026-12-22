@@ -20,6 +20,8 @@
 #include <optional>
 #include <utility>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 
 class DecodedPictures {
@@ -40,11 +42,11 @@ struct AskedPicture {
 
     [[nodiscard]] QString key() const
     {
-        return QStringLiteral("%1/%2/%3/%4x%5/%6")
-            .arg(sessionId, name, smallCopy ? QStringLiteral("small") : QStringLiteral("full"))
+        return u"%1/%2/%3/%4x%5/%6"_s
+            .arg(sessionId, name, smallCopy ? u"small"_s : u"full"_s)
             .arg(size.width())
             .arg(size.height())
-            .arg(corner ? QString::number(*corner) : QStringLiteral("fit"));
+            .arg(corner ? QString::number(*corner) : u"fit"_s);
     }
 };
 
@@ -53,13 +55,13 @@ std::optional<AskedPicture> askedPicture(const QString& id, const QSize& size)
     const auto query = id.indexOf(u'?');
     const auto parts = (query < 0 ? id : id.first(query)).split(u'/');
     if (parts.size() != 3 || parts.at(0).isEmpty() || parts.at(2).isEmpty()
-        || (parts.at(1) != QStringLiteral("small") && parts.at(1) != QStringLiteral("full")))
+        || (parts.at(1) != "small"_L1 && parts.at(1) != "full"_L1))
         return std::nullopt;
-    AskedPicture asked { .sessionId = parts.at(0), .name = parts.at(2), .smallCopy = parts.at(1) == QStringLiteral("small"),
+    AskedPicture asked { .sessionId = parts.at(0), .name = parts.at(2), .smallCopy = parts.at(1) == "small"_L1,
         .size = size, .corner = std::nullopt };
     if (query >= 0) {
         bool number = false;
-        const auto corner = QUrlQuery(id.sliced(query + 1)).queryItemValue(QStringLiteral("corner")).toDouble(&number);
+        const auto corner = QUrlQuery(id.sliced(query + 1)).queryItemValue(u"corner"_s).toDouble(&number);
         if (number && corner >= 0)
             asked.corner = std::min(corner, 0.5);
     }
@@ -146,7 +148,7 @@ public:
     }
     [[nodiscard]] QString errorString() const override
     {
-        return m_picture.isNull() ? QStringLiteral("The chat did not give this picture.") : QString {};
+        return m_picture.isNull() ? u"The chat did not give this picture."_s : QString {};
     }
 
 private:

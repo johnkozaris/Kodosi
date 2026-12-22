@@ -30,7 +30,7 @@ QString notificationPlainText(
             || category == QChar::Other_Format
             || category == QChar::Separator_Line
             || category == QChar::Separator_Paragraph) {
-            result.append(QLatin1Char(' '));
+            result.append(u' ');
         } else {
             result.append(QString::fromUcs4(&codePoint, 1));
         }

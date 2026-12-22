@@ -2,6 +2,8 @@
 
 #include <QUuid>
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 
@@ -63,7 +65,7 @@ DeepLinkParseResult DeepLinkRouter::parse(const QStringView rawUrl)
     const auto schemeSeparator = rawUrl.indexOf(u"://");
     if (schemeSeparator <= 0
         || rawUrl.first(schemeSeparator).compare(
-               QStringLiteral("kodosi"),
+               u"kodosi"_s,
                Qt::CaseInsensitive)
             != 0) {
         return failure(DeepLinkParseError::UnsupportedRoute);
@@ -71,7 +73,7 @@ DeepLinkParseResult DeepLinkRouter::parse(const QStringView rawUrl)
     auto remainder = rawUrl.sliced(schemeSeparator + 3);
     const auto slash = remainder.indexOf(u'/');
     const auto route = slash < 0 ? QStringView() : remainder.first(slash);
-    if (route != QStringLiteral("session") && route != QStringLiteral("notification")) {
+    if (route != "session"_L1 && route != "notification"_L1) {
         return failure(DeepLinkParseError::UnsupportedRoute);
     }
     remainder = remainder.sliced(slash + 1);
@@ -87,14 +89,14 @@ DeepLinkParseResult DeepLinkRouter::parse(const QStringView rawUrl)
     return {
         .destination = DeepLinkDestination {
             .sessionId = std::move(*session),
-            .notification = route == QStringLiteral("notification"),
+            .notification = route == "notification"_L1,
         },
     };
 }
 
 QString DeepLinkRouter::url(const DeepLinkDestination& destination)
 {
-    return (destination.notification ? QStringLiteral("kodosi://notification/") : QStringLiteral("kodosi://session/"))
+    return (destination.notification ? u"kodosi://notification/"_s : u"kodosi://session/"_s)
         + destination.sessionId;
 }
 

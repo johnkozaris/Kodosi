@@ -28,6 +28,8 @@
 #include <unistd.h>
 #endif
 
+using namespace Qt::StringLiterals;
+
 namespace kodosi {
 namespace {
 #ifdef Q_OS_LINUX
@@ -75,16 +77,16 @@ struct Bundle {
     QByteArray policy;
 };
 const std::array bundles {
-    Bundle { QByteArrayLiteral("kodosi-document"), QStringLiteral("DocumentViews"),
-        QByteArrayLiteral("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; "
+    Bundle { "kodosi-document"_ba, u"DocumentViews"_s,
+        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; "
                           "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; "
-                          "connect-src 'self'; form-action 'none'; base-uri 'none'") },
-    Bundle { QByteArrayLiteral("kodosi-notes"), QStringLiteral("NotesViews"),
-        QByteArrayLiteral("default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
+                          "connect-src 'self'; form-action 'none'; base-uri 'none'"_ba },
+    Bundle { "kodosi-notes"_ba, u"NotesViews"_s,
+        "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
                           "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; form-action 'none'; "
-                          "base-uri 'none'") },
+                          "base-uri 'none'"_ba },
 };
-const auto scheme = QByteArrayLiteral("kodosi-canvas");
+const auto scheme = "kodosi-canvas"_ba;
 const auto policy = QByteArrayLiteral(
     "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
     "font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'");
@@ -99,15 +101,15 @@ public:
 
     void requestStarted(QWebEngineUrlRequestJob* job) override
     {
-        const auto page = job->requestMethod() == QByteArrayLiteral("GET") ? m_files.published(job->requestUrl())
+        const auto page = job->requestMethod() == "GET"_ba ? m_files.published(job->requestUrl())
                                                                            : std::nullopt;
         if (!page) {
             job->fail(QWebEngineUrlRequestJob::UrlNotFound);
             return;
         }
-        QMultiMap<QByteArray, QByteArray> headers { { QByteArrayLiteral("Cache-Control"), QByteArrayLiteral("no-store") } };
+        QMultiMap<QByteArray, QByteArray> headers { { "Cache-Control"_ba, "no-store"_ba } };
         if (page->first.startsWith("text/html"))
-            headers.insert(QByteArrayLiteral("Content-Security-Policy"), policy);
+            headers.insert("Content-Security-Policy"_ba, policy);
         job->setAdditionalResponseHeaders(headers);
         auto* content = new QBuffer(job);
         content->setData(page->second);
@@ -131,17 +133,17 @@ public:
     {
         const auto url = job->requestUrl();
         const auto path = QDir::cleanPath(m_root.filePath(url.path().mid(1)));
-        if (job->requestMethod() != QByteArrayLiteral("GET") || !path.startsWith(m_root.path() + u'/')) {
+        if (job->requestMethod() != "GET"_ba || !path.startsWith(m_root.path() + u'/')) {
             job->fail(QWebEngineUrlRequestJob::UrlNotFound);
             return;
         }
-        const bool font = url.path() == QStringLiteral("/fonts/") + url.fileName() && path.endsWith(QStringLiteral(".otf"));
-        auto* file = new QFile(font ? QStringLiteral(":/kodosi/fonts/KodosiNF-") + url.fileName() : path, job);
+        const bool font = url.path() == "/fonts/"_L1 + url.fileName() && path.endsWith(".otf"_L1);
+        auto* file = new QFile(font ? u":/kodosi/fonts/KodosiNF-"_s + url.fileName() : path, job);
         if (!file->open(QIODevice::ReadOnly)) {
             job->fail(QWebEngineUrlRequestJob::UrlNotFound);
             return;
         }
-        job->setAdditionalResponseHeaders({ { QByteArrayLiteral("Content-Security-Policy"), m_policy } });
+        job->setAdditionalResponseHeaders({ { "Content-Security-Policy"_ba, m_policy } });
         job->reply(typeOf(path), file);
     }
 
@@ -149,17 +151,17 @@ private:
     static QByteArray typeOf(const QString& path)
     {
         static const QHash<QString, QByteArray> types {
-            { QStringLiteral("html"), QByteArrayLiteral("text/html; charset=utf-8") },
-            { QStringLiteral("js"), QByteArrayLiteral("text/javascript") },
-            { QStringLiteral("mjs"), QByteArrayLiteral("text/javascript") },
-            { QStringLiteral("css"), QByteArrayLiteral("text/css") },
-            { QStringLiteral("wasm"), QByteArrayLiteral("application/wasm") },
-            { QStringLiteral("json"), QByteArrayLiteral("application/json") },
-            { QStringLiteral("svg"), QByteArrayLiteral("image/svg+xml") },
-            { QStringLiteral("woff2"), QByteArrayLiteral("font/woff2") },
-            { QStringLiteral("otf"), QByteArrayLiteral("font/otf") },
+            { u"html"_s, "text/html; charset=utf-8"_ba },
+            { u"js"_s, "text/javascript"_ba },
+            { u"mjs"_s, "text/javascript"_ba },
+            { u"css"_s, "text/css"_ba },
+            { u"wasm"_s, "application/wasm"_ba },
+            { u"json"_s, "application/json"_ba },
+            { u"svg"_s, "image/svg+xml"_ba },
+            { u"woff2"_s, "font/woff2"_ba },
+            { u"otf"_s, "font/otf"_ba },
         };
-        return types.value(QFileInfo(path).suffix(), QByteArrayLiteral("application/octet-stream"));
+        return types.value(QFileInfo(path).suffix(), "application/octet-stream"_ba);
     }
 
     QDir m_root;

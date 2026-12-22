@@ -43,7 +43,7 @@ CellMetrics metrics(const QFont& font, const qreal lineHeight, const qreal devic
     const auto baseHeight = devicePixels(fontMetrics.height());
     const auto height = devicePixels(baseHeight * terminalLineHeights.clamp(lineHeight));
     return {
-        devicePixels(fontMetrics.horizontalAdvance(QLatin1Char('M'))),
+        devicePixels(fontMetrics.horizontalAdvance(u'M')),
         height,
         std::round((fontMetrics.ascent() + ((height - baseHeight) / 2.0)) * ratio) / ratio,
     };
