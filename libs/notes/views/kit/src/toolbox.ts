@@ -372,14 +372,15 @@ export class Toolbox {
   private drawShapePopover(): void {
     const row = make("div", "shape-row");
     for (const shape of SHAPES) {
-      const btn = iconButton("tool shape-choice", shape.icon, shape.name());
-      btn.append(make("span", "", btn.title));
+      const name = shape.name();
+      const btn = iconButton("tool shape-choice", shape.icon, name);
+      btn.append(make("span", "", name));
       btn.setAttribute("aria-pressed", String(shape === this.activeShape));
       btn.addEventListener("click", () => {
         this.activeShape = shape;
         const key = this.keys.get("shape")!;
         key.replaceChildren(icon(shape.icon));
-        label(key, btn.title);
+        label(key, name);
         this.shapePopover.hidePopover();
         this.select("shape");
       });

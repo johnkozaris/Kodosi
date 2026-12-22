@@ -100,6 +100,28 @@ interface Hooks {
 
 const BLANK: Body = { text: "", ink: {}, files: {} };
 
+function withoutMissingFiles(body: Body, ids: readonly string[]): Body {
+  const missing = new Set(ids.filter((id) => Object.hasOwn(body.files, id)));
+  if (!missing.size) return body;
+  const files = { ...body.files };
+  const ink = { ...body.ink };
+  for (const id of missing) {
+    delete files[id];
+    delete ink[`file:${id}`];
+  }
+  // Only remove actual attachment rows. Reprinting the page would rewrite unrelated Markdown.
+  const removed = new Set<number>();
+  const before = parse(body.text, false, (id, row) => {
+    if (missing.has(id)) removed.add(row);
+  });
+  const text = body.text
+    .split("\n")
+    .filter((_, row) => !removed.has(row))
+    .join("\n");
+  if (ink[PAGE]) ink[PAGE] = reanchor(ink[PAGE], before, parse(text, false));
+  return { text, files, ink };
+}
+
 function canRollBack(before: Body, after: Body, change: Changes): boolean {
   if (!change.ink) return true;
   if (change.files) return false;
@@ -265,6 +287,7 @@ export class Book {
     string,
     {
       version: number;
+      files: Readonly<Record<string, FileMeta>>;
       resolve: (ok: boolean) => void;
       timer: ReturnType<typeof setTimeout>;
     }[]
@@ -483,12 +506,17 @@ export class Book {
     if (failed) this.hooks.unsaved(leaf);
   }
 
-  private settleSaveWaiters(leaf: string, version: number, ok: boolean): void {
+  private settleSaveWaiters(
+    leaf: string,
+    version: number,
+    ok: boolean,
+    missing?: readonly string[],
+  ): void {
     const waiters = this.pendingSaveWaiters.get(leaf);
     if (!waiters) return;
     const remaining: typeof waiters = [];
     for (const w of waiters) {
-      if (w.version <= version) {
+      if (w.version <= version && (!missing || missing.some((id) => Object.hasOwn(w.files, id)))) {
         clearTimeout(w.timer);
         w.resolve(ok);
       } else {
@@ -533,6 +561,7 @@ export class Book {
   }
 
   dropFile(id: string): void {
+    for (const draft of this.drafts.values()) if (Object.hasOwn(draft.body.files, id)) return;
     this.uncacheFile(id);
     this.locallyRemovedFiles.delete(id);
     this.requestedFiles.delete(id);
@@ -554,6 +583,7 @@ export class Book {
     return new Promise((resolve) => {
       const entry = {
         version,
+        files,
         resolve: (ok: boolean) => resolve(ok ? "saved" : "rejected"),
         timer: setTimeout(() => {
           const list = this.pendingSaveWaiters.get(leaf);
@@ -988,11 +1018,13 @@ export class Book {
         }
         break;
       }
+      case "missingFiles":
       case "full":
       case "rebase": {
         const { leaf, seq, epoch, rev, seen, body } = message;
         const draft = this.drafts.get(leaf);
-        if (!draft || draft.flights.at(-1)?.edit.seq !== seq) break;
+        const flight = draft?.flights.at(-1);
+        if (!draft || flight?.edit.seq !== seq) break;
         if (seen >= seq) {
           this.take({ type: "saved", to: this.view, epoch, leaf, seq, rev, body });
           break;
@@ -1001,21 +1033,28 @@ export class Book {
         this.answered(leaf, draft);
         const from = draft.flights.find((f) => f.edit.seq === seen)?.body ?? draft.origin.body;
         this.leaves.set(leaf, { epoch, rev, body });
+        if (message.type === "missingFiles") {
+          draft.body = withoutMissingFiles(draft.body, message.ids);
+          this.settleSaveWaiters(leaf, flight.version, false, message.ids);
+          this.hooks.missingFiles(leaf);
+        }
         const refused = message.type === "full" && (!draft.pending || draft.fullRebased);
         const next = changes(from, draft.body);
-        if (refused && canRollBack(from, draft.body, next)) {
+        const restored = message.type === "missingFiles" && !next.text && !next.ink && !next.files;
+        if (restored || (refused && canRollBack(from, draft.body, next))) {
           this.forget(leaf);
-          this.settleSaveWaiters(leaf, draft.version, false);
+          this.settleSaveWaiters(leaf, draft.version, restored);
           this.hooks.changed(leaf);
-          this.hooks.full(leaf);
+          if (refused) this.hooks.full(leaf);
           break;
         }
         draft.origin = { epoch, base: rev, body: from, restore: changes(body, from) };
-        draft.retrySeq = seq;
+        draft.retrySeq = message.type === "missingFiles" ? undefined : seq;
         draft.next = next;
         draft.pending = true;
         draft.flights.length = 0;
         if (message.type === "full") draft.fullRebased = true;
+        if (message.type === "missingFiles") this.hooks.changed(leaf);
         if (refused) {
           this.failed.add(leaf);
           this.settleSaveWaiters(leaf, draft.version, false);
@@ -1023,20 +1062,6 @@ export class Book {
         } else {
           this.flush(leaf);
         }
-        break;
-      }
-      case "missingFiles": {
-        const draft = this.drafts.get(message.leaf);
-        if (!draft || draft.flights.at(-1)?.edit.seq !== message.seq) break;
-        this.leaves.set(message.leaf, {
-          epoch: message.epoch,
-          rev: message.rev,
-          body: message.body,
-        });
-        this.forget(message.leaf);
-        this.settleSaveWaiters(message.leaf, draft.version, false);
-        this.hooks.changed(message.leaf);
-        this.hooks.missingFiles(message.leaf);
         break;
       }
       case "pages": {

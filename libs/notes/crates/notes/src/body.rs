@@ -139,9 +139,17 @@ pub(crate) struct Task<'a> {
 pub(crate) fn task(line: &str) -> Option<Task<'_>> {
     let trimmed = line.trim_start_matches([' ', '\t']);
     let indent = &line[..line.len() - trimmed.len()];
-    let (done, words) = match trimmed.strip_prefix(OPEN) {
+    let item = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .unwrap_or(trimmed);
+    let (done, words) = match item.strip_prefix(OPEN) {
         Some(words) => (false, words),
-        None => (true, trimmed.strip_prefix(DONE)?),
+        None => (
+            true,
+            item.strip_prefix(DONE)
+                .or_else(|| item.strip_prefix("[X] "))?,
+        ),
     };
     Some(Task {
         indent,

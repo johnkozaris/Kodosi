@@ -36,8 +36,7 @@ const OPEN = "[ ] ";
 const DONE = "[x] ";
 const DRAWING = /^!\[\]\(ink:([A-Za-z0-9-]+)\)$/;
 const ATTACHMENT = /^!\[\]\(file:([A-Za-z0-9-]+)\)$/;
-const TASK = /^(?:\[[ x]\]|[-*] \[[ xX]\]) /;
-const TYPED_TASK = /^(?:[-*] )?\[[ xX]?\] /;
+const TASK = /^(?:[-*] )?\[([ xX]?)\] /;
 const TYPED_OL = /^(\d+)\. /;
 const TABLE_ROW = /^\s*\|.+\|\s*$/;
 export const TABLE_RULE = /^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/;
@@ -66,9 +65,9 @@ function withIndent({ indent: _, ...line }: Line, indent: number): Line {
 function prefixed(raw: string, tasks: boolean, typing: boolean): Line | undefined {
   if (tasks) {
     const { indent, rest } = typing ? { indent: 0, rest: raw } : leadIndent(raw);
-    const task = (typing ? TYPED_TASK : TASK).exec(rest);
-    if (task) {
-      const kind = /[xX]/.test(task[0]) ? "done" : "open";
+    const task = TASK.exec(rest);
+    if (task && (typing || task[1])) {
+      const kind = task[1]?.toLowerCase() === "x" ? "done" : "open";
       return withIndent({ kind, text: rest.slice(task[0].length) }, indent);
     }
     if (rest.startsWith("- ") || rest.startsWith("* ")) {
@@ -128,7 +127,11 @@ export function printSingleLine(line: Line): string {
   }
 }
 
-export function parse(text: string, tasks = true): Line[] {
+export function parse(
+  text: string,
+  tasks = true,
+  fileAt?: (id: string, row: number) => void,
+): Line[] {
   const rawLines = text.split("\n");
   const out: Line[] = [];
   let i = 0;
@@ -159,7 +162,9 @@ export function parse(text: string, tasks = true): Line[] {
         continue;
       }
     }
-    out.push(parseSingleLine(raw, tasks));
+    const line = parseSingleLine(raw, tasks);
+    if (line.kind === "file") fileAt?.(line.text, i);
+    out.push(line);
     i += 1;
   }
   return out;

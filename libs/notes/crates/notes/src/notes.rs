@@ -364,7 +364,11 @@ impl Notes {
                 mime,
                 size,
                 data,
-            } => self.put_file(view, &id, name, mime, size, data, &mut out)?,
+            } => out.push(ToView::FileSaved {
+                to: view,
+                ok: self.put_file(&id, name, mime, size, data)?,
+                id,
+            }),
             ToNotes::GetFile { view, id } => self.get_file(view, &id, &mut out),
             ToNotes::Artwork(request) => {
                 return Ok(Answer {
@@ -538,6 +542,12 @@ impl Notes {
         let Some(theirs) = Unit::decode(bytes) else {
             return Ok(Vec::new());
         };
+        if let Unit::File { size, data, .. } = &theirs
+            && theirs != blank
+            && !valid_file(*size, data)
+        {
+            return Ok(Vec::new());
+        }
         if std::mem::discriminant(&theirs) != std::mem::discriminant(&blank)
             || theirs
                 .blocks()
@@ -1120,17 +1130,21 @@ impl Notes {
             });
             return Ok(());
         };
-        let Some(staged_files) = self.stage_reclaimed_files(&now, &prepared.body) else {
-            out.push(ToView::MissingFiles {
-                to: view,
-                leaf: leaf.to_owned(),
-                seq,
-                epoch: self.epoch.clone(),
-                seen,
-                rev,
-                body: now,
-            });
-            return Ok(());
+        let staged_files = match self.stage_reclaimed_files(&now, &prepared.body) {
+            Ok(staged) => staged,
+            Err(ids) => {
+                out.push(ToView::MissingFiles {
+                    to: view,
+                    leaf: leaf.to_owned(),
+                    seq,
+                    epoch: self.epoch.clone(),
+                    seen,
+                    rev,
+                    body: now,
+                    ids,
+                });
+                return Ok(());
+            }
         };
         let merged = prepared.body.clone();
         let restored_files = self.commit_reclaimed_files(staged_files)?;
@@ -1409,8 +1423,13 @@ impl Notes {
         })
     }
 
-    fn stage_reclaimed_files(&self, now: &Body, merged: &Body) -> Option<Vec<(String, Unit)>> {
+    fn stage_reclaimed_files(
+        &self,
+        now: &Body,
+        merged: &Body,
+    ) -> Result<Vec<(String, Unit)>, Vec<String>> {
         let mut staged = Vec::new();
+        let mut missing = Vec::new();
         for (id, meta) in &merged.files {
             if now.files.contains_key(id) {
                 continue;
@@ -1428,9 +1447,13 @@ impl Notes {
             if meta.local_path.is_some() && unit.is_none() {
                 continue;
             }
-            return None;
+            missing.push(id.clone());
         }
-        Some(staged)
+        if missing.is_empty() {
+            Ok(staged)
+        } else {
+            Err(missing)
+        }
     }
 
     fn commit_reclaimed_files(&mut self, staged: Vec<(String, Unit)>) -> io::Result<Vec<String>> {
@@ -1491,37 +1514,18 @@ impl Notes {
 
     fn put_file(
         &mut self,
-        view: String,
         id: &str,
         name: String,
         mime: String,
         size: u64,
         data: String,
-        out: &mut Vec<ToView>,
-    ) -> io::Result<()> {
+    ) -> io::Result<bool> {
         let unit_name = format!("file:{id}");
         let Some(blank) = Unit::blank(&unit_name) else {
-            out.push(ToView::FileSaved {
-                to: view,
-                id: id.to_owned(),
-                ok: false,
-            });
-            return Ok(());
+            return Ok(false);
         };
-        let max_base64 = MOST_FILE_BYTES.div_ceil(3) * 4;
-        if data.is_empty()
-            || data.len() > max_base64
-            || size > MOST_FILE_BYTES as u64
-            || !data
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
-        {
-            out.push(ToView::FileSaved {
-                to: view,
-                id: id.to_owned(),
-                ok: false,
-            });
-            return Ok(());
+        if !valid_file(size, &data) {
+            return Ok(false);
         }
         let local = Unit::File {
             name: name.chars().take(MOST_NAME_CHARS).collect(),
@@ -1530,12 +1534,7 @@ impl Notes {
             data,
         };
         if local.encode().len() > MOST_FILE_UNIT_BYTES {
-            out.push(ToView::FileSaved {
-                to: view,
-                id: id.to_owned(),
-                ok: false,
-            });
-            return Ok(());
+            return Ok(false);
         }
         let next = self
             .units
@@ -1546,12 +1545,7 @@ impl Notes {
             self.write_local(unit_name, next, local)?;
             self.reclaimed_files.retain(|(kept, _)| kept != id);
         }
-        out.push(ToView::FileSaved {
-            to: view,
-            id: id.to_owned(),
-            ok: true,
-        });
-        Ok(())
+        Ok(true)
     }
 
     fn get_file(&self, view: String, id: &str, out: &mut Vec<ToView>) {
@@ -1906,6 +1900,15 @@ fn strip_markdown_prefix(line: &str) -> &str {
         s = rest.trim();
     }
     s
+}
+
+fn valid_file(size: u64, data: &str) -> bool {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    (1..=MOST_FILE_BYTES as u64).contains(&size)
+        && data.len() == (size as usize).div_ceil(3) * 4
+        && STANDARD
+            .decode(data)
+            .is_ok_and(|bytes| bytes.len() as u64 == size)
 }
 
 fn summarize(body: &Body) -> LeafSummary {
@@ -3311,14 +3314,14 @@ mod tests {
         let leaf = "page:ideas";
         let put_file = serde_json::json!({
             "type": "putFile", "view": "v", "id": "paper",
-            "name": "practice.txt", "mime": "text/plain", "size": 11, "data": "QXR0YWNobWUh"
+            "name": "practice.txt", "mime": "text/plain", "size": 9, "data": "QXR0YWNobWUh"
         });
         notes.frame(&put_file.to_string()).unwrap();
         let add = serde_json::json!({
             "type": "edit", "view": "v", "leaf": leaf, "seq": 1, "epoch": notes.epoch, "base": 1,
             "change": {
                 "text": {"at": 0, "remove": 0, "insert": "![](file:paper)"},
-                "files": {"paper": {"name": "practice.txt", "mime": "text/plain", "size": 11}}
+                "files": {"paper": {"name": "practice.txt", "mime": "text/plain", "size": 9}}
             }
         });
         notes.frame(&add.to_string()).unwrap();
@@ -3337,7 +3340,7 @@ mod tests {
             "type": "edit", "view": "v", "leaf": leaf, "seq": 3, "epoch": restarted.epoch, "base": rev,
             "change": {
                 "text": {"at": 0, "remove": 0, "insert": "![](file:paper)"},
-                "files": {"paper": {"name": "practice.txt", "mime": "text/plain", "size": 11}}
+                "files": {"paper": {"name": "practice.txt", "mime": "text/plain", "size": 9}}
             }
         });
         let ans = restarted.frame(&ghost.to_string()).unwrap();
@@ -3413,7 +3416,7 @@ mod tests {
         let leaf = "page:ideas";
         let put_file = serde_json::json!({
             "type": "putFile", "view": "v", "id": "paper",
-            "name": "practice.txt", "mime": "text/plain", "size": 11, "data": "QXR0YWNobWUh"
+            "name": "practice.txt", "mime": "text/plain", "size": 9, "data": "QXR0YWNobWUh"
         });
         assert!(notes.frame(&put_file.to_string()).is_ok());
         notes.push().unwrap().unwrap();
@@ -3422,7 +3425,7 @@ mod tests {
             "type": "edit", "view": "v", "leaf": leaf, "seq": 1, "epoch": notes.epoch, "base": 1,
             "change": {
                 "text": {"at": 0, "remove": 0, "insert": "![](file:paper)"},
-                "files": {"paper": {"name": "practice.txt", "mime": "text/plain", "size": 11}}
+                "files": {"paper": {"name": "practice.txt", "mime": "text/plain", "size": 9}}
             }
         });
         notes.frame(&add.to_string()).unwrap();
@@ -3443,7 +3446,7 @@ mod tests {
             "type": "edit", "view": "v", "leaf": leaf, "seq": 3, "epoch": notes.epoch, "base": rev,
             "change": {
                 "text": {"at": 0, "remove": 0, "insert": "![](file:paper)"},
-                "files": {"paper": {"name": "practice.txt", "mime": "text/plain", "size": 11}}
+                "files": {"paper": {"name": "practice.txt", "mime": "text/plain", "size": 9}}
             }
         });
         let ans = notes.frame(&undo.to_string()).unwrap();
@@ -3681,7 +3684,7 @@ mod tests {
     }
 
     #[test]
-    fn attached_files_sync_between_devices_and_oversized_files_are_refused() {
+    fn a_malformed_replacement_cannot_change_the_attachment_that_syncs() {
         let (one, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (mut mac, mut phone) = (
             Notes::open(one.path()).unwrap(),
@@ -3691,20 +3694,25 @@ mod tests {
         open(&mut mac, "m", "2026-11-28");
         open(&mut phone, "p", "2026-11-28");
 
-        let put = ToNotes::PutFile {
-            view: "m".to_owned(),
-            id: "img1".to_owned(),
-            name: "sketch.png".to_owned(),
-            mime: "image/png".to_owned(),
-            size: 12,
-            data: "aGVsbG8gd29ybGQ=".to_owned(),
+        let mut put = |size: usize, data: &str| {
+            let frame = serde_json::json!({
+                "type": "putFile", "view": "m", "id": "img1", "name": "sketch.png",
+                "mime": "image/png", "size": size, "data": data
+            });
+            let reply = mac.frame(&frame.to_string()).unwrap();
+            let saved = said(&reply.frames);
+            let [ToView::FileSaved { id, ok, .. }] = saved.as_slice() else {
+                panic!("expected an attachment receipt");
+            };
+            assert_eq!(id, "img1");
+            *ok
         };
-        let saved = said(
-            &mac.frame(&serde_json::to_string(&put).unwrap())
-                .unwrap()
-                .frames,
-        );
-        assert!(matches!(&saved[0], ToView::FileSaved { id, ok: true, .. } if id == "img1"));
+        assert!(put(11, "aGVsbG8gd29ybGQ="));
+        assert!(!put(2, "YQ==")); // Same encoded length, different decoded length.
+        assert!(!put(1, "YR=="));
+        assert!(!put(1, "===="));
+        let groups = MOST_FILE_BYTES / 3 + 1;
+        assert!(!put(groups * 3, &"AAAA".repeat(groups)));
 
         trade(&mut mac, &mut phone, &mut kept);
 
@@ -3722,32 +3730,6 @@ mod tests {
             &loaded[0],
             ToView::File { id, name, data, .. } if id == "img1" && name == "sketch.png" && data == "aGVsbG8gd29ybGQ="
         ));
-
-        let mut seed = 0x1234_5678_u32;
-        let huge: String = (0..120_000)
-            .map(|_| {
-                seed ^= seed << 13;
-                seed ^= seed >> 17;
-                seed ^= seed << 5;
-                char::from(b'A' + (seed % 26) as u8)
-            })
-            .collect();
-        let refused = said(
-            &mac.frame(
-                &serde_json::to_string(&ToNotes::PutFile {
-                    view: "m".to_owned(),
-                    id: "big1".to_owned(),
-                    name: "huge.bin".to_owned(),
-                    mime: "application/octet-stream".to_owned(),
-                    size: 120_000,
-                    data: huge,
-                })
-                .unwrap(),
-            )
-            .unwrap()
-            .frames,
-        );
-        assert!(matches!(&refused[0], ToView::FileSaved { id, ok: false, .. } if id == "big1"));
     }
 
     #[test]

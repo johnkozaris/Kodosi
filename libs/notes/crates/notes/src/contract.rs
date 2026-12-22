@@ -214,6 +214,7 @@ pub enum ToView {
         body: Body,
     },
     MissingFiles {
+        ids: Vec<String>,
         to: String,
         leaf: String,
         seq: u32,

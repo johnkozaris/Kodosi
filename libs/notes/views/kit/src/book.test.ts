@@ -730,6 +730,7 @@ test("undo restores files before their links and rolls back on missing bytes", (
 
   book.take({
     type: "missingFiles",
+    ids: Object.keys(files),
     to: book.view,
     leaf,
     seq: undoEdit.seq,
@@ -740,6 +741,37 @@ test("undo restores files before their links and rolls back on missing bytes", (
   });
   expect(missing).toEqual([leaf]);
   expect(book.body(leaf).text).toBe("");
+  book.close();
+});
+
+test("a missing file leaves later typing and a second attachment pending until their own receipt", async () => {
+  const body = { text: "___", ink: {}, files: {} };
+  const { book, leaf, sent } = opened(body);
+  const meta = { name: "one.txt", mime: "text/plain", size: 1 };
+  const first = book.saveAndWait(leaf, "___\n![](file:gone)", {}, { gone: meta });
+  const typed = "___\n![](file:gone)\nLater\n![](file:ok)";
+  const later = book.saveAndWait(leaf, typed, {}, { gone: meta, ok: meta });
+  const receipt = { to: book.view, leaf, epoch: "original" };
+  const rejection = {
+    ...receipt,
+    type: "missingFiles" as const,
+    ids: ["gone"],
+    seq: sent[0]!.seq,
+    seen: 0,
+    rev: 5,
+    body,
+  };
+  book.take(rejection);
+  book.take(rejection);
+  expect(await first).toBe("rejected");
+  expect(sent).toHaveLength(2);
+  expect(book.body(leaf)).toEqual({
+    text: "___\nLater\n![](file:ok)",
+    ink: {},
+    files: { ok: meta },
+  });
+  book.take({ ...receipt, type: "saved", seq: sent[1]!.seq, rev: 6 });
+  expect(await later).toBe("saved");
   book.close();
 });
 
