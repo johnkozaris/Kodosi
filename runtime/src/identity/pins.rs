@@ -512,7 +512,7 @@ fn validate_bootstrap_chain(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) fn decode(value: &str, limit: usize) -> Result<Vec<u8>> {
     if value.len() > limit.div_ceil(3).saturating_mul(4) {

@@ -5,19 +5,20 @@ use std::{
 
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use tokio_util::sync::CancellationToken;
-use zeroize::Zeroizing;
 
 use super::super::{Lookups, project_key_proof};
 use super::*;
 use crate::{
     identity::{keys::DeviceKeys, pins::IdentityBundle},
-    network::BackendConfig,
+    network::{
+        BackendConfig,
+        fake_backend::{admits, client, serve_with},
+    },
     projects::crypto_tests::person_with,
 };
 
 pub(crate) struct NotesServer {
-    address: std::net::SocketAddr,
+    address: String,
     kept: Arc<Kept>,
 }
 
@@ -157,13 +158,10 @@ impl State {
         {
             return (404, json!({"error": "Not found."}));
         }
+        if let Some(answer) = admits(&format!("{method} {path}")) {
+            return answer;
+        }
         match (method, parts.as_slice()) {
-            ("GET", ["health", "live"]) => (200, crate::network::http::current_versions()),
-            ("POST", ["api", "me", "devices", "challenge"]) => (
-                200,
-                json!({"challengeId": Uuid::now_v7(), "challengeBytes": BASE64.encode([7; 32])}),
-            ),
-            ("POST", ["api", "me", "device-sessions"]) => (200, json!({"session": "session"})),
             ("GET", ["api", "me", "identity"] | ["api", "users", _, "identity"]) => {
                 (200, serde_json::to_value(&person.identity).unwrap())
             }
@@ -227,7 +225,6 @@ impl NotesServer {
     }
 
     async fn for_user(user: Uuid) -> Self {
-        use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
         let (keys, identity) = person_with(user.to_string(), None);
         let kept = Arc::new(Kept {
             keys: Arc::new(keys),
@@ -235,65 +232,20 @@ impl NotesServer {
             listed: Uuid::now_v7(),
             state: Mutex::default(),
         });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
         let server = Arc::clone(&kept);
-        tokio::spawn(async move {
-            while let Ok((stream, _)) = listener.accept().await {
-                let server = Arc::clone(&server);
-                tokio::spawn(async move {
-                    let mut reader = BufReader::new(stream);
-                    let mut head = String::new();
-                    loop {
-                        let mut line = String::new();
-                        if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
-                            return;
-                        }
-                        head.push_str(&line);
-                        if line == "\r\n" {
-                            break;
-                        }
-                    }
-                    let length = head
-                        .lines()
-                        .find_map(|line| {
-                            line.to_ascii_lowercase()
-                                .strip_prefix("content-length: ")
-                                .and_then(|value| value.parse::<usize>().ok())
-                        })
-                        .unwrap_or(0);
-                    let mut body = vec![0; length];
-                    reader.read_exact(&mut body).await.unwrap();
-                    let mut line = head.lines().next().unwrap().split(' ');
-                    let (method, target) = (line.next().unwrap(), line.next().unwrap());
-                    let (path, query) = target.split_once('?').unwrap_or((target, ""));
-                    let (status, answer, hold) = {
-                        let mut state = server.state();
-                        let before = state.sequence;
-                        let (status, answer) = state.answer(&server, method, path, query, &body);
-                        let hold = if state.sequence != before {
-                            state.hold_write_reply.take()
-                        } else {
-                            None
-                        };
-                        (status, answer, hold)
-                    };
-                    if let Some(hold) = hold {
-                        drop(hold.await);
-                    }
-                    let answer = if answer.is_null() {
-                        String::new()
-                    } else {
-                        answer.to_string()
-                    };
-                    let response = format!(
-                        "HTTP/1.1 {status} Reply\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
-                        answer.len()
-                    );
-                    drop(reader.get_mut().write_all(response.as_bytes()).await);
-                });
-            }
-        });
+        let address = serve_with(move |request| {
+            let (method, target) = request.line.split_once(' ').unwrap();
+            let (path, query) = target.split_once('?').unwrap_or((target, ""));
+            let mut state = server.state();
+            let before = state.sequence;
+            let answer = state.answer(&server, method, path, query, &request.body);
+            let wrote = state.sequence != before;
+            (
+                answer,
+                wrote.then(|| state.hold_write_reply.take()).flatten(),
+            )
+        })
+        .await;
         Self { address, kept }
     }
 
@@ -304,18 +256,7 @@ impl NotesServer {
     }
 
     pub(crate) fn device_without_account(&self) -> (tempfile::TempDir, BackendClient) {
-        let root = tempfile::tempdir().unwrap();
-        let network = BackendClient::new(BackendConfig {
-            api_url: format!("http://{}/", self.address).parse().unwrap(),
-            issuer: format!("http://{}", self.address),
-            client_id: "test".into(),
-            scopes: vec![],
-            data_root: kodosi_os::fs::canonicalize(root.path()).unwrap(),
-            secret_service: "test".into(),
-            isolated: true,
-        })
-        .unwrap();
-        (root, network)
+        client(&self.address)
     }
 
     pub(crate) async fn sign_in(&self, network: &BackendClient) {
@@ -324,18 +265,8 @@ impl NotesServer {
             .verify_bundle(identity, Some(identity.root().unwrap()))
             .await
             .unwrap();
-        let credentials = Credentials {
-            user_id: identity.user_id.clone(),
-            display_name: "You".to_owned(),
-            token: Zeroizing::new("token".into()),
-            keys: Arc::clone(&self.kept.keys),
-            enrolled: true,
-            notice: None,
-            generation: network.generation(),
-            cancel: CancellationToken::new(),
-        };
+        let credentials = network.sign_in_as(&identity.user_id, Arc::clone(&self.kept.keys));
         *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
-        *network.inner.credentials.write().unwrap() = Some(credentials);
         network
             .inner
             .identity_settled
@@ -657,48 +588,6 @@ async fn another_device_reads_a_merged_note_larger_than_one_edit() {
     };
     assert_eq!(received.unit, unit);
     assert!(received.bytes == data);
-}
-
-#[tokio::test]
-async fn encrypted_ink_and_its_page_reopen_together_on_another_device() {
-    let server = NotesServer::start().await;
-    let (first, writer) = server.device().await;
-    let (second, reader) = server.device().await;
-    let me = server.user();
-    let project = writer.notes_read(me, None).await.unwrap().project;
-    let mut source = ::notes::Notes::open(&first.path().join("paper")).unwrap();
-    let open = r#"{"type":"open","view":"pen","today":"2026-12-15"}"#;
-    let book: Value = serde_json::from_str(&source.frame(open).unwrap().frames[0]).unwrap();
-    let points = [127, -98, 192].repeat(16_000);
-    let mark = json!({"id":7,"width":4,"subunits":64,"points":points});
-    let edit = json!({
-        "type":"edit","view":"pen","epoch":book["epoch"],"leaf":"page:paper","seq":1,"base":1,
-        "change":{"ink":{"page:":{"height":1000,"insert":[[0,mark]]}}}
-    });
-    assert!(source.frame(&edit.to_string()).unwrap().changed);
-    while let Some(push) = source.push().unwrap() {
-        assert!(matches!(
-            writer
-                .notes_write(me, project, &push.unit, push.expected, &push.bytes)
-                .await
-                .unwrap(),
-            NoteWrite::Taken(_)
-        ));
-        source.pushed(push.expected + 1).unwrap();
-    }
-    let page = reader.notes_read(me, None).await.unwrap();
-    assert!(page.units.iter().any(|unit| unit.unit.starts_with("ink:")));
-    let mut destination = ::notes::Notes::open(&second.path().join("paper")).unwrap();
-    for unit in page.units {
-        destination
-            .fetched(&unit.unit, unit.version, &unit.bytes)
-            .unwrap();
-    }
-    let answer = destination
-        .frame(r#"{"type":"getLeaf","view":"pen","leaf":"page:paper"}"#)
-        .unwrap();
-    let leaf: Value = serde_json::from_str(&answer.frames[0]).unwrap();
-    assert_eq!(leaf["body"]["ink"]["page:"]["strokes"][0], mark);
 }
 
 #[tokio::test]

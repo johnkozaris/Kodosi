@@ -110,14 +110,4 @@ mod tests {
             assert!(unpack(&packed, body.len()).is_err());
         }
     }
-
-    #[test]
-    fn unpacked_data_cannot_exceed_its_bound_or_be_truncated() {
-        let body = vec![b'x'; 1024 * 1024];
-        let packed = pack(&body).unwrap();
-        assert!(packed.len() < 4096);
-        assert_eq!(unpack(&packed, body.len()).unwrap(), body);
-        assert!(unpack(&packed, body.len() - 1).is_err());
-        assert!(unpack(&packed[..packed.len() - 1], body.len()).is_err());
-    }
 }

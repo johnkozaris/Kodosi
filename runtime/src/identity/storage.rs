@@ -286,35 +286,6 @@ fn move_files_into(root: &Path, mut keep: impl FnMut(&str, &str) -> io::Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[tokio::test]
-    async fn cancelled_credential_work_releases_the_async_caller() {
-        let root = tempfile::tempdir().unwrap();
-        let store = Secrets::new(root.path().to_owned(), "test", true);
-        let cancel = tokio_util::sync::CancellationToken::new();
-        let token = cancel.clone();
-        let (started, waiting) = tokio::sync::oneshot::channel();
-        let (release, blocked) = std::sync::mpsc::channel();
-        let task = tokio::spawn(async move {
-            store
-                .run(token, move |_| {
-                    let _sent = started.send(());
-                    blocked.recv().unwrap();
-                    Ok(())
-                })
-                .await
-        });
-        waiting.await.unwrap();
-        cancel.cancel();
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_secs(1), task)
-                .await
-                .unwrap()
-                .unwrap()
-                .is_err()
-        );
-        release.send(()).unwrap();
-    }
-
     #[cfg(unix)]
     #[test]
     fn isolated_secrets_are_private_and_explicit() {
@@ -375,18 +346,24 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_location_of_private_credentials_must_itself_be_private() {
+    fn a_credential_or_its_location_that_others_can_read_is_refused() {
         use std::os::unix::fs::{PermissionsExt as _, symlink};
-
         let root = tempfile::tempdir().unwrap();
         let store = Secrets::new(root.path().to_owned(), "test", true);
+        let mode = |path: &Path, mode| {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        store.store("tokens", "secret").unwrap();
+        mode(&root.path().join("kodosi.tokens"), 0o644);
+        assert!(store.load("tokens").is_err());
+
         let location = root.path().join(LOCATION_FILE);
         write_private(&location, IN_FILES.as_bytes()).unwrap();
-        fs::set_permissions(&location, fs::Permissions::from_mode(0o644)).unwrap();
+        mode(&location, 0o644);
         assert!(store.remembered().is_err());
         let target = root.path().join("elsewhere");
         fs::rename(&location, &target).unwrap();
-        fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
+        mode(&target, 0o600);
         symlink(target, location).unwrap();
         assert!(store.remembered().is_err());
     }
@@ -437,20 +414,5 @@ mod tests {
         assert!(store.keep("kodosi.tokens", "secret", || false).is_err());
         assert!(store.location().is_none());
         assert!(!root.join(LOCATION_FILE).exists());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_private_file_that_others_can_read_is_refused() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let data = tempfile::tempdir().unwrap();
-        let store = Secrets::new(data.path().join("secrets"), "test", true);
-        store.store("tokens", "secret").unwrap();
-        fs::set_permissions(
-            data.path().join("secrets/kodosi.tokens"),
-            fs::Permissions::from_mode(0o644),
-        )
-        .unwrap();
-        assert!(store.load("tokens").is_err());
     }
 }

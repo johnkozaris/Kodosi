@@ -63,16 +63,14 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::{identity::keys::DeviceKeys, network::wire::CloseRequest};
+    use crate::{
+        identity::keys::DeviceKeys,
+        network::{fake_backend::listed, wire::CloseRequest},
+    };
 
     fn asked(keys: &DeviceKeys, user: &str) -> SessionDto {
-        let mut dto: SessionDto = serde_json::from_value(json!({
-            "id":Uuid::now_v7(),"incarnationId":Uuid::now_v7(),"name":"Terminal","ownerUserId":"owner",
-            "ownerName":"Owner","hostDeviceId":"host","hostName":"Host","projectId":null,"projectName":null,
-            "sharedWith":[],"authorizationRevision":1,"hostOnline":false,"projectSequence":0,"projectChoice":null,
-            "hidden":false,"markedUnread":false,"dosi":false
-        }))
-        .unwrap();
+        let mut dto: SessionDto =
+            serde_json::from_value(listed("owner", "host", None, &[])).unwrap();
         let preimage = crypto::terminal_close_preimage(
             &dto.owner_user_id,
             dto.id,
@@ -96,16 +94,15 @@ mod tests {
         assert!(close_signature_holds(&request, keys.signing_public()));
         let other = DeviceKeys::generate().unwrap();
         assert!(!close_signature_holds(&request, other.signing_public()));
-        let mut elsewhere = request.clone();
-        elsewhere.incarnation_id = Uuid::now_v7();
-        assert!(!close_signature_holds(&elsewhere, keys.signing_public()));
-        let mut someone = request.clone();
-        if let Some(asked) = &mut someone.close_request {
-            asked.user_id = "owner".to_owned();
+        let changes: [fn(&mut SessionDto); 3] = [
+            |elsewhere| elsewhere.incarnation_id = Uuid::now_v7(),
+            |someone| someone.close_request.as_mut().unwrap().user_id = "owner".to_owned(),
+            |unasked| unasked.close_request = None,
+        ];
+        for change in changes {
+            let mut changed = request.clone();
+            change(&mut changed);
+            assert!(!close_signature_holds(&changed, keys.signing_public()));
         }
-        assert!(!close_signature_holds(&someone, keys.signing_public()));
-        let mut unasked = request;
-        unasked.close_request = None;
-        assert!(!close_signature_holds(&unasked, keys.signing_public()));
     }
 }
