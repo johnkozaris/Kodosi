@@ -395,13 +395,8 @@ impl Phone {
     }
 
     fn without_storage(&mut self, run: impl FnOnce(&mut Self)) {
-        let shared = self._root.path().join("dosi/shared");
-        let saved = shared.with_extension("saved");
-        std::fs::rename(&shared, &saved).unwrap();
-        std::fs::write(&shared, b"unavailable").unwrap();
-        run(self);
-        std::fs::remove_file(&shared).unwrap();
-        std::fs::rename(saved, shared).unwrap();
+        let data = self._root.path().to_owned();
+        without_storage(&data, || run(self));
     }
 
     fn restart(&mut self) {
@@ -511,6 +506,16 @@ impl Phone {
             .map(|ask| ask["computer"]["name"].as_str().unwrap().to_owned())
             .collect()
     }
+}
+
+fn without_storage(data: &Path, run: impl FnOnce()) {
+    let shared = data.join("dosi/shared");
+    let saved = shared.with_extension("saved");
+    std::fs::rename(&shared, &saved).unwrap();
+    std::fs::write(&shared, b"unavailable").unwrap();
+    run();
+    std::fs::remove_file(&shared).unwrap();
+    std::fs::rename(saved, shared).unwrap();
 }
 
 fn unnamed(items: Vec<DosiItem>) -> Vec<DosiItem> {
@@ -1723,6 +1728,33 @@ async fn a_new_chat_gives_back_an_answer_that_is_still_on_its_way() {
     phone.viewer.renew(&mut Output::default()).unwrap();
     assert_eq!(people(&phone.items()), ["custom folder"]);
     assert!(phone.items().iter().any(failed));
+}
+
+#[tokio::test]
+async fn an_answer_to_an_own_question_is_kept_before_anything_acts_on_it() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let mut studio = Rig::shared(&server, user, "Studio");
+    let question = studio.question("Which folder?").await;
+    let answer = |rig: &mut Rig| {
+        rig.engine
+            .answer(&question.id, vec!["web".into()], &mut Output::default())
+    };
+    let given = |items: Vec<DosiItem>| {
+        items.iter().any(|item| {
+            matches!(&item.body, DosiBody::Question { answer: Some(answer), .. } if answer == &["web"])
+        })
+    };
+    without_storage(&studio.base.join("data"), || {
+        assert!(answer(&mut studio).is_err());
+    });
+    assert!(!given(studio.items()));
+    answer(&mut studio).unwrap();
+    // The computer restarts before the server hears the answer.
+    studio.restart("Studio");
+    assert!(given(studio.items()));
+    assert!(answer(&mut studio).is_err());
+    assert!(given(Phone::new(&server, user).items()));
 }
 
 #[tokio::test]

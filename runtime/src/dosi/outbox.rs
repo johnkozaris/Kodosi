@@ -15,8 +15,14 @@ const MAX_BYTES: usize = 1024 * 1024;
 
 // Spoken turns belong to a live talk. Replaying them after a restart could run an
 // interrupted command, and saving them would put a disk flush before the first reply.
-fn durable(record: &DosiRecord) -> bool {
-    typed_turn(record).is_some() || matches!(record, DosiRecord::Stop { .. })
+// An answer in `answers` goes to another computer and is saved there as words for review.
+// Any other answers a question of this computer, which acts on it as soon as it is saved.
+fn durable(record: &DosiRecord, answers: &BTreeMap<String, Failed>) -> bool {
+    typed_turn(record).is_some()
+        || matches!(record, DosiRecord::Stop { .. })
+        || record
+            .answer_id()
+            .is_some_and(|id| !answers.contains_key(id))
 }
 
 fn typed_turn(record: &DosiRecord) -> Option<&str> {
@@ -85,17 +91,18 @@ impl Outbox {
             .and_then(|_| kodosi_os::fs::read_private(&path).ok().flatten())
             .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
             .unwrap_or_default();
+        let answers = BTreeMap::new();
         let pending = saved
             .requests
             .into_iter()
-            .filter(durable)
+            .filter(|record| durable(record, &answers))
             .take(MAX_PENDING)
             .collect::<VecDeque<_>>();
         Self {
             path,
             recovering: !pending.is_empty() || !saved.failed.is_empty(),
             failed: saved.failed,
-            answers: BTreeMap::new(),
+            answers,
             pending,
             attempted: saved.attempted,
             checkpoint_due: false,
@@ -125,7 +132,7 @@ impl Outbox {
         self.pending
             .iter()
             .skip(usize::from(self.head == Head::Retired))
-            .filter(|record| durable(record))
+            .filter(|record| durable(record, &self.answers))
     }
 
     pub(super) fn retrying(&self) -> bool {
@@ -140,7 +147,7 @@ impl Outbox {
         if self.head == Head::Retired {
             self.pending.pop_front();
         }
-        self.pending.retain(durable);
+        self.pending.retain(|record| durable(record, &self.answers));
         self.failed
             .extend(std::mem::take(&mut self.answers).into_values());
         self.head = Head::Ready;
@@ -211,7 +218,7 @@ impl Outbox {
                 record.shorten_reply();
             }
         }
-        let save = durable(&record);
+        let save = durable(&record, &self.answers);
         self.pending.push_back(record);
         if save && let Err(error) = self.save(Change::Dispatch) {
             self.pending.pop_back();
@@ -326,7 +333,7 @@ impl Outbox {
     pub(super) fn complete(&mut self) -> Option<DosiRecord> {
         let head = std::mem::take(&mut self.head);
         let record = self.pending.pop_front()?;
-        if durable(&record) && self.pending.front().and_then(typed_turn).is_none() {
+        if durable(&record, &self.answers) && self.pending.front().and_then(typed_turn).is_none() {
             self.checkpoint();
         }
         (head != Head::Retired).then_some(record)
@@ -388,10 +395,10 @@ impl Outbox {
     // A dispatched request and its withdrawal must never both be absent on disk.
     pub(super) fn cancel(&mut self, turn: &str) -> Result<bool> {
         let index = self.index(turn);
-        let is_durable = index.is_some_and(|index| durable(&self.pending[index]));
+        let is_typed = index.is_some_and(|index| typed_turn(&self.pending[index]).is_some());
         let sent = match index {
             None => true,
-            Some(_) if is_durable => self.attempted.as_deref() == Some(turn),
+            Some(_) if is_typed => self.attempted.as_deref() == Some(turn),
             Some(index) => index == 0 && self.head != Head::Ready,
         };
         let slot = usize::from(self.writing());
@@ -406,7 +413,7 @@ impl Outbox {
                 },
             );
         }
-        if (sent || is_durable)
+        if (sent || is_typed)
             && let Err(error) = self.save(Change::Withdraw(turn))
         {
             if sent {
@@ -428,7 +435,7 @@ impl Outbox {
         let Some(index) = self.index(turn) else {
             return false;
         };
-        let save = durable(&self.pending[index]);
+        let save = typed_turn(&self.pending[index]).is_some();
         self.remove(index);
         save
     }
@@ -454,7 +461,7 @@ impl Outbox {
                 DosiRecord::Ask {
                     conversation, item, ..
                 } if conversation.as_str() < id => {
-                    if durable(record) {
+                    if typed_turn(record).is_some() {
                         typed.push((item.clone(), self.attempted.as_ref() == Some(&item.turn)));
                     }
                 }

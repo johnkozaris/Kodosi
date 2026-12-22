@@ -197,9 +197,7 @@ impl Chat {
         }
         // A write can be acknowledged across a sequence gap. After restart the
         // receipt is still authoritative even though the outbox is already empty.
-        if !current.mine(&item.id)
-            && let Ok(confirmed) = current.answer(&item.id, choices.clone())
-        {
+        if let Ok(confirmed) = current.answer(&item.id, choices.clone()) {
             out.item(&confirmed);
         }
     }

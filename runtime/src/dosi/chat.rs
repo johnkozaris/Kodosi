@@ -351,15 +351,19 @@ impl Chat {
         }
         let requests = shared.outbox.requests().cloned().collect::<Vec<_>>();
         for record in requests {
-            let DosiRecord::Ask {
-                conversation,
-                computer,
-                context,
-                voice,
-                item,
-            } = record
-            else {
-                continue;
+            let (conversation, computer, context, voice, item) = match record {
+                DosiRecord::Ask {
+                    conversation,
+                    computer,
+                    context,
+                    voice,
+                    item,
+                } => (conversation, computer, context, voice, item),
+                DosiRecord::Item { conversation, item } => {
+                    self.confirm_answer(&conversation, &item, out);
+                    continue;
+                }
+                _ => continue,
             };
             if self.marks.below(&conversation)
                 || self.marks.settled(&item.turn)
@@ -876,9 +880,22 @@ impl Chat {
             .as_mut()
             .ok_or_else(|| Error::Refused(text!("Dosi has no conversation.")))?;
         if conversation.mine(item) {
+            let answer = conversation
+                .propose(item, choices.clone())
+                .map_err(Error::Text)?;
+            let record = DosiRecord::Item {
+                conversation: conversation.id.clone(),
+                item: DosiItem {
+                    computer: None,
+                    ..answer
+                },
+            };
+            self.try_append(record, out)?;
+            let Some(conversation) = self.conversation.as_mut() else {
+                return Err(Error::Stale);
+            };
             let answered = conversation.answer(item, choices).map_err(Error::Text)?;
             out.item(&answered);
-            self.write(answered.clone(), out);
             return Ok(Some(answered));
         }
         let Log::Shared(shared) = &mut self.log else {
@@ -972,6 +989,12 @@ impl Chat {
     }
 
     pub(super) fn append(&mut self, record: DosiRecord, out: &mut Output) {
+        if let Err(error) = self.try_append(record, out) {
+            tracing::warn!(%error, "Dosi could not queue a conversation update");
+        }
+    }
+
+    fn try_append(&mut self, record: DosiRecord, out: &mut Output) -> Result<()> {
         match &mut self.log {
             Log::Local { next } => {
                 let entry = DosiEntry {
@@ -984,12 +1007,13 @@ impl Chat {
                 self.store.append(Book::Local, std::slice::from_ref(&entry));
                 self.settle(entry);
             }
-            Log::Shared(shared) => match shared.push(record) {
-                Ok(Some(record)) => out.write = Some(record),
-                Ok(None) => {}
-                Err(error) => tracing::warn!(%error, "Dosi could not queue a conversation update"),
-            },
+            Log::Shared(shared) => {
+                if let Some(record) = shared.push(record)? {
+                    out.write = Some(record);
+                }
+            }
         }
+        Ok(())
     }
 
     fn settle(&mut self, entry: DosiEntry) {
