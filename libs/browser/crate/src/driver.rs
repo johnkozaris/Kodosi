@@ -3,7 +3,10 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
     net::Ipv4Addr,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -42,6 +45,7 @@ const PATH: &str = "/devtools/browser";
 pub struct Driver {
     address: String,
     authorization: String,
+    attached: Arc<AtomicBool>,
 }
 
 impl Driver {
@@ -51,6 +55,11 @@ impl Driver {
 
     pub fn authorization(&self) -> &str {
         &self.authorization
+    }
+
+    /// Whether a program drives the window now.
+    pub fn is_attached(&self) -> bool {
+        self.attached.load(Ordering::Relaxed)
     }
 }
 
@@ -69,6 +78,7 @@ impl Listener {
             driver: Driver {
                 address: format!("ws://127.0.0.1:{port}{PATH}"),
                 authorization: format!("Bearer {}", socket::token()?),
+                attached: Arc::default(),
             },
         })
     }
@@ -81,6 +91,7 @@ impl Listener {
     ) -> Driver {
         let Self { tcp, driver } = self;
         let authorization = driver.authorization.clone();
+        let attached = Arc::clone(&driver.attached);
         tokio::spawn(async move {
             let mut drivers = JoinSet::new();
             let mut started: VecDeque<AbortHandle> = VecDeque::new();
@@ -99,6 +110,7 @@ impl Listener {
                     }
                     _ = ended.wait_for(Option::is_some) => break,
                 }
+                attached.store(!drivers.is_empty(), Ordering::Relaxed);
             }
         });
         driver

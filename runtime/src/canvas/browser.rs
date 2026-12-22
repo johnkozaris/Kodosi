@@ -15,8 +15,8 @@ use super::{
     BrowserAct, BrowserAction, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState,
     BrowserTab, CanvasAnswer, CanvasBrowser, PipeEnds,
     browser_agent::{
-        AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, blocked, box_arguments, refused,
-        refused_error,
+        AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, answer, blocked, box_arguments,
+        refused, refused_error,
     },
     cut,
     engine::BrowserHost,
@@ -388,8 +388,8 @@ impl Browser {
         let command = BrowserCommand::parse(arguments);
         let used = history.since_use(window.used_at());
         let asked = window.state().borrow().dialog.clone();
-        if let Some(dialog) = asked.filter(|_| command.needs_page()) {
-            return Ok(blocked(&dialog, command.name, used.is_some()));
+        if let Some(dialog) = asked.as_ref().filter(|_| command.needs_page()) {
+            return Ok(blocked(dialog, command.name, used.is_some()));
         }
         history.begin();
         let acting = command.acting();
@@ -433,9 +433,13 @@ impl Browser {
                 tokio::time::sleep(POINTER_LEAD).await;
             }
         }
-        let run = self
-            .agent_browser(&folder, arguments, driver, COMMAND_LIMIT)
-            .await;
+        let run = match asked.filter(|_| command.name == "dialog" && !driver.is_attached()) {
+            Some(dialog) => Ok(answer(window, dialog, arguments).await),
+            None => {
+                self.agent_browser(&folder, arguments, driver, COMMAND_LIMIT)
+                    .await
+            }
+        };
         let action = acting.then(|| BrowserAction {
             agent,
             words: command.words(),

@@ -120,6 +120,12 @@ pub(crate) enum Event {
         path: PathBuf,
         reply: oneshot::Sender<Option<String>>,
     },
+    AnswerDialog {
+        id: String,
+        accept: bool,
+        text: Option<String>,
+        reply: oneshot::Sender<bool>,
+    },
     DownloadBegan {
         guid: String,
         name: String,
@@ -200,6 +206,18 @@ impl Window {
             .await
             .ok()?;
         answer.await.ok().flatten()
+    }
+
+    /// Answers the question of the shown page without a driver, which cannot join a page that waits for an answer.
+    pub async fn answer_dialog(&self, id: String, accept: bool, text: Option<String>) -> bool {
+        let (reply, answered) = oneshot::channel();
+        let answer = Event::AnswerDialog {
+            id,
+            accept,
+            text,
+            reply,
+        };
+        self.events.send(answer).await.is_ok() && answered.await.unwrap_or(false)
     }
 
     pub fn driver(&self) -> &Driver {
@@ -1137,6 +1155,12 @@ impl Live {
                     .and_then(|waiting| waiting.offer(path));
                 drop(reply.send(key));
             }
+            Event::AnswerDialog {
+                id,
+                accept,
+                text,
+                reply,
+            } => drop(reply.send(self.answer_dialog(id, accept, text))),
             Event::DownloadBegan { guid, name } => self.download_began(guid, name),
             Event::DownloadEnded { guid, done } => self.download_ended(guid, done),
             Event::Delivered { guid, path } => self.delivered(&guid, path),
@@ -2032,20 +2056,24 @@ impl Live {
                 self.dispatch(viewer::Input::Text { text });
             }
             Act::Dialog { id, accept, text } => {
-                if let Some(tab) = self.active
-                    && self.engine.try_command(ToEngine::Dialog {
-                        tab,
-                        id: Some(id),
-                        accept,
-                        text,
-                    })
-                {
-                    self.may_download |= accept;
-                }
+                self.answer_dialog(id, accept, text);
             }
             Act::Files { chooser, paths } => self.give_files(viewer, &chooser, &paths),
             Act::Adblock { enabled, site } => self.set_adblock(site, enabled),
         }
+    }
+
+    fn answer_dialog(&mut self, id: String, accept: bool, text: Option<String>) -> bool {
+        let sent = self.active.is_some_and(|tab| {
+            self.engine.try_command(ToEngine::Dialog {
+                tab,
+                id: Some(id),
+                accept,
+                text,
+            })
+        });
+        self.may_download |= sent && accept;
+        sent
     }
 
     fn set_adblock(&mut self, site: bool, enabled: bool) {

@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use shared_browser::{Dialog, DialogKind, Driver};
+use shared_browser::{Dialog, DialogKind, Driver, Window};
 use uuid::Uuid;
 
 use super::{BrowserDoingKind, CanvasAnswer, cut};
@@ -273,12 +273,41 @@ pub(super) struct Run {
     pub(super) output: String,
 }
 
-/// agent-browser learns of a question only while it is attached to the page, and waits half a minute without it.
-pub(super) fn blocked(dialog: &Dialog, command: &str, person: bool) -> CanvasAnswer {
-    let words = match dialog.kind {
+fn question(dialog: &Dialog) -> &str {
+    match dialog.kind {
         DialogKind::Beforeunload => "Leave this page? Changes that someone made are not saved.",
         _ => &dialog.message,
+    }
+}
+
+/// agent-browser cannot join a page that waits for an answer, so Kodosi answers for an agent whose tool has ended.
+pub(super) async fn answer(window: &Window, dialog: Dialog, arguments: &[String]) -> Run {
+    let mut words = positional(arguments).skip(1);
+    let accept = match words.next() {
+        Some("accept") => true,
+        Some("dismiss") => false,
+        _ => {
+            return Run {
+                code: 0,
+                output: format!("The page asks: \"{}\"", question(&dialog)),
+            };
+        }
     };
+    let text = words.next().filter(|_| accept).map(str::to_owned);
+    let answered = window.answer_dialog(dialog.id, accept, text).await;
+    Run {
+        code: i32::from(!answered),
+        output: if answered {
+            "✓ Done".to_owned()
+        } else {
+            "✗ The browser is busy. Try again.".to_owned()
+        },
+    }
+}
+
+/// agent-browser learns of a question only while it is attached to the page, and waits half a minute without it.
+pub(super) fn blocked(dialog: &Dialog, command: &str, person: bool) -> CanvasAnswer {
+    let words = question(dialog);
     let answer = "`dialog accept` or `dialog dismiss`";
     let text = if person {
         format!(
