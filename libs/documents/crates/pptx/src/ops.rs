@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use text::{Node, Step, places_of};
 
 use crate::{
-    model::{Change, Model, Query, SLIDE_IDS, Shape, ShapeFields, number_in, schema},
+    model::{Change, Frame, Model, Query, SLIDE_IDS, Shape, ShapeFields, number_in, schema},
     writable::writable_fill,
 };
 
@@ -311,32 +311,26 @@ impl Op {
                 let id = new_shape_id(model, slide, *taken)?;
                 *taken += 1;
                 let order = model.slide(slide).map_or(0, |known| known.shapes.len());
+                let text = Node::named(schema(), "doc", None, paragraphs_of(text)?);
                 let shape = Shape {
                     name: format!("Text {id}"),
                     id,
                     kind: "shape".to_owned(),
-                    placeholder: None,
-                    x: emu(*x),
-                    y: emu(*y),
-                    width: emu(*width),
-                    height: emu(*height),
-                    rotation: 0,
+                    frame: Frame {
+                        x: emu(*x),
+                        y: emu(*y),
+                        width: emu(*width),
+                        height: emu(*height),
+                        rotation: 0,
+                    },
                     geometry: Some("rect".to_owned()),
-                    fill: None,
-                    line: None,
-                    asset: None,
-                    link: None,
-                    text: Some(
-                        Node::named(schema(), "doc", None, paragraphs_of(text)?)
-                            .map_err(|failed| failed.0)?,
-                    ),
-                    look: Value::Null,
+                    text: Some(text.map_err(|failed| failed.0)?),
                     order: order as u64,
-                    source: None,
+                    ..Shape::default()
                 };
                 changes.push(Change::AddShape {
                     slide: slide.clone(),
-                    shape: shape.snapshot(),
+                    shape,
                     keep: Pieces::default(),
                 });
             }
@@ -380,10 +374,10 @@ fn shape_json(shape: &Shape) -> Value {
         "name": shape.name,
         "kind": shape.kind,
         "placeholder": shape.placeholder,
-        "x": shape.x / EMU_PER_POINT,
-        "y": shape.y / EMU_PER_POINT,
-        "width": shape.width / EMU_PER_POINT,
-        "height": shape.height / EMU_PER_POINT,
+        "x": shape.frame.x / EMU_PER_POINT,
+        "y": shape.frame.y / EMU_PER_POINT,
+        "width": shape.frame.width / EMU_PER_POINT,
+        "height": shape.frame.height / EMU_PER_POINT,
         "text": shape.text.as_ref().map(|tree| {
             tree.content()
                 .children()
@@ -417,10 +411,10 @@ pub(crate) fn answer(model: &Model, query: &Query) -> Value {
             let mut problems = Vec::new();
             for slide in &model.slides {
                 for shape in &slide.shapes {
-                    let outside = shape.x + shape.width > model.width
-                        || shape.y + shape.height > model.height
-                        || shape.x < 0
-                        || shape.y < 0;
+                    let outside = shape.frame.x + shape.frame.width > model.width
+                        || shape.frame.y + shape.frame.height > model.height
+                        || shape.frame.x < 0
+                        || shape.frame.y < 0;
                     if outside {
                         problems.push(json!({
                             "slide": slide.id,

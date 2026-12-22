@@ -11,7 +11,7 @@ use text::{Mark, Node, RunLook};
 
 use crate::{
     blank::{DRAWING, MAIN, SLIDE_TYPE, slide_xml},
-    model::{Model, Shape, Slide, schema},
+    model::{Frame, Model, Shape, Slide, schema},
     read::{self, PRESENTATION, names_of, run_look},
 };
 
@@ -181,11 +181,11 @@ fn shape_id(element: Xml<'_, '_>) -> Option<String> {
     names_of(element)?.attribute("id").map(str::to_owned)
 }
 
-fn frame_xml(shape: &Shape, children: Option<&read::Frame>) -> String {
-    let rotation = if shape.rotation == 0 {
+fn frame_xml(frame: Frame, children: Option<Frame>) -> String {
+    let rotation = if frame.rotation == 0 {
         String::new()
     } else {
-        format!(r#" rot="{}""#, shape.rotation)
+        format!(r#" rot="{}""#, frame.rotation)
     };
     let children = children.map_or_else(String::new, |span| {
         format!(
@@ -195,28 +195,28 @@ fn frame_xml(shape: &Shape, children: Option<&read::Frame>) -> String {
     });
     format!(
         r#"<a:xfrm{rotation}><a:off x="{}" y="{}"/><a:ext cx="{}" cy="{}"/>{children}</a:xfrm>"#,
-        shape.x, shape.y, shape.width, shape.height
+        frame.x, frame.y, frame.width, frame.height
     )
 }
 
-fn moved_frame(transform: Xml<'_, '_>, shape: &Shape) -> String {
+fn moved_frame(transform: Xml<'_, '_>, to: Frame) -> String {
     let named = |name: &str| {
         child(transform, name).map_or_else(|| format!("a:{name}"), |part| tag_name(part).to_owned())
     };
     let name = tag_name(transform);
     let mut frame = format!("<{name}{}", attributes_but(transform, &["rot"]));
-    if shape.rotation != 0 {
-        let _ = write!(frame, r#" rot="{}""#, shape.rotation);
+    if to.rotation != 0 {
+        let _ = write!(frame, r#" rot="{}""#, to.rotation);
     }
     let _ = write!(
         frame,
         r#"><{} x="{}" y="{}"/><{} cx="{}" cy="{}"/>"#,
         named("off"),
-        shape.x,
-        shape.y,
+        to.x,
+        to.y,
         named("ext"),
-        shape.width,
-        shape.height
+        to.width,
+        to.height
     );
     for part in transform
         .children()
@@ -272,7 +272,7 @@ fn new_shape_xml(out: &Out<'_>, shape: &Shape) -> Result<String, String> {
         ),
         id = escape(&shape.id),
         name = escape(&shape.name),
-        frame = frame_xml(shape, None),
+        frame = frame_xml(shape.frame, None),
         geometry = escape(shape.geometry.as_deref().unwrap_or("rect")),
         fill = fill,
         body = body,
@@ -286,19 +286,15 @@ fn patch_shape(
     new: &Shape,
     edits: &mut Vec<Edit>,
 ) -> Result<(), String> {
-    let same_frame = old.is_some_and(|old| {
-        (old.x, old.y, old.width, old.height, old.rotation)
-            == (new.x, new.y, new.width, new.height, new.rotation)
-    });
     let properties = child(element, "spPr").or_else(|| child(element, "grpSpPr"));
     let transform = properties
         .and_then(|properties| child(properties, "xfrm"))
         .or_else(|| child(element, "xfrm"));
     let mut frame = None;
-    if !same_frame {
+    if old.is_none_or(|old| old.frame != new.frame) {
         match transform {
-            Some(transform) => edits.push((transform.range(), moved_frame(transform, new))),
-            None => frame = Some(frame_xml(new, read::span_of(element).as_ref())),
+            Some(transform) => edits.push((transform.range(), moved_frame(transform, new.frame))),
+            None => frame = Some(frame_xml(new.frame, read::span_of(element))),
         }
     }
     let mut fill = None;
@@ -381,11 +377,7 @@ fn shape_xml(out: &Out<'_>, slide: &Slide, shape: &Shape) -> Result<String, Stri
     let piece = out.pieces.xml(source)?;
     let parsed = Document::parse(piece).map_err(|error| error.to_string())?;
     let held = slide.sources.get(source).map(|sourced| Shape {
-        x: sourced.frame.x,
-        y: sourced.frame.y,
-        width: sourced.frame.width,
-        height: sourced.frame.height,
-        rotation: sourced.frame.rotation,
+        frame: sourced.frame,
         fill: sourced.fill.clone(),
         text: None,
         ..shape.clone()
@@ -509,7 +501,7 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
 }
 
 #[cfg(test)]
-pub(crate) fn frame_in(xml: &str, shape: &str) -> Option<read::Frame> {
+pub(crate) fn frame_in(xml: &str, shape: &str) -> Option<Frame> {
     let parsed = Document::parse(xml).ok()?;
     let element = parsed.descendants().find(|node| {
         node.is_element()

@@ -7,7 +7,7 @@ mod writable;
 mod write;
 
 use document::{Answer, Assets, Format, Ordered, Refused, Snapshot, Unreadable, Unwritable};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 pub use blank::new_file;
 pub use model::{Change, Model, Pptx, Query, Shape, ShapeFields, Slide};
@@ -26,7 +26,7 @@ impl Format for Pptx {
     }
 
     fn snapshot(model: &Model) -> Snapshot {
-        Snapshot(model.snapshot())
+        Snapshot(json!(model))
     }
 
     fn sendable(_model: &Model, change: &Change) -> Result<(), String> {
@@ -36,8 +36,8 @@ impl Format for Pptx {
             }
             Change::Shape { fields, .. } => writable::sendable_fields(fields),
             Change::AddShape { shape, .. } => shape
-                .get("fill")
-                .and_then(Value::as_str)
+                .fill
+                .as_deref()
                 .map_or(Ok(()), writable::writable_fill),
             Change::Group { changes } => changes.iter().try_for_each(|c| Self::sendable(_model, c)),
             _ => Ok(()),
@@ -65,7 +65,7 @@ impl Format for Pptx {
         let Query::Read { slide: Some(id) } = query else {
             return None;
         };
-        Some(serde_json::json!({"slide": model.slide(id)?.id}))
+        Some(json!({"slide": model.slide(id)?.id}))
     }
 
     fn retarget(place: &Value, change: &Change) -> Option<Value> {
@@ -75,7 +75,7 @@ impl Format for Pptx {
             Change::RemoveShape { slide: id, shape }
                 if id == slide && place.get("shape")?.as_str()? == shape =>
             {
-                Some(serde_json::json!({ "slide": slide }))
+                Some(json!({ "slide": slide }))
             }
             Change::Group { changes } => Self::retarget_group(place, changes),
             _ => None,

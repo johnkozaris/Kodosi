@@ -4,7 +4,7 @@ use document::{Assets, Format, Refused};
 use package::{Package, Pieces};
 use serde_json::{Value, json};
 
-use crate::{Change, Model, Op, Pptx, Query, ShapeFields, write::frame_in};
+use crate::{Change, Model, Op, Pptx, Query, Shape, ShapeFields, write::frame_in};
 
 const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const MAIN: &str = "http://schemas.openxmlformats.org/presentationml/2006/main";
@@ -302,6 +302,10 @@ fn slides_can_be_added_moved_and_removed() {
     );
 }
 
+fn drawn(shape: Value) -> Shape {
+    serde_json::from_value(shape).unwrap()
+}
+
 fn view_text_box(id: &str) -> Value {
     json!({
         "id": id,
@@ -338,7 +342,7 @@ fn a_slide_or_a_shape_takes_only_an_id_that_a_file_can_hold() {
     }
     let change = Change::AddShape {
         slide: "256".to_owned(),
-        shape: view_text_box("9e0a2c44-77b1-4c63-a1f5-0f6d4e2b8c13"),
+        shape: drawn(view_text_box("9e0a2c44-77b1-4c63-a1f5-0f6d4e2b8c13")),
         keep: Pieces::default(),
     };
     assert!(matches!(
@@ -353,7 +357,7 @@ fn a_slide_or_a_shape_takes_only_an_id_that_a_file_can_hold() {
     apply_change(&mut model, change).unwrap();
     let change = Change::AddShape {
         slide: slide.clone(),
-        shape: view_text_box("402193877"),
+        shape: drawn(view_text_box("402193877")),
         keep: Pieces::default(),
     };
     apply_change(&mut model, change).unwrap();
@@ -396,7 +400,7 @@ fn a_change_that_the_file_could_not_save_is_refused_and_changes_nothing() {
     };
     let added = |shape: Value| Change::AddShape {
         slide: "256".to_owned(),
-        shape,
+        shape: drawn(shape),
         keep: Pieces::default(),
     };
     let unknown = "0123456789abcdef";
@@ -498,7 +502,7 @@ fn a_person_or_an_agent_cannot_send_what_the_file_does_not_take() {
     };
     let added = |shape: Value, keep: Pieces| Change::AddShape {
         slide: "256".to_owned(),
-        shape,
+        shape: drawn(shape),
         keep,
     };
     let mut red = view_text_box("9");
@@ -626,7 +630,12 @@ fn a_move_of_a_group_a_table_or_a_chart_reaches_the_file_and_comes_back_with_it(
     apply_ops(&mut model, vec![moved("5"), moved("7"), moved("8")]);
     let with_moves = saved(&model, &file);
     for shape in &read(&with_moves).slides[0].shapes[2..] {
-        assert_eq!((shape.x, shape.y), (12_700, 25_400), "{}", shape.name);
+        assert_eq!(
+            (shape.frame.x, shape.frame.y),
+            (12_700, 25_400),
+            "{}",
+            shape.name
+        );
     }
     let group = concat!(
         r#"<a:xfrm><a:off x="12700" y="25400"/><a:ext cx="3000" cy="4000"/>"#,
@@ -644,7 +653,7 @@ fn a_move_of_a_group_a_table_or_a_chart_reaches_the_file_and_comes_back_with_it(
     let without = saved(&model, &with_moves);
     let back = Change::AddShape {
         slide: "256".to_owned(),
-        shape: moved_group,
+        shape: drawn(moved_group),
         keep: Pieces::default(),
     };
     apply_change(&mut model, back).unwrap();

@@ -372,6 +372,20 @@ impl Shift {
             .or_else(|| (first < self.at).then(|| self.at.saturating_sub(1)))?;
         Some((start, end))
     }
+
+    /// What is left of a range, which shrinks when some of its lines go.
+    pub(crate) fn range(
+        self,
+        [top, left, bottom, right]: [u32; 4],
+        rows: bool,
+    ) -> Option<[u32; 4]> {
+        if rows {
+            let (top, bottom) = self.span(top, bottom)?;
+            return Some([top, left, bottom, right]);
+        }
+        let (left, right) = self.span(left, right)?;
+        Some([top, left, bottom, right])
+    }
 }
 
 pub(crate) fn shift_formula(
@@ -412,16 +426,7 @@ pub(crate) fn shift_formula(
 pub(crate) fn shift_ranges(ranges: &str, shift: Shift, rows: bool) -> String {
     ranges
         .split_whitespace()
-        .filter_map(|range| {
-            let [top, left, bottom, right] = parse_range(range)?;
-            if rows {
-                let (top, bottom) = shift.span(top, bottom)?;
-                Some(range_name([top, left, bottom, right]))
-            } else {
-                let (left, right) = shift.span(left, right)?;
-                Some(range_name([top, left, bottom, right]))
-            }
-        })
+        .filter_map(|range| Some(range_name(shift.range(parse_range(range)?, rows)?)))
         .collect::<Vec<_>>()
         .join(" ")
 }

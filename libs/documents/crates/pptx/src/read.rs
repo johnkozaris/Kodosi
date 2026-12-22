@@ -8,7 +8,7 @@ use roxmltree::Document;
 use serde_json::{Map, Value, json};
 use text::{Mark, Node, RunLook};
 
-use crate::model::{Model, SHAPE_IDS, Shape, Slide, Sourced, number_in, schema};
+use crate::model::{Frame, Model, SHAPE_IDS, Shape, Slide, Sourced, number_in, schema};
 
 pub(crate) const PRESENTATION: &str = "ppt/presentation.xml";
 pub(crate) const LAYOUT_KIND: &str = "slideLayout";
@@ -31,15 +31,6 @@ pub(crate) fn slide_id<'a>(entry: Xml<'a, '_>) -> Option<&'a str> {
 fn descendant<'a, 'input>(node: Xml<'a, 'input>, name: &str) -> Option<Xml<'a, 'input>> {
     node.descendants()
         .find(|child| child.is_element() && child.tag_name().name() == name)
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Frame {
-    pub x: i64,
-    pub y: i64,
-    pub width: i64,
-    pub height: i64,
-    pub rotation: i64,
 }
 
 pub(crate) fn frame_of(properties: Option<Xml<'_, '_>>) -> Option<Frame> {
@@ -378,11 +369,7 @@ impl Reader<'_, '_> {
             name: names.attribute("name").unwrap_or_default().to_owned(),
             kind: kind.to_owned(),
             placeholder,
-            x: frame.x,
-            y: frame.y,
-            width: frame.width,
-            height: frame.height,
-            rotation: frame.rotation,
+            frame,
             geometry: properties
                 .and_then(|node| child(node, "prstGeom"))
                 .and_then(|node| node.attribute("prst"))
@@ -636,7 +623,10 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
         };
         let root = parsed.root_element();
         let shapes = draw(root, &slide_relations)?;
-        let sources = Sourced::by_piece(&shapes);
+        let sources = shapes
+            .iter()
+            .filter_map(|shape| Some((shape.source.clone()?, Sourced::of(shape))))
+            .collect();
         let background = background_of(root);
         let hides_master =
             |node: Xml<'_, '_>| matches!(node.attribute("showMasterSp"), Some("0" | "false"));

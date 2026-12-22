@@ -2,10 +2,10 @@ use std::{collections::HashMap, ops::RangeInclusive, sync::LazyLock};
 
 use package::Pieces;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use text::{Node, Schema};
 
-use crate::{Op, read::Frame};
+use crate::Op;
 
 static SCHEMA: LazyLock<Schema> =
     LazyLock::new(|| Schema::built_in(include_str!("../schema.json")));
@@ -27,28 +27,63 @@ pub(crate) fn number_in(id: &str, range: &RangeInclusive<u64>) -> Option<u64> {
 
 pub struct Pptx;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shape {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub placeholder: Option<String>,
+/// Where a shape stands on its slide, in the file's own unit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Frame {
     pub x: i64,
     pub y: i64,
     pub width: i64,
     pub height: i64,
     pub rotation: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shape {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub placeholder: Option<String>,
+    #[serde(flatten)]
+    pub frame: Frame,
     pub geometry: Option<String>,
     pub fill: Option<String>,
     pub line: Option<String>,
     pub asset: Option<String>,
     pub link: Option<Value>,
+    #[serde(with = "tree")]
     pub text: Option<Node>,
     pub look: Value,
     pub order: u64,
+    /// The piece of the file that it is, unless it was drawn here.
     pub source: Option<String>,
 }
 
+mod tree {
+    use serde::{Deserialize as _, Deserializer, Serialize as _, Serializer, de::Error as _};
+    use serde_json::Value;
+    use text::Node;
+
+    use super::schema;
+
+    pub(super) fn serialize<S: Serializer>(tree: &Option<Node>, to: S) -> Result<S::Ok, S::Error> {
+        tree.as_ref()
+            .map(|tree| tree.to_json(schema()))
+            .serialize(to)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<Option<Node>, D::Error> {
+        Option::<Value>::deserialize(from)?
+            .map(|tree| Node::from_json(schema(), &tree))
+            .transpose()
+            .map_err(D::Error::custom)
+    }
+}
+
+/// The frame and the fill that the piece of a shape states.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sourced {
     pub(crate) frame: Frame,
@@ -58,45 +93,37 @@ pub struct Sourced {
 impl Sourced {
     pub(crate) fn of(shape: &Shape) -> Self {
         Self {
-            frame: Frame {
-                x: shape.x,
-                y: shape.y,
-                width: shape.width,
-                height: shape.height,
-                rotation: shape.rotation,
-            },
+            frame: shape.frame,
             fill: shape.fill.clone(),
         }
     }
-
-    pub(crate) fn by_piece(shapes: &[Shape]) -> HashMap<String, Self> {
-        shapes
-            .iter()
-            .filter_map(|shape| Some((shape.source.clone()?, Self::of(shape))))
-            .collect()
-    }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Slide {
     pub id: String,
-    pub part: Option<String>,
     pub position: f64,
     pub shapes: Vec<Shape>,
     pub behind: Vec<Shape>,
     pub background: Option<String>,
+    #[serde(skip)]
+    pub part: Option<String>,
+    #[serde(skip)]
     pub text_look: Value,
+    #[serde(skip)]
     pub last_shape: u64,
+    #[serde(skip)]
     pub sources: HashMap<String, Sourced>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Model {
     pub(crate) width: i64,
     pub(crate) height: i64,
     pub(crate) slides: Vec<Slide>,
-    pub(crate) pieces: Pieces,
     pub(crate) theme: Value,
+    #[serde(skip)]
+    pub(crate) pieces: Pieces,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,7 +195,7 @@ pub enum Change {
     },
     AddShape {
         slide: String,
-        shape: Value,
+        shape: Shape,
         #[serde(default, skip_serializing_if = "Pieces::is_empty")]
         keep: Pieces,
     },
@@ -198,60 +225,6 @@ pub enum Query {
     Check,
 }
 
-impl Shape {
-    pub(crate) fn snapshot(&self) -> Value {
-        json!({
-            "id": self.id,
-            "name": self.name,
-            "kind": self.kind,
-            "placeholder": self.placeholder,
-            "x": self.x,
-            "y": self.y,
-            "width": self.width,
-            "height": self.height,
-            "rotation": self.rotation,
-            "geometry": self.geometry,
-            "fill": self.fill,
-            "line": self.line,
-            "asset": self.asset,
-            "link": self.link,
-            "text": self.text.as_ref().map(|text| text.to_json(schema())),
-            "look": self.look,
-            "order": self.order,
-            "source": self.source,
-        })
-    }
-
-    pub(crate) fn from_snapshot(json: &Value) -> Result<Self, String> {
-        let number = |name: &str| json[name].as_i64().unwrap_or(0);
-        let text = |name: &str| json[name].as_str().map(str::to_owned);
-        let tree = match json.get("text").filter(|text| !text.is_null()) {
-            Some(tree) => Some(Node::from_json(schema(), tree).map_err(|failed| failed.0)?),
-            None => None,
-        };
-        Ok(Self {
-            id: text("id").ok_or("a shape needs an id")?,
-            name: text("name").unwrap_or_default(),
-            kind: text("kind").unwrap_or_else(|| "shape".to_owned()),
-            placeholder: text("placeholder"),
-            x: number("x"),
-            y: number("y"),
-            width: number("width"),
-            height: number("height"),
-            rotation: number("rotation"),
-            geometry: text("geometry"),
-            fill: text("fill"),
-            line: text("line"),
-            asset: text("asset"),
-            link: json.get("link").filter(|link| !link.is_null()).cloned(),
-            text: tree,
-            look: json.get("look").cloned().unwrap_or_default(),
-            order: json["order"].as_u64().unwrap_or(0),
-            source: text("source"),
-        })
-    }
-}
-
 impl Model {
     pub(crate) fn slide(&self, id: &str) -> Option<&Slide> {
         self.slides.iter().find(|slide| slide.id == id)
@@ -264,29 +237,5 @@ impl Model {
     pub(crate) fn sort_slides(&mut self) {
         self.slides
             .sort_by(|left, right| left.position.total_cmp(&right.position));
-    }
-
-    pub(crate) fn snapshot(&self) -> Value {
-        let slides: Vec<Value> = self
-            .slides
-            .iter()
-            .map(|slide| {
-                let shapes: Vec<Value> = slide.shapes.iter().map(Shape::snapshot).collect();
-                let behind: Vec<Value> = slide.behind.iter().map(Shape::snapshot).collect();
-                json!({
-                    "id": slide.id,
-                    "position": slide.position,
-                    "shapes": shapes,
-                    "behind": behind,
-                    "background": slide.background,
-                })
-            })
-            .collect();
-        json!({
-            "width": self.width,
-            "height": self.height,
-            "slides": slides,
-            "theme": self.theme,
-        })
     }
 }

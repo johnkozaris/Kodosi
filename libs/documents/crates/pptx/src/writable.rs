@@ -5,7 +5,7 @@ use roxmltree::Document;
 use text::Node;
 
 use crate::{
-    model::{Model, Shape, ShapeFields, Slide, schema},
+    model::{Frame, Model, Shape, ShapeFields, Slide, schema},
     read::names_of,
 };
 
@@ -97,14 +97,15 @@ pub(crate) fn is_box(shape: &Shape) -> bool {
 }
 
 fn writable_frame(old: Option<&Shape>, shape: &Shape) -> Result<(), String> {
-    let fits = |value: fn(&Shape) -> i64, range: RangeInclusive<i64>| {
-        old.is_some_and(|old| value(old) == value(shape)) || range.contains(&value(shape))
+    let fits = |value: fn(&Frame) -> i64, range: RangeInclusive<i64>| {
+        let now = value(&shape.frame);
+        old.is_some_and(|old| value(&old.frame) == now) || range.contains(&now)
     };
-    if fits(|shape| shape.x, PLACES)
-        && fits(|shape| shape.y, PLACES)
-        && fits(|shape| shape.width, SIZES)
-        && fits(|shape| shape.height, SIZES)
-        && fits(|shape| shape.rotation, TURNS)
+    if fits(|frame| frame.x, PLACES)
+        && fits(|frame| frame.y, PLACES)
+        && fits(|frame| frame.width, SIZES)
+        && fits(|frame| frame.height, SIZES)
+        && fits(|frame| frame.rotation, TURNS)
     {
         return Ok(());
     }

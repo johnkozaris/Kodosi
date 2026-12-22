@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use document::{Ordered, Refused};
 use package::Pieces;
 use serde_json::{Value, json};
-use text::Step;
+use text::{Node, Step};
 
 use crate::{
     model::{
@@ -83,7 +83,7 @@ pub(crate) fn apply(
 
 fn stage(model: &mut Model, change: Change, since: &[Ordered<Change>]) -> Result<Change, Refused> {
     let change = past_removals(model, change, since);
-    let change = returning(model, change);
+    let change = returning(model, change)?;
     apply_one(model, &change)?;
     Ok(change)
 }
@@ -151,25 +151,25 @@ fn without_removed(model: &Model, change: Change, removed: &Removed<'_>) -> Opti
     (!gone).then_some(change)
 }
 
-fn returning(model: &Model, change: Change) -> Change {
-    match change {
+/// A shape that comes back from an undo can name pieces that went with an outside write. When it is one
+/// that can be drawn anew, it comes without them.
+fn returning(model: &Model, change: Change) -> Result<Change, Refused> {
+    Ok(match change {
         Change::AddShape {
             slide,
             mut shape,
             keep,
         } if keep.is_empty() => {
-            let held = shape
-                .get("source")
-                .and_then(Value::as_str)
-                .is_none_or(|source| {
-                    model
-                        .slide(&slide)
-                        .is_some_and(|known| known.sources.contains_key(source))
-                });
-            if !held && Shape::from_snapshot(&shape).is_ok_and(|parsed| is_box(&parsed)) {
-                shape["source"] = Value::Null;
-                if let Some(text) = shape.get_mut("text") {
-                    without_gone_pieces(text, &model.pieces);
+            let held = shape.source.as_ref().is_none_or(|source| {
+                let slide = model.slide(&slide);
+                slide.is_some_and(|slide| slide.sources.contains_key(source))
+            });
+            if !held && is_box(&shape) {
+                shape.source = None;
+                if let Some(tree) = &shape.text {
+                    let mut json = tree.to_json(schema());
+                    without_gone_pieces(&mut json, &model.pieces);
+                    shape.text = Some(Node::from_json(schema(), &json).map_err(invalid)?);
                 }
             }
             Change::AddShape { slide, shape, keep }
@@ -178,67 +178,39 @@ fn returning(model: &Model, change: Change) -> Change {
             changes: changes
                 .into_iter()
                 .map(|change| returning(model, change))
-                .collect(),
+                .collect::<Result<_, _>>()?,
         },
         change => change,
-    }
+    })
 }
 
+/// What a gone piece showed stays as text.
 fn without_gone_pieces(node: &mut Value, pieces: &Pieces) {
     let gone = |key: &Value| key.as_str().is_some_and(|key| !pieces.holds(key));
-    let attrs = node.get_mut("attrs").and_then(Value::as_object_mut);
-    for (name, key) in attrs.into_iter().flatten() {
-        if matches!(name.as_str(), "props" | "end") && gone(key) {
-            *key = Value::Null;
-        }
+    if node["type"] == "inlineOpaque" && node.pointer("/attrs/raw").is_some_and(gone) {
+        let text = node["attrs"]["text"].take();
+        let marks = node.get("marks").cloned();
+        *node = json!({ "type": "text", "text": text, "marks": marks });
     }
     let marks = node.get_mut("marks").and_then(Value::as_array_mut);
     for mark in marks.into_iter().flatten() {
-        if let Some(key) = mark.pointer_mut("/attrs/props")
-            && gone(key)
-        {
+        forget(mark, gone);
+    }
+    forget(node, gone);
+    if let Some(content) = node.get_mut("content").and_then(Value::as_array_mut) {
+        for child in content.iter_mut() {
+            without_gone_pieces(child, pieces);
+        }
+        content.retain(|child| child["type"] != "text" || child["text"] != "");
+    }
+}
+
+fn forget(owner: &mut Value, gone: impl Fn(&Value) -> bool) {
+    for name in ["/attrs/props", "/attrs/end"] {
+        if let Some(key) = owner.pointer_mut(name).filter(|key| gone(key)) {
             *key = Value::Null;
         }
     }
-    let Some(content) = node.get_mut("content").and_then(Value::as_array_mut) else {
-        return;
-    };
-    let marks_of = |node: &Value| {
-        node.get("marks")
-            .filter(|marks| marks.as_array().is_some_and(|marks| !marks.is_empty()))
-            .cloned()
-    };
-    let mut kept: Vec<Value> = Vec::with_capacity(content.len());
-    for mut child in content.drain(..) {
-        if child["type"] == "inlineOpaque" && child.pointer("/attrs/raw").is_some_and(gone) {
-            let text = child.pointer("/attrs/text").and_then(Value::as_str);
-            let Some(text) = text.filter(|text| !text.is_empty()) else {
-                continue;
-            };
-            let mut shown = json!({ "type": "text", "text": text });
-            if let Some(marks) = marks_of(&child) {
-                shown["marks"] = marks;
-            }
-            child = shown;
-        }
-        without_gone_pieces(&mut child, pieces);
-        match kept.last_mut() {
-            Some(last)
-                if last["type"] == "text"
-                    && child["type"] == "text"
-                    && marks_of(last) == marks_of(&child) =>
-            {
-                let joined = format!(
-                    "{}{}",
-                    last["text"].as_str().unwrap_or_default(),
-                    child["text"].as_str().unwrap_or_default()
-                );
-                last["text"] = Value::String(joined);
-            }
-            _ => kept.push(child),
-        }
-    }
-    *content = kept;
 }
 
 fn shape_mut<'m>(model: &'m mut Model, slide: &str, shape: &str) -> Result<&'m mut Shape, Refused> {
@@ -262,11 +234,11 @@ fn set_fields(shape: &mut Shape, fields: &ShapeFields) {
         line,
         order,
     } = fields;
-    shape.x = x.unwrap_or(shape.x);
-    shape.y = y.unwrap_or(shape.y);
-    shape.width = width.unwrap_or(shape.width);
-    shape.height = height.unwrap_or(shape.height);
-    shape.rotation = rotation.unwrap_or(shape.rotation);
+    shape.frame.x = x.unwrap_or(shape.frame.x);
+    shape.frame.y = y.unwrap_or(shape.frame.y);
+    shape.frame.width = width.unwrap_or(shape.frame.width);
+    shape.frame.height = height.unwrap_or(shape.frame.height);
+    shape.frame.rotation = rotation.unwrap_or(shape.frame.rotation);
     shape.order = order.unwrap_or(shape.order);
     if let Some(fill) = fill {
         shape.fill.clone_from(fill);
@@ -276,9 +248,13 @@ fn set_fields(shape: &mut Shape, fields: &ShapeFields) {
     }
 }
 
-fn add_shape(model: &mut Model, slide: &str, shape: &Value, keep: &Pieces) -> Result<(), Refused> {
+fn add_shape(
+    model: &mut Model,
+    slide: &str,
+    mut shape: Shape,
+    keep: &Pieces,
+) -> Result<(), Refused> {
     model.pieces.take_in(keep);
-    let mut shape = Shape::from_snapshot(shape).map_err(Refused::Invalid)?;
     let number = number_in(&shape.id, &SHAPE_IDS).ok_or_else(|| {
         Refused::Invalid(format!(
             "A shape id is a number from 0 to 4294967295, and {} is not.",
@@ -369,7 +345,7 @@ fn apply_one(model: &mut Model, change: &Change) -> Result<(), Refused> {
             }
             model.slides.retain(|known| known.id != *slide);
         }
-        Change::AddShape { slide, shape, keep } => add_shape(model, slide, shape, keep)?,
+        Change::AddShape { slide, shape, keep } => add_shape(model, slide, shape.clone(), keep)?,
         Change::RemoveShape { slide, shape } => {
             model
                 .slide_mut(slide)
@@ -419,12 +395,10 @@ fn stacked_anew(old: &Slide, new: &Slide) -> bool {
 }
 
 fn added(slide: &str, shape: &Shape, pieces: &Pieces) -> Change {
-    let shape = shape.snapshot();
-    let keep = pieces.named_in(&shape);
     Change::AddShape {
         slide: slide.to_owned(),
-        shape,
-        keep,
+        shape: shape.clone(),
+        keep: pieces.named_in(&json!(shape)),
     }
 }
 
@@ -445,16 +419,15 @@ fn shape_changes(
         return;
     }
     let mut fields = ShapeFields::default();
-    if (old.x, old.y) != (new.x, new.y) {
-        fields.x = Some(new.x);
-        fields.y = Some(new.y);
+    let (from, to) = (old.frame, new.frame);
+    if (from.x, from.y) != (to.x, to.y) {
+        (fields.x, fields.y) = (Some(to.x), Some(to.y));
     }
-    if (old.width, old.height) != (new.width, new.height) {
-        fields.width = Some(new.width);
-        fields.height = Some(new.height);
+    if (from.width, from.height) != (to.width, to.height) {
+        (fields.width, fields.height) = (Some(to.width), Some(to.height));
     }
-    if old.rotation != new.rotation {
-        fields.rotation = Some(new.rotation);
+    if from.rotation != to.rotation {
+        fields.rotation = Some(to.rotation);
     }
     if old.fill != new.fill {
         fields.fill = Some(new.fill.clone());

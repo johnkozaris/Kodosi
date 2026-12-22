@@ -384,10 +384,15 @@ fn read_looks(text: &str) -> Result<Vec<Look>, Unreadable> {
         .map(|format| {
             let mut look = Look::default();
             if let Some(font) = index_of(format, "fontId").and_then(|index| fonts.get(index)) {
-                look.bold = child(*font, "b").is_some();
-                look.italic = child(*font, "i").is_some();
-                look.underline = child(*font, "u").is_some();
-                look.strike = child(*font, "strike").is_some();
+                let on = |name: &str| {
+                    child(*font, name).is_some_and(|mark| {
+                        !matches!(mark.attribute("val"), Some("0" | "false" | "none"))
+                    })
+                };
+                look.bold = on("b");
+                look.italic = on("i");
+                look.underline = on("u");
+                look.strike = on("strike");
                 look.color = color_of(child(*font, "color"));
                 look.size = child(*font, "sz")
                     .and_then(|size| size.attribute("val"))

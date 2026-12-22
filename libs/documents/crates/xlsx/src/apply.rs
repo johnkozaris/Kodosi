@@ -660,13 +660,8 @@ fn move_lines(model: &mut Model, id: &str, at: u32, count: i32, rows: bool) -> R
         .collect();
     sheet.merges = std::mem::take(&mut sheet.merges)
         .into_iter()
-        .filter_map(|[top, left, bottom, right]| {
-            if rows {
-                Some([shift.line(top)?, left, shift.line(bottom)?, right])
-            } else {
-                Some([top, shift.line(left)?, bottom, shift.line(right)?])
-            }
-        })
+        .filter_map(|merge| shift.range(merge, rows))
+        .filter(|[top, left, bottom, right]| (top, left) != (bottom, right))
         .collect();
     let (sizes, looks, hidden) = if rows {
         (
