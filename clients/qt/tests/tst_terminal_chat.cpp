@@ -345,7 +345,7 @@ private slots:
         OpenChat open;
         const auto saved = [&open] {
             const auto last = open.commands.of(QStringLiteral("chat.saveDraft")).last();
-            return QPair(last.value(QStringLiteral("key")).toString(),
+            return std::pair(last.value(QStringLiteral("key")).toString(),
                 last.value(QStringLiteral("draft")).toObject().value(QStringLiteral("text")).toString());
         };
         const QString first(64, u'a');
@@ -355,7 +355,7 @@ private slots:
         open.conversation(u'a', 1, QStringLiteral("/plan\n  later"), true);
         QCOMPARE(open.chat->draft(), QStringLiteral("/plan\n  later from Notes"));
         QVERIFY(open.chat->literalDraft());
-        QCOMPARE(saved(), QPair(first, QStringLiteral("/plan\n  later from Notes")));
+        QCOMPARE(saved(), std::pair(first, QStringLiteral("/plan\n  later from Notes")));
 
         // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
         const QJsonObject plan { { QStringLiteral("kind"), QStringLiteral("plan") }, { QStringLiteral("text"), QStringLiteral("Review") },
@@ -373,7 +373,7 @@ private slots:
         open.conversation(u'b', 3);
         QCOMPARE(open.chat->draft(), QStringLiteral("/compact"));
         QVERIFY(!open.chat->literalDraft());
-        QCOMPARE(saved(), QPair(second, QStringLiteral("/compact")));
+        QCOMPARE(saved(), std::pair(second, QStringLiteral("/compact")));
 
         const auto saves = open.commands.of(QStringLiteral("chat.saveDraft")).size();
         open.conversation(u'a', 1, QStringLiteral("Stored"));

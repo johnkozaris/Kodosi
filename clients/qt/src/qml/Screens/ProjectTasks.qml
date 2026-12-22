@@ -269,10 +269,10 @@ Item {
                         id: noteView
                         anchors.fill: parent
                         page: scroll
-                        editor: note
+                        editor: noteInput
 
                         TextArea {
-                            id: note
+                            id: noteInput
                             wrapMode: TextEdit.Wrap
                             rightPadding: 10
                             selectByMouse: true
