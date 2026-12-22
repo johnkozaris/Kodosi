@@ -38,8 +38,6 @@ struct SessionTileView: View, Equatable {
     @State private var finding = false
     @State private var hover = TileHover()
     @State private var lit = false
-    @State private var joined: AvatarStack.Person?
-    @State private var joinCount = 0
     @State private var renaming = false
     @State private var inTitleBar = false
 
@@ -88,12 +86,7 @@ struct SessionTileView: View, Equatable {
                      fill: showsChat ? theme.colors.chat : nil)
         .dosiTouch(deps.dosiTouches[session.id] ?? DosiTouch(), radius: radius)
         .overlay(alignment: .topTrailing) {
-            if let joined {
-                JoinCard(person: joined)
-                    .padding(.top, 44).padding(.trailing, 12)
-                    .transition(.opacity.combined(with: .offset(y: -8)).combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
-                    .allowsHitTesting(false)
-            }
+            JoinCard(joined: session.joined, viewers: viewers).padding(.top, 44).padding(.trailing, 12)
         }
         .onHover { inside in withAnimation(theme.motion.hover) { hover.inside = inside } }
         .onChange(of: isSelected) { _, selected in
@@ -122,17 +115,6 @@ struct SessionTileView: View, Equatable {
         }
         .onAppear {
             lit = isSelected
-        }
-        .onChange(of: viewers.map(\.id)) { old, new in
-            guard let added = new.first(where: { !old.contains($0) }), let person = viewers.first(where: { $0.id == added }) else { return }
-            withAnimation(theme.motion.spring) { joined = person }
-            joinCount += 1
-        }
-        .task(id: joinCount) {
-            guard joinCount > 0 else { return }
-            try? await Task.sleep(for: .seconds(3.6))
-            guard !Task.isCancelled else { return }
-            withAnimation(theme.motion.soft) { joined = nil }
         }
         .onDisappear { deps.sessions.live[session.id]?.unfocus(by: surfaceId) }
         .confirmationDialog("Close \(session.name)?", isPresented: $confirmingClose, titleVisibility: .visible) {
@@ -410,21 +392,42 @@ private struct ConnectingCard: View {
     }
 }
 
+/// Says for a moment that someone came to look at the session.
 private struct JoinCard: View {
+    private static let stays: TimeInterval = 3.6
+
     @Environment(\.theme) private var theme
-    let person: AvatarStack.Person
+    let joined: SessionJoin?
+    let viewers: [AvatarStack.Person]
+    @State private var shown = false
 
     var body: some View {
-        HStack(spacing: 9) {
-            PersonAvatar(name: person.name, key: person.id, size: 26)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("\(person.name) joined").appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
-                Text("Full control").appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
+        ZStack {
+            if shown, let person = viewers.first(where: { $0.id == joined?.userId }) {
+                HStack(spacing: 9) {
+                    PersonAvatar(name: person.name, key: person.id, size: 26)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(person.name) joined").appTextStyle(.subhead).foregroundStyle(theme.colors.ink)
+                        Text("Full control").appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
+                    }
+                }
+                .padding(.leading, 9).padding(.trailing, 14).frame(height: 44)
+                .raised(Radius.lg, fill: theme.colors.lifted, elevation: .floating)
+                .accessibilityElement(children: .combine)
+                .transition(.opacity.combined(with: .offset(y: -8)).combined(with: .scale(scale: 0.96, anchor: .topTrailing)))
             }
         }
-        .padding(.leading, 9).padding(.trailing, 14).frame(height: 44)
-        .raised(Radius.lg, fill: theme.colors.lifted, elevation: .floating)
-        .accessibilityElement(children: .combine)
+        .allowsHitTesting(false)
+        .task(id: joined) {
+            // The engine of this device sets the time, so one from before the tile appeared has run out.
+            let left = joined.map { min(Self.stays + $0.date.timeIntervalSinceNow, Self.stays) } ?? 0
+            withAnimation(theme.motion.spring) { shown = left > 0 }
+            guard left > 0 else { return }
+            try? await Task.sleep(for: .seconds(left))
+            if !Task.isCancelled {
+                withAnimation(theme.motion.soft) { shown = false }
+            }
+        }
     }
 }
 
