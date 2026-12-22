@@ -4,9 +4,9 @@ import { base64Of, bytesOf } from "./base64";
 import "./base.css";
 import "./fonts.css";
 
-export type Kind = "docx" | "xlsx" | "pptx" | "pdf" | "text";
+type Kind = "docx" | "xlsx" | "pptx" | "pdf" | "text";
 
-export interface Preferences {
+interface Preferences {
   pages?: boolean;
   dark?: boolean;
 }
@@ -19,9 +19,9 @@ const DEFAULTS: Record<Kind, Required<Preferences>> = {
   text: { pages: false, dark: true },
 };
 
-export type Theme = Record<string, string>;
+type Theme = Record<string, string>;
 
-export interface Options {
+interface Options {
   kind: Kind;
   theme?: Theme;
   preferences?: Preferences;
@@ -30,15 +30,6 @@ export interface Options {
   /** What was typed before `leave` has reached the file, or there is no connection to it. */
   left?(): void;
   render?: boolean;
-}
-
-export interface View {
-  attach(pipe: Pipe): void;
-  detach(): void;
-  selection(): string;
-  leave(): Promise<void>;
-  restyle(theme: Theme): void;
-  prefer(preferences: Preferences): void;
 }
 
 type FileEditor = Editor & Pictures & { selection(): string; leave?(): Promise<void> };
@@ -80,14 +71,17 @@ function setTheme(element: HTMLElement, theme: Theme | undefined): void {
   }
 }
 
-export function mount(element: HTMLElement, options: Options): View & Pictures {
+function hosted(options: Options, post: (frame: string) => void) {
+  const element = document.body.appendChild(document.createElement("div"));
+  element.classList.add("document-view");
+  if (options.render) element.dataset.render = "";
+  else element.style.height = "100vh";
+  setTheme(element, options.theme);
+  setPreferences(element, options, options.preferences);
   const client = new Client(options.ready);
   let editor: FileEditor | undefined;
   let waitingPipe: Pipe | null | undefined;
-  element.classList.add("document-view");
-  if (options.render) element.dataset.render = "";
-  setTheme(element, options.theme);
-  setPreferences(element, options, options.preferences);
+  let receive: (frame: Uint8Array) => void = () => {};
   useLanguage(options.language)
     .catch(console.error)
     .then(() => factoryOf(options.kind))
@@ -107,8 +101,20 @@ export function mount(element: HTMLElement, options: Options): View & Pictures {
       element.replaceChildren(notice);
       options.ready?.();
     });
+  const leave = async () => {
+    await editor?.leave?.();
+    await client.settled();
+    options.left?.();
+  };
   return {
-    attach(pipe) {
+    deliver: (data: string) => void receive(bytesOf(data)),
+    attach() {
+      const pipe: Pipe = {
+        send: (frame) => post(base64Of(frame)),
+        onMessage: (handler) => {
+          receive = handler;
+        },
+      };
       if (editor) client.attach(pipe);
       else waitingPipe = pipe;
     },
@@ -118,48 +124,19 @@ export function mount(element: HTMLElement, options: Options): View & Pictures {
       else waitingPipe = null;
     },
     selection: () => editor?.selection() ?? "",
-    async leave() {
-      await editor?.leave?.();
-      await client.settled();
-      options.left?.();
-    },
-    restyle: (theme) => setTheme(element, theme),
-    prefer: (preferences) => setPreferences(element, options, preferences),
+    leave: () => void leave().catch(console.error),
+    restyle: (theme: Theme) => setTheme(element, theme),
+    prefer: (preferences: Preferences) => setPreferences(element, options, preferences),
     pictures: () => editor?.pictures() ?? Promise.resolve(0),
     picture: (index: number): Promise<Area> =>
       editor?.picture(index) ?? Promise.reject(new Error("The file is not open.")),
   };
 }
 
-function hosted(options: Options, post: (frame: string) => void) {
-  const element = document.body.appendChild(document.createElement("div"));
-  if (!options.render) element.style.height = "100vh";
-  const view = mount(element, options);
-  let receive: (frame: Uint8Array) => void = () => {};
-  return {
-    deliver: (data: string) => void receive(bytesOf(data)),
-    attach() {
-      view.attach({
-        send: (frame) => post(base64Of(frame)),
-        onMessage: (handler) => {
-          receive = handler;
-        },
-      });
-    },
-    detach: view.detach,
-    selection: view.selection,
-    leave: () => void view.leave().catch(console.error),
-    pictures: view.pictures,
-    picture: view.picture,
-    restyle: view.restyle,
-    prefer: view.prefer,
-  };
-}
-
 declare global {
   interface Window {
-    documentView?: { mount: typeof mount; hosted: typeof hosted };
+    documentView?: { hosted: typeof hosted };
   }
 }
 
-window.documentView = { mount, hosted };
+window.documentView = { hosted };
