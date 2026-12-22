@@ -1,3 +1,5 @@
+//! Ghostty's terminal, safe to use.
+#![allow(unsafe_code, non_upper_case_globals)]
 #![cfg_attr(
     test,
     allow(
@@ -6,117 +8,288 @@
     )
 )]
 
-mod raw;
+mod effects;
+mod format;
+mod snapshot;
+#[cfg(test)]
+mod tests;
 
-pub use raw::{
-    ColorScheme, Colors, CompressionProgress, ContextAction, ContextSignal, Effect, Error,
-    ProgramStatus, ProgramStatusKind, ProgramStatusState, ProgressState, Screen, SnapshotHeader,
-    SnapshotLimits, TerminalState,
+use std::{ffi::c_void, mem, ptr};
+
+use ghostty_vt_sys::*;
+
+use effects::Callbacks;
+pub use effects::{
+    ContextAction, ContextSignal, Effect, ProgramStatus, ProgramStatusKind, ProgramStatusState,
+    ProgressState,
 };
-
-use raw::{
-    EXTRA_CURSOR, EXTRA_HYPERLINK, EXTRA_STYLE, Format, FormatOptions, Limits,
-    Terminal as RawTerminal,
-};
-
-const FORMATTER_PROFILE_MAX_BYTES: usize = 8 * 1024 * 1024;
+pub use snapshot::{SnapshotHeader, SnapshotLimits};
 
 pub const IMAGE_STORAGE_MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-const CLI_REPLAY_PREFIX: &[u8] = b"\x1b]8;;\x1b\\\x1b[0m\x1b[2J\x1b[H";
-const CLI_REPLAY_SUFFIX: &[u8] = b"\x1b]8;;\x1b\\\x1b[0m";
-const LEAVE_ALTERNATE_SCREEN: &[u8] = b"\x1b[?1049l";
+const LIMITS: Limits = Limits {
+    continuation_bytes: 1024 * 1024,
+    scrollback_bytes: 64 * 1024 * 1024,
+    scrollback_lines: 1024,
+    image_bytes: IMAGE_STORAGE_MAX_BYTES,
+};
+
+const COLOR_SCHEME_REPORTS: u16 = 2031;
+const FOCUS_REPORTS: u16 = 1004;
+const BRACKETED_PASTE: u16 = 2004;
+const GRAPHEME_CLUSTERS: u16 = 2027;
+
+/// What a terminal keeps at most.
+#[derive(Clone, Copy)]
+struct Limits {
+    continuation_bytes: usize,
+    scrollback_bytes: usize,
+    scrollback_lines: usize,
+    image_bytes: u64,
+}
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalPolicy {
+    /// The program runs in a Windows console, which draws the screen itself.
     pub console: bool,
 }
 
-impl TerminalPolicy {
-    const fn limits() -> Limits {
-        Limits {
-            continuation_max_bytes: 1024 * 1024,
-            scrollback_max_bytes: 64 * 1024 * 1024,
-            scrollback_max_lines: 1_024,
-            image_storage_max_bytes: IMAGE_STORAGE_MAX_BYTES,
-        }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalState {
+    pub rows: u16,
+    pub cols: u16,
+    pub cursor_x: u16,
+    pub cursor_y: u16,
+    pub cursor_visible: bool,
+    pub cursor_at_prompt: bool,
+    pub alternate_screen: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompressionProgress {
+    Unsupported,
+    Pending,
+    Complete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colors {
+    pub foreground: [u8; 3],
+    pub background: [u8; 3],
+    pub cursor: [u8; 3],
+    pub ansi: [[u8; 3]; 16],
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ColorScheme {
+    #[default]
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    OutOfMemory,
+    InvalidValue,
+    OutOfSpace,
+    NoValue,
+    Io,
+    LimitExceeded,
+    CallbackRejected,
+    ProcessingFailed,
+    UnexpectedResult(i32),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "libghostty-vt error: {self:?}")
     }
 }
 
-#[derive(Debug)]
-pub struct WriteOutcome {
-    pub effects: Vec<Effect>,
-    pub processing_failed: bool,
+impl std::error::Error for Error {}
+
+const fn result(value: GhosttyResult) -> Result<(), Error> {
+    match value {
+        GhosttyResult_GHOSTTY_SUCCESS => Ok(()),
+        GhosttyResult_GHOSTTY_OUT_OF_MEMORY => Err(Error::OutOfMemory),
+        GhosttyResult_GHOSTTY_INVALID_VALUE => Err(Error::InvalidValue),
+        GhosttyResult_GHOSTTY_OUT_OF_SPACE => Err(Error::OutOfSpace),
+        GhosttyResult_GHOSTTY_NO_VALUE => Err(Error::NoValue),
+        GhosttyResult_GHOSTTY_IO_ERROR => Err(Error::Io),
+        GhosttyResult_GHOSTTY_LIMIT_EXCEEDED => Err(Error::LimitExceeded),
+        other => Err(Error::UnexpectedResult(other)),
+    }
 }
 
+const fn pointer<T>(value: &T) -> *const c_void {
+    ptr::from_ref(value).cast()
+}
+
+/// It stays on the thread that made it.
 pub struct Terminal {
-    raw: RawTerminal,
-    processing_failed: bool,
+    raw: GhosttyTerminal,
+    callbacks: Box<Callbacks>,
 }
 
 impl Terminal {
     pub fn new(cols: u16, rows: u16, policy: TerminalPolicy) -> Result<Self, Error> {
-        let mut raw = RawTerminal::new(cols, rows, TerminalPolicy::limits())?;
+        let mut terminal = Self::open(cols, rows, LIMITS)?;
         if policy.console {
-            raw.use_console_profile()?;
+            let graphemes = GhosttyTerminalModeConfig {
+                mode: GRAPHEME_CLUSTERS,
+                value: true,
+            };
+            terminal.set(
+                GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_MODE_DEFAULT,
+                &graphemes,
+            )?;
+            terminal.set(GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_MODE, &graphemes)?;
+            terminal.keep_scrollback_on_resize()?;
         }
-        Ok(Self {
-            raw,
-            processing_failed: false,
-        })
+        Ok(terminal)
     }
 
     pub fn from_snapshot(snapshot: &[u8], policy: TerminalPolicy) -> Result<Self, Error> {
-        let mut raw = RawTerminal::from_snapshot(snapshot, TerminalPolicy::limits())?;
+        let mut terminal = Self::restore(snapshot, LIMITS)?;
         if policy.console {
-            raw.keep_scrollback_on_resize()?;
+            terminal.keep_scrollback_on_resize()?;
+        }
+        Ok(terminal)
+    }
+
+    fn open(cols: u16, rows: u16, limits: Limits) -> Result<Self, Error> {
+        let mut raw = ptr::null_mut();
+        result(unsafe { ghostty_terminal_new(ptr::null(), &raw mut raw, cols, rows) })?;
+        let mut terminal = Self::adopt(raw)?;
+        terminal.configure(limits)?;
+        Ok(terminal)
+    }
+
+    fn adopt(raw: GhosttyTerminal) -> Result<Self, Error> {
+        if raw.is_null() {
+            return Err(Error::InvalidValue);
         }
         Ok(Self {
             raw,
-            processing_failed: false,
+            callbacks: Box::default(),
         })
     }
 
-    pub fn report_version(&mut self, version: &'static str) -> Result<(), Error> {
-        self.raw.report_version(version)
-    }
-
-    pub fn set_default_colors(&mut self, colors: &Colors) -> Result<(), Error> {
-        self.raw.set_default_colors(colors)
-    }
-
-    pub fn set_color_scheme(&mut self, scheme: ColorScheme) -> Result<(), Error> {
-        self.raw.set_color_scheme(scheme)
-    }
-
-    pub fn color_scheme_report(&mut self) -> Result<Vec<u8>, Error> {
-        if !self.raw.mode(2031, false)? {
-            return Ok(Vec::new());
+    fn configure(&mut self, limits: Limits) -> Result<(), Error> {
+        let state = self.state()?;
+        self.callbacks.size.rows = state.rows;
+        self.callbacks.size.columns = state.cols;
+        let callbacks = ptr::from_mut(self.callbacks.as_mut()).cast::<c_void>();
+        self.set_raw(
+            GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_USERDATA,
+            callbacks.cast_const(),
+        )?;
+        for (option, callback) in effects::callbacks() {
+            self.set_raw(option, callback)?;
         }
-        Ok(match self.raw.color_scheme() {
-            ColorScheme::Dark => b"\x1b[?997;1n".to_vec(),
-            ColorScheme::Light => b"\x1b[?997;2n".to_vec(),
+        let terminfo = b"xterm-ghostty";
+        let terminfo = GhosttyString {
+            ptr: terminfo.as_ptr(),
+            len: terminfo.len(),
+        };
+        for (option, value) in [
+            (
+                GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES,
+                pointer(&limits.continuation_bytes),
+            ),
+            (
+                GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
+                pointer(&limits.scrollback_bytes),
+            ),
+            (
+                GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES,
+                pointer(&limits.scrollback_lines),
+            ),
+            (
+                GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                pointer(&limits.image_bytes),
+            ),
+            (
+                GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_TITLE_REPORT,
+                pointer(&false),
+            ),
+            (
+                GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_TERMINFO_NAME,
+                pointer(&terminfo),
+            ),
+        ] {
+            self.set_raw(option, value)?;
+        }
+        Ok(())
+    }
+
+    fn keep_scrollback_on_resize(&mut self) -> Result<(), Error> {
+        self.set(
+            GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_RESIZE_PULL_SCROLLBACK,
+            &false,
+        )
+    }
+
+    /// The terminal, as long as everything that it reported has arrived.
+    fn healthy(&self) -> Result<GhosttyTerminal, Error> {
+        (!self.callbacks.failed)
+            .then_some(self.raw)
+            .ok_or(Error::CallbackRejected)
+    }
+
+    fn set<T>(&mut self, option: GhosttyTerminalOption, value: &T) -> Result<(), Error> {
+        self.set_raw(option, pointer(value))
+    }
+
+    fn set_raw(
+        &mut self,
+        option: GhosttyTerminalOption,
+        value: *const c_void,
+    ) -> Result<(), Error> {
+        result(unsafe { ghostty_terminal_set(self.healthy()?, option, value) })
+    }
+
+    /// Gives `value` back as the library filled it. It must have the type that belongs to `data`.
+    fn get<T>(&self, data: GhosttyTerminalData, mut value: T) -> Result<T, Error> {
+        result(unsafe { ghostty_terminal_get(self.healthy()?, data, (&raw mut value).cast()) })?;
+        Ok(value)
+    }
+
+    fn mode(&self, mode: u16) -> Result<bool, Error> {
+        let config = GhosttyTerminalModeConfig { mode, value: false };
+        let config = self.get(GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_MODE, config)?;
+        Ok(config.value)
+    }
+
+    pub fn state(&mut self) -> Result<TerminalState, Error> {
+        let screen: GhosttyTerminalScreen =
+            self.get(GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, 0)?;
+        Ok(TerminalState {
+            rows: self.get(GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_ROWS, 0)?,
+            cols: self.get(GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_COLS, 0)?,
+            cursor_x: self.get(GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_CURSOR_X, 0)?,
+            cursor_y: self.get(GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_CURSOR_Y, 0)?,
+            cursor_visible: self.get(
+                GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_CURSOR_VISIBLE,
+                false,
+            )?,
+            cursor_at_prompt: self.get(
+                GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_CURSOR_AT_PROMPT,
+                false,
+            )?,
+            alternate_screen: screen == GhosttyTerminalScreen_GHOSTTY_TERMINAL_SCREEN_ALTERNATE,
         })
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> Result<Vec<Effect>, Error> {
-        let outcome = self.write_outcome(bytes)?;
-        if outcome.processing_failed {
+        unsafe { ghostty_terminal_vt_write(self.healthy()?, bytes.as_ptr(), bytes.len()) };
+        if self.get(
+            GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR,
+            false,
+        )? {
             return Err(Error::ProcessingFailed);
         }
-        Ok(outcome.effects)
-    }
-
-    pub fn write_outcome(&mut self, bytes: &[u8]) -> Result<WriteOutcome, Error> {
-        if self.processing_failed {
-            return Err(Error::ProcessingFailed);
-        }
-        let effects = self.raw.write(bytes)?;
-        self.processing_failed = self.raw.state()?.vt_processing_error;
-        Ok(WriteOutcome {
-            effects,
-            processing_failed: self.processing_failed,
-        })
+        Ok(mem::take(&mut self.callbacks.effects))
     }
 
     pub fn resize(
@@ -126,15 +299,79 @@ impl Terminal {
         cell_width_px: u32,
         cell_height_px: u32,
     ) -> Result<Vec<Effect>, Error> {
-        self.raw.resize(cols, rows, cell_width_px, cell_height_px)
+        result(unsafe {
+            ghostty_terminal_resize(self.healthy()?, cols, rows, cell_width_px, cell_height_px)
+        })?;
+        self.healthy()?;
+        self.callbacks.size = GhosttySizeReportSize {
+            rows,
+            columns: cols,
+            cell_width: cell_width_px,
+            cell_height: cell_height_px,
+        };
+        Ok(mem::take(&mut self.callbacks.effects))
+    }
+
+    pub fn report_version(&mut self, version: &'static str) -> Result<(), Error> {
+        self.callbacks.version = version;
+        self.set_raw(
+            GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_XTVERSION,
+            effects::version as *const c_void,
+        )
+    }
+
+    pub fn set_default_colors(&mut self, colors: &Colors) -> Result<(), Error> {
+        let rgb = |[r, g, b]: [u8; 3]| GhosttyColorRgb { r, g, b };
+        self.set(
+            GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND,
+            &rgb(colors.foreground),
+        )?;
+        self.set(
+            GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND,
+            &rgb(colors.background),
+        )?;
+        self.set(
+            GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_COLOR_CURSOR,
+            &rgb(colors.cursor),
+        )?;
+        let mut palette = self.get(
+            GhosttyTerminalData_GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT,
+            [GhosttyColorRgb::default(); 256],
+        )?;
+        palette[..colors.ansi.len()].copy_from_slice(&colors.ansi.map(rgb));
+        self.set(
+            GhosttyTerminalOption_GHOSTTY_TERMINAL_OPT_COLOR_PALETTE,
+            &palette,
+        )
+    }
+
+    pub fn set_color_scheme(&mut self, scheme: ColorScheme) -> Result<(), Error> {
+        self.healthy()?;
+        self.callbacks.color_scheme = scheme;
+        Ok(())
+    }
+
+    /// What a program reads when it asked to hear of another look.
+    pub fn color_scheme_report(&mut self) -> Result<Vec<u8>, Error> {
+        let report: &[u8] = match self.callbacks.color_scheme {
+            _ if !self.mode(COLOR_SCHEME_REPORTS)? => b"",
+            ColorScheme::Dark => b"\x1b[?997;1n",
+            ColorScheme::Light => b"\x1b[?997;2n",
+        };
+        Ok(report.to_vec())
     }
 
     pub fn encode_focus(&mut self, focused: bool) -> Result<Vec<u8>, Error> {
-        self.raw.encode_focus(focused)
+        let report: &[u8] = match focused {
+            _ if !self.mode(FOCUS_REPORTS)? => b"",
+            true => b"\x1b[I",
+            false => b"\x1b[O",
+        };
+        Ok(report.to_vec())
     }
 
     pub fn encode_paste(&mut self, text: &str) -> Result<Vec<u8>, Error> {
-        let bracketed = self.raw.mode(2004, false)?;
+        let bracketed = self.mode(BRACKETED_PASTE)?;
         if text
             .chars()
             .any(|c| c.is_control() && !(bracketed && matches!(c, '\n' | '\r' | '\t')))
@@ -149,179 +386,39 @@ impl Terminal {
     }
 
     pub fn compression_activity(&mut self) -> Result<u64, Error> {
-        self.raw.compression_activity()
+        let mut activity = 0;
+        result(unsafe {
+            ghostty_terminal_compression_activity(self.healthy()?, &raw mut activity)
+        })?;
+        Ok(activity)
     }
 
     pub fn compress_incremental(&mut self) -> Result<CompressionProgress, Error> {
-        self.raw.compress_incremental()
-    }
-
-    pub fn state(&mut self) -> Result<TerminalState, Error> {
-        self.raw.state()
-    }
-
-    pub fn snapshot(&mut self, limits: SnapshotLimits) -> Result<Vec<u8>, Error> {
-        self.raw.encode_snapshot(true, limits)
-    }
-
-    pub fn visible_snapshot(&mut self, limits: SnapshotLimits) -> Result<Vec<u8>, Error> {
-        self.raw.encode_snapshot(false, limits)
-    }
-
-    pub fn text(&mut self, history: bool) -> Result<String, Error> {
-        let text = self.raw.format(
-            FormatOptions {
-                format: Format::Plain,
-                unwrap: true,
-                trim: true,
-                extras: 0,
-                screen_only: !history,
-            },
-            FORMATTER_PROFILE_MAX_BYTES,
-        )?;
-        Ok(String::from_utf8_lossy_owned(text))
-    }
-
-    pub fn format_finite_cli_replay(&mut self) -> Result<Vec<u8>, Error> {
-        let screen_vt = self.raw.format(
-            FormatOptions {
-                format: Format::Vt,
-                unwrap: false,
-                trim: false,
-                extras: EXTRA_CURSOR,
-                screen_only: true,
-            },
-            FORMATTER_PROFILE_MAX_BYTES,
-        )?;
-        let mut output =
-            Vec::with_capacity(CLI_REPLAY_PREFIX.len() + screen_vt.len() + CLI_REPLAY_SUFFIX.len());
-        output.extend_from_slice(CLI_REPLAY_PREFIX);
-        output.extend_from_slice(&screen_vt);
-        output.extend_from_slice(CLI_REPLAY_SUFFIX);
-        Ok(output)
-    }
-
-    pub fn primary_history(&mut self) -> Result<Vec<u8>, Error> {
-        if self.state()?.active_screen == Screen::Alternate {
-            self.write(LEAVE_ALTERNATE_SCREEN)?;
+        let mut progress = 0;
+        result(unsafe {
+            ghostty_terminal_compress(
+                self.healthy()?,
+                GhosttyTerminalCompressionMode_GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL,
+                &raw mut progress,
+            )
+        })?;
+        match progress {
+            GhosttyTerminalCompressionResult_GHOSTTY_TERMINAL_COMPRESSION_RESULT_UNSUPPORTED => {
+                Ok(CompressionProgress::Unsupported)
+            }
+            GhosttyTerminalCompressionResult_GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING => {
+                Ok(CompressionProgress::Pending)
+            }
+            GhosttyTerminalCompressionResult_GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE => {
+                Ok(CompressionProgress::Complete)
+            }
+            _ => Err(Error::InvalidValue),
         }
-        self.raw.format(
-            FormatOptions {
-                format: Format::Vt,
-                unwrap: true,
-                trim: true,
-                extras: EXTRA_STYLE | EXTRA_HYPERLINK,
-                screen_only: false,
-            },
-            FORMATTER_PROFILE_MAX_BYTES,
-        )
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const MAXIMUM: usize = 8 * 1024 * 1024;
-    const EVERY_EXTRA: u32 = 0xfff;
-    const LIMITS: SnapshotLimits = SnapshotLimits {
-        text_bytes: MAXIMUM,
-        total_bytes: MAXIMUM,
-        image_data_bytes: u64::MAX,
-    };
-
-    fn appearance(terminal: &mut Terminal) -> (Vec<u8>, TerminalState) {
-        let shown = terminal
-            .raw
-            .format(
-                FormatOptions {
-                    format: Format::Vt,
-                    unwrap: false,
-                    trim: false,
-                    extras: EVERY_EXTRA,
-                    screen_only: false,
-                },
-                MAXIMUM,
-            )
-            .expect("format");
-        (shown, terminal.state().expect("state"))
-    }
-
-    fn assert_snapshot_suffix_parity(cols: u16, rows: u16, prefix: &[u8], suffix: &[u8]) {
-        let mut source = Terminal::new(cols, rows, TerminalPolicy::default()).expect("source");
-        source.write(prefix).expect("source prefix");
-        let snapshot = source.snapshot(LIMITS).expect("snapshot");
-
-        let mut restored =
-            Terminal::from_snapshot(&snapshot, TerminalPolicy::default()).expect("restore");
-        source.write(suffix).expect("source suffix");
-        restored.write(suffix).expect("restored suffix");
-
-        assert_eq!(appearance(&mut restored), appearance(&mut source));
-    }
-
-    fn visible_parity(host_bytes: &[u8], suffix: &[u8]) {
-        let policy = TerminalPolicy::default();
-        let mut host = Terminal::new(20, 4, policy).expect("host");
-        host.write(host_bytes).expect("host bytes");
-        let visible = host.visible_snapshot(LIMITS).expect("visible");
-        let mut viewer = Terminal::from_snapshot(&visible, policy).expect("viewer");
-        host.write(suffix).expect("host suffix");
-        viewer.write(suffix).expect("viewer suffix");
-        assert_eq!(appearance(&mut viewer), appearance(&mut host));
-    }
-
-    #[test]
-    fn primary_history_leaves_the_alternate_screen_and_wraps_again_at_another_width() {
-        let mut host = Terminal::new(10, 3, TerminalPolicy::default()).expect("host");
-        host.write(b"\x1b[31mred\x1b[0m and a long line\r\nsecond\r\nthird\r\nfourth\r\n")
-            .expect("output");
-        host.write(b"\x1b[?1049hfull screen").expect("full screen");
-
-        let history = host.primary_history().expect("history");
-        let mut replay = Terminal::new(30, 3, TerminalPolicy::default()).expect("replay");
-        replay.write(&history).expect("replay");
-
-        assert_eq!(
-            replay.text(true).expect("text"),
-            "red and a long line\nsecond\nthird\nfourth"
-        );
-        assert!(String::from_utf8_lossy(&history).contains("\x1b[38;5;1mred"));
-    }
-
-    #[test]
-    fn a_visible_snapshot_gives_the_exact_rows_modes_and_cursor_of_both_screens() {
-        let mut history = Vec::new();
-        for line in 0..300 {
-            history.extend_from_slice(format!("history line {line}\r\n").as_bytes());
-        }
-        let plain = [&history[..], b"one\r\ntwo \x1b[1;32mgreen\x1b[0m\r\n$ top"].concat();
-        let full_screen = [&plain[..], b"\x1b[?1049h\x1b[2;3Hfull \x1b[7mscreen"].concat();
-        let wrapped = [
-            &history[..],
-            &b"0123456789".repeat(9)[..],
-            b"\x1b[?2004h\x1b[2;3r",
-        ]
-        .concat();
-        for host in [&plain[..], &full_screen[..], &wrapped[..]] {
-            for suffix in [
-                &b""[..],
-                b"Z\r\nnext \x1b[4mline\x1b[0m\ttab",
-                b"\x1b[?1049l",
-                b"\x1b[?1049l\r\n$ next\r\nmore\r\nlines\r\nscroll",
-            ] {
-                visible_parity(host, suffix);
-            }
-        }
-    }
-
-    #[test]
-    fn snapshot_preserves_pending_wrap_and_saved_cursor() {
-        assert_snapshot_suffix_parity(8, 3, b"12345678\x1b7", b"\x1b8Z");
-    }
-
-    #[test]
-    fn snapshot_restores_when_a_wrapped_line_is_longer_than_the_history() {
-        assert_snapshot_suffix_parity(100, 30, &vec![b'x'; 110_000], b"\r\nafter");
+impl Drop for Terminal {
+    fn drop(&mut self) {
+        unsafe { ghostty_terminal_free(self.raw) };
     }
 }
