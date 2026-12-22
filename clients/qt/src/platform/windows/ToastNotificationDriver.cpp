@@ -4,7 +4,6 @@
 #include <QMetaObject>
 
 #include <mutex>
-#include <utility>
 
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.h>
@@ -55,13 +54,13 @@ struct ToastNotificationDriver::Relay {
     std::mutex mutex;
     ToastNotificationDriver* driver = nullptr;
 
-    template <typename Action>
-    void post(Action action)
+    void closed(const QString& key, quint64 generation)
     {
         const std::lock_guard lock(mutex);
         if (driver)
-            QMetaObject::invokeMethod(
-                driver, [target = driver, action = std::move(action)] { action(*target); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(driver, [target = driver, key, generation] {
+                target->closed(key, generation);
+            }, Qt::QueuedConnection);
     }
 };
 
@@ -86,49 +85,57 @@ ToastNotificationDriver::~ToastNotificationDriver()
 
 void ToastNotificationDriver::post(const DesktopNotification& notification)
 {
+    const auto key = notification.key;
     if (!notification.valid()) {
-        emit notificationClosed(notification.key);
+        withdraw(key);
+        emit notificationClosed(key);
         return;
     }
-    const auto key = notification.key;
-    if (const auto computer = m_computers.constFind(key);
-        computer != m_computers.cend() && computer.value() != notification.computer)
+    if (const auto previous = m_posted.constFind(key);
+        previous != m_posted.cend() && previous->computer != notification.computer)
         withdraw(key);
+
+    // Replacements share a Windows tag. An old callback may already be queued on the UI thread.
+    const auto generation = ++m_generation;
+    m_posted.insert(key, Posted { notification.computer, generation });
     try {
         notifications::ToastNotification toast(content(notification));
         toast.Tag(shortened(key));
         toast.Group(group(notification.computer));
         toast.SuppressPopup(notification.cue == NotificationCue::List);
-        toast.Dismissed([relay = m_relay, key](const auto&, const notifications::ToastDismissedEventArgs& args) {
+        toast.Dismissed([relay = m_relay, key, generation](const auto&, const notifications::ToastDismissedEventArgs& args) {
             if (args.Reason() == notifications::ToastDismissalReason::UserCanceled)
-                relay->post([key](ToastNotificationDriver& driver) {
-                    driver.m_computers.remove(key);
-                    emit driver.notificationClosed(key);
-                });
+                relay->closed(key, generation);
         });
-        toast.Failed([relay = m_relay, key](const auto&, const auto&) {
-            relay->post([key](ToastNotificationDriver& driver) {
-                driver.m_computers.remove(key);
-                emit driver.notificationClosed(key);
-            });
+        toast.Failed([relay = m_relay, key, generation](const auto&, const auto&) {
+            relay->closed(key, generation);
         });
         notifications::ToastNotificationManager::CreateToastNotifier().Show(toast);
-        m_computers.insert(key, notification.computer);
     } catch (const winrt::hresult_error&) {
-        emit notificationClosed(key);
+        closed(key, generation);
     }
+}
+
+void ToastNotificationDriver::closed(const QString& key, quint64 generation)
+{
+    const auto entry = m_posted.find(key);
+    if (entry == m_posted.end() || entry->generation != generation)
+        return;
+    m_posted.erase(entry);
+    emit notificationClosed(key);
 }
 
 void ToastNotificationDriver::withdraw(const QString& key)
 {
-    const auto computer = m_computers.find(key);
-    if (computer == m_computers.end())
+    const auto entry = m_posted.find(key);
+    if (entry == m_posted.end())
         return;
+    const auto computer = entry->computer;
+    m_posted.erase(entry);
     try {
-        notifications::ToastNotificationManager::History().Remove(shortened(key), group(computer.value()));
+        notifications::ToastNotificationManager::History().Remove(shortened(key), group(computer));
     } catch (const winrt::hresult_error&) {
     }
-    m_computers.erase(computer);
 }
 
 }

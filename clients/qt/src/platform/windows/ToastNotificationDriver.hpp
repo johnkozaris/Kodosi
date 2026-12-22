@@ -20,8 +20,16 @@ public:
 
 private:
     struct Relay;
+    struct Posted {
+        QString computer;
+        quint64 generation;
+    };
+
     std::shared_ptr<Relay> m_relay;
-    QHash<QString, QString> m_computers;
+    QHash<QString, Posted> m_posted;
+    quint64 m_generation = 0;
+
+    void closed(const QString& key, quint64 generation);
 };
 
 }
