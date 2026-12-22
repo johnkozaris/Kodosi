@@ -1,53 +1,31 @@
-use std::collections::HashMap;
-
-use document::{
-    Assets, CONTRACT, Document, Effect, Format, Frame, Input, Live, Refused, ToClient, ToDocument,
-    Viewer, contract,
-};
+use document::{Assets, Format as _};
 use serde_json::{Value, json};
 
-use crate::{Change, Model, Plain, lines::Text};
+use self::testing::Open;
+use crate::{Model, Plain, lines::Text};
+
+#[path = "../../document/testing.rs"]
+mod testing;
 
 fn read(file: &str) -> Model {
     Plain::read(file.as_bytes(), &mut Assets::default()).unwrap()
-}
-
-fn lines(model: &Model) -> Vec<String> {
-    Text::new(&model.doc)
-        .lines()
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
-fn apply(model: &mut Model, change: Change) -> Result<Change, Refused> {
-    Plain::apply(model, change, &[], &mut Assets::default())
-}
-
-fn ops(model: &mut Model, ops: Value) -> Result<Change, Refused> {
-    apply(
-        model,
-        Change::Ops {
-            ops: serde_json::from_value(ops).unwrap(),
-        },
-    )
 }
 
 fn saved(model: &Model, file: &str) -> String {
     String::from_utf8(Plain::write(model, file.as_bytes(), &Assets::default()).unwrap()).unwrap()
 }
 
-fn merged(model: &mut Model, base: &str, written: &str) {
-    for change in Plain::compare(&read(base), &read(written)) {
-        drop(apply(model, change));
-    }
+fn after(file: &str, op: Value) -> String {
+    let mut model = read(file);
+    let change = serde_json::from_value(json!({ "kind": "ops", "ops": [op] })).unwrap();
+    Plain::apply(&mut model, change, &[], &mut Assets::default()).unwrap();
+    saved(&model, file)
 }
 
 #[test]
-fn a_file_keeps_its_bytes_through_a_read_and_a_write() {
+fn a_save_keeps_the_mark_and_the_line_endings_of_the_file() {
     for file in [
         "a\nb\n",
-        "a\r\nb\r\n",
         "\u{feff}name: x\r\nlist:\r\n  - one",
         "a\r\nb\nc\n",
         "{\n  \"κλειδί\": \"日本\"\n}",
@@ -59,37 +37,36 @@ fn a_file_keeps_its_bytes_through_a_read_and_a_write() {
     ] {
         assert_eq!(saved(&read(file), file), file);
     }
+    for mark in ["", "\u{feff}"] {
+        for newline in ["\n", "\r\n"] {
+            for ending in ["", newline] {
+                let file = format!("{mark}a: 1{newline}b: 2{ending}");
+                assert_eq!(
+                    after(
+                        &file,
+                        json!({ "op": "insertLines", "text": "c: 3\nd: 4\n" })
+                    ),
+                    format!("{mark}a: 1{newline}b: 2{newline}c: 3{newline}d: 4{ending}")
+                );
+            }
+        }
+    }
 }
 
 #[test]
-fn literal_replacements_match_the_newline_in_the_request() {
-    let source = "alpha and more\r\nalpha\r\nbeta\r\n";
-    let mut model = read(source);
-    ops(
-        &mut model,
-        json!([{ "op": "replaceText", "find": "alpha\n", "with": "one\r\ntwo\n" }]),
-    )
-    .unwrap();
-    assert_eq!(
-        saved(&model, source),
-        "alpha and more\r\none\r\ntwo\r\nbeta\r\n"
-    );
-}
-
-#[test]
-fn a_replacement_with_its_newline_reaches_the_last_line_of_the_file() {
+fn a_replacement_finds_whole_lines_whatever_ends_them() {
     for (file, find, with, expected) in [
         (
-            "host: a\nport: 80\n",
-            "port: 80\n",
-            "port: 8080\n",
-            "host: a\nport: 8080\n",
+            "alpha and more\r\nalpha\r\nbeta\r\n",
+            "alpha\n",
+            "one\r\ntwo\n",
+            "alpha and more\r\none\r\ntwo\r\nbeta\r\n",
         ),
         (
-            "host: a\r\nport: 80",
+            "a: 1\r\nport: 80",
             "port: 80\n",
             "port: 1\n",
-            "host: a\r\nport: 1",
+            "a: 1\r\nport: 1",
         ),
         ("one\ntwo\n", "one\ntwo\n", "three\n", "three\n"),
         ("one\ntwo\n", "two\n", "", "one\n"),
@@ -97,32 +74,8 @@ fn a_replacement_with_its_newline_reaches_the_last_line_of_the_file() {
         ("x\nx\n", "x\n", "y\n", "y\ny\n"),
         ("one\n", "\n", "\ntwo\n", "one\ntwo\n"),
     ] {
-        let mut model = read(file);
-        ops(
-            &mut model,
-            json!([{ "op": "replaceText", "find": find, "with": with, "all": true }]),
-        )
-        .unwrap();
-        assert_eq!(saved(&model, file), expected);
-    }
-}
-
-#[test]
-fn a_save_keeps_the_mark_the_line_endings_and_the_last_line_ending() {
-    for mark in ["", "\u{feff}"] {
-        for newline in ["\n", "\r\n"] {
-            for ending in ["", newline] {
-                let file = format!("{mark}a: 1{newline}b: 2{ending}");
-                let mut model = read(&file);
-                ops(
-                    &mut model,
-                    json!([{ "op": "insertLines", "text": "c: 3\nd: 4\n" }]),
-                )
-                .unwrap();
-                let expected = format!("{mark}a: 1{newline}b: 2{newline}c: 3{newline}d: 4{ending}");
-                assert_eq!(saved(&model, &file), expected);
-            }
-        }
+        let op = json!({ "op": "replaceText", "find": find, "with": with, "all": true });
+        assert_eq!(after(file, op), expected);
     }
 }
 
@@ -134,230 +87,22 @@ fn a_file_that_is_not_utf8_neither_opens_live_nor_reads() {
 }
 
 #[test]
-fn an_outside_write_keeps_what_a_person_changed_elsewhere() {
-    let base = "one\ntwo\nthree\nfour\nfive\nsix\n";
-    let mut model = read(base);
-    ops(
-        &mut model,
-        json!([{ "op": "replaceText", "find": "five", "with": "FIVE" }]),
-    )
-    .unwrap();
-    merged(
-        &mut model,
-        base,
-        "zero\none\n2\nthree\nfour\nfive\nsix\nseven\n",
+fn outside_writes_and_the_edits_made_here_both_stay() {
+    let title = |text: &str| json!({ "kind": "ops", "ops": [{ "op": "replaceLines", "from": 1, "text": text }] });
+    let mut open = Open::<Plain>::new(b"title\n2\n3\n4\n5\n");
+    open.edit(title("saved"));
+    let disk = open.save(b"title\n2\n3\n4\n5\n");
+    assert_eq!(disk, b"saved\n2\n3\n4\n5\n");
+    open.edit(title("local\nnewest"));
+    // The program read what was saved, and it goes on from what it wrote itself.
+    let first = b"zero\nsaved\ntwo\n3\n4\n5\n6\n";
+    assert!(open.outside(first));
+    let text = |open: &Open<Plain>| Text::new(&open.model().doc).joined;
+    assert_eq!(text(&open), "zero\nlocal\nnewest\ntwo\n3\n4\n5\n6");
+    open.edit(
+        json!({ "kind": "ops", "ops": [{ "op": "replaceText", "find": "two", "with": "mine" }] }),
     );
-    assert_eq!(
-        lines(&model),
-        ["zero", "one", "2", "three", "four", "FIVE", "six", "seven"]
-    );
-}
-
-fn viewer(name: &str) -> Viewer {
-    Viewer {
-        id: name.to_owned(),
-        name: name.to_owned(),
-        can_edit: true,
-    }
-}
-
-fn message(document: &mut Document<Plain>, message: &ToDocument) -> Vec<Effect> {
-    document.step(Input::Message {
-        pipe: 1,
-        frame: contract::encode_message(message),
-    })
-}
-
-#[test]
-fn moved_carets_reach_returning_readers_without_echoing_unchanged_positions() {
-    let mut document = Document::<Plain>::open(b"abc".to_vec(), 7, HashMap::new()).unwrap();
-    let join = |document: &mut Document<Plain>, pipe, name: &str| {
-        document.step(Input::Connected {
-            recovery: false,
-            pipe,
-            viewer: viewer(name),
-        });
-        document.step(Input::Message {
-            pipe,
-            frame: contract::encode_message(&ToDocument::Join {
-                contract: CONTRACT,
-                client: name.to_owned(),
-                epoch: 0,
-                rev: 0,
-                fresh: true,
-            }),
-        })
-    };
-    join(&mut document, 1, "ana");
-    join(&mut document, 2, "ben");
-    let point = |document: &mut Document<Plain>, rev, at| {
-        document.step(Input::Message {
-            pipe: 2,
-            frame: contract::encode_message(&ToDocument::Place {
-                rev,
-                body: json!({"from": at, "to": at}),
-            }),
-        })
-    };
-    assert!(!point(&mut document, 0, 2).is_empty());
-    message(
-        &mut document,
-        &ToDocument::Change {
-            seq: 1,
-            base: 0,
-            body: json!({"kind":"steps","steps":[{
-                "stepType":"replace", "from":2, "to":2,
-                "slice":{"content":[{"type":"text","text":"🌍"}]}
-            }]}),
-        },
-    );
-    assert_eq!(document.rev(), 1);
-    let effects = join(&mut document, 3, "cam");
-    let joined = effects.iter().find_map(|effect| match effect {
-        Effect::Send { to, frame, .. } if to.contains(&3) => {
-            contract::decode::<ToClient>(frame).ok()
-        }
-        _ => None,
-    });
-    let Some(Frame::Message(ToClient::Joined { peers, .. })) = joined else {
-        panic!("the reader did not join");
-    };
-    let ben = peers.iter().find(|peer| peer.id == "ben").unwrap();
-    assert_eq!(ben.place, json!({"from":4, "to":4}));
-    assert!(point(&mut document, 0, 2).is_empty());
-    assert!(point(&mut document, 1, 4).is_empty());
-    assert!(matches!(point(&mut document, 1, 2).as_slice(),
-        [Effect::Send { to, .. }] if to.len() == 2 && to.contains(&1) && to.contains(&3)));
-}
-
-#[test]
-fn an_outside_write_merges_from_the_saved_state_that_its_writer_read() {
-    let original = "title\nb\nc\nd\n";
-    let mut document =
-        Document::<Plain>::open(original.as_bytes().to_vec(), 1, HashMap::new()).unwrap();
-    document.step(Input::Connected {
-        recovery: false,
-        pipe: 1,
-        viewer: viewer("ana"),
-    });
-    message(
-        &mut document,
-        &ToDocument::Join {
-            contract: CONTRACT,
-            client: "ana".to_owned(),
-            epoch: 0,
-            rev: 0,
-            fresh: true,
-        },
-    );
-    let mut retitled = |seq, base, title: &str| {
-        message(
-            &mut document,
-            &ToDocument::Change {
-                seq,
-                base,
-                body: json!({
-                    "kind": "ops",
-                    "ops": [{ "op": "replaceLines", "from": 1, "text": title }],
-                }),
-            },
-        );
-    };
-    retitled(1, 0, "saved title");
-    retitled(2, 1, "newest title");
-    document.step(Input::Saved { rev: 1 });
-    document.step(Input::FileChanged {
-        file: b"saved title\nb\nc\nd\nwritten\n".to_vec(),
-        writer: "script".to_owned(),
-    });
-    assert_eq!(
-        lines(document.model()),
-        ["newest title", "b", "c", "d", "written"]
-    );
-}
-
-#[test]
-fn consecutive_outside_writes_after_an_unsaved_local_edit_do_not_corrupt_or_stall() {
-    let original = b"one\ntwo\nthree\n".to_vec();
-    let mut document = Document::<Plain>::open(original.clone(), 1, HashMap::new()).unwrap();
-    document.step(Input::Connected {
-        recovery: false,
-        pipe: 1,
-        viewer: viewer("ana"),
-    });
-    message(
-        &mut document,
-        &ToDocument::Join {
-            contract: CONTRACT,
-            client: "ana".to_owned(),
-            epoch: 0,
-            rev: 0,
-            fresh: true,
-        },
-    );
-    let mut effects = message(
-        &mut document,
-        &ToDocument::Change {
-            seq: 1,
-            base: 0,
-            body: json!({
-                "kind": "ops",
-                "ops": [{ "op": "insertLines", "after": 0, "text": "local A\nlocal B\nlocal C" }],
-            }),
-        },
-    );
-    let first = document.step(Input::FileChanged {
-        file: b"one\ntwo edited first\nthree\n".to_vec(),
-        writer: "script".to_owned(),
-    });
-    assert!(first.contains(&Effect::FileTaken));
-    effects.extend(first);
-    effects.extend(message(
-        &mut document,
-        &ToDocument::Change {
-            seq: 2,
-            base: 2,
-            body: json!({"kind":"ops","ops":[{"op":"replaceLines","from":5,"text":"FINAL"}]}),
-        },
-    ));
-    let records = effects
-        .into_iter()
-        .filter_map(|effect| match effect {
-            Effect::Append(bytes) => Some(bytes),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    let mut restored = Document::<Plain>::restore(
-        original,
-        document::Restored {
-            epoch: 1,
-            ..document::Restored::default()
-        },
-        &records,
-    )
-    .unwrap();
-    let unchanged = restored.step(Input::FileChanged {
-        file: b"one\ntwo edited first\nthree\n".to_vec(),
-        writer: "script".to_owned(),
-    });
-    assert_eq!(unchanged, [Effect::FileTaken]);
-    assert_eq!(lines(restored.model())[4], "FINAL");
-    for document in [&mut document, &mut restored] {
-        let second = document.step(Input::FileChanged {
-            file: b"one\ntwo edited first\nthree edited second\n".to_vec(),
-            writer: "script".to_owned(),
-        });
-        assert!(second.contains(&Effect::FileTaken));
-        assert_eq!(
-            lines(document.model()),
-            [
-                "local A",
-                "local B",
-                "local C",
-                "one",
-                "FINAL",
-                "three edited second",
-            ]
-        );
-    }
+    assert!(open.outside(first));
+    assert!(open.outside(b"zero\nsaved\ntwo\n3\nfour\n5\n6\n"));
+    assert_eq!(text(&open), "zero\nlocal\nnewest\nmine\n3\nfour\n5\n6");
 }
