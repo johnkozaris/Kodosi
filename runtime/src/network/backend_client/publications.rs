@@ -149,6 +149,23 @@ impl BackendClient {
         Ok(())
     }
 
+    /// The project and the people that the apps show for a session which this computer hosts.
+    /// They differ from the server's when no approved device signed the server's choice.
+    pub(super) async fn kept_sharing(
+        &self,
+        credentials: &Credentials,
+        current: &SessionDto,
+    ) -> Result<Option<(Option<Uuid>, Vec<String>)>> {
+        let Some(publication) = self.publication(current.id).await else {
+            return Ok(None);
+        };
+        self.observe_publication(&publication, credentials, current)
+            .await?;
+        let sharing = publication.sharing.read().await;
+        let people = sharing.shown().into_iter().collect();
+        Ok(Some((sharing.local.project_id, people)))
+    }
+
     // Send in the same order as the writes. The raw session list can arrive late.
     fn report_sharing(&self, credentials: &Credentials, sharing: &Sharing) {
         let info = &sharing.local;

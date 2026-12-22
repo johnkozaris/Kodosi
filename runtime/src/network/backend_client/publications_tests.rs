@@ -161,3 +161,29 @@ async fn a_session_that_the_server_refuses_does_not_hold_back_the_removals_of_th
         assert_eq!(listed, waits);
     }
 }
+
+#[tokio::test]
+async fn a_computer_that_did_not_take_a_project_still_moves_its_session() {
+    let (_root, network, server) = host().await;
+    let claimed = Uuid::now_v7();
+    let session = hosted(&network, &server, (Some(claimed), &["ben"]), &[]).await;
+    let leave = |expected: Option<Uuid>| json!({"projectId":null,"expectedProjectId":expected,"expectedUserIds":[]});
+    let shown_elsewhere = change(&session, leave(Some(claimed))).await;
+    assert!(
+        network
+            .execute("session.attachProject", shown_elsewhere)
+            .await
+            .is_err(),
+        "this computer shows the session in no project"
+    );
+    let shown_here = change(&session, leave(None)).await;
+    network
+        .execute("session.attachProject", shown_here)
+        .await
+        .unwrap();
+    let server = server.lock().unwrap();
+    assert_eq!(
+        server.sessions.values().next().unwrap()["projectId"],
+        Value::Null
+    );
+}

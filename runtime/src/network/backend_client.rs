@@ -848,9 +848,13 @@ impl BackendClient {
                         serde_json::from_value(args["expectedProjectId"].clone())?;
                     let people: Vec<String> =
                         serde_json::from_value(args["expectedUserIds"].clone())?;
-                    if current.project_id != previous
-                        || !crate::protocol::same_participants(&current.shared_with, &people)
-                    {
+                    #[cfg(feature = "host")]
+                    let kept = self.kept_sharing(&credentials, &current).await?;
+                    #[cfg(not(feature = "host"))]
+                    let kept = None;
+                    let (place, members) =
+                        kept.unwrap_or_else(|| (current.project_id, current.shared_with.clone()));
+                    if place != previous || !crate::protocol::same_participants(&members, &people) {
                         return Err(Error::Text(crate::runtime::sharing_changed()));
                     }
                     let project: Option<Uuid> = serde_json::from_value(args["projectId"].clone())?;
