@@ -310,7 +310,7 @@ internal fun handOffWords(name: String): AnnotatedString {
 private const val NAME_SLOT = "￼"
 
 @Composable
-internal fun PersonSaid(person: ChatRow.Kind.Person, fill: Color, terminals: MentionSessions) {
+internal fun PersonSaid(person: ChatBody.Person, fill: Color, terminals: MentionSessions) {
     val colors = KodosiTheme.colors
     val targets = remember(person.mentions, terminals, colors) {
         person.mentions.map { mention ->

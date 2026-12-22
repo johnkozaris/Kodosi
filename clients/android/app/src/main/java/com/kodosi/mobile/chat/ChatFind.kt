@@ -181,58 +181,50 @@ internal fun ChatRow.findCandidates(index: Int, query: String): List<ChatFindHit
 
         null -> false
     }
-    return when (val row = kind) {
-        is ChatRow.Kind.Person ->
-            if (row.text.has() || row.by?.name?.has() == true ||
-                row.files.any { it.name.has() } ||
-                row.relay?.let {
-                    listOf(it.person, it.agentLabel, it.session, it.project).any { s -> s.has() }
-                } == true
-            ) {
-                one()
+    fun ChatBody.matches(live: Boolean): Boolean = when (this) {
+        is ChatBody.Person -> text.has() || by?.name?.has() == true || files.any { it.name.has() } ||
+            relay?.let { listOf(it.person, it.agentLabel, it.session, it.project).any { name -> name.has() } } == true
+
+        is ChatBody.Text -> text.has(live)
+
+        is ChatBody.Tool -> (tool.detail as? ChatToolDetail.Plan)?.text?.has(live) == true
+
+        is ChatBody.Pictures -> text.has()
+
+        is ChatBody.Reasoning -> true
+
+        is ChatBody.CanvasFile -> name.has()
+
+        is ChatBody.Sources -> sources.any { it.label.has() || it.url.has() }
+
+        is ChatBody.Note -> when (note) {
+            is ChatNote.Recap -> note.text.has()
+            is ChatNote.Failed -> note.text.has() || note.error.has()
+            else -> false
+        }
+
+        is ChatBody.Turn -> false
+    }
+    fun ChatItem.hit(): ChatFindHit? = when (body) {
+        is ChatBody.Tool -> {
+            val tool = body.tool
+            if (tool.liveText != null) {
+                val command = (tool.detail as? ChatToolDetail.Command)?.command
+                ChatFindHit(index, id, tool.name.has() || tool.target.has() || command?.has() == true)
             } else {
-                emptyList()
-            }
-
-        is ChatRow.Kind.Answer -> if (row.text.has(row.live)) one() else emptyList()
-
-        is ChatRow.Kind.Plan -> if (row.text.has(row.live)) one() else emptyList()
-
-        is ChatRow.Kind.Pictures -> if (row.text.has()) one() else emptyList()
-
-        is ChatRow.Kind.Reasoning -> one()
-
-        is ChatRow.Kind.CanvasFile -> if (row.name.has()) one() else emptyList()
-
-        is ChatRow.Kind.Sources -> if (row.sources.any { it.label.has() || it.url.has() }) one() else emptyList()
-
-        is ChatRow.Kind.Work -> row.items.mapNotNull { item ->
-            when (val body = item.body) {
-                is ChatBody.Tool -> {
-                    val tool = body.tool
-                    if (tool.liveText != null) {
-                        val command = (tool.detail as? ChatToolDetail.Command)?.command
-                        ChatFindHit(index, item.id, tool.name.has() || tool.target.has() || command?.has() == true)
-                    } else if (tool.matches()) {
-                        ChatFindHit(index, item.id, filePath = tool.matchingFile())
-                    } else {
-                        null
-                    }
-                }
-
-                is ChatBody.Reasoning -> if (body.text.has(body.live)) ChatFindHit(index, item.id) else null
-
-                else -> null
+                ChatFindHit(index, id, filePath = tool.matchingFile()).takeIf { tool.matches() }
             }
         }
 
-        is ChatRow.Kind.Note -> when (val note = row.note) {
-            is ChatNote.Recap -> if (note.text.has()) one() else emptyList()
-            is ChatNote.Failed -> if (note.text.has() || note.error.has()) one() else emptyList()
-            else -> emptyList()
-        }
+        is ChatBody.Reasoning -> ChatFindHit(index, id).takeIf { body.text.has(body.live) }
 
-        is ChatRow.Kind.Ended -> emptyList()
+        else -> null
+    }
+    return when (this) {
+        is ChatRow.Person -> if (said.matches(false)) one() else emptyList()
+        is ChatRow.Item -> if (body.matches(live)) one() else emptyList()
+        is ChatRow.Work -> items.mapNotNull { it.hit() }
+        is ChatRow.Day, is ChatRow.Head, is ChatRow.Foot, ChatRow.Now -> emptyList()
     }
 }
 
