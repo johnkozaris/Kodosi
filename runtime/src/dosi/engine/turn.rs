@@ -133,55 +133,38 @@ impl Engine {
     /// Says whether a message was taken. One that names files waits until they were looked at,
     /// because the person can take it back until then.
     fn begin_next(&mut self) -> bool {
-        let queued = self.queue.front().filter(|_| self.saved.on);
-        let is_queued = queued.is_some();
-        let next = queued
-            .map(|(queued, _)| (&queued.id, &queued.attachments))
-            .or_else(|| {
-                self.chat
-                    .asked_here()
-                    .map(|ask| (&ask.turn, &ask.attachments))
-            });
-        let Some((id, attachments)) = next else {
+        let queued = self.queue.front().filter(|_| self.saved.on).cloned();
+        let from_here = queued.is_some();
+        let Some((message, context)) = queued.or_else(|| self.chat.asked_here()) else {
             return self.wake();
         };
-        let (id, attachments) = (id.clone(), attachments.clone());
-        let Some(files) = self.checked(&id, &attachments) else {
+        let Some(files) = self.checked(&message.id, &message.attachments) else {
             return false;
         };
+        if from_here {
+            self.queue.pop_front();
+        } else {
+            self.chat.opened(&message.id, None);
+        }
         let off = text!(
             "Dosi is off on {computer}. Turn it on in Settings there.",
             computer = self.chat.computer()
         );
-        let ready = self.agent_here(off).and_then(|agent| Ok((agent, files?)));
-        if is_queued {
-            let Some((queued, context)) = self.queue.pop_front() else {
-                return false;
-            };
-            match ready {
-                Ok((agent, files)) => {
-                    let text = self.compose(&queued.text, context, queued.voice, files);
-                    let person = DosiBody::Person {
-                        text: queued.text,
-                        attachments,
-                    };
-                    self.begin(agent, None, Some(person), text, queued.voice);
-                }
-                Err(error) => {
-                    self.chat
-                        .fail_queued(std::iter::once(queued), &error.text());
-                }
+        match self.agent_here(off).and_then(|agent| Ok((agent, files?))) {
+            Ok((agent, files)) => {
+                let text = self.compose(&message.text, context, message.voice, files);
+                let person = from_here.then_some(DosiBody::Person {
+                    text: message.text,
+                    attachments: message.attachments,
+                });
+                let turn = (!from_here).then_some(message.id);
+                self.begin(agent, turn, person, text, message.voice);
             }
-        } else if let Some(ask) = self.chat.asked_here() {
-            let (text, context, voice) = (ask.text.clone(), ask.context.clone(), ask.voice);
-            self.chat.opened(&id, None);
-            match ready {
-                Ok((agent, files)) => {
-                    let text = self.compose(&text, context, voice, files);
-                    self.begin(agent, Some(id), None, text, voice);
-                }
-                Err(error) => self.refuse(id, &error.text()),
+            Err(error) if from_here => {
+                let message = std::iter::once(message);
+                self.chat.fail_queued(message, &error.text());
             }
+            Err(error) => self.refuse(message.id, &error.text()),
         }
         true
     }

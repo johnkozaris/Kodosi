@@ -16,51 +16,50 @@ impl Chat {
                 Conversation::new(failed.conversation.clone(), failed.item.at)
             });
             if current.id == failed.conversation && current.item(&failed.notice.id).is_none() {
-                if let Some(ask) = self
-                    .asks
-                    .iter_mut()
-                    .find(|ask| ask.turn == failed.item.turn)
-                {
-                    ask.state = Asked::Failed;
-                }
                 current.show_failure(failed.item.clone(), failed.notice.clone());
             }
         }
         let requests = shared.outbox.requests().cloned().collect::<Vec<_>>();
         for record in requests {
-            let (conversation, computer, context, voice, item) = match record {
+            match record {
                 DosiRecord::Ask {
                     conversation,
                     computer,
                     context,
                     voice,
                     item,
-                } => (conversation, computer, context, voice, item),
+                } => {
+                    let ask = Ask {
+                        computer,
+                        from: self.device.clone(),
+                        context,
+                        voice,
+                        state: Asked::Waiting,
+                    };
+                    self.restore_ask(conversation, item, ask);
+                }
                 DosiRecord::Item { conversation, item } => {
                     self.confirm_answer(&conversation, &item);
-                    continue;
                 }
-                _ => continue,
-            };
-            let current = self
-                .conversation
-                .as_ref()
-                .map(|current| current.id.as_str());
-            if self.marks.below(&conversation)
-                || self.marks.settled(&item.turn)
-                || self.marks.withdrawn(&item.turn)
-                || current.is_some_and(|current| current > conversation.as_str())
-            {
-                self.retract(&item.turn);
-                continue;
+                _ => {}
             }
-            if current != Some(conversation.as_str()) {
-                self.leave();
-                self.conversation = Some(Conversation::new(conversation, item.at));
-            }
-            let from = self.device.clone();
-            self.record_ask((computer, from), (context, voice), item, None);
         }
+    }
+
+    fn restore_ask(&mut self, conversation: String, item: DosiItem, ask: Ask) {
+        let current = self.conversation_id();
+        if self.marks.below(&conversation)
+            || self.marks.settled(&item.turn)
+            || self.marks.withdrawn(&item.turn)
+            || current.is_some_and(|current| current > conversation.as_str())
+        {
+            return self.retract(&item.turn);
+        }
+        if current != Some(conversation.as_str()) {
+            self.leave();
+            self.conversation = Some(Conversation::new(conversation, item.at));
+        }
+        self.record_ask(item, ask, None);
     }
 
     pub(super) fn retract(&mut self, turn: &str) {
@@ -76,7 +75,7 @@ impl Chat {
         unread.retain(|item| {
             !self.marks.settled(&item.turn)
                 && !self.marks.withdrawn(&item.turn)
-                && !self.asks.iter().any(|ask| ask.turn == item.turn)
+                && current.item(&item.id).is_none()
         });
         let raised = self.marks.raise(&current.id);
         let mut failures = Vec::new();
@@ -116,10 +115,8 @@ impl Chat {
         }
     }
 
-    pub(super) fn waiting(&self) -> impl Iterator<Item = &Ask> {
-        self.asks
-            .iter()
-            .filter(|ask| matches!(ask.state, Asked::Waiting | Asked::Withdrawing))
+    pub(super) fn waiting(&self) -> impl Iterator<Item = (&DosiItem, &Ask)> {
+        self.asks().filter(|(_, ask)| ask.waits())
     }
 
     pub(in crate::dosi) fn opened(&mut self, turn: &str, sequence: Option<u64>) {
@@ -127,15 +124,6 @@ impl Chat {
         if let Some(conversation) = &mut self.conversation {
             conversation.opened(turn, sequence);
         }
-        let Some(ask) = self.asks.iter_mut().find(|ask| ask.turn == turn) else {
-            return;
-        };
-        if ask.state == Asked::Withdrawn
-            && let Some(conversation) = self.conversation.as_mut()
-        {
-            conversation.reveal(turn);
-        }
-        ask.state = Asked::Taken;
     }
 
     /// Asks another computer of the person. Returns the turn that answers.
@@ -190,27 +178,34 @@ impl Chat {
         } else {
             shared.push(request)?;
         }
-        let from = self.device.clone();
-        self.record_ask((computer, from), (context, voice), item, None);
+        let ask = Ask {
+            computer,
+            from: self.device.clone(),
+            context,
+            voice,
+            state: Asked::Waiting,
+        };
+        self.record_ask(item, ask, None);
         Ok(turn)
     }
 
     pub(crate) fn unqueue(&mut self, item: &str) -> Result<()> {
-        let turn = self
-            .asks
-            .iter()
-            .find(|ask| ask.item == item)
-            .map(|ask| ask.turn.clone());
+        let asked = self.waiting().find(|(asked, _)| asked.id == item);
+        let turn = asked.map(|(asked, _)| asked.turn.clone());
         turn.map_or(Ok(()), |turn| self.take_back(&turn).map(drop))
     }
 
     /// Takes a request back that no computer took yet, and returns its words.
     pub(crate) fn take_back(&mut self, turn: &str) -> Result<Option<String>> {
-        let waits = |ask: &&mut Ask| ask.turn == turn && ask.state == Asked::Waiting;
-        let Some(ask) = self.asks.iter_mut().find(waits) else {
+        let asked = self.conversation.as_mut();
+        let asked = asked.and_then(|conversation| conversation.ask_mut(turn));
+        let Some((item, ask)) = asked.filter(|(_, ask)| ask.state == Asked::Waiting) else {
             return Ok(None);
         };
-        let text = ask.text.clone();
+        let DosiBody::Person { text, .. } = &item.body else {
+            return Ok(None);
+        };
+        let text = text.clone();
         if let Some(shared) = &mut self.shared
             && shared.outbox.cancel(turn)?
         {
@@ -288,29 +283,21 @@ impl Chat {
         self.out.snapshot = true;
     }
 
+    /// Requests that nobody takes come back to the person.
     pub(super) fn fail_requests(&mut self, turns: &[String], reason: &crate::text::Text) {
         let mut failures = Vec::new();
         for turn in turns {
-            let Some(ask) = self
-                .asks
-                .iter_mut()
-                .find(|ask| ask.turn == *turn && ask.state == Asked::Waiting)
-            else {
-                continue;
-            };
-            ask.state = Asked::Failed;
             let Some(conversation) = self.conversation.as_mut() else {
+                break;
+            };
+            let asked = conversation.ask_mut(turn);
+            let Some((item, ask)) = asked.filter(|(_, ask)| ask.state == Asked::Waiting) else {
                 continue;
             };
+            let (item, typed) = (item.clone(), ask.voice.is_none());
             let notice = DosiItem::failure(turn, reason);
-            if let Some(item) = conversation.item(&ask.item).cloned() {
-                let failed = self.out.give_back(conversation, item, notice);
-                failures.extend(ask.voice.is_none().then_some(failed));
-            } else {
-                self.out.item(&notice);
-                self.out.snapshot = true;
-                conversation.place(notice);
-            }
+            let failed = self.out.give_back(conversation, item, notice);
+            failures.extend(typed.then_some(failed));
         }
         if let Some(shared) = &mut self.shared {
             shared.outbox.fail(turns, failures);
@@ -323,10 +310,9 @@ impl Chat {
             return;
         };
         let turns_where = |stranger: &dyn Fn(&Ask) -> bool| {
-            self.asks
-                .iter()
-                .filter(|ask| ask.state == Asked::Waiting && stranger(ask))
-                .map(|ask| ask.turn.clone())
+            self.asks()
+                .filter(|(_, ask)| ask.state == Asked::Waiting && stranger(ask))
+                .map(|(item, _)| item.turn.clone())
                 .collect::<Vec<_>>()
         };
         // A server receipt retires the outbox entry before the chosen

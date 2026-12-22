@@ -89,14 +89,18 @@ impl Chat {
                     && let Some(shared) = &mut self.shared
                     && shared.outbox.confirmed(&item.turn)
                 {
-                    self.asks
-                        .retain(|ask| ask.turn != item.turn || ask.state != Asked::Failed);
                     if let Some(current) = &mut self.conversation {
                         current.clear_failure(&item.turn);
                     }
                 }
-                let from = entry.device;
-                self.record_ask((computer, from), (context, voice), item, Some(seen));
+                let ask = Ask {
+                    computer,
+                    from: entry.device,
+                    context,
+                    voice,
+                    state: Asked::Waiting,
+                };
+                self.record_ask(item, ask, Some(seen));
             }
         }
         None
@@ -132,15 +136,12 @@ impl Chat {
 
     /// Nobody takes the request any more. Says whether it still waited.
     pub(super) fn withdrawn(&mut self, turn: &str) -> bool {
-        let Some(ask) = self.asks.iter_mut().find(|ask| {
-            ask.turn == turn && matches!(ask.state, Asked::Waiting | Asked::Withdrawing)
-        }) else {
+        let asked = self.conversation.as_mut();
+        let asked = asked.and_then(|conversation| conversation.ask_mut(turn));
+        let Some((_, ask)) = asked.filter(|(_, ask)| ask.waits()) else {
             return false;
         };
         ask.state = Asked::Withdrawn;
-        if let Some(conversation) = self.conversation.as_mut() {
-            conversation.withdraw(turn);
-        }
         self.marks.withdraw(turn);
         self.out.snapshot = true;
         true
@@ -220,52 +221,25 @@ impl Chat {
         None
     }
 
-    pub(super) fn record_ask(
-        &mut self,
-        (computer, from): (DosiComputer, String),
-        (context, voice): (Option<String>, Option<DosiVoice>),
-        item: DosiItem,
-        seen: Option<Seen>,
-    ) {
-        let DosiBody::Person { text, attachments } = &item.body else {
+    /// Shows a request, which waits unless something else is known of it.
+    pub(super) fn record_ask(&mut self, item: DosiItem, mut ask: Ask, seen: Option<Seen>) {
+        if !matches!(item.body, DosiBody::Person { .. }) {
             return;
-        };
-        if !self.asks.iter().any(|ask| ask.turn == item.turn) {
-            let state = if self.marks.withdrawn(&item.turn) {
-                if let Some(conversation) = self.conversation.as_mut() {
-                    conversation.withdraw(&item.turn);
-                }
-                Asked::Withdrawn
-            } else if self.marks.settled(&item.turn) {
-                Asked::Taken
-            } else if self
-                .shared
-                .as_ref()
-                .is_some_and(|shared| shared.outbox.stopping(&item.turn))
-            {
-                Asked::Withdrawing
-            } else {
-                Asked::Waiting
-            };
-            self.asks.push(Ask {
-                turn: item.turn.clone(),
-                item: item.id.clone(),
-                computer,
-                from,
-                text: text.clone(),
-                attachments: attachments.clone(),
-                context,
-                voice,
-                state,
-            });
-            self.bound_asks();
-            self.out.snapshot = true;
         }
+        let stopping = |shared: &Shared| shared.outbox.stopping(&item.turn);
+        if self.marks.withdrawn(&item.turn) {
+            ask.state = Asked::Withdrawn;
+        } else if self.marks.settled(&item.turn) {
+            ask.state = Asked::Taken;
+        } else if self.shared.as_ref().is_some_and(stopping) {
+            ask.state = Asked::Withdrawing;
+        }
+        self.out.snapshot = true;
         if let Some(seen) = seen {
-            self.upsert(item, seen, Delivery::Waiting);
+            self.upsert(item, seen, Delivery::Asked(ask));
         } else if let Some(current) = self.conversation.as_mut() {
             self.out.item(&item);
-            current.insert_local(item, Delivery::Waiting);
+            current.insert_local(item, Delivery::Asked(ask));
         }
     }
 
@@ -313,16 +287,5 @@ impl Chat {
         remote.last = remote.last.max(at);
         self.remote = Some(remote).filter(|remote| remote.left().is_some());
         self.out.snapshot = true;
-    }
-
-    fn bound_asks(&mut self) {
-        while self.asks.len() > MAX_ASKS {
-            let done = self
-                .asks
-                .iter()
-                .position(|ask| !matches!(ask.state, Asked::Waiting | Asked::Withdrawing))
-                .unwrap_or(0);
-            self.asks.remove(done);
-        }
     }
 }
