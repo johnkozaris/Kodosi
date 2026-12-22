@@ -93,6 +93,26 @@ private slots:
         QCoreApplication::sendPostedEvents(&typeAhead, QEvent::MetaCall);
         QVERIFY(window.typed.isEmpty());
     }
+    void keysTypedWhileAnotherWindowIsLeftReachOnlyTheNewSession()
+    {
+        KeyWindow main;
+        KeyWindow notes;
+        notes.show();
+        notes.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&notes));
+        kodosi::TerminalTypeAhead typeAhead;
+        typeAhead.hold(&main, QStringLiteral("request"));
+        type(&notes, "l");
+        QEvent left(QEvent::WindowDeactivate);
+        QCoreApplication::sendEvent(&notes, &left);
+        type(&main, "s");
+        typeAhead.expect(QStringLiteral("request"), QStringLiteral("new"));
+        QVERIFY(main.typed.isEmpty() && notes.typed.isEmpty());
+        typeAhead.deliver(QStringLiteral("new"), &main);
+        QCoreApplication::sendPostedEvents(&typeAhead, QEvent::MetaCall);
+        QCOMPARE(main.typed, QStringLiteral("ls"));
+        QVERIFY(notes.typed.isEmpty());
+    }
     void changingFocusCannotRedirectHeldInput()
     {
         KeyWindow window;

@@ -638,6 +638,10 @@ void DesktopStateModel::attachWindow(QWindow* window, std::optional<QSize> overr
     connect(window, &QWindow::visibilityChanged, this, &DesktopStateModel::onScreenChanged);
     window->installEventFilter(this);
 }
+QWindow* DesktopStateModel::window() const
+{
+    return m_window;
+}
 void DesktopStateModel::attachNotesWindow(QWindow* window)
 {
     m_notesWindow = window;

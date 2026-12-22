@@ -111,6 +111,7 @@ public:
     Q_INVOKABLE void resizeSidebar(qreal width);
     void attachSessionCatalog(SessionCatalogModel* sessions);
     void attachCanvas(CanvasModel* canvas);
+    [[nodiscard]] QWindow* window() const;
     void attachWindow(QWindow* window, std::optional<QSize> sizeOverride = std::nullopt);
     void attachNotesWindow(QWindow* window);
     bool notesOnTop() const { return m_notesOnTop; }

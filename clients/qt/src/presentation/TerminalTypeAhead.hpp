@@ -30,6 +30,7 @@ protected:
 private:
     QTimer m_expiry;
     QPointer<QWindow> m_window;
+    QPointer<QWindow> m_left;
     QString m_request;
     QString m_terminal;
     QMetaObject::Connection m_clipboardWatch;

@@ -8,7 +8,6 @@
 #include <kodosi_runtime.h>
 
 #include <QFileInfo>
-#include <QGuiApplication>
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonValue>
@@ -333,7 +332,7 @@ bool SessionActionsModel::openQuick(const QString& like)
         line.insert(QStringLiteral("like"), like);
     const auto directory = QFileInfo(folder).isDir() ? folder : m_settings.effectiveWorkingDirectory();
     const auto request = createInternal({}, directory, {}, {}, {}, {}, line);
-    m_typeAhead.hold(QGuiApplication::focusWindow(), request);
+    m_typeAhead.hold(m_desktop.window(), request);
     return !request.isEmpty();
 }
 

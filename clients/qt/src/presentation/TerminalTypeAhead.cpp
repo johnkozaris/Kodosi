@@ -29,6 +29,9 @@ void TerminalTypeAhead::hold(QWindow* window, const QString& request)
         return;
     m_request = request;
     m_window = window;
+    // A shortcut in Notes opens the session in the main window. Notes still gets the keys until that one is active.
+    if (auto* focused = QGuiApplication::focusWindow(); focused != window)
+        m_left = focused;
     // IME commits go directly to the focused object, shortcuts to the shortcut owner.
     QCoreApplication::instance()->installEventFilter(this);
     m_expiry.start();
@@ -73,6 +76,7 @@ void TerminalTypeAhead::drop()
     m_clipboardChanged = false;
     m_watchSelection = false;
     m_window = nullptr;
+    m_left = nullptr;
     m_request.clear();
     m_terminal.clear();
     m_pressed.clear();
@@ -87,10 +91,14 @@ bool TerminalTypeAhead::eventFilter(QObject* target, QEvent* event)
         drop();
         return false;
     }
+    const auto typedIn = [target](const QWindow* window) {
+        return window && (target == window || target == window->focusObject());
+    };
+    const bool typed = typedIn(m_window) || typedIn(m_left);
     // Never submit a partial message after its pending paste became invalid.
     if (m_clipboardChanged && (type == QEvent::KeyPress || type == QEvent::KeyRelease || type == QEvent::InputMethod))
-        return target == m_window || target == m_window->focusObject();
-    if (type == QEvent::InputMethod && (target == m_window || target == m_window->focusObject())) {
+        return typed;
+    if (type == QEvent::InputMethod && typed) {
         const auto commit = static_cast<QInputMethodEvent*>(event)->commitString();
         if (!commit.isEmpty() && m_keys.size() < maximumKeys) {
             auto input = std::make_unique<QInputMethodEvent>();
@@ -99,7 +107,7 @@ bool TerminalTypeAhead::eventFilter(QObject* target, QEvent* event)
         }
         return true;
     }
-    if (target != m_window)
+    if (target != m_window && target != m_left)
         return false;
     if (type != QEvent::KeyPress && type != QEvent::KeyRelease)
         return false;
