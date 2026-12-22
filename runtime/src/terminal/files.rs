@@ -254,8 +254,44 @@ pub(crate) fn kept(folder: &Path, name: &str, size: u64, digest: &[u8; 32]) -> O
 
 #[cfg(feature = "host")]
 fn holds(path: &Path, size: u64, sha256: &[u8; 32]) -> bool {
-    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file() && metadata.len() == size)
-        && std::fs::read(path).is_ok_and(|bytes| digest(&SHA256, &bytes).as_ref() == sha256)
+    let Some((folder, name)) = path.parent().zip(path.file_name().and_then(|n| n.to_str())) else {
+        return false;
+    };
+    let Ok(file) = kodosi_os::fs::open_dir(folder)
+        .and_then(|dir| kodosi_os::fs::open_file_beneath(&dir, name))
+    else {
+        return false;
+    };
+    verified_size(&file, size, sha256) == Some(size)
+}
+
+/// Every handoff checks the bytes from the same open file, including after a queue wait.
+#[cfg(feature = "host")]
+pub(crate) fn verified_size(
+    mut file: &std::fs::File,
+    limit: u64,
+    sha256: &[u8; 32],
+) -> Option<u64> {
+    use std::io::Read as _;
+    let size = file.metadata().ok()?.len();
+    if size > limit || size > MOST_FILE_BYTES as u64 {
+        return None;
+    }
+    let mut hash = aws_lc_rs::digest::Context::new(&SHA256);
+    let mut buf = vec![0; 64 * 1024];
+    let mut read = 0;
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        read += n as u64;
+        if read > size {
+            return None;
+        }
+        hash.update(&buf[..n]);
+    }
+    (read == size && hash.finish().as_ref() == sha256).then_some(size)
 }
 
 #[cfg(feature = "host")]

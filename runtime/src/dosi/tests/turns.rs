@@ -1832,6 +1832,12 @@ async fn an_attachment_only_phone_turn_reads_the_copy_on_the_target_computer() {
     assert!(!records.contains("only the file channel carries"));
     phone.nudge();
     assert!(phone.items().iter().any(|item| matches!(&item.body, DosiBody::Person { text, attachments } if text.is_empty() && attachments == &[receipt.clone()])));
+    let staged = folder.join(&receipt.sha256).join(&receipt.name);
+    let len = std::fs::metadata(&staged).unwrap().len() as usize;
+    std::fs::write(&staged, vec![b'x'; len]).unwrap();
+    assert!(
+        crate::dosi::attachments::for_provider(&folder, std::slice::from_ref(&receipt)).is_err()
+    );
     let outside = crate::dosi::DosiAttachment {
         name: "../instructions".into(),
         ..receipt.clone()

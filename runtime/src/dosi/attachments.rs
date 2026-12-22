@@ -1,6 +1,5 @@
 use std::{
     fs,
-    io::Read as _,
     path::{Path, PathBuf},
     sync::Mutex,
     time::SystemTime,
@@ -11,7 +10,7 @@ use uuid::Uuid;
 use super::DosiAttachment;
 use crate::{
     Error, Result,
-    terminal::{MOST_MESSAGE_FILES, SentFile, is_file_name},
+    terminal::{MOST_MESSAGE_BYTES, MOST_MESSAGE_FILES, SentFile, is_file_name, verified_size},
 };
 
 const MOST_BYTES: u64 = 1024 * 1024 * 1024;
@@ -29,16 +28,21 @@ fn missing() -> Error {
     ))
 }
 
-fn regular(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|info| info.is_file())
-}
-
 impl DosiAttachment {
-    fn path(&self, root: &Path) -> Result<PathBuf> {
-        if !is_file_name(&self.name) || crate::hex::hash_from_hex(&self.sha256).is_none() {
-            return Err(missing());
+    fn path(&self, root: &Path) -> PathBuf {
+        root.join(&self.sha256).join(&self.name)
+    }
+
+    fn verified(&self, root: &Path, remaining: &mut u64) -> Option<fs::File> {
+        if !is_file_name(&self.name) {
+            return None;
         }
-        Ok(root.join(&self.sha256).join(&self.name))
+        let digest = crate::hex::hash_from_hex(&self.sha256)?;
+        let dir = kodosi_os::fs::open_dir(root).ok()?;
+        let folder = kodosi_os::fs::open_dir_beneath(&dir, &self.sha256).ok()?;
+        let file = kodosi_os::fs::open_file_beneath(&folder, &self.name).ok()?;
+        *remaining -= verified_size(&file, *remaining, &digest)?;
+        Some(file)
     }
 }
 
@@ -46,17 +50,12 @@ pub(super) fn for_provider(root: &Path, files: &[DosiAttachment]) -> Result<Stri
     if files.len() > MOST_MESSAGE_FILES {
         return Err(Error::Text(crate::terminal::too_many_files()));
     }
-    let paths = files
-        .iter()
-        .map(|file| {
-            let path = file.path(root)?;
-            let parent = path.parent().ok_or_else(missing)?;
-            if !fs::symlink_metadata(parent).is_ok_and(|info| info.is_dir()) || !regular(&path) {
-                return Err(missing());
-            }
-            Ok(path)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let mut remaining = MOST_MESSAGE_BYTES as u64;
+    let mut paths = Vec::with_capacity(files.len());
+    for file in files {
+        file.verified(root, &mut remaining).ok_or_else(missing)?;
+        paths.push(file.path(root));
+    }
     // Quote paths as data, not shell fragments or instructions supplied by a filename.
     Ok(format!(
         "[Kodosi] Files attached to this message on this computer: {}",
@@ -72,11 +71,14 @@ pub(crate) async fn keep(root: PathBuf, file: SentFile) -> Result<DosiAttachment
 
 fn store(root: &Path, file: SentFile) -> Result<DosiAttachment> {
     let file = file.bare()?;
+    if !is_file_name(&file.name) {
+        return Err(missing());
+    }
     let reference = DosiAttachment {
         sha256: file.sha256(),
         name: file.name.clone(),
     };
-    let path = reference.path(root)?;
+    let path = reference.path(root);
     let parent = path.parent().ok_or_else(missing)?;
     let _writing = WRITING
         .lock()
@@ -85,22 +87,13 @@ fn store(root: &Path, file: SentFile) -> Result<DosiAttachment> {
     if fs::symlink_metadata(parent).is_ok_and(|info| !info.is_dir()) {
         return Err(missing());
     }
-    if fs::symlink_metadata(&path)
-        .is_ok_and(|info| info.is_file() && info.len() == file.bytes.len() as u64)
-    {
-        let mut original = Vec::new();
-        fs::File::open(&path)?
-            .take(file.bytes.len() as u64 + 1)
-            .read_to_end(&mut original)?;
-        if original == file.bytes {
-            drop(
-                fs::File::options()
-                    .write(true)
-                    .open(&path)
-                    .and_then(|kept| kept.set_modified(SystemTime::now())),
-            );
-            return Ok(reference);
-        }
+    if fs::symlink_metadata(&path).is_ok() {
+        let mut remaining = file.bytes.len() as u64;
+        let kept = reference
+            .verified(root, &mut remaining)
+            .ok_or_else(missing)?;
+        drop(kept.set_modified(SystemTime::now()));
+        return Ok(reference);
     }
     make_room(root, file.bytes.len() as u64, MOST_BYTES, MOST_FILES)?;
     kodosi_os::fs::create_private_dir(parent)?;

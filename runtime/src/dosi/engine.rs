@@ -47,6 +47,10 @@ const SPOKEN: &str = "(The user spoke to you, and a TTS model will speak your re
     it off to a session or follow up in text.)";
 
 pub(crate) enum Run {
+    Attachments {
+        id: String,
+        result: Result<String>,
+    },
     Prepared {
         process: u64,
         result: std::result::Result<agents::Runner, String>,
@@ -174,6 +178,7 @@ pub(crate) struct Engine {
     phase: Phase,
     turns: u64,
     queue: VecDeque<(DosiQueued, Option<String>)>,
+    checking: Option<String>,
     process: Option<Running>,
     preparing: Option<(u64, Key, Option<String>, String)>,
     processes: u64,
@@ -223,6 +228,7 @@ impl Engine {
             phase: Phase::Idle,
             turns: 0,
             queue: VecDeque::new(),
+            checking: None,
             process: None,
             preparing: None,
             processes: 0,
@@ -313,6 +319,7 @@ impl Engine {
     fn quiet(&mut self) {
         self.end_process();
         self.phase = Phase::Idle;
+        self.checking = None;
         self.preparing = None;
         self.notes.clear();
         self.wake = false;
@@ -370,13 +377,17 @@ impl Engine {
     }
 
     fn free(&self) -> bool {
-        self.phase == Phase::Idle && self.chat.remote().is_none() && self.chat.ready()
+        self.phase == Phase::Idle
+            && self.checking.is_none()
+            && self.chat.remote().is_none()
+            && self.chat.ready()
     }
 
     pub(crate) fn snapshot(&self) -> Value {
         let state = match (self.phase, self.chat.remote()) {
             _ if !self.saved.on => DosiState::Off,
             (Phase::Stopping, _) => DosiState::Stopping,
+            _ if self.checking.is_some() => DosiState::Working,
             (Phase::Idle, Some(remote)) if remote.stopping() => DosiState::Stopping,
             (Phase::Working, _) | (Phase::Idle, Some(_)) => DosiState::Working,
             (Phase::Idle, None) if self.agent().is_none() => DosiState::Unavailable,
@@ -481,7 +492,7 @@ impl Engine {
     }
 
     pub(crate) fn works(&self) -> bool {
-        self.phase != Phase::Idle || self.transcript.is_some()
+        self.phase != Phase::Idle || self.checking.is_some() || self.transcript.is_some()
     }
 
     pub(crate) fn folder(&mut self) -> std::io::Result<PathBuf> {
@@ -719,23 +730,21 @@ impl Engine {
                 "Install Claude Code, Codex, or Copilot CLI, then choose it for Dosi in Settings."
             )));
         }
-        if !self.free() {
-            if self.queue.len() >= MAX_QUEUED {
-                return Err(Error::Busy);
-            }
-            self.queue.push_back((
-                DosiQueued {
-                    id: Uuid::now_v7().to_string(),
-                    text: text.to_owned(),
-                    attachments,
-                    voice,
-                },
-                context,
-            ));
-            out.snapshot = true;
-            return Ok(());
+        if self.queue.len() >= MAX_QUEUED {
+            return Err(Error::Busy);
         }
-        self.start_message(None, text, attachments, context, voice, out)
+        self.queue.push_back((
+            DosiQueued {
+                id: Uuid::now_v7().to_string(),
+                text: text.to_owned(),
+                attachments,
+                voice,
+            },
+            context,
+        ));
+        out.snapshot = true;
+        self.advance(out);
+        Ok(())
     }
 
     pub(crate) const fn book_user(&self) -> Option<Uuid> {
@@ -750,34 +759,14 @@ impl Engine {
         self.chat.conversation_id()
     }
 
-    fn start_message(
-        &mut self,
-        turn: Option<String>,
-        text: &str,
-        attachments: Vec<super::DosiAttachment>,
-        context: Option<String>,
-        voice: Option<DosiVoice>,
-        out: &mut Output,
-    ) -> Result<()> {
-        let files = if attachments.is_empty() {
-            None
-        } else {
-            Some(super::attachments::for_provider(
-                &self.input_folder(),
-                &attachments,
-            )?)
-        };
-        self.sync_local_files(out);
-        let mut message = self.compose(text, context, voice);
-        if let Some(files) = files {
-            if !message.is_empty() {
-                message.push_str("\n\n");
-            }
-            message.push_str(&files);
-        }
-        let person = turn.is_none().then_some((text, attachments));
-        self.begin(turn, person, message, voice, out);
-        Ok(())
+    fn check_files(&mut self, id: String, files: Vec<super::DosiAttachment>) {
+        let root = self.input_folder();
+        let messages = self.sender();
+        self.checking = Some(id.clone());
+        tokio::task::spawn_blocking(move || {
+            let result = super::attachments::for_provider(&root, &files);
+            drop(messages.blocking_send(Message::Run(Run::Attachments { id, result })));
+        });
     }
 
     fn compose(&mut self, text: &str, context: Option<String>, voice: Option<DosiVoice>) -> String {
@@ -800,41 +789,80 @@ impl Engine {
     }
 
     fn advance(&mut self, out: &mut Output) {
+        self.dispatch(None, out);
+    }
+
+    fn dispatch(&mut self, mut checked: Option<(String, Result<String>)>, out: &mut Output) {
         while self.free() {
-            if self.saved.on
-                && let Some((next, context)) = self.queue.pop_front()
-            {
-                if let Err(error) =
-                    self.start_message(None, &next.text, next.attachments, context, next.voice, out)
-                {
-                    self.refuse(&next.id, &error.text(), out);
+            // Leave attachments in their queue during verification. Removal, account
+            // changes and a new conversation can all invalidate a completed read.
+            let local = self.saved.on && !self.queue.is_empty();
+            let next = if local {
+                self.queue
+                    .front()
+                    .map(|(queued, _)| (&queued.id, &queued.attachments))
+            } else {
+                self.chat
+                    .asked_here()
+                    .map(|ask| (&ask.turn, &ask.attachments))
+            };
+            let Some((id, attachments)) = next else {
+                if self.saved.on && self.wake {
+                    self.wake = false;
+                    self.sync_local_files(out);
+                    let message = std::mem::take(&mut self.notes).join("\n\n");
+                    self.begin(None, None, message, None, out);
+                }
+                return;
+            };
+            let files = if attachments.is_empty() {
+                Ok(None)
+            } else if let Some((_, result)) = checked.take().filter(|(known, _)| known == id) {
+                result.map(Some)
+            } else {
+                self.check_files(id.clone(), attachments.clone());
+                return;
+            };
+            let (turn, text, attachments, context, voice) = if local {
+                let Some((queued, context)) = self.queue.pop_front() else {
+                    return;
+                };
+                if let Err(error) = &files {
+                    self.chat
+                        .fail_queued(std::iter::once(queued), &error.text(), out);
                     continue;
                 }
-            } else if let Some(ask) = self.chat.asked_here() {
-                let (turn, text, attachments, context, voice) = (
+                (None, queued.text, queued.attachments, context, queued.voice)
+            } else {
+                let Some(ask) = self.chat.asked_here() else {
+                    return;
+                };
+                let (turn, text, context, voice) = (
                     ask.turn.clone(),
                     ask.text.clone(),
-                    ask.attachments.clone(),
                     ask.context.clone(),
                     ask.voice,
                 );
                 self.chat.opened(&turn, None);
-                if let Some(reason) = self.refusal() {
+                if let Some(reason) = self
+                    .refusal()
+                    .or_else(|| files.as_ref().err().map(Error::text))
+                {
                     self.refuse(&turn, &reason, out);
                     continue;
                 }
-                if let Err(error) =
-                    self.start_message(Some(turn.clone()), &text, attachments, context, voice, out)
-                {
-                    self.refuse(&turn, &error.text(), out);
-                    continue;
+                (Some(turn), text, Vec::new(), context, voice)
+            };
+            self.sync_local_files(out);
+            let mut message = self.compose(&text, context, voice);
+            if let Ok(Some(files)) = files {
+                if !message.is_empty() {
+                    message.push_str("\n\n");
                 }
-            } else if self.saved.on && self.wake {
-                self.wake = false;
-                self.sync_local_files(out);
-                let message = std::mem::take(&mut self.notes).join("\n\n");
-                self.begin(None, None, message, None, out);
+                message.push_str(&files);
             }
+            let person = turn.is_none().then_some((text.as_str(), attachments));
+            self.begin(turn, person, message, voice, out);
             return;
         }
     }
@@ -1317,6 +1345,12 @@ impl Engine {
 
     fn run(&mut self, run: Run, out: &mut Output) {
         match run {
+            Run::Attachments { id, result } => {
+                if self.checking.as_ref() == Some(&id) {
+                    self.checking = None;
+                    self.dispatch(Some((id, result)), out);
+                }
+            }
             Run::Agents(agents) => {
                 if agents != self.agents {
                     self.agents = agents;
@@ -1537,6 +1571,7 @@ impl Engine {
         }
         let interrupted = self.phase == Phase::Stopping;
         self.phase = Phase::Idle;
+        self.checking = None;
         self.preparing = None;
         let computer = self.chat.computer();
         let Some(conversation) = self.chat.conversation_mut() else {
@@ -1671,6 +1706,13 @@ impl Engine {
     }
 
     pub(crate) fn stop(&mut self, out: &mut Output) {
+        if let Some(id) = self.checking.take() {
+            let stopped =
+                Error::Refused(text!("You stopped this message before Dosi received it."));
+            self.dispatch(Some((id, Err(stopped))), out);
+            out.snapshot = true;
+            return;
+        }
         if self.phase == Phase::Idle {
             self.chat.stop_remote(out);
             return;

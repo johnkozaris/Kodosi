@@ -33,7 +33,7 @@ pub use files::{
     SentFile,
 };
 #[cfg(feature = "host")]
-pub(crate) use files::{all_there, name_of, numbered, numbers};
+pub(crate) use files::{all_there, name_of, numbered, numbers, verified_size};
 #[cfg(feature = "host")]
 pub(crate) use files::{files_root, keep as keep_file, kept as kept_file, paste_text};
 #[cfg(test)]

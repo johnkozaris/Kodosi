@@ -452,6 +452,7 @@
 "You did not allow this in Kodosi.": "Kodosi で許可されませんでした。",
 "You have not trusted this person yet.": "この人はまだ信頼していません。",
 "You have the most friends that you can have ({most}). Remove a friend first.": "フレンド数が上限（{most}）に達しています。先にフレンドを削除してください。",
+"You stopped this message before Dosi received it.": "Dosi が受信する前にメッセージの送信を停止しました。",
 "You have the most open friend requests that you can have ({most}). Wait for an answer, or cancel a request.": "未処理のフレンドリクエストが上限（{most}）に達しています。返事を待つか、リクエストを取り消してください。",
 "You have this task in another session. Release it there first.": "このタスクは別のセッションで担当しています。先にそちらで担当を外れてください。",
 "You have too many sessions.": "セッションが多すぎます。",
