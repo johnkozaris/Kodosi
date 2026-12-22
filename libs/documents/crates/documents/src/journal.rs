@@ -332,33 +332,17 @@ fn sweep_at(state_folder: &Path, memory: &Memory, now: SystemTime) {
             continue;
         }
         let folder = entry.path();
-        match inspect(&folder, now) {
-            Inspection::Keep => {}
-            Inspection::Discard => {
-                if let Err(problem) = discard(&folder) {
-                    tracing::warn!(%problem, "an orphaned journal did not go away");
-                }
-            }
+        let remembered = match inspect(&folder, now) {
+            Inspection::Keep => continue,
+            Inspection::Discard => Ok(()),
             Inspection::Clean { path, seqs } => {
-                if seqs.is_empty() {
-                    if let Err(problem) = discard(&folder) {
-                        tracing::warn!(%problem, "a clean journal did not go away");
-                    }
-                    continue;
-                }
-                let before = memory.recall(&path);
-                let clients = memory::remembered(&before, &seqs);
-                match memory.keep(&path, clients) {
-                    Ok(()) => {
-                        if let Err(problem) = discard(&folder) {
-                            tracing::warn!(%problem, "a clean journal did not go away");
-                        }
-                    }
-                    Err(problem) => {
-                        tracing::warn!(%problem, "the journal stays, as only it knows what the document took");
-                    }
-                }
+                // Only the journal knows what the document took, so it goes after that is written down.
+                let clients = memory::remembered(&memory.recall(&path), &seqs);
+                memory.keep(&path, clients)
             }
+        };
+        if let Err(problem) = remembered.and_then(|()| discard(&folder)) {
+            tracing::warn!(%problem, "the journal of a closed document stays");
         }
     }
 }

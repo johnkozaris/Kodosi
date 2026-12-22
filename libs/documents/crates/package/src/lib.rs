@@ -382,6 +382,36 @@ mod tests {
     }
 
     #[test]
+    fn a_new_part_is_listed_under_the_prefix_that_the_file_uses() {
+        // Python's ElementTree writes the lists like this.
+        let types =
+            r#"<n:Types xmlns:n="http://schemas.openxmlformats.org/package/2006/content-types"/>"#;
+        let links =
+            format!(r#"<n:Relationships xmlns:n="{PACKAGE_RELATIONSHIPS}"></n:Relationships>"#);
+        let file = package_of(&[
+            ("[Content_Types].xml", types.as_bytes()),
+            ("word/document.xml", b"<a/>"),
+            ("word/_rels/document.xml.rels", links.as_bytes()),
+        ]);
+        let mut edits = Edits::open(&file).unwrap();
+        edits.add("word/new.xml", "<new/>", "text/xml");
+        let relation = Relation {
+            kind: "part".to_owned(),
+            target: "word/new.xml".to_owned(),
+            external: false,
+        };
+        edits.relate("word/document.xml", "r1", relation.clone());
+        let saved = edits.finish().unwrap().unwrap();
+        let mut package = Package::open(&saved).unwrap();
+        assert_eq!(package.relations("word/document.xml")["r1"], relation);
+        let types = package.text("[Content_Types].xml").unwrap();
+        assert!(
+            types.contains(r#"<n:Override PartName="/word/new.xml""#),
+            "{types}"
+        );
+    }
+
+    #[test]
     fn a_zip_bomb_is_refused() {
         let file = package_of(&[("big", &vec![0; 2 * 1024 * 1024])]);
         assert!(matches!(Package::open(&file), Err(PackageError::Unsafe(_))));

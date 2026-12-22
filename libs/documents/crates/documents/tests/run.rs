@@ -8,7 +8,7 @@ use document::{
     Answer, Assets, CONTRACT, Catchup, ClosedReason, Format, Frame, Ordered, Refused, Snapshot,
     ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
 };
-use documents::{Documents, Formats, Pipe, format};
+use documents::{Documents, Formats, Pipe};
 use serde_json::{Value, json};
 
 struct Notes;
@@ -67,7 +67,7 @@ struct Rig {
 }
 
 fn formats() -> Formats {
-    Formats::default().with("notes", format::<Notes>())
+    Formats::default().with("notes", Notes)
 }
 
 fn rig() -> TestResult<Rig> {
@@ -562,7 +562,7 @@ async fn cancelling_an_open_does_not_let_shutdown_miss_its_journal() -> TestResu
                 .map_err(|_| Unreadable("test stopped".into()))?;
             assert_ne!(self.executor, std::thread::current().id());
             wait.recv().map_err(|_| Unreadable("test stopped".into()))?;
-            format::<Notes>().open(file, epoch, taken)
+            documents::Opener::open(&Notes, file, epoch, taken)
         }
 
         fn restore(
@@ -584,8 +584,8 @@ async fn cancelling_an_open_does_not_let_shutdown_miss_its_journal() -> TestResu
     let documents = Documents::new(
         &rig.state,
         Formats::default()
-            .with("notes", Box::new(paused))
-            .with("other", format::<Notes>()),
+            .with("notes", paused)
+            .with("other", Notes),
     );
     let opener = documents.clone();
     let file = rig.file.clone();

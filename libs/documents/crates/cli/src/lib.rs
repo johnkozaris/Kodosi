@@ -9,7 +9,7 @@ use std::{
 };
 
 use clap::{Args, Subcommand};
-use documents::{Documents, Formats, OpenError, Viewer, format};
+use documents::{Documents, Formats, OpenError, Viewer};
 use docx::Docx;
 use pdf::Pdf;
 use plain::Plain;
@@ -122,14 +122,14 @@ impl Command {
 const TEXT_EXTENSIONS: [&str; 6] = ["txt", "json", "yaml", "yml", "toml", "xml"];
 
 pub fn formats() -> Formats {
-    TEXT_EXTENSIONS.into_iter().fold(
-        Formats::default()
-            .with("docx", format::<Docx>())
-            .with("xlsx", format::<Xlsx>())
-            .with("pptx", format::<Pptx>())
-            .with("pdf", format::<Pdf>()),
-        |formats, extension| formats.with(extension, format::<Plain>()),
-    )
+    let office = Formats::default()
+        .with("docx", Docx)
+        .with("xlsx", Xlsx)
+        .with("pptx", Pptx)
+        .with("pdf", Pdf);
+    TEXT_EXTENSIONS
+        .into_iter()
+        .fold(office, |formats, extension| formats.with(extension, Plain))
 }
 
 #[derive(Clone, Copy)]

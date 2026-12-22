@@ -687,6 +687,23 @@ fn moved_rows_take_what_points_at_them() {
 }
 
 #[test]
+fn a_merged_block_shrinks_with_the_lines_that_go() {
+    let sheet = SHEET
+        .replace(" x14ac:custom=\"kept\"", "")
+        .replace("A9:B9", "A9:B11");
+    let file = xlsx_file_with(&sheet, WORKBOOK, STYLES);
+    let mut model = read(&file);
+    let first = Op::DeleteRows {
+        sheet: "Data".to_owned(),
+        at: 8,
+        count: 1,
+    };
+    ops(&mut model, vec![first]).unwrap();
+    let xml = part(&saved(&model, &file), "xl/worksheets/sheet1.xml");
+    assert!(xml.contains(r#"<mergeCell ref="A9:B10"/>"#), "{xml}");
+}
+
+#[test]
 fn renames_are_unique_and_survive_a_save_and_an_external_swap() {
     let workbook = WORKBOOK.replace(r#"name="Data""#, "name = 'D&#97;ta'")
         .replace("</sheets>", r#"</sheets><definedNames><definedName name="Top">Data!$A$2:$A$3</definedName></definedNames>"#);
