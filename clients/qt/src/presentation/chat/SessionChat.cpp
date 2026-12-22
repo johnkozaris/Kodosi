@@ -3,7 +3,6 @@
 #include "presentation/AgentPictures.hpp"
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/chat/ChatWords.hpp"
-#include "presentation/Link.hpp"
 #include "presentation/SessionCatalogModel.hpp"
 
 #include <QClipboard>
@@ -493,15 +492,6 @@ bool SessionChat::grows(const QJsonArray& changes) const
             return false;
     }
     return true;
-}
-
-void SessionChat::follow(const QString& link, const QString& otherComputer)
-{
-    const auto decision = followLink(link, otherComputer);
-    if (decision.action == LinkDecision::Action::Ask)
-        emit linkQuestionRequested(decision.url, decision.shown);
-    else if (decision.action == LinkDecision::Action::Refuse)
-        emit linkRefused(decision.shown, decision.reason);
 }
 
 SessionChats::SessionChats(CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent)

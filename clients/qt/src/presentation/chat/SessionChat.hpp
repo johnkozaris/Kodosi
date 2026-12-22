@@ -126,7 +126,6 @@ public:
     Q_INVOKABLE void toggle(const QString& id);
     Q_INVOKABLE void ensureOpen(const QString& id);
     Q_INVOKABLE [[nodiscard]] QString control(const QString& draft) const;
-    Q_INVOKABLE void follow(const QString& link, const QString& otherComputer);
     Q_INVOKABLE void showFiles(const QStringList& paths);
 
     void pipeOpened();
@@ -155,8 +154,6 @@ signals:
     void openedChanged();
     void renewed();
     void conversationChanged();
-    void linkQuestionRequested(const QUrl& link, const QString& target);
-    void linkRefused(const QString& target, const QString& reason);
 
 private:
     struct Snapshot {

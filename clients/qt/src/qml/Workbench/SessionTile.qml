@@ -625,7 +625,6 @@ Item {
                     shown: root.shown
                     session: root.session
                     look: root.look
-                    otherComputer: terminal.otherComputer
 
                     onFocused: root.select()
                     onTerminalRequested: root.pickFace("terminal")
@@ -633,8 +632,7 @@ Item {
                         Models.Canvas.reveal(root.sessionId, key)
                         root.canvasRequested("")
                     }
-                    onLinkQuestionRequested: (link, target) => linkReview.ask(link, target)
-                    onLinkRefused: (target, reason) => linkReview.refuse(target, reason)
+                    onLinkActivated: link => linkReview.follow(link, terminal.otherComputer)
                 }
             }
             ShimmerText {

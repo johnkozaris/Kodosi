@@ -33,12 +33,13 @@ Column {
     readonly property bool showRail: !hasChips || railOpen
 
     signal held
+    signal linkActivated(string link)
 
     function reveal(tool: var): void {
         if (tool.onCanvas)
             Models.Dosi.show(tool.item, tool.canvasId, tool.key)
         else if (tool.targetKind === "url")
-            Models.DesktopFiles.openWebUrl(tool.targetValue)
+            linkActivated(tool.targetValue)
         else
             Models.Dosi.open(tool.targetKind, tool.targetValue)
     }

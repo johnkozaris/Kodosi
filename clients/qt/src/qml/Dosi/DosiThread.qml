@@ -425,6 +425,7 @@ Item {
                 id: stepsView
                 DosiSteps {
                     row: entry.row
+                    onLinkActivated: link => linkReview.follow(link, entry.row.computer || "")
                     revealTarget: entry.index === findBar.matchRow ? findBar.matchTarget : ""
                     onHeld: root.following = false
                 }

@@ -9,14 +9,12 @@ FocusScope {
     signal focused
     signal terminalRequested
     signal canvasItemRequested(string key)
-    signal linkQuestionRequested(url link, string target)
-    signal linkRefused(string target, string reason)
+    signal linkActivated(string link)
 
     required property string sessionId
     required property bool shown
     required property var session
     required property Look look
-    property string otherComputer: ""
     property Models.SessionChat watched: null
     property bool presenting: false
     readonly property Models.SessionChat chat: Models.Chats.chat(sessionId)
@@ -50,7 +48,7 @@ FocusScope {
         else if (shown.length > 0)
             root.canvasItemRequested(shown)
         else
-            root.chat.follow(link, root.otherComputer)
+            root.linkActivated(link)
     }
     function peer(terminal: string): var {
         return Mentions.peerTargets(root.chat.peers).find(target => target.id === terminal) || null
@@ -77,17 +75,6 @@ FocusScope {
     Component.onDestruction: {
         if (watched)
             watched.unwatch(presenting)
-    }
-
-    Connections {
-        function onLinkQuestionRequested(link: url, target: string) {
-            root.linkQuestionRequested(link, target)
-        }
-        function onLinkRefused(target: string, reason: string) {
-            root.linkRefused(target, reason)
-        }
-
-        target: root.chat
     }
 
     ColumnLayout {
