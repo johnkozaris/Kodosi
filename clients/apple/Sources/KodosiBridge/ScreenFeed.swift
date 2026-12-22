@@ -4,19 +4,15 @@ import Observation
 
 @MainActor
 @Observable
-public final class ScreenFeed {
-    private static let settle = Duration.milliseconds(250)
+public final class ScreenFeed: VideoFeed {
     private static let lookEvery = Duration.milliseconds(200)
     private static let closest: CGFloat = 4
 
-    public private(set) var picture = VideoPicture.waiting
-    public private(set) var failure: String?
     public private(set) var shareID: UUID?
     public var shared: Bool {
         shareID != nil
     }
 
-    public private(set) var offline = false
     public private(set) var away: ScreenAway?
     public private(set) var control = true
     public let window: Bool
@@ -24,7 +20,6 @@ public final class ScreenFeed {
     private var authorized: UInt64?
     private var presented: UInt64?
     private var followed: CGRect?
-    public var still: VideoStill?
     public private(set) var sources = ScreenSources()
     public private(set) var source: ScreenSource?
     public private(set) var size = CGSize.zero
@@ -43,41 +38,34 @@ public final class ScreenFeed {
         framing.scale
     }
 
-    @ObservationIgnored public var viewSize = CGSize.zero {
-        didSet {
-            if viewSize != oldValue {
-                followMark()
-                settleSize()
-            }
-        }
-    }
-
-    @ObservationIgnored public var viewScale: CGFloat = 1 {
-        didSet {
-            if viewScale != oldValue {
-                settleSize()
-            }
-        }
-    }
-
-    @ObservationIgnored private weak var store: CanvasStore?
-    @ObservationIgnored private let session: String
-    private let channel = VideoChannel<ScreenMessage>()
-    @ObservationIgnored private weak var surface: AnyObject?
-    @ObservationIgnored private var surfaces = 0
-    @ObservationIgnored private var sentSize: VideoSize?
-    @ObservationIgnored private var settling: Task<Void, Never>?
+    private let channel: VideoChannel<ScreenMessage>
     @ObservationIgnored private var sentLook: CGRect?
     @ObservationIgnored private var lookSent: ContinuousClock.Instant?
     @ObservationIgnored private var looking: Task<Void, Never>?
-    @ObservationIgnored private var joined = false
-    @ObservationIgnored private var opened = false
 
     init(store: CanvasStore, session: String, window: Bool = false) {
-        self.store = store
-        self.session = session
         self.window = window
         shareID = window ? nil : UUID()
+        let channel = VideoChannel<ScreenMessage>()
+        self.channel = channel
+        super.init(store: store, session: session, outlet: channel)
+    }
+
+    override func viewResized() {
+        followMark()
+    }
+
+    override func settled() {
+        super.settled()
+        sendLook()
+    }
+
+    override func resize(to size: VideoSize) {
+        channel.post(ToScreen.size(size))
+    }
+
+    override func watch(_ size: VideoSize, opened: Bool) {
+        channel.post(ToScreen.watch(size, decoders: DeviceDecoder.here, opened: opened, commandKey: true))
     }
 
     func beginWindow() {
@@ -159,45 +147,25 @@ public final class ScreenFeed {
         windowMark = nil
         followsAgent = false
         channel.stop()
-        settling?.cancel()
+        part()
+        opened = false
         looking?.cancel()
         looking = nil
         lookSent = nil
         aiming = nil
-        joined = false
-        opened = false
-        if picture == .live {
-            picture = .kept
-        }
+        keepPicture()
     }
 
-    public func open() {
-        opened = true
-        if joined {
-            join()
-        }
-    }
-
-    public func show(on surface: AnyObject, _ display: any VideoDisplay) {
-        guard shared else { return }
-        let fresh = surface !== self.surface
-        if fresh {
-            self.surface = surface
-            surfaces += 1
-            picture = .waiting
-        }
-        channel.show(on: surfaces, display)
-        if fresh {
-            channel.restart()
+    override public func show(on surface: AnyObject, _ display: any VideoDisplay) {
+        if shared {
+            super.show(on: surface, display)
         }
     }
 
     @discardableResult
-    public func hide(from surface: AnyObject) -> Bool {
-        guard surface === self.surface else { return false }
-        self.surface = nil
+    override public func hide(from surface: AnyObject) -> Bool {
+        guard super.hide(from: surface) else { return false }
         presented = nil
-        channel.hide()
         return true
     }
 
@@ -250,10 +218,7 @@ public final class ScreenFeed {
         guard shared else { return }
         shareID = nil
         disconnect()
-        channel.hide()
-        surface = nil
-        still = nil
-        picture = .waiting
+        forgetView()
         pointer = nil
         shapes.removeAll()
         shapeOrder.removeAll()
@@ -333,36 +298,6 @@ public final class ScreenFeed {
         framing.follow(windowMark.frame(in: size), in: size, view: viewSize)
     }
 
-    private func join() {
-        failure = nil
-        joined = true
-        let size = currentSize
-        sentSize = size
-        channel.post(ToScreen.watch(size, decoders: DeviceDecoder.here, opened: opened, commandKey: true))
-        opened = false
-    }
-
-    private var currentSize: VideoSize {
-        VideoSize(viewSize, scale: viewScale, hot: store?.hot ?? false)
-    }
-
-    private func settleSize() {
-        settling?.cancel()
-        settling = Task { [weak self] in
-            try? await Task.sleep(for: Self.settle)
-            guard !Task.isCancelled else { return }
-            self?.sendSize()
-            self?.sendLook()
-        }
-    }
-
-    func sendSize() {
-        let size = currentSize
-        guard joined, size != sentSize else { return }
-        sentSize = size
-        channel.post(ToScreen.size(size))
-    }
-
     private func sendLook(interacting: Bool = false) {
         if window, !control { return }
         guard joined, control || interacting, let source else { return }
@@ -396,9 +331,7 @@ public final class ScreenFeed {
             joined = false
             generation = nil
             presented = nil
-            if picture == .live {
-                picture = .kept
-            }
+            keepPicture()
             failure = reason
         case let .message(.motion(at)):
             if pointer != at {
@@ -415,11 +348,9 @@ public final class ScreenFeed {
                 copied(text)
             }
         case let .shown(number, region):
-            if number == surfaces, surface != nil {
+            if drew(on: number) {
                 presented = generation
                 followed = region
-                picture = .live
-                still = nil
             }
         case let .stale(stale):
             picture = picture.stale(stale)

@@ -6,8 +6,7 @@ import os
 
 @MainActor
 @Observable
-public final class BrowserFeed {
-    private static let settle = Duration.milliseconds(250)
+public final class BrowserFeed: VideoFeed {
     #if os(macOS)
         private static let hostsLayer = NSClassFromString("CALayerHost") != nil
     #else
@@ -17,18 +16,7 @@ public final class BrowserFeed {
     public private(set) var window = BrowserWindow()
     public private(set) var pointers: [BrowserWindow.Pointer] = []
     public private(set) var icons: [String: CGImage] = [:]
-    public private(set) var picture = VideoPicture.waiting {
-        didSet {
-            if picture == .live {
-                missedPress = false
-            }
-        }
-    }
-
-    public private(set) var failure: String?
     public private(set) var problem: String?
-    public private(set) var offline = false
-    public var still: VideoStill?
     public private(set) var touches = 0
     #if os(macOS)
         /// The person here opened a new browser and names its first page next.
@@ -37,47 +25,50 @@ public final class BrowserFeed {
     private var framing = VideoZoom()
     public var dismissedHighlight: UInt64?
     private var downloadNotices: [BrowserWindow.Download]?
-    @ObservationIgnored public var viewSize = CGSize.zero {
-        didSet {
-            if viewSize != oldValue {
-                settleSize()
-            }
-        }
-    }
-
-    @ObservationIgnored public var viewScale: CGFloat = 1 {
-        didSet {
-            if viewScale != oldValue {
-                settleSize()
-            }
-        }
-    }
-
-    @ObservationIgnored private weak var store: CanvasStore?
-    @ObservationIgnored private let session: String
     private let viewer: String?
-    private let channel = VideoChannel<BrowserMessage>()
+    private let channel: VideoChannel<BrowserMessage>
     private var listener: BrowserSound?
     @ObservationIgnored private var nextListener: UInt32 = 0
-    @ObservationIgnored private weak var surface: AnyObject?
-    @ObservationIgnored private var surfaces = 0
-    @ObservationIgnored private var sentSize: VideoSize?
-    @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var holding = false
     @ObservationIgnored private var missedPress = false
     @ObservationIgnored private var steered: ContinuousClock.Instant?
     @ObservationIgnored private var joining = false
     /// The address that a person entered while the browser was still starting.
     @ObservationIgnored private var waiting: String?
-    @ObservationIgnored private var joined = false
-    @ObservationIgnored private var opened = false
     @ObservationIgnored private var asleep = false
     @ObservationIgnored private var woken = false
 
     init(store: CanvasStore, session: String) {
-        self.store = store
-        self.session = session
         viewer = store.commands.account.userId
+        let channel = VideoChannel<BrowserMessage>()
+        self.channel = channel
+        super.init(store: store, session: session, outlet: channel)
+    }
+
+    override var keepsPicture: Bool { window.layer != nil }
+
+    override var takesSize: Bool { !holding }
+
+    override func pictureChanged() {
+        if picture == .live {
+            missedPress = false
+        }
+    }
+
+    override func resize(to size: VideoSize) {
+        channel.post(ToBrowserWindow.size(size))
+    }
+
+    override func watch(_ size: VideoSize, opened: Bool) {
+        channel.post(ToBrowserWindow.watch(size, decoders: DeviceDecoder.here, opened: opened, layer: Self.hostsLayer))
+    }
+
+    override func join() {
+        super.join()
+        if let waiting {
+            self.waiting = nil
+            send(.open(waiting))
+        }
     }
 
     public func historyProfile(for session: RuntimeSession, browser: CanvasBrowser) -> BrowserHistory.Profile {
@@ -113,9 +104,7 @@ public final class BrowserFeed {
             joining = false
             waiting = nil
             opened = false
-            if picture == .live {
-                picture = .kept
-            }
+            keepPicture()
         }
         do {
             try await link.open()
@@ -191,12 +180,11 @@ public final class BrowserFeed {
     }
 
     private func disconnect() {
-        joined = false
+        part()
         mute()
         window.selection = nil
         window.menu = nil
         window.dialog = nil
-        settling?.cancel()
         if !pointers.isEmpty {
             pointers.removeAll()
         }
@@ -206,39 +194,9 @@ public final class BrowserFeed {
         holding = false
     }
 
-    public func open() {
-        opened = true
-        if joined {
-            join()
-        }
-    }
-
     public func requestMissingPicture() {
         guard joined, showing == .opening || showing == .resting else { return }
         channel.restart()
-    }
-
-    public func show(on surface: AnyObject, _ display: any VideoDisplay) {
-        let fresh = surface !== self.surface
-        if fresh {
-            self.surface = surface
-            surfaces += 1
-            if window.layer == nil {
-                picture = .waiting
-            }
-        }
-        channel.show(on: surfaces, display)
-        if fresh {
-            channel.restart()
-        }
-    }
-
-    @discardableResult
-    public func hide(from surface: AnyObject) -> Bool {
-        guard surface === self.surface else { return false }
-        self.surface = nil
-        channel.hide()
-        return true
     }
 
     public func wake() async {
@@ -386,47 +344,11 @@ public final class BrowserFeed {
         }
     #endif
 
-    private func join() {
-        failure = nil
-        joined = true
-        let size = currentSize
-        sentSize = size
-        channel.post(ToBrowserWindow.watch(size, decoders: DeviceDecoder.here, opened: opened, layer: Self.hostsLayer))
-        opened = false
-        if let waiting {
-            self.waiting = nil
-            send(.open(waiting))
-        }
-    }
-
-    private var currentSize: VideoSize {
-        VideoSize(viewSize, scale: viewScale, hot: store?.hot ?? false)
-    }
-
-    private func settleSize() {
-        settling?.cancel()
-        guard joined else { return }
-        settling = Task { [weak self] in
-            try? await Task.sleep(for: Self.settle)
-            guard !Task.isCancelled else { return }
-            self?.sendSize()
-        }
-    }
-
-    func sendSize() {
-        let size = currentSize
-        guard joined, !holding, size != sentSize else { return }
-        sentSize = size
-        channel.post(ToBrowserWindow.size(size))
-    }
-
     private func take(_ heard: VideoChannel<BrowserMessage>.Heard, copied: (String) -> Void) {
         switch heard {
         case let .news(.lost(reason)):
             disconnect()
-            if picture == .live {
-                picture = .kept
-            }
+            keepPicture()
             failure = reason
         case let .message(.motion(changes)):
             for pointer in changes {
@@ -463,10 +385,7 @@ public final class BrowserFeed {
                 copied(words)
             }
         case let .shown(number, _):
-            if number == surfaces, surface != nil {
-                picture = .live
-                still = nil
-            }
+            _ = drew(on: number)
         case let .stale(stale):
             if window.layer == nil {
                 picture = picture.stale(stale)

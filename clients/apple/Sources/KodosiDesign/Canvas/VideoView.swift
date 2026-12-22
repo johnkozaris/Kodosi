@@ -3,28 +3,26 @@ import QuartzCore
 import SwiftUI
 
 @MainActor
-protocol VideoFeed: AnyObject {
-    var still: VideoStill? { get set }
-    func show(on surface: AnyObject, _ display: any VideoDisplay)
-    func hide(from surface: AnyObject) -> Bool
+struct VideoView {
+    let feed: VideoFeed
+    var placement: VideoPlacement?
+    var resting = false
+
+    private func update(_ view: VideoSurface) {
+        view.show(feed)
+        view.player.place(placement)
+        view.player.rest(resting)
+    }
 }
 
-extension BrowserFeed: VideoFeed {}
-extension ScreenFeed: VideoFeed {}
-
 #if os(macOS)
-    struct VideoView: NSViewRepresentable {
-        let feed: any VideoFeed
-        var placement: VideoPlacement?
-        var resting = false
-
+    extension VideoView: NSViewRepresentable {
         func makeNSView(context _: Context) -> VideoSurface {
             VideoSurface(feed: feed)
         }
 
         func updateNSView(_ view: VideoSurface, context _: Context) {
-            view.show(feed)
-            view.place(placement, resting: resting)
+            update(view)
         }
 
         static func dismantleNSView(_ view: VideoSurface, coordinator _: ()) {
@@ -33,10 +31,10 @@ extension ScreenFeed: VideoFeed {}
     }
 
     final class VideoSurface: NSView {
-        private let player = VideoPlayer(layer: CAMetalLayer())
-        private(set) weak var feed: any VideoFeed?
+        fileprivate let player = VideoPlayer(layer: CAMetalLayer())
+        fileprivate weak var feed: VideoFeed?
 
-        init(feed: any VideoFeed) {
+        init(feed: VideoFeed) {
             super.init(frame: .zero)
             layer = player.layer
             wantsLayer = true
@@ -59,40 +57,19 @@ extension ScreenFeed: VideoFeed {}
             fit()
         }
 
-        func show(_ feed: any VideoFeed) {
-            self.feed = feed
-            feed.show(on: self, player)
-        }
-
-        func place(_ placement: VideoPlacement?, resting: Bool) {
-            player.place(placement)
-            player.rest(resting)
-        }
-
-        func leave() {
-            if feed?.hide(from: self) == true, let still = player.still() {
-                feed?.still = still
-            }
-        }
-
         private func fit() {
             player.resize(to: bounds.size, scale: window?.backingScaleFactor ?? 1)
         }
     }
 
 #else
-    struct VideoView: UIViewRepresentable {
-        let feed: any VideoFeed
-        var placement: VideoPlacement?
-        var resting = false
-
+    extension VideoView: UIViewRepresentable {
         func makeUIView(context _: Context) -> VideoSurface {
             VideoSurface(feed: feed)
         }
 
         func updateUIView(_ view: VideoSurface, context _: Context) {
-            view.show(feed)
-            view.place(placement, resting: resting)
+            update(view)
         }
 
         static func dismantleUIView(_ view: VideoSurface, coordinator _: ()) {
@@ -106,10 +83,10 @@ extension ScreenFeed: VideoFeed {}
         }
 
         // swiftlint:disable:next force_cast
-        private lazy var player = VideoPlayer(layer: layer as! CAMetalLayer)
-        private(set) weak var feed: any VideoFeed?
+        fileprivate lazy var player = VideoPlayer(layer: layer as! CAMetalLayer)
+        fileprivate weak var feed: VideoFeed?
 
-        init(feed: any VideoFeed) {
+        init(feed: VideoFeed) {
             super.init(frame: .zero)
             show(feed)
             player.seed(feed.still)
@@ -124,21 +101,18 @@ extension ScreenFeed: VideoFeed {}
             super.layoutSubviews()
             player.resize(to: bounds.size, scale: traitCollection.displayScale)
         }
-
-        func show(_ feed: any VideoFeed) {
-            self.feed = feed
-            feed.show(on: self, player)
-        }
-
-        func place(_ placement: VideoPlacement?, resting: Bool) {
-            player.place(placement)
-            player.rest(resting)
-        }
-
-        func leave() {
-            if feed?.hide(from: self) == true, let still = player.still() {
-                feed?.still = still
-            }
-        }
     }
 #endif
+
+private extension VideoSurface {
+    func show(_ feed: VideoFeed) {
+        self.feed = feed
+        feed.show(on: self, player)
+    }
+
+    func leave() {
+        if feed?.hide(from: self) == true, let still = player.still() {
+            feed?.still = still
+        }
+    }
+}
