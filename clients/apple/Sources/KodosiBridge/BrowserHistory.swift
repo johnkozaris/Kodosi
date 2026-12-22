@@ -4,7 +4,15 @@ public struct BrowserHistory: Equatable, Sendable {
     public static let storageKey = "browserHistory"
     private static let most = 300
 
+    public enum Profile: Codable, Equatable, Sendable {
+        case local(account: String?)
+        case remote(account: String?, computer: String)
+        case shared(account: String?, session: String)
+    }
+
     public struct Page: Codable, Equatable, Identifiable, Sendable {
+        // Unscoped records cannot safely be attributed to the next signed-in person.
+        fileprivate let profile: Profile?
         public let address: String
         public var title: String
         public var visits: Int
@@ -15,14 +23,19 @@ public struct BrowserHistory: Equatable, Sendable {
         }
     }
 
-    public private(set) var pages: [Page] = []
+    private var pages: [Page] = []
 
     public init() {}
 
-    public mutating func visit(_ address: String, title: String, at time: Date = .now) {
+    public mutating func removeLocal(account: String?) {
+        pages.removeAll { $0.profile == nil || $0.profile == .local(account: account) }
+    }
+
+    public mutating func visit(_ address: String, title: String, in profile: Profile, at time: Date = .now) {
         guard Self.kept(address) else { return }
-        var page = pages.first { $0.address == address } ?? Page(address: address, title: title, visits: 0, last: time)
-        pages.removeAll { $0.address == address }
+        let existing = pages.firstIndex { $0.profile == profile && $0.address == address }
+        var page = existing.map { pages.remove(at: $0) }
+            ?? Page(profile: profile, address: address, title: title, visits: 0, last: time)
         page.visits += 1
         page.last = time
         if !title.isEmpty {
@@ -34,17 +47,18 @@ public struct BrowserHistory: Equatable, Sendable {
         }
     }
 
-    public mutating func name(_ address: String, title: String) {
-        guard !title.isEmpty, let index = pages.firstIndex(where: { $0.address == address }) else { return }
+    public mutating func name(_ address: String, title: String, in profile: Profile) {
+        guard !title.isEmpty, let index = pages.firstIndex(where: { $0.profile == profile && $0.address == address }) else { return }
         pages[index].title = title
     }
 
-    public func matches(_ typed: String, most: Int = 6) -> [Page] {
+    public func matches(_ typed: String, in profile: Profile, most: Int = 6) -> [Page] {
         let start = Self.bare(typed.trimmingCharacters(in: .whitespaces))
         let words = start.split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return [] }
         return pages
             .filter { page in
+                guard page.profile == profile else { return false }
                 let text = Self.bare(page.address) + " " + page.title.lowercased()
                 return words.allSatisfy { text.contains($0) }
             }

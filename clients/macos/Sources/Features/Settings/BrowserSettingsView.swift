@@ -17,6 +17,7 @@ struct BrowserSettingsView: View {
 
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
+    @AppStorage(BrowserHistory.storageKey) private var history = BrowserHistory()
     @State private var status: BrowserStatus?
     @State private var revision = 0
     @State private var working: String?
@@ -123,7 +124,10 @@ struct BrowserSettingsView: View {
         .confirmationDialog("Remove all browsing data?", isPresented: $clearing, titleVisibility: .visible) {
             Button("Remove All", role: .destructive) { clear() }
         } message: { Text("Sites forget you in your private sessions on this Mac, and open pages reload.") }
-        .task(id: deps.accountEpoch) { await load() }
+        .task(id: deps.accountEpoch) {
+            clearing = false
+            await load()
+        }
         .task(id: getting) {
             while getting {
                 try? await Task.sleep(for: .milliseconds(400))
@@ -218,8 +222,12 @@ struct BrowserSettingsView: View {
     }
 
     private func clear() {
+        let epoch = deps.accountEpoch
         run(Self.clearKey) {
+            guard epoch == deps.accountEpoch else { return }
+            let account = deps.account.userId
             try await deps.commandSink.removeBrowsingData()
+            history.removeLocal(account: account)
             done = [Self.clearKey: String(localized: "Removed")]
         }
     }

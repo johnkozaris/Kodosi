@@ -55,6 +55,7 @@ public final class BrowserFeed {
 
     @ObservationIgnored private weak var store: CanvasStore?
     @ObservationIgnored private let session: String
+    private let viewer: String?
     private let channel = VideoChannel<BrowserMessage>()
     private var listener: BrowserSound?
     @ObservationIgnored private var nextListener: UInt32 = 0
@@ -76,6 +77,17 @@ public final class BrowserFeed {
     init(store: CanvasStore, session: String) {
         self.store = store
         self.session = session
+        viewer = store.commands.account.userId
+    }
+
+    public func historyProfile(for session: RuntimeSession, browser: CanvasBrowser) -> BrowserHistory.Profile {
+        if browser.ownSignIns {
+            return .shared(account: viewer, session: session.id)
+        }
+        if session.kind == .remote {
+            return .remote(account: viewer, computer: session.hostDeviceId ?? session.id)
+        }
+        return .local(account: viewer)
     }
 
     public var showing: VideoShowing {

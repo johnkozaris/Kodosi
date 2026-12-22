@@ -49,6 +49,10 @@ public struct CanvasBrowserView: View {
         self.ask = ask
     }
 
+    private var profile: BrowserHistory.Profile {
+        feed.historyProfile(for: session, browser: browser)
+    }
+
     private var activeTab: BrowserWindow.Tab? {
         tabs.first(where: \.active)
     }
@@ -232,26 +236,17 @@ public struct CanvasBrowserView: View {
         .onChange(of: editing) { _, active in
             draft = active ? address : nil
         }
-        .onChange(of: browser.tabs.map(TabPage.init)) { old, _ in
+        // Clearing site data can reopen the same pages under new tab IDs.
+        .onChange(of: browser.tabs.map(\.url)) { old, _ in
             let before = Set(old)
-            for tab in browser.tabs where !before.contains(TabPage(tab)) {
-                history.visit(tab.url, title: tab.title)
+            for tab in browser.tabs where !before.contains(tab.url) {
+                history.visit(tab.url, title: tab.title, in: profile)
             }
         }
         .onChange(of: browser.tabs.map(\.title)) {
             for tab in browser.tabs {
-                history.name(tab.url, title: tab.title)
+                history.name(tab.url, title: tab.title, in: profile)
             }
-        }
-    }
-
-    private struct TabPage: Hashable {
-        let tab: String
-        let address: String
-
-        init(_ tab: BrowserTab) {
-            self.tab = tab.id
-            address = tab.url
         }
     }
 
@@ -534,7 +529,7 @@ public struct CanvasBrowserView: View {
     private var suggestions: [Suggestion] {
         let typed = address.trimmingCharacters(in: .whitespaces)
         guard editing, !typed.isEmpty, typed != activeTab?.address else { return [] }
-        return [.words(typed)] + history.matches(typed).filter { $0.address != typed }.map(Suggestion.page)
+        return [.words(typed)] + history.matches(typed, in: profile).filter { $0.address != typed }.map(Suggestion.page)
     }
 
     private func suggestionList(_ suggestions: [Suggestion]) -> some View {
