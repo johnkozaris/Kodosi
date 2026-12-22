@@ -69,6 +69,6 @@ struct DeviceLabels {
 
 extension AppDependencies {
     var deviceLabels: DeviceLabels {
-        DeviceLabels(account: account, hosts: sessions + dosi.canvases)
+        DeviceLabels(account: account, hosts: sessions.entries + dosi.canvases)
     }
 }

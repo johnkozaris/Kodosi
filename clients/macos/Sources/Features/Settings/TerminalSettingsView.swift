@@ -65,7 +65,7 @@ struct TerminalSettingsView: View {
                     Button("Revert") { draft = deps.settings.terminalSettings }.buttonStyle(.kodosi(.ghost))
                     Button("Apply to all terminals") {
                         draft = deps.settings.commitTerminalSettings(draft)
-                        deps.terminalManager.restyle()
+                        deps.sessions.live.restyle()
                     }
                     .buttonStyle(.kodosi(.primary))
                     .accessibilityIdentifier("settings.terminal.apply")

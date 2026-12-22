@@ -19,7 +19,7 @@ struct SessionControllerTests {
 
     @Test(arguments: [false, true])
     func `a session moves only to a restart of itself on the same computer of the same person`(ending: Bool) throws {
-        let controller = SessionController(sessionId: "s1", store: model.sessions, lock: model.lock)
+        let controller = SessionController(sessionId: "s1", visits: model.visits, lock: model.lock)
         controller.appear(active: true)
         try deliver("sessions.snapshot", ["sessions": [
             sessionEntry("elsewhere", host: "Air", restoredFrom: "s1"),
@@ -36,14 +36,14 @@ struct SessionControllerTests {
     }
 
     @Test func `a departing surface cannot unwatch its replacement for the same session`() {
-        let first = SessionController(sessionId: "s1", store: model.sessions, lock: model.lock)
-        let second = SessionController(sessionId: "s1", store: model.sessions, lock: model.lock)
+        let first = SessionController(sessionId: "s1", visits: model.visits, lock: model.lock)
+        let second = SessionController(sessionId: "s1", visits: model.visits, lock: model.lock)
         first.appear(active: true)
         second.appear(active: true)
         first.disappear()
-        #expect(model.sessions.watchingSessionId == "s1")
+        #expect(model.visits.watchingSessionId == "s1")
         second.disappear()
-        #expect(model.sessions.watchingSessionId == nil)
+        #expect(model.visits.watchingSessionId == nil)
     }
 
     @Test func `search excludes hidden sessions and finds a shared session by host or agent`() throws {

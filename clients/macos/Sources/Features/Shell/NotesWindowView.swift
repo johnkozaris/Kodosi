@@ -37,7 +37,7 @@ struct NotesWindowView: View {
                     NotesView(
                         notes: deps.notes,
                         targets: NotesTarget.list(
-                            deps.sessions,
+                            deps.sessions.entries,
                             dosiLine: deps.canAskDosi ? deps.dosiLine : nil,
                             dosiWorking: deps.dosi.state == .working,
                         ),
@@ -88,7 +88,7 @@ struct NotesWindowView: View {
                     try await deps.dosi.send(text, context: deps.dosiContext)
                     return true
                 } catch {
-                    deps.errorMessage = error.localizedDescription
+                    deps.show(error)
                     return false
                 }
             } else {
@@ -98,7 +98,7 @@ struct NotesWindowView: View {
                 return true
             }
         }
-        guard let session = NotesTarget.session(for: targetId, in: deps.sessions) else { return false }
+        guard let session = NotesTarget.session(for: targetId, in: deps.sessions.entries) else { return false }
         let chat = deps.chats.chat(session.id)
         if immediate {
             return await chat.sendStandalone(text, promptFor: (session.agent.rawValue, session.incarnationId))

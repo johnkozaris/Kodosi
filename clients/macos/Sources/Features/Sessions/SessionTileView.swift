@@ -135,8 +135,8 @@ struct SessionTileView: View, Equatable {
             withAnimation(theme.motion.soft) { joined = nil }
         }
         .onDisappear {
-            deps.terminalFocus.release(surfaceId: surfaceId)
-            deps.terminalFocus.registerRevoker(surfaceId: surfaceId, revoker: nil)
+            deps.sessions.focus.release(surfaceId: surfaceId)
+            deps.sessions.focus.registerRevoker(surfaceId: surfaceId, revoker: nil)
         }
         .confirmationDialog("Close \(session.name)?", isPresented: $confirmingClose, titleVisibility: .visible) {
             Button("Close", role: .destructive) { closeSession() }
@@ -185,7 +185,7 @@ struct SessionTileView: View, Equatable {
                 }
             }
         } else {
-            let manager = deps.terminalManager
+            let manager = deps.sessions.live
             let managed = manager.session(for: session.id)
             let state = manager.renderState(for: session.id)
             let chatting = showsChat
@@ -212,7 +212,7 @@ struct SessionTileView: View, Equatable {
                                keys: chatKeys, canChangeModel: session.changesAgent,
                                openSession: openSession, selectChat: selectChat, finding: $finding)
         {
-            deps.pickFace(.terminal, for: session.id)
+            deps.sessions.pick(.terminal, of: session.id)
         } modelKey: { name, effort, open in
             ChatModelKey(session: session, name: name, effort: effort, open: open)
         } barKey: { named in
@@ -301,17 +301,17 @@ struct SessionTileView: View, Equatable {
                 select()
             } onFocusChange: { focused in
                 if focused, session.canControl {
-                    deps.terminalFocus.acquire(
+                    deps.sessions.focus.acquire(
                         sessionId: session.id, runtimeIncarnationId: session.incarnationId,
                         subscriptionId: managed.token.subscriptionId,
                         subscriptionGeneration: managed.token.subscriptionGeneration, surfaceId: surfaceId,
                     )
                     deps.typeAhead.deliver(to: session.id, accepts: managed.renderer.acceptsInput(from:))
                 } else {
-                    deps.terminalFocus.release(surfaceId: surfaceId)
+                    deps.sessions.focus.release(surfaceId: surfaceId)
                 }
             } registerFocusRevoker: { revoker in
-                deps.terminalFocus.registerRevoker(surfaceId: surfaceId, revoker: revoker)
+                deps.sessions.focus.registerRevoker(surfaceId: surfaceId, revoker: revoker)
             }
             .id(managed.token.subscriptionId)
             .accessibilityHidden(state != .rendered)
@@ -355,7 +355,7 @@ struct SessionTileView: View, Equatable {
     private func failure(message: String, manager: TerminalSessionManager) -> some View {
         SessionStateCard(symbol: .boltOff, title: String(localized: "This session is not available"), message: message, working: false) {
             Button("Try again") {
-                deps.terminalFocus.releaseSession(sessionId: session.id)
+                deps.sessions.focus.releaseSession(sessionId: session.id)
                 manager.retryTerminal(sessionId: session.id)
             }
             .buttonStyle(.kodosi(.primary))

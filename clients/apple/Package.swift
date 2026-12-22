@@ -21,6 +21,7 @@ let package = Package(
     ],
     products: [
         .library(name: "KodosiKit", targets: ["KodosiKit"]),
+        .library(name: "KodosiApp", targets: ["KodosiApp"]),
         .library(name: "KodosiAudio", targets: ["KodosiAudio"]),
         .library(name: "KodosiBridge", targets: ["KodosiBridge"]),
         .library(name: "KodosiDesign", targets: ["KodosiDesign"]),
@@ -32,6 +33,12 @@ let package = Package(
         .package(path: "../../third_party/ghostty"),
     ],
     targets: [
+        // Its texts are in Resources/Localizable.xcstrings, the catalog that both apps carry.
+        .target(
+            name: "KodosiApp",
+            dependencies: ["KodosiBridge", "KodosiDesign", "KodosiTerminal", "KodosiTerminalSessions"],
+            swiftSettings: swiftSettings,
+        ),
         .target(name: "KodosiAudio", swiftSettings: swiftSettings),
         .systemLibrary(name: "KodosiKit", path: "Sources/KodosiKit"),
         .target(

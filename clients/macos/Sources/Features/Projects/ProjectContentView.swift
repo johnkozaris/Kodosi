@@ -116,7 +116,7 @@ private struct ProjectSessions: View {
                                     if session.workingHelpers > 0 {
                                         HelperMarks(session: session).transition(AnyTransition.pop)
                                     }
-                                    if let sign = deps.sign(of: session) {
+                                    if let sign = session.sign {
                                         StatusSign(form: sign, size: 13).transition(AnyTransition.pop)
                                     }
                                     if !session.isOwner, let owner = session.ownerName {
@@ -294,7 +294,7 @@ private struct TabLabel: View {
             if session.workingHelpers > 0 {
                 HelperMarks(session: session).transition(AnyTransition.pop)
             }
-            if let sign = deps.sign(of: session) {
+            if let sign = session.sign {
                 StatusSign(form: sign, size: 10).transition(AnyTransition.pop)
             } else if session.isTroubled {
                 Circle().fill(theme.colors.caution).frame(width: 5, height: 5)

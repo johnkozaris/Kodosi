@@ -54,7 +54,7 @@ struct ComputerDetailView: View {
             do {
                 started = try await model.sessions.start(SessionStart(computer: deviceId, command: command))
             } catch {
-                model.notices.show(error)
+                model.show(error)
             }
         }
     }

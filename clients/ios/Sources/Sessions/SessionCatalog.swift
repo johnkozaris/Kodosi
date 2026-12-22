@@ -2,6 +2,12 @@ import Foundation
 import KodosiBridge
 import KodosiDesign
 
+extension SessionStore {
+    var needsYou: [RuntimeSession] {
+        SessionCatalog.needsYou(entries)
+    }
+}
+
 enum SessionCatalog {
     static func needsYou(_ sessions: [RuntimeSession]) -> [RuntimeSession] {
         sessions.filter { $0.needsUser && $0.canCall }

@@ -11,8 +11,9 @@ import Testing
     let runtime = RuntimeHandle(inbox: RuntimeEventInbox())
     let commands = CommandSink { _ in Issue.record("Renderer release must not send session.close"); return 0 }
     var disconnected: [String] = []
+    let settings = DesktopSettings(defaults: defaults).terminalSettings
     let manager = TerminalSessionManager(runtimeHandle: runtime, commandSink: commands,
-                                         settings: DesktopSettings(defaults: defaults),
+                                         style: { KodosiTerminalStyle.make(settings: settings, look: $0) },
                                          disconnectTerminal: { id, _, _ in disconnected.append(id) })
     let id = UUIDv7.generate()
     let incarnation = UUIDv7.generate()

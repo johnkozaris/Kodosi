@@ -84,7 +84,7 @@ private struct FriendDetailList: View {
                             .padding(.leading, 4)
                     }
                     ForEach(shared) { session in
-                        SessionListCard(session: session, sign: model.sessions.sign(of: session), viewers: model.viewers(of: session),
+                        SessionListCard(session: session, sign: session.sign, viewers: model.viewers(of: session),
                                         showsOwner: false)
                         {
                             openRoute(SessionRoute(sessionId: session.id))

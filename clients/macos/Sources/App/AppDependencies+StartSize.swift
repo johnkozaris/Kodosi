@@ -31,7 +31,7 @@ extension AppDependencies {
     }
 
     private func terminalCell(scale: CGFloat) -> DesktopSettings.TerminalCell? {
-        if let live = terminalManager.viewportOnScreen {
+        if let live = sessions.live.viewportOnScreen {
             let cell = DesktopSettings.TerminalCell(width: live.cellWidthPixels, height: live.cellHeightPixels, scale: scale)
             if settings.terminalCell != cell {
                 settings.terminalCell = cell

@@ -365,7 +365,7 @@ struct SidebarSessionRow: View {
             }
         }
         .animation(theme.motion.hover, value: hovered)
-        .animation(theme.motion.snappy, value: deps.sign(of: session))
+        .animation(theme.motion.snappy, value: session.sign)
         .animation(theme.motion.snappy, value: session.workingHelpers > 0)
         .help(session.isConnected && !troubled ? (staged ? "" : String(localized: "Minimized")) : session.statusLabel(online: deps.account.online))
         .contextMenu { menu }
@@ -400,7 +400,7 @@ struct SidebarSessionRow: View {
                 if renaming {
                     TextField("Name", text: $draft)
                         .textFieldStyle(.plain).appTextStyle(.body).focused($nameFocused)
-                        .onSubmit { deps.rename(session, to: draft); renaming = false }
+                        .onSubmit { deps.sessions.rename(session, to: draft); renaming = false }
                         .onExitCommand { renaming = false }
                         .onChange(of: nameFocused) { _, focused in
                             if !focused {
@@ -464,7 +464,7 @@ struct SidebarSessionRow: View {
             if session.workingHelpers > 0 {
                 HelperMarks(session: session).transition(AnyTransition.pop)
             }
-            if let sign = deps.sign(of: session) {
+            if let sign = session.sign {
                 StatusSign(form: sign).transition(AnyTransition.pop)
             } else if troubled {
                 Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
@@ -486,7 +486,7 @@ struct SidebarSessionRow: View {
         Button(deps.workbench.isPinned(session.id) ? "Unpin" : "Pin") {
             withAnimation(theme.motion.spring) { deps.workbench.togglePin(session.id) }
         }
-        Button(session.unseen ? "Mark as read" : "Mark as unread") { deps.markUnread(session, !session.unseen) }
+        Button(session.unseen ? "Mark as read" : "Mark as unread") { deps.sessions.markUnread(session, !session.unseen) }
         if session.isOwner {
             Button("Rename…") { draft = session.name; renaming = true }
         }

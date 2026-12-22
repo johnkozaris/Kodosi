@@ -23,7 +23,7 @@ struct HistoryView: View {
         .textFieldStyle(WellTextFieldStyle())
         .onAppear {
             let opened = ConversationBrowser(
-                commands: deps.commandSink,
+                commands: deps.commands,
                 directory: deps.selectedLocalDirectory ?? "",
             )
             opened.provider = deps.workbench.historyProvider

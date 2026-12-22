@@ -47,7 +47,7 @@ struct ThisMacSettings: View {
         }
         .disabled(asking)
         .task(id: revision) {
-            async let sharing: Void = screen.refresh(from: deps.commandSink)
+            async let sharing: Void = screen.refresh(from: deps.commands)
             await refresh()
             await sharing
         }
@@ -152,7 +152,7 @@ struct ThisMacSettings: View {
             do {
                 try await ask()
             } catch {
-                deps.errorMessage = error.localizedDescription
+                deps.show(error)
             }
             asking = false
             revision += 1

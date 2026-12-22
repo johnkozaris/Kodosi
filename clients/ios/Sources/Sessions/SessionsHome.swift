@@ -101,7 +101,7 @@ struct SessionsHome: View {
     private func row(_ session: RuntimeSession, indent: CGFloat) -> some View {
         let identifier = "terminals.row.\(AccessibilityIdentifier.token(session.id))"
         return SessionListCard(
-            session: session, sign: store.sign(of: session), viewers: model.viewers(of: session), showsOwner: false, showsFolder: false,
+            session: session, sign: session.sign, viewers: model.viewers(of: session), showsOwner: false, showsFolder: false,
         ) {
             openRoute(SessionRoute(sessionId: session.id))
         }

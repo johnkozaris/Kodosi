@@ -94,6 +94,7 @@ def main() -> int:
         catalogs.setdefault(catalog, []).extend(newest_texts(folder_roots, selected[folder][1], selected[folder][1]))
         if folder in CORE_PACKAGES:
             catalogs.setdefault(catalog, []).extend(newest_texts(folder_roots, *CORE_PACKAGES[folder]))
+        catalogs[catalog].extend(newest_texts(folder_roots, "KodosiApple", "KodosiApp"))
         for name, project, target in MORE_CATALOGS.get(folder, ()):
             catalogs.setdefault(CLIENTS / folder / name, []).extend(newest_texts(folder_roots, project, target))
         for module in (CLIENTS / "apple/Sources").glob("*/Resources/Localizable.xcstrings"):

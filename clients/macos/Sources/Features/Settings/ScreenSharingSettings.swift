@@ -66,7 +66,7 @@ struct ScreenSharingRow: View {
     var body: some View {
         if choice.sharing?.available == true {
             SwitchRow(String(localized: "Let my other devices see and control this Mac"), subtitle: note,
-                      isOn: Binding { choice.allowed } set: { choice.allow($0, through: deps.commandSink) })
+                      isOn: Binding { choice.allowed } set: { choice.allow($0, through: deps.commands) })
                 .accessibilityIdentifier("settings.screen.share")
                 .disabled(choice.turning != nil)
         }

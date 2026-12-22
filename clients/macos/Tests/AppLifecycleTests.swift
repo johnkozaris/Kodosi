@@ -34,7 +34,7 @@ private func testApp(prefix: String) throws -> AppDependencies {
 
 @Test func `a launch cannot turn a remote prompt into a local command or clear a newer draft`() throws {
     let app = try testApp(prefix: "LaunchTarget")
-    defer { app.shutdownProcess() }
+    defer { app.shutdown() }
     let bench = app.workbench
     bench.launcherDraft.select("studio")
     bench.launcherDraft.remoteFolders["studio"] = "/work"
@@ -62,10 +62,10 @@ private enum RemoteChoice: CaseIterable {
 @Test(.timeLimit(.minutes(1)), arguments: RemoteChoice.allCases)
 private func `a late remote open cannot take the stage back from a newer choice`(choice: RemoteChoice) async throws {
     let app = try testApp(prefix: "OpenedOffStage")
-    defer { app.shutdownProcess() }
+    defer { app.shutdown() }
     let (stream, commands) = AsyncStream<[String: JSONValue]>.makeStream()
     var sent = stream.makeAsyncIterator()
-    app.commandSink.transport { data in
+    app.commands.transport { data in
         if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
            command["type"] == .string("session.openRemote") || command["type"] == .string("session.disconnect")
         {
@@ -125,10 +125,10 @@ private func `a late remote open cannot take the stage back from a newer choice`
 @Test(.timeLimit(.minutes(1)), arguments: [false, true])
 func `a reconnected host gives a watched chat a new pipe without sending the draft`(interruptedOpen: Bool) async throws {
     let app = try testApp(prefix: "ReconnectedChat")
-    defer { app.shutdownProcess() }
+    defer { app.shutdown() }
     let (stream, commands) = AsyncStream<[String: JSONValue]>.makeStream()
     var sent = stream.makeAsyncIterator()
-    app.commandSink.transport { data in
+    app.commands.transport { data in
         if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
            command["type"] == .string("document.open") || command["type"] == .string("chat.send")
         {
@@ -187,14 +187,21 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
 
 @Test func `changed account drops old catalog and directory state`() throws {
     let app = try testApp(prefix: "AccountFence")
-    app.commandSink.transport = { _ in 0 }
+    app.commands.transport = { _ in 0 }
+    let step = app.workbench.stageStep
+    var stageEmptied = false
+    app.workbench.stageStep = { before, action in
+        stageEmptied = stageEmptied || String(decoding: action, as: UTF8.self).contains(#""sessions":[]"#)
+        return step(before, action)
+    }
     try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
-    app.sessions = try [runtimeSession()]
+    try app.receive(sessionsSnapshot("01992e43-53db-7040-8e02-f6ebf4149b28"))
+    #expect(app.sessions.entries.count == 1)
     try app.receive(runtimeEvent("devices.list", fields: [
         "selfDeviceId": .string("this"), "localDeviceEnrolled": .bool(false), "devices": .array([]),
     ]))
     try app.receive(runtimeEvent("auth.required", epoch: 2, userId: nil, fields: ["reason": .string("signedOut")]))
-    #expect(app.sessions.isEmpty)
+    #expect(app.sessions.entries.isEmpty)
     #expect(app.account.selfDeviceId == nil)
     try app.receive(runtimeEvent("friends.snapshot", fields: [
         "friends": .array([.object([
@@ -204,14 +211,15 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
         "incoming": .array([]), "outgoing": .array([]), "blocked": .array([]),
     ]))
     #expect(app.people.friends.isEmpty)
-    app.shutdownProcess()
+    app.shutdown()
+    #expect(!stageEmptied, "The stage of an account is saved, so an app that only stops must not empty it")
 }
 
 @Test func `a late startup restore cannot put the previous account's error on the new workbench`() throws {
     let app = try testApp(prefix: "RestoreAccountFence")
-    defer { app.shutdownProcess() }
+    defer { app.shutdown() }
     var sent: [[String: JSONValue]] = []
-    app.commandSink.transport { data in
+    app.commands.transport { data in
         if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data) {
             sent.append(command)
         }
@@ -223,12 +231,12 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
     app.finishStart(.started)
     app.reportVisible()
     app.reportLook()
-    #expect(app.appState == .launching)
+    #expect(app.phase == .launching)
     #expect(!app.canPerform(.quickTerminal))
     #expect(sent.isEmpty)
     try app.receive(runtimeReady(epoch: 100, userId: nil))
     try app.receive(runtimeEvent("auth.required", epoch: 100, userId: nil, fields: ["reason": .string("signedOut")]))
-    #expect(app.appState == .ready)
+    #expect(app.phase == .ready)
     #expect(sent.allSatisfy { $0["accountEpoch"]?.uint64Value == 100 })
     let first = try #require(restores.first?["requestId"])
     let message = "The session or the account changed. Try again."
@@ -282,8 +290,8 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
 
 @Test func `keys in the notes window close it or go to the workbench, and never act on a session behind it`() throws {
     let app = try testApp(prefix: "NotesWindowKeys")
-    defer { app.shutdownProcess() }
-    app.commandSink.transport = { _ in 0 }
+    defer { app.shutdown() }
+    app.commands.transport = { _ in 0 }
     var shown = (main: 0, notes: 0)
     var closedNotes = 0
     app.openMainWindow = { shown.main += 1 }
@@ -296,7 +304,7 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
     ]))
     try app.receive(runtimeEvent("notes.state", fields: ["notebook": .uint(1)]))
     let id = "01992e43-53db-7040-8e02-f6ebf4149f01"
-    app.sessions = try [runtimeSession(id)]
+    try app.receive(sessionsSnapshot(id))
     app.workbench.showSession(id)
     #expect(app.canPerform(.minimize))
 
@@ -318,8 +326,8 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
 
 @Test func `the notes window opens with no account, and stays open while the sign-in changes`() throws {
     let app = try testApp(prefix: "NotesWindowAccount")
-    defer { app.shutdownProcess() }
-    app.commandSink.transport = { _ in 0 }
+    defer { app.shutdown() }
+    app.commands.transport = { _ in 0 }
     var shown = 0
     var closed = 0
     app.showNotesWindow = { shown += 1 }
@@ -365,9 +373,9 @@ private func dosiSnapshot(state: String, workingHere: Bool, remote: String? = ni
 
 @Test func `Dosi actions keep the invoking account and a stale choice cannot answer a new chat`() throws {
     let app = try testApp(prefix: "DosiActions")
-    defer { app.shutdownProcess() }
+    defer { app.shutdown() }
     var sent: [[String: JSONValue]] = []
-    app.commandSink.transport { data in
+    app.commands.transport { data in
         if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
            command["type"] == .string("dosi.new") || command["type"] == .string("dosi.answer")
         {
@@ -392,8 +400,8 @@ private func dosiSnapshot(state: String, workingHere: Bool, remote: String? = ni
 
 @Test func `a Mac keeps the draft until sync and still accepts a follow up while Dosi works`() throws {
     let app = try testApp(prefix: "DosiDraft")
-    defer { app.shutdownProcess() }
-    app.commandSink.transport = { _ in 0 }
+    defer { app.shutdown() }
+    app.commands.transport = { _ in 0 }
     try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
     try app.receive(dosiSnapshot(state: "idle", workingHere: false))
     app.dosi.draft = "hi"
@@ -408,8 +416,8 @@ private func dosiSnapshot(state: String, workingHere: Bool, remote: String? = ni
 
 @Test func `ordinary quit warns for local Dosi work and listening without false warnings for remote work or foreground hosts`() throws {
     let app = try testApp(prefix: "DosiQuitWarning")
-    defer { app.shutdownProcess() }
-    app.commandSink.transport = { _ in 0 }
+    defer { app.shutdown() }
+    app.commands.transport = { _ in 0 }
     try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
 
     try app.receive(dosiSnapshot(state: "working", workingHere: false, remote: "Tower"))

@@ -1,4 +1,7 @@
 import Foundation
+
+// Every view that reads the model reads what it inherits.
+@_exported import KodosiApp
 import KodosiBridge
 import KodosiDesign
 import notify
@@ -7,28 +10,11 @@ import SwiftUI
 import UIKit
 
 @Observable
-final class AppModel {
-    enum Phase: Equatable {
-        case launching
-        case ready
-        case failed(String)
-    }
-
-    private(set) var phase: Phase = .launching
-    private(set) var updateRequired = false
-    var updateNoticeDismissed = false
+final class AppModel: AppCore {
     let notices = NoticeCenter()
     let lock: AppLock
-    let commands: CommandSink
-    let account: AccountStore
-    let power: PowerStore
-    let sessions: SessionStore
-    let projects: ProjectStore
-    let people: PeopleStore
-    let dosi: DosiStore
+    let visits: SessionVisits
     let dosiTalk: DosiTalk
-    let approvals: SharingApprovals
-    let notes: MyNotes
     let push: PushNotifications
     let shareInbox: ShareInbox?
     @ObservationIgnored private var shareSignal: Int32 = -1
@@ -50,17 +36,11 @@ final class AppModel {
     @ObservationIgnored private var talkWish: Task<Void, Never>?
     @ObservationIgnored private var openedJoin: String?
 
-    @ObservationIgnored private let runtime: RuntimeHandle
-    @ObservationIgnored private var accountKnown = false
-    @ObservationIgnored private(set) var accountEpoch: UInt64 = 0
-    @ObservationIgnored private var launchers: [String: LauncherState] = [:]
     @ObservationIgnored private var projectScreens: [String: ProjectScreenState] = [:]
     private var scene = ScenePhase.active
     private let presence = ActivityReport("app.presence")
     private let lifecycle = ActivityReport("app.lifecycle")
     @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
-    @ObservationIgnored private var network: NetworkWatch?
-    @ObservationIgnored private var routeChanged = false
 
     enum ShareRoute: Equatable {
         case dosi
@@ -71,40 +51,32 @@ final class AppModel {
         self.shareInbox = shareInbox
         self.lock = lock
         let commands = CommandSink()
-        self.commands = commands
         let runtime = RuntimeHandle()
-        self.runtime = runtime
-        account = AccountStore(commands: commands, browser: "app")
-        power = PowerStore(commands: commands)
-        sessions = SessionStore(commands: commands, notices: notices, runtime: runtime)
-        projects = ProjectStore(commands: commands)
-        people = PeopleStore(commands: commands)
-        dosi = DosiStore(commands: commands)
+        let sessions = SessionStore(commands: commands, runtime: runtime, style: { TerminalAppearance.style(look: $0) })
+        visits = SessionVisits(sessions: sessions)
         dosiTalk = DosiTalk(commands: commands, runtime: runtime)
-        approvals = SharingApprovals(commands: commands)
-        notes = MyNotes(commands: commands)
         push = PushNotifications(commands: commands)
+        super.init(commands: commands, runtime: runtime, sessions: sessions, dosi: DosiStore(commands: commands), browser: "app")
         // On iPad the app can stay active beside the sender, even with notifications turned off.
         notify_register_dispatch(ShareInbox.reminder, &shareSignal, .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 if self?.inFront == true { self?.resolveShares() }
             }
         }
-        commands.onFailure = { [notices] message in notices.show(message) }
-        account.notify = { [notices] message in notices.show(message) }
-        projects.notify = { [notices] message in notices.show(message) }
-        approvals.notify = { [notices] message in notices.show(message) }
-        projects.isFront = { [weak self] in self?.inFront == true }
+        sessions.settled = { [visits] _ in visits.settle() }
         dosiTalk.notify = { [notices] message in notices.show(message) }
         dosiTalk.changed = { [weak self] in self?.reportLifecycle() }
-        network = NetworkWatch { [weak self] in self?.networkChanged() }
     }
 
     isolated deinit {
         if shareSignal >= 0 { notify_cancel(shareSignal) }
     }
 
-    func start() {
+    override func show(_ message: String) {
+        notices.show(message)
+    }
+
+    override func start() {
         guard !runtime.active else { return }
         do {
             try RuntimeEnvironment.install()
@@ -112,24 +84,10 @@ final class AppModel {
             phase = .failed(error.localizedDescription)
             return
         }
-        runtime.start(commandSink: commands, receive: { [weak self] in try self?.receive($0) }) { [weak self] outcome in
-            self?.finishStart(outcome)
-        }
+        super.start()
     }
 
-    func retry() {
-        phase = .launching
-        shutdown { [weak self] in
-            guard let self else { return }
-            accountKnown = false
-            accountEpoch = 0
-            commands.setAccount(userId: nil, epoch: 0)
-            resetStores(userId: nil)
-            start()
-        }
-    }
-
-    var inFront: Bool {
+    override var inFront: Bool {
         scene == .active && !lock.locked
     }
 
@@ -141,7 +99,7 @@ final class AppModel {
         }
         if scenePhase == .background {
             sessions.stale()
-            sessions.closeLeft()
+            visits.closeLeft()
         }
         reportPresence()
         reportLifecycle()
@@ -166,7 +124,7 @@ final class AppModel {
         guard scene == .background, dosiTalk.phase == .off else {
             endBackgroundTask()
             lifecycle.report("foreground", via: commands)
-            if routeChanged { networkChanged() }
+            reportNetwork()
             return
         }
         lifecycle.report("background", via: commands, prepare: { [weak self] in
@@ -178,6 +136,12 @@ final class AppModel {
             }
             await dosiTalk.finished()
         }, finished: { [weak self] in self?.endBackgroundTask() })
+    }
+
+    private func reportActivity() {
+        resetActivity()
+        reportPresence()
+        reportLifecycle()
     }
 
     private func resetActivity() {
@@ -192,10 +156,8 @@ final class AppModel {
         backgroundTask = .invalid
     }
 
-    private func networkChanged() {
-        routeChanged = true
-        guard phase == .ready, scene != .background || dosiTalk.phase != .off else { return }
-        routeChanged = !CommandSink.didAcceptSynchronously(commands.send("app.network"))
+    override var followsNetwork: Bool {
+        scene != .background || dosiTalk.phase != .off
     }
 
     func projectScreen(_ projectId: String) -> ProjectScreenState {
@@ -207,20 +169,6 @@ final class AppModel {
         return screen
     }
 
-    func launcher(for computer: String) -> LauncherState {
-        if let known = launchers[computer] {
-            return known
-        }
-        let made = LauncherState(commands: commands, computer: computer)
-        launchers[computer] = made
-        return made
-    }
-
-    func launcher(of session: RuntimeSession) -> LauncherState? {
-        guard session.isOwner, let host = session.hostDeviceId else { return nil }
-        return launcher(for: host)
-    }
-
     func refreshLaunchers() async {
         let launchers = account.computers.map { launcher(for: $0.deviceId) }
         await withDiscardingTaskGroup { group in
@@ -230,98 +178,66 @@ final class AppModel {
         }
     }
 
-    func refresh() {
-        sessions.list()
-        guard account.userId != nil else { return }
-        commands.perform("auth.refresh")
-        commands.perform("friends.refresh")
-        commands.perform("devices.refresh")
-        commands.perform("project.list")
-    }
-
-    private func finishStart(_ outcome: RuntimeHandle.StartOutcome) {
-        switch outcome {
-        case .started:
-            break
-        case .incompatibleRuntime:
-            fail(String(localized: "This copy of Kodosi is damaged. Install it again."))
-        case let .failed(failure):
-            fail(failure?.message ?? String(localized: "Kodosi could not start."))
-        }
-    }
-
-    private func fail(_ message: String) {
-        guard phase != .failed(message) else { return }
-        shutdown()
-        phase = .failed(message)
-    }
-
-    private func shutdown(completion: @escaping @MainActor () -> Void = {}) {
+    override func shutdown(completion: @escaping @MainActor () -> Void = {}) {
         endDosiTalk()
-        MessageReader.shared.stop()
-        SpeechAccount.shared.reset(commands)
         resetActivity()
-        sessions.releaseAll()
-        approvals.reset()
-        notes.release()
-        commands.cancelPending(RuntimeError.timedOut)
-        commands.transport = nil
-        runtime.stop(completion: completion)
+        super.shutdown(completion: completion)
     }
 
-    private func resetStores(userId: String?) {
-        launchers.removeAll()
+    override func resetStores(userId: String?) {
+        if account.userId != nil {
+            endDosiTalk()
+        }
         projectScreens.removeAll()
-        account.reset(userId: userId)
-        power.forgetComputers()
-        sessions.reset(userId: userId)
-        projects.reset(userId: userId)
-        people.reset(userId: userId)
-        dosi.reset()
+        super.resetStores(userId: userId)
+        visits.reset()
         resetShares()
-        MessageReader.shared.stop()
-        approvals.reset()
         dosiDevice = nil
     }
 
-    private func acceptAccount(_ event: RuntimeEvent) -> Bool {
-        let establishes = ["auth.ready", "auth.required", "system.ready"].contains(event.type)
-        if !accountKnown || event.accountEpoch > accountEpoch {
-            guard establishes else { return false }
-            let before = accountKnown ? account.userId : nil
-            if before != nil {
-                endDosiTalk()
-            }
-            accountKnown = true
-            accountEpoch = event.accountEpoch
-            resetStores(userId: event.accountUserId)
-            commands.setAccount(userId: event.accountUserId, epoch: event.accountEpoch)
-            SpeechAccount.shared.reset(commands)
-            if event.type != "system.ready" {
-                resetActivity()
-                reportPresence()
-                reportLifecycle()
-            }
-            if let before, before != event.accountUserId {
-                push.opened = nil
-                push.forgetDelivered()
-            }
+    override func accountChanged(from before: (userId: String?, epoch: UInt64)?, by event: RuntimeEvent) {
+        if event.type != "system.ready" {
+            reportActivity()
         }
-        return event.accountEpoch == accountEpoch && event.accountUserId == account.userId
+        if let before = before?.userId, before != event.accountUserId {
+            push.opened = nil
+            push.forgetDelivered()
+        }
     }
 
-    func receive(_ event: RuntimeEvent) throws {
-        if event.type.hasPrefix("notes.") {
-            notes.receive(event)
-            return
+    override func becameReady(_: RuntimeEvent) {
+        reportActivity()
+        visits.reportVisible()
+    }
+
+    override func authChanged(_ event: RuntimeEvent, from _: SignInStage) {
+        switch event.type {
+        case "auth.ready":
+            checkDosiTalkAccess()
+            resolveShares()
+        case "auth.required":
+            push.opened = nil
+            endDosiTalk()
+            resolveShares()
+        default:
+            break
         }
-        guard acceptAccount(event) else { return }
-        let delivery = commands.receive(event)
-        if event.type.hasSuffix(".error") {
-            receiveError(event, delivery: delivery)
-            return
+    }
+
+    override func dispatch(_ event: RuntimeEvent) throws {
+        try super.dispatch(event)
+        switch event.type {
+        case "devices.list", "devices.hosts":
+            checkDosiTalkAccess()
+        case "dosi.snapshot" where !dosiConnected:
+            dosiTalk.end()
+        case "sessions.snapshot" where sessions.fresh, "session.result" where sessions.fresh:
+            push.settle(sessions.entries)
+        case let type where type.hasPrefix("talk."):
+            try dosiTalk.receive(event)
+        default:
+            break
         }
-        try dispatch(event)
         joinOpened()
     }
 
@@ -369,98 +285,5 @@ final class AppModel {
         if account.joinDevice(scanned: code) || account.stage == .signedIn {
             openedJoin = nil
         }
-    }
-
-    private func dispatch(_ event: RuntimeEvent) throws {
-        switch event.type.prefix(while: { $0 != "." }) {
-        case "system": try receiveSystem(event)
-        case "auth": try receiveAuth(event)
-        case "devices":
-            try account.receiveDevices(event)
-            if event.type == "devices.list" || event.type == "devices.hosts" {
-                checkDosiTalkAccess()
-            }
-        case "connection" where event.type == "connection.state": try account.receiveConnection(event)
-        case "power": try power.receive(event)
-        case "sessions", "session", "term", "document": try receiveSessions(event)
-        case "friends": try people.receive(event)
-        case "project", "projects": try projects.receive(event)
-        case "dosi":
-            try dosi.receive(event)
-            if event.type == "dosi.canvases" {
-                sessions.observe(dosiCanvases: dosi.canvases)
-            }
-            if event.type == "dosi.snapshot", !dosiConnected {
-                dosiTalk.end()
-            }
-        case "talk": try dosiTalk.receive(event)
-        case "speech": SpeechAccount.shared.receive(event)
-        case "sharing": try approvals.receive(event)
-        default: break
-        }
-    }
-
-    private func receiveSessions(_ event: RuntimeEvent) throws {
-        try sessions.receive(event)
-        if sessions.fresh, ["sessions.snapshot", "session.result"].contains(event.type) {
-            push.settle(sessions.entries)
-        }
-    }
-
-    private func receiveSystem(_ event: RuntimeEvent) throws {
-        if event.type == "system.updateRequired" {
-            updateRequired = true
-            return
-        }
-        guard event.type == "system.ready" else { return }
-        let version: UInt32 = try event.value("protocolVersion")
-        guard version == RuntimeHandle.expectedProtocolVersion else {
-            fail(String(localized: "This copy of Kodosi is damaged. Install it again."))
-            return
-        }
-        // A runtime event gap and an app inbox overflow both recover through this snapshot.
-        SpeechAccount.shared.interruptStreams()
-        sessions.links.renewAfterLoss()
-        sessions.chats.reopenWatched()
-        notes.renewAfterLoss()
-        approvals.reset()
-        phase = .ready
-        resetActivity()
-        reportPresence()
-        reportLifecycle()
-        sessions.reportVisible()
-        refresh()
-    }
-
-    private func receiveAuth(_ event: RuntimeEvent) throws {
-        try account.receiveAuth(event)
-        switch event.type {
-        case "auth.ready":
-            checkDosiTalkAccess()
-            resolveShares()
-            sessions.list()
-            commands.perform("friends.refresh")
-            commands.perform("devices.refresh")
-            commands.perform("project.list")
-        case "auth.required":
-            push.opened = nil
-            endDosiTalk()
-            resolveShares()
-            sessions.list()
-        case "auth.restoring", "auth.finalizing":
-            break
-        default:
-            break
-        }
-    }
-
-    private func receiveError(_ event: RuntimeEvent, delivery: CommandSink.Delivery) {
-        sessions.absorb(error: event)
-        guard delivery == .app, !["provider.", "canvas.", "document.", "app."].contains(where: event.type.hasPrefix),
-              event.string("operation") != "project.act" else { return }
-        let message = event.string("message") ?? String(localized: "That did not work.")
-        people.absorb(error: event)
-        guard !account.absorb(error: event, message: message), !event.failedQuietly else { return }
-        notices.show(message)
     }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import KodosiBridge
 import Observation
 
 @Observable
@@ -18,13 +17,6 @@ final class NoticeCenter {
 
     func confirm(_ message: String) {
         current = Notice(message: message, done: true)
-    }
-
-    func show(_ error: any Error) {
-        switch error {
-        case is CancellationError, RuntimeError.declined: return
-        default: show(error.localizedDescription)
-        }
     }
 
     func dismiss(_ notice: Notice) {

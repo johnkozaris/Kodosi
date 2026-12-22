@@ -142,7 +142,7 @@ enum LauncherMenu: String, Equatable {
 func recentFolders(_ deps: AppDependencies, chosen: String?, saved: [String]?) -> [String] {
     let home = deps.storageBootstrap.defaultWorkingDirectory?.path
     var seen = Set([home].compactMap(\.self))
-    let recent = saved ?? deps.sessions.filter { $0.kind == .local }.compactMap(\.localDirectory)
+    let recent = saved ?? deps.sessions.entries.filter { $0.kind == .local }.compactMap(\.localDirectory)
     let candidates = [chosen, deps.settings.lastWorkingDir].compactMap(\.self) + recent
     return candidates.filter { seen.insert($0).inserted } + [home].compactMap(\.self)
 }

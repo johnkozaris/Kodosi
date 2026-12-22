@@ -65,7 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 dependencies.commandLink = CommandLineTool.keepLinked()
             }
         }
-        let isRunning = dependencies.runtimeHandle.isRunning
+        let isRunning = dependencies.runtime.isRunning
         Logger.app.info("App launched. Runtime running: \(isRunning)")
 
         configureMainWindow()
@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             if role == KODOSI_APP_FORWARDED { exit(EXIT_SUCCESS) }
         }
         guard role == KODOSI_APP_OWNER else {
-            dependencies.failRuntime(RuntimeStartFailure.last()?.message ?? String(localized: "Sessions could not start."))
+            dependencies.fail(RuntimeStartFailure.last())
             return false
         }
         return true
@@ -140,7 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationDidBecomeActive(_: Notification) {
-        if dependencies.appState == .ready {
+        if dependencies.phase == .ready {
             Task { await dependencies.launcher.refresh() }
         }
         dependencies.presence.update()
@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         dependencies.updater.terminationRequested()
         let stopsHost = !dependencies.hostForeground
-        let local = dependencies.sessions.count(where: { $0.kind == .local })
+        let local = dependencies.sessions.entries.count(where: { $0.kind == .local })
         let restarting = dependencies.updater.restarting
         let stops = dependencies.restartStops
         let listening = dependencies.listener.busy || (stopsHost && dependencies.listener.recordingOnHost)
@@ -221,7 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 await dependencies.canvas.desktop(session).endBeforeQuit()
             }
             await dependencies.listener.end(within: .seconds(3))
-            dependencies.shutdownProcess { [weak self] in
+            dependencies.shutdown { [weak self] in
                 Task {
                     if stopsHost {
                         _ = await HostStopResult.stopHost(force: true, update: restarting)
@@ -320,7 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private var asksToKeepRunning: Bool {
         !dependencies.settings.keepRunningChosen && !dependencies.hostForeground
-            && dependencies.sessions.contains { $0.kind == .local }
+            && dependencies.sessions.entries.contains { $0.kind == .local }
     }
 
     private func askToKeepRunning() {

@@ -20,6 +20,7 @@ struct RootView: View {
         switch model.phase {
         case .launching: .launching
         case let .failed(message): .failed(message)
+        case let .hostOutdated(failure): .failed(failure.message)
         case .ready:
             if model.account.isReady {
                 .main

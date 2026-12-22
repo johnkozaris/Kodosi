@@ -36,7 +36,7 @@ extension AppDependencies {
                 if let id { activateSession(id) }
             } catch {
                 typeAhead.expect(nil, for: request)
-                errorMessage = error.localizedDescription
+                show(error)
             }
         }
     }

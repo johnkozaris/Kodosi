@@ -18,9 +18,8 @@ extension AppDependencies {
                 openProject(id: projectId)
                 projectWorkspace(projectId).shownSection = 0
                 activateSession(id, inProject: projectId)
-            } catch RuntimeError.declined {
             } catch {
-                errorMessage = error.localizedDescription
+                show(error)
             }
         }
         return true

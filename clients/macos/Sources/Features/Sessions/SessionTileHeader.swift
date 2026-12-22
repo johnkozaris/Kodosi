@@ -12,7 +12,7 @@ final class TileHover {
 private extension CanvasPlace {
     func showChanges(of session: RuntimeSession, using deps: AppDependencies) {
         show(session, .files)
-        deps.showChanges(session)
+        deps.sessions.showChanges(session)
     }
 }
 
@@ -95,7 +95,7 @@ struct SessionTileHeader: View {
                         .sessionHeaderHandle(session, draggable: draggable, select: select)
                         .transition(AnyTransition.pop)
                 }
-                if let sign = deps.sign(of: session) {
+                if let sign = session.sign {
                     StatusSign(form: sign)
                         .sessionHeaderHandle(session, draggable: draggable, select: select)
                         .transition(AnyTransition.pop)
@@ -126,7 +126,7 @@ struct SessionTileHeader: View {
                 DosiKeys(sessionId: session.id, item: item, question: question).layoutPriority(2).transition(AnyTransition.pop)
             }
             if session.offersContinue {
-                Button("Continue") { deps.continueTask(session) }
+                Button("Continue") { deps.sessions.continueTask(session) }
                     .buttonStyle(.kodosi(.secondary, size: .small))
                     .accessibilityIdentifier("\(stageId).continue")
                     .transition(AnyTransition.pop)
@@ -151,7 +151,7 @@ struct SessionTileHeader: View {
             session.shownFace
         } set: { face in
             select()
-            deps.pickFace(face, for: session.id)
+            deps.sessions.pick(face, of: session.id)
         }
     }
 
@@ -310,7 +310,7 @@ private struct SessionName: View {
                 .background(theme.colors.well, in: RoundedRectangle(cornerRadius: Radius.xs, style: .continuous))
                 .focused($focused)
                 .task { focused = true }
-                .onSubmit { deps.rename(session, to: draft); renaming = false }
+                .onSubmit { deps.sessions.rename(session, to: draft); renaming = false }
                 .onExitCommand { renaming = false }
                 .onChange(of: focused) { _, now in
                     if !now {
@@ -428,7 +428,7 @@ private struct SessionActions: View {
                     Task {
                         do {
                             try await deps.removeFromProject(session)
-                        } catch { deps.errorMessage = error.localizedDescription }
+                        } catch { deps.show(error) }
                     }
                 }
             }

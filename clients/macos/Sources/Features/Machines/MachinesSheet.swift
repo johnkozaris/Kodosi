@@ -74,7 +74,7 @@ struct MachinesSheet: View {
         .frame(idealWidth: listed ? 760 : 520, maxWidth: listed ? 760 : 520)
         .onAppear {
             if deps.account.userId != nil {
-                deps.commandSink.perform("devices.refresh")
+                deps.commands.perform("devices.refresh")
             }
         }
         .onChange(of: deps.accountEpoch) { _, _ in dismiss() }
@@ -243,9 +243,8 @@ private struct MachinePage: View {
                 try await deps.createSession(
                     directory: machine.own ? deps.settings.lastWorkingDir : nil, computer: machine.own ? nil : machine.id, command: command,
                 )
-            } catch RuntimeError.declined {
             } catch {
-                deps.errorMessage = error.localizedDescription
+                deps.show(error)
             }
         }
     }

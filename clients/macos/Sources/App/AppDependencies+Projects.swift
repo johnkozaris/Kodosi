@@ -12,14 +12,14 @@ extension AppDependencies {
     }
 
     func repositoryChoices(for projectId: String) async throws -> RepositoryChoices {
-        try await commandSink.request("repositories.list", ["projectId": .string(projectId)]).value("repositories")
+        try await commands.request("repositories.list", ["projectId": .string(projectId)]).value("repositories")
     }
 
     func connectGitHub() {
         Task {
             do {
                 try await createSession(name: String(localized: "GitHub sign-in"), directory: settings.lastWorkingDir, command: "gh auth login")
-            } catch { errorMessage = error.localizedDescription }
+            } catch { show(error) }
         }
     }
 }

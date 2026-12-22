@@ -88,7 +88,7 @@ struct PendingShares: View {
                             .accessibilityIdentifier("share.discard")
                             .confirmationDialog(Text("Discard this share?", tableName: "Share"), isPresented: $discarding, titleVisibility: .visible) {
                                 Button(role: .destructive) {
-                                    do { try model.discardShare(current) } catch { model.notices.show(error) }
+                                    do { try model.discardShare(current) } catch { model.show(error) }
                                 } label: { Text("Discard", tableName: "Share") }
                             } message: {
                                 Text("Only the copy saved in Kodosi will be removed.", tableName: "Share")

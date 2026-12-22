@@ -37,7 +37,7 @@ struct NewBranchPopover: View {
         .padding(16)
         .popoverSheet(width: 280)
         .task {
-            if let suggested = try? await deps.commandSink.request("session.suggestBranch").string("branch"), branch.isEmpty {
+            if let suggested = try? await deps.commands.request("session.suggestBranch").string("branch"), branch.isEmpty {
                 branch = suggested
             }
             focused = true

@@ -26,6 +26,14 @@ func runtimeSession(_ id: String = "01992e43-53db-7040-8e02-f6ebf4149b28", kind:
                     connection: String = "offline", ownerUserId: String? = nil,
                     hostDeviceId: String? = nil) throws -> RuntimeSession
 {
+    try JSONDecoder().decode(RuntimeSession.self, from: JSONEncoder().encode(
+        sessionFields(id, kind: kind, connection: connection, ownerUserId: ownerUserId, hostDeviceId: hostDeviceId),
+    ))
+}
+
+func sessionFields(_ id: String, kind: String = "remote", connection: String = "offline", ownerUserId: String? = nil,
+                   hostDeviceId: String? = nil) -> [String: JSONValue]
+{
     var fields: [String: JSONValue] = [
         "id": .string(id), "incarnationId": .string("01992e43-53db-7040-8e02-f6ebf4149b29"),
         "kind": .string(kind), "name": .string("Terminal"), "workingDir": .string("/remote/project"),
@@ -35,5 +43,9 @@ func runtimeSession(_ id: String = "01992e43-53db-7040-8e02-f6ebf4149b28", kind:
     ]
     fields["ownerUserId"] = ownerUserId.map(JSONValue.string)
     fields["hostDeviceId"] = hostDeviceId.map(JSONValue.string)
-    return try JSONDecoder().decode(RuntimeSession.self, from: JSONEncoder().encode(fields))
+    return fields
+}
+
+func sessionsSnapshot(_ ids: String...) throws -> RuntimeEvent {
+    try runtimeEvent("sessions.snapshot", fields: ["sessions": .array(ids.map { .object(sessionFields($0)) })])
 }

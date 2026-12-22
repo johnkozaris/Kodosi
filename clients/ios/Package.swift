@@ -29,6 +29,7 @@ let package = Package(
         .target(
             name: "KodosiMobileCore",
             dependencies: [
+                .product(name: "KodosiApp", package: "apple"),
                 .product(name: "KodosiKit", package: "apple"),
                 .product(name: "KodosiBridge", package: "apple"),
                 .product(name: "KodosiDesign", package: "apple"),

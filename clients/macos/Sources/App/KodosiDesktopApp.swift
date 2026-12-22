@@ -72,7 +72,7 @@ private struct MenuBarMarkView: View {
 extension AppDependencies {
     var controlledSession: RuntimeSession? {
         let active = { (session: RuntimeSession) in session.kind == .local && session.hasDesktopRun }
-        return sessions.first(where: active) ?? dosi.canvases.first(where: active)
+        return sessions.entries.first(where: active) ?? dosi.canvases.first(where: active)
     }
 }
 
@@ -113,7 +113,7 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            switch deps.appState {
+            switch deps.phase {
             case .launching:
                 VStack(spacing: 18) {
                     KodosiWordmark(size: 30)
@@ -122,14 +122,14 @@ struct RootView: View {
                 .accessibilityElement(children: .ignore).accessibilityLabel(Text("Starting Kodosi…"))
             case .ready:
                 AppShell()
-            case let .error(message):
+            case let .failed(message):
                 EmptyState(title: "Kodosi could not start") {
                     KodosiWordmark(size: 24)
                 } actions: {
                     VStack(spacing: 16) {
                         Text(message).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                             .multilineTextAlignment(.center).frame(maxWidth: 460).textSelection(.enabled)
-                        Button("Start again") { deps.retryStartup() }
+                        Button("Start again") { deps.retry() }
                             .buttonStyle(.kodosi(.primary, size: .large))
                             .accessibilityIdentifier("root.error.retry")
                     }
@@ -145,7 +145,7 @@ struct RootView: View {
                             ErrorNote(message: notice).frame(maxWidth: 460)
                         }
                         HStack(spacing: 8) {
-                            Button("Try again") { deps.retryStartup() }
+                            Button("Try again") { deps.retry() }
                                 .buttonStyle(.kodosi(.secondary, size: .large))
                                 .accessibilityIdentifier("root.hostOutdated.retry")
                             if failure.hostKind != .foreground {

@@ -47,14 +47,14 @@ extension AppModel {
 
     func view(dosiCanvas id: String?, insteadOf old: String?) {
         if let old {
-            sessions.watch(old, false)
+            visits.watch(old, false)
             sessions.disconnect(old)
         }
         guard let id else { return }
-        sessions.watch(id, true)
+        visits.watch(id, true)
         let epoch = accountEpoch
         Task {
-            guard inFront, accountEpoch == epoch, sessions.watchingSessionId == id else { return }
+            guard inFront, accountEpoch == epoch, visits.watchingSessionId == id else { return }
             try? await sessions.open(id)
         }
     }
@@ -74,7 +74,7 @@ extension AppModel {
 
     func dosiTakesFiles(on computer: DosiComputer) -> Bool {
         guard let canvas = dosi.canvas(on: computer.device) else { return false }
-        return canvas.isOwner && canvas.isConnected && sessions.watchingSessionId == canvas.id
+        return canvas.isOwner && canvas.isConnected && visits.watchingSessionId == canvas.id
     }
 
     func sendToDosi(_ text: String? = nil, sent: (() -> Void)? = nil) {
@@ -96,7 +96,7 @@ extension AppModel {
                 }
             } catch {
                 guard accountEpoch == epoch else { return }
-                notices.show(error.localizedDescription)
+                show(error)
             }
         }
     }

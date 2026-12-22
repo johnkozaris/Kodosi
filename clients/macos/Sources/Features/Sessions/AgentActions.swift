@@ -51,7 +51,7 @@ struct AgentActions: View {
                 .kodosiFlyout(isPresented: flyout == .model) { modelFlyout.chromeScope() }
             }
             if live.fast {
-                Toggle(isOn: Binding(get: { current.fast ?? false }, set: { deps.changeAgent(AgentSettings(fast: $0), in: controls.session) })) {
+                Toggle(isOn: Binding(get: { current.fast ?? false }, set: { deps.sessions.changeAgent(AgentSettings(fast: $0), in: controls.session) })) {
                     HStack(spacing: 9) {
                         Image(icon: .bolt).font(scaled: 12.5, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
                             .frame(width: 18)
@@ -102,7 +102,7 @@ struct AgentActions: View {
     }
 
     private func change(_ change: AgentSettings) {
-        deps.changeAgent(change, in: controls.session)
+        deps.sessions.changeAgent(change, in: controls.session)
         flyout = nil
         close()
     }

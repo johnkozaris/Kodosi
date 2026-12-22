@@ -50,6 +50,7 @@ final class SessionController {
     private(set) var sent = 0
     private(set) var presses = 0
 
+    @ObservationIgnored let visits: SessionVisits
     @ObservationIgnored let store: SessionStore
     @ObservationIgnored let lock: AppLock
     @ObservationIgnored private var openTask: Task<Void, Never>?
@@ -57,9 +58,10 @@ final class SessionController {
     @ObservationIgnored private var acted = false
     private var gone = false
 
-    init(sessionId: String, store: SessionStore, lock: AppLock) {
+    init(sessionId: String, visits: SessionVisits, lock: AppLock) {
         self.sessionId = sessionId
-        self.store = store
+        self.visits = visits
+        store = visits.sessions
         self.lock = lock
         opening = store.session(sessionId).map { $0.canOpen && !$0.isConnected } ?? false
     }
@@ -69,8 +71,8 @@ final class SessionController {
     }
 
     var replacement: RuntimeSession? {
-        guard !ending, let listed else { return nil }
-        return store.replacement(of: listed)
+        guard !ending, let listed, let owner = listed.ownerUserId, let host = listed.hostDeviceId else { return nil }
+        return store.entries.restart(of: listed.id, owner: owner, host: host)
     }
 
     var surface: ManagedTerminalSession? {
@@ -108,7 +110,7 @@ final class SessionController {
         presence.visible = true
         presence.active = active
         acted = true
-        store.show(sessionId, on: surfaceId)
+        visits.show(sessionId, on: surfaceId)
         store.focus.registerRevoker(surfaceId: surfaceId) { [weak self] in
             self?.focusRevoked()
         }
@@ -121,7 +123,7 @@ final class SessionController {
         gone = true
         presence.visible = false
         leave()
-        store.leave(sessionId, from: surfaceId)
+        visits.leave(sessionId, from: surfaceId)
         store.focus.registerRevoker(surfaceId: surfaceId, revoker: nil)
     }
 
@@ -145,7 +147,7 @@ final class SessionController {
         if current != presence {
             presence = current
         }
-        store.watch(sessionId, presence.watching, on: surfaceId)
+        visits.watch(sessionId, presence.watching, on: surfaceId)
         guard presence.visible, let surface else {
             store.live.releaseInput(for: sessionId, by: surfaceId)
             releaseFocus()
@@ -262,10 +264,10 @@ final class SessionController {
 
     private func follow(_ next: RuntimeSession) {
         leave()
-        store.forget(sessionId, from: surfaceId)
+        visits.forget(sessionId, from: surfaceId)
         sessionId = next.id
         if presence.visible {
-            store.show(sessionId, on: surfaceId)
+            visits.show(sessionId, on: surfaceId)
         }
         listed = next
         openFailure = nil
@@ -278,7 +280,7 @@ final class SessionController {
         openTask = nil
         opening = false
         releaseFocus()
-        store.watch(sessionId, false, on: surfaceId)
+        visits.watch(sessionId, false, on: surfaceId)
         store.live.releaseInput(for: sessionId, by: surfaceId)
     }
 

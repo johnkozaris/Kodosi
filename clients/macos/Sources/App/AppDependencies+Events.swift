@@ -17,75 +17,43 @@ extension AppDependencies {
         activateSession(link.sessionId)
     }
 
-    private func acceptAccount(_ event: RuntimeEvent) -> Bool {
-        let establishes = event.type == "auth.ready" || event.type == "auth.required" || event.type == "system.ready"
-        if !accountKnown || event.accountEpoch > accountEpoch {
-            guard establishes else { return false }
-            discardError(from: accountEpoch)
-            if event.type == "system.ready" {
-                restoreAsked = false
-            }
-            resetStores(userId: event.accountUserId)
-            sessionNotifications.reconcile(sessions: [], accountEpoch: event.accountEpoch)
-            accountKnown = true
-            accountEpoch = event.accountEpoch
-            commandSink.setAccount(userId: account.userId, epoch: accountEpoch)
-            SpeechAccount.shared.reset(commandSink)
-            workbench.switchAccount(account.userId)
+    /// Takes the events that only this app follows.
+    func receiveAsked(_ event: RuntimeEvent) -> Bool {
+        switch event.type {
+        case "session.show":
+            guard let id = event.string("sessionId") else { return true }
+            showAsked()
+            workbench.section = .sessions
+            activateSession(id, picked: false)
+        case "project.show":
+            guard let id = event.string("projectId") else { return true }
+            showAsked()
+            openProject(id: id)
+        case "session.notice":
+            errorMessage = event.string("message")
+        case "term.attention", "term.notification":
+            receiveCue(event)
+        default:
+            return false
         }
-        return event.accountEpoch == accountEpoch && event.accountUserId == account.userId
+        return true
     }
 
-    func receive(_ event: RuntimeEvent) throws {
-        if event.type.hasPrefix("notes.") {
-            notes.receive(event)
-            return
-        }
-        guard acceptAccount(event) else { return }
-        let delivery = commandSink.receive(event)
-        if event.type.hasSuffix(".error") {
-            receiveError(event, delivery: delivery)
-            return
-        }
-        let family = event.type.prefix(while: { $0 != "." })
-        switch family {
-        case "system": try receiveSystem(event)
-        case "auth": try receiveAuth(event)
-        case "sessions": try receiveSessions(event)
-        case "friends": try receiveFriends(event)
-        case "devices": try receiveDevices(event)
-        case "connection": try account.receiveConnection(event)
-        case "power": try power.receive(event)
-        case "project", "projects": try receiveProject(event)
-        case "dosi": try receiveDosi(event)
-        case "meeting": try receiveMeeting(event)
-        case "speech": SpeechAccount.shared.receive(event)
-        case "sharing": try approvals.receive(event)
-        case "term", "session", "document": receiveTerminal(event)
-        default: break
-        }
-    }
-
-    private func receiveDevices(_ event: RuntimeEvent) throws {
-        try account.receiveDevices(event)
-        leaveWhatNeedsAccount()
-    }
-
-    private func leaveWhatNeedsAccount() {
-        guard !account.isReady else { return }
-        if workbench.selectedProjectId != nil {
-            workbench.selectedProjectId = nil
-        }
-    }
-
-    private func receiveDosi(_ event: RuntimeEvent) throws {
-        let conversation = dosi.snapshot?.conversation?.id
-        try dosi.receive(event)
-        if event.type == "dosi.canvases" {
-            observeCanvases()
-        } else if event.type == "dosi.item" {
+    /// What the Mac does once the shared stores took an event.
+    func follow(_ event: RuntimeEvent, conversation: String?) throws {
+        switch event.type {
+        case "system.updateRequired":
+            updater.checkInBackground()
+        case "system.restart":
+            let stops: Int = try event.value("stops")
+            let quiet: Bool = try event.value("quiet")
+            restartStops = stops
+            updater.quiet = quiet && stops == 0 && !hostForeground
+        case "friends.result":
+            copyRequestedInvite(event)
+        case "dosi.item":
             try touch(by: event.value("item"))
-        } else if event.type == "dosi.snapshot" {
+        case "dosi.snapshot":
             if conversation != dosi.snapshot?.conversation?.id {
                 dosiDictation.end(keepingWords: false)
             } else if !canAskDosi {
@@ -93,62 +61,42 @@ extension AppDependencies {
             }
             workbench.dosiOn = dosi.state != .off
             if dosi.state == .off, listener.busy, listener.target == nil { listener.drop() }
+        case let type where type.hasPrefix("devices."):
+            leaveWhatNeedsAccount()
+        case let type where type.hasPrefix("project"):
+            if let selected = workbench.selectedProjectId, projects.departed.contains(selected) {
+                workbench.selectedProjectId = nil
+            }
+        case let type where type.hasPrefix("meeting."):
+            try receiveMeeting(event)
+        default:
+            break
         }
     }
 
-    private func receiveError(_ event: RuntimeEvent, delivery: CommandSink.Delivery) {
-        guard delivery == .app, !["provider.", "canvas.", "document.", "app."].contains(where: event.type.hasPrefix),
-              !["project.act", "meeting.reply"].contains(event.string("operation") ?? "") else { return }
-        if event.string("operation") == "meeting.heard" { listener.stop(incomplete: true) }
-        people.absorb(error: event)
-        let message = event.string("message") ?? String(localized: "That did not work.")
-        let stage = account.stage
-        let inItsSheet = account.absorb(error: event, message: message)
-            && ["devices.link.offer", "devices.link.check", "devices.link.approve"].contains(event.string("operation"))
-        guard !inItsSheet, !signInPresented || account.stage == stage, !event.failedQuietly else { return }
-        errorMessage = message
+    func leaveWhatNeedsAccount() {
+        guard !account.isReady else { return }
+        if workbench.selectedProjectId != nil {
+            workbench.selectedProjectId = nil
+        }
     }
 
-    private func receiveFriends(_ event: RuntimeEvent) throws {
-        try people.receive(event)
-        guard event.type == "friends.result", event.string("operation") == "friends.invite",
-              let text = event.string("text"), let requested = inviteRequested,
+    private func copyRequestedInvite(_ event: RuntimeEvent) {
+        guard event.string("operation") == "friends.invite", let text = event.string("text"), let requested = inviteRequested,
               requested.duration(to: .now) < .seconds(15) else { return }
         inviteRequested = nil
         copyText(text)
         inviteCopies += 1
     }
 
-    private func receiveTerminal(_ event: RuntimeEvent) {
-        if event.type.hasPrefix("document.") {
-            links.receive(event)
-            return
-        }
-        if event.type == "session.show", let id = event.string("sessionId") {
-            showAsked()
-            workbench.section = .sessions
-            activateSession(id, picked: false)
-            return
-        }
-        if event.type == "session.file" {
-            terminalManager.receiveFile(event)
-            return
-        }
-        if event.type == "session.notice" {
-            errorMessage = event.string("message")
-            return
-        }
-        guard let cue = event.string("cue").flatMap(SessionNotifications.Cue.init) else { return }
-        if event.type == "term.attention", let id = event.string("sessionId"), let current = session(id) {
+    private func receiveCue(_ event: RuntimeEvent) {
+        guard let cue = event.string("cue").flatMap(SessionNotifications.Cue.init),
+              let current = event.string("sessionId").flatMap(session) else { return }
+        if event.type == "term.attention" {
             sessionNotifications.alert(current.alert, session: current, cue: cue)
-            return
+        } else if current.kind == .local, current.incarnationId == event.string("runtimeIncarnationId") {
+            sessionNotifications.post(heading: event.string("title"), body: event.string("body"), session: current, cue: cue)
         }
-        guard event.type == "term.notification",
-              let id = event.string("sessionId"),
-              let incarnation = event.string("runtimeIncarnationId"),
-              let current = session(id), current.kind == .local, current.incarnationId == incarnation
-        else { return }
-        sessionNotifications.post(heading: event.string("title"), body: event.string("body"), session: current, cue: cue)
     }
 
     func showWindow() {
@@ -156,12 +104,8 @@ extension AppDependencies {
         bringToFront()
     }
 
-    var atWorkbench: Bool {
-        isFront() && !notesFront
-    }
-
     private func showAsked() {
-        if atWorkbench {
+        if inFront {
             showWindow()
         } else {
             askAttention()
@@ -181,7 +125,7 @@ extension AppDependencies {
             self.notified = nil
             return
         }
-        guard let target = sessions.notificationTarget(notified.session) else { return }
+        guard let target = sessions.entries.notificationTarget(notified.session) else { return }
         self.notified = nil
         activateSession(target.id)
         if canvasOpen(target.id) {
@@ -189,126 +133,38 @@ extension AppDependencies {
         }
     }
 
-    private func receiveSystem(_ event: RuntimeEvent) throws {
-        if event.type == "system.updateRequired" {
-            updateRequired = true
-            updater.checkInBackground()
-            return
-        }
-        if event.type == "system.restart" {
-            let stops: Int = try event.value("stops")
-            let quiet: Bool = try event.value("quiet")
-            restartStops = stops
-            updater.quiet = quiet && stops == 0 && !hostForeground
-            return
-        }
-        guard event.type == "system.ready" else { return }
-        let version: UInt32 = try event.value("protocolVersion")
-        guard version == RuntimeHandle.expectedProtocolVersion else {
-            failRuntime(String(localized: "This copy of Kodosi is damaged. Install it again."))
-            return
-        }
-        let awaySeconds: UInt64 = try event.value("awaySeconds")
-        // Both a new host connection and app.resync begin with this snapshot.
-        SpeechAccount.shared.interruptStreams()
-        links.renewAfterLoss()
-        chats.reopenWatched()
-        notes.renewAfterLoss()
-        approvals.reset()
-        updater.quiet = false
-        hostForeground = event.string("host") == "foreground"
-        presence.connected(awaySeconds: TimeInterval(awaySeconds))
-        reportedLook = nil
-        reportLook()
-        appState = .ready
-        refresh()
-        reportedVisible = nil
-        reportVisible()
-        dosiCanvasViewed = nil
-        viewDosiCanvas()
-    }
-
-    private func askRestore() {
+    func askRestore() {
         guard !restoreAsked else { return }
         restoreAsked = true
-        commandSink.request("session.restore") { [weak self] result in
+        commands.request("session.restore") { [weak self] result in
             guard let self, restoreAsked, case let .failure(error) = result else { return }
             restoreAsked = false
             if error as? RuntimeError != .accountChanged, error as? RuntimeError != .timedOut {
-                errorMessage = error.localizedDescription
+                show(error)
             }
         }
     }
 
-    private func receiveAuth(_ event: RuntimeEvent) throws {
-        let stage = account.stage
-        try account.receiveAuth(event)
-        switch event.type {
-        case "auth.ready":
-            askRestore()
-            leaveWhatNeedsAccount()
-            if !account.localDeviceEnrolled, stage.isPending {
-                signInPresented = true
-            }
-            commandSink.perform("session.list"); commandSink.perform("friends.refresh")
-            commandSink.perform("devices.refresh"); commandSink.perform("project.list")
-            consumeDeepLink()
-        case "auth.required":
-            askRestore()
-            commandSink.perform("session.list")
-        case "auth.restoring":
-            askRestore()
-        case "auth.deletion_pending":
-            if let page = account.deletionPage {
-                openExternalURL(page)
-                account.closeDeletionPage()
-            }
-        case "auth.browser":
-            if signInPresented, let url = account.signInPage, openedSignInPage != url {
-                openedSignInPage = url
-                openExternalURL(url)
-            }
-        case "auth.finalizing":
-            if case .awaitingBrowser = stage {
-                bringToFront()
-            }
-        default: break
+    func indexSessions(from before: [RuntimeSession]) {
+        workbench.index(sessions.entries)
+        guard workbench.groupUnreads else { return }
+        let unseen = sessions.entries.unseenIds
+        if unseen != before.unseenIds {
+            workbench.updateUnreads(unseen, viewing: inFront && !showsDosiCanvas ? frontSessionId : nil)
         }
     }
 
-    private func receiveSessions(_ event: RuntimeEvent) throws {
-        guard event.type == "sessions.snapshot" else { return }
-        var received: [RuntimeSession] = try event.value("sessions")
-        let ids = Set(received.lazy.map(\.id))
-        guard ids.count == received.count else {
-            throw RuntimeError.invalidResponse(String(localized: "Kodosi got a session list it cannot read."))
-        }
-        if let arrangement {
-            received = received.arranging(arrangement)
-        }
-        guard received != sessions else { return }
-        let previous = Dictionary(uniqueKeysWithValues: sessions.lazy.map {
-            ($0.id, (incarnationId: $0.incarnationId, hidden: $0.hidden))
-        })
-        sessions = received
+    func sessionsSettled(from before: [RuntimeSession]) {
+        let received = sessions.entries
         if listener.busy, let target = listener.target, session(target.sessionId).flatMap(MeetingTarget.init) != target {
             listener.drop()
         }
-        observeCanvases()
         sessionNotifications.reconcile(sessions: received, accountEpoch: accountEpoch)
-        for value in received {
-            if let old = previous[value.id], old.incarnationId != value.incarnationId {
-                terminalFocus.releaseSession(sessionId: value.id)
-            }
-            sessionNotifications.withdrawEnded(value)
-        }
-        for id in previous.keys where !ids.contains(id) {
-            terminalFocus.releaseSession(sessionId: id)
-        }
-        for value in received where value.hidden && previous[value.id]?.hidden == false {
+        received.forEach(sessionNotifications.withdrawEnded)
+        let shown = Set(before.lazy.filter { !$0.hidden }.map(\.id))
+        for value in received where value.hidden && shown.contains(value.id) {
             dismissSession(value.id)
         }
-        reconcileTerminals()
         let restored = workbench.reconcile(received)
         reportVisible()
         restored.forEach(openStaged)
@@ -317,24 +173,11 @@ extension AppDependencies {
         showNotifiedSession()
     }
 
-    private func receiveProject(_ event: RuntimeEvent) throws {
-        if event.type == "project.show" {
-            guard let id = event.string("projectId") else { return }
-            showAsked()
-            openProject(id: id)
-            return
-        }
-        try projects.receive(event)
-        if let selected = workbench.selectedProjectId, projects.departed.contains(selected) {
-            workbench.selectedProjectId = nil
-        }
-    }
-
     func reportVisible() {
-        let report = VisibleReport(sessionIds: shownSessionIds, watching: atWorkbench, onScreen: windowShown())
-        guard accountKnown, report != reportedVisible, commandSink.transport != nil else { return }
+        let report = VisibleReport(sessionIds: shownSessionIds, watching: inFront, onScreen: windowShown())
+        guard accountKnown, report != reportedVisible, commands.transport != nil else { return }
         reportedVisible = report
-        commandSink.perform("session.visible", [
+        commands.perform("session.visible", [
             "sessionIds": .array(report.sessionIds.map(JSONValue.string)), "watching": .bool(report.watching),
             "onScreen": .bool(report.onScreen),
         ])
@@ -342,7 +185,7 @@ extension AppDependencies {
 
     var shownSessionIds: [String] {
         guard windowShown() else { return [] }
-        return (sessions.map(\.id).filter(isShown) + [viewedDosiCanvas].compactMap(\.self)).sorted()
+        return (sessions.entries.map(\.id).filter(isShown) + [viewedDosiCanvas].compactMap(\.self)).sorted()
     }
 
     var frontSessionId: String? {
@@ -410,6 +253,6 @@ extension AppDependencies {
     }
 
     func reconcileTerminals() {
-        terminalManager.reconcile(with: sessions)
+        sessions.live.reconcile(with: sessions.entries)
     }
 }

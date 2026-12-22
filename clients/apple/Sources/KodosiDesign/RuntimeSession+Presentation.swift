@@ -13,6 +13,10 @@ public extension RuntimeSession {
         return working ? .working : rested
     }
 
+    var sign: StatusSign.Form? {
+        sign(unseen: unseen)
+    }
+
     func sign(unseen: Bool) -> StatusSign.Form? {
         switch waiting {
         case .blocked:

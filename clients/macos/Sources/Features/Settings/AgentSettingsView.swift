@@ -139,7 +139,7 @@ struct AgentSettingsView: View {
             fields["workingDirectory"] = .string(directory)
         }
         do {
-            let reply = try await deps.commandSink.request("provider.inspect", fields)
+            let reply = try await deps.commands.request("provider.inspect", fields)
             guard !Task.isCancelled else { return }
             configuration = try reply.value("result")
         } catch {

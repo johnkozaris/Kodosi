@@ -34,8 +34,8 @@ struct BrowserSettingsView: View {
                         step(status.engine == nil ? String(localized: "Download") : String(localized: "Check for Updates"),
                              key: Self.engineKey, identifier: "settings.browser.get")
                         {
-                            try await deps.commandSink.getBrowser()
-                            let fresh = try await deps.commandSink.browserStatus()
+                            try await deps.commands.getBrowser()
+                            let fresh = try await deps.commands.browserStatus()
                             if status.engine != nil, status.engine == fresh.engine {
                                 done[Self.engineKey] = String(localized: "Up to date")
                             }
@@ -89,7 +89,7 @@ struct BrowserSettingsView: View {
                         } else {
                             CopySignIns(source: source.name, copying: working == source.name) { scope in
                                 run(source.name) {
-                                    let sites = try await deps.commandSink.copySignIns(from: source.name, scope: scope)
+                                    let sites = try await deps.commands.copySignIns(from: source.name, scope: scope)
                                     done[source.name] = String(localized: "Copied for \(sites) sites")
                                 }
                             }
@@ -102,7 +102,7 @@ struct BrowserSettingsView: View {
             ListGroup {
                 ListRow(String(localized: "Copied sign-ins"), subtitle: copiedLine) {
                     step(String(localized: "Remove"), key: "forget", identifier: "settings.browser.forget", disabled: (status?.sites ?? 0) == 0) {
-                        _ = try await deps.commandSink.removeCopiedSignIns()
+                        _ = try await deps.commands.removeCopiedSignIns()
                         done = [:]
                     }
                 }
@@ -132,7 +132,7 @@ struct BrowserSettingsView: View {
             while getting {
                 try? await Task.sleep(for: .milliseconds(400))
                 let requested = revision
-                let fresh = try? await deps.commandSink.browserStatus()
+                let fresh = try? await deps.commands.browserStatus()
                 guard !Task.isCancelled else { return }
                 if let fresh, requested == revision {
                     status = fresh
@@ -190,7 +190,7 @@ struct BrowserSettingsView: View {
     private func savePrivacy(_ changed: Privacy) {
         chosen = changed
         run(Self.privacyKey) {
-            try await deps.commandSink.setBrowserPrivacy(
+            try await deps.commands.setBrowserPrivacy(
                 formPredictions: changed.formPredictions,
                 crossSiteCookies: changed.crossSiteCookies,
                 adblock: changed.adblock,
@@ -226,7 +226,7 @@ struct BrowserSettingsView: View {
         run(Self.clearKey) {
             guard epoch == deps.accountEpoch else { return }
             let account = deps.account.userId
-            try await deps.commandSink.removeBrowsingData()
+            try await deps.commands.removeBrowsingData()
             history.removeLocal(account: account)
             done = [Self.clearKey: String(localized: "Removed")]
         }
@@ -236,7 +236,7 @@ struct BrowserSettingsView: View {
         revision += 1
         let requested = revision
         do {
-            let fresh = try await deps.commandSink.browserStatus()
+            let fresh = try await deps.commands.browserStatus()
             guard !Task.isCancelled, requested == revision else { return }
             status = fresh
             chosen = nil

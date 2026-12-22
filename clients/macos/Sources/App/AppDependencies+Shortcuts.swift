@@ -158,7 +158,7 @@ extension AppDependencies {
 
     private func switchFace() {
         guard let session = sessionInFront, session.canSwitchFace else { return }
-        pickFace(session.shownFace == .chat ? .terminal : .chat, for: session.id)
+        sessions.pick(session.shownFace == .chat ? .terminal : .chat, of: session.id)
     }
 
     /// Opens the canvas of the session in front at a kind, or opens and hides it when no kind is named.

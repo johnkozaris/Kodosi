@@ -26,7 +26,7 @@ struct SessionDetailsView: View {
                             .textFieldStyle(.plain).appTextStyle(.title).foregroundStyle(theme.colors.ink)
                             .onSubmit {
                                 if let current {
-                                    deps.rename(current, to: name)
+                                    deps.sessions.rename(current, to: name)
                                 }
                             }
                             .accessibilityIdentifier("panel.sessionDetails.name")
@@ -117,7 +117,7 @@ struct SessionDetailsView: View {
         error = nil
         Task {
             do {
-                try await deps.mutateSession("session.leave", session: current)
+                try await deps.sessions.mutate("session.leave", session: current)
                 dismiss()
             } catch { self.error = error.localizedDescription }
         }

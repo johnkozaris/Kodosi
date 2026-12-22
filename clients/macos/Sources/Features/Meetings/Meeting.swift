@@ -91,7 +91,7 @@ extension AppDependencies {
             let ticket: String = try event.value("ticket")
             let target: MeetingTarget? = try event.value("target")
             let action: MeetingAction = try event.value("action")
-            commandSink.perform("meeting.reply", [
+            commands.perform("meeting.reply", [
                 "ticket": .string(ticket), "report": .object(controlMeeting(action, target: target)),
             ])
         default:
@@ -136,7 +136,7 @@ extension AppDependencies {
             guard listener.busy else {
                 return failure(listener.downloadError?.message ?? String(localized: "This session is not available"))
             }
-            if !atWorkbench { askAttention() }
+            if !inFront { askAttention() }
         case .stop:
             if listener.target == target { listener.stop() }
         case .status:

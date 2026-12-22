@@ -171,7 +171,7 @@ struct SidebarView: View {
         let collapsed = foldable && deps.workbench.projectsCollapsed
         let unread = collapsed && (!deps.projects.invitations.isEmpty || deps.projects.entries.contains(where: \.unread))
         let waitingSign: StatusSign.Form? = collapsed && !unread
-            ? deps.sessions.first { $0.projectId != nil && $0.status != .closing && $0.needsUser }?.sign(unseen: false)
+            ? deps.sessions.entries.first { $0.projectId != nil && $0.status != .closing && $0.needsUser }?.sign(unseen: false)
             : nil
         return VStack(alignment: .leading, spacing: 2) {
             SidebarSectionHeader(
@@ -256,7 +256,7 @@ struct SidebarView: View {
                         folders: computer.folders,
                         collapsed: collapsedFolders,
                         arrangeFolders: deps.workbench.arrangeFolders,
-                        arrangeSessions: deps.arrange,
+                        arrangeSessions: deps.sessions.arrange,
                     ) { group, isFirst in
                         folderHeader(group, computerId: computer.id, reorderable: computer.folders.count { $0.directory != nil } > 1, underCaption: titled && isFirst)
                     } row: { session in
@@ -385,7 +385,7 @@ struct NotificationOffer: View {
                 _ = try await deps.sessionNotifications.requestAuthorization()
             } catch {
                 dismissed = false
-                deps.errorMessage = error.localizedDescription
+                deps.show(error)
             }
         }
     }

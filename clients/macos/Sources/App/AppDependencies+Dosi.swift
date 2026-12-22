@@ -89,13 +89,13 @@ extension AppDependencies {
                 }
             } catch {
                 guard accountEpoch == epoch else { return }
-                errorMessage = error.localizedDescription
+                show(error)
             }
         }
     }
 
     func terminal(named reference: String) -> RuntimeSession? {
-        referred(reference, in: sessions, id: \.id, name: \.name)
+        referred(reference, in: sessions.entries, id: \.id, name: \.name)
     }
 
     func project(named reference: String) -> ProjectEntry? {
@@ -145,14 +145,6 @@ extension AppDependencies {
         return shown.id
     }
 
-    func observeCanvases() {
-        let listed = sessions + dosi.canvases
-        let ids = Set(listed.map(\.id))
-        canvas.observe(listed)
-        documentPages.keep(ids)
-        chats.keep(ids)
-    }
-
     func toggleDosiCanvas() {
         if showsDosiCanvas {
             workbench.dosiCanvasShown = false
@@ -173,13 +165,13 @@ extension AppDependencies {
         let wanted = viewedDosiCanvas
         guard wanted != dosiCanvasViewed else { return }
         if let old = dosiCanvasViewed {
-            commandSink.perform("session.disconnect", ["sessionId": .string(old)])
+            sessions.disconnect(old)
         }
         dosiCanvasViewed = wanted
         reportVisible()
         guard let wanted else { return }
         Task {
-            _ = try? await commandSink.request("session.openRemote", ["sessionId": .string(wanted)])
+            try? await sessions.open(wanted)
         }
     }
 

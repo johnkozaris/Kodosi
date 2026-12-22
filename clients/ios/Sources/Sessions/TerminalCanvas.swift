@@ -90,7 +90,7 @@ struct CanvasFilePicker: ViewModifier {
                         try await model.sessions.canvas.attach(file, in: session.id)
                     }
                     added()
-                } catch { model.notices.show(error) }
+                } catch { model.show(error) }
             }
         }
     }
@@ -264,7 +264,7 @@ struct CanvasScreen: View {
                     try await model.sessions.mutate("session.input", session: session, fields: ["text": .string(question)])
                 }
                 dismiss()
-            } catch { model.notices.show(error) }
+            } catch { model.show(error) }
         }
     }
 
@@ -280,7 +280,7 @@ struct CanvasScreen: View {
             do {
                 let data = try await store.source(of: item, in: session.id)
                 copy = CanvasCopy(name: item.name, data: data)
-            } catch { model.notices.show(error) }
+            } catch { model.show(error) }
         }
     }
 
@@ -301,7 +301,7 @@ struct CanvasScreen: View {
         Task {
             do {
                 try await work()
-            } catch { model.notices.show(error) }
+            } catch { model.show(error) }
         }
     }
 }

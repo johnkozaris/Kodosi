@@ -371,11 +371,11 @@ struct CanvasPanel: View {
                 if deps.workbench.showsChat(session), session.face != nil {
                     deps.chats.chat(session.id).write(question)
                 } else {
-                    try await deps.mutateSession("session.input", session: session, fields: ["text": .string(question)])
+                    try await deps.sessions.mutate("session.input", session: session, fields: ["text": .string(question)])
                 }
                 uncover()
                 deps.workbench.selectSession(session.id)
-            } catch { deps.errorMessage = error.localizedDescription }
+            } catch { deps.show(error) }
         }
     }
 
@@ -394,7 +394,7 @@ struct CanvasPanel: View {
         Task {
             do {
                 try await work()
-            } catch { deps.errorMessage = error.localizedDescription }
+            } catch { deps.show(error) }
         }
     }
 
@@ -406,7 +406,7 @@ struct CanvasPanel: View {
                 panel.nameFieldStringValue = item.name
                 guard panel.runModal() == .OK, let url = panel.url else { return }
                 try data.write(to: url, options: .atomic)
-            } catch { deps.errorMessage = error.localizedDescription }
+            } catch { deps.show(error) }
         }
     }
 }
@@ -443,7 +443,7 @@ extension AppDependencies {
         Task {
             do {
                 try await canvas.openBrowser(of: session)
-            } catch { errorMessage = error.localizedDescription }
+            } catch { show(error) }
         }
     }
 
@@ -451,7 +451,7 @@ extension AppDependencies {
         Task {
             do {
                 try await canvas.openScreen(of: session)
-            } catch { errorMessage = error.localizedDescription }
+            } catch { show(error) }
         }
     }
 
@@ -470,7 +470,7 @@ extension AppDependencies {
                 for file in files {
                     try await canvas.attach(file, in: session.id)
                 }
-            } catch { errorMessage = error.localizedDescription }
+            } catch { show(error) }
         }
     }
 }

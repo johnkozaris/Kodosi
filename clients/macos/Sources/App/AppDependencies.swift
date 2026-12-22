@@ -1,5 +1,8 @@
 import AppKit
 import Foundation
+
+// Every view that reads the model reads what it inherits.
+@_exported import KodosiApp
 import KodosiBridge
 import KodosiDesign
 import KodosiLinks
@@ -7,39 +10,13 @@ import KodosiTerminalSessions
 import Observation
 
 @Observable
-final class AppDependencies {
-    enum AppState: Equatable { case launching, ready, error(String), hostOutdated(RuntimeStartFailure) }
-
+final class AppDependencies: AppCore {
     let storageBootstrap: RuntimeStorageBootstrap
-    let commandSink: CommandSink
     let settings: DesktopSettings
     let workbench: WorkbenchState
     let launcher: LauncherState
-    let account: AccountStore
-    let power: PowerStore
-    let people: PeopleStore
-    let dosi: DosiStore
     let dosiDictation: ChatTalk
     let listener: CallListener
-    let canvas: CanvasStore
-    let chats: ChatStore
-    let links: DocumentLinks
-    let projects: ProjectStore
-    let approvals: SharingApprovals
-    let documentPages = CanvasDocumentPages()
-    let notes: MyNotes
-    var sessions: [RuntimeSession] = [] {
-        didSet {
-            workbench.index(sessions)
-            guard workbench.groupUnreads else { return }
-            let unseen = sessions.unseenIds
-            if unseen != oldValue.unseenIds {
-                workbench.updateUnreads(unseen, viewing: atWorkbench && !showsDosiCanvas ? frontSessionId : nil)
-            }
-        }
-    }
-
-    @ObservationIgnored var arrangement: [String]?
     var inviteRequested: ContinuousClock.Instant?
     var inviteCopies = 0
     @ObservationIgnored var projectWorkspaces: [String: ProjectWorkspace] = [:]
@@ -90,10 +67,7 @@ final class AppDependencies {
     var doneMessage: String?
     let updater: AppUpdater
     var restartStops = 0
-    var updateRequired = false
-    var updateNoticeDismissed = false
     var commandLink: String?
-    var appState: AppState = .launching
     var pendingDeepLink: DeepLinkDestination? {
         didSet { consumeDeepLink() }
     }
@@ -103,8 +77,6 @@ final class AppDependencies {
     @ObservationIgnored var showNotesWindow: () -> Void = {}
     @ObservationIgnored var closeNotesWindow: () -> Void = {}
 
-    var accountEpoch: UInt64 = 0
-    var accountKnown = false
     @ObservationIgnored private(set) lazy var dosiPlace = DosiPlace(
         dosi: dosi,
         terminal: { [weak self] in self?.terminal(named: $0) },
@@ -120,11 +92,9 @@ final class AppDependencies {
         canSend: { [weak self] in self?.canAskDosi == true },
         openSettings: { [weak self] in self?.workbench.showDosiSettings() },
     )
-    @ObservationIgnored var otherLaunchers: [String: LauncherState] = [:]
     @ObservationIgnored private var outdatedHostRestarted = false
     /// The earlier host refused to stop although it runs no session. It records a meeting, for example.
     @ObservationIgnored private var outdatedHostBusy = false
-    @ObservationIgnored private var network: NetworkWatch?
     private struct DeferredSelection {
         let id: String
         let project: String?
@@ -135,9 +105,6 @@ final class AppDependencies {
 
     @ObservationIgnored private var deferredSelection: DeferredSelection?
     @ObservationIgnored private(set) var activationTasks: [String: Task<Void, Never>] = [:]
-    let runtimeHandle: RuntimeHandle
-    let terminalManager: TerminalSessionManager
-    let terminalFocus: TerminalProcessFocusCoordinator
     let sessionNotifications: SessionNotifications
     let presence: PresenceReporter
     let typeAhead = TerminalTypeAhead()
@@ -155,47 +122,28 @@ final class AppDependencies {
         let settings = DesktopSettings(defaults: defaults)
         self.settings = settings
         let commands = CommandSink()
-        commandSink = commands
-        presence = PresenceReporter(source: presenceSource) { [commands] state in
+        let runtime = RuntimeHandle()
+        let sessions = SessionStore(
+            commands: commands, runtime: runtime,
+            style: { KodosiTerminalStyle.make(settings: settings.terminalSettings, look: $0) }, beep: { NSSound.beep() },
+        )
+        let dosi = DosiStore(commands: commands)
+        let presence = PresenceReporter(source: presenceSource) { state in
             CommandSink.didAcceptSynchronously(commands.send("app.presence", ["state": .string(state.rawValue)]))
         }
-        let runtime = RuntimeHandle()
-        runtimeHandle = runtime
-        let links = DocumentLinks(commands: commands, videoPipes: runtime.videoPipes)
-        self.links = links
-        let canvas = CanvasStore(commands: commands, links: links)
-        self.canvas = canvas
-        chats = ChatStore(commands: commands, links: links)
-        workbench = WorkbenchState(defaults: defaults, canvas: canvas)
-        account = AccountStore(commands: commands, browser: "system")
-        power = PowerStore(commands: commands)
-        people = PeopleStore(commands: commands)
-        dosi = DosiStore(commands: commands)
+        self.presence = presence
+        workbench = WorkbenchState(defaults: defaults, canvas: sessions.canvas)
         self.dosiDictation = dosiDictation
-        listener = CallListener(commands: commands, folder: storageBootstrap.root.appending(path: "listen-models"),
-                                defaults: defaults)
-        updater = AppUpdater(driver: updateDriver) { [presence, listener, dosi] in
+        let listener = CallListener(commands: commands, folder: storageBootstrap.root.appending(path: "listen-models"), defaults: defaults)
+        self.listener = listener
+        updater = AppUpdater(driver: updateDriver) {
             presence.quietForRestart && !listener.busy && !listener.recordingOnHost && !dosi.workingHere
                 && NSApp?.modalWindow == nil && NSApp?.windows.contains(where: { $0.attachedSheet != nil }) != true
         }
-        projects = ProjectStore(commands: commands)
-        approvals = SharingApprovals(commands: commands)
-        notes = MyNotes(commands: commands)
         launcher = LauncherState(commands: commands)
-        let focus = TerminalProcessFocusCoordinator(commands: commands)
-        terminalFocus = focus
-        terminalManager = TerminalSessionManager(
-            runtimeHandle: runtime, commandSink: commands, settings: settings,
-            onFocusResult: { sessionId, incarnation, requestId, accepted in
-                focus.applyResult(sessionId: sessionId, runtimeIncarnationId: incarnation,
-                                  requestId: requestId, accepted: accepted)
-            },
-        )
-        commandSink.onFailure = { [weak self] message in self?.errorMessage = message }
-        account.notify = { [weak self] message in self?.errorMessage = message }
-        projects.notify = { [weak self] message in self?.errorMessage = message }
-        projects.isFront = { [weak self] in self?.atWorkbench == true }
-        approvals.notify = { [weak self] message in self?.errorMessage = message }
+        super.init(commands: commands, runtime: runtime, sessions: sessions, dosi: dosi, browser: "system")
+        sessions.changed = { [weak self] before in self?.indexSessions(from: before) }
+        sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
         listener.failed = { [weak self] message in self?.errorMessage = message }
         listener.started = { [weak self] target in
             guard let self else { return }
@@ -207,55 +155,48 @@ final class AppDependencies {
         }
     }
 
-    func start() {
-        guard !runtimeHandle.active else { return }
-        network = NetworkWatch { [weak self] in
-            guard let self, appState == .ready else { return }
-            commandSink.send("app.network")
-        }
-        startShortcuts()
-        runtimeHandle.start(commandSink: commandSink, receive: { [weak self] in try self?.receive($0) }) { [weak self] outcome in
-            self?.finishStart(outcome)
-        }
+    override var inFront: Bool { isFront() && !notesFront }
+
+    override func show(_ message: String) {
+        errorMessage = message
     }
 
-    func finishStart(_ outcome: RuntimeHandle.StartOutcome) {
+    override func start() {
+        guard !runtime.active else { return }
+        startShortcuts()
+        super.start()
+    }
+
+    override func finishStart(_ outcome: RuntimeHandle.StartOutcome) {
         switch outcome {
         case .started:
             if !storageBootstrap.isIsolated {
                 sessionNotifications.activate()
             }
         case .incompatibleRuntime:
-            failRuntime(String(localized: "This copy of Kodosi is damaged. Install it again."))
+            super.finishStart(outcome)
         case let .failed(failure):
             resolveStartFailure(failure)
         }
     }
 
     private func resolveStartFailure(_ failure: RuntimeStartFailure?) {
-        guard let failure else {
-            failRuntime(String(localized: "Sessions could not start."))
-            return
+        guard let failure, failure.code == .hostOutdated else { return fail(failure) }
+        stop(in: .hostOutdated(failure))
+        outdatedHostBusy = outdatedHostBusy && failure.hostTerminals == 0
+        if outdatedHostBusy {
+            errorMessage = String(localized: "The earlier Kodosi did not stop.")
         }
-        if failure.code == .hostOutdated {
-            present(.hostOutdated(failure))
-            outdatedHostBusy = outdatedHostBusy && failure.hostTerminals == 0
-            if outdatedHostBusy {
-                errorMessage = String(localized: "The earlier Kodosi did not stop.")
-            }
-            if failure.restartsWithoutAsking, !outdatedHostRestarted {
-                outdatedHostRestarted = true
-                restartOutdatedHost()
-            }
-        } else {
-            failRuntime(failure.message)
+        if failure.restartsWithoutAsking, !outdatedHostRestarted {
+            outdatedHostRestarted = true
+            restartOutdatedHost()
         }
     }
 
     func restartOutdatedHost() {
-        guard case let .hostOutdated(failure) = appState else { return }
+        guard case let .hostOutdated(failure) = phase else { return }
         errorMessage = nil
-        appState = .launching
+        phase = .launching
         // Only the explicit “end its sessions” action, or a request after a refusal, may force a stop.
         let force = failure.hostTerminals > 0 || outdatedHostBusy
         outdatedHostBusy = false
@@ -264,92 +205,118 @@ final class AppDependencies {
             guard let self else { return }
             switch result {
             case .accepted, .unreachable:
-                retryStartup()
+                retry()
             case .refused where !force:
                 // Refresh the warning if a session opened since the handshake.
                 outdatedHostBusy = true
-                retryStartup()
+                retry()
             case .refused:
                 errorMessage = String(localized: "The earlier Kodosi did not stop.")
-                present(.hostOutdated(failure))
+                stop(in: .hostOutdated(failure))
             case .failed:
                 errorMessage = String(localized: "Kodosi could not reach the earlier Kodosi.")
-                present(.hostOutdated(failure))
+                stop(in: .hostOutdated(failure))
             }
         }
     }
 
-    private func present(_ state: AppState) {
-        shutdownProcess()
-        appState = state
-    }
-
-    func retryStartup() {
+    override func retry() {
         errorMessage = nil
-        appState = .launching
-        shutdownProcess { [weak self] in
-            guard let self else { return }
-            accountKnown = false
-            accountEpoch = 0
-            commandSink.setAccount(userId: nil, epoch: 0)
-            start()
-        }
+        super.retry()
     }
 
-    func resetStores(userId: String?) {
+    override func resetStores(userId: String?) {
         deferredSelection = nil
         activationTasks.values.forEach { $0.cancel() }
         activationTasks.removeAll()
-        for session in sessions {
-            terminalFocus.releaseSession(sessionId: session.id)
-        }
-        terminalManager.reconcile(with: [])
-        sessions.removeAll()
-        arrangement = nil
         typeAhead.drop()
-        account.reset(userId: userId)
-        power.forgetComputers()
-        people.reset(userId: userId)
         inviteRequested = nil
-        projects.reset(userId: userId)
         projectWorkspaces.removeAll()
-        approvals.reset()
         dosiDictation.end(keepingWords: false)
         listener.follow(nil)
         listener.drop()
-        MessageReader.shared.stop()
-        dosi.reset()
-        otherLaunchers.removeAll()
         dosiTouches.removeAll()
         dosiTouched.removeAll()
-        documentPages.closeAll()
-        observeCanvases()
+        super.resetStores(userId: userId)
         reportedVisible = nil
         dosiCanvasViewed = nil
     }
 
-    func shutdownProcess(completion: @escaping @MainActor () -> Void = {}) {
-        network = nil
+    override func shutdown(completion: @escaping @MainActor () -> Void = {}) {
         updater.quiet = false
         signInPresented = false
-        account.endSignIn()
         sessionNotifications.clear()
         presence.disconnected()
         reportedLook = nil
-        resetStores(userId: nil)
-        notes.release()
-        SpeechAccount.shared.reset(commandSink)
         restoreAsked = false
-        commandSink.cancelPending()
-        commandSink.transport = nil
-        runtimeHandle.stop(completion: completion)
+        super.shutdown(completion: completion)
     }
 
-    func failRuntime(_ message: String) {
-        if case .error = appState {
-            return
+    override func accountChanged(from before: (userId: String?, epoch: UInt64)?, by event: RuntimeEvent) {
+        if let before {
+            discardError(from: before.epoch)
         }
-        present(.error(message))
+        if event.type == "system.ready" {
+            restoreAsked = false
+        }
+        sessionNotifications.reconcile(sessions: [], accountEpoch: accountEpoch)
+        workbench.switchAccount(account.userId)
+    }
+
+    override func becameReady(_ event: RuntimeEvent) throws {
+        let awaySeconds: UInt64 = try event.value("awaySeconds")
+        updater.quiet = false
+        hostForeground = event.string("host") == "foreground"
+        presence.connected(awaySeconds: TimeInterval(awaySeconds))
+        reportedLook = nil
+        reportLook()
+        reportedVisible = nil
+        reportVisible()
+        dosiCanvasViewed = nil
+        viewDosiCanvas()
+    }
+
+    override func authChanged(_ event: RuntimeEvent, from stage: SignInStage) {
+        switch event.type {
+        case "auth.ready":
+            askRestore()
+            leaveWhatNeedsAccount()
+            if !account.localDeviceEnrolled, stage.isPending {
+                signInPresented = true
+            }
+            consumeDeepLink()
+        case "auth.required", "auth.restoring":
+            askRestore()
+        case "auth.deletion_pending":
+            if let page = account.deletionPage {
+                openExternalURL(page)
+                account.closeDeletionPage()
+            }
+        case "auth.browser":
+            if signInPresented, let url = account.signInPage, openedSignInPage != url {
+                openedSignInPage = url
+                openExternalURL(url)
+            }
+        case "auth.finalizing":
+            if case .awaitingBrowser = stage {
+                bringToFront()
+            }
+        default: break
+        }
+    }
+
+    override func showsError(_ event: RuntimeEvent, absorbed: Bool, from stage: SignInStage) -> Bool {
+        if event.string("operation") == "meeting.heard" { listener.stop(incomplete: true) }
+        let inItsSheet = absorbed
+            && ["devices.link.offer", "devices.link.check", "devices.link.approve"].contains(event.string("operation"))
+        return !inItsSheet && (!signInPresented || account.stage == stage)
+    }
+
+    override func dispatch(_ event: RuntimeEvent) throws {
+        guard !receiveAsked(event) else { return }
+        let conversation = dosi.snapshot?.conversation?.id
+        try super.dispatch(event)
+        try follow(event, conversation: conversation)
     }
 
     func session(_ id: String) -> RuntimeSession? {
@@ -357,22 +324,16 @@ final class AppDependencies {
     }
 
     var listedSessions: [RuntimeSession] {
-        sessions.filter { !$0.hidden && $0.status != .closing }
+        sessions.entries.filter { !$0.hidden && $0.status != .closing }
     }
 
     func projectSessions(_ projectId: String) -> [RuntimeSession] {
-        sessions.filter { $0.projectId == projectId && $0.status != .closing }
+        sessions.entries.filter { $0.projectId == projectId && $0.status != .closing }
     }
 
-    func refresh() {
+    override func refresh() {
         Task { await launcher.refresh(force: true) }
-        commandSink.perform("session.list")
-        if account.userId != nil {
-            commandSink.perform("auth.refresh")
-            commandSink.perform("friends.refresh")
-            commandSink.perform("devices.refresh")
-            commandSink.perform("project.list")
-        }
+        super.refresh()
     }
 
     @discardableResult
@@ -421,10 +382,10 @@ final class AppDependencies {
     func release(_ id: String) {
         if deferredSelection?.id == id { deferredSelection = nil }
         activationTasks.removeValue(forKey: id)?.cancel()
-        terminalFocus.releaseSession(sessionId: id)
-        terminalManager.releaseSession(for: id)
+        sessions.focus.releaseSession(sessionId: id)
+        sessions.live.releaseSession(for: id)
         if session(id)?.kind == .remote {
-            commandSink.perform("session.disconnect", ["sessionId": .string(id)])
+            sessions.disconnect(id)
         }
     }
 
@@ -446,25 +407,18 @@ final class AppDependencies {
             do {
                 try await self?.createSession(directory: directory, computer: computer, like: like)
             } catch {
-                self?.errorMessage = error.localizedDescription
+                self?.show(error)
             }
         }
     }
 
-    func launcher(for computer: String?) -> LauncherState {
+    override func launcher(for computer: String?) -> LauncherState {
         guard let computer else { return launcher }
-        if let known = otherLaunchers[computer] {
-            return known
-        }
-        let made = LauncherState(commands: commandSink, computer: computer)
-        otherLaunchers[computer] = made
-        return made
+        return super.launcher(for: computer)
     }
 
-    func launcher(of session: RuntimeSession) -> LauncherState? {
-        if session.kind == .local { return launcher }
-        guard session.isOwner, let host = session.hostDeviceId else { return nil }
-        return launcher(for: host)
+    override func launcher(of session: RuntimeSession) -> LauncherState? {
+        session.kind == .local ? launcher : super.launcher(of: session)
     }
 
     @discardableResult
@@ -488,7 +442,7 @@ final class AppDependencies {
         if let resume {
             fields["resume"] = .object(["provider": .string(resume.provider.rawValue), "nativeConversationId": .string(resume.nativeConversationId)])
         }
-        let created = try await commandSink.request("session.create", fields)
+        let created = try await commands.request("session.create", fields)
         if computer == nil {
             settings.lastWorkingDir = directory
             settings.save()
@@ -496,53 +450,6 @@ final class AppDependencies {
         guard let id = created.string("sessionId") else { return nil }
         if activate { activateSession(id, inProject: projectId) }
         return id
-    }
-
-    func mutateSession(_ operation: String, session target: RuntimeSession, fields: [String: JSONValue] = [:]) async throws {
-        try await commandSink.mutate(operation, session: target, current: session(target.id), fields: fields)
-    }
-
-    func pickFace(_ face: SessionFace, for id: String) {
-        commandSink.perform("session.face", ["sessionId": .string(id), "face": .string(face.rawValue)])
-    }
-
-    func arrange(_ ids: [String]) {
-        let before = sessions.map(\.id).filter(Set(ids).contains)
-        arrangement = ids
-        sessions = sessions.arranging(ids)
-        Task {
-            do {
-                _ = try await commandSink.request("session.arrange", ["sessionIds": .array(ids.map(JSONValue.string))])
-            } catch {
-                errorMessage = error.localizedDescription
-                if arrangement == ids {
-                    sessions = sessions.arranging(before)
-                }
-            }
-            if arrangement == ids {
-                arrangement = nil
-            }
-        }
-    }
-
-    func markUnread(_ session: RuntimeSession, _ unread: Bool) {
-        Task {
-            do {
-                _ = try await commandSink.request("session.unread", ["sessionId": .string(session.id), "unread": .bool(unread)])
-            } catch { errorMessage = error.localizedDescription }
-        }
-    }
-
-    func continueTask(_ session: RuntimeSession) {
-        Task {
-            do { try await mutateSession("session.continue", session: session) } catch { errorMessage = error.localizedDescription }
-        }
-    }
-
-    func showChanges(_ session: RuntimeSession) {
-        Task {
-            do { try await mutateSession("session.changes", session: session) } catch { errorMessage = error.localizedDescription }
-        }
     }
 
     func openProject(_ project: ProjectEntry) {
@@ -589,7 +496,7 @@ extension AppDependencies {
             guard let self, !Task.isCancelled, accountEpoch == epoch else { return }
             let failure: String?
             do {
-                _ = try await commandSink.request("session.openRemote", ["sessionId": .string(id)])
+                try await sessions.open(id)
                 failure = nil
             } catch {
                 failure = error.localizedDescription
@@ -609,7 +516,7 @@ extension AppDependencies {
                 }
             }
             if !workbench.stagedSessionIds.contains(id) {
-                commandSink.perform("session.disconnect", ["sessionId": .string(id)])
+                sessions.disconnect(id)
             }
         }
     }

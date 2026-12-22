@@ -55,12 +55,12 @@ struct SidebarRail: View {
                             AgentMark(session: session, size: 26, activity: deps.activity(of: session))
                                 .fold(.session(session.id), at: .rail)
                                 .overlay(alignment: .topTrailing) {
-                                    if let sign = deps.sign(of: session) {
+                                    if let sign = session.sign {
                                         StatusSign(form: sign, size: 9, backing: theme.colors.ground).offset(x: 5, y: -5)
                                             .transition(AnyTransition.pop)
                                     }
                                 }
-                                .animation(theme.motion.snappy, value: deps.sign(of: session))
+                                .animation(theme.motion.snappy, value: session.sign)
                         }
                     }
                 }

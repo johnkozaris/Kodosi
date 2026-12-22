@@ -10,7 +10,7 @@ struct SessionScreen: View {
     let sessionId: String
 
     var body: some View {
-        SessionScreenContent(store: model.sessions, lock: model.lock, sessionId: sessionId)
+        SessionScreenContent(visits: model.visits, lock: model.lock, sessionId: sessionId)
             .id(sessionId)
             .onDisappear { model.push.askOnce() }
     }
@@ -43,8 +43,8 @@ private struct SessionScreenContent: View {
     @State private var keyboard = TerminalKeyboard(hardware: GCKeyboard.coalesced != nil)
     @FocusState private var composing: Bool
 
-    init(store: SessionStore, lock: AppLock, sessionId: String) {
-        _controller = State(initialValue: SessionController(sessionId: sessionId, store: store, lock: lock))
+    init(visits: SessionVisits, lock: AppLock, sessionId: String) {
+        _controller = State(initialValue: SessionController(sessionId: sessionId, visits: visits, lock: lock))
     }
 
     private var compact: Bool {
@@ -142,7 +142,7 @@ private struct SessionScreenContent: View {
             ToolbarItem(placement: .principal) {
                 if let session {
                     SessionTitle(
-                        session: session, system: model.power.system(of: session.hostDeviceId), sign: model.sessions.sign(of: session),
+                        session: session, system: model.power.system(of: session.hostDeviceId), sign: session.sign,
                         rename: session.isOwner ? { prompt = .rename(session) } : nil,
                         showChanges: {
                             model.sessions.canvas.open(session, at: .files)
@@ -279,7 +279,7 @@ private struct SessionScreenContent: View {
         Task {
             do {
                 try await model.sessions.canvas.openBrowser(of: session)
-            } catch { model.notices.show(error) }
+            } catch { model.show(error) }
         }
         canvasOpen = true
     }
@@ -288,7 +288,7 @@ private struct SessionScreenContent: View {
         Task {
             do {
                 try await model.sessions.canvas.openScreen(of: session)
-            } catch { model.notices.show(error) }
+            } catch { model.show(error) }
         }
         canvasOpen = true
     }
@@ -385,7 +385,7 @@ private struct SessionScreenContent: View {
                 if showingChat, session.showsChatProgress {
                     ProgressCaption(text: session.startingChat == true ? String(localized: "Starting…") : session.statusLabel)
                 } else if showingChat {
-                    SessionChatView(chat: chat, agent: session.agent, me: model.sessions.userId,
+                    SessionChatView(chat: chat, agent: session.agent, me: model.account.userId,
                                     otherComputer: session.otherComputer, canvas: session.canvas, openCanvas: showOnCanvas,
                                     names: [session.name, session.projectName, session.folderName].compactMap(\.self),
                                     keys: chatKeys, canChangeModel: session.changesAgent, openSession: open,

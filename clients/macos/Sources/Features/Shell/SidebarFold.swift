@@ -300,7 +300,7 @@ struct SessionFoldMarks: View {
     let sessions: [RuntimeSession]
 
     var body: some View {
-        let sign = sessions.first(where: \.needsUser)?.sign(unseen: false) ?? sessions.lazy.compactMap { deps.sign(of: $0) }.first
+        let sign = sessions.first(where: \.needsUser)?.sign(unseen: false) ?? sessions.lazy.compactMap(\.sign).first
         FoldMarks(items: sessions, sign: sign) { session in
             let tint = session.agent.tint(account: session.programAccount)
             let awake = session.isConnected && deps.workbench.stagedSessionIds.contains(session.id)

@@ -121,7 +121,7 @@ struct ProjectSessions: View {
     }
 
     private func card(_ session: RuntimeSession) -> some View {
-        SessionListCard(session: session, sign: model.sessions.sign(of: session), viewers: model.viewers(of: session), badged: false) {
+        SessionListCard(session: session, sign: session.sign, viewers: model.viewers(of: session), badged: false) {
             openRoute(SessionRoute(sessionId: session.id))
         }
         .disabled(!session.canOpen || moving == session.id)
@@ -152,14 +152,8 @@ struct ProjectSessions: View {
     }
 
     private func befriend(_ member: ProjectMemberEntry) {
-        let people = model.people
-        let notices = model.notices
         Task {
-            do {
-                try await people.befriend(member.handle)
-            } catch {
-                notices.show(error)
-            }
+            do { try await model.people.befriend(member.handle) } catch { model.show(error) }
         }
     }
 
