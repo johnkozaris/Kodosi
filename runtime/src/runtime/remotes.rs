@@ -12,7 +12,7 @@ use super::{Runtime, remote_views::View, session_change::apply};
 use crate::{
     Command, Error, Result,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
-    protocol::{SessionEntry, SessionKind, SessionStatus},
+    protocol::{Joined, SessionEntry, SessionKind, SessionStatus},
     terminal::TerminalMetadata,
 };
 
@@ -24,14 +24,19 @@ pub(super) struct Remote {
     pub(super) listed: RemoteSession,
     /// What it last said itself, or what its computer told about it.
     pub(super) record: TerminalMetadata,
+    pub(super) joined: Option<Joined>,
 }
 
 impl Remote {
     pub(super) fn new(listed: RemoteSession, before: Option<Self>) -> Self {
-        let record = before
+        let (record, joined) = before
             .filter(|before| before.listed.incarnation_id == listed.incarnation_id)
-            .map_or_default(|before| before.record);
-        Self { listed, record }
+            .map_or_default(|before| (before.record, before.joined));
+        Self {
+            listed,
+            record,
+            joined,
+        }
     }
 }
 
@@ -234,6 +239,7 @@ impl Runtime {
             project_name: listed.project_name.clone(),
             shared_with: listed.shared_with.clone(),
             restored_from: listed.restored_from.map(|id| id.to_string()),
+            joined: remote.joined.clone(),
             dosi: listed.dosi,
             ..SessionEntry::default()
         };
@@ -244,7 +250,7 @@ impl Runtime {
     /// What still holds of a session's own words. While no view follows them, the server says
     /// what runs there, and the last title stays only with its program.
     fn present_record(&self, remote: &Remote) -> TerminalMetadata {
-        let Remote { listed, record } = remote;
+        let Remote { listed, record, .. } = remote;
         let view = self.views.get(&listed.id);
         let viewed = self.remote(listed.id).is_some();
         let mut record = record.clone();

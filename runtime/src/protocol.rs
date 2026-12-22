@@ -167,6 +167,8 @@ pub struct SessionEntry {
     pub attention: bool,
     pub unread: bool,
     pub connected_users: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<Joined>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -245,6 +247,14 @@ pub struct SessionEntry {
     pub changes: Option<crate::worktree::WorktreeChanges>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dosi: bool,
+}
+
+/// Who came to look at a session last, while this device looked on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Joined {
+    pub user_id: String,
+    pub at: u64,
 }
 
 #[cfg(feature = "host")]

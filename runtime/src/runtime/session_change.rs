@@ -2,7 +2,7 @@
 
 use super::{Runtime, remote_views::View};
 use crate::{
-    protocol::{SessionEntry, SessionKind},
+    protocol::{Joined, SessionEntry, SessionKind},
     terminal::{SessionChange, TerminalMetadata, Told},
 };
 use serde_json::json;
@@ -37,6 +37,15 @@ pub(super) fn apply(entry: &mut SessionEntry, record: TerminalMetadata) {
     entry.look = record.look;
     entry.stopped = record.stopped;
     entry.changes = record.changes;
+}
+
+/// Somebody else who looks at a session now and did not before.
+pub(super) fn newcomer(before: &[String], now: &[String], me: Option<&str>) -> Option<Joined> {
+    let new = |user: &&String| !before.contains(user) && Some(user.as_str()) != me;
+    now.iter().find(new).map(|user| Joined {
+        user_id: user.clone(),
+        at: crate::identity::now_ms(),
+    })
 }
 
 impl Runtime {
@@ -76,11 +85,18 @@ impl Runtime {
 
     fn remote_told(&mut self, id: Uuid, told: Told) {
         match told {
-            Told::Metadata(metadata) => {
+            Told::Metadata(record) => {
+                let looked_on = self.views.get_mut(&id).is_some_and(View::hears_again);
                 if let Some(remote) = self.remotes.get_mut(&id)
-                    && remote.record != metadata
+                    && remote.record != record
                 {
-                    remote.record = metadata;
+                    let (before, now) = (&remote.record.connected_users, &record.connected_users);
+                    if looked_on
+                        && let joined @ Some(_) = newcomer(before, now, self.scope.user.as_deref())
+                    {
+                        remote.joined = joined;
+                    }
+                    remote.record = record;
                     self.publish_catalog();
                 }
             }

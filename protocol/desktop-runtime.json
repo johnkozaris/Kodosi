@@ -1316,6 +1316,7 @@
       "title": "string",
       "url": "string"
     },
+    "Joined": {"at":"u64","userId":"string"},
     "KeepAwake": "'agents' | 'always' | 'never'",
     "ListenSide": "'you' | 'others'",
     "ListenWord": {"end":"u32","speaker?":"u8 | null","start":"u32","text":"string"},
@@ -1458,6 +1459,7 @@
       "id": "string",
       "incarnationId": "string",
       "isOwner": "boolean",
+      "joined?": "Joined | null",
       "kind": "SessionKind",
       "look": "TerminalLook",
       "message?": "string | null",

@@ -15,7 +15,7 @@ use crate::{
     chat::ChatHandle,
     network::TerminalStatus,
     protocol::SessionDetail,
-    runtime::session_change::apply,
+    runtime::session_change::{apply, newcomer},
     terminal::{Answer, Board, ProgramState, ProgramStatus, Said, SentFile},
 };
 
@@ -34,9 +34,13 @@ impl Runtime {
         record.canvas = local.terminal.canvas.current().map(Box::new);
         record.look = self.here.look.now();
         apply(&mut local.entry, record);
-        local.entry.repository = local.entry.repository_dir.is_some();
-        local.entry.prompt = *local.terminal.prompt.borrow();
         let entry = &mut local.entry;
+        entry.repository = entry.repository_dir.is_some();
+        entry.prompt = *local.terminal.prompt.borrow();
+        let (then, now) = (&before.connected_users, &entry.connected_users);
+        if let joined @ Some(_) = newcomer(then, now, self.scope.user.as_deref()) {
+            entry.joined = joined;
+        }
         let other_program = entry.program != before.program;
         if other_program {
             let ended_quiet = (before.program.as_deref() == Some(Agent::Copilot.name()))

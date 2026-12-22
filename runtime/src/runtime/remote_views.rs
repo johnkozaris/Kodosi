@@ -26,6 +26,8 @@ pub(super) struct View {
     actions: HashSet<String>,
     terminal: Option<RemoteTerminal>,
     link: Link,
+    /// Whether its session told about itself over this connection.
+    heard: bool,
     pub(super) stalled: bool,
     pub(super) direct: bool,
     phase: Phase,
@@ -93,8 +95,14 @@ impl View {
         self.terminal().is_none() || self.link == Link::Paused
     }
 
+    /// Its session tells about itself. Says whether it did so before over this connection.
+    pub(super) fn hears_again(&mut self) -> bool {
+        std::mem::replace(&mut self.heard, true)
+    }
+
     fn linked(&mut self, link: Link) {
         self.link = link;
+        self.heard = false;
         self.stalled = false;
         self.direct = false;
     }
