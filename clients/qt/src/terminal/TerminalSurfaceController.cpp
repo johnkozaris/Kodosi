@@ -6,32 +6,27 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <utility>
 
 namespace kodosi {
-
 namespace {
-    QString failureWords(const std::int32_t code)
-    {
-        std::array<char, KODOSI_FAILURE_WORDS_BYTES> words {};
-        if (kodosi_failure_words(code, words.data(), words.size()) != 1) {
-            return {};
-        }
-        return QString::fromUtf8(words.data());
-    }
+
+constexpr std::chrono::seconds checkpointWait { 15 };
+
+QString failureWords(std::int32_t code)
+{
+    std::array<char, KODOSI_FAILURE_WORDS_BYTES> words {};
+    return kodosi_failure_words(code, words.data(), words.size()) == 1 ? QString::fromUtf8(words.data()) : QString {};
+}
+
 }
 
 TerminalSurfaceController::TerminalSurfaceController(
-    TerminalSessionRegistry& registry,
-    RuntimeBridge& runtime,
-    SessionCatalogModel& sessions,
-    const int checkpointTimeoutMs,
-    QObject* parent)
-    : QObject(parent)
-    , m_registry(registry)
+    TerminalSessionRegistry& registry, RuntimeBridge& runtime, SessionCatalogModel& sessions)
+    : m_registry(registry)
     , m_runtime(runtime)
     , m_sessions(sessions)
-    , m_checkpointTimeoutMs(checkpointTimeoutMs)
 {
     m_attachmentRetryTimer.setSingleShot(true);
     m_attachmentRetryTimer.setInterval(250);
@@ -251,7 +246,7 @@ void TerminalSurfaceController::armCheckpointTimeout(Binding& binding)
             emit attachmentRejected(view, late->sessionId, tr("The terminal's screen did not arrive in time."));
         }
     });
-    timer->start(m_checkpointTimeoutMs);
+    timer->start(checkpointWait);
 }
 
 void TerminalSurfaceController::cancelCheckpointTimeout(Binding& binding)
