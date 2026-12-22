@@ -27,6 +27,9 @@ private const val TICK_MILLIS = 100L
 private const val PAUSE_MILLIS = 6_000L
 private const val IDLE_MILLIS = 30_000L
 
+// The first dictation may have to wait until its speech model is downloaded.
+private const val START_MILLIS = 120_000L
+
 @Stable
 internal class ChatTalk(private val context: Context, private val keep: (String) -> Unit) {
     var on by mutableStateOf(false)
@@ -58,6 +61,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
     private var voice = TalkVoice()
     private var lastSound = 0L
     private var lastWord = 0L
+    private var patience = START_MILLIS
     private val hearing = SpeechHearing(context, Heard())
     private var cloud: SonioxHearing? = null
     val usingSoniox: Boolean get() = cloud != null
@@ -72,6 +76,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
         words = HeardWords()
         lastWord = SystemClock.uptimeMillis()
         lastSound = lastWord
+        patience = START_MILLIS
         val speech = context.speechAccount
         val revision = speech.active
         if (revision == null) {
@@ -93,7 +98,7 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
         if (cloud == null) hearing.tick(now)
         if (!on) return
         val paused = !words.isEmpty && now - lastSound >= PAUSE_MILLIS
-        if (paused || now - lastWord >= IDLE_MILLIS) {
+        if (paused || now - lastWord >= patience) {
             finish(if (listening) null else TalkNote.FAILED)
         }
     }
@@ -124,7 +129,9 @@ internal class ChatTalk(private val context: Context, private val keep: (String)
         override fun listening(listens: Boolean) {
             if (!on) return
             listening = listens
-            if (listens) lastWord = SystemClock.uptimeMillis()
+            if (!listens) return
+            lastWord = SystemClock.uptimeMillis()
+            patience = IDLE_MILLIS
         }
 
         override fun level(rmsdB: Float) {
