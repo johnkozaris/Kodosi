@@ -27,6 +27,8 @@ export interface Options {
   preferences?: Preferences;
   language?: string;
   ready?(): void;
+  /** What was typed before `leave` has reached the file, or there is no connection to it. */
+  left?(): void;
   render?: boolean;
 }
 
@@ -34,11 +36,12 @@ export interface View {
   attach(pipe: Pipe): void;
   detach(): void;
   selection(): string;
+  leave(): Promise<void>;
   restyle(theme: Theme): void;
   prefer(preferences: Preferences): void;
 }
 
-type FileEditor = Editor & Pictures & { selection(): string };
+type FileEditor = Editor & Pictures & { selection(): string; leave?(): Promise<void> };
 type EditorFactory = (element: HTMLElement, client: Client) => FileEditor;
 
 async function factoryOf(kind: Kind): Promise<EditorFactory> {
@@ -115,6 +118,11 @@ export function mount(element: HTMLElement, options: Options): View & Pictures {
       else waitingPipe = null;
     },
     selection: () => editor?.selection() ?? "",
+    async leave() {
+      await editor?.leave?.();
+      await client.settled();
+      options.left?.();
+    },
     restyle: (theme) => setTheme(element, theme),
     prefer: (preferences) => setPreferences(element, options, preferences),
     pictures: () => editor?.pictures() ?? Promise.resolve(0),
@@ -140,6 +148,7 @@ function hosted(options: Options, post: (frame: string) => void) {
     },
     detach: view.detach,
     selection: view.selection,
+    leave: () => void view.leave().catch(console.error),
     pictures: view.pictures,
     picture: view.picture,
     restyle: view.restyle,

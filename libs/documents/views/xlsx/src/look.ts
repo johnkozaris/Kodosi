@@ -48,6 +48,9 @@ function bare(color: string): string {
   return color.replace(/^#/, "").toUpperCase();
 }
 
+// The sheet library at times gives its own ink to what is typed. No one chose it.
+const LIBRARY_INK = "1B1C1F";
+
 export function toUniver(look: Look): IStyleData {
   const style: IStyleData = {};
   if (look.bold) style.bl = BooleanNumber.TRUE;
@@ -73,7 +76,8 @@ export function fromUniver(style: IStyleData): Look {
   if (style.it) look.italic = true;
   if (style.ul?.s) look.underline = true;
   if (style.st?.s) look.strike = true;
-  if (style.cl?.rgb) look.color = bare(style.cl.rgb);
+  const color = style.cl?.rgb && bare(style.cl.rgb);
+  if (color && color !== LIBRARY_INK) look.color = color;
   if (style.fs) look.size = style.fs;
   if (style.ff) look.font = style.ff;
   if (style.bg?.rgb) look.fill = bare(style.bg.rgb);

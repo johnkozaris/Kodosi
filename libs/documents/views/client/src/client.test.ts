@@ -128,6 +128,42 @@ test("a batch that the document took goes once, and what came after it goes on t
   expect(editor.dropped).toBe(false);
 });
 
+test("a page that is left waits until the file has its last edit, or the connection is gone", async () => {
+  const editor = new OutboxEditor();
+  const client = new Client();
+  client.use(editor);
+  const pipe = new TestPipe();
+  client.attach(pipe);
+  await pipe.deliver(joined(0));
+  const join = pipe.sent[0];
+  const id = join?.type === "join" ? join.client : "";
+  const answer = (seq: number): ToClient => ({
+    type: "changed",
+    author: "Ana",
+    client: id,
+    seq,
+    rev: seq,
+    body: {},
+  });
+  editor.outbox.add("first");
+  const sent = client.pull();
+  editor.outbox.add("last");
+  await sent;
+  let left = 0;
+  const leave = () => client.settled().then(() => left++);
+  const leaving = leave();
+  await pipe.deliver(answer(1));
+  while (pipe.sent.length < 3) await Bun.sleep(0);
+  expect(left).toBe(0);
+  await pipe.deliver(answer(2));
+  await leaving;
+  editor.outbox.add("unsent");
+  const gone = leave();
+  client.detach();
+  await gone;
+  expect(left).toBe(2);
+});
+
 test("a reconnect clears absent peers and restores the last cursor only on the same document", async () => {
   const editor = new OutboxEditor();
   const client = new Client();

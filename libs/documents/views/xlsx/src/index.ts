@@ -609,6 +609,11 @@ class XlsxEditor implements Editor, Pictures {
     }
   }
 
+  // What is being typed in a cell counts once the sheet is left, as it does when another cell is chosen.
+  async leave(): Promise<void> {
+    if (this.editing) await this.univer?.univerAPI.getActiveWorkbook()?.endEditingAsync();
+  }
+
   private sendPlace(): void {
     if (!this.here) return;
     this.placeWaits = this.held.length > 0 || this.outbox.unanswered().some(movesLines);

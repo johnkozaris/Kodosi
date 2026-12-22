@@ -56,6 +56,7 @@ export class Client {
   private placeTimer: ReturnType<typeof setTimeout> | undefined;
   private nextPlace: { rev: number; body: ToDocumentBody } | undefined;
   private placeSentAt = Number.NEGATIVE_INFINITY;
+  private readonly settling: (() => void)[] = [];
   private readonly ready: () => void;
 
   constructor(ready: () => void = () => {}) {
@@ -97,6 +98,7 @@ export class Client {
   detach(): void {
     this.connection = undefined;
     this.cancelPlace();
+    this.settle();
     if (this.peers.size) {
       this.peers.clear();
       this.showPeers();
@@ -264,15 +266,31 @@ export class Client {
       this.reload();
       return;
     }
-    if (!this.canEdit || this.waitingSeq !== null || this.connection.sending.encodingChange) return;
-    const body = this.editor?.batch();
-    if (body === null || body === undefined) return;
+    if (this.waitingSeq !== null || this.connection.sending.encodingChange) return;
+    const body = this.canEdit ? this.editor?.batch() : null;
+    if (body === null || body === undefined) {
+      this.settle();
+      return;
+    }
     return this.send({
       type: "change",
       seq: this.confirmedSeq + 1,
       base: this.rev,
       body: body as ToDocumentBody,
     });
+  }
+
+  /** The file has every change that was made here, or there is no connection to wait for. */
+  settled(): Promise<void> {
+    if (!this.connection) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.settling.push(resolve);
+      this.pull();
+    });
+  }
+
+  private settle(): void {
+    for (const resolve of this.settling.splice(0)) resolve();
   }
 
   place(body: unknown): void {

@@ -14,6 +14,15 @@
   inset: 0;
 }
 
+/* In the dark, the sheet library gives Cancel the green and Confirm the red. */
+.univer-dark [data-u-comp="formula-bar-actions"] > .univer-cursor-pointer:nth-child(1) {
+  color: var(--univer-red-400) !important;
+}
+
+.univer-dark [data-u-comp="formula-bar-actions"] > .univer-cursor-pointer:nth-child(2) {
+  color: var(--univer-green-400) !important;
+}
+
 .xlsx-marks {
   position: absolute;
   inset: 0;

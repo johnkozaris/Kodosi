@@ -42,6 +42,7 @@ QtObject {
         const shown = pages[name];
         if (!shown || shown.parent !== place)
             return;
+        shown.leave();
         shown.anchors.fill = undefined;
         shown.parent = parking;
         parked = parked.filter(other => other !== name).concat([name]);

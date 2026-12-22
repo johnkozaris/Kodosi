@@ -31,10 +31,12 @@ import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.ViewHost
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -169,6 +171,8 @@ internal class DocumentPage(
         private set
     private var live = false
     private var joining: Job? = null
+    private var leaving: Job? = null
+    private var left = CompletableDeferred<Unit>()
     private var preferences: JsonObject = fields()
 
     init {
@@ -187,9 +191,10 @@ internal class DocumentPage(
         }
     }
 
-    override fun options() = "kind: ${JsonPrimitive(kind)}, preferences: $preferences"
+    override fun options() = "kind: ${JsonPrimitive(kind)}, preferences: $preferences, left: () => tell('left')"
 
     override fun receive(message: JsonObject) {
+        if (message.string("type") == "left") left.complete(Unit)
         if (message.string("type") != "frame") return
         message.string("data")?.takeIf { it.length <= 90_000_000 }?.let {
             runCatching { Base64.getDecoder().decode(it) }.getOrNull()?.let(link::send)
@@ -231,18 +236,25 @@ internal class DocumentPage(
 
     fun resume() {
         if (closed) return
+        leaving?.cancel()
         live = true
         if (!stopped) web.onResume()
         join()
     }
 
     fun pause() {
-        if (closed) return
+        if (closed || !live) return
         live = false
         joining?.cancel()
-        link.detach()
-        call("detach()")
-        if (!stopped) web.onPause()
+        left = CompletableDeferred()
+        call("leave()")
+        leaving = scope.launch {
+            // What was typed last is still on its way to the file.
+            if (ready) withTimeoutOrNull(LEAVING_MILLIS) { left.await() }
+            link.detach()
+            call("detach()")
+            if (!stopped) web.onPause()
+        }
     }
 
     private fun join() {
@@ -278,11 +290,13 @@ internal class DocumentPage(
     override fun close() {
         if (closed) return
         joining?.cancel()
+        leaving?.cancel()
         link.close()
         super.close()
     }
 
     private companion object {
+        const val LEAVING_MILLIS = 3_000L
         const val POLICY =
             "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; " +
                 "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +

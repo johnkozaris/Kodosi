@@ -27,6 +27,10 @@ EditorWebView {
           page.started();
         });`
 
+    // What is being typed counts once its page is left.
+    function leave(): void {
+        runJavaScript("window.documentHost?.leave()", WebEngineScript.MainWorld);
+    }
     function selection(done: var): void {
         runJavaScript("window.documentHost ? window.documentHost.selection() : ''", WebEngineScript.MainWorld,
             words => done(typeof words === "string" ? words : ""));

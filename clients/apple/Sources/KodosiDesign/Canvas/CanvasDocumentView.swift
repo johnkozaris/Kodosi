@@ -7,6 +7,9 @@ struct CanvasDocumentView: View {
     @Environment(\.self) private var environment
     @Environment(\.openURL) private var openURL
     @Environment(\.onScreen) private var onScreen
+    #if os(iOS)
+        @Environment(\.scenePhase) private var scenePhase
+    #endif
     @AppStorage(DocumentViewers.storageKey) private var viewers = DocumentViewers()
     let session: String
     let item: CanvasItem
@@ -61,8 +64,12 @@ struct CanvasDocumentView: View {
             page = nil
         }
         .onChange(of: onScreen) { _, onScreen in page?.watch(onScreen) }
-        .onChange(of: look) { _, look in page?.restyle(look) }
-        .onChange(of: viewers.preferences(for: view)) { _, preferences in page?.prefer(preferences) }
+        #if os(iOS)
+            // The system may end the app while it is away.
+            .onChange(of: scenePhase) { _, phase in if phase == .background { page?.leave() } }
+        #endif
+            .onChange(of: look) { _, look in page?.restyle(look) }
+            .onChange(of: viewers.preferences(for: view)) { _, preferences in page?.prefer(preferences) }
     }
 
     private var look: [String: String] {
@@ -129,6 +136,7 @@ public final class CanvasDocumentPages {
     }
 
     fileprivate func leave(_ page: CanvasDocumentPage) {
+        page.leave()
         guard let index = pages.firstIndex(where: { $0.page === page }) else {
             page.close()
             return
@@ -237,6 +245,12 @@ final class CanvasDocumentPage {
     func selectedWords() async -> String? {
         let words = try? await page.callJavaScript("return documentHost.selection()", contentWorld: .page) as? String
         return words?.isEmpty == false ? words : nil
+    }
+
+    /// What is being typed counts once its page is left.
+    func leave() {
+        guard hosted else { return }
+        Task { _ = try? await page.callJavaScript("documentHost.leave()", contentWorld: .page) }
     }
 
     func close() {
