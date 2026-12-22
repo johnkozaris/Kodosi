@@ -24,6 +24,10 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 
 const ORIGIN: &str = "https://kodosi.invalid/";
 const BINDING: &str = "kodosiHost";
+/// The page shows files that others wrote, so it loads only what its folder and those files hold.
+const POLICY: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; \
+    style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; \
+    connect-src 'self'; form-action 'none'; base-uri 'none'";
 const MESSAGES: usize = 256;
 const MOST_SIDE: u32 = 8192;
 const RESIZE_LIMIT: Duration = Duration::from_secs(5);
@@ -228,7 +232,10 @@ async fn answer_of(folder: &Path, params: &Value) -> Value {
         (Some(path), Some(body)) => json!({
             "requestId": request,
             "responseCode": 200,
-            "responseHeaders": [{ "name": "Content-Type", "value": kind_of(&path) }],
+            "responseHeaders": [
+                { "name": "Content-Type", "value": kind_of(&path) },
+                { "name": "Content-Security-Policy", "value": POLICY },
+            ],
             "body": BASE64.encode(body),
         }),
         _ => json!({ "requestId": request, "responseCode": 404 }),
