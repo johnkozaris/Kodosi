@@ -7,8 +7,7 @@
     "sha256": "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
   },
   "artifacts": {
-    "static": "Vendor/GhosttyVt/linux-x86_64/lib/libghostty-vt.a",
-    "shared": "Vendor/GhosttyVt/linux-x86_64/lib/libghostty-vt.so.1.1.0"
+    "static": "Vendor/GhosttyVt/linux-x86_64/lib/libghostty-vt.a"
   },
   "components": [
     {

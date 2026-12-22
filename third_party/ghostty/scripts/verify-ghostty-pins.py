@@ -413,9 +413,7 @@ class Verifier:
                 f"GHOSTTY_ANDROID_NDK_VERSION in {build.label}",
             )
         self.verify_archive(record, "vt_archive_sha256", layout, folder / "lib" / "libghostty-vt.a")
-        # Git for Windows checks out symlinks as plain files, which changes the folder digest.
-        if os.name != "nt":
-            record.expect("vt_artifact_sha256", measure_folder(folder), f"the digest of {label(folder)}")
+        record.expect("vt_artifact_sha256", measure_folder(folder), f"the digest of {label(folder)}")
         if self.patched_source is not None:
             self.expect_build_inputs(
                 record, self.build_inputs(commit), "vt-build-options.sh", *(build.value(key) for key in values.values())
