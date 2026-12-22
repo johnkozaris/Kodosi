@@ -658,13 +658,13 @@ pub(crate) enum RemoteUpdate {
 pub(crate) struct RemoteConnection {
     pub session: RemoteSession,
     pub updates: mpsc::Receiver<RemoteUpdate>,
-    commands: mpsc::Sender<terminal_connections::RemoteRequest>,
+    commands: mpsc::Sender<RemoteRequest>,
     cancellation: tokio_util::sync::CancellationToken,
 }
 
 #[derive(Clone)]
 pub(crate) struct RemoteControl {
-    commands: mpsc::Sender<terminal_connections::RemoteRequest>,
+    commands: mpsc::Sender<RemoteRequest>,
     cancellation: tokio_util::sync::CancellationToken,
 }
 
@@ -682,24 +682,44 @@ impl RemoteConnection {
 }
 
 impl RemoteControl {
-    pub(crate) async fn send_control(&self, control: TerminalControl) -> Result<Value> {
+    fn tell(&self, request: RemoteRequest) -> Result<()> {
         if self.cancellation.is_cancelled() {
             return Err(Error::Closed);
         }
-        let (reply, response) = oneshot::channel();
         self.commands
-            .try_send(terminal_connections::RemoteRequest::Control { control, reply })
+            .try_send(request)
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => Error::Busy,
                 mpsc::error::TrySendError::Closed(_) => Error::Closed,
-            })?;
-        tokio::select! {
-            biased;
-            result=tokio::time::timeout(CONTROL_TIMEOUT, response)=>
-                result.map_err(|_|Error::Text(text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")))?
-                    .map_err(|_|unconfirmed())?,
-            ()=self.cancellation.cancelled()=>Err(unconfirmed()),
+            })
+    }
+
+    /// Queues the request now, and waits for its answer later. `Closed` and `Busy` say that
+    /// nothing was sent.
+    fn ask<T: Send>(
+        &self,
+        request: RemoteRequest,
+        answer: oneshot::Receiver<T>,
+        within: Duration,
+    ) -> impl Future<Output = Result<T>> + Send + use<T> {
+        let asked = self.tell(request);
+        let ended = self.cancellation.clone();
+        async move {
+            asked?;
+            tokio::select! {
+                biased;
+                answer = tokio::time::timeout(within, answer) => answer
+                    .map_err(|_| Error::Text(text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")))?
+                    .map_err(|_| unconfirmed()),
+                () = ended.cancelled() => Err(unconfirmed()),
+            }
         }
+    }
+
+    pub(crate) async fn send_control(&self, control: TerminalControl) -> Result<Value> {
+        let (reply, answer) = oneshot::channel();
+        let request = RemoteRequest::Control { control, reply };
+        self.ask(request, answer, CONTROL_TIMEOUT).await?
     }
 
     pub(crate) fn open_pipe(
@@ -719,27 +739,13 @@ impl RemoteControl {
     }
 
     pub(crate) fn delivered(&self) -> impl Future<Output = Result<()>> + Send + use<> {
-        let (reply, response) = oneshot::channel();
-        let admission = if self.cancellation.is_cancelled() {
-            Err(unconfirmed())
-        } else {
-            self.commands
-                .try_send(terminal_connections::RemoteRequest::Delivered { reply })
-                .map_err(|error| match error {
-                    mpsc::error::TrySendError::Full(_) => Error::Busy,
-                    mpsc::error::TrySendError::Closed(_) => unconfirmed(),
-                })
-        };
-        let cancellation = self.cancellation.clone();
+        let (reply, answer) = oneshot::channel();
+        let asked = self.ask(RemoteRequest::Delivered { reply }, answer, CONTROL_TIMEOUT);
         async move {
-            admission?;
-            tokio::select! {
-                biased;
-                result = tokio::time::timeout(CONTROL_TIMEOUT, response) => result
-                    .map_err(|_| Error::Text(text!("The session's computer did not confirm the operation, and Kodosi did not send it again.")))?
-                    .map_err(|_| unconfirmed()),
-                () = cancellation.cancelled() => Err(unconfirmed()),
-            }
+            asked.await.map_err(|error| match error {
+                Error::Closed => unconfirmed(),
+                error => error,
+            })
         }
     }
 
@@ -748,39 +754,21 @@ impl RemoteControl {
         file: crate::terminal::SentFile,
         to: FileUse,
     ) -> impl Future<Output = Result<Option<String>>> + Send + use<> {
-        const LOST: &str = "The connection to the other computer was lost, so the file did not arrive. Send it again.";
-        let (reply, response) = oneshot::channel();
-        let admission = if self.cancellation.is_cancelled() {
-            Err(invalid(LOST))
-        } else {
-            self.commands
-                .try_send(terminal_connections::RemoteRequest::File { file, to, reply })
-                .map_err(|error| match error {
-                    mpsc::error::TrySendError::Full(_) => Error::Busy,
-                    mpsc::error::TrySendError::Closed(_) => invalid(LOST),
-                })
-        };
-        let cancellation = self.cancellation.clone();
+        let (reply, answer) = oneshot::channel();
+        let request = RemoteRequest::File { file, to, reply };
+        let asked = self.ask(request, answer, Duration::MAX);
         async move {
-            admission?;
-            tokio::select! {
-                biased;
-                result = response => result.map_err(|_| invalid(LOST))?,
-                () = cancellation.cancelled() => Err(invalid(LOST)),
-            }
+            asked.await.map_err(|error| match error {
+                Error::Busy => error,
+                _ => invalid(
+                    "The connection to the other computer was lost, so the file did not arrive. Send it again.",
+                ),
+            })?
         }
     }
 
     pub(crate) async fn request_checkpoint(&self) -> Result<()> {
-        if self.cancellation.is_cancelled() {
-            return Err(Error::Closed);
-        }
-        self.commands
-            .try_send(terminal_connections::RemoteRequest::Checkpoint)
-            .map_err(|error| match error {
-                mpsc::error::TrySendError::Full(_) => Error::Busy,
-                mpsc::error::TrySendError::Closed(_) => Error::Closed,
-            })
+        self.tell(RemoteRequest::Checkpoint)
     }
 }
 
@@ -799,6 +787,7 @@ pub(crate) type PublishedStatus = tokio::sync::watch::Receiver<TerminalStatus>;
 pub(crate) use backend_client::NotesServer;
 #[cfg(test)]
 pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
+use terminal_connections::RemoteRequest;
 pub(crate) use terminal_connections::{CONTROL_TIMEOUT, RECONNECT_WAIT, STABLE_CONNECTION};
 pub(crate) use wire::FileUse;
 pub(crate) use wire::{Elsewhere, End as TerminalEnd, TerminalNotice};
