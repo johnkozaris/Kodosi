@@ -86,12 +86,12 @@ pub(crate) fn apply(
                     )));
                 }
             }
-            let steps =
-                ops::to_steps(&model.doc, &ops, track, &author).map_err(Refused::Invalid)?;
+            let steps = ops::to_steps(&model.doc, &ops, track.then_some(author.as_str()))
+                .map_err(Refused::Invalid)?;
             (steps, BTreeMap::new(), BTreeMap::new())
         }
         Change::Merge { ops, keep, sources } => {
-            let steps = ops::merge_steps(&model.doc, &ops).map_err(Refused::Invalid)?;
+            let steps = ops::to_steps(&model.doc, &ops, None).map_err(Refused::Invalid)?;
             if steps.is_empty() {
                 return Ok(Change::Steps {
                     steps,
@@ -233,7 +233,7 @@ pub(crate) fn compare(from: &Model, to: &Model) -> Vec<Change> {
             let id = block_id(&from_blocks[from_at])
                 .unwrap_or_default()
                 .to_owned();
-            anchor = Some(id.clone());
+            anchor = block_id(node).map(str::to_owned);
             ops.push(Op::ReplaceBlock {
                 block: id,
                 node: add_piece(node, node.to_json(schema())),

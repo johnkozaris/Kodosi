@@ -282,9 +282,9 @@ fn block_start(doc: &Node, block: &str) -> Option<(usize, Node)> {
     None
 }
 
-fn end_after(doc: &Node, after: Option<&str>) -> Result<usize, String> {
+fn end_after(doc: &Node, after: Option<&str>, default: usize) -> Result<usize, String> {
     let Some(after) = after else {
-        return Ok(doc.content().size());
+        return Ok(default);
     };
     let (start, node) =
         block_start(doc, after).ok_or_else(|| format!("There is no block {after}."))?;
@@ -571,7 +571,7 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
             Ok(steps)
         }
         Op::InsertParagraph { text, after, style } => {
-            let position = end_after(doc, after.as_deref())?;
+            let position = end_after(doc, after.as_deref(), doc.content().size())?;
             let id = new_id(doc, taken);
             let node = paragraph_of(text, style.as_deref(), Some(&id), by)?;
             Ok(vec![insert_step(position, node)])
@@ -630,7 +630,7 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
             if rows.is_empty() || rows.iter().any(Vec::is_empty) {
                 return Err("A table needs cells.".to_owned());
             }
-            let position = end_after(doc, after.as_deref())?;
+            let position = end_after(doc, after.as_deref(), doc.content().size())?;
             Ok(vec![insert_step(
                 position,
                 table_of(rows, &new_id(doc, taken))?,
@@ -671,7 +671,8 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
             }])
         }
         Op::InsertBlock { after, node } => {
-            let position = end_after(doc, after.as_deref())?;
+            // An outside writer with no preceding block inserted at the start.
+            let position = end_after(doc, after.as_deref(), 0)?;
             let node = Node::from_json(schema(), node).map_err(|failed| failed.0)?;
             Ok(vec![insert_step(position, node)])
         }
@@ -835,47 +836,12 @@ fn end_removal(doc: &Node, at: usize, name: &str) -> Result<Vec<Step>, String> {
     }])
 }
 
-pub(crate) fn to_steps(
-    doc: &Node,
-    ops: &[Op],
-    track: bool,
-    author: &str,
-) -> Result<Vec<Value>, String> {
-    let by = track.then(|| by(author));
+pub(crate) fn to_steps(doc: &Node, ops: &[Op], author: Option<&str>) -> Result<Vec<Value>, String> {
+    let by = author.map(by);
     let mut doc = doc.clone();
     let mut all = Vec::new();
     for (taken, op) in ops.iter().enumerate() {
         for step in op_steps(&doc, op, by.as_ref(), taken)? {
-            let json = step.to_json(schema());
-            let (next, _) =
-                run_steps(&doc, std::slice::from_ref(&json)).map_err(|failed| failed.0)?;
-            doc = next;
-            all.push(json);
-        }
-    }
-    Ok(all)
-}
-
-pub(crate) fn merge_steps(doc: &Node, ops: &[Op]) -> Result<Vec<Value>, String> {
-    let mut doc = doc.clone();
-    let mut all = Vec::new();
-    for (taken, op) in ops.iter().enumerate() {
-        let steps = match op_steps(&doc, op, None, taken) {
-            Ok(steps) => steps,
-            Err(_) => match op {
-                Op::InsertBlock { node, .. } => op_steps(
-                    &doc,
-                    &Op::InsertBlock {
-                        after: None,
-                        node: node.clone(),
-                    },
-                    None,
-                    taken,
-                )?,
-                _ => continue,
-            },
-        };
-        for step in steps {
             let json = step.to_json(schema());
             let (next, _) =
                 run_steps(&doc, std::slice::from_ref(&json)).map_err(|failed| failed.0)?;

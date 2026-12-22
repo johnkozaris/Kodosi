@@ -353,6 +353,30 @@ fn text_with_characters_that_xml_cannot_hold_saves_a_file_that_opens() {
 }
 
 #[test]
+fn outside_insertions_keep_their_position_at_the_start_and_after_a_replacement() {
+    let source = docx_file(THREE);
+    let incoming = docx_file(&format!(
+        "<w:p><w:r><w:t>Intro</w:t></w:r></w:p>{}",
+        THREE.replace("and plain", "and changed").replace(
+            "<w:p><w:r><w:t>Last",
+            "<w:p><w:r><w:t>Added</w:t></w:r></w:p><w:p><w:r><w:t>Last",
+        )
+    ));
+    let mut model = read(&source);
+    let written = read(&incoming);
+    for change in Docx::compare(&model, &written) {
+        applied(&mut model, change).unwrap();
+    }
+    let texts = |model: &Model| {
+        blocks(model)
+            .into_iter()
+            .map(|block| block["text"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&read(&saved(&model, &incoming))), texts(&written));
+}
+
+#[test]
 fn a_merge_keeps_a_persons_edit_and_the_writers_bytes() {
     let file = docx_file(THREE);
     let mut model = read(&file);
