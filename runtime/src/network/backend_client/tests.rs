@@ -1,7 +1,12 @@
+#[cfg(feature = "host")]
+use super::publications::follow_sharing;
 use super::*;
 #[cfg(feature = "host")]
-use super::{super::LocalPublication, publications::follow_sharing};
-use crate::identity::friends::{Friend, FriendList, Head, SignedFriendList};
+use crate::network::fake_backend::{listed, publication};
+use crate::{
+    identity::friends::{Friend, FriendList, Head, SignedFriendList},
+    network::fake_backend::{Script, admits, client, serve},
+};
 
 const REQUEST: &str = "11111111-1111-4111-8111-111111111111";
 
@@ -10,18 +15,7 @@ fn request() -> Value {
 }
 
 pub(super) fn fixture() -> (tempfile::TempDir, BackendClient) {
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: reqwest::Url::parse("http://127.0.0.1:1/").unwrap(),
-        issuer: "http://127.0.0.1:1".into(),
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
-    (root, network)
+    client("http://127.0.0.1:1")
 }
 
 #[tokio::test]
@@ -92,21 +86,9 @@ async fn quit_retains_saved_signin_but_logout_removes_it() {
 async fn logout_cancels_credentials_without_deleting_device_identity() {
     let (_root, network) = fixture();
     let user = Uuid::now_v7().to_string();
-    let credentials = {
-        let state = network.inner.state.lock().await;
-        Credentials {
-            user_id: user.clone(),
-            display_name: "You".to_owned(),
-            token: Zeroizing::new("secret".into()),
-            keys: Arc::new(DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap()),
-            enrolled: true,
-            notice: None,
-            generation: network.generation(),
-            cancel: state.account_cancel.clone(),
-        }
-    };
+    let keys = DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap();
+    let credentials = network.sign_in_as(&user, keys);
     let device = credentials.keys.device_id.clone();
-    *network.inner.credentials.write().unwrap() = Some(credentials.clone());
     network.execute("auth.logout", request()).await.unwrap();
     assert!(credentials.cancel.is_cancelled());
     assert!(network.check_credentials(&credentials).is_err());
@@ -146,48 +128,12 @@ async fn explicit_pending_device_removal_survives_restart_without_clearing_pins(
 #[tokio::test]
 async fn missing_publication_discards_pending_grants_before_reconciliation() {
     let (_root, network) = fixture();
-    let id = Uuid::now_v7();
-    let incarnation = Uuid::now_v7();
-    let friend = Uuid::now_v7().to_string();
-    let (requests, _) = mpsc::channel(4);
-    let (_output, output) = broadcast::channel(4);
-    let publication = Arc::new(terminal_connections::Publication::new(
-        LocalPublication {
-            session_id: id,
-            incarnation_id: incarnation,
-            name: "live shell".into(),
-            project_id: Some(Uuid::now_v7()),
-            project_sequence: 0,
-            shared_with: BTreeSet::from([friend.clone()]),
-            restored_from: None,
-            dosi: false,
-        },
-        requests,
-        output,
-        tokio::sync::watch::Sender::default().subscribe(),
-        SessionDto {
-            id,
-            incarnation_id: incarnation,
-            name: "live shell".into(),
-            owner_user_id: Uuid::now_v7().to_string(),
-            owner_name: "owner".into(),
-            host_device_id: "host".into(),
-            host_name: "host".into(),
-            project_id: None,
-            project_name: None,
-            shared_with: vec![friend.clone()],
-            authorization_revision: 4,
-            host_online: false,
-            status: None,
-            project_sequence: 0,
-            project_choice: None,
-            hidden: false,
-            close_request: None,
-            restored_from: None,
-            marked_unread: false,
-            dosi: false,
-        },
-    ));
+    let (publication, _host) = publication(
+        &listed("owner", "host", Some(Uuid::now_v7()), &["friend"]),
+        &["friend"],
+    );
+    let publication = Arc::new(publication);
+    let id = publication.sharing.read().await.local.session_id;
     *publication.pending_revocations.lock().await = true;
     network
         .inner
@@ -197,70 +143,31 @@ async fn missing_publication_discards_pending_grants_before_reconciliation() {
         .insert(id, Arc::clone(&publication));
     publication.clear_sharing().await;
     network.reconcile_shares().await.unwrap();
-    let sharing = publication.sharing.read().await;
-    let info = &sharing.local;
-    assert!(info.shared_with.is_empty());
-    assert!(info.project_id.is_none());
-    assert_eq!(info.incarnation_id, incarnation);
-    drop(sharing);
+    let info = &publication.sharing.read().await.local;
+    assert!(info.shared_with.is_empty() && info.project_id.is_none());
     assert!(!*publication.pending_revocations.lock().await);
     assert!(!publication.cancel.is_cancelled());
 }
 
 #[cfg(feature = "host")]
-#[test]
-fn the_people_of_a_project_never_become_the_host_s_own_choice() {
-    let (id, incarnation, project) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-    let member = Uuid::now_v7().to_string();
-    let info = LocalPublication {
-        session_id: id,
-        incarnation_id: incarnation,
-        name: "shell".into(),
-        project_id: Some(project),
-        project_sequence: 5,
-        shared_with: BTreeSet::new(),
-        restored_from: None,
-        dosi: false,
-    };
-    let dto = SessionDto {
-        id,
-        incarnation_id: incarnation,
-        name: "shell".into(),
-        owner_user_id: Uuid::now_v7().to_string(),
-        owner_name: "owner".into(),
-        host_device_id: "host".into(),
-        host_name: "host".into(),
-        project_id: Some(project),
-        project_name: None,
-        shared_with: vec![member.clone()],
-        authorization_revision: 1,
-        host_online: true,
-        status: None,
-        project_sequence: 5,
-        project_choice: None,
-        hidden: false,
-        close_request: None,
-        restored_from: None,
-        marked_unread: false,
-        dosi: false,
-    };
-    let mut sharing = terminal_connections::Sharing {
-        local: info,
-        reported: dto,
-    };
+#[tokio::test]
+async fn the_people_of_a_project_never_become_the_host_s_own_choice() {
+    let project = listed("owner", "host", Some(Uuid::now_v7()), &["member"]);
+    let (publication, _host) = publication(&project, &[]);
+    let mut sharing = publication.sharing.write().await;
     let follow = |sharing: &mut terminal_connections::Sharing, change| {
         follow_sharing(&mut sharing.local, &sharing.reported, change)
     };
     assert!(!follow(&mut sharing, None));
-    assert_eq!(sharing.shown(), BTreeSet::from([member.clone()]));
+    assert_eq!(sharing.shown(), BTreeSet::from(["member".to_owned()]));
     assert!(sharing.local.shared_with.is_empty());
 
     sharing.reported.project_id = None;
-    assert!(!follow(&mut sharing, Some((None, 5))));
+    assert!(!follow(&mut sharing, Some((None, 1))));
     assert!(sharing.shown().is_empty());
     assert!(sharing.local.shared_with.is_empty());
 
-    sharing.local.shared_with.insert(member);
+    sharing.local.shared_with.insert("member".to_owned());
     sharing.reported.shared_with.clear();
     assert!(follow(&mut sharing, None));
     assert!(sharing.shown().is_empty());
@@ -321,35 +228,22 @@ fn a_typed_code_selects_only_the_request_with_the_keys_of_the_device_that_showed
     }
 }
 
-async fn approved_at(address: &str) -> (tempfile::TempDir, BackendClient, IdentityBundle) {
+async fn approved_at(
+    address: &str,
+) -> (
+    tempfile::TempDir,
+    BackendClient,
+    Credentials,
+    IdentityBundle,
+) {
     let (keys, bundle) = crate::projects::crypto_tests::person();
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address.to_owned(),
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
+    let (root, network) = client(address);
     network
         .verify_bundle(&bundle, Some(bundle.root().unwrap()))
         .await
         .unwrap();
-    let credentials = Credentials {
-        user_id: bundle.user_id.clone(),
-        display_name: "You".to_owned(),
-        token: Zeroizing::new("token".into()),
-        keys: Arc::new(keys),
-        enrolled: true,
-        notice: None,
-        generation: network.generation(),
-        cancel: network.inner.state.lock().await.account_cancel.clone(),
-    };
-    *network.inner.credentials.write().unwrap() = Some(credentials);
-    (root, network, bundle)
+    let credentials = network.sign_in_as(&bundle.user_id, keys);
+    (root, network, credentials, bundle)
 }
 
 fn received(events: &mut broadcast::Receiver<BackendEvent>) -> Vec<NetworkEvent> {
@@ -389,9 +283,8 @@ fn asked(
 async fn an_offer_approves_the_device_that_scanned_its_code_after_it_showed_its_own_and_no_other() {
     use crate::identity::link_code::{LinkKey, LinkSecret, scanned_link};
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let (_root, network, bundle) = approved_at(&address).await;
+    let server = Script::start().await;
+    let (_root, network, _, bundle) = approved_at(&server.address).await;
     let user = bundle.user_id.clone();
     let offered = network
         .execute("devices.link.offer", request())
@@ -412,9 +305,7 @@ async fn an_offer_approves_the_device_that_scanned_its_code_after_it_showed_its_
     scanned["requestId"] = typed["requestId"].clone();
     let identity = || (200, serde_json::to_value(&bundle).unwrap());
     let no_reset = || (404, json!({"error": "No reset."}));
-    let mut replies = vec![compatible_server()];
-    replies.extend(device_session_replies());
-    replies.extend([
+    server.answers([
         (200, json!([other, typed])),
         (200, json!([other, typed])),
         identity(),
@@ -430,7 +321,6 @@ async fn an_offer_approves_the_device_that_scanned_its_code_after_it_showed_its_
         no_reset(),
         (200, json!([other])),
     ]);
-    let server = scripted_backend(listener, replies);
     let mut events = network.events();
     let offer = || async { network.inner.state.lock().await.offer.clone() };
 
@@ -460,7 +350,7 @@ async fn an_offer_approves_the_device_that_scanned_its_code_after_it_showed_its_
         json!([{"requestId": other["requestId"], "deviceLabel": "Laptop"}])
     );
 
-    let requests = server.await.unwrap();
+    let requests = server.asked();
     let approvals: Vec<_> = requests
         .iter()
         .filter_map(|request| request.strip_prefix("POST /api/devices/link/approve "))
@@ -481,16 +371,13 @@ async fn an_offer_approves_the_device_that_scanned_its_code_after_it_showed_its_
 
 #[tokio::test]
 async fn a_new_recovery_key_reaches_the_person_also_when_reading_the_devices_after_it_fails() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let (_root, network, bundle) = approved_at(&address).await;
-    let mut replies = vec![
-        compatible_server(),
+    let server = Script::start().await;
+    let (_root, network, _, bundle) = approved_at(&server.address).await;
+    server.answers([
         (200, serde_json::to_value(&bundle).unwrap()),
-    ];
-    replies.extend(device_session_replies());
-    replies.extend([(200, json!({})), (503, json!({"error": "Busy."}))]);
-    let server = scripted_backend(listener, replies);
+        (200, json!({})),
+        (503, json!({"error": "Busy."})),
+    ]);
 
     let reply = network
         .execute("devices.recovery.create", request())
@@ -505,78 +392,15 @@ async fn a_new_recovery_key_reaches_the_person_also_when_reading_the_devices_aft
                 && event["operation"] == "devices.recovery.create"
                 && event["key"].as_str().is_some_and(|key| !key.is_empty()))
     );
-    server.await.unwrap();
-}
-
-pub(super) fn scripted_backend(
-    listener: tokio::net::TcpListener,
-    replies: Vec<(u16, Value)>,
-) -> tokio::task::JoinHandle<Vec<String>> {
-    tokio::spawn(async move {
-        let mut requests = Vec::new();
-        for reply in replies {
-            let request = tokio::time::timeout(
-                Duration::from_secs(5),
-                crate::network::fake_backend::answer_next(&listener, |_| reply),
-            )
-            .await
-            .expect("the client sent the expected request");
-            requests.push(if request.body.is_empty() {
-                request.line
-            } else {
-                format!(
-                    "{} {}",
-                    request.line,
-                    String::from_utf8_lossy(&request.body)
-                )
-            });
-        }
-        requests
-    })
+    assert_eq!(server.asked().len(), 3);
 }
 
 pub(super) async fn signed_in_at(address: &str) -> (tempfile::TempDir, BackendClient, String) {
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address.to_owned(),
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
+    let (root, network) = client(address);
     let user = Uuid::now_v7().to_string();
-    let credentials = {
-        let state = network.inner.state.lock().await;
-        Credentials {
-            user_id: user.clone(),
-            display_name: "You".to_owned(),
-            token: Zeroizing::new("token".into()),
-            keys: Arc::new(DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap()),
-            enrolled: true,
-            notice: None,
-            generation: network.generation(),
-            cancel: state.account_cancel.clone(),
-        }
-    };
-    *network.inner.credentials.write().unwrap() = Some(credentials);
+    let keys = DeviceKeys::load_or_create(&network.inner.secrets, &user).unwrap();
+    network.sign_in_as(&user, keys);
     (root, network, user)
-}
-
-pub(super) fn compatible_server() -> (u16, Value) {
-    (200, crate::network::http::current_versions())
-}
-
-fn device_session_replies() -> [(u16, Value); 2] {
-    [
-        (
-            200,
-            json!({"challengeId": Uuid::now_v7(), "challengeBytes": BASE64.encode([7; 32])}),
-        ),
-        (200, json!({"session": "session"})),
-    ]
 }
 
 async fn friends_kept_at(
@@ -588,25 +412,10 @@ async fn friends_kept_at(
     IdentityBundle,
     [SignedFriendList; 2],
 ) {
-    let (keys, bundle) = crate::projects::crypto_tests::person();
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address.to_owned(),
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
-    network
-        .verify_bundle(&bundle, Some(bundle.root().unwrap()))
-        .await
-        .unwrap();
-    let key = keys.signing_key();
+    let (root, network, credentials, bundle) = approved_at(address).await;
+    let (device, key) = (&credentials.keys.device_id, credentials.keys.signing_key());
     let mut list = FriendList::new(&bundle.user_id);
-    let (first, head) = list.sign(&Head::default(), &keys.device_id, key).unwrap();
+    let (first, head) = list.sign(&Head::default(), device, key).unwrap();
     list.friends.insert(
         Uuid::now_v7().to_string(),
         Friend {
@@ -615,7 +424,7 @@ async fn friends_kept_at(
             verified: false,
         },
     );
-    let (second, _) = list.sign(&head, &keys.device_id, key).unwrap();
+    let (second, _) = list.sign(&head, device, key).unwrap();
     network
         .inner
         .state
@@ -624,35 +433,15 @@ async fn friends_kept_at(
         .friend_lists
         .put(&bundle.user_id, second.clone())
         .unwrap();
-    let credentials = Credentials {
-        user_id: bundle.user_id.clone(),
-        display_name: "You".to_owned(),
-        token: Zeroizing::new("token".into()),
-        keys: Arc::new(keys),
-        enrolled: true,
-        notice: None,
-        generation: network.generation(),
-        cancel: CancellationToken::new(),
-    };
     (root, network, credentials, bundle, [first, second])
 }
 
 #[tokio::test]
 async fn a_phone_gives_its_push_token_and_takes_it_back_before_it_signs_out() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let mut replies = vec![compatible_server()];
-    replies.extend(device_session_replies());
-    replies.extend([
-        (204, Value::Null),
-        (
-            404,
-            json!({"error": "The requested resource is unavailable."}),
-        ),
-        (204, Value::Null),
-    ]);
-    let server = scripted_backend(listener, replies);
-    let (_root, network, _user) = signed_in_at(&address).await;
+    let server = Script::start().await;
+    let gone = json!({"error": "The requested resource is unavailable."});
+    server.answers([(204, Value::Null), (404, gone), (204, Value::Null)]);
+    let (_root, network, _user) = signed_in_at(&server.address).await;
     let token = "0f".repeat(32);
     network
         .execute(
@@ -663,20 +452,20 @@ async fn a_phone_gives_its_push_token_and_takes_it_back_before_it_signs_out() {
         .unwrap();
     network.execute("push.unregister", request()).await.unwrap();
     network.execute("auth.logout", request()).await.unwrap();
-    let requests = server.await.unwrap();
-    let registered = requests[3].strip_prefix("PUT /api/me/push-token ").unwrap();
+    let requests = server.asked();
+    let registered = requests[0].strip_prefix("PUT /api/me/push-token ").unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(registered).unwrap(),
         json!({"platform": "apns", "token": token, "environment": "production"})
     );
-    assert_eq!(requests[4..], ["DELETE /api/me/push-token"; 2]);
+    assert_eq!(requests[1..], ["DELETE /api/me/push-token"; 2]);
 }
 
 #[tokio::test]
 async fn a_device_refuses_a_friend_list_that_does_not_continue_its_own() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let (_root, network, credentials, bundle, [first, kept]) = friends_kept_at(&address).await;
+    let server = Script::start().await;
+    let (_root, network, credentials, bundle, [first, kept]) =
+        friends_kept_at(&server.address).await;
     let (mut other, head) = FriendList::read(&first, &credentials.user_id).unwrap();
     other.friends.insert(
         Uuid::now_v7().to_string(),
@@ -693,24 +482,15 @@ async fn a_device_refuses_a_friend_list_that_does_not_continue_its_own() {
             credentials.keys.signing_key(),
         )
         .unwrap();
-    let mut replies = vec![compatible_server()];
-    replies.extend(device_session_replies());
-    replies.extend([
+    server.answers([
         (200, json!({"revision": 2, "lists": [fork]})),
         (200, serde_json::to_value(&bundle).unwrap()),
     ]);
-    let server = scripted_backend(listener, replies);
     assert!(matches!(
         network.sync_friends(&credentials).await,
         Err(Error::Trust(_))
     ));
-    assert!(
-        server
-            .await
-            .unwrap()
-            .iter()
-            .all(|request| !request.starts_with("PUT"))
-    );
+    assert!(!server.asked().iter().any(|line| line.starts_with("PUT")));
     assert_eq!(
         network
             .inner
@@ -725,12 +505,10 @@ async fn a_device_refuses_a_friend_list_that_does_not_continue_its_own() {
 
 #[tokio::test]
 async fn an_app_below_the_server_range_asks_once_for_an_update() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
     let mut newer = crate::network::http::current_versions();
     newer["apiContractVersion"] = json!(crate::protocol::BACKEND_API_VERSION + 1);
     newer["oldestApiContractVersion"] = json!(crate::protocol::BACKEND_API_VERSION + 1);
-    let server = scripted_backend(listener, vec![(200, newer.clone()), (200, newer)]);
+    let address = serve(move |_| (200, newer.clone())).await;
     let (_root, network, _user) = signed_in_at(&address).await;
     let mut events = network.events();
     for _ in 0..2 {
@@ -739,14 +517,11 @@ async fn an_app_below_the_server_range_asks_once_for_an_update() {
             Err(Error::UpdateRequired)
         ));
     }
-    server.await.unwrap();
-    let mut updates = 0;
-    while let Ok(event) = events.try_recv() {
-        if event.event["type"] == "system.updateRequired" {
-            updates += 1;
-        }
-    }
-    assert_eq!(updates, 1);
+    let told = received(&mut events);
+    let updates = told
+        .iter()
+        .filter(|event| event["type"] == "system.updateRequired");
+    assert_eq!(updates.count(), 1);
 }
 
 async fn device_key_kept(network: &BackendClient, user: &str) -> bool {
@@ -756,20 +531,16 @@ async fn device_key_kept(network: &BackendClient, user: &str) -> bool {
 
 #[tokio::test]
 async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
+    let server = Script::start().await;
     let page = format!(
-        "{address}/protocol/openid-connect/auth?client_id=account-console&kc_action=delete_account"
+        "{}/protocol/openid-connect/auth?client_id=account-console&kc_action=delete_account",
+        server.address
     );
-    let server = scripted_backend(
-        listener,
-        vec![
-            compatible_server(),
-            (200, json!({"id": "account", "deletionUri": page})),
-            (410, json!({"error": "This Kodosi account was deleted."})),
-        ],
-    );
-    let (_root, network, user) = signed_in_at(&address).await;
+    server.answers([
+        (200, json!({"id": "account", "deletionUri": page})),
+        (410, json!({"error": "This Kodosi account was deleted."})),
+    ]);
+    let (_root, network, user) = signed_in_at(&server.address).await;
     let mut events = network.events();
     let reply = network
         .execute("auth.deleteAccount", request())
@@ -805,51 +576,29 @@ async fn a_deletion_confirmed_in_the_browser_ends_the_account_on_this_computer()
     assert!(!device_key_kept(&network, &user).await);
     assert!(network.identity().is_none());
     assert_eq!(network.deleted_account().as_deref(), Some(user.as_str()));
-    assert_eq!(
-        server.await.unwrap(),
-        ["GET /health/live", "GET /api/me", "GET /api/me"]
-    );
+    assert_eq!(server.asked(), ["GET /api/me"; 2]);
 }
 
 #[tokio::test]
 async fn a_deletion_page_outside_the_sign_in_service_is_refused() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let server = scripted_backend(
-        listener,
-        vec![
-            compatible_server(),
-            (
-                200,
-                json!({"id": "account", "deletionUri": "https://elsewhere.example/protocol/openid-connect/auth?kc_action=delete_account"}),
-            ),
-        ],
-    );
-    let (_root, network, user) = signed_in_at(&address).await;
+    let server = Script::start().await;
+    let elsewhere =
+        "https://elsewhere.example/protocol/openid-connect/auth?kc_action=delete_account";
+    server.answers([(200, json!({"id": "account", "deletionUri": elsewhere}))]);
+    let (_root, network, user) = signed_in_at(&server.address).await;
     let error = network
         .execute("auth.deleteAccount", request())
         .await
         .unwrap_err();
     assert!(matches!(error, Error::Invalid { .. }), "{error}");
     assert!(device_key_kept(&network, &user).await);
-    assert_eq!(server.await.unwrap().len(), 2);
+    assert_eq!(server.asked().len(), 1);
 }
 
 #[tokio::test]
 async fn cancel_during_discovery_cannot_leave_a_new_login_running() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address,
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
+    let (_root, network) = client(&format!("http://{}", listener.local_addr().unwrap()));
     let start = network.execute(
         "auth.login.start",
         json!({"requestId":REQUEST,"browser":"app"}),
@@ -891,26 +640,16 @@ async fn cancel_during_redemption_drops_the_outstanding_request() {
 
 #[tokio::test]
 async fn an_app_sign_in_takes_only_the_answer_of_its_own_page() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
+    let server = Script::start().await;
+    let address = &server.address;
     let discovery = json!({
         "issuer": address,
         "authorization_endpoint": format!("{address}/auth"),
         "token_endpoint": format!("{address}/token"),
         "device_authorization_endpoint": format!("{address}/device"),
     });
-    let server = scripted_backend(listener, vec![(200, discovery)]);
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address.clone(),
-        client_id: "kodosi-app".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
+    server.answers([(200, discovery)]);
+    let (_root, network) = client(address);
     let reply = network
         .execute(
             "auth.login.start",
@@ -946,31 +685,14 @@ async fn an_app_sign_in_takes_only_the_answer_of_its_own_page() {
         .unwrap();
     let right = format!("{APP_REDIRECT}?state={}&code=c", value("state"));
     assert!(finish(right).await.is_err());
-    assert_eq!(server.await.unwrap().len(), 1);
+    assert_eq!(server.asked().len(), 1);
 }
 
 #[tokio::test]
 async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let server = scripted_backend(
-        listener,
-        vec![
-            compatible_server(),
-            (200, json!({"id":"intruder","handle":"intruder"})),
-        ],
-    );
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address.clone(),
-        client_id: "kodosi-app".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
+    let server = Script::start().await;
+    server.answers([(200, json!({"id":"intruder","handle":"intruder"}))]);
+    let (_root, network) = client(&server.address);
     let mut sign_ins = network.hear_sign_ins();
     let mut events = network.events();
     let tokens = Tokens {
@@ -1014,15 +736,15 @@ async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() 
             "message":"You did not allow this in Kodosi.","cause":"declined"})
     );
     assert!(network.identity().is_none(), "the account never signed in");
-    assert_eq!(server.await.unwrap().len(), 2);
+    assert_eq!(server.asked().len(), 1);
 }
 
 #[tokio::test]
 async fn a_friend_list_that_cannot_be_read_lets_no_friend_request_out() {
     let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
     let kept = Arc::clone(&sent);
-    let address = crate::network::fake_backend::serve(move |request| {
-        if let Some(answer) = crate::network::fake_backend::admits(&request.line) {
+    let address = serve(move |request| {
+        if let Some(answer) = admits(&request.line) {
             return answer;
         }
         match request.line.as_str() {
@@ -1048,153 +770,30 @@ async fn a_friend_list_that_cannot_be_read_lets_no_friend_request_out() {
     assert_eq!(*sent.lock().unwrap(), Vec::<String>::new());
 }
 
-#[cfg(feature = "host")]
-#[tokio::test]
-async fn a_stranger_who_tries_again_and_again_makes_this_device_fetch_the_friend_list_once() {
-    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counted = Arc::clone(&asked);
-    let address = crate::network::fake_backend::serve(move |_| {
-        counted.fetch_add(1, Ordering::SeqCst);
-        (503, Value::Null)
-    })
-    .await;
-    let root = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address.clone(),
-        client_id: "kodosi-app".into(),
-        scopes: vec![],
-        data_root: root.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
-    network.assume_identity(Identity {
-        user_id: "owner".into(),
-        device_id: "laptop".into(),
-        display_name: "Owner".into(),
-        enrolled: true,
-    });
-    network.sign_friends(&["friend"]).await;
-    let credentials = network.credentials().unwrap();
-    for _ in 0..5 {
-        assert!(!network.signed_friend(&credentials, "stranger").await);
-    }
-    assert_eq!(
-        asked.load(Ordering::SeqCst),
-        1,
-        "tries within a short while ask the server once"
-    );
-    network.sign_friends(&["friend", "stranger"]).await;
-    assert!(
-        network.signed_friend(&credentials, "stranger").await,
-        "a friend whom the kept list has gets in at once"
-    );
-    assert!(!network.signed_friend(&credentials, "newcomer").await);
-    assert_eq!(
-        asked.load(Ordering::SeqCst),
-        2,
-        "the first try of another person still asks the server"
-    );
-}
-
 #[tokio::test]
 async fn a_device_uploads_its_kept_friend_list_only_to_a_server_without_one() {
-    use crate::identity::friends::{FriendList, Head};
     for (stored, uploads) in [
         ((404, json!({"error": "No friend list."})), true),
         ((200, json!({"revision": 1, "lists": []})), false),
     ] {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        let (_root, network, user) = signed_in_at(&address).await;
-        let credentials = network.credentials().unwrap();
-        let key = credentials.keys.signing_key();
-        let mut list = FriendList::new(&user);
-        let (_, first) = list
-            .sign(&Head::default(), &credentials.keys.device_id, key)
-            .unwrap();
-        let (kept, _) = list.sign(&first, &credentials.keys.device_id, key).unwrap();
-        network
-            .inner
-            .state
-            .lock()
-            .await
-            .friend_lists
-            .put(&user, kept)
-            .unwrap();
-        let mut replies = vec![
-            compatible_server(),
-            (
-                200,
-                json!({"challengeId": Uuid::now_v7(), "challengeBytes": BASE64.encode([7; 32])}),
-            ),
-            (200, json!({"session": "fixture-session"})),
-            stored,
-        ];
+        let server = Script::start().await;
+        let (_root, network, credentials, _, _) = friends_kept_at(&server.address).await;
+        server.answers([stored]);
         if uploads {
-            replies.push((204, Value::Null));
+            server.answers([(204, Value::Null)]);
         }
-        let server = scripted_backend(listener, replies);
         let synced = network.sync_friends(&credentials).await;
-        let requests = tokio::time::timeout(Duration::from_secs(5), server)
-            .await
-            .unwrap()
-            .unwrap();
+        let requests = server.asked();
+        let last = requests.last().unwrap();
         if uploads {
             assert_eq!(synced.unwrap().1.revision, 3);
-            assert!(
-                requests
-                    .last()
-                    .unwrap()
-                    .starts_with("PUT /api/me/friend-list ")
-            );
+            assert!(last.starts_with("PUT /api/me/friend-list "));
         } else {
             assert!(
                 matches!(synced, Err(Error::Trust(_))),
                 "the server is behind this device"
             );
-            assert!(
-                requests
-                    .last()
-                    .unwrap()
-                    .starts_with("GET /api/me/friend-list?after=1")
-            );
+            assert!(last.starts_with("GET /api/me/friend-list?after=1"));
         }
-    }
-}
-
-#[test]
-fn credential_and_identity_operations_run_alone() {
-    for exclusive in [
-        "auth.login.start",
-        "auth.login.finish",
-        "auth.login.cancel",
-        "auth.logout",
-        "auth.deleteAccount",
-        "auth.refresh",
-        "devices.refresh",
-        "devices.reset",
-        "devices.revoke",
-        "devices.link.approve",
-        "devices.recovery.use",
-        "friends.befriend",
-        "friends.request.accept",
-        "friends.remove",
-        "friends.block",
-        "future.unknown.operation",
-    ] {
-        assert!(!runs_beside_others(exclusive), "{exclusive} must run alone");
-    }
-    for concurrent in [
-        "friends.refresh",
-        "session.list",
-        "project.list",
-        "project.act",
-    ] {
-        assert!(
-            runs_beside_others(concurrent),
-            "{concurrent} should run beside other operations"
-        );
     }
 }

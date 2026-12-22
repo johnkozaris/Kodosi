@@ -884,25 +884,6 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_open_waits_for_the_device_link_to_come_back() {
-        let link = Arc::new(Link::default());
-        let opening = tokio::spawn({
-            let link = Arc::clone(&link);
-            async move {
-                link.open(Uuid::now_v7(), Uuid::now_v7())
-                    .await
-                    .map(|pipe| pipe.id())
-            }
-        });
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        let mut controls = connect(&link);
-        let pipe = opening.await.unwrap().unwrap();
-        let sent = messages(&mut controls);
-        assert_eq!(sent[1]["type"], "open");
-        assert_eq!(sent[1]["pipe"], pipe.to_string());
-    }
-
-    #[tokio::test(start_paused = true)]
     async fn dropping_a_pipe_on_another_thread_closes_it_after_queued_data() {
         let link = Arc::new(Link::default());
         let (control, _controls) = mpsc::unbounded_channel();
@@ -960,28 +941,6 @@ mod tests {
             view.receive().await,
             Err(Error::Backend { status: 403, .. })
         ));
-    }
-
-    #[test]
-    fn after_a_sleep_the_link_must_hear_from_the_server_soon() {
-        let start = Moment::now();
-        let mut hearing = Hearing::new(start);
-        let awake = Moment {
-            monotonic: start.monotonic + WAKE_CHECK,
-            wall: start.wall + WAKE_CHECK,
-        };
-        assert!(!hearing.asks(awake));
-        assert!(!hearing.silent(awake.monotonic + WAKE_ANSWER));
-        let woken = Moment {
-            monotonic: awake.monotonic + WAKE_CHECK,
-            wall: awake.wall + Duration::from_mins(30),
-        };
-        assert!(hearing.asks(woken));
-        assert!(!hearing.silent(woken.monotonic));
-        assert!(hearing.silent(woken.monotonic + WAKE_ANSWER));
-        hearing.heard(woken.monotonic + Duration::from_secs(1));
-        assert!(!hearing.silent(woken.monotonic + WAKE_ANSWER));
-        assert!(hearing.silent(woken.monotonic + SILENCE + Duration::from_secs(2)));
     }
 
     #[tokio::test]

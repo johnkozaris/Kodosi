@@ -778,20 +778,37 @@ impl BackendClient {
         Ok(credentials)
     }
 
+    /// Signs this person in without a server.
+    #[cfg(test)]
+    pub(crate) fn sign_in_as(&self, user: &str, keys: impl Into<Arc<DeviceKeys>>) -> Credentials {
+        let credentials = Credentials {
+            user_id: user.to_owned(),
+            display_name: "You".to_owned(),
+            token: Zeroizing::new("token".to_owned()),
+            keys: keys.into(),
+            enrolled: true,
+            notice: None,
+            generation: self.generation(),
+            cancel: self
+                .inner
+                .state
+                .try_lock()
+                .expect("state")
+                .account_cancel
+                .clone(),
+        };
+        *self.inner.credentials.write().expect("credentials") = Some(credentials.clone());
+        credentials
+    }
+
     #[cfg(test)]
     pub(crate) fn assume_identity(&self, identity: Identity) {
         let mut keys = DeviceKeys::generate().expect("device keys");
         keys.device_id = identity.device_id;
-        *self.inner.credentials.write().expect("credentials") = Some(Credentials {
-            user_id: identity.user_id,
-            display_name: identity.display_name,
-            token: Zeroizing::new(String::new()),
-            keys: Arc::new(keys),
-            enrolled: identity.enrolled,
-            notice: None,
-            generation: self.generation(),
-            cancel: CancellationToken::new(),
-        });
+        let mut credentials = self.sign_in_as(&identity.user_id, keys);
+        credentials.display_name = identity.display_name;
+        credentials.enrolled = identity.enrolled;
+        *self.inner.credentials.write().expect("credentials") = Some(credentials);
         self.inner.identity_settled.store(true, Ordering::Release);
     }
 

@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Mutex};
 use super::*;
 use crate::network::{
     backend_client::tests::signed_in_at,
-    fake_backend::{Request, admits, serve},
+    fake_backend::{Request, admits, listed, publication, serve},
 };
 
 /// The owner's sessions as the server keeps them. All of them run on this computer.
@@ -58,38 +58,24 @@ async fn host() -> (tempfile::TempDir, BackendClient, Arc<Mutex<Server>>) {
 async fn hosted(
     network: &BackendClient,
     server: &Mutex<Server>,
-    listed: (Option<Uuid>, &[&str]),
+    shown: (Option<Uuid>, &[&str]),
     chosen: &[&str],
 ) -> Arc<Publication> {
     let credentials = network.credentials().unwrap();
-    let (project, people) = listed;
-    let row = json!({
-        "id":Uuid::now_v7(),"incarnationId":Uuid::now_v7(),"name":"Terminal","ownerUserId":credentials.user_id,
-        "ownerName":"Owner","hostDeviceId":credentials.keys.device_id,"hostName":"Laptop","projectId":project,
-        "projectName":null,"sharedWith":people,"authorizationRevision":1,"hostOnline":true,"projectSequence":0,
-        "hidden":false,"markedUnread":false,"dosi":false
-    });
-    let dto: SessionDto = serde_json::from_value(row.clone()).unwrap();
-    server
-        .lock()
-        .unwrap()
-        .sessions
-        .insert(dto.id.to_string(), row);
-    let local = LocalPublication {
-        session_id: dto.id,
-        incarnation_id: dto.incarnation_id,
-        name: dto.name.clone(),
-        project_id: None,
-        project_sequence: 0,
-        shared_with: chosen.iter().map(|&user| user.to_owned()).collect(),
-        restored_from: None,
-        dosi: false,
-    };
-    let (requests, _) = mpsc::channel(1);
-    let (_, output) = tokio::sync::broadcast::channel(1);
-    let status = tokio::sync::watch::Sender::default().subscribe();
-    let id = dto.id;
-    let publication = Arc::new(Publication::new(local, requests, output, status, dto));
+    let (project, people) = shown;
+    let row = listed(
+        &credentials.user_id,
+        &credentials.keys.device_id,
+        project,
+        people,
+    );
+    let (publication, _) = publication(&row, chosen);
+    let publication = Arc::new(publication);
+    let mut sharing = publication.sharing.write().await;
+    (sharing.local.project_id, sharing.local.project_sequence) = (None, 0);
+    let id = sharing.local.session_id;
+    drop(sharing);
+    server.lock().unwrap().sessions.insert(id.to_string(), row);
     network
         .inner
         .publications

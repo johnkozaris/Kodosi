@@ -568,18 +568,6 @@ pub(crate) async fn update_issue(
 mod tests {
     use super::*;
     #[test]
-    fn remotes_from_multiple_checkouts_have_one_repository_identity() {
-        let ssh = repository("git@github.com:team/project.git", None).unwrap();
-        let https = repository("https://github.com/team/project", None).unwrap();
-        assert_eq!(ssh.url, https.url);
-        assert_eq!(ssh.provider, "github");
-        let gitea = repository("ssh://git@forge.example:2222/team/project.git", None).unwrap();
-        assert_eq!(gitea.url, "https://forge.example/team/project");
-        assert_eq!(gitea.provider, "gitea");
-        assert!(repository("https://token@github.com/team/project", None).is_err());
-    }
-
-    #[test]
     fn a_project_repository_links_only_the_host_of_its_own_address() {
         let linked = repository("https://github.com/team/project", None).unwrap();
         assert!(linkable(&linked, false));

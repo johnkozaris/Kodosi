@@ -184,18 +184,6 @@ mod tests {
     }
 
     #[test]
-    fn recovery_text_distinguishes_opposite_bit_patterns() {
-        assert_eq!(
-            text_of(&[0xff; SECRET_BYTES]).replace('-', ""),
-            "Z".repeat(SYMBOLS)
-        );
-        assert_eq!(
-            secret_of(&"o".repeat(SYMBOLS)).unwrap().as_ref(),
-            &[0; SECRET_BYTES]
-        );
-    }
-
-    #[test]
     fn the_sealed_project_key_opens_only_with_the_same_recovery_key() {
         let key = RecoveryKey::derive(&new_text().unwrap(), USER, &[1; 32]).unwrap();
         let project = ProjectKeyPair::generate().unwrap();

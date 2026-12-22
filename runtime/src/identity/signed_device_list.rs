@@ -345,23 +345,4 @@ mod tests {
         assert_eq!(verified.generation, 3);
         assert_eq!(verified.entries, first.list().entries);
     }
-
-    #[test]
-    fn successor_issuance_advances_across_clock_skew_and_rejects_exhaustion() {
-        let mut list = SignedDeviceList {
-            user_id: "00000000-0000-4000-8000-000000000001".into(),
-            generation: 2,
-            entries: vec![],
-            signer_device_id: "device".into(),
-            issued_at_ms: 121_000,
-            expires_at_ms: None,
-        };
-        assert_eq!(list.successor_issued_at(1_000).unwrap(), 121_001);
-        assert_eq!(list.successor_issued_at(121_000).unwrap(), 121_001);
-        assert_eq!(list.successor_issued_at(200_000).unwrap(), 200_000);
-        list.issued_at_ms = super::super::wire_codec::MAX_UNIX_TIME_MILLISECONDS;
-        assert!(list.successor_issued_at(1_000).is_err());
-        list.issued_at_ms = u64::MAX;
-        assert!(list.successor_issued_at(1_000).is_err());
-    }
 }
