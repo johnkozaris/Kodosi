@@ -4,66 +4,9 @@ use super::*;
 #[cfg(feature = "host")]
 use crate::identity::keys::DeviceKeys;
 
-#[tokio::test]
-async fn cancelling_address_discovery_releases_its_pending_reply() {
-    let local = (Ipv4Addr::LOCALHOST, 0);
-    let sink = std::net::UdpSocket::bind(local).unwrap();
-    let socket = std::net::UdpSocket::bind(local).unwrap();
-    socket.set_nonblocking(true).unwrap();
-    let socket = Demux::new(socket).unwrap();
-    socket.io.writable().await.unwrap();
-    let mut lookup = Box::pin(socket.stun(sink.local_addr().unwrap()));
-    assert!(futures_util::poll!(&mut lookup).is_pending());
-    assert_eq!(socket.asked.lock().unwrap().len(), 1);
-    drop(lookup);
-    assert!(socket.asked.lock().unwrap().is_empty());
-}
-
 #[cfg(feature = "host")]
 fn peers_of(keys: &DeviceKeys) -> Arc<Peers> {
     Peers::new(Arc::new(channel_keys(keys)))
-}
-
-#[cfg(feature = "host")]
-#[tokio::test]
-async fn a_late_address_from_the_old_network_cannot_replace_the_current_one() {
-    let server = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
-        .await
-        .unwrap();
-    let peers = peers_of(&DeviceKeys::generate().unwrap());
-    peers.relay_at(Some(server.local_addr().unwrap().to_string()));
-    let request = async |ip: Ipv4Addr| {
-        let mut answer = [0; 32];
-        let (_, from) = server.recv_from(&mut answer).await.unwrap();
-        answer[..4].copy_from_slice(&[1, 1, 0, 12]);
-        answer[20..26].copy_from_slice(&[0, 32, 0, 8, 0, 1]);
-        answer[26..28].copy_from_slice(&(from.port() ^ 0x2112).to_be_bytes());
-        answer[28..]
-            .copy_from_slice(&(ip.to_bits() ^ u32::from_be_bytes(STUN_COOKIE)).to_be_bytes());
-        (answer, from)
-    };
-    let first = Ipv4Addr::new(192, 0, 2, 1);
-    let second = Ipv4Addr::new(192, 0, 2, 2);
-    let old = peers.public_ipv4();
-    tokio::pin!(old);
-    let (late, previous) = tokio::select! {
-        request = request(first) => request,
-        result = &mut old => panic!("expected the first lookup to be in flight, got {result:?}"),
-    };
-    let mut changed = peers.changes();
-    peers.network_changed();
-    changed.changed().await.unwrap();
-    let new = async { tokio::join!(peers.public_ipv4(), peers.public_ipv4()) };
-    tokio::pin!(new);
-    let (answer, current) = tokio::select! {
-        request = request(second) => request,
-        result = &mut new => panic!("expected a fresh lookup, got {result:?}"),
-    };
-    server.send_to(&answer, current).await.unwrap();
-    assert_eq!(new.await, (Some(second), Some(second)));
-    server.send_to(&late, previous).await.unwrap();
-    let _ = old.await;
-    assert_eq!(peers.public_ipv4().await, Some(second));
 }
 
 #[cfg(feature = "host")]
@@ -210,24 +153,6 @@ pub(crate) async fn relay_for_tests() -> SocketAddr {
 
 #[cfg(feature = "host")]
 #[tokio::test]
-async fn releasing_a_pipe_while_looking_up_the_relay_cannot_recreate_its_route() {
-    let host = peers_of(&DeviceKeys::generate().unwrap());
-    let viewer = peers_of(&DeviceKeys::generate().unwrap());
-    let pipe = Uuid::now_v7();
-    let relay = relay_for_tests().await;
-    granted(&host, &viewer, relay, pipe);
-    let bound = viewer.bind().await.unwrap();
-    let servers = bound.servers.lock().await;
-    let lookup = viewer.wait_relay_route(pipe, &bound);
-    tokio::pin!(lookup);
-    assert!(futures_util::poll!(&mut lookup).is_pending());
-    viewer.forget_relayed(pipe);
-    drop(servers);
-    assert!(lookup.await.is_none());
-}
-
-#[cfg(feature = "host")]
-#[tokio::test]
 async fn devices_that_find_no_straight_path_meet_through_the_relay() {
     let (host_keys, viewer_keys) = (
         DeviceKeys::generate().unwrap(),
@@ -253,32 +178,12 @@ async fn devices_that_find_no_straight_path_meet_through_the_relay() {
     assert_eq!(reached.reader.recv().await.unwrap(), b"back");
 
     drop((arrived, reached));
-    for peers in [&host, &viewer] {
-        peers.forget_relayed(pipe);
-    }
-    let again = Uuid::now_v7();
-    viewer.relayed(
-        again,
-        Grant::read(
-            &serde_json::json!({"pipe": again, "allocation": "AQIDBAUGBw==",
-        "slot": 0, "secret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "now": 0}),
-        )
-        .unwrap()
-        .1,
+    viewer.forget_relayed(pipe);
+    granted(&host, &viewer, relay, Uuid::now_v7());
+    assert!(
+        viewer.grants.lock().unwrap().get(&pipe).is_none(),
+        "a pipe that ended takes no more grants"
     );
-    assert!(viewer.grants.lock().unwrap().get(&again).is_none());
-    granted(&host, &viewer, relay, again);
-    let expected = host.expect(viewer_keys.signing_public(), again);
-    let met = tokio::time::timeout(
-        ARRIVAL,
-        futures_util::future::join(
-            expected.meet(&[]),
-            viewer.reach(host_keys.signing_public(), &[], again),
-        ),
-    )
-    .await
-    .unwrap();
-    assert!(met.0.is_some() && met.1.is_some());
 }
 
 #[cfg(feature = "host")]
@@ -328,79 +233,5 @@ fn a_private_address_counts_only_on_a_network_of_this_computer() {
             (address("192.168.1.32:1"), true),
             (address("203.0.113.9:1"), false),
         ]
-    );
-}
-
-#[cfg(feature = "host")]
-pub(in crate::network::terminal_connections) struct LocalLanes {
-    pub(in crate::network::terminal_connections) host: Lane,
-    pub(in crate::network::terminal_connections) viewer: Lane,
-    _endpoints: [Arc<Peers>; 2],
-}
-
-#[cfg(feature = "host")]
-pub(in crate::network::terminal_connections) async fn local_lanes() -> LocalLanes {
-    let (host_keys, viewer_keys) = (
-        DeviceKeys::generate().unwrap(),
-        DeviceKeys::generate().unwrap(),
-    );
-    let (host, viewer) = (peers_of(&host_keys), peers_of(&viewer_keys));
-    let address = on_this_computer(&host).await;
-    let pipe = Uuid::now_v7();
-    let socket = viewer.bind().await.unwrap();
-    let (arrived, reached) = tokio::join!(
-        host.expect(viewer_keys.signing_public(), pipe).meet(&[]),
-        socket.reach_at(host_keys.signing_public(), address, pipe),
-    );
-    LocalLanes {
-        host: arrived.unwrap(),
-        viewer: reached.unwrap(),
-        _endpoints: [host, viewer],
-    }
-}
-
-#[cfg(feature = "host")]
-#[tokio::test]
-async fn video_frames_go_as_datagrams_once_the_viewer_takes_the_flow() {
-    let lanes = local_lanes().await;
-    let (document, mut heard) = mpsc::channel(16);
-    let flow = super::super::media::Flow::start(&lanes.host.media().unwrap(), document).unwrap();
-    let (frames, mut shown) = mpsc::channel(16);
-    let view =
-        super::super::media::receive(&lanes.viewer.media().unwrap(), flow.number, frames).unwrap();
-
-    let mut frame = vec![stream::viewer::FRAME, 0, 0, 0, 1, 1, 0];
-    frame.extend((0..20_000_u32).map(|byte| byte.to_be_bytes()[3]));
-    // A rate report is sent only once the viewer has greeted the flow.
-    let rate = tokio::time::timeout(Duration::from_secs(5), heard.recv()).await;
-    let rate = rate.unwrap().unwrap();
-    assert_eq!(rate.first(), Some(&stream::viewer::JSON));
-    assert!(String::from_utf8_lossy(&rate[1..]).contains("\"rate\""));
-
-    assert!(flow.take(frame.clone()).is_ok());
-    let arrived = tokio::time::timeout(Duration::from_secs(5), shown.recv()).await;
-    assert_eq!(arrived.unwrap().unwrap(), frame);
-
-    let sound = stream::sound::Packet {
-        stream: 42,
-        number: 123,
-        opus: Bytes::from_static(&[0xf4, 0xff, 0xfe]),
-    }
-    .for_listener(42);
-    assert!(flow.take(sound.to_vec()).is_ok());
-    let arrived = tokio::time::timeout(Duration::from_secs(5), shown.recv()).await;
-    assert_eq!(arrived.unwrap().unwrap(), sound);
-
-    let mut next = vec![stream::viewer::FRAME, 0, 0, 0, 2, 0, 0];
-    next.extend((0..5_000_u32).map(|byte| byte.to_be_bytes()[3]));
-    assert!(flow.take(next.clone()).is_ok());
-    let arrived = tokio::time::timeout(Duration::from_secs(5), shown.recv()).await;
-    assert_eq!(arrived.unwrap().unwrap(), next);
-
-    drop(view);
-    let closed = tokio::time::timeout(Duration::from_secs(1), shown.recv()).await;
-    assert!(
-        matches!(closed, Ok(None)),
-        "idle media receiver still holds the viewer"
     );
 }

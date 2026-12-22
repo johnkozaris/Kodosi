@@ -1,10 +1,16 @@
 //! The account of this device, and what changes with it.
 
-use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Runtime, Scope, backend::Publications, dosi, speech, unread};
-use crate::{Error, Result};
+use super::{
+    Runtime, Scope,
+    backend::{Publications, typed},
+    dosi, speech, unread,
+};
+use crate::{
+    Error, EventBody, Result,
+    protocol::{AuthRequiredReason, AuthRestoringReason},
+};
 
 impl Runtime {
     pub(super) fn synchronize_account(&mut self) -> Result<()> {
@@ -31,13 +37,12 @@ impl Runtime {
         self.dosi_watch = dosi::Watch::default();
         self.speech = speech::Speech::default();
         self.wakes.forget_account();
-        self.listed.clear();
         self.remotes.clear();
         self.inputs.retain(|_| false);
         self.reopen_pipes();
         self.starting.clear();
         self.faces.forget_transitions();
-        self.cached_events.clear();
+        self.lists.clear();
         self.dosi_canvases_told = None;
         self.projects.forget_account();
         self.attention.forget_account();
@@ -62,31 +67,43 @@ impl Runtime {
         Some((Uuid::parse_str(&identity.user_id).ok()?, identity.device_id))
     }
 
-    pub(super) fn auth_event(&self) -> Value {
+    pub(super) fn auth_event(&self) -> EventBody {
         if let Some(event) = &self.latest_auth {
             return event.clone();
         }
-        match self.network.identity() {
-            Some(identity) if self.scope.user.as_ref() == Some(&identity.user_id) => self
-                .network
-                .ready_event(&identity.user_id, identity.enrolled),
-            None if !self.initializing => self
-                .network
-                .restoring_event()
-                .unwrap_or_else(|| json!({"type":"auth.required", "reason":"signedOut"})),
-            _ => json!({"type":"auth.finalizing"}),
+        let event = match self.network.identity() {
+            Some(identity) if self.scope.user.as_ref() == Some(&identity.user_id) => {
+                let ready = self
+                    .network
+                    .ready_event(&identity.user_id, identity.enrolled);
+                typed(ready)
+            }
+            None if !self.initializing => {
+                let signed_out = EventBody::AuthRequired {
+                    reason: AuthRequiredReason::SignedOut,
+                };
+                let restoring = self.network.restoring_event();
+                restoring.map_or(Some(signed_out), typed)
+            }
+            _ => None,
+        };
+        event.unwrap_or(EventBody::AuthFinalizing {})
+    }
+
+    pub(super) const fn connection_event(&self) -> EventBody {
+        EventBody::Connection {
+            online: self.online,
         }
     }
 
-    pub(super) fn connection_event(&self) -> Value {
-        json!({"type":"connection.state", "online":self.online})
-    }
-
     pub(super) fn publish_connection(&mut self) {
-        let restoring = self.latest_auth.as_ref().is_some_and(|event| {
-            event["type"] == "auth.restoring"
-                && matches!(event["reason"].as_str(), Some("offline" | "unavailable"))
-        });
+        let restoring = matches!(
+            self.latest_auth,
+            Some(EventBody::AuthRestoring {
+                reason: AuthRestoringReason::Offline | AuthRestoringReason::Unavailable,
+                ..
+            })
+        );
         let online = !restoring
             && self
                 .network

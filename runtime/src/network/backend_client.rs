@@ -43,7 +43,7 @@ pub(crate) struct BackendClient {
 }
 
 pub(crate) struct Inner {
-    pub(crate) http: Http,
+    pub(crate) http: Arc<Http>,
     pub(crate) config: BackendConfig,
     pub(crate) generation: AtomicU64,
     pub(crate) credentials: RwLock<Option<Credentials>>,
@@ -130,7 +130,7 @@ pub(crate) struct State {
 
 impl BackendClient {
     pub(crate) fn new(config: BackendConfig) -> Result<Self> {
-        let http = Http::new(config.api_url.clone())?;
+        let http = Arc::new(Http::new(config.api_url.clone())?);
         let pins = Pins::load(config.data_root.join("network/device-pins.json"))?;
         let friend_lists = FriendLists::load(config.data_root.join("network/friend-lists.json"))?;
         let blocked_devices =
@@ -459,21 +459,16 @@ impl BackendClient {
             }
             "auth.deleteAccount" => {
                 let credentials = self.credentials()?;
-                let profile: Value = self
-                    .inner
-                    .http
-                    .bearer(Method::GET, "api/me", &credentials.token, None)
-                    .await?;
+                let profile: Value = credentials.person().get("api/me").await?;
                 if let Some(page) = profile.get("deletionUri").and_then(Value::as_str) {
                     let page = self.deletion_page(page)?;
                     events.push(json!({"type":"auth.deletion_pending","requestId":request,"confirmationUri":page}).into());
                     answered_later = true;
                     self.watch_deletion(credentials, request).await;
                 } else {
-                    let _response: Value = self
-                        .inner
-                        .http
-                        .bearer(Method::DELETE, "api/me", &credentials.token, None)
+                    credentials
+                        .person()
+                        .tell(Method::DELETE, "api/me", Value::Null)
                         .await?;
                     credentials.cancel.cancel();
                     self.forget_deleted_account().await?;
@@ -574,7 +569,7 @@ impl BackendClient {
             "session.leave" => {
                 let credentials = self.credentials()?;
                 let current = self.current_session(&credentials, &args).await?;
-                let _response:Value=self.inner.http.device(Method::DELETE,&format!("api/sessions/{}/members/me",current.id),&credentials,Some(json!({"incarnationId":current.incarnation_id,"expectedRevision":current.authorization_revision}))).await?;
+                credentials.device().tell(Method::DELETE, &format!("api/sessions/{}/members/me",current.id), json!({"incarnationId":current.incarnation_id,"expectedRevision":current.authorization_revision})).await?;
                 events.push(self.session_event().await?);
                 events.push(session_result(operation, &args).into());
             }
@@ -588,14 +583,12 @@ impl BackendClient {
             "session.hide" => {
                 let credentials = self.credentials()?;
                 let current = self.current_session(&credentials, &args).await?;
-                let _response: Value = self
-                    .inner
-                    .http
-                    .device(
+                credentials
+                    .device()
+                    .tell(
                         Method::PUT,
                         &format!("api/sessions/{}/hidden", current.id),
-                        &credentials,
-                        Some(json!({"incarnationId":current.incarnation_id})),
+                        json!({"incarnationId":current.incarnation_id}),
                     )
                     .await?;
                 events.push(self.session_event().await?);
@@ -605,14 +598,12 @@ impl BackendClient {
                 let credentials = self.credentials()?;
                 let current = self.current_session(&credentials, &args).await?;
                 let request = Self::close_request(&credentials, &current)?;
-                let _response: Value = self
-                    .inner
-                    .http
-                    .device(
+                credentials
+                    .device()
+                    .tell(
                         Method::PUT,
                         &format!("api/sessions/{}/close-request", current.id),
-                        &credentials,
-                        Some(request),
+                        request,
                     )
                     .await?;
                 events.push(self.session_event().await?);
@@ -630,7 +621,7 @@ impl BackendClient {
                 let current = self.current_session(&credentials, &args).await?;
                 let id = current.id;
                 if operation == "session.rename" {
-                    let _response:Value=self.inner.http.device(Method::PATCH,&format!("api/sessions/{id}"),&credentials,Some(json!({"incarnationId":current.incarnation_id,"expectedRevision":current.authorization_revision,"name":wire::text(&args,"name")?}))).await?;
+                    credentials.device().tell(Method::PATCH, &format!("api/sessions/{id}"), json!({"incarnationId":current.incarnation_id,"expectedRevision":current.authorization_revision,"name":wire::text(&args,"name")?})).await?;
                 } else {
                     let previous: Option<Uuid> =
                         serde_json::from_value(args["expectedProjectId"].clone())?;
@@ -659,15 +650,10 @@ impl BackendClient {
                         String::new()
                     };
                     let choice = Self::project_choice(&credentials, &current, project, &history)?;
-                    self.inner.http.device::<SessionDto>(
-                        Method::PUT,
-                        &format!("api/sessions/{id}/project"),
-                        &credentials,
-                        Some(json!({
+                    credentials.device().tell(Method::PUT, &format!("api/sessions/{id}/project"), json!({
                             "incarnationId":current.incarnation_id, "expectedRevision":current.authorization_revision,
                             "projectId":project, "choice":choice
-                        })),
-                    ).await?;
+                        })).await?;
                 }
                 events.push(self.session_event().await?);
                 events.push(session_result(operation, &args).into());
@@ -676,15 +662,9 @@ impl BackendClient {
             "project.open" => {
                 let credentials = self.credentials()?;
                 let id = wire::id(&args, "projectId")?;
-                let value: Value = self
-                    .inner
-                    .http
-                    .device(
-                        Method::GET,
-                        &format!("api/projects/{id}"),
-                        &credentials,
-                        None,
-                    )
+                let value: Value = credentials
+                    .device()
+                    .get(&format!("api/projects/{id}"))
                     .await?;
                 events.push(json!({"type":"project.result","requestId":args["requestId"],"operation":operation,
                     "projectId":id,"project":value["project"],"members":members_with_friend_only(&value)}).into());
@@ -778,20 +758,38 @@ impl BackendClient {
         Ok(credentials)
     }
 
+    /// Signs this person in without a server.
+    #[cfg(test)]
+    pub(crate) fn sign_in_as(&self, user: &str, keys: impl Into<Arc<DeviceKeys>>) -> Credentials {
+        let credentials = Credentials {
+            http: Arc::clone(&self.inner.http),
+            user_id: user.to_owned(),
+            display_name: "You".to_owned(),
+            token: Zeroizing::new("token".to_owned()),
+            keys: keys.into(),
+            enrolled: true,
+            notice: None,
+            generation: self.generation(),
+            cancel: self
+                .inner
+                .state
+                .try_lock()
+                .expect("state")
+                .account_cancel
+                .clone(),
+        };
+        *self.inner.credentials.write().expect("credentials") = Some(credentials.clone());
+        credentials
+    }
+
     #[cfg(test)]
     pub(crate) fn assume_identity(&self, identity: Identity) {
         let mut keys = DeviceKeys::generate().expect("device keys");
         keys.device_id = identity.device_id;
-        *self.inner.credentials.write().expect("credentials") = Some(Credentials {
-            user_id: identity.user_id,
-            display_name: identity.display_name,
-            token: Zeroizing::new(String::new()),
-            keys: Arc::new(keys),
-            enrolled: identity.enrolled,
-            notice: None,
-            generation: self.generation(),
-            cancel: CancellationToken::new(),
-        });
+        let mut credentials = self.sign_in_as(&identity.user_id, keys);
+        credentials.display_name = identity.display_name;
+        credentials.enrolled = identity.enrolled;
+        *self.inner.credentials.write().expect("credentials") = Some(credentials);
         self.inner.identity_settled.store(true, Ordering::Release);
     }
 
@@ -844,8 +842,15 @@ impl BackendClient {
         terminal_connections::connect_remote(self.clone(), credentials, id).await
     }
 
-    pub(crate) async fn ask_computer(&self, device: &str, request: Value) -> Result<Value> {
-        terminal_connections::ask_computer(self, device, request).await
+    /// Has another computer of this person do something. Gives its answer.
+    pub(crate) async fn ask_computer(
+        &self,
+        device: &str,
+        command: &crate::Command,
+    ) -> Result<crate::EventBody> {
+        let request = serde_json::to_value(command)?;
+        let answer = terminal_connections::ask_computer(self, device, request).await?;
+        serde_json::from_value(answer).map_err(|_| Error::Text(crate::protocol::other_version()))
     }
 
     pub(crate) async fn public_ipv4(&self) -> Option<std::net::Ipv4Addr> {

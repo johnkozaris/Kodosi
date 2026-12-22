@@ -10,7 +10,7 @@ use super::{
     super::{Ending, handle::Consumer},
     Here, Origin, RuntimeHandle,
 };
-use crate::{Command, CommandEnvelope, Error, Event, Result};
+use crate::{Command, CommandEnvelope, Error, Event, EventBody, Result};
 
 const CALL_ANSWER: Duration = Duration::from_secs(20);
 const HOLD: Duration = Duration::from_secs(15);
@@ -52,18 +52,16 @@ impl Desk {
         let operation = request["type"].as_str().unwrap_or_default().to_owned();
         let own = Uuid::now_v7().to_string();
         request["requestId"] = json!(own);
-        let mut answer = match self.call_command(request, &own).await {
+        let answer = match self.call_command(request, &own).await {
             Ok(answer) => answer,
-            Err(error) => {
-                let area = operation.split('.').next().unwrap_or_default();
-                json!({"type":format!("{area}.error"),"operation":operation,"message":error.text()})
-            }
+            Err(error) => EventBody::failed(&own, &operation, error.text(), None),
         };
+        let mut answer = json!(answer);
         answer["requestId"] = asked;
         answer
     }
 
-    async fn call_command(&self, request: Value, own: &str) -> Result<Value> {
+    async fn call_command(&self, request: Value, own: &str) -> Result<EventBody> {
         let command: Command = serde_json::from_value(request)
             .map_err(|_| Error::Text(crate::protocol::other_version()))?;
         command.validate()?;
@@ -87,7 +85,7 @@ impl Desk {
                             && event.event.request_id() == Some(own)
                             && event.event.is_answer() =>
                     {
-                        return Ok(serde_json::to_value(&event.event)?);
+                        return Ok(event.event);
                     }
                     Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => return Err(Error::Stopped),

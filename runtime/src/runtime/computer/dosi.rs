@@ -1,14 +1,12 @@
 //! What the runtime does for Dosi on the computer where Dosi runs.
 
 use bytes::Bytes;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Chat, Command, Error, Output, Result, Runtime};
+use super::{Chat, Command, Error, Result, Runtime};
 use crate::{
-    dosi::{Failure, Message},
-    network,
-    protocol::SessionEntry,
+    EventBody, dosi, network,
+    protocol::{Reply, SessionEntry},
     runtime::dosi::Keep,
 };
 
@@ -25,13 +23,13 @@ impl Runtime {
         self.dosi.check_fresh();
     }
 
-    /// A command that only the computer where Dosi runs carries out.
-    pub(in crate::runtime) fn dosi_here(
-        &mut self,
-        command: &Command,
-        out: &mut Output,
-    ) -> Result<Option<Value>> {
-        Ok(match command {
+    pub(in crate::runtime) fn dosi_goes_on(&mut self) {
+        self.dosi.tick(tokio::time::Instant::now());
+    }
+
+    /// A command that only the computer where Dosi runs carries out. Gives what it brings back.
+    pub(in crate::runtime) fn dosi_here(&mut self, command: &Command) -> Result<Option<Reply>> {
+        Ok(Some(match command {
             Command::DosiAsk {
                 token,
                 question,
@@ -48,54 +46,47 @@ impl Runtime {
                     keys.clone(),
                     *multiple,
                     terminal.clone(),
-                    out,
                 )?;
-                None
+                return Ok(None);
             }
-            Command::DosiSearch { words, .. } => Some(json!({"found":self.dosi.search(words)})),
-            Command::DosiRead { item_id, .. } => Some(json!({"found":self.dosi.read(item_id)?})),
+            Command::DosiSearch { words, .. } => Reply::DosiFound {
+                found: self.dosi.search(words),
+            },
+            Command::DosiRead { item_id, .. } => Reply::DosiRead {
+                found: self.dosi.read(item_id)?,
+            },
             Command::DosiUse { on, .. } => {
-                self.dosi.turn(*on, out);
+                self.dosi.turn_on(*on);
                 self.keep_dosi_canvas();
-                None
+                return Ok(None);
             }
             Command::DosiConfigure { change, .. } => {
-                self.dosi.configure(change, out)?;
-                None
+                self.dosi.configure(change)?;
+                return Ok(None);
             }
-            Command::DosiReadFile { file, .. } => {
-                Some(json!({"file":self.dosi.read_file(*file, out)}))
-            }
+            Command::DosiReadFile { file, .. } => Reply::DosiFile {
+                file: self.dosi.read_file(*file),
+            },
             Command::DosiWriteFile {
                 file,
                 text,
                 expected_revision,
                 ..
-            } => match self
-                .dosi
-                .write_file(*file, expected_revision, text.as_deref(), out)
-            {
-                Ok(saved) => Some(json!({"file":saved})),
-                Err(error) => {
-                    // A local edit discovered by the revision check still needs to sync.
-                    self.dosi_output(std::mem::take(out));
-                    return Err(error);
-                }
-            },
+            } => {
+                let text = text.as_deref();
+                let file = self.dosi.write_file(*file, expected_revision, text)?;
+                Reply::DosiFileSaved { file }
+            }
             Command::DosiLive { after, .. } => {
-                let (version, live) = self.dosi.live_since(*after);
-                let mut fields = json!({"liveVersion":version});
-                if let Some(live) = live {
-                    fields["live"] = json!(live);
-                }
-                Some(fields)
+                let (live_version, live) = self.dosi.live_since(*after);
+                Reply::DosiLive { live_version, live }
             }
             Command::DosiWarm { conversation, .. } => {
-                self.dosi.warm(conversation, out);
-                None
+                self.dosi.warm(conversation);
+                return Ok(None);
             }
             _ => return Err(Error::Invalid("expected a Dosi command".to_owned())),
-        })
+        }))
     }
 
     pub(in crate::runtime) fn own_dosi_canvas(&self) -> Option<&SessionEntry> {
@@ -104,9 +95,7 @@ impl Runtime {
 
     pub(in crate::runtime) fn dosi_files_here(&self) -> Result<Option<(Uuid, Keep)>> {
         if !self.dosi.is_on() {
-            return Err(Error::Refused(text!(
-                "Dosi is off on this computer. Turn it on in Settings."
-            )));
+            return Err(Error::Refused(dosi::off_here()));
         }
         let canvas = self.here.dosi_canvas.as_ref().ok_or(Error::NotFound)?;
         let folder = self.dosi.input_folder();
@@ -119,16 +108,15 @@ impl Runtime {
         &mut self,
         account: Option<(Uuid, String)>,
         new_scope: bool,
-        out: &mut Output,
     ) {
         if new_scope || account.is_some() || self.network.restoring_event().is_none() {
-            self.dosi.share(account, network::host_label, out);
+            self.dosi.share(account, network::host_label);
         }
     }
 
-    /// What follows here from something that Dosi said or did. `news` says that apps heard of it.
-    pub(in crate::runtime) fn dosi_told_here(&mut self, news: bool, out: &mut Output) {
-        if news {
+    /// What follows here from something that Dosi said or did.
+    pub(in crate::runtime) fn dosi_told_here(&mut self, out: &dosi::Output) {
+        if out.snapshot || !out.items.is_empty() {
             if let Some(canvas) = self.here.dosi_canvas.as_ref() {
                 canvas
                     .place
@@ -147,26 +135,17 @@ impl Runtime {
             self.postpone_restart();
         }
         self.here.power.dosi_works(working);
-        for typing in std::mem::take(&mut out.typing) {
+        for typing in std::mem::take(&mut self.dosi.typing) {
             self.type_for_dosi(&typing.session, typing.text);
         }
     }
 
-    pub(in crate::runtime) fn save_dosi_files(&self, user: Uuid, out: &mut Output) {
-        for write in std::mem::take(&mut out.saves) {
-            self.dosi_request(move |network, generation| async move {
-                let result = network
-                    .dosi_save(user, &write)
-                    .await
-                    .map_err(|error| Failure {
-                        retry: error.retry_dosi_save(),
-                        message: error.dosi_text(text!("Dosi couldn't update your other devices.")),
-                    });
-                Message::Saved {
-                    generation,
-                    edit: write.edit,
-                    result,
-                }
+    pub(in crate::runtime) fn save_dosi_files(&mut self, user: Uuid, generation: u64) {
+        for write in self.dosi.next_saves() {
+            let network = self.network.clone();
+            let saving = async move { (network.dosi_save(user, &write).await, write.edit) };
+            self.spawn(saving, move |runtime, (result, edit), _| {
+                runtime.dosi.saved(generation, &edit, result);
             });
         }
     }
@@ -187,22 +166,10 @@ impl Runtime {
         }
     }
 
-    fn dosi_input_failed(&self, error: &Error) {
+    fn dosi_input_failed(&mut self, error: &Error) {
         tracing::warn!(%error, "an answer of Dosi did not reach its terminal");
-        self.tell_apps(&json!({
-            "type": "session.notice",
-            "message": text!("Dosi could not confirm delivery. Check before sending again.")
-        }));
-    }
-
-    pub(super) fn learn_agents(&mut self, command: &Command, value: &Value) {
-        if !matches!(command, Command::InspectAgents { .. }) {
-            return;
-        }
-        if let Ok(catalog) = serde_json::from_value(value.clone()) {
-            let mut out = Output::default();
-            self.dosi.learn(&catalog, &mut out);
-            self.dosi_output(out);
-        }
+        self.tell_apps(&EventBody::SessionNotice {
+            message: text!("Dosi could not confirm delivery. Check before sending again."),
+        });
     }
 }

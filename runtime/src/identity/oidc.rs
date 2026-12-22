@@ -481,7 +481,10 @@ pub(crate) async fn read_bounded(mut response: reqwest::Response, max: usize) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::identity::loopback::{self, Loopback};
+    use crate::{
+        identity::loopback::{self, Loopback},
+        network::fake_backend::Script,
+    };
     use serde_json::json;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -504,30 +507,31 @@ mod tests {
         json!({"access_token":"access","refresh_token":"refresh","expires_in":60,"token_type":"Bearer"})
     }
 
-    async fn issuer(
-        replies: Vec<serde_json::Value>,
-    ) -> (String, tokio::task::JoinHandle<Vec<Url>>) {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
+    async fn issuer(replies: impl IntoIterator<Item = serde_json::Value>) -> (Script, Oidc) {
+        let server = Script::start().await;
+        let address = &server.address;
         let discovery = json!({
             "issuer": address,
             "authorization_endpoint": format!("{address}/auth"),
             "token_endpoint": format!("{address}/token"),
             "device_authorization_endpoint": format!("{address}/device"),
         });
-        let server = tokio::spawn(async move {
-            let mut forms = Vec::new();
-            for reply in std::iter::once(discovery).chain(replies) {
-                let asked =
-                    crate::network::fake_backend::answer_next(&listener, |_| (200, reply)).await;
-                if asked.line.starts_with("POST") {
-                    let body = String::from_utf8_lossy(&asked.body);
-                    forms.push(answer(&format!("http://form/?{body}")));
-                }
-            }
-            forms
-        });
-        (address, server)
+        server.answers(
+            std::iter::once(discovery)
+                .chain(replies)
+                .map(|reply| (200, reply)),
+        );
+        let scopes = ["openid".to_owned()];
+        let oidc = Oidc::new(Client::new(), address, "kodosi-app".into(), &scopes).unwrap();
+        (server, oidc)
+    }
+
+    fn forms(server: &Script) -> Vec<Url> {
+        let asked = server.asked();
+        let posted = asked.iter().filter_map(|line| line.strip_prefix("POST "));
+        posted
+            .map(|line| answer(&format!("http://form/?{}", line.split_once(' ').unwrap().1)))
+            .collect()
     }
 
     fn query(url: &Url, name: &str) -> String {
@@ -540,14 +544,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_browser_sign_in_proves_its_challenge_when_it_trades_the_code() {
-        let (address, server) = issuer(vec![token()]).await;
-        let oidc = Oidc::new(
-            Client::new(),
-            &address,
-            "kodosi-app".into(),
-            &["openid".to_owned()],
-        )
-        .unwrap();
+        let (server, oidc) = issuer([token()]).await;
         let login = oidc
             .browser(
                 "http://127.0.0.1:9/callback",
@@ -568,13 +565,13 @@ mod tests {
             "a sign-in after a sign-out asks for the account, though the browser is still signed in"
         );
         let reply = answer(&format!(
-            "http://127.0.0.1:9/callback?state={}&code=the-code&iss={address}",
-            query(&page, "state")
+            "http://127.0.0.1:9/callback?state={}&code=the-code&iss={}",
+            query(&page, "state"),
+            server.address
         ));
         let tokens = oidc.redeem(&login, &reply).await.unwrap();
         assert_eq!(tokens.access_token, "access");
-        let forms = server.await.unwrap();
-        let form = &forms[0];
+        let form = &forms(&server)[0];
         assert_eq!(query(form, "grant_type"), "authorization_code");
         assert_eq!(query(form, "code"), "the-code");
         assert_eq!(query(form, "redirect_uri"), "http://127.0.0.1:9/callback");
@@ -590,18 +587,11 @@ mod tests {
             "device_code": "device", "user_code": "ABCD-EFGH", "expires_in": 60, "interval": 1,
             "verification_uri": "http://127.0.0.1:9/device",
         });
-        let (address, server) = issuer(vec![device, token()]).await;
-        let oidc = Oidc::new(
-            Client::new(),
-            &address,
-            "kodosi-app".into(),
-            &["openid".to_owned()],
-        )
-        .unwrap();
+        let (server, oidc) = issuer([device, token()]).await;
         let login = oidc.start().await.unwrap();
         let tokens = oidc.poll(login).await.unwrap();
         assert_eq!(tokens.access_token, "access");
-        let forms = server.await.unwrap();
+        let forms = forms(&server);
         assert_eq!(query(&forms[0], "code_challenge_method"), "S256");
         assert_eq!(
             challenge(&query(&forms[1], "code_verifier")),

@@ -62,7 +62,6 @@ async fn remote_control(
 #[tokio::test]
 async fn canceled_host_authorization_cannot_resize_focus_or_close() {
     let (session, _changes, _root) = shell("exec /bin/cat").await;
-    let subscription = session.subscribe().await.expect("subscribe");
     let authorization = CancellationToken::new();
     authorization.cancel();
     let connection_id = Uuid::now_v7();
@@ -89,9 +88,9 @@ async fn canceled_host_authorization_cannot_resize_focus_or_close() {
     }
     assert_eq!(
         session
-            .checkpoint(subscription.connection_id)
+            .subscribe()
             .await
-            .expect("checkpoint")
+            .expect("subscribe")
             .checkpoint
             .size(),
         TerminalSize::default()
@@ -176,10 +175,7 @@ async fn a_remote_bootstrap_holds_image_pixels_up_to_its_budget() {
     std::fs::rename(&staged, root.path().join("image")).expect("show image");
     wait_text(&mut subscription, b"IMAGE-SHOWN").await;
 
-    let local = session
-        .checkpoint(subscription.connection_id)
-        .await
-        .expect("local checkpoint");
+    let local = session.subscribe().await.expect("local checkpoint");
     let _publication = session.output();
     let mut remote = Vec::new();
     for image_data_bytes in [

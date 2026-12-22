@@ -1,7 +1,6 @@
 use std::{
     fmt::Write as _,
     path::{Path, PathBuf},
-    sync::Arc,
     time::Duration,
 };
 
@@ -88,21 +87,21 @@ fn picture_names(file: &Path, count: usize) -> Vec<String> {
 }
 
 pub(super) async fn render(
-    host: Arc<BrowserHost>,
+    host: &BrowserHost,
     shared_profile: Option<String>,
-    documents: DocumentHost,
+    documents: &DocumentHost,
     viewer: Viewer,
-    file: PathBuf,
-    out: PathBuf,
+    file: &Path,
+    out: &Path,
 ) -> Result<CanvasAnswer, Text> {
-    let view = view_of(&file).ok_or_else(|| {
+    let view = view_of(file).ok_or_else(|| {
         Text::plain(
             "kodosi doc render draws .docx, .xlsx, .pptx, .pdf, .txt, .json, .yaml, .toml and .xml files.",
         )
     })?;
     let views =
         views().ok_or_else(|| Text::plain("This Kodosi has no document views to draw with."))?;
-    let browsers = host.browsers(|_| {}).await?;
+    let browsers = host.browsers().await?;
     let mut page = browsers
         .host_page(
             shared_profile
@@ -115,11 +114,8 @@ pub(super) async fn render(
         )
         .await
         .map_err(render_error)?;
-    let drawn = tokio::time::timeout(
-        RENDER_LIMIT,
-        draw(&mut page, &documents, viewer, &file, &out),
-    )
-    .await;
+    let drawing = draw(&mut page, documents, viewer, file, out);
+    let drawn = tokio::time::timeout(RENDER_LIMIT, drawing).await;
     page.close().await;
     let saved = drawn.map_err(|_| Text::plain("The pictures took too long."))??;
     let mut text = String::new();
@@ -147,11 +143,6 @@ async fn draw(
 struct Bridge<'a> {
     page: &'a mut HostPage,
     pipe: PipeEnds,
-}
-
-enum Step {
-    Said(Option<String>),
-    Sent(Option<Vec<u8>>),
 }
 
 impl Bridge<'_> {
@@ -210,12 +201,8 @@ impl Bridge<'_> {
 
     async fn answer(&mut self, word: &str) -> Result<String, Text> {
         loop {
-            let step = tokio::select! {
-                message = self.page.message() => Step::Said(message),
-                frame = self.pipe.receiver.recv() => Step::Sent(frame),
-            };
-            match step {
-                Step::Said(message) => {
+            tokio::select! {
+                message = self.page.message() => {
                     let message = message.ok_or_else(|| Text::plain("The browser stopped."))?;
                     let (head, rest) = message.split_once(' ').unwrap_or((&message, ""));
                     match head {
@@ -234,7 +221,7 @@ impl Bridge<'_> {
                         _ => {}
                     }
                 }
-                Step::Sent(frame) => {
+                frame = self.pipe.receiver.recv() => {
                     let frame = frame.ok_or_else(|| Text::plain("The document closed."))?;
                     let data = super::BASE64.encode(frame);
                     self.ask(&format!("kodosiRender.deliver({})", json!(data)))

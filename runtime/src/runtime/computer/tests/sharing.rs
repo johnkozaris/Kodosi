@@ -230,7 +230,7 @@ async fn another_device_shares_a_terminal_of_this_computer_but_cannot_answer_its
         .await;
     assert_eq!(
         (answer["type"].as_str(), answer["requestId"].as_str()),
-        (Some("session.error"), Some(asked.as_str()))
+        (Some("command.error"), Some(asked.as_str()))
     );
     assert_eq!(
         answer["message"]["$text"],
@@ -241,7 +241,7 @@ async fn another_device_shares_a_terminal_of_this_computer_but_cannot_answer_its
         .answer_call(json!({"type":"sharing.answer","requestId":asked,
             "approvalId":Uuid::now_v7(),"allow":true}))
         .await;
-    assert_eq!(answer["type"], "sharing.error");
+    assert_eq!(answer["type"], "command.error");
     drop(caller);
     runtime.shutdown().await;
     drop(runtime);

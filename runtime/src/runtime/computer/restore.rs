@@ -12,7 +12,9 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use super::{
-    MAX_JOBS, MAX_SESSIONS, Runtime, restart,
+    MAX_JOBS, MAX_SESSIONS, Runtime,
+    local::Local,
+    restart,
     saver::{SaveState, Saver, read_json},
 };
 use crate::{Command, agents::Agent, text::Text, worktree::Worktree};
@@ -28,6 +30,7 @@ pub(super) use lines::{restart_command, resume_line};
 const FILE: &str = "terminals.json";
 const UPDATING: &str = "updating.json";
 const UPDATE_RETURN: Duration = Duration::from_mins(10);
+const AGENT_ANSWER: Duration = Duration::from_secs(2);
 const MOST_BYTES: usize = super::MAX_SESSIONS * 64 * 1024;
 const SCREENS: &str = "screens";
 const SCREEN_MOST_BYTES: usize = 1024 * 1024;
@@ -355,100 +358,14 @@ pub(super) fn nearest_folder(folder: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn busy_session() -> Saved {
-        serde_json::from_value(serde_json::json!({
-            "id": Uuid::now_v7(), "name": "Build", "busy": true, "line": "agent"
-        }))
-        .unwrap()
-    }
-
-    #[tokio::test]
-    async fn an_update_only_continues_the_exact_saved_sessions_once() {
-        let root = tempfile::tempdir().unwrap();
-        let session = Saved {
-            line: Some("kodosi acp --resume abc -- tool attach abc".to_owned()),
-            ..busy_session()
-        };
-        let mut host = Restore::load(root.path());
-        host.save(vec![session.clone()]);
-        host.finish(true).await;
-        let mut restored = Restore::load(root.path());
-        assert_eq!(restored.unfinished(&session), Some(Unfinished::Continue));
-        restored.updated_at = Some(0);
-        assert_eq!(restored.unfinished(&session), Some(Unfinished::Offer));
-        let attached = Saved {
-            line: Some(lines::attach_line(
-                "env 'CLAUDE_CONFIG_DIR=/accounts/work tree' claude",
-                "90e54ff0-6148-45ac-8631-db0debe78ccd",
-            )),
-            ..session.clone()
-        };
-        assert_eq!(restored.unfinished(&attached), None);
-        let ordinary = Restore::load(root.path());
-        assert_eq!(ordinary.unfinished(&session), Some(Unfinished::Offer));
-
-        host.finish(true).await;
-        let other = busy_session();
-        host.save(vec![other.clone()]);
-        host.finish(false).await;
-        let replaced = Restore::load(root.path());
-        assert_eq!(replaced.unfinished(&other), Some(Unfinished::Offer));
-    }
-
-    #[tokio::test]
-    async fn a_failed_session_save_defers_updates_and_recovers_without_a_new_edit() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join(FILE);
-        let mut host = Restore::load(root.path());
-        std::fs::create_dir(&path).unwrap();
-        let session = busy_session();
-        host.save(vec![session.clone()]);
-        host.finish(true).await;
-        assert!(!host.ready_for_update());
-        assert!(!root.path().join(UPDATING).exists());
-
-        std::fs::remove_dir(&path).unwrap();
-        host.save(vec![session.clone()]);
-        host.finish(false).await;
-        assert!(host.ready_for_update());
-        assert_eq!(read_terminals(&path).unwrap(), vec![session.clone()]);
-        let mut too_big = session.clone();
-        too_big.line = Some("x".repeat(MOST_BYTES));
-        host.save(vec![too_big]);
-        host.finish(true).await;
-        assert!(!host.ready_for_update());
-        assert_eq!(read_terminals(&path).unwrap(), vec![session]);
-        assert!(!root.path().join(UPDATING).exists());
-
-        host.save(Vec::new());
-        host.finish(true).await;
-        assert!(host.ready_for_update());
-        assert!(read_terminals(&path).unwrap().is_empty());
-    }
-}
-
-const AGENT_ANSWER: Duration = Duration::from_secs(2);
-
 impl Runtime {
     pub(super) async fn agent_lines(&self) -> HashMap<Uuid, AgentLine> {
         let mut asking = JoinSet::new();
-        for (id, local) in &self.here.local {
-            if let Some(program) = local.entry.program.clone().filter(|_| local.comes_back()) {
-                let (id, terminal, home) =
-                    (*id, local.terminal.clone(), self.here.config.home.clone());
-                let folder = local.entry.working_dir.clone().map(PathBuf::from);
-                let notes = self.here.launcher.notes();
-                let changed = local.changed.clone();
-                asking.spawn(async move {
-                    (
-                        id,
-                        agent_line(terminal, program, home, notes, folder, changed).await,
-                    )
-                });
+        for (&id, local) in &self.here.local {
+            if local.comes_back()
+                && let Some(line) = self.line_of(local)
+            {
+                asking.spawn(async move { (id, line.await) });
             }
         }
         let mut lines = HashMap::new();
@@ -468,36 +385,43 @@ impl Runtime {
 
     pub(super) fn remember_conversations(&mut self) {
         let now = tokio::time::Instant::now();
-        let mut asking = Vec::new();
-        for (id, local) in &mut self.here.local {
-            let Some(program) = local.entry.program.clone().filter(|program| {
-                crate::agents::Agent::named(program)
-                    .is_some_and(|agent| agent.known().home.is_some() || agent.runs_in_chat())
-            }) else {
+        let has_conversations = |program: &str| {
+            Agent::named(program)
+                .is_some_and(|agent| agent.known().home.is_some() || agent.runs_in_chat())
+        };
+        let due = self.here.local.iter_mut().filter_map(|(id, local)| {
+            let has = local
+                .entry
+                .program
+                .as_deref()
+                .is_some_and(has_conversations);
+            (has && local.comes_back() && local.conversation.ask(now)).then_some(*id)
+        });
+        for id in due.collect::<Vec<_>>() {
+            let local = &self.here.local[&id];
+            let program = local.entry.program.clone();
+            let Some(line) = self.line_of(local) else {
                 continue;
             };
-            if local.comes_back() && local.conversation.ask(now) {
-                let folder = local.entry.working_dir.clone().map(PathBuf::from);
-                asking.push((
-                    *id,
-                    local.terminal.clone(),
-                    program,
-                    folder,
-                    local.changed.clone(),
-                ));
-            }
-        }
-        let notes = self.here.launcher.notes();
-        for (id, terminal, program, folder, changed) in asking {
-            let (home, notes) = (self.here.config.home.clone(), notes.clone());
-            let line = agent_line(terminal, program.clone(), home, notes, folder, changed);
             self.spawn(line, move |runtime, line, _| {
                 if let Some(local) = runtime.here.local.get_mut(&id) {
-                    let current = local.entry.program.as_deref() == Some(program.as_str());
+                    let current = local.entry.program == program;
                     local.conversation.found(line.filter(|_| current));
                 }
             });
         }
+    }
+
+    /// The words that start the agent of a session again, once its terminal tells them.
+    fn line_of(&self, local: &Local) -> Option<impl Future<Output = Option<AgentLine>> + use<>> {
+        Some(agent_line(
+            local.terminal.clone(),
+            local.entry.program.clone()?,
+            self.here.config.home.clone(),
+            self.here.launcher.notes(),
+            local.entry.working_dir.clone().map(PathBuf::from),
+            local.changed.clone(),
+        ))
     }
 
     pub(super) async fn save_screens(&self) {
@@ -540,8 +464,7 @@ impl Runtime {
                         .and_then(|program| usual_line(program, &notes))
                 });
                 let quiet_settings = line.as_ref().and_then(|_| {
-                    if local.entry.program.as_deref() == Some(crate::agents::Agent::Copilot.name())
-                    {
+                    if local.entry.program.as_deref() == Some(Agent::Copilot.name()) {
                         self.here.launcher.quiet.held_by(id)
                     } else {
                         local.conversation.quiet_settings(now)
@@ -551,7 +474,7 @@ impl Runtime {
                     .as_ref()
                     .filter(|_| local.entry.face == Some(crate::terminal::TerminalFace::Chat))
                     .and(local.entry.program.as_deref())
-                    .and_then(crate::agents::Agent::named);
+                    .and_then(Agent::named);
                 let canvas = local.terminal.canvas.saved();
                 Saved {
                     id,
@@ -657,5 +580,81 @@ impl Runtime {
                 local.set_project(id, sharing.project, &mut self.here.mentions);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn busy_session() -> Saved {
+        serde_json::from_value(serde_json::json!({
+            "id": Uuid::now_v7(), "name": "Build", "busy": true, "line": "agent"
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_update_only_continues_the_exact_saved_sessions_once() {
+        let root = tempfile::tempdir().unwrap();
+        let session = Saved {
+            line: Some("kodosi acp --resume abc -- tool attach abc".to_owned()),
+            ..busy_session()
+        };
+        let mut host = Restore::load(root.path());
+        host.save(vec![session.clone()]);
+        host.finish(true).await;
+        let mut restored = Restore::load(root.path());
+        assert_eq!(restored.unfinished(&session), Some(Unfinished::Continue));
+        restored.updated_at = Some(0);
+        assert_eq!(restored.unfinished(&session), Some(Unfinished::Offer));
+        let attached = Saved {
+            line: Some(lines::attach_line(
+                "env 'CLAUDE_CONFIG_DIR=/accounts/work tree' claude",
+                "90e54ff0-6148-45ac-8631-db0debe78ccd",
+            )),
+            ..session.clone()
+        };
+        assert_eq!(restored.unfinished(&attached), None);
+        let ordinary = Restore::load(root.path());
+        assert_eq!(ordinary.unfinished(&session), Some(Unfinished::Offer));
+
+        host.finish(true).await;
+        let other = busy_session();
+        host.save(vec![other.clone()]);
+        host.finish(false).await;
+        let replaced = Restore::load(root.path());
+        assert_eq!(replaced.unfinished(&other), Some(Unfinished::Offer));
+    }
+
+    #[tokio::test]
+    async fn a_failed_session_save_defers_updates_and_recovers_without_a_new_edit() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(FILE);
+        let mut host = Restore::load(root.path());
+        std::fs::create_dir(&path).unwrap();
+        let session = busy_session();
+        host.save(vec![session.clone()]);
+        host.finish(true).await;
+        assert!(!host.ready_for_update());
+        assert!(!root.path().join(UPDATING).exists());
+
+        std::fs::remove_dir(&path).unwrap();
+        host.save(vec![session.clone()]);
+        host.finish(false).await;
+        assert!(host.ready_for_update());
+        assert_eq!(read_terminals(&path).unwrap(), vec![session.clone()]);
+        let mut too_big = session.clone();
+        too_big.line = Some("x".repeat(MOST_BYTES));
+        host.save(vec![too_big]);
+        host.finish(true).await;
+        assert!(!host.ready_for_update());
+        assert_eq!(read_terminals(&path).unwrap(), vec![session]);
+        assert!(!root.path().join(UPDATING).exists());
+
+        host.save(Vec::new());
+        host.finish(true).await;
+        assert!(host.ready_for_update());
+        assert!(read_terminals(&path).unwrap().is_empty());
     }
 }

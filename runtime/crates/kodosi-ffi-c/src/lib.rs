@@ -1,19 +1,22 @@
 use std::{
     collections::{HashMap, HashSet},
     ffi::{CStr, CString, OsString, c_char, c_void},
-    panic::AssertUnwindSafe,
+    panic::{AssertUnwindSafe, catch_unwind},
+    ptr,
     sync::{
-        Arc, Condvar, Mutex, MutexGuard, OnceLock,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
     },
     time::Duration,
 };
 
 use bytes::Bytes;
-use kodosi_runtime::{CommandEnvelope, Config, Error, dosi, protocol::Command, terminal};
-#[cfg(feature = "host")]
-use kodosi_runtime::{HostKind, local_host};
-use tokio::{runtime::Runtime as Executor, task::JoinSet};
+use kodosi_runtime::{
+    CommandEnvelope, Config, Error, EventBody, HostKind, diagnostics, dosi, protocol, terminal,
+    text,
+};
+use serde_json::{Value, json};
+use tokio::{runtime::Runtime as Executor, task::JoinSet, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -23,6 +26,9 @@ mod app;
 mod callbacks;
 mod canvas;
 mod dosi_rows;
+#[cfg_attr(feature = "host", path = "host.rs")]
+#[cfg_attr(feature = "phone", path = "phone.rs")]
+mod here;
 mod instance;
 #[cfg_attr(feature = "host", path = "host_link.rs")]
 #[cfg_attr(feature = "phone", path = "phone_link.rs")]
@@ -42,7 +48,9 @@ pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_pr
 pub use instance::kodosi_start;
 
 use callbacks::{CallbackScope, Gate, State, UserData, lock};
-use instance::{Instance, caught, code, failure, handles, named_id, payload, text, with_instance};
+use instance::{
+    Done, Instance, caught, code, done, failure, name, named_id, payload, with_instance,
+};
 use subscriptions::{SubscriptionState, Subscriptions};
 #[cfg(feature = "phone")]
 pub use talk::*;
@@ -105,7 +113,8 @@ pub const KODOSI_MESSAGE_MAX_FILES: usize = 8;
 pub const KODOSI_MESSAGE_MAX_BYTES: usize = 33_554_432;
 
 #[cfg(feature = "host")]
-const _: () = assert!(KODOSI_ACTIVATION_MAX_BYTES == local_host::MAX_ACTIVATION_BYTES);
+const _: () =
+    assert!(KODOSI_ACTIVATION_MAX_BYTES == kodosi_runtime::local_host::MAX_ACTIVATION_BYTES);
 const _: () = assert!(KODOSI_TERMINAL_SNAPSHOT_MAX_BYTES == terminal::TERMINAL_SNAPSHOT_MAX_BYTES);
 const _: () =
     assert!(KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES == terminal::TERMINAL_IMAGE_STORAGE_MAX_BYTES);
@@ -123,12 +132,9 @@ const _: () = assert!(
         && KODOSI_MESSAGE_MAX_BYTES == terminal::MOST_MESSAGE_BYTES
 );
 
-const MAX_SUBSCRIPTIONS: usize = 4_096;
 const STOP_BUDGET: Duration = Duration::from_secs(10);
-static ACTIVE: AtomicBool = AtomicBool::new(false);
-static NEXT_HANDLE: AtomicUsize = AtomicUsize::new(1);
-static HANDLES: OnceLock<Mutex<HashMap<usize, Arc<Instance>>>> = OnceLock::new();
 
+type ActivationCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
 type EventCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
 type TerminalDataCb = Option<
     unsafe extern "C" fn(*const c_char, *const c_char, u64, u64, *const u8, usize, *mut c_void),
@@ -204,10 +210,22 @@ pub struct KodosiStartFailure {
     pub message: [c_char; KODOSI_START_FAILURE_MESSAGE_BYTES],
 }
 
+type Started<T> = Result<T, Box<KodosiStartFailure>>;
+
 static LAST_START_FAILURE: Mutex<Option<KodosiStartFailure>> = Mutex::new(None);
 
+/// Runs a start. The app reads why it failed with `kodosi_last_start_failure`.
+fn starting<T>(failed: T, start: impl FnOnce() -> Started<T>) -> T {
+    let started = catch_unwind(AssertUnwindSafe(start)).unwrap_or_else(|_| {
+        let panicked = "The runtime panicked during startup.";
+        Err(start_failure(KODOSI_START_FAILED, panicked))
+    });
+    *lock(&LAST_START_FAILURE) = started.as_ref().err().map(|failure| **failure);
+    started.unwrap_or(failed)
+}
+
 fn words(error: &Error) -> String {
-    error.text().in_language(kodosi_runtime::text::language())
+    error.text().in_language(text::language())
 }
 
 fn start_failure(code: i32, message: &str) -> Box<KodosiStartFailure> {
@@ -225,37 +243,33 @@ fn start_failure(code: i32, message: &str) -> Box<KodosiStartFailure> {
     failure
 }
 
-#[cfg(feature = "host")]
-fn start_error(error: &Error) -> Box<KodosiStartFailure> {
-    match error {
-        Error::HostOutdated {
-            kind,
-            pid,
-            sessions,
-        } => {
-            let mut failure = start_failure(KODOSI_START_HOST_OUTDATED, &words(error));
-            failure.host_kind = match kind {
-                HostKind::Foreground => KODOSI_HOST_KIND_FOREGROUND,
-                HostKind::Background => KODOSI_HOST_KIND_BACKGROUND,
-            };
-            failure.host_pid = *pid;
-            failure.host_terminals = u32::try_from(*sessions).unwrap_or(u32::MAX);
-            failure
-        }
-        Error::Invalid(_) | Error::Refused(_) => {
-            start_failure(KODOSI_START_REJECTED, &words(error))
-        }
-        _ => start_failure(KODOSI_START_FAILED, &words(error)),
+fn start_error(error: impl Into<Error>) -> Box<KodosiStartFailure> {
+    let error = error.into();
+    let code = match error {
+        Error::HostOutdated { .. } => KODOSI_START_HOST_OUTDATED,
+        Error::Invalid(_) | Error::Refused(_) => KODOSI_START_REJECTED,
+        _ => KODOSI_START_FAILED,
+    };
+    let mut failure = start_failure(code, &words(&error));
+    if let Error::HostOutdated {
+        kind,
+        pid,
+        sessions,
+    } = error
+    {
+        failure.host_kind = match kind {
+            HostKind::Foreground => KODOSI_HOST_KIND_FOREGROUND,
+            HostKind::Background => KODOSI_HOST_KIND_BACKGROUND,
+        };
+        failure.host_pid = pid;
+        failure.host_terminals = u32::try_from(sessions).unwrap_or(u32::MAX);
     }
-}
-
-fn record_start_failure(failure: Option<&KodosiStartFailure>) {
-    *lock(&LAST_START_FAILURE) = failure.copied();
+    failure
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_stop(handle: *mut c_void) {
-    let Some(instance) = ({ lock(handles()).get(&(handle as usize)).cloned() }) else {
+    let Some(instance) = instance::known(handle) else {
         return;
     };
     instance.state.close();
@@ -271,7 +285,7 @@ pub extern "C" fn kodosi_abi_version() -> u32 {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn kodosi_protocol_version() -> u32 {
-    kodosi_runtime::protocol::VERSION
+    protocol::VERSION
 }
 
 #[repr(C)]
@@ -302,21 +316,20 @@ pub unsafe extern "C" fn kodosi_dosi_memory_usage(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_set_language(tag: *const c_char) -> i32 {
-    caught(|| {
+    done(|| {
         if tag.is_null() {
-            return KODOSI_FFI_NULL_HANDLE;
+            return Err(KODOSI_FFI_NULL_HANDLE);
         }
-        let Ok(tag) = unsafe { CStr::from_ptr(tag) }.to_str() else {
-            return KODOSI_FFI_DESER_FAILED;
-        };
-        kodosi_runtime::text::set_language(kodosi_runtime::text::Language::of(tag));
-        KODOSI_FFI_OK
+        let tag = unsafe { CStr::from_ptr(tag) };
+        let tag = tag.to_str().map_err(|_| KODOSI_FFI_DESER_FAILED)?;
+        text::set_language(text::Language::of(tag));
+        Ok(())
     })
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_failure_words(code: i32, out: *mut c_char, capacity: usize) -> i32 {
-    caught(|| {
+    caught(KODOSI_FFI_PANIC, || {
         if out.is_null() || capacity == 0 {
             return KODOSI_FFI_NULL_HANDLE;
         }
@@ -326,7 +339,7 @@ pub unsafe extern "C" fn kodosi_failure_words(code: i32, out: *mut c_char, capac
         let said = words(&error);
         let end = said.floor_char_boundary(capacity - 1);
         unsafe {
-            std::ptr::copy_nonoverlapping(said.as_ptr().cast::<c_char>(), out, end);
+            ptr::copy_nonoverlapping(said.as_ptr().cast::<c_char>(), out, end);
             out.add(end).write(0);
         }
         1
@@ -335,7 +348,7 @@ pub unsafe extern "C" fn kodosi_failure_words(code: i32, out: *mut c_char, capac
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_last_start_failure(out: *mut KodosiStartFailure) -> i32 {
-    caught(|| {
+    caught(KODOSI_FFI_PANIC, || {
         if out.is_null() {
             return KODOSI_FFI_NULL_HANDLE;
         }
@@ -349,57 +362,9 @@ pub unsafe extern "C" fn kodosi_last_start_failure(out: *mut KodosiStartFailure)
 
 #[unsafe(no_mangle)]
 pub extern "C" fn kodosi_host_stop(force: i32, update: i32) -> i32 {
-    caught(|| stop_host(force != 0, update != 0))
-}
-
-#[cfg(feature = "host")]
-fn stop_host(force: bool, update: bool) -> i32 {
-    if update && !force {
-        let active = {
-            let handles = lock(handles());
-            let mut active = handles
-                .values()
-                .filter(|app| !app.state.cancel.is_cancelled());
-            match (active.next(), active.next()) {
-                (Some(app), None) => Some(Arc::clone(app)),
-                _ => None,
-            }
-        };
-        return match active {
-            Some(app) if app.executor.block_on(app.link.stop_if_quiet()) => {
-                KODOSI_HOST_STOP_ACCEPTED
-            }
-            _ => KODOSI_HOST_STOP_REFUSED,
-        };
-    }
-    let Ok(config) = app::config() else {
-        return KODOSI_HOST_STOP_FAILED;
-    };
-    let Ok(executor) = Executor::new() else {
-        return KODOSI_HOST_STOP_FAILED;
-    };
-    match executor.block_on(local_host::stop_other_host(
-        &config.data_root,
-        force,
-        update,
-    )) {
-        Ok(()) => KODOSI_HOST_STOP_ACCEPTED,
-        Err(Error::HostBusy(_)) => KODOSI_HOST_STOP_REFUSED,
-        Err(Error::Io(error))
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-            ) =>
-        {
-            KODOSI_HOST_STOP_UNREACHABLE
-        }
-        Err(_) => KODOSI_HOST_STOP_FAILED,
-    }
-}
-
-#[cfg(feature = "phone")]
-const fn stop_host(_force: bool, _update: bool) -> i32 {
-    KODOSI_HOST_STOP_UNREACHABLE
+    caught(KODOSI_FFI_PANIC, || {
+        here::stop_host(force != 0, update != 0)
+    })
 }
 
 #[cfg(unix)]
@@ -430,27 +395,7 @@ pub unsafe extern "C" fn kodosi_cli_main(length: i32, values: *const *const c_ch
     else {
         return KODOSI_CLI_FAILED;
     };
-    run_cli(invocation)
-}
-
-#[cfg(feature = "host")]
-fn run_cli(invocation: Vec<OsString>) -> i32 {
-    if !kodosi_runtime::cli::is_invocation(&invocation) {
-        return KODOSI_CLI_NOT_INVOKED;
-    }
-    kodosi_os::process::reset_signals();
-    std::panic::catch_unwind(AssertUnwindSafe(|| {
-        Executor::new().map_or(KODOSI_CLI_FAILED, |executor| {
-            i32::from(executor.block_on(kodosi_runtime::cli::run_with(invocation)))
-        })
-    }))
-    .unwrap_or(KODOSI_CLI_FAILED)
-}
-
-#[cfg(feature = "phone")]
-fn run_cli(invocation: Vec<OsString>) -> i32 {
-    drop(invocation);
-    KODOSI_CLI_NOT_INVOKED
+    here::run_cli(invocation)
 }
 
 #[unsafe(no_mangle)]
@@ -460,52 +405,42 @@ pub unsafe extern "C" fn kodosi_send_command(
     len: usize,
 ) -> i32 {
     with_instance(handle, |instance| {
-        if len > kodosi_runtime::protocol::MAX_COMMAND_BYTES {
-            return KODOSI_FFI_PAYLOAD_TOO_LARGE;
+        if len > protocol::MAX_COMMAND_BYTES {
+            return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
         }
-        let bytes = match unsafe { payload(bytes, len) } {
-            Ok(value) => value,
-            Err(error) => return error,
+        let bytes = unsafe { payload(bytes, len) }?;
+        let error = match serde_json::from_slice(bytes) {
+            Ok(envelope) => return dispatch(instance, envelope),
+            Err(error) => error,
         };
-        let envelope = match serde_json::from_slice::<CommandEnvelope>(bytes) {
-            Ok(envelope) => envelope,
-            Err(error) => {
-                let Ok(value) = serde_json::from_slice(bytes) else {
-                    return KODOSI_FFI_DESER_FAILED;
-                };
-                return refusal(&value, &error.to_string()).map_or(
-                    KODOSI_FFI_DESER_FAILED,
-                    |answer| {
-                        instance.state.event(answer);
-                        KODOSI_FFI_OK
-                    },
-                );
-            }
-        };
-        dispatch(&instance, envelope)
+        let answer = serde_json::from_slice(bytes)
+            .ok()
+            .and_then(|command| refusal(&command, &error.to_string()))
+            .ok_or(KODOSI_FFI_DESER_FAILED)?;
+        instance.state.event(answer);
+        Ok(())
     })
 }
 
-fn refusal(command: &serde_json::Value, message: &str) -> Option<serde_json::Value> {
-    let field = |name| command.get(name).and_then(serde_json::Value::as_str);
+fn refusal(command: &Value, message: &str) -> Option<Value> {
+    let field = |name| command.get(name).and_then(Value::as_str);
     let (request, operation) = (field("requestId")?, field("type")?);
-    if !kodosi_runtime::protocol::answers(operation) {
+    if !protocol::answers(operation) {
         return None;
     }
-    let area = operation.split('.').next().unwrap_or(operation);
-    Some(serde_json::json!({
-        "type": format!("{area}.error"),
-        "requestId": request,
-        "operation": operation,
-        "message": message,
-        "accountUserId": command.get("accountUserId"),
-        "accountEpoch": command.get("accountEpoch"),
-    }))
+    let message = text::Text::plain(message.to_owned());
+    let mut refusal = json!(EventBody::failed(request, operation, message, None));
+    for scope in ["accountUserId", "accountEpoch"] {
+        refusal[scope] = command[scope].clone();
+    }
+    Some(refusal)
 }
 
-fn dispatch(instance: &Instance, envelope: CommandEnvelope) -> i32 {
-    let (session, subscription, generation, incarnation) = match &envelope.command {
-        Command::Resize {
+/// What a person does to one view of a terminal goes with that view, everything else to the runtime.
+fn dispatch(instance: &Arc<Instance>, envelope: CommandEnvelope) -> Done {
+    use protocol::Command::{Blur, Focus, Resize};
+    let (session, view, generation, incarnation) = match &envelope.command {
+        Resize {
             session_id,
             identity,
         } => (
@@ -514,14 +449,14 @@ fn dispatch(instance: &Instance, envelope: CommandEnvelope) -> i32 {
             identity.subscription_generation,
             &identity.expected_runtime_incarnation_id,
         ),
-        Command::Focus {
+        Focus {
             session_id,
             expected_runtime_incarnation_id,
             client_id,
             subscription_generation,
             ..
         }
-        | Command::Blur {
+        | Blur {
             session_id,
             expected_runtime_incarnation_id,
             client_id,
@@ -535,26 +470,12 @@ fn dispatch(instance: &Instance, envelope: CommandEnvelope) -> i32 {
         ),
         _ => return instance.link.command(envelope),
     };
-    let (Ok(session), Ok(incarnation)) = (Uuid::parse_str(session), Uuid::parse_str(incarnation))
-    else {
-        return KODOSI_FFI_DESER_FAILED;
-    };
-    let Some(entry) = instance
-        .state
-        .subscription(session, subscription, generation)
-    else {
-        return KODOSI_FFI_STALE_SUBSCRIPTION;
-    };
-    let guard = lock(&entry.connected);
-    let Some(connected) = guard.as_ref() else {
-        return KODOSI_FFI_SESSION_NOT_FOUND;
-    };
-    if connected.incarnation != incarnation {
-        return KODOSI_FFI_STALE_SUBSCRIPTION;
-    }
-    let result = connected.control(instance, &entry, envelope);
-    drop(guard);
-    result
+    let id = |id| Uuid::parse_str(id).map_err(|_| KODOSI_FFI_DESER_FAILED);
+    let (session, incarnation) = (id(session)?, id(incarnation)?);
+    let view = instance.state.subscription(session, view, generation)?;
+    view.showing(incarnation, |connected| {
+        connected.control(instance, &view, envelope)
+    })
 }
 
 #[cfg(test)]

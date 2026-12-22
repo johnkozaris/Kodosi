@@ -1,21 +1,26 @@
-//! Both files share one path for edits on disk, in Settings and on other computers.
-use super::{DosiFile, Engine, Output, PerFile, WorkspaceEdit, folder};
+//! `SOUL.md` and `MEMORY.md`. Edits of the person come from Settings, from the folder where
+//! Dosi's agent works and from their other computers, and reach the other two places.
+use super::{DosiFile, Engine, PerFile, folder};
 use crate::{
     Error, Result,
     dosi::{
-        DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES, WorkspaceWrite,
-        check_memory, files::memory_lines, store::Book,
+        DosiFileText, DosiLog, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,
+        SharedText, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, check_memory,
+        files::memory_lines, saves::PendingSave, store::Book,
     },
+    network,
     text::Text,
 };
 use std::path::Path;
 
 #[derive(Default)]
-pub(super) struct FileState {
-    /// The person's words, not the ones that Dosi comes with.
-    pub edited: bool,
+pub(super) struct File {
+    /// The person's words. Without them the ones that Dosi comes with count.
+    pub text: Option<String>,
     /// The copy in the folder cannot be used. Dosi was told.
     pub unusable: bool,
+    /// The way to the person's other computers. Without an account there is none.
+    save: Option<PendingSave>,
 }
 
 impl DosiFile {
@@ -32,48 +37,112 @@ impl DosiFile {
 }
 
 impl Engine {
-    fn stored(&self, file: DosiFile) -> Option<String> {
-        self.chat.store.text(self.chat.book(), file)
+    pub(super) fn text(&self, file: DosiFile) -> &str {
+        self.files[file]
+            .text
+            .as_deref()
+            .unwrap_or_else(|| file.original())
     }
 
-    pub(super) fn text(&self, file: DosiFile) -> String {
-        self.stored(file)
-            .unwrap_or_else(|| file.original().to_owned())
-    }
-
-    fn store_edit(&mut self, edit: &WorkspaceEdit) -> std::io::Result<()> {
+    fn keep(&mut self, edit: &WorkspaceEdit) -> std::io::Result<()> {
         self.chat.store.set_text(self.chat.book(), edit)?;
-        self.files[edit.file].edited = edit.text.is_some();
+        self.files[edit.file].text.clone_from(&edit.text);
         Ok(())
     }
 
     /// Opens the files of the account that Dosi now works for. The first one to sign in takes
     /// along what was written here before.
     pub(super) fn open_files(&mut self, joining: bool) {
+        let store = &self.chat.store;
         for file in DosiFile::ALL {
-            let text = self.stored(file);
-            self.files[file] = FileState {
-                edited: text.is_some(),
+            let user = self.chat.book_user();
+            self.files[file] = File {
+                text: store.text(self.chat.book(), file),
                 unusable: false,
+                save: user.map(|user| PendingSave::open(store, user, file)),
             };
+        }
+        for file in DosiFile::ALL {
             if joining
-                && text.is_none()
+                && self.files[file].text.is_none()
                 && let text @ Some(_) = self.chat.store.text(Book::Local, file)
-                && let Err(error) = self.store_edit(&WorkspaceEdit { file, text })
+                && let Err(error) = self.keep(&WorkspaceEdit { file, text })
             {
                 tracing::warn!(%error, file = file.name(), "Dosi's file did not go with the account");
             }
         }
     }
 
-    /// The server was read from its start and has no such file.
-    pub(super) fn offer(&mut self, file: DosiFile, out: &mut Output) {
-        let text = self.stored(file);
-        if text.is_none() {
+    /// The server answered a read of the log, which has the files too.
+    pub(crate) fn synced(&mut self, generation: u64, mut result: network::Result<DosiLog>) {
+        if generation != self.chat.generation() {
             return;
         }
-        let taken = text == self.chat.store.text(Book::Local, file);
-        if let Err(error) = self.chat.save(WorkspaceEdit { file, text }, false, out) {
+        let from_its_start = !self.chat.ready();
+        let shown = self.chat.conversation_id().map(str::to_owned);
+        let (files, sequence) = result.as_mut().map_or_default(|log| {
+            let files = std::mem::take(&mut log.files);
+            (files, log.sequence)
+        });
+        let Some(heard) = self.chat.synced(generation, result) else {
+            if generation != self.chat.generation() {
+                // The server lost its records, so no answer comes any more.
+                self.quiet();
+                for file in DosiFile::ALL {
+                    if let Some(save) = &mut self.files[file].save {
+                        save.reset();
+                    }
+                }
+            }
+            return;
+        };
+        // A first read can bring several earlier conversations. Only leaving the one on screen
+        // ends the work here, and then nothing of what was heard is about this work.
+        if shown.is_some() && shown.as_deref() != self.chat.conversation_id() {
+            self.replaced();
+        } else {
+            self.heard(heard);
+        }
+        for file in DosiFile::ALL {
+            self.file_synced(file, files[file].clone(), sequence, from_its_start);
+        }
+    }
+
+    /// Takes over what another computer changed, or offers the server a file that it lacks.
+    fn file_synced(
+        &mut self,
+        file: DosiFile,
+        text: Option<SharedText>,
+        sequence: u64,
+        from_its_start: bool,
+    ) {
+        let Some(save) = &mut self.files[file].save else {
+            return;
+        };
+        match text {
+            Some(text) => {
+                if let Some(SharedText { text }) = save.receive(text, sequence)
+                    && let Err(error) = self.adopt(&WorkspaceEdit { file, text }, &[])
+                {
+                    tracing::warn!(%error, file = file.name(), "Dosi's file from another computer was not kept");
+                }
+            }
+            None if from_its_start && !save.waits() => self.offer(file),
+            None => {}
+        }
+    }
+
+    fn offer(&mut self, file: DosiFile) {
+        let Some(text) = self.files[file].text.clone() else {
+            return;
+        };
+        let local = self.chat.store.text(Book::Local, file);
+        let taken = local.as_ref() == Some(&text);
+        let edit = WorkspaceEdit {
+            file,
+            text: Some(text),
+        };
+        if let Err(error) = self.share_edit(edit, false) {
             tracing::warn!(%error, file = file.name(), "Dosi's file was not queued");
         } else if taken {
             // It is this account's now. The next one to sign in here must not get it.
@@ -82,12 +151,52 @@ impl Engine {
         }
     }
 
+    /// Queues an edit for the person's other computers.
+    fn share_edit(&mut self, edit: WorkspaceEdit, from_settings: bool) -> std::io::Result<()> {
+        if let Some(save) = &mut self.files[edit.file].save {
+            self.chat.out.snapshot |= save.problem().is_some();
+            save.stage(edit, from_settings)?;
+        }
+        Ok(())
+    }
+
+    /// The edits to send to the server now.
+    pub(crate) fn next_saves(&mut self) -> Vec<WorkspaceWrite> {
+        if !self.chat.ready() || self.chat.server_rests() {
+            return Vec::new();
+        }
+        let files = [&mut self.files.instructions, &mut self.files.memory];
+        let saves = files.into_iter().filter_map(|file| file.save.as_mut());
+        saves.filter_map(PendingSave::next).collect()
+    }
+
+    /// The server answered a write of `next_saves`, which `generation` belongs to.
+    pub(crate) fn saved(
+        &mut self,
+        generation: u64,
+        edit: &WorkspaceEdit,
+        result: network::Result<WorkspaceResult>,
+    ) {
+        let current = generation == self.chat.generation();
+        let Some(save) = self.files[edit.file].save.as_mut().filter(|_| current) else {
+            return;
+        };
+        let retry = result.as_ref().is_err_and(network::Error::retry_dosi_save);
+        if retry {
+            self.chat.pause();
+        } else if let Err(error) = &result {
+            tracing::warn!(%error, file = edit.file.name(), "Dosi's file was not shared");
+        }
+        save.saved(edit, result);
+        self.chat.out.snapshot |= save.problem().is_some();
+    }
+
     fn displayed(&self, file: DosiFile) -> DosiFileText {
         let text = self.text(file);
         DosiFileText {
-            revision: WorkspaceWrite::fingerprint(Some(&text)),
-            text,
-            edited: self.files[file].edited,
+            revision: WorkspaceWrite::fingerprint(Some(text)),
+            text: text.to_owned(),
+            edited: self.files[file].text.is_some(),
         }
     }
 
@@ -98,11 +207,11 @@ impl Engine {
                 name = file.name()
             ));
         }
-        self.chat.workspace_problem(file)
+        self.files[file].save.as_ref()?.problem()
     }
 
-    pub(crate) fn read_file(&mut self, file: DosiFile, out: &mut Output) -> DosiFileText {
-        self.sync_local_files(out);
+    pub(crate) fn read_file(&mut self, file: DosiFile) -> DosiFileText {
+        self.sync_local_files();
         self.displayed(file)
     }
 
@@ -111,40 +220,34 @@ impl Engine {
         file: DosiFile,
         revision: &str,
         text: Option<&str>,
-        out: &mut Output,
     ) -> Result<DosiFileText> {
         if let (DosiFile::Memory, Some(text)) = (file, text) {
             check_memory(text)?;
         }
-        if self.read_file(file, out).revision != revision {
+        if self.read_file(file).revision != revision {
             return Err(Error::Refused(text!(
                 "This file changed. Reload it before saving."
             )));
         }
         let edit = file.edit(text);
-        self.adopt(&edit, &[file], out)?;
-        self.chat.save(edit, true, out)?;
+        self.adopt(&edit, &[file])?;
+        self.share_edit(edit, true)?;
         Ok(self.displayed(file))
     }
 
     /// Takes over a text, and writes it into the folder. An unread edit there stays,
     /// unless the file is one to `replace`.
-    pub(super) fn adopt(
-        &mut self,
-        edit: &WorkspaceEdit,
-        replace: &[DosiFile],
-        out: &mut Output,
-    ) -> Result<()> {
-        if self.stored(edit.file) != edit.text {
-            self.store_edit(edit)?;
-            self.restart_process();
-            out.snapshot = true;
+    pub(super) fn adopt(&mut self, edit: &WorkspaceEdit, replace: &[DosiFile]) -> Result<()> {
+        if self.files[edit.file].text != edit.text {
+            self.keep(edit)?;
+            self.renew_agent();
+            self.chat.out.snapshot = true;
         } else if replace.is_empty() {
             return Ok(());
         }
         self.prepare_folder(replace)?;
         for file in replace {
-            out.snapshot |= std::mem::take(&mut self.files[*file].unusable);
+            self.chat.out.snapshot |= std::mem::take(&mut self.files[*file].unusable);
         }
         Ok(())
     }
@@ -152,7 +255,7 @@ impl Engine {
     pub(super) fn prepare_folder(&mut self, replace: &[DosiFile]) -> std::io::Result<()> {
         let texts = PerFile::of(|file| {
             (replace.contains(&file) || self.can_mirror(file))
-                .then(|| mirrored_text(&self.text(file)))
+                .then(|| mirrored_text(self.text(file)))
         });
         folder::prepare(&self.folder, &texts)?;
         self.skills_text = Some(folder::skills(&self.folder));
@@ -182,7 +285,7 @@ impl Engine {
         Some(read_edited_file(
             &path,
             hash.as_deref(),
-            hash.is_none() && self.stored(file).is_none(),
+            hash.is_none() && self.files[file].text.is_none(),
             match file {
                 DosiFile::Instructions => (MAX_INSTRUCTIONS_BYTES, usize::MAX),
                 DosiFile::Memory => (MAX_MEMORY_BYTES, MAX_MEMORY_LINES),
@@ -194,22 +297,23 @@ impl Engine {
         matches!(self.disk_edit(file), Some(LocalFileEdit::Unchanged))
     }
 
-    pub(super) fn sync_local_files(&mut self, out: &mut Output) {
-        self.sync_files(false, out);
+    pub(super) fn sync_local_files(&mut self) {
+        self.sync_files(false);
     }
 
-    pub(super) fn sync_files(&mut self, after_turn: bool, out: &mut Output) {
+    /// Takes over edits in the folder. What Dosi's agent may have written itself needs no new one.
+    pub(super) fn sync_files(&mut self, by_agent: bool) {
         for file in DosiFile::ALL {
             let Some(edit) = self.disk_edit(file) else {
                 continue;
             };
             let (text, hash) = match edit {
                 LocalFileEdit::TooLarge | LocalFileEdit::Invalid => {
-                    self.note_unusable(file, matches!(edit, LocalFileEdit::TooLarge), out);
+                    self.note_unusable(file, matches!(edit, LocalFileEdit::TooLarge));
                     continue;
                 }
                 LocalFileEdit::Unchanged | LocalFileEdit::Changed(..) => {
-                    out.snapshot |= std::mem::take(&mut self.files[file].unusable);
+                    self.chat.out.snapshot |= std::mem::take(&mut self.files[file].unusable);
                     let LocalFileEdit::Changed(text, hash) = edit else {
                         continue;
                     };
@@ -217,19 +321,18 @@ impl Engine {
                 }
             };
             let edit = file.edit(Some(&text));
-            if self.stored(file) != edit.text {
+            if self.files[file].text != edit.text {
                 if let Err(error) = self
-                    .chat
-                    .save(edit.clone(), false, out)
-                    .and_then(|()| self.store_edit(&edit))
+                    .share_edit(edit.clone(), false)
+                    .and_then(|()| self.keep(&edit))
                 {
                     tracing::warn!(%error, file = file.name(), "Dosi could not save a local edit");
                     continue;
                 }
-                if file == DosiFile::Instructions || !after_turn || !self.doing.ran_tool {
-                    self.restart_process();
+                if file == DosiFile::Instructions || !by_agent {
+                    self.renew_agent();
                 }
-                out.snapshot = true;
+                self.chat.out.snapshot = true;
             }
             *self.saved.mirrored(file) = Some(hash);
             self.save();
@@ -238,16 +341,16 @@ impl Engine {
             let skills = folder::skills(&self.folder);
             if skills != *known {
                 self.skills_text = Some(skills);
-                self.restart_process();
+                self.renew_agent();
             }
         }
     }
 
-    fn note_unusable(&mut self, file: DosiFile, too_large: bool, out: &mut Output) {
+    fn note_unusable(&mut self, file: DosiFile, too_large: bool) {
         if std::mem::replace(&mut self.files[file].unusable, true) {
             return;
         }
-        out.snapshot = true;
+        self.chat.out.snapshot = true;
         let name = file.name();
         tracing::warn!(
             file = name,
@@ -273,7 +376,7 @@ impl Engine {
                 ),
             ),
         };
-        self.doing.notes.push(format!(
+        self.notes.push(format!(
             "(Kodosi note: `{name}` {problem}, so your local edit was kept on disk but not synced or loaded into your instructions.{cure})"
         ));
     }

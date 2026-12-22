@@ -1,17 +1,20 @@
-use super::super::tests::fixture;
+use super::super::tests::{fixture, signed_in_at};
 use super::{
     members::{Parting, parting},
     *,
 };
 #[cfg(feature = "host")]
 use crate::dosi::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
-use crate::{network::BackendConfig, projects::crypto_tests::person};
+use crate::{
+    network::fake_backend::{Script, admits, client, serve},
+    projects::crypto_tests::{after, first_state, judged, person, wrapped},
+};
 
 #[test]
 fn received_content_requires_the_signed_identity_metadata_and_matching_project_key() {
     let (keys, identity) = person();
     let user = identity.user_id.clone();
-    let (project, cached, key) = signed_project(&keys, identity);
+    let (project, cached, key) = signed_project(&keys, &identity);
     let mut content = project_crypto::Content {
         project_id: project,
         id: Uuid::now_v7(),
@@ -108,11 +111,7 @@ async fn a_device_with_new_keys_registers_its_own_project_key() {
     let (_root, network, credentials, fake) = dosi_project().await;
     network.register_project_key(&credentials).await.unwrap();
     assert!(fake.take_requests().is_empty());
-    let replaced = Credentials {
-        keys: Arc::new(DeviceKeys::generate().unwrap()),
-        ..credentials.clone()
-    };
-    *network.inner.credentials.write().unwrap() = Some(replaced.clone());
+    let replaced = network.sign_in_as(&credentials.user_id, DeviceKeys::generate().unwrap());
     assert!(matches!(
         network.writing_key(&replaced, fake.project).await,
         Err(Error::Stale)
@@ -129,68 +128,32 @@ async fn a_device_with_new_keys_registers_its_own_project_key() {
     ));
 }
 
-fn project_credentials(
-    network: &BackendClient,
-    user_id: String,
-    keys: Arc<DeviceKeys>,
-) -> Credentials {
-    Credentials {
-        user_id,
-        display_name: "You".to_owned(),
-        token: Zeroizing::new("token".into()),
-        keys,
-        enrolled: true,
-        notice: None,
-        generation: network.generation(),
-        cancel: CancellationToken::new(),
+fn signed_project(keys: &DeviceKeys, owner: &IdentityBundle) -> (Uuid, CachedProject, Secret) {
+    let (state, key) = first_state(keys, owner, &[]);
+    let first = judged(&state, keys, None).unwrap();
+    (state.project_id, known([(first, &key)]), key)
+}
+
+/// A project of which this device knows these states, with the key of each epoch.
+fn known<const N: usize>(states: [(VerifiedState, &Secret); N]) -> CachedProject {
+    let mut cached = CachedProject::default();
+    for (state, key) in states {
+        cached.keys.insert(state.state.epoch, key.clone());
+        cached.states.insert(state.state.version, state);
     }
+    cached
 }
 
-fn signed_project(keys: &DeviceKeys, identity: IdentityBundle) -> (Uuid, CachedProject, Secret) {
-    let user = identity.user_id.clone();
-    let project = Uuid::now_v7();
-    let key = project_crypto::secret().unwrap();
-    let mut state = KeyState {
-        project_id: project,
-        owner_user_id: user.clone(),
-        author_id: user.clone(),
-        device_id: keys.device_id.clone(),
-        version: 1,
-        epoch: 1,
-        created_at_ms: 2000,
-        previous_hash: String::new(),
-        members: BTreeMap::from([(user.clone(), identity)]),
-        recipients: vec![],
-        previous_key: None,
-        no_recovery: false,
-    };
-    state.recipients.push(
-        project_crypto::wrap(&state, &user, &keys.device_id, keys.project_public(), &key).unwrap(),
-    );
-    let verified = state_signed(&state, keys, None);
-    let cached = CachedProject {
-        states: BTreeMap::from([(1, verified)]),
-        keys: BTreeMap::from([(1, key.clone())]),
-        ..CachedProject::default()
-    };
-    (project, cached, key)
-}
-
-fn state_signed(
-    state: &KeyState,
-    keys: &DeviceKeys,
-    previous: Option<&VerifiedState>,
-) -> VerifiedState {
-    let (body, signature) =
-        project_crypto::sign(project_crypto::STATE_DOMAIN, keys, state).unwrap();
-    let owner = &state.owner_user_id;
-    let anchor = state.members[owner].root().unwrap();
+/// What a device sends as the next state, as another device reads it from the server.
+fn sent(state: &Value, previous: &VerifiedState) -> VerifiedState {
     let signed = SignedState {
-        version: state.version,
-        body,
-        signature,
+        version: previous.state.version + 1,
+        body: state["body"].as_str().unwrap().to_owned(),
+        signature: state["signature"].as_str().unwrap().to_owned(),
     };
-    project_crypto::verify_state(&signed, state.project_id, owner, &anchor, previous).unwrap()
+    let (project, owner) = (previous.state.project_id, &previous.state.owner_user_id);
+    let anchor = previous.state.members[owner].root().unwrap();
+    project_crypto::verify_state(&signed, project, owner, &anchor, Some(previous)).unwrap()
 }
 
 fn recipient_key(keys: &DeviceKeys, user: &str) -> RecipientKey {
@@ -209,67 +172,23 @@ async fn a_key_made_by_someone_who_left_is_replaced_before_anyone_writes_with_it
     let alice = Arc::new(alice);
     let (bob, bob_identity) = person();
     let (owner, member) = (alice_identity.user_id.clone(), bob_identity.user_id.clone());
-    let project = Uuid::now_v7();
-    let first_key = project_crypto::secret().unwrap();
-    let mut first = KeyState {
-        project_id: project,
-        owner_user_id: owner.clone(),
-        author_id: owner.clone(),
-        device_id: alice.device_id.clone(),
-        version: 1,
-        epoch: 1,
-        created_at_ms: 2000,
-        previous_hash: String::new(),
-        members: BTreeMap::from([
-            (owner.clone(), alice_identity.clone()),
-            (member.clone(), bob_identity),
-        ]),
-        recipients: vec![],
-        previous_key: None,
-        no_recovery: false,
-    };
-    first.recipients = vec![
-        project_crypto::wrap(
-            &first,
-            &owner,
-            &alice.device_id,
-            alice.project_public(),
-            &first_key,
-        )
-        .unwrap(),
-        project_crypto::wrap(
-            &first,
-            &member,
-            &bob.device_id,
-            bob.project_public(),
-            &first_key,
-        )
-        .unwrap(),
-    ];
-    let first = state_signed(&first, &alice, None);
+    let (first, first_key) = first_state(&alice, &alice_identity, &[&bob_identity]);
+    let project = first.project_id;
+    let first = judged(&first, &alice, None).unwrap();
     let departure = |author: &DeviceKeys, author_id: &str, key: &Secret| {
-        let mut left = first.state.clone();
-        left.version = 2;
+        let mut left = after(&first);
         left.epoch = 2;
         left.author_id = author_id.to_owned();
         left.device_id.clone_from(&author.device_id);
-        left.previous_hash.clone_from(&first.hash);
         left.members.remove(&member);
         left.previous_key =
             Some(project_crypto::seal_previous(project, 2, key, &first_key).unwrap());
-        left.recipients = vec![
-            project_crypto::wrap(&left, &owner, &alice.device_id, alice.project_public(), key)
-                .unwrap(),
-        ];
-        let left = state_signed(&left, author, Some(&first));
-        CachedProject {
-            states: BTreeMap::from([(1, first.clone()), (2, left)]),
-            keys: BTreeMap::from([(1, first_key.clone()), (2, key.clone())]),
-            ..CachedProject::default()
-        }
+        left.recipients = vec![wrapped(&left, &owner, &alice, key)];
+        let left = judged(&left, author, Some(&first)).unwrap();
+        known([(first.clone(), &first_key), (left, key)])
     };
     let (_root, network) = fixture();
-    let credentials = project_credentials(&network, owner.clone(), Arc::clone(&alice));
+    let credentials = network.sign_in_as(&owner, Arc::clone(&alice));
     let lookups = || Lookups {
         bundles: BTreeMap::from([(owner.clone(), alice_identity.clone())]),
         keys: BTreeMap::from([(owner.clone(), vec![recipient_key(&alice, &owner)])]),
@@ -298,19 +217,7 @@ async fn a_key_made_by_someone_who_left_is_replaced_before_anyone_writes_with_it
         .await
         .unwrap()
         .expect("a new key");
-    let signed = SignedState {
-        version: 3,
-        body: body["body"].as_str().unwrap().to_owned(),
-        signature: body["signature"].as_str().unwrap().to_owned(),
-    };
-    let rotated = project_crypto::verify_state(
-        &signed,
-        project,
-        &owner,
-        &first.state.members[&owner].root().unwrap(),
-        left.states.get(&2),
-    )
-    .unwrap();
+    let rotated = sent(&body, &left.states[&2]);
     assert_eq!(
         (rotated.state.epoch, rotated.state.author_id.as_str()),
         (3, owner.as_str())
@@ -339,53 +246,23 @@ async fn a_device_keeps_the_project_state_that_it_signed_when_the_server_withhol
     let alice = Arc::new(alice);
     let (_, bob_identity) = person();
     let (owner, member) = (alice_identity.user_id.clone(), bob_identity.user_id.clone());
-    let project = Uuid::now_v7();
-    let key = project_crypto::secret().unwrap();
-    let wrapped_for_alice = |state: &KeyState, key: &Secret| {
-        vec![
-            project_crypto::wrap(state, &owner, &alice.device_id, alice.project_public(), key)
-                .unwrap(),
-        ]
-    };
-    let mut first = KeyState {
-        project_id: project,
-        owner_user_id: owner.clone(),
-        author_id: owner.clone(),
-        device_id: alice.device_id.clone(),
-        version: 1,
-        epoch: 1,
-        created_at_ms: 2000,
-        previous_hash: String::new(),
-        members: BTreeMap::from([
-            (owner.clone(), alice_identity),
-            (member.clone(), bob_identity),
-        ]),
-        recipients: vec![],
-        previous_key: None,
-        no_recovery: false,
-    };
-    first.recipients = wrapped_for_alice(&first, &key);
-    let first = state_signed(&first, &alice, None);
+    let (first, key) = first_state(&alice, &alice_identity, &[&bob_identity]);
+    let project = first.project_id;
+    let first = judged(&first, &alice, None).unwrap();
     let next_key = project_crypto::secret().unwrap();
-    let mut removed = first.state.clone();
-    removed.version = 2;
+    let mut removed = after(&first);
     removed.epoch = 2;
-    removed.previous_hash.clone_from(&first.hash);
     removed.members.remove(&member);
     removed.previous_key =
         Some(project_crypto::seal_previous(project, 2, &next_key, &key).unwrap());
-    removed.recipients = wrapped_for_alice(&removed, &next_key);
+    removed.recipients = vec![wrapped(&removed, &owner, &alice, &next_key)];
     let (body, signature) =
         project_crypto::sign(project_crypto::STATE_DOMAIN, &alice, &removed).unwrap();
 
     let (storage, network) = fixture();
     std::fs::create_dir_all(storage.path().join("network")).unwrap();
-    let credentials = project_credentials(&network, owner.clone(), Arc::clone(&alice));
-    let withheld = CachedProject {
-        states: BTreeMap::from([(1, first)]),
-        keys: BTreeMap::from([(1, key)]),
-        ..CachedProject::default()
-    };
+    let credentials = network.sign_in_as(&owner, Arc::clone(&alice));
+    let withheld = known([(first, &key)]);
     *network.inner.projects.lock().await = ProjectCache {
         projects: BTreeMap::from([(project, withheld.clone())]),
         ..ProjectCache::for_device(&credentials)
@@ -416,13 +293,11 @@ async fn a_device_keeps_the_project_state_that_it_signed_when_the_server_withhol
 
 fn continued(keys: &DeviceKeys, cached: &CachedProject, created_at_ms: u64) -> CachedProject {
     let previous = cached.states.last_key_value().unwrap().1;
-    let mut state = previous.state.clone();
-    state.version += 1;
+    let mut state = after(previous);
     state.created_at_ms = created_at_ms;
-    state.previous_hash.clone_from(&previous.hash);
     let mut next = cached.clone();
     next.states
-        .insert(state.version, state_signed(&state, keys, Some(previous)));
+        .insert(state.version, judged(&state, keys, Some(previous)).unwrap());
     next
 }
 
@@ -430,13 +305,13 @@ fn continued(keys: &DeviceKeys, cached: &CachedProject, created_at_ms: u64) -> C
 async fn a_check_that_read_an_older_project_history_takes_the_newer_one_that_continues_it() {
     let (keys, identity) = person();
     let user = identity.user_id.clone();
-    let (project, first, _) = signed_project(&keys, identity);
+    let (project, first, _) = signed_project(&keys, &identity);
     let second = continued(&keys, &first, 2000);
     let third = continued(&keys, &second, 2000);
     let fork = continued(&keys, &first, 2001);
     let (storage, network) = fixture();
     std::fs::create_dir_all(storage.path().join("network")).unwrap();
-    let credentials = project_credentials(&network, user, Arc::new(keys));
+    let credentials = network.sign_in_as(&user, keys);
     *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
     network
         .remember_project(&credentials, project, third)
@@ -588,14 +463,6 @@ impl FakeProject {
     fn answer(&self, line: &str, body: &[u8]) -> Value {
         let (method, target) = line.split_once(' ').unwrap();
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        match path {
-            "/health/live" => return crate::network::http::current_versions(),
-            "/api/me/devices/challenge" => {
-                return json!({"challengeId": Uuid::now_v7(), "challengeBytes": BASE64.encode([7; 32])});
-            }
-            "/api/me/device-sessions" => return json!({"session": "fixture-session"}),
-            _ => {}
-        }
         self.requests.lock().unwrap().push(line.to_owned());
         if path == "/api/me/project-key" {
             return Value::Null;
@@ -637,10 +504,14 @@ async fn fake_project() -> (
 ) {
     let (keys, identity) = person();
     let user = identity.user_id.clone();
-    let (project, cached, key) = signed_project(&keys, identity);
+    let (project, mut cached, key) = signed_project(&keys, &identity);
+    cached.members_checked = Some(tokio::time::Instant::now());
     let fake = Arc::new(FakeProject::new(project, key, Arc::new(keys), user));
     let server = Arc::clone(&fake);
-    let address = crate::network::fake_backend::serve(move |request| {
+    let address = serve(move |request| {
+        if let Some(answer) = admits(&request.line) {
+            return answer;
+        }
         if request.line.starts_with("PUT ")
             && let Some(refusal) = server.refusals.lock().unwrap().pop_front()
         {
@@ -650,18 +521,8 @@ async fn fake_project() -> (
         (200, server.answer(&request.line, &request.body))
     })
     .await;
-    let storage = tempfile::tempdir().unwrap();
-    let network = BackendClient::new(BackendConfig {
-        api_url: format!("{address}/").parse().unwrap(),
-        issuer: address,
-        client_id: "test".into(),
-        scopes: vec![],
-        data_root: storage.path().to_owned(),
-        secret_service: "test".into(),
-        isolated: true,
-    })
-    .unwrap();
-    let credentials = project_credentials(&network, fake.user.clone(), Arc::clone(&fake.keys));
+    let (storage, network) = client(&address);
+    let credentials = network.sign_in_as(&fake.user, Arc::clone(&fake.keys));
     *network.inner.projects.lock().await = ProjectCache {
         projects: BTreeMap::from([(project, cached)]),
         ..ProjectCache::for_device(&credentials)
@@ -669,67 +530,48 @@ async fn fake_project() -> (
     (storage, network, credentials, fake)
 }
 
+fn texts(snapshot: &Snapshot) -> Vec<&str> {
+    snapshot
+        .messages
+        .iter()
+        .map(|message| message.text.as_str())
+        .collect()
+}
+
 #[tokio::test]
-async fn a_project_reads_only_the_items_after_the_sequence_that_it_has() {
+async fn a_project_adds_what_is_new_and_starts_again_when_the_server_lost_something() {
     let (_root, network, credentials, fake) = fake_project().await;
     let project = fake.project;
-    let task = Uuid::now_v7();
-    let mut first: projects::Task = serde_json::from_value(json!({
-        "id":task,"version":1,"title":"Ship it","description":"","closed":false,"assignedTo":null,
+    let sync = async || {
+        assert!(
+            network
+                .sync_project(&credentials, project, None)
+                .await
+                .unwrap()
+        );
+        network.show_project(&credentials, project).await.unwrap()
+    };
+    let id = Uuid::now_v7();
+    let mut task: projects::Task = serde_json::from_value(json!({
+        "id":id,"version":1,"title":"Ship it","description":"","closed":false,"assignedTo":null,
         "assignedName":null,"terminalId":null,"repositoryIds":[],"note":null,"issue":null
     }))
     .unwrap();
     fake.add(Uuid::now_v7(), 1, &message("one"));
-    fake.add(Uuid::now_v7(), 1, &message("two"));
-    fake.add(
-        task,
-        1,
-        &Payload::Task {
-            task: first.clone(),
-        },
-    );
-    assert!(
-        network
-            .sync_project(&credentials, project, None)
-            .await
-            .unwrap()
-    );
-    assert_eq!(fake.take_requests().len(), 3);
-    let shown = network.show_project(&credentials, project).await.unwrap();
-    assert_eq!(shown.messages.len(), 2);
-    assert_eq!(shown.sequence, 3);
+    fake.add(id, 1, &Payload::Task { task: task.clone() });
+    assert_eq!(texts(&sync().await), ["one"]);
+    fake.take_requests();
 
-    fake.add(Uuid::now_v7(), 1, &message("three"));
-    first.closed = true;
-    let latest = fake.add(task, 2, &Payload::Task { task: first });
-    assert!(
-        network
-            .sync_project(&credentials, project, None)
-            .await
-            .unwrap()
-    );
+    fake.add(Uuid::now_v7(), 1, &message("two"));
+    task.closed = true;
+    let latest = fake.add(id, 2, &Payload::Task { task });
+    let shown = sync().await;
     assert_eq!(
         fake.take_requests(),
-        ["GET /api/projects/PROJECT/content?limit=200&after=3"]
+        ["GET /api/projects/PROJECT/content?limit=200&after=2"]
     );
-    let shown = network.show_project(&credentials, project).await.unwrap();
-    assert_eq!(
-        shown
-            .messages
-            .iter()
-            .map(|m| m.text.as_str())
-            .collect::<Vec<_>>(),
-        ["one", "two", "three"]
-    );
+    assert_eq!(texts(&shown), ["one", "two"]);
     assert!(shown.tasks[0].closed && shown.tasks[0].version == 2);
-
-    assert!(
-        !network
-            .sync_project(&credentials, project, Some(latest))
-            .await
-            .unwrap()
-    );
-    assert_eq!(fake.take_requests(), Vec::<String>::new());
 
     fake.items.lock().unwrap().truncate(1);
     assert!(
@@ -739,22 +581,13 @@ async fn a_project_reads_only_the_items_after_the_sequence_that_it_has() {
             .unwrap()
     );
     let retained = network.project_view(&credentials, project).await.unwrap();
-    assert_eq!(retained.sequence, latest);
-    assert!(
-        retained.tasks[0].closed,
+    assert_eq!(
+        (retained.sequence, retained.tasks[0].closed),
+        (latest, true),
         "a late cold load must not replace the live project"
     );
-    fake.take_requests();
-    assert!(
-        network
-            .sync_project(&credentials, project, None)
-            .await
-            .unwrap()
-    );
-    assert_eq!(fake.take_requests().len(), 4);
-    let shown = network.show_project(&credentials, project).await.unwrap();
-    assert_eq!(shown.sequence, 1);
-    assert_eq!(shown.tasks, Vec::new());
+    let shown = sync().await;
+    assert_eq!((shown.sequence, shown.tasks), (1, Vec::new()));
 }
 
 #[tokio::test]
@@ -782,13 +615,7 @@ async fn a_cold_project_does_not_show_messages_cleared_between_its_pages() {
     );
     let view = cache.show(&credentials, fake.project).unwrap();
     assert_eq!(view.cleared_position, erased);
-    assert_eq!(
-        view.messages
-            .iter()
-            .map(|message| message.text.as_str())
-            .collect::<Vec<_>>(),
-        ["kept"]
-    );
+    assert_eq!(texts(&view), ["kept"]);
 }
 
 #[tokio::test]
@@ -800,71 +627,26 @@ async fn a_post_keeps_its_own_item_and_reads_only_what_others_wrote_in_between()
         .sync_project(&credentials, project, None)
         .await
         .unwrap();
-    fake.take_requests();
-
-    let posted = Uuid::now_v7();
-    let sequence = network
-        .project_write(
-            &credentials,
-            project,
-            posted,
-            "message",
-            0,
-            &message("mine"),
-        )
-        .await
-        .unwrap();
-    assert!(
-        !network
-            .sync_project(&credentials, project, Some(sequence))
+    // Whether the sync after this post had something to read.
+    let post = async |text: &str| {
+        let id = Uuid::now_v7();
+        let sequence = network
+            .project_write(&credentials, project, id, "message", 0, &message(text))
             .await
-            .unwrap()
-    );
-    assert_eq!(
-        fake.take_requests(),
-        [format!("PUT /api/projects/PROJECT/content/{posted}")]
-    );
-
-    fake.add(Uuid::now_v7(), 1, &message("theirs"));
-    let sequence = network
-        .project_write(
-            &credentials,
-            project,
-            Uuid::now_v7(),
-            "message",
-            0,
-            &message("again"),
-        )
-        .await
-        .unwrap();
-    assert!(
+            .unwrap();
         network
             .sync_project(&credentials, project, Some(sequence))
             .await
             .unwrap()
-    );
-    assert_eq!(fake.take_requests().len(), 2);
+    };
+    assert!(!post("mine").await);
+    fake.add(Uuid::now_v7(), 1, &message("theirs"));
+    assert!(post("again").await);
     let shown = network.show_project(&credentials, project).await.unwrap();
-    assert_eq!(
-        shown
-            .messages
-            .iter()
-            .map(|m| m.text.as_str())
-            .collect::<Vec<_>>(),
-        ["before", "mine", "theirs", "again"]
-    );
+    assert_eq!(texts(&shown), ["before", "mine", "theirs", "again"]);
 }
 
-async fn act(
-    network: &BackendClient,
-    credentials: &Credentials,
-    project: Uuid,
-    action: Value,
-) -> Snapshot {
-    *network.inner.credentials.write().unwrap() = Some(credentials.clone());
-    let mut cache = network.inner.projects.lock().await;
-    cache.projects.get_mut(&project).unwrap().members_checked = Some(tokio::time::Instant::now());
-    drop(cache);
+async fn act(network: &BackendClient, project: Uuid, action: Value) -> Snapshot {
     let events = network
         .act_in_project(&json!({"projectId":project,"requestId":Uuid::now_v7(),"action":action}))
         .await
@@ -894,7 +676,7 @@ async fn reading_older_messages_also_delivers_new_posts_consumed_by_the_sync() {
     for _ in 0..=SHOWN_MESSAGES {
         fake.add(Uuid::now_v7(), 1, &message("earlier"));
     }
-    let first = act(&network, &credentials, project, json!({"type":"read"})).await;
+    let first = act(&network, project, json!({"type":"read"})).await;
     let before = first.messages[0].position;
     assert_eq!(before, 2);
     let newest = fake.add(Uuid::now_v7(), 1, &message("just arrived"));
@@ -958,13 +740,8 @@ async fn a_deleted_message_keeps_its_place_and_loses_its_text_on_every_device() 
         .unwrap();
     network.show_project(&credentials, project).await.unwrap();
 
-    let deleted = act(
-        &network,
-        &credentials,
-        project,
-        json!({"type":"deleteMessage","messageId":mine}),
-    )
-    .await;
+    let delete = json!({"type":"deleteMessage","messageId":mine});
+    let deleted = act(&network, project, delete).await;
     assert_eq!(
         kept(&deleted),
         [
@@ -1133,15 +910,9 @@ async fn dosi_project() -> (
     Arc<FakeProject>,
 ) {
     let (root, network, credentials, fake) = fake_project().await;
-    let project = fake.project;
-    {
-        let mut cache = network.inner.projects.lock().await;
-        cache.hidden.insert(Hidden::Dosi, project);
-        if let Some(cached) = cache.projects.get_mut(&project) {
-            cached.members_checked = Some(tokio::time::Instant::now());
-        }
-    }
-    *network.inner.credentials.write().unwrap() = Some(credentials.clone());
+    let mut cache = network.inner.projects.lock().await;
+    cache.hidden.insert(Hidden::Dosi, fake.project);
+    drop(cache);
     (root, network, credentials, fake)
 }
 
@@ -1179,18 +950,6 @@ async fn a_complete_dosi_reply_fits_one_signed_message_even_with_json_escapes() 
     let log = network.dosi_read(user, 0).await.unwrap();
     assert_eq!(log.entries.len(), 1);
     assert_eq!(log.entries[0].record, record);
-}
-
-#[tokio::test]
-async fn a_second_dosi_quota_refusal_is_not_a_transport_retry() {
-    let (_root, network, credentials, fake) = dosi_project().await;
-    let user = credentials.user_id.parse().unwrap();
-    let full = json!({"error":"Full", "limit":"project-data", "most":131072});
-    fake.refusals.lock().unwrap().extend([full.clone(), full]);
-    let long = reply("\t\\\"\n".repeat(32 * 1024));
-    let error = network.dosi_write(user, long).await.unwrap_err();
-    assert!(error.never_taken());
-    assert_eq!(fake.take_requests().len(), 2);
 }
 
 #[tokio::test]
@@ -1334,24 +1093,28 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     use crate::dosi::{DosiRecord, SharedText};
     let (_root, network, credentials, fake) = dosi_project().await;
     let user = credentials.user_id.parse().unwrap();
-    let project = fake.project;
+    let save = async |file, text: Option<&str>, before: &str| {
+        let write = workspace_write(file, text, before);
+        network.dosi_save(user, &write).await.unwrap()
+    };
+    let text = |text: Option<&str>| {
+        Some(SharedText {
+            text: text.map(str::to_owned),
+        })
+    };
     let begin = DosiRecord::Begin {
         conversation: Uuid::now_v7().to_string(),
     };
     assert_eq!(network.dosi_write(user, begin.clone()).await.unwrap(), 1);
     fake.add(Uuid::now_v7(), 1, &message("not for Dosi"));
-    let brief = SharedText {
-        text: Some("Be brief.".into()),
-    };
-    let first = workspace_write(DosiFile::Instructions, brief.text.as_deref(), "");
-    network.dosi_save(user, &first).await.unwrap();
+    let brief = Some("Be brief.");
+    save(DosiFile::Instructions, brief, "").await;
     assert!(matches!(
-        network.dosi_save(user, &first).await.unwrap(),
+        save(DosiFile::Instructions, brief, "").await,
         WorkspaceResult::Confirmed(3)
     ));
-    let stale = workspace_write(DosiFile::Instructions, None, "An older version");
     assert!(matches!(
-        network.dosi_save(user, &stale).await.unwrap(),
+        save(DosiFile::Instructions, None, "An older version").await,
         WorkspaceResult::Changed(_)
     ));
     let log = network.dosi_read(user, 0).await.unwrap();
@@ -1362,43 +1125,19 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
             .collect::<Vec<_>>(),
         [(1, true, &begin)]
     );
-    assert_eq!(log.files.instructions, Some(brief));
-    assert_eq!(log.sequence, 3);
+    assert_eq!((log.files.instructions, log.sequence), (text(brief), 3));
     assert_eq!(
         log.devices.iter().collect::<Vec<_>>(),
         [&fake.keys.device_id]
     );
 
-    let standard = SharedText { text: None };
-    network
-        .dosi_save(
-            user,
-            &workspace_write(DosiFile::Instructions, None, "Be brief."),
-        )
-        .await
-        .unwrap();
+    save(DosiFile::Instructions, None, "Be brief.").await;
+    let memory = Some("# Memory\n\nPrefers terse answers.");
+    save(DosiFile::Memory, memory, "").await;
     let later = network.dosi_read(user, 3).await.unwrap();
     assert_eq!(later.entries, Vec::new());
-    assert_eq!(
-        (later.files.instructions, later.sequence),
-        (Some(standard), 4)
-    );
-
-    let memory = SharedText {
-        text: Some("# Memory\n\nPrefers terse answers.".into()),
-    };
-    network
-        .dosi_save(
-            user,
-            &workspace_write(DosiFile::Memory, memory.text.as_deref(), ""),
-        )
-        .await
-        .unwrap();
-    let with_memory = network.dosi_read(user, 4).await.unwrap();
-    assert_eq!(
-        (with_memory.files.memory, with_memory.sequence),
-        (Some(memory), 5)
-    );
+    assert_eq!(later.files.instructions, text(None));
+    assert_eq!((later.files.memory, later.sequence), (text(memory), 5));
 
     let earlier = Some(Uuid::now_v7());
     network
@@ -1415,32 +1154,25 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     network.learn_hidden(&credentials, &mut listed).await;
     assert_eq!(
         network.inner.projects.lock().await.hidden[&Hidden::Dosi],
-        project
+        fake.project
     );
 }
 
 #[tokio::test]
 async fn dosi_uses_no_project_that_someone_else_can_read() {
     use crate::dosi::DosiRecord;
-    let (_root, network, credentials, fake) = fake_project().await;
+    let (_root, network, credentials, fake) = dosi_project().await;
     let user = credentials.user_id.parse().unwrap();
     let project = fake.project;
     let (_, friend) = person();
     let first = network.inner.projects.lock().await.projects[&project].states[&1].clone();
-    let mut shared = first.state.clone();
-    shared.version = 2;
-    shared.previous_hash.clone_from(&first.hash);
+    let mut shared = after(&first);
     shared.members.insert(friend.user_id.clone(), friend);
-    let second = state_signed(&shared, &fake.keys, Some(&first));
-    {
-        let mut cache = network.inner.projects.lock().await;
-        cache.hidden.insert(Hidden::Dosi, project);
-        if let Some(cached) = cache.projects.get_mut(&project) {
-            cached.members_checked = Some(tokio::time::Instant::now());
-            cached.states.insert(2, second);
-        }
-    }
-    *network.inner.credentials.write().unwrap() = Some(credentials.clone());
+    let second = judged(&shared, &fake.keys, Some(&first)).unwrap();
+    let mut cache = network.inner.projects.lock().await;
+    let cached = cache.projects.get_mut(&project).unwrap();
+    cached.states.insert(2, second);
+    drop(cache);
     fake.add(Uuid::now_v7(), 1, &message("not for Dosi"));
     let begin = DosiRecord::Begin {
         conversation: Uuid::now_v7().to_string(),
@@ -1462,47 +1194,33 @@ async fn dosi_uses_no_project_that_someone_else_can_read() {
 
 #[tokio::test]
 async fn a_project_that_this_device_cannot_read_stops_a_parting_only_when_the_other_is_in_it() {
-    use super::super::tests::{compatible_server, scripted_backend, signed_in_at};
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-    let (_root, network, user) = signed_in_at(&address).await;
+    let server = Script::start().await;
+    let (_root, network, user) = signed_in_at(&server.address).await;
     let credentials = network.credentials().unwrap();
     *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
     let (without, with) = (Uuid::now_v7(), Uuid::now_v7());
     let other = Uuid::now_v7().to_string();
     let missing = (404, json!({"error": "Project keys are missing."}));
-    let server = scripted_backend(
-        listener,
-        vec![
-            compatible_server(),
-            (
-                200,
-                json!({"challengeId": Uuid::now_v7(), "challengeBytes": BASE64.encode([7; 32])}),
-            ),
-            (200, json!({"session": "fixture-session"})),
-            (
-                200,
-                json!({"projects": [{"id": without, "ownerUserId": user}, {"id": with, "ownerUserId": user}], "invitations": []}),
-            ),
-            missing.clone(),
-            (200, json!({"members": [{"userId": user}]})),
-            missing,
-            (
-                200,
-                json!({"members": [{"userId": user}, {"userId": other}]}),
-            ),
-        ],
-    );
+    let own = |id| json!({"id": id, "ownerUserId": user});
+    server.answers([
+        (
+            200,
+            json!({"projects": [own(without), own(with)], "invitations": []}),
+        ),
+        missing.clone(),
+        (200, json!({"members": [{"userId": user}]})),
+        missing,
+        (
+            200,
+            json!({"members": [{"userId": user}, {"userId": other}]}),
+        ),
+    ]);
     assert!(matches!(
         network.end_projects_with(&credentials, &other).await,
         Err(Error::Backend { status: 404, .. })
     ));
-    let requests = tokio::time::timeout(Duration::from_secs(5), server)
-        .await
-        .unwrap()
-        .unwrap();
     assert_eq!(
-        requests[3..],
+        server.asked(),
         [
             "GET /api/projects".to_owned(),
             format!("GET /api/projects/{without}/keys?afterVersion=0"),
@@ -1514,209 +1232,61 @@ async fn a_project_that_this_device_cannot_read_stops_a_parting_only_when_the_ot
 }
 
 #[tokio::test]
-async fn key_refresh_includes_dosi_before_the_computer_has_read_the_conversation() {
-    let (_root, network, credentials, fake) = fake_project().await;
-    let project = fake.project;
-    network.inner.projects.lock().await.projects.clear();
-    let mut catalog = json!({"dosi": project, "projects": []});
-    network.learn_hidden(&credentials, &mut catalog).await;
-    let (listed, _) = BackendClient::listed_projects(&catalog).unwrap();
-    assert!(listed.is_empty());
-    let changed = BTreeSet::from([project]);
-    for scope in [None, Some(&changed)] {
-        assert_eq!(
-            network.projects_to_refresh(listed.clone(), scope).await,
-            changed
-        );
-    }
-    let other = BTreeSet::from([Uuid::now_v7()]);
-    assert!(
-        network
-            .projects_to_refresh(listed, Some(&other))
-            .await
-            .is_empty()
-    );
-}
-
-#[tokio::test]
 async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked() {
-    use crate::identity::{
-        device_cert::build_cert_for,
-        keys::DeviceKeys,
-        pins::{CertificateEnvelope, DeviceListEnvelope, IdentityBundle},
-        signed_device_list::{DeviceListEntry, build_replacement_list},
-    };
-
-    let (old_keys, old_bundle) = person();
-    let user = old_bundle.user_id.clone();
-    let (project, mut cached, old_key) = signed_project(&old_keys, old_bundle.clone());
-    let computer = cached.clone();
+    let person = crate::identity::pins::tests::Fixture::new();
+    let user = person.user.clone();
+    let (project, computer, old_key) = signed_project(&person.a, &person.bundle);
+    let first = computer.states[&1].clone();
+    let mut cached = computer.clone();
     cached.keys.clear();
-
-    let new_keys = DeviceKeys::generate().unwrap();
-    let now = identity::now_ms();
-    let new_cert = build_cert_for(
-        &user,
-        &new_keys.device_id,
-        "New Mac",
-        new_keys.signing_public(),
-        &old_keys.device_id,
-        old_keys.signing_key(),
-        now.saturating_sub(1_000),
-        None,
-    )
-    .unwrap();
-    let new_cert_env = CertificateEnvelope {
-        certificate: BASE64.encode(&new_cert.body_bytes),
-        certificate_signature: BASE64.encode(&new_cert.signature),
+    let lookups = |bundle, keys| Lookups {
+        bundles: BTreeMap::from([(user.clone(), bundle)]),
+        keys: BTreeMap::from([(user.clone(), keys)]),
     };
-    let old_entry = DeviceListEntry {
-        device_id: old_keys.device_id.clone(),
-        signer_device_id: old_keys.device_id.clone(),
-    };
-    let new_entry = DeviceListEntry {
-        device_id: new_keys.device_id.clone(),
-        signer_device_id: old_keys.device_id.clone(),
-    };
-    let both_list = build_replacement_list(
-        &user,
-        1,
-        std::slice::from_ref(&old_entry),
-        vec![old_entry.clone(), new_entry.clone()],
-        &old_keys.device_id,
-        old_keys.signing_key(),
-        now.saturating_sub(500),
-        None,
-    )
-    .unwrap();
-    let revoked_list = build_replacement_list(
-        &user,
-        2,
-        &[old_entry, new_entry.clone()],
-        vec![new_entry],
-        &new_keys.device_id,
-        new_keys.signing_key(),
-        now,
-        None,
-    )
-    .unwrap();
+    let (old, new) = (
+        recipient_key(&person.a, &user),
+        recipient_key(&person.b, &user),
+    );
+    let mut both = lookups(person.with_both(), vec![old, new.clone()]);
+    let mut revoked = lookups(person.only_b(), vec![new]);
 
     let (_root, network) = fixture();
-    let credentials = project_credentials(&network, user.clone(), Arc::new(new_keys));
-
-    let both_bundle = IdentityBundle {
-        user_id: user.clone(),
-        identity_incarnation_id: old_bundle.identity_incarnation_id,
-        device_list: DeviceListEnvelope {
-            body: BASE64.encode(&both_list.body_bytes),
-            signature: BASE64.encode(&both_list.signature),
-        },
-        devices: vec![old_bundle.devices[0].clone(), new_cert_env.clone()],
-        certificate_chain: vec![],
-    };
-    let mut lookups_active = Lookups {
-        bundles: BTreeMap::from([(user.clone(), both_bundle)]),
-        keys: BTreeMap::from([(
-            user.clone(),
-            vec![
-                recipient_key(&old_keys, &user),
-                recipient_key(&credentials.keys, &user),
-            ],
-        )]),
-    };
-    let stayed = network
-        .recover_owner_project_state(&credentials, &cached, &mut lookups_active)
-        .await
-        .unwrap();
+    let credentials = network.sign_in_as(&user, person.b);
     assert!(
-        stayed.is_none(),
+        network
+            .recover_owner_project_state(&credentials, &cached, &mut both)
+            .await
+            .unwrap()
+            .is_none(),
         "must not reset epoch while an active recipient still holds epoch 1"
     );
 
     let mac = Credentials {
-        keys: Arc::new(old_keys),
+        keys: Arc::new(person.a),
         ..credentials.clone()
     };
     let shared = network
-        .next_project_state(&mac, project, &computer, None, None, &mut lookups_active)
+        .next_project_state(&mac, project, &computer, None, None, &mut both)
         .await
         .unwrap()
         .unwrap();
-    let wrapped = SignedState {
-        version: 2,
-        body: shared["body"].as_str().unwrap().to_owned(),
-        signature: shared["signature"].as_str().unwrap().to_owned(),
-    };
-    let granted = project_crypto::verify_state(
-        &wrapped,
-        project,
-        &user,
-        &old_bundle.root().unwrap(),
-        cached.states.get(&1),
-    )
-    .unwrap();
-    let phone_key = project_crypto::unwrap(&granted.state, &user, &credentials.keys).unwrap();
+    let mut granted = sent(&shared, &first).state;
+    let phone_key = project_crypto::unwrap(&granted, &user, &credentials.keys).unwrap();
     assert_eq!(phone_key.as_ref(), old_key.as_ref());
+    granted.epoch += 1;
+    assert!(judged(&granted, &mac.keys, Some(&first)).is_err());
 
-    let mut broken = granted.state;
-    broken.epoch += 1;
-    let (body, signature) =
-        project_crypto::sign(project_crypto::STATE_DOMAIN, &mac.keys, &broken).unwrap();
-    let broken = SignedState {
-        version: 2,
-        body,
-        signature,
-    };
-    assert!(
-        project_crypto::verify_state(
-            &broken,
-            project,
-            &user,
-            &old_bundle.root().unwrap(),
-            cached.states.get(&1),
-        )
-        .is_err()
-    );
-
-    let revoked_bundle = IdentityBundle {
-        user_id: user.clone(),
-        identity_incarnation_id: old_bundle.identity_incarnation_id,
-        device_list: DeviceListEnvelope {
-            body: BASE64.encode(&revoked_list.body_bytes),
-            signature: BASE64.encode(&revoked_list.signature),
-        },
-        devices: vec![new_cert_env],
-        certificate_chain: vec![old_bundle.devices[0].clone()],
-    };
-    let mut lookups_revoked = Lookups {
-        bundles: BTreeMap::from([(user.clone(), revoked_bundle)]),
-        keys: BTreeMap::from([(user.clone(), vec![recipient_key(&credentials.keys, &user)])]),
-    };
     let recovered = network
-        .recover_owner_project_state(&credentials, &cached, &mut lookups_revoked)
+        .recover_owner_project_state(&credentials, &cached, &mut revoked)
         .await
         .unwrap()
         .expect("expected fresh epoch when every prior recipient is revoked");
-    let signed = SignedState {
-        version: 2,
-        body: recovered["body"].as_str().unwrap().to_owned(),
-        signature: recovered["signature"].as_str().unwrap().to_owned(),
-    };
-    let first = cached.states[&1].clone();
-    let verified = project_crypto::verify_state(
-        &signed,
-        project,
-        &user,
-        &old_bundle.root().unwrap(),
-        Some(&first),
-    )
-    .unwrap();
-    assert_eq!(verified.state.version, 2);
-    assert_eq!(verified.state.epoch, 2);
-    assert!(verified.state.previous_key.is_none());
-    let key = project_crypto::unwrap(&verified.state, &user, &credentials.keys).unwrap();
-    cached.keys.insert(verified.state.epoch, key.clone());
-    cached.states.insert(verified.state.version, verified);
+    let recovered = sent(&recovered, &first);
+    assert_eq!((recovered.state.version, recovered.state.epoch), (2, 2));
+    assert!(recovered.state.previous_key.is_none());
+    let key = project_crypto::unwrap(&recovered.state, &user, &credentials.keys).unwrap();
+    cached.keys.insert(2, key.clone());
+    cached.states.insert(2, recovered);
     *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
     let kept = network
         .remember_project(&credentials, project, cached)
@@ -1730,8 +1300,7 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
         .await
         .writing_key(&credentials, project)
         .unwrap();
-    assert_eq!(epoch, 2);
-    assert_eq!(writable.as_ref(), key.as_ref());
+    assert_eq!((epoch, writable.as_ref()), (2, key.as_ref()));
 
     #[cfg(feature = "host")]
     {

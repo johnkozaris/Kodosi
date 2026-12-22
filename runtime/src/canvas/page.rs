@@ -51,17 +51,11 @@ fn diff(text: &str) -> String {
         } else {
             None
         };
-        match class {
-            Some(class) => {
-                body.push_str("<span class=\"");
-                body.push_str(class);
-                body.push_str("\">");
-                body.push_str(&escape_html(line));
-                body.push_str("</span>");
-            }
-            None => body.push_str(&escape_html(line)),
-        }
-        body.push('\n');
+        let line = escape_html(line);
+        body += &class.map_or_else(
+            || format!("{line}\n"),
+            |class| format!("<span class=\"{class}\">{line}</span>\n"),
+        );
     }
     body.push_str("</code></pre>");
     body

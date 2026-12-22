@@ -224,20 +224,19 @@ impl Runtime {
     }
 
     pub(super) fn directory(&self) -> Directory {
-        let snapshot = self.cached_events.get("friends.snapshot").cloned();
-        let Some(Ok(EventBody::FriendsSnapshot {
+        let Some(EventBody::FriendsSnapshot {
             friends,
             incoming,
             outgoing,
             ..
-        })) = snapshot.map(EventBody::new)
+        }) = self.lists.get("friends.snapshot")
         else {
             return Directory::default();
         };
         Directory {
-            friends,
-            incoming,
-            outgoing,
+            friends: friends.clone(),
+            incoming: incoming.clone(),
+            outgoing: outgoing.clone(),
         }
     }
 

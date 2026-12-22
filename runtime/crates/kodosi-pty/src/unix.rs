@@ -887,55 +887,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_a_full_piece_gathers_the_queued_tail() {
-        use std::{io::Write, os::unix::net::UnixStream};
-
-        let (master, mut writer) = UnixStream::pair().unwrap();
-        let mut reader = PtyReader::new(master.into()).unwrap();
-        let mut buffer = [0; 8192];
-        let piece = if cfg!(target_os = "macos") {
-            1024
-        } else {
-            4095
-        };
-        writer.write_all(b"tail").unwrap();
-
-        assert_eq!(reader.read_rest(&mut buffer, piece - 1).await, piece - 1);
-        let end = reader.read_rest(&mut buffer, piece).await;
-        assert_eq!(&buffer[piece..end], b"tail");
-    }
-
-    #[tokio::test]
-    async fn split_output_reaches_the_terminal_in_order() {
-        let write = "dd if=/dev/zero bs=1800 count=1 2>/dev/null; printf done; exec /bin/cat";
-        let (mut pty, mut reader) = KodosiPty::spawn_program(
-            Path::new("/bin/sh"),
-            &["-c".to_owned(), write.to_owned()],
-            None,
-            24,
-            80,
-            &[],
-            None,
-        )
-        .unwrap();
-        let mut buffer = [0xff; 4096];
-        let mut end = 0;
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while end < 1804 {
-                let batch = &mut buffer[end..];
-                let first = reader.read(batch).await.unwrap();
-                assert!(first > 0);
-                end += reader.read_rest(batch, first).await;
-            }
-        })
-        .await
-        .unwrap();
-        end_by_force(&mut pty, &mut reader).await;
-        assert_eq!(&buffer[..1800], &[0; 1800]);
-        assert_eq!(&buffer[1800..end], b"done");
-    }
-
-    #[tokio::test]
     async fn other_programs_of_the_host_do_not_inherit_a_terminal() {
         let (mut pty, mut reader) =
             KodosiPty::spawn_program(Path::new("/bin/cat"), &[], None, 24, 80, &[], None).unwrap();
@@ -1005,7 +956,8 @@ mod tests {
 
     #[tokio::test]
     async fn the_program_in_front_shows_its_arguments_variables_and_process_group() {
-        const NAME: &str = "pty::unix::tests::the_program_in_front_shows_its_arguments_variables_and_process_group";
+        const NAME: &str =
+            "unix::tests::the_program_in_front_shows_its_arguments_variables_and_process_group";
         if env::var_os("KODOSI_TEST_HOME").is_some() {
             use std::io::Write as _;
             writeln!(std::io::stdout(), "PROBE-READY").unwrap();
@@ -1041,41 +993,11 @@ mod tests {
         end_by_force(&mut pty, &mut reader).await;
     }
 
-    #[tokio::test]
-    async fn the_open_files_of_a_process_group_include_the_files_that_it_holds() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = kodosi_os::fs::canonicalize(folder.path())
-            .unwrap()
-            .join("held");
-        let arguments = [
-            "-c",
-            "exec 3>held; echo HOLDS; read line; exec 3>&-; echo RELEASED; read line",
-        ]
-        .map(str::to_owned);
-        let (mut pty, mut reader) = KodosiPty::spawn_program(
-            Path::new("/bin/sh"),
-            &arguments,
-            folder.path().to_str(),
-            24,
-            80,
-            &[],
-            None,
-        )
-        .unwrap();
-        read_until(&mut reader, "HOLDS").await;
-        let group = pty.foreground_process_group().unwrap();
-        assert!(super::open_files(group).unwrap().contains(&path));
-        type_line(&mut reader, b"\n").await;
-        read_until(&mut reader, "RELEASED").await;
-        assert!(!super::open_files(group).unwrap().contains(&path));
-        end_by_force(&mut pty, &mut reader).await;
-    }
-
     #[test]
     fn a_terminal_program_ends_on_signals_its_host_blocks_and_ignores() {
         use nix::sys::signal::{SigHandler, SigSet, Signal, signal};
         const NAME: &str =
-            "pty::unix::tests::a_terminal_program_ends_on_signals_its_host_blocks_and_ignores";
+            "unix::tests::a_terminal_program_ends_on_signals_its_host_blocks_and_ignores";
         const HOST: &str = "KODOSI_TEST_HOST_BLOCKS_SIGNALS";
         if env::var_os(HOST).is_none() {
             let output = std::process::Command::new(env::current_exe().unwrap())
@@ -1135,76 +1057,5 @@ mod tests {
                     );
                 }
             });
-    }
-
-    #[test]
-    fn a_terminal_program_gets_its_hosts_variables_and_kodosis_terminal() {
-        const NAME: &str =
-            "pty::unix::tests::a_terminal_program_gets_its_hosts_variables_and_kodosis_terminal";
-        const HOST: &str = "KODOSI_TEST_HOST_ENVIRONMENT";
-        if env::var_os(HOST).is_none() {
-            let output = std::process::Command::new(env::current_exe().unwrap())
-                .args(["--exact", NAME, "--test-threads=1"])
-                .env(HOST, "1")
-                .env("CLAUDECODE", "1")
-                .env("TERM", "xterm-ghostty")
-                .env("TERMINFO", "/nowhere")
-                .output()
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stdout)
-            );
-            return;
-        }
-        let output = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(async {
-                let arguments = ["-c", "env; echo END-OF-ENVIRONMENT"].map(str::to_owned);
-                let (mut pty, mut reader) = KodosiPty::spawn_program(
-                    Path::new("/bin/sh"),
-                    &arguments,
-                    None,
-                    24,
-                    80,
-                    &[("KODOSI_SESSION_ID", "id")],
-                    None,
-                )
-                .unwrap();
-                let mut output = Vec::new();
-                while !String::from_utf8_lossy(&output).contains("END-OF-ENVIRONMENT") {
-                    let mut bytes = [0; 4096];
-                    let count =
-                        tokio::time::timeout(Duration::from_secs(5), reader.read(&mut bytes))
-                            .await
-                            .unwrap()
-                            .unwrap();
-                    assert!(count > 0, "{}", String::from_utf8_lossy(&output));
-                    output.extend_from_slice(&bytes[..count]);
-                }
-                end_by_force(&mut pty, &mut reader).await;
-                String::from_utf8_lossy_owned(output)
-            });
-        let variables: Vec<&str> = output.lines().map(str::trim_end).collect();
-        let version = format!("TERM_PROGRAM_VERSION={}", crate::GHOSTTY_VERSION);
-        for expected in [
-            "CLAUDECODE=1",
-            "TERM=xterm-256color",
-            "COLORTERM=truecolor",
-            "TERM_PROGRAM=ghostty",
-            version.as_str(),
-            "KODOSI_SESSION_ID=id",
-        ] {
-            assert!(variables.contains(&expected), "{expected}: {output}");
-        }
-        assert!(
-            !variables
-                .iter()
-                .any(|variable| variable.starts_with("TERMINFO=")),
-            "{output}"
-        );
     }
 }

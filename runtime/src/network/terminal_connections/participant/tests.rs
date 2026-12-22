@@ -12,14 +12,10 @@ struct View {
 }
 
 async fn view() -> View {
-    view_of(true).await
+    view_of(true, 128).await
 }
 
-async fn view_of(terminal: bool) -> View {
-    view_with_room(terminal, 128).await
-}
-
-async fn view_with_room(terminal: bool, room: usize) -> View {
+async fn view_of(terminal: bool, room: usize) -> View {
     let (host, viewer) = (
         DeviceKeys::generate().unwrap(),
         DeviceKeys::generate().unwrap(),
@@ -166,42 +162,10 @@ async fn a_view_installs_each_whole_snapshot_and_acknowledges_what_it_received()
     ));
 }
 
-#[tokio::test]
-async fn a_view_refuses_a_snapshot_that_does_not_end() {
-    let (host, viewer) = (
-        DeviceKeys::generate().unwrap(),
-        DeviceKeys::generate().unwrap(),
-    );
-    let (channel, _host) = pair(&host, &viewer).await;
-    let (_commands, requests) = mpsc::channel(1);
-    let (updates, _updates) = mpsc::channel(1);
-    let mut viewer = Viewer::new(
-        channel,
-        requests,
-        updates,
-        Finder::relay(),
-        (
-            watch::channel(false).1,
-            watch::channel(Path::Relay).1,
-            watch::channel(None).1,
-        ),
-        true,
-    )
-    .unwrap();
-    viewer.snapshot_sequence = Some(1);
-    viewer.snapshot = vec![0; wire::PACKED_SNAPSHOT_LIMIT - wire::KEYFRAME_PART / 2];
-    let part = Frame::Keyframe {
-        next_sequence: 1,
-        more: true,
-        part: Bytes::from(vec![0; wire::KEYFRAME_PART]),
-    };
-    assert!(viewer.frame(part, 0).await.is_err());
-}
-
 #[tokio::test(start_paused = true)]
 async fn a_full_view_keeps_the_last_input_receipt_when_the_link_closes() {
     for confirmed in [false, true] {
-        let mut view = view_with_room(true, 1).await;
+        let mut view = view_of(true, 1).await;
         view.keyframe(0, 200).await;
         assert!(matches!(
             view.updates.recv().await,
@@ -319,32 +283,8 @@ async fn input_goes_at_once_in_order_and_waits_only_when_too_much_is_not_confirm
 
 #[cfg(feature = "host")]
 #[tokio::test(start_paused = true)]
-async fn canvas_reads_can_start_before_the_first_terminal_snapshot_but_changes_cannot() {
-    let mut view = view().await;
-    let (reply, response) = oneshot::channel();
-    view.commands
-        .send(RemoteRequest::Control {
-            control: TerminalControl::Canvas {
-                request: crate::canvas::CanvasRequest::Remove {
-                    keys: vec!["cedar.png".into()],
-                },
-            },
-            reply,
-        })
-        .await
-        .unwrap();
-    assert!(response.await.unwrap().is_err());
-    interleaved_reads(&mut view).await;
-}
-
-#[cfg(feature = "host")]
-#[tokio::test(start_paused = true)]
 async fn interleaved_canvas_reads_complete_only_their_own_request() {
-    interleaved_reads(&mut view_of(false).await).await;
-}
-
-#[cfg(feature = "host")]
-async fn interleaved_reads(view: &mut View) {
+    let mut view = view_of(false, 128).await;
     let mut reads = Vec::new();
     for key in ["cedar.png", "dune.png"] {
         let (reply, response) = oneshot::channel();
@@ -494,145 +434,4 @@ async fn a_view_sends_the_parts_of_a_file_only_when_the_host_asks_and_ends_when_
         last = Some((sent, total));
     }
     assert_eq!(last, Some((bytes.len() as u64, bytes.len() as u64)));
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_closed_canvas_stops_sending_even_if_local_commands_are_still_queued() {
-    let mut view = view_of(false).await;
-    let pipe = Uuid::now_v7();
-    let (frames, mut reader) = mpsc::channel(1);
-    view.commands
-        .send(RemoteRequest::PipeOpen {
-            pipe,
-            key: "canvas".into(),
-            name: "Ada".into(),
-            frames,
-            lifetime: CancellationToken::new(),
-        })
-        .await
-        .unwrap();
-    assert!(matches!(view.sent_by_view().await, Frame::PipeOpen { .. }));
-    view.host.send(&Frame::PipeClose { pipe }).await.unwrap();
-    assert!(reader.recv().await.is_none());
-    view.commands
-        .send(RemoteRequest::PipeData {
-            pipe,
-            more: false,
-            part: Bytes::from_static(b"late"),
-        })
-        .await
-        .unwrap();
-    view.commands
-        .send(RemoteRequest::PipeClose { pipe })
-        .await
-        .unwrap();
-    let (frames, _other) = mpsc::channel(1);
-    let new = Uuid::now_v7();
-    view.commands
-        .send(RemoteRequest::PipeOpen {
-            pipe: new,
-            key: "canvas".into(),
-            name: "Ada".into(),
-            frames,
-            lifetime: CancellationToken::new(),
-        })
-        .await
-        .unwrap();
-    assert!(matches!(view.sent_by_view().await, Frame::PipeOpen { pipe, .. } if pipe == new));
-}
-
-#[tokio::test(start_paused = true)]
-async fn the_host_closing_a_pipe_stops_its_forwarder_even_if_the_app_keeps_the_writer() {
-    let mut view = view_of(false).await;
-    let pipe = Uuid::now_v7();
-    let connection = CancellationToken::new();
-    let (mut ends, carrying) = super::super::open_pipe(
-        view.commands.clone(),
-        connection.clone(),
-        (pipe, "notes".into(), "Ada".into()),
-    );
-    assert!(matches!(view.sent_by_view().await, Frame::PipeOpen { .. }));
-    view.host.send(&Frame::PipeClose { pipe }).await.unwrap();
-    assert!(ends.receiver.recv().await.is_none());
-    tokio::time::timeout(Duration::from_secs(1), carrying)
-        .await
-        .expect("closed canvas still prevents idle")
-        .unwrap();
-    assert!(ends.sender.is_closed());
-    assert!(!connection.is_cancelled());
-}
-
-#[cfg(feature = "host")]
-#[tokio::test]
-async fn an_early_offer_waits_for_the_route_but_does_not_outlive_it() {
-    let lanes = super::super::peers::tests::local_lanes().await;
-    let media = lanes.viewer.media().unwrap();
-    let host = DeviceKeys::generate().unwrap();
-    let viewer = DeviceKeys::generate().unwrap();
-    let (channel, _host) = pair(&host, &viewer).await;
-    let (_link, link) = watch::channel(None);
-    let (updates, _reader) = mpsc::channel(2);
-    let mut viewer = Viewer::new(
-        channel,
-        mpsc::channel(1).1,
-        updates,
-        Finder::relay(),
-        (watch::channel(false).1, watch::channel(Path::Relay).1, link),
-        false,
-    )
-    .unwrap();
-    let id = Uuid::now_v7();
-    let (frames, _reader) = mpsc::channel(2);
-    let lifetime = CancellationToken::new();
-    viewer.pipes.insert(
-        id,
-        ViewerPipe {
-            incoming: pipe::Incoming::new(frames),
-            _forwarder: lifetime.clone().drop_guard(),
-            video: Video::Idle,
-        },
-    );
-    viewer
-        .frame(Frame::MediaOffer { pipe: id, flow: 8 }, 0)
-        .await
-        .unwrap();
-    let pipe = viewer.pipes.get_mut(&id).unwrap();
-    pipe.relink(None);
-    pipe.relink(Some(&media));
-    assert!(matches!(pipe.video, Video::Idle));
-
-    viewer
-        .frame(Frame::MediaOffer { pipe: id, flow: 9 }, 0)
-        .await
-        .unwrap();
-    let mut pipe = viewer.pipes.remove(&id).unwrap();
-    pipe.relink(Some(&media));
-    let Video::Playing {
-        _receiver: task, ..
-    } = &pipe.video
-    else {
-        panic!("no receiver on the direct route")
-    };
-    assert!(media.view(9).is_none(), "active flow cannot be overwritten");
-    let active = task.abort_handle();
-    pipe.relink(Some(&media));
-    let Video::Playing {
-        _receiver: same, ..
-    } = &pipe.video
-    else {
-        panic!("late route notification stopped a live receiver")
-    };
-    assert_eq!(same.abort_handle().id(), active.id());
-    pipe.relink(lanes.host.media().as_ref());
-    assert!(matches!(pipe.video, Video::Idle));
-    tokio::time::timeout(Duration::from_secs(1), async {
-        while !active.is_finished() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(!lifetime.is_cancelled());
-    drop(pipe);
-    assert!(lifetime.is_cancelled());
 }

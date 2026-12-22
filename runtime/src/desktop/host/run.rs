@@ -36,7 +36,7 @@ impl Target {
 pub(super) struct WindowRun {
     pub(super) channel: Arc<Channel>,
     pub(super) program: Caller,
-    pub(super) route: Option<remote::Route>,
+    pub(super) route: Option<Route>,
     pub(super) state: State,
     pub(super) id: String,
     pub(super) created: Instant,
@@ -47,7 +47,7 @@ pub(super) struct WindowRun {
     pub(super) inflight: bool,
     pub(super) ledger: HashSet<String>,
     pub(super) controls: HashMap<String, Option<Rect>>,
-    pub(super) live_controls: Option<live::Proposal>,
+    pub(super) live_controls: Option<words::Proposal>,
     pub(super) handoff: Option<(Instant, Observation)>,
     pub(super) markers: watch::Sender<Option<Marker>>,
     pub(super) geometry: Option<Geometry>,

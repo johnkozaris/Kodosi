@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use serde_json::json;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -9,7 +8,7 @@ use uuid::Uuid;
 use super::{Runtime, messages, target::type_with};
 use crate::protocol::SessionEntry;
 use crate::terminal::{ProgramState, Waiting};
-use crate::{Error, HostKind, Result};
+use crate::{Error, EventBody, HostKind, Result};
 
 const READY_WITHIN: Duration = Duration::from_secs(120);
 const QUIET_FOR: Duration = Duration::from_secs(120);
@@ -224,9 +223,11 @@ impl Runtime {
             return;
         }
         self.here.restart.told = Some((quiet, stopping));
-        let event = json!({"type":"system.restart", "quiet":quiet, "stops":stopping});
-        self.cached_events
-            .insert("system.restart".to_owned(), event.clone());
+        let event = EventBody::SystemRestart {
+            quiet,
+            stops: stopping,
+        };
+        self.keep_list(event.clone());
         self.emit(event);
     }
 }

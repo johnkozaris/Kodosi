@@ -10,7 +10,6 @@ use std::{
 };
 
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
-use serde_json::Value;
 #[cfg(feature = "host")]
 use tokio::sync::oneshot;
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
@@ -18,8 +17,8 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use uuid::Uuid;
 
 use crate::{
-    Command, Config, Error, Event, Result,
-    network::{BackendClient, BackendConfig, BackendEvent, RemoteSession},
+    Command, Config, Error, Event, EventBody, Result,
+    network::{BackendClient, BackendConfig, BackendEvent},
     protocol::SessionEntry,
     steps::{Jobs, Step},
     terminal::SessionChange,
@@ -29,7 +28,7 @@ use backend::Publications;
 use events::Answer;
 use handle::{COMMAND_CAPACITY, Consumer};
 use input::Inputs;
-use remotes::Starting;
+use remotes::{Remote, Starting};
 
 // What a device has for itself: the sessions of a computer, or the talk of a phone.
 #[cfg(feature = "host")]
@@ -80,8 +79,6 @@ pub(crate) use commands::{hosted_elsewhere, shared_with_project};
 pub use handle::RuntimeHandle;
 pub(crate) use sharing::Origin;
 
-type DosiMessage = crate::dosi::Message;
-
 const MAX_SESSIONS: usize = 64;
 const MAX_JOBS: usize = 64;
 
@@ -106,12 +103,11 @@ struct Runtime {
     network: BackendClient,
     events: broadcast::Sender<Event>,
     scope: Scope,
-    listed: HashMap<Uuid, RemoteSession>,
     pipes: HashMap<Uuid, pipes::Kept>,
     messages: HashMap<String, pipes::Unanswered>,
     coming: pictures::Coming,
     direct: HashMap<Uuid, mpsc::Sender<Event>>,
-    remotes: HashMap<Uuid, SessionEntry>,
+    remotes: HashMap<Uuid, Remote>,
     starting: HashMap<Uuid, Starting>,
     views: HashMap<Uuid, remote_views::View>,
     visible: HashMap<Uuid, Shown>,
@@ -139,10 +135,11 @@ struct Runtime {
     changes: mpsc::Sender<SessionChange>,
     initializing: bool,
     auth_pending: bool,
-    latest_auth: Option<Value>,
-    cached_events: BTreeMap<String, Value>,
-    catalog: std::sync::Mutex<catalog::Catalog>,
-    answers: std::sync::Mutex<HashMap<String, Answer>>,
+    latest_auth: Option<EventBody>,
+    /// The newest list of each kind, for an app that starts later.
+    lists: BTreeMap<&'static str, EventBody>,
+    catalog: catalog::Catalog,
+    answers: HashMap<String, Answer>,
 }
 
 /// How the runtime ends after the step that it is in.
@@ -197,8 +194,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         talk: Arc::default(),
     };
     let (root, host) = (config.data_root.clone(), config.host);
-    let (here, dosi, dosi_messages, door) =
-        here::open(config, &network, &handle, client_count).await?;
+    let (here, dosi, door) = here::open(config, &network, &handle, client_count).await?;
     pictures::forget_all(&root).await;
     let parts = Parts {
         network,
@@ -209,14 +205,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     };
     let runtime = Runtime::new(&root, host, parts);
     tokio::spawn(async move {
-        Box::pin(runtime.run(
-            receiver,
-            change_rx,
-            network_events,
-            dosi_messages,
-            Some(door),
-        ))
-        .await;
+        Box::pin(runtime.run(receiver, change_rx, network_events, Some(door))).await;
         let _ = stopped.send(true);
     });
     Ok(handle)
@@ -242,7 +231,6 @@ impl Runtime {
             },
             network: parts.network,
             events: parts.events,
-            listed: HashMap::new(),
             remotes: HashMap::new(),
             starting: HashMap::new(),
             views: HashMap::new(),
@@ -273,9 +261,9 @@ impl Runtime {
             initializing: true,
             auth_pending: false,
             latest_auth: None,
-            cached_events: BTreeMap::new(),
-            catalog: std::sync::Mutex::default(),
-            answers: std::sync::Mutex::default(),
+            lists: BTreeMap::new(),
+            catalog: catalog::Catalog::default(),
+            answers: HashMap::new(),
         }
     }
 
@@ -365,6 +353,7 @@ impl Runtime {
         self.watch_details();
         self.watch_dosi();
         self.catch_up_here();
+        self.tend_dosi();
         self.send_list(catalog::Catalog::take_due);
     }
 
@@ -385,12 +374,13 @@ impl Runtime {
             self.unread.due(&watched),
             self.projects.due(),
             self.pipes_due(),
-            self.catalog().due(),
+            self.catalog.due(),
             self.faces.due(),
             self.drafts.due,
             self.approvals_due(),
             self.details_due(),
             self.dosi_due(),
+            self.dosi.due(),
             self.here.due(),
         ]
         .into_iter()
@@ -403,10 +393,8 @@ impl Runtime {
         mut steps: mpsc::Receiver<Step<Self>>,
         mut changes: mpsc::Receiver<SessionChange>,
         mut network_events: broadcast::Receiver<BackendEvent>,
-        mut dosi_messages: mpsc::Receiver<DosiMessage>,
         mut door: Option<here::Door>,
     ) {
-        let mut dosi_open = true;
         let mut sign_ins = self.network.hear_sign_ins();
         self.keep_dosi_canvas();
         self.emit(self.ready_event());
@@ -432,9 +420,7 @@ impl Runtime {
                     update,
                     reply,
                 }) => {
-                    let news = !changes.is_empty()
-                        || !network_events.is_empty()
-                        || !dosi_messages.is_empty();
+                    let news = !changes.is_empty() || !network_events.is_empty();
                     if self.told_to_end(force, update, news, reply).await {
                         break update;
                     }
@@ -460,15 +446,9 @@ impl Runtime {
                 change = changes.recv() => {
                     if let Some(change) = change { self.change(change); }
                 }
-                message = dosi_messages.recv(), if dosi_open => {
-                    match message {
-                        Some(message) => self.dosi_message(message),
-                        None => dosi_open = false,
-                    }
-                }
                 answer = self.notes.said() => self.notes_answer(answer),
-                Some(message) = self.speech.receive() => self.speech_message(message),
-                heard = self.here.hear() => self.heard_here(heard),
+                (stream, frame) = self.speech.next() => self.speech_frame(stream, frame),
+                heard = self.here.hear(&mut self.dosi) => self.heard_here(heard),
                 event = network_events.recv() => {
                     match event {
                         Ok(event) => self.network_event(event),

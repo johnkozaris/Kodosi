@@ -253,37 +253,22 @@ internal static class FriendEndpoints
             return Results.NoContent();
         });
         foreach (var action in new[] { "accept", "reject", "cancel" })
-            group.MapPost($"/requests/{{username}}/{action}", async (string username, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
-            {
-                await friends.MutateAsync(caller.User.Id, username, action, ct);
-                return Results.NoContent();
-            });
-        group.MapDelete("/{username}", async (string username, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
-        {
-            await friends.MutateAsync(caller.User.Id, username, "remove", ct);
-            return Results.NoContent();
-        });
+            group.MapPost($"/requests/{{username}}/{action}", (string username, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
+                friends.MutateAsync(caller.User.Id, username, action, ct));
+        group.MapDelete("/{username}", (string username, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
+            friends.MutateAsync(caller.User.Id, username, "remove", ct));
         group.MapGet("/blocked", async (DeviceCaller caller, FriendService friends, CancellationToken ct) =>
             Results.Ok(await friends.BlockedAsync(caller.User.Id, ct)));
-        group.MapPut("/blocked/{username}", async (string username, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
-        {
-            await friends.MutateAsync(caller.User.Id, username, "block", ct);
-            return Results.NoContent();
-        });
-        group.MapDelete("/blocked/{username}", async (string username, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
-        {
-            await friends.MutateAsync(caller.User.Id, username, "unblock", ct);
-            return Results.NoContent();
-        });
+        group.MapPut("/blocked/{username}", (string username, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
+            friends.MutateAsync(caller.User.Id, username, "block", ct));
+        group.MapDelete("/blocked/{username}", (string username, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
+            friends.MutateAsync(caller.User.Id, username, "unblock", ct));
         group.MapReports();
         var list = app.MapGroup("/api/me/friend-list").RequireAuthorization();
         list.MapGet("/", async (long? after, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
             Results.Ok(await friends.SignedListAsync(caller.User.Id, after, ct)));
-        list.MapPut("/", async (FriendService.SignedFriendList body, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
-        {
-            await friends.ReplaceSignedListAsync(caller.User.Id, body, ct);
-            return Results.NoContent();
-        });
+        list.MapPut("/", (FriendService.SignedFriendList body, DeviceCaller caller, FriendService friends, CancellationToken ct) =>
+            friends.ReplaceSignedListAsync(caller.User.Id, body, ct));
     }
 
     private sealed record FriendRequest(string? Username = null, Guid? UserId = null, bool Check = false);

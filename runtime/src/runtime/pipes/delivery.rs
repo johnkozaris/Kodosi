@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use bytes::Bytes;
-use serde_json::{Value, json};
 use tokio::{
     sync::{broadcast, mpsc, oneshot},
     time::Instant,
@@ -16,6 +15,7 @@ use super::{
     video::{Outlet, Video, next_took},
 };
 use crate::{
+    Event, EventBody,
     chat::{ChatFrame, Frame},
     terminal::SessionChange,
     text::Text,
@@ -39,16 +39,14 @@ pub(super) enum News {
 
 #[derive(Clone)]
 pub(super) struct Carrier {
-    pub(super) events: broadcast::Sender<crate::Event>,
-    pub(super) direct: Option<mpsc::Sender<crate::Event>>,
+    pub(super) events: broadcast::Sender<Event>,
+    pub(super) direct: Option<mpsc::Sender<Event>>,
     pub(super) consumer: Uuid,
 }
 
 impl Carrier {
-    async fn send(&self, scope: &Scope, value: Value) -> bool {
-        let Ok(mut event) = crate::Event::new(scope.user.clone(), scope.epoch, value) else {
-            return true;
-        };
+    async fn send(&self, scope: &Scope, event: EventBody) -> bool {
+        let mut event = Event::new(scope.user.clone(), scope.epoch, event);
         event.recipient = Some(self.consumer);
         if let Some(direct) = &self.direct {
             return direct.send(event).await.is_ok();
@@ -84,7 +82,7 @@ impl Delivery {
     pub(super) async fn run(self, closed: oneshot::Receiver<Scope>) {
         // Closing the pipe must release the stream even if a direct client stops reading.
         let carrier = self.carrier.clone();
-        let pipe = self.pipe;
+        let pipe = self.pipe.to_string();
         let close = tokio::select! {
             biased;
             close = closed => close,
@@ -94,7 +92,7 @@ impl Delivery {
         // simply drops the sender and needs no final notification.
         if let Ok(scope) = close {
             carrier
-                .send(&scope, json!({ "type": "document.closed", "pipe": pipe }))
+                .send(&scope, EventBody::DocumentClosed { pipe })
                 .await;
         }
     }
@@ -168,8 +166,8 @@ impl Delivery {
                 if let Some(video) = &mut self.video {
                     video.opened(Some(sender));
                 }
-                self.send(json!({ "type": "document.opened", "pipe": self.pipe }))
-                    .await
+                let pipe = self.pipe.to_string();
+                self.send(EventBody::DocumentOpened { pipe }).await
             }
             News::Watch(outlet) => {
                 if let Some(video) = &mut self.video {
@@ -300,16 +298,13 @@ impl Delivery {
     async fn deliver(&mut self, frame: &[u8]) -> bool {
         let parts = frame.len().div_ceil(crate::canvas::PART_BYTES);
         for (index, part) in frame.chunks(crate::canvas::PART_BYTES).enumerate() {
-            let sent = self
-                .send(json!({
-                    "type": "document.frame",
-                    "pipe": self.pipe,
-                    "sequence": self.sequence,
-                    "more": index + 1 < parts,
-                    "data": crate::canvas::BASE64.encode(part),
-                }))
-                .await;
-            if !sent {
+            let frame = EventBody::DocumentFrame {
+                pipe: self.pipe.to_string(),
+                sequence: self.sequence,
+                more: index + 1 < parts,
+                data: crate::canvas::BASE64.encode(part),
+            };
+            if !self.send(frame).await {
                 return false;
             }
             self.sequence += 1;
@@ -337,16 +332,15 @@ impl Delivery {
 
     async fn tell_lost(&mut self) -> bool {
         self.told = true;
-        self.send(json!({
-            "type": "document.lost",
-            "pipe": self.pipe,
-            "message": self.reason,
-        }))
+        self.send(EventBody::DocumentLost {
+            pipe: self.pipe.to_string(),
+            message: self.reason.clone(),
+        })
         .await
     }
 
-    async fn send(&self, value: Value) -> bool {
-        self.carrier.send(&self.scope, value).await
+    async fn send(&self, event: EventBody) -> bool {
+        self.carrier.send(&self.scope, event).await
     }
 }
 

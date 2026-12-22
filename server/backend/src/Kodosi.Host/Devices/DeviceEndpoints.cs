@@ -21,11 +21,8 @@ internal static class DeviceEndpoints
             Tagged(context, await devices.IdentityAsync(me.User.Id, me.User.Id, context.Request.Headers.IfNoneMatch, ct)));
         api.MapGet("/users/{userId:guid}/identity", async (Guid userId, DeviceCaller caller, HttpContext context, DeviceService devices, CancellationToken ct) =>
             Tagged(context, await devices.IdentityAsync(caller.User.Id, userId, context.Request.Headers.IfNoneMatch, ct)));
-        api.MapPost("/me/identity/device-list", async (DeviceService.ReplaceDeviceList body, RenewingDevice caller, DeviceService devices, CancellationToken ct) =>
-        {
-            await devices.ReplaceListAsync(caller.Device, body, ct);
-            return Results.NoContent();
-        });
+        api.MapPost("/me/identity/device-list", (DeviceService.ReplaceDeviceList body, RenewingDevice caller, DeviceService devices, CancellationToken ct) =>
+            devices.ReplaceListAsync(caller.Device, body, ct));
         api.MapPost("/me/connections/renew", (DeviceCaller caller, HttpContext context, ConnectionDirectory connections) =>
         {
             if (CurrentUser.ExpiresAt(context.User) is not { } expires) return Results.Unauthorized();
@@ -37,11 +34,8 @@ internal static class DeviceEndpoints
             .RequireRateLimiting(RateLimits.Enrollment);
         api.MapGet("/me/identity/reset", async (SignedIn me, DeviceService devices, CancellationToken ct) =>
             Results.Ok(await devices.PendingResetAsync(me.User.Id, ct)));
-        api.MapDelete("/me/identity/reset/{requestId:guid}", async (Guid requestId, SignedIn me, DeviceService devices, CancellationToken ct) =>
-        {
-            await devices.CancelResetAsync(me.User.Id, requestId, ct);
-            return Results.NoContent();
-        });
+        api.MapDelete("/me/identity/reset/{requestId:guid}", (Guid requestId, SignedIn me, DeviceService devices, CancellationToken ct) =>
+            devices.CancelResetAsync(me.User.Id, requestId, ct));
         api.MapPost("/devices/link/init", async (DeviceService.LinkInit body, SignedIn me, DeviceService devices, CancellationToken ct) =>
             Results.Ok(await devices.StartLinkAsync(me.User.Id, body, ct))).RequireRateLimiting(RateLimits.Enrollment);
         api.MapPost("/me/recovery-key", async (DeviceService.RecoveryKeyWrite body, DeviceCaller caller, DeviceService devices, CancellationToken ct) =>
@@ -65,16 +59,10 @@ internal static class DeviceEndpoints
         }).RequireRateLimiting(RateLimits.Enrollment);
         api.MapPost("/devices/link/poll", async (DeviceService.LinkPoll body, SignedIn me, DeviceService devices, CancellationToken ct) =>
             Results.Ok(await devices.PollLinkAsync(me.User.Id, body.DeviceCode, ct))).RequireRateLimiting(RateLimits.Challenge);
-        api.MapPost("/devices/link/ack", async (DeviceService.LinkAcknowledge body, SignedIn me, DeviceService devices, CancellationToken ct) =>
-        {
-            await devices.AcknowledgeLinkAsync(me.User.Id, body, ct);
-            return Results.NoContent();
-        });
-        api.MapDelete("/devices/link/requests/{requestId:guid}", async (Guid requestId, SignedIn me, DeviceService devices, CancellationToken ct) =>
-        {
-            await devices.CancelLinkAsync(me.User.Id, requestId, ct);
-            return Results.NoContent();
-        });
+        api.MapPost("/devices/link/ack", (DeviceService.LinkAcknowledge body, SignedIn me, DeviceService devices, CancellationToken ct) =>
+            devices.AcknowledgeLinkAsync(me.User.Id, body, ct));
+        api.MapDelete("/devices/link/requests/{requestId:guid}", (Guid requestId, SignedIn me, DeviceService devices, CancellationToken ct) =>
+            devices.CancelLinkAsync(me.User.Id, requestId, ct));
     }
 
     private static IResult Tagged(HttpContext context, (DeviceService.IdentityBundle? Bundle, string Tag) identity)

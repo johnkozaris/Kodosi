@@ -54,7 +54,7 @@ pub(crate) use remote::RemoteTerminal;
 pub(crate) use session::{NewSession, TerminalSession};
 pub use status::{BlockedKind, ProgramState, ProgramStatus, Waiting};
 pub(crate) use status::{display_text, is_display_text};
-pub use subscribers::{ControlFrame, DataFrame, Frame, RefreshRetry, Subscription};
+pub use subscribers::{ControlFrame, DataFrame, Frame, Subscription};
 pub(crate) use title::{title_spins, title_words};
 pub use types::{
     CellPixels, Checkpoint, TERMINAL_CHECKPOINT_SCHEMA_VERSION, TERMINAL_IMAGE_STORAGE_MAX_BYTES,
@@ -71,9 +71,8 @@ pub(crate) use types::{SessionView, ViewSize, is_valid_folder, no_helpers};
 
 /// A session as something to reach, here or on another computer.
 pub(crate) trait Terminal: Send + Sync {
+    /// A new view of it, which leaves when it is dropped.
     fn subscribe(&self) -> Answer<Subscription>;
-    fn unsubscribe(&self, connection: Uuid);
-    fn checkpoint(&self, connection: Uuid) -> Answer<crate::network::CheckpointCut>;
     fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()>;
     fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()>;
     fn read(&self, history: bool) -> Answer<String>;
@@ -136,9 +135,12 @@ pub(crate) enum SessionChange {
 
 pub(crate) enum Told {
     Metadata(TerminalMetadata),
-    Route,
+    /// Nothing arrives from the other computer now, or it does again.
+    Stalled(bool),
+    /// The connection goes straight to the other computer, or over the server.
+    Direct(bool),
     File {
-        name: Option<String>,
+        name: String,
         state: crate::protocol::FileState,
         sent: u64,
         total: u64,

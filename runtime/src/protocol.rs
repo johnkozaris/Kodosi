@@ -1,19 +1,27 @@
 use crate::{Error, Result, agents::Agent, text::Text};
+use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+pub(crate) mod check;
 mod command;
 mod event;
+mod meetings;
+mod people;
+mod power;
+mod reply;
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
 mod validate;
 
 pub use command::{Command, CommandEnvelope};
-pub use event::{ErrorCause, Event, EventBody, control_answer};
+pub use event::{Event, EventBody, control_answer};
+pub use meetings::*;
+pub use people::*;
+pub use power::*;
+pub use reply::{ErrorCause, Reply, SharedScreen};
 pub(crate) use validate::MAX_LISTEN_TIME;
-#[cfg(feature = "host")]
-pub(crate) use validate::directory_input;
 
 // Membership is a set. Reordering it during a refresh must not invalidate an owner's review.
 pub(crate) fn same_participants(current: &[String], expected: &[String]) -> bool {
@@ -31,70 +39,12 @@ pub(crate) fn other_version() -> Text {
     text!("Update Kodosi on both computers.")
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PromptRecipient {
     pub agent: Agent,
+    #[check(id)]
     pub incarnation_id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MeetingTarget {
-    pub session_id: String,
-    pub incarnation_id: String,
-    pub agent: Agent,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum MeetingAction {
-    Sources,
-    Start {
-        source: String,
-        notes: bool,
-        #[serde(rename = "everyoneKnows")]
-        everyone_knows: bool,
-    },
-    Status,
-    Stop,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(tag = "state", rename_all = "camelCase", deny_unknown_fields)]
-pub enum MeetingReport {
-    Sources { apps: Vec<String> },
-    Off,
-    Preparing,
-    Recording { source: String, file: String },
-    Stopping,
-    Failed { message: String },
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Meeting {
-    pub call: String,
-    pub since: i64,
-    pub source: String,
-    pub file: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum ListenSide {
-    You,
-    Others,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ListenWord {
-    pub text: String,
-    pub start: u32,
-    pub end: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub speaker: Option<u8>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
@@ -145,13 +95,18 @@ pub struct BrowserSource {
     pub protected: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ResizeIdentity {
+    #[check(id)]
     pub request_id: String,
+    #[check(id)]
     pub expected_runtime_incarnation_id: String,
+    #[check(id)]
     pub subscription_id: String,
+    #[check(not_zero)]
     pub subscription_generation: u64,
+    #[check(not_zero)]
     pub surface_generation: u64,
     pub cols: u16,
     pub rows: u16,
@@ -161,12 +116,14 @@ pub struct ResizeIdentity {
     pub cell_height_pixels: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionEntry {
     pub attention: bool,
     pub unread: bool,
     pub connected_users: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<Joined>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -185,8 +142,6 @@ pub struct SessionEntry {
     pub repository: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    #[serde(skip)]
-    pub title_program: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub program_status: Option<crate::terminal::ProgramStatus>,
     pub working: bool,
@@ -249,6 +204,14 @@ pub struct SessionEntry {
     pub dosi: bool,
 }
 
+/// Who came to look at a session last, while this device looked on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Joined {
+    pub user_id: String,
+    pub at: u64,
+}
+
 #[cfg(feature = "host")]
 impl SessionEntry {
     pub(crate) fn started(
@@ -260,56 +223,14 @@ impl SessionEntry {
         look: crate::terminal::TerminalLook,
     ) -> Self {
         Self {
-            attention: false,
-            unread: false,
-            connected_users: vec![],
-            program: None,
-            program_account: None,
-            program_outside: false,
-            program_note: None,
-            program_settings: None,
-            program_live: None,
-            program_pending: None,
-            prompt: false,
-            repository: false,
-            title: None,
-            title_program: None,
-            program_status: None,
-            working: false,
-            waiting: None,
-            activity: None,
-            context: None,
-            canvas: None,
-            face: None,
-            shown_face: crate::terminal::TerminalFace::Terminal,
-            starting_chat: false,
-            helpers: 0,
             look,
             id: id.to_string(),
             incarnation_id: incarnation.to_string(),
-            kind: SessionKind::Local,
             name,
             working_dir: Some(folder.to_string_lossy().into_owned()),
-            repository_dir: None,
             owner_user_id: owner,
-            owner_name: None,
-            host_device_id: None,
-            host_name: None,
             is_owner: true,
-            status: SessionStatus::Running,
-            connection_state: ConnectionState::Local,
-            stalled: false,
-            direct: false,
-            shows_screen: false,
-            hidden: false,
-            message: None,
-            project_id: None,
-            project_name: None,
-            shared_with: vec![],
-            restored_from: None,
-            stopped: false,
-            changes: None,
-            dosi: false,
+            ..Self::default()
         }
     }
 }
@@ -343,23 +264,26 @@ pub enum AppLifecycle {
     Background,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionKind {
+    #[default]
     Local,
     Remote,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum SessionStatus {
+    #[default]
     Running,
     Reconnecting,
     Offline,
     Closing,
 }
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ConnectionState {
+    #[default]
     Local,
     Connecting,
     Connected,
@@ -367,7 +291,7 @@ pub enum ConnectionState {
     Blocked,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Talk {
     pub phase: TalkPhase,
@@ -377,9 +301,10 @@ pub struct Talk {
     pub low: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum TalkPhase {
+    #[default]
     Listening,
     Thinking,
     Speaking,
@@ -401,77 +326,6 @@ pub enum FileState {
     Failed,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(tag = "operation", content = "result", deny_unknown_fields)]
-pub enum ProviderReply {
-    #[serde(rename = "provider.discoverConversations")]
-    Conversations(crate::provider::ConversationListPage),
-    #[serde(rename = "provider.readConversation")]
-    Conversation(crate::provider::ConversationPage),
-    #[serde(rename = "provider.inspect")]
-    Inspect(crate::provider::ProviderInfo),
-    #[serde(rename = "provider.agents")]
-    Agents(crate::agents::AgentCatalog),
-    #[serde(rename = "provider.agentModels")]
-    AgentModels(crate::agents::AgentModelsReply),
-    #[serde(rename = "provider.usage")]
-    Usage(crate::agents::AgentUsageReply),
-    #[serde(rename = "provider.agentUpdates")]
-    AgentUpdates(crate::agents::AgentUpdatesReply),
-    #[serde(rename = "provider.installAgent")]
-    InstallAgent(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.updateAgent")]
-    UpdateAgent(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.agentTasks")]
-    AgentTasks(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.addAccount")]
-    AddAccount(crate::agents::AgentAccount),
-    #[serde(rename = "provider.choose")]
-    Choice(crate::agents::AgentChoice),
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum SignInBrowser {
-    System,
-    App,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum AuthRequiredReason {
-    SignedOut,
-    Expired,
-    Cancelled,
-    AccountDeleted,
-    AccountBanned,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum AuthRestoringReason {
-    Offline,
-    Unavailable,
-    UpdateRequired,
-    Unreadable,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum CredentialStore {
-    Keychain,
-    ProtectedFile,
-    PrivateFile,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum DeviceLinkOutcome {
-    Approved,
-    Cancelled,
-    Expired,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ClientKind {
@@ -485,66 +339,6 @@ pub enum ApprovalOutcome {
     Allowed,
     Refused,
     Expired,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FriendEntry {
-    pub user_id: String,
-    pub handle: String,
-    pub display_name: String,
-    pub verified: bool,
-    pub identity_state: FriendIdentityState,
-    pub invite_needed: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "lowercase")]
-pub enum FriendIdentityState {
-    Fixed,
-    Changed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum Befriended {
-    Accepted,
-    Requested,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FriendRequestEntry {
-    pub user_id: String,
-    pub handle: String,
-    pub display_name: String,
-    pub created_at: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BlockedEntry {
-    pub user_id: String,
-    pub handle: String,
-    pub display_name: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DeviceEntry {
-    pub device_id: String,
-    pub label: String,
-    pub cert_issued_at_ms: i64,
-    pub recovery_key: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DeviceReset {
-    pub reset_id: String,
-    pub device_label: String,
-    pub this_device: bool,
-    pub ready_at_ms: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -595,177 +389,6 @@ impl SessionDetail {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum KeepAwake {
-    #[default]
-    Agents,
-    Always,
-    Never,
-}
-
-pub(crate) const WAKE_LINKS_MOST: usize = 8;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum ComputerSystem {
-    Mac,
-    Windows,
-    Linux,
-}
-
-#[cfg(feature = "host")]
-impl ComputerSystem {
-    pub(crate) const fn this() -> Self {
-        if cfg!(target_os = "macos") {
-            Self::Mac
-        } else if cfg!(windows) {
-            Self::Windows
-        } else {
-            Self::Linux
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum WakeMedium {
-    Cable,
-    Radio,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum WakeSetting {
-    On,
-    Off,
-    Unknown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WakeLink {
-    pub hardware: String,
-    pub medium: WakeMedium,
-    pub address: String,
-    pub prefix: u8,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub router: Option<String>,
-    pub wakes: WakeSetting,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WakeTest {
-    pub hardware: String,
-    pub woke: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct WakeDetails {
-    pub system: ComputerSystem,
-    pub links: Vec<WakeLink>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub public: Option<String>,
-    #[serde(default)]
-    pub fast_startup: bool,
-    #[serde(default)]
-    pub standby: bool,
-    #[serde(default)]
-    pub keep_awake: KeepAwake,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tested: Option<WakeTest>,
-}
-
-impl WakeDetails {
-    pub(crate) fn validate(&self) -> Result<()> {
-        let hardware = |text: &str| {
-            crate::wake::hardware(text)
-                .map(drop)
-                .ok_or_else(|| Error::Invalid("a hardware address is not valid".to_owned()))
-        };
-        if self.links.len() > WAKE_LINKS_MOST {
-            return Err(Error::Invalid("too many network cards".to_owned()));
-        }
-        for link in &self.links {
-            hardware(&link.hardware)?;
-            if let Some(router) = &link.router {
-                hardware(router)?;
-            }
-            if link.address.parse::<std::net::Ipv4Addr>().is_err()
-                || !(1..=30).contains(&link.prefix)
-            {
-                return Err(Error::Invalid("a network address is not valid".to_owned()));
-            }
-        }
-        if let Some(public) = &self.public
-            && public.parse::<std::net::Ipv4Addr>().is_err()
-        {
-            return Err(Error::Invalid("the public address is not valid".to_owned()));
-        }
-        if let Some(test) = &self.tested {
-            hardware(&test.hardware)?;
-        }
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum WakeSignal {
-    Sent,
-    Elsewhere,
-    CheckLocalNetwork,
-    Failed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum PowerBusy {
-    Waking,
-    Testing,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum WakeProof {
-    Tested,
-    Untested,
-    Blocked,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum Away {
-    Asleep,
-    Offline,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ComputerPower {
-    pub device_id: String,
-    pub system: ComputerSystem,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub away: Option<Away>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub wakes: Option<WakeProof>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<Text>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub problem: Option<Text>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub check_local_network: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sleep_warning: Option<Text>,
-    pub can_wake: bool,
-    pub can_test: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub busy: Option<PowerBusy>,
-    pub keep_awake: KeepAwake,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum GitHubState {
@@ -789,45 +412,6 @@ pub struct RepositoryChoice {
 pub struct RepositoryList {
     pub github: GitHubState,
     pub repositories: Vec<RepositoryChoice>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DeviceLinkRequest {
-    pub request_id: String,
-    pub device_label: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProjectEntry {
-    pub id: String,
-    pub name: String,
-    pub owner_user_id: String,
-    #[serde(default)]
-    pub unread: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProjectInvitationEntry {
-    pub id: String,
-    pub project_id: String,
-    pub project_name: String,
-    pub inviter_user_id: String,
-    pub inviter_name: String,
-    pub created_at: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ProjectMemberEntry {
-    pub user_id: String,
-    pub handle: String,
-    pub display_name: String,
-    pub is_owner: bool,
-    #[serde(default)]
-    pub friend_only_terminals: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -894,28 +478,30 @@ pub fn answers(operation: &str) -> bool {
     )
 }
 
-pub fn is_final(kind: &str) -> bool {
-    matches!(kind.rsplit_once('.'), Some((_, "result" | "error")))
+/// The first word of an operation.
+pub(crate) fn area(operation: &str) -> &str {
+    operation.split('.').next().unwrap_or(operation)
 }
 
+/// Whether an event of this kind answers a command.
+pub fn is_final(kind: &str) -> bool {
+    kind.starts_with("command.")
+}
+
+/// What an event says to the one who asked, if it answers this request.
 pub fn answer(event: &Value, request: &str) -> Option<std::result::Result<Value, String>> {
-    if event.get("requestId").and_then(Value::as_str) != Some(request) {
+    if event["requestId"] != request {
         return None;
     }
-    match event
-        .get("type")
-        .and_then(Value::as_str)?
-        .rsplit_once('.')?
-        .1
-    {
-        "result" => Some(Ok(event.clone())),
-        "error" => Some(Err(event
-            .get("message")
-            .and_then(|message| serde_json::from_value::<Text>(message.clone()).ok())
-            .map_or_else(
-                || text!("That did not work.").to_string(),
-                |text| text.to_string(),
-            ))),
+    match event["type"].as_str()? {
+        "command.done" | "command.result" => Some(Ok(event.clone())),
+        "command.error" => Some(Err(serde_json::from_value::<Text>(
+            event["message"].clone(),
+        )
+        .map_or_else(
+            |_| text!("That did not work.").to_string(),
+            |text| text.to_string(),
+        ))),
         _ => None,
     }
 }

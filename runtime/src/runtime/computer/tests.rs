@@ -68,11 +68,11 @@ async fn created(events: &mut broadcast::Receiver<Event>, request: &str) -> Valu
         let mut sessions = Value::Null;
         loop {
             let event = serde_json::to_value(events.recv().await.unwrap()).unwrap();
-            assert_ne!(event["type"], "session.error", "{event}");
+            assert_ne!(event["type"], "command.error", "{event}");
             if event["type"] == "sessions.snapshot" {
                 sessions = event["sessions"].clone();
             }
-            if event["type"] == "session.result" && event["requestId"] == request {
+            if event["type"] == "command.result" && event["requestId"] == request {
                 return sessions
                     .as_array()
                     .unwrap()
@@ -190,7 +190,7 @@ async fn another_device_gets_answers_only_to_the_choices_of_a_new_terminal() {
     let answer = caller
         .answer_call(json!({"type":"folders.list","requestId":asked}))
         .await;
-    assert_eq!(answer["type"], "folders.result", "{answer}");
+    assert_eq!(answer["type"], "command.result", "{answer}");
     assert_eq!(answer["requestId"], asked.as_str());
     assert!(answer["folders"]["folders"].is_array());
     let home = &answer["folders"]["home"];
@@ -200,20 +200,14 @@ async fn another_device_gets_answers_only_to_the_choices_of_a_new_terminal() {
         .await;
     assert_eq!(&opened["folders"]["path"], home);
     assert_eq!(opened["folders"]["recent"], json!([]));
-    for (request, refused) in [
-        (
-            json!({"type":"session.list","requestId":asked}),
-            "session.error",
-        ),
-        (
-            json!({"type":"folders.list","requestId":asked,"later":true}),
-            "folders.error",
-        ),
+    for request in [
+        json!({"type":"session.list","requestId":asked}),
+        json!({"type":"folders.list","requestId":asked,"later":true}),
     ] {
         let answer = caller.answer_call(request).await;
         assert_eq!(
             (answer["type"].as_str(), answer["requestId"].as_str()),
-            (Some(refused), Some(asked.as_str()))
+            (Some("command.error"), Some(asked.as_str()))
         );
     }
     drop(caller);
@@ -272,6 +266,21 @@ fn refused_by_server() -> crate::network::Error {
         message: crate::text::Text::plain("gone"),
         limit: None,
     }
+}
+
+#[cfg(unix)]
+pub(super) fn listed_session(fields: Value) -> SessionEntry {
+    let mut entry = json!({
+        "id": Uuid::nil(), "incarnationId": Uuid::nil(), "kind": "local", "name": "Build",
+        "isOwner": true, "status": "running", "connectionState": "local", "prompt": false,
+        "repository": false, "working": false, "sharedWith": [], "attention": false,
+        "unread": false, "connectedUsers": [], "hidden": false, "look": "dark",
+        "shownFace": "terminal",
+    });
+    if let (Some(entry), Value::Object(fields)) = (entry.as_object_mut(), fields) {
+        entry.extend(fields);
+    }
+    serde_json::from_value(entry).unwrap()
 }
 
 /// A session with this shell, as this computer keeps it.

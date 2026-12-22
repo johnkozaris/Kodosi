@@ -8,6 +8,7 @@ use std::{
 
 use bytes::Bytes;
 use futures_util::{SinkExt as _, StreamExt as _};
+#[cfg(feature = "host")]
 use reqwest::Method;
 use serde_json::{Value, json};
 #[cfg(feature = "host")]
@@ -307,17 +308,13 @@ pub(crate) async fn run_link(
 
 async fn socket(network: &BackendClient, credentials: &Credentials) -> Result<Socket> {
     network.check_credentials(credentials)?;
-    network.inner.http.compatible().await?;
-    let device_session = network.inner.http.device_session(credentials).await?;
+    credentials.http.compatible().await?;
+    let device_session = credentials.device_session().await?;
     if let Some(admitted) = admitted(network, credentials, &device_session).await? {
         return Ok(admitted);
     }
-    network
-        .inner
-        .http
-        .forget_device_session(&device_session)
-        .await;
-    let device_session = network.inner.http.device_session(credentials).await?;
+    credentials.forget_device_session(&device_session).await;
+    let device_session = credentials.device_session().await?;
     admitted(network, credentials, &device_session)
         .await?
         .ok_or_else(|| Error::Text(text!("The connection service did not admit this device.")))
@@ -328,7 +325,7 @@ async fn admitted(
     credentials: &Credentials,
     device_session: &str,
 ) -> Result<Option<Socket>> {
-    let url = network.inner.http.websocket_url("ws/device")?;
+    let url = credentials.http.websocket_url("ws/device")?;
     let mut request = url
         .as_str()
         .into_client_request()
@@ -349,7 +346,7 @@ async fn admitted(
             Some(settings),
             true,
             Some(Connector::Rustls(Arc::clone(
-                &network.inner.http.websocket_tls,
+                &credentials.http.websocket_tls,
             ))),
         ),
     )
