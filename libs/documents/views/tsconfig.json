@@ -22,7 +22,7 @@
     "pptx",
     "docx",
     "words",
-    "peers",
+    "text",
     "plain",
     "vite.config.ts"
   ],

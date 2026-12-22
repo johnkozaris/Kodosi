@@ -8,7 +8,7 @@
   "dependencies": {
     "@documents/bar": "workspace:*",
     "@documents/client": "workspace:*",
-    "@documents/peers": "workspace:*",
+    "@documents/text": "workspace:*",
     "@documents/words": "workspace:*",
     "@tiptap/core": "catalog:",
     "@tiptap/pm": "catalog:",

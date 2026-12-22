@@ -16,7 +16,7 @@
       "pptx",
       "text-parity",
       "docx",
-      "peers",
+      "text",
       "plain"
     ],
     "catalog": {
@@ -34,7 +34,7 @@
   },
   "scripts": {
     "build": "tsc && vite build",
-    "test": "bun test client docx kit peers plain pptx xlsx",
+    "test": "bun test client docx kit text plain pptx xlsx",
     "format": "biome check --write .",
     "format:check": "biome check ."
   },

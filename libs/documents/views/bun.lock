@@ -41,7 +41,7 @@
       "dependencies": {
         "@documents/bar": "workspace:*",
         "@documents/client": "workspace:*",
-        "@documents/peers": "workspace:*",
+        "@documents/text": "workspace:*",
         "@documents/words": "workspace:*",
         "@tiptap/core": "catalog:",
         "@tiptap/pm": "catalog:",
@@ -73,8 +73,8 @@
         "pdfjs-dist": "6.5.438",
       },
     },
-    "peers": {
-      "name": "@documents/peers",
+    "text": {
+      "name": "@documents/text",
       "version": "0.1.0",
       "dependencies": {
         "@documents/client": "workspace:*",
@@ -89,7 +89,7 @@
       "dependencies": {
         "@documents/bar": "workspace:*",
         "@documents/client": "workspace:*",
-        "@documents/peers": "workspace:*",
+        "@documents/text": "workspace:*",
         "@documents/words": "workspace:*",
         "@tiptap/pm": "catalog:",
         "lucide": "catalog:",
@@ -188,7 +188,7 @@
 
     "@documents/pdf": ["@documents/pdf@workspace:pdf"],
 
-    "@documents/peers": ["@documents/peers@workspace:peers"],
+    "@documents/text": ["@documents/text@workspace:text"],
 
     "@documents/plain": ["@documents/plain@workspace:plain"],
 

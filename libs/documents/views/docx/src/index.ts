@@ -10,7 +10,7 @@ import {
   type Sent,
   settled,
 } from "@documents/client";
-import { SharedText } from "@documents/peers";
+import { SharedText } from "@documents/text";
 import { Editor, Extension } from "@tiptap/core";
 import type { Node as ProseNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";

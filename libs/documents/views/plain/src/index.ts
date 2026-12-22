@@ -7,7 +7,7 @@ import {
   type Pictures,
   settled,
 } from "@documents/client";
-import { SharedText } from "@documents/peers";
+import { SharedText } from "@documents/text";
 import { say } from "@documents/words";
 import { baseKeymap } from "@tiptap/pm/commands";
 import { redo, redoDepth, undo, undoDepth } from "@tiptap/pm/history";
