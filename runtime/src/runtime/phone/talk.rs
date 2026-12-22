@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::Runtime;
 use crate::{
     Command, Error, Result,
-    dosi::{DosiBody, DosiComputer, DosiItem, DosiVoice, Output},
+    dosi::{DosiComputer, DosiItem, DosiVoice},
     protocol::{EventBody, SessionEntry},
     talk::{self, Do, Microphone, News, Sound, Speaker, Talk},
     terminal::Waiting,
@@ -317,17 +317,11 @@ impl Runtime {
                         .collect::<Vec<_>>()
                         .join(" ");
                     let context = self.talk_context(heard.as_ref(), continues, &told);
-                    let mut out = Output::default();
-                    let sent =
-                        self.dosi
-                            .send(&text, Vec::new(), context, computer, Some(voice), &mut out);
-                    let turn = out.items.iter().rev().find_map(|item| {
-                        matches!(&item.body, DosiBody::Person { text: said, .. } if said == text.trim())
-                            .then(|| item.turn.clone())
-                    });
-                    self.dosi_output(out);
+                    let sent = self
+                        .dosi
+                        .send(&text, Vec::new(), context, computer, Some(voice));
                     if let Some(open) = self.here.talk.open.as_mut() {
-                        let turn = turn.as_deref().filter(|_| sent.is_ok());
+                        let turn = sent.as_deref().ok();
                         does.extend(open.talk.sent(turn, Instant::now()));
                     }
                     if let Err(error) = sent {
@@ -335,9 +329,7 @@ impl Runtime {
                     }
                 }
                 Do::Answer { item, option } => {
-                    let mut out = Output::default();
-                    let result = self.dosi.answer(&item, vec![option], &mut out);
-                    self.dosi_output(out);
+                    let result = self.dosi.answer(&item, vec![option]);
                     if let Some(open) = self.here.talk.open.as_mut() {
                         does.extend(open.talk.answered(result.is_ok(), Instant::now()));
                     }
@@ -346,24 +338,22 @@ impl Runtime {
                     }
                 }
                 Do::Cut { turn } => {
-                    let mut out = Output::default();
                     if self.dosi.works_on(&turn) {
-                        self.dosi.stop(&mut out);
+                        self.dosi.stop();
                         stopped = true;
                     } else {
-                        match self.dosi_chat_mut().take_back_turn(&turn, &mut out) {
+                        match self.dosi.take_back(&turn) {
                             Ok(Some(text)) => taken_back.push(text),
                             Ok(None) => {}
                             Err(error) => self.talk_show(Some(error.text())),
                         }
                     }
-                    self.dosi_output(out);
                 }
                 Do::Finish { last } => self.emit(json!(EventBody::TalkFinish { last })),
                 Do::Reach => {
                     self.network.retry_now();
                     self.retry_views_now();
-                    self.dosi_retry_now();
+                    self.dosi.retry_now();
                 }
                 Do::Show => show = true,
                 Do::Close => {

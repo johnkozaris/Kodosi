@@ -1,19 +1,126 @@
-//! A provider owns its process and native conversation. Feed its events back into the current turn.
+//! The agent that works for Dosi. It has a process and a conversation of its own, and what it
+//! says there becomes what the turn writes.
+
 use std::ffi::OsString;
 
+use tokio_util::task::AbortOnDropHandle;
+
 use super::*;
-use crate::dosi::{
-    TOKEN_VARIABLE,
-    adapters::{Choice, Event},
-    context,
-    process::{self, Spawn},
-    receipt,
+use crate::{
+    agents::Runner,
+    dosi::{
+        TOKEN_VARIABLE,
+        adapters::{Choice, Event},
+        context,
+        process::{self, Child, Said, Spawn},
+        receipt,
+    },
 };
 
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Key {
+    pub conversation: String,
+    pub agent: Agent,
+    pub account: String,
+    pub effort: Option<String>,
+}
+
+impl Key {
+    fn record<'a>(&self, saved: &'a mut Saved) -> Option<&'a mut ProviderConversation> {
+        saved.conversations.iter_mut().find(|row| self.matches(row))
+    }
+
+    pub(super) fn matches(&self, saved: &ProviderConversation) -> bool {
+        saved.conversation == self.conversation
+            && saved.agent == self.agent
+            && saved.account == self.account
+    }
+}
+
+/// An agent that starts or runs. Dropping it ends it.
+pub(super) struct Process {
+    pub key: Key,
+    /// Its instructions or settings changed, so it ends after the turn.
+    pub outdated: bool,
+    /// Since when no turn needs it.
+    idle_since: Option<Instant>,
+    state: State,
+}
+
+enum State {
+    Starting(AbortOnDropHandle<std::result::Result<Runner, String>>),
+    Running {
+        child: Child,
+        adapter: Adapter,
+        since: Instant,
+        /// It continues a conversation of its own, and said nothing yet.
+        resuming: bool,
+    },
+}
+
+impl Process {
+    pub(super) fn child(&self) -> Option<&Child> {
+        match &self.state {
+            State::Starting(_) => None,
+            State::Running { child, .. } => Some(child),
+        }
+    }
+
+    pub(super) async fn next(&mut self) -> Step<Engine> {
+        match &mut self.state {
+            State::Starting(runner) => {
+                let runner = runner.await.unwrap_or_else(|error| Err(error.to_string()));
+                Box::new(move |engine| engine.start(runner))
+            }
+            State::Running { child, .. } => {
+                let said = child.hear().await;
+                Box::new(move |engine| engine.agent_said(said))
+            }
+        }
+    }
+
+    /// When it ends unless something happens: it never got ready, or nobody needs it any more.
+    pub(super) fn over_at(&self) -> Option<Instant> {
+        match &self.state {
+            State::Running { adapter, since, .. } if adapter.setting_up() => {
+                Some(*since + SETUP_WAIT)
+            }
+            _ => self.idle_since.map(|since| since + IDLE_LIFE),
+        }
+    }
+
+    /// Takes a message, now or as soon as it runs. Some agents take only one.
+    fn takes(&mut self, message: &str) -> bool {
+        self.idle_since = None;
+        match &mut self.state {
+            State::Starting(_) => true,
+            State::Running { child, adapter, .. } => adapter
+                .message(message)
+                .is_some_and(|line| child.write(line)),
+        }
+    }
+
+    /// Asks the agent to stop. Says whether it can.
+    pub(super) fn interrupt(&mut self) -> bool {
+        match &mut self.state {
+            State::Starting(_) => false,
+            State::Running { child, adapter, .. } => {
+                adapter.interrupt().is_some_and(|line| child.write(line))
+            }
+        }
+    }
+
+    pub(super) fn rest(&mut self) {
+        self.idle_since = Some(Instant::now());
+    }
+}
+
 impl Engine {
-    pub(super) fn message(&mut self, key: &Key, text: &str, started: Option<TurnTime>) -> String {
-        let Some(conversation) = self.chat.conversation() else {
-            return text.to_owned();
+    /// The text of the turn for the agent, after what it missed on other computers or, without a
+    /// conversation of its own, after all of this one.
+    fn message(&mut self, key: &Key, began: Option<TurnTime>) -> String {
+        let (Some(turn), Some(conversation)) = (&self.turn, self.chat.conversation()) else {
+            return String::new();
         };
         let latest = conversation.latest();
         let saved = key.record(&mut self.saved);
@@ -21,24 +128,20 @@ impl Engine {
             .as_ref()
             .filter(|saved| saved.native_conversation_id.is_some())
             .map(|saved| saved.seen);
-        let earlier = |item: &&DosiItem| Some(item.turn.as_str()) != conversation.turn();
-        let items: Vec<_> = known.map_or_else(
-            || conversation.items().filter(earlier).collect(),
-            |seen| {
-                conversation
-                    .foreign_since(seen)
-                    .into_iter()
-                    .filter(earlier)
-                    .collect()
-            },
+        let mut items = known.map_or_else(
+            || conversation.items().collect::<Vec<_>>(),
+            |seen| conversation.foreign_since(seen),
         );
-        let catch_up = context::catch_up(&items, known.is_none(), conversation::now());
+        items.retain(|item| item.turn != turn.writing.turn());
+        let missed = context::catch_up(&items, known.is_none(), conversation::now());
+        let message = missed.map_or_else(
+            || turn.text.clone(),
+            |missed| format!("{missed}\n\n{}", turn.text),
+        );
         if let Some(saved) = saved {
             saved.seen = latest;
             saved.retired = false;
-            if started.is_some() {
-                saved.last_turn = started;
-            }
+            saved.last_turn = began.or(saved.last_turn);
         } else {
             self.saved.conversations.push(ProviderConversation {
                 conversation: key.conversation.clone(),
@@ -46,7 +149,7 @@ impl Engine {
                 account: key.account.clone(),
                 native_conversation_id: None,
                 seen: latest,
-                last_turn: started,
+                last_turn: began,
                 retired: false,
             });
             if self.saved.conversations.len() > MAX_CONVERSATIONS {
@@ -54,61 +157,63 @@ impl Engine {
             }
         }
         self.save();
-        catch_up.map_or_else(
-            || text.to_owned(),
-            |catch_up| format!("{catch_up}\n\n{text}"),
-        )
+        message
     }
 
-    pub(super) fn launch(
-        &mut self,
-        key: Key,
-        message: Option<String>,
-        text: String,
-        out: &mut Output,
-    ) {
-        if message.is_none() {
-            self.sync_local_files(out);
+    /// Hands the turn to the agent that runs if it is the right one, or else to a new one.
+    pub(super) fn tell_agent(&mut self, key: Key, began: Option<TurnTime>) {
+        let message = self.message(&key, began);
+        let process = self.process.as_mut().filter(|process| process.key == key);
+        let taken = process.is_some_and(|process| process.takes(&message));
+        if let Some(turn) = &mut self.turn {
+            turn.message = message;
         }
+        if !taken {
+            self.launch(key);
+        }
+    }
+
+    /// Starts an agent instead of the one that runs. Without a turn it waits for the next one.
+    pub(super) fn launch(&mut self, key: Key) {
         if let Err(error) = self.prepare_folder(&[]) {
-            self.finish(
-                true,
-                Some(format!("Dosi's folder is not ready: {error}")),
-                out,
-            );
+            self.finish(true, Some(format!("Dosi's folder is not ready: {error}")));
             return;
         }
-        self.processes += 1;
-        let process = self.processes;
         let runner = self.runners.runner(key.agent, key.account.clone());
-        self.doing.preparing = Some((process, key, message, text));
-        self.chat.deliver(async move {
-            Message::Run(Run::Prepared {
-                process,
-                result: runner.await,
-            })
+        self.process = Some(Process {
+            key,
+            outdated: false,
+            idle_since: self.turn.is_none().then(Instant::now),
+            state: State::Starting(AbortOnDropHandle::new(tokio::spawn(runner))),
         });
     }
 
-    fn start(
-        &mut self,
-        runner: agents::Runner,
-        key: Key,
-        message: Option<&str>,
-        text: String,
-        out: &mut Output,
-    ) {
-        let Some(mut adapter) = Adapter::new(key.agent) else {
-            self.finish(true, None, out);
+    fn start(&mut self, runner: std::result::Result<Runner, String>) {
+        let Some(key) = self.process.as_ref().map(|process| process.key.clone()) else {
             return;
         };
+        let started =
+            runner.and_then(|runner| self.spawn(&key, runner).map_err(|error| error.to_string()));
+        match started {
+            Ok(running) => {
+                if let Some(process) = &mut self.process {
+                    process.state = running;
+                }
+            }
+            Err(error) => self.finish(true, Some(error)),
+        }
+    }
+
+    fn spawn(&mut self, key: &Key, runner: Runner) -> std::io::Result<State> {
+        let mut adapter = Adapter::new(key.agent)
+            .ok_or_else(|| std::io::Error::other("Dosi cannot run on that agent."))?;
         let saved = key.record(&mut self.saved);
         let known = saved
             .as_ref()
             .and_then(|saved| saved.native_conversation_id.clone());
         let resuming = known.is_some();
-        let conversation_id = known.or_else(|| {
-            (!adapter.per_turn()).then(|| {
+        let own = known.or_else(|| {
+            (!Adapter::per_turn(key.agent)).then(|| {
                 let id = Uuid::now_v7().to_string();
                 if let Some(saved) = saved {
                     saved.native_conversation_id = Some(id.clone());
@@ -125,14 +230,14 @@ impl Engine {
         );
         let launch = adapter.launch(
             &Choice {
-                conversation: conversation_id.as_deref(),
+                conversation: own.as_deref(),
                 resume: resuming,
                 model: pick.model.as_deref(),
                 effort: key.effort.as_deref(),
                 system_prompt: &system_prompt,
                 directory: &self.folder,
             },
-            message,
+            self.turn.as_ref().map(|turn| turn.message.as_str()),
         );
         let mut variables = runner
             .variables
@@ -144,232 +249,128 @@ impl Engine {
         let path = runner
             .path
             .or_else(|| std::env::var_os("PATH"))
-            .map(|path| {
-                let mut folders = std::env::split_paths(&path).collect::<Vec<_>>();
-                if let Some(kodosi) = process::executable_folder()
-                    && !folders.contains(&kodosi)
-                {
-                    folders.push(kodosi);
-                }
-                std::env::join_paths(folders).unwrap_or(path)
-            });
-        self.processes += 1;
-        let spawned = process::spawn(
-            self.processes,
-            Spawn {
-                program: &runner.program,
-                arguments: &launch.arguments,
-                directory: &self.folder,
-                path,
-                variables,
-                framing: launch.framing,
-                input: launch.input,
-            },
-            self.chat.sender(),
-        );
-        let agent = key.agent;
-        match spawned {
-            Ok(child) => {
-                if !launch.initial.into_iter().all(|line| child.write(line)) {
-                    return self.finish_for(Some(agent), true, None, out);
-                }
-                if adapter.setting_up() {
-                    self.later(SETUP_WAIT, Run::SetupExpired { process: child.id });
-                }
-                if message.is_none() {
-                    self.later(
-                        IDLE_LIFE,
-                        Run::Idle {
-                            process: child.id,
-                            turns: self.turns,
-                        },
-                    );
-                }
-                self.process = Some(Running {
-                    child,
-                    adapter,
-                    key,
-                    text,
-                    resuming,
-                });
-            }
-            Err(error) => self.finish_for(Some(agent), true, Some(error.to_string()), out),
-        }
+            .map(process::with_kodosi);
+        let child = process::spawn(Spawn {
+            program: &runner.program,
+            arguments: &launch.arguments,
+            directory: &self.folder,
+            path,
+            variables,
+            framing: launch.framing,
+            input: launch.input,
+        })?;
+        Ok(State::Running {
+            child,
+            adapter,
+            since: Instant::now(),
+            resuming,
+        })
     }
 
-    pub(super) fn prepared(
-        &mut self,
-        process: u64,
-        result: std::result::Result<agents::Runner, String>,
-        out: &mut Output,
-    ) {
-        if self.doing.preparing.as_ref().map(|(id, ..)| *id) != Some(process) {
-            return;
-        }
-        let Some((_, key, message, text)) = self.doing.preparing.take() else {
-            return;
-        };
-        let wanted = if message.is_some() {
-            Phase::Working
-        } else {
-            Phase::Idle
-        };
-        if self.doing.phase != wanted {
-            return;
-        }
-        let agent = key.agent;
-        match result {
-            Ok(runner) => self.start(runner, key, message.as_deref(), text, out),
-            Err(error) => self.finish_for(Some(agent), true, Some(error), out),
-        }
-    }
-
-    pub(super) fn current(&self, process: u64) -> bool {
-        self.process
-            .as_ref()
-            .is_some_and(|running| running.child.id == process)
-    }
-
-    pub(super) fn line(&mut self, process: u64, line: &str, out: &mut Output) {
-        let Some(running) = self
-            .process
-            .as_mut()
-            .filter(|running| running.child.id == process)
+    fn agent_said(&mut self, said: Said) {
+        let Some(State::Running {
+            adapter, resuming, ..
+        }) = self.process.as_mut().map(|process| &mut process.state)
         else {
             return;
         };
-        running.resuming = false;
-        let events = running.adapter.parse(line);
-        for event in events {
-            self.event(event, out);
+        match said {
+            Said::Line(line) => {
+                *resuming = false;
+                for event in adapter.parse(&line) {
+                    self.event(event);
+                }
+            }
+            Said::Exited(error) => {
+                let lost = error.as_deref().is_some_and(|error| {
+                    let lower = error.to_ascii_lowercase();
+                    lower.contains("no conversation found") || lower.contains("session not found")
+                });
+                if *resuming && lost {
+                    return self.session_missing();
+                }
+                let problem = adapter.problem().or(error).unwrap_or_else(|| {
+                    text!("Dosi lost contact with the agent. Check what ran before sending again.")
+                        .to_string()
+                });
+                self.finish(true, Some(problem));
+            }
         }
     }
 
-    fn event(&mut self, event: Event, out: &mut Output) {
-        let item = match event {
+    fn event(&mut self, event: Event) {
+        match event {
             Event::Conversation(id) => {
-                let Some(key) = self.process.as_ref().map(|running| running.key.clone()) else {
-                    return;
-                };
-                if let Some(known) = key
-                    .record(&mut self.saved)
+                let key = self.process.as_ref().map(|process| process.key.clone());
+                let known = key.and_then(|key| key.record(&mut self.saved));
+                if let Some(known) = known
                     .filter(|known| known.native_conversation_id.as_deref() != Some(id.as_str()))
                 {
                     known.native_conversation_id = Some(id);
                     self.save();
                 }
-                return;
             }
-            Event::SessionMissing => {
-                if let Some(running) = self.process.take() {
-                    self.session_missing(running, out);
-                }
-                return;
-            }
+            Event::SessionMissing => self.session_missing(),
             Event::Reply(line) => {
-                if let Some(running) = &self.process
-                    && !running.child.write(line)
-                {
-                    self.finish(true, None, out);
+                let child = self.process.as_ref().and_then(Process::child);
+                if child.is_some_and(|child| !child.write(line)) {
+                    self.finish(true, None);
                 }
-                return;
             }
-            Event::TurnEnd { failed, message } => return self.finish(failed, message, out),
-            _ if self.doing.phase == Phase::Idle => return,
-            Event::TextDelta { block, text } => return self.stream(&block, text, false),
-            Event::ReasoningDelta { block, text } => return self.stream(&block, text, true),
-            Event::TextDone { block, text } => self
-                .chat
-                .conversation_mut()
-                .and_then(|chat| chat.text_done(&block, text)),
-            Event::ReasoningDone { block, text } => self
-                .chat
-                .conversation_mut()
-                .and_then(|chat| chat.reasoning_done(&block, &text)),
+            Event::TurnEnd { failed, message } => self.finish(failed, message),
+            event => self.write(event),
+        }
+    }
+
+    /// What the agent writes. Nothing waits for it between two turns.
+    fn write(&mut self, event: Event) {
+        let (Some(turn), Some(chat)) = (&mut self.turn, self.chat.conversation_mut()) else {
+            return;
+        };
+        let mut stream = |block: &str, text: &str, reasoning| {
+            if let Some(item) = turn.writing.stream(chat, block, text, reasoning) {
+                turn.show(item);
+            }
+        };
+        let done = match event {
+            Event::TextDelta { block, text } => return stream(&block, &text, false),
+            Event::ReasoningDelta { block, text } => return stream(&block, &text, true),
+            Event::TextDone { block, text } => turn.writing.text_done(chat, &block, &text),
+            Event::ReasoningDone { block, text } => {
+                turn.writing.reasoning_done(chat, &block, &text)
+            }
             Event::ToolStart { id, name, input } => {
-                self.doing.ran_tool = true;
-                if let Some(chat) = self.chat.conversation_mut()
-                    && let Some(item) =
-                        chat.tool_start(id, receipt::of(&self.folder, &name, &input))
-                {
-                    out.item(&item);
-                }
+                turn.ran_tool = true;
+                let shown = receipt::of(&self.folder, &name, &input);
+                let started = turn.writing.tool_start(chat, id, shown);
+                self.chat.out.items.extend(started);
                 return;
             }
-            Event::ToolEnd { id, failed, output } => self
-                .chat
-                .conversation_mut()
-                .and_then(|chat| chat.tool_end(&id, failed, &output)),
+            Event::ToolEnd { id, failed, output } => {
+                turn.writing.tool_end(chat, &id, failed, &output)
+            }
+            _ => return,
         };
-        if let Some(item) = item {
-            self.doing.dirty.retain(|id| *id != item.id);
-            out.item(&item);
-            self.chat.write(item, out);
+        if let Some(item) = done {
+            turn.shown(&item.id);
+            self.chat.out.item(&item);
+            self.chat.write(item);
         }
     }
 
-    fn stream(&mut self, block: &str, text: String, reasoning: bool) {
-        let Some(id) = self
-            .chat
-            .conversation_mut()
-            .and_then(|chat| chat.stream(block, text, reasoning))
-        else {
+    /// The agent lost its own conversation, so it starts another one and hears all of this one.
+    fn session_missing(&mut self) {
+        let Some(Process { key, .. }) = self.process.take() else {
             return;
         };
-        if self.doing.dirty.contains(&id) {
-            return;
-        }
-        self.doing.dirty.push(id);
-        if self.doing.dirty.len() == 1 {
-            self.later(FLUSH_DELAY, Run::Flush);
-        }
-    }
-
-    fn session_missing(&mut self, mut running: Running, out: &mut Output) {
-        running.child.end();
-        if let Some(saved) = running.key.record(&mut self.saved) {
+        if let Some(saved) = key.record(&mut self.saved) {
             saved.native_conversation_id = None;
         }
         self.save();
-        match self.doing.phase {
-            Phase::Working => {
-                let message = self.message(&running.key, &running.text, None);
-                self.launch(running.key, Some(message), running.text, out);
-            }
-            Phase::Stopping => self.finish(false, None, out),
-            Phase::Idle => {}
-        }
-    }
-
-    pub(super) fn exited(&mut self, process: u64, error: Option<String>, out: &mut Output) {
-        if !self.current(process) {
-            return;
-        }
-        let Some(mut running) = self.process.take() else {
-            return;
-        };
-        if self.doing.phase == Phase::Idle {
-            return;
-        }
-        let missing = error.as_deref().is_some_and(|error| {
-            let lower = error.to_ascii_lowercase();
-            lower.contains("no conversation found") || lower.contains("session not found")
-        });
-        if running.resuming && missing {
-            return self.session_missing(running, out);
-        }
-        let agent = running.key.agent;
-        match running.adapter.ended() {
-            Some(Event::TurnEnd { failed, message }) => {
-                self.finish_for(Some(agent), failed, message.or(error), out);
-            }
-            _ => {
-                let reason = error.unwrap_or_else(|| {
-                    text!("Dosi lost contact with the agent. Check what ran before sending again.")
-                        .to_string()
-                });
-                self.finish_for(Some(agent), true, Some(reason), out);
-            }
+        match &self.turn {
+            Some(turn) if turn.stopping => self.finish(false, None),
+            Some(_) => self.tell_agent(key, None),
+            None => {}
         }
     }
 }

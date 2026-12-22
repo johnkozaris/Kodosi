@@ -83,8 +83,6 @@ pub(crate) use {
     here::not_published,
 };
 
-type DosiMessage = crate::dosi::Message;
-
 const MAX_SESSIONS: usize = 64;
 const MAX_JOBS: usize = 64;
 
@@ -199,8 +197,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         talk: Arc::default(),
     };
     let (root, host) = (config.data_root.clone(), config.host);
-    let (here, dosi, dosi_messages, door) =
-        here::open(config, &network, &handle, client_count).await?;
+    let (here, dosi, door) = here::open(config, &network, &handle, client_count).await?;
     pictures::forget_all(&root).await;
     let parts = Parts {
         network,
@@ -211,14 +208,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
     };
     let runtime = Runtime::new(&root, host, parts);
     tokio::spawn(async move {
-        Box::pin(runtime.run(
-            receiver,
-            change_rx,
-            network_events,
-            dosi_messages,
-            Some(door),
-        ))
-        .await;
+        Box::pin(runtime.run(receiver, change_rx, network_events, Some(door))).await;
         let _ = stopped.send(true);
     });
     Ok(handle)
@@ -366,6 +356,7 @@ impl Runtime {
         self.watch_details();
         self.watch_dosi();
         self.catch_up_here();
+        self.tend_dosi();
         self.send_list(catalog::Catalog::take_due);
     }
 
@@ -392,6 +383,7 @@ impl Runtime {
             self.approvals_due(),
             self.details_due(),
             self.dosi_due(),
+            self.dosi.due(),
             self.here.due(),
         ]
         .into_iter()
@@ -404,10 +396,8 @@ impl Runtime {
         mut steps: mpsc::Receiver<Step<Self>>,
         mut changes: mpsc::Receiver<SessionChange>,
         mut network_events: broadcast::Receiver<BackendEvent>,
-        mut dosi_messages: mpsc::Receiver<DosiMessage>,
         mut door: Option<here::Door>,
     ) {
-        let mut dosi_open = true;
         let mut sign_ins = self.network.hear_sign_ins();
         self.keep_dosi_canvas();
         self.emit(self.ready_event());
@@ -433,9 +423,7 @@ impl Runtime {
                     update,
                     reply,
                 }) => {
-                    let news = !changes.is_empty()
-                        || !network_events.is_empty()
-                        || !dosi_messages.is_empty();
+                    let news = !changes.is_empty() || !network_events.is_empty();
                     if self.told_to_end(force, update, news, reply).await {
                         break update;
                     }
@@ -461,15 +449,9 @@ impl Runtime {
                 change = changes.recv() => {
                     if let Some(change) = change { self.change(change); }
                 }
-                message = dosi_messages.recv(), if dosi_open => {
-                    match message {
-                        Some(message) => self.dosi_message(message),
-                        None => dosi_open = false,
-                    }
-                }
                 answer = self.notes.said() => self.notes_answer(answer),
                 Some(message) = self.speech.receive() => self.speech_message(message),
-                heard = self.here.hear() => self.heard_here(heard),
+                heard = self.here.hear(&mut self.dosi) => self.heard_here(heard),
                 event = network_events.recv() => {
                     match event {
                         Ok(event) => self.network_event(event),

@@ -216,7 +216,7 @@ impl Runtime {
             events.push(self.event(value)?);
         }
         events.push(self.listing(self.entries()).event());
-        events.push(self.event(self.dosi.snapshot())?);
+        events.push(self.event(self.dosi_snapshot())?);
         for value in self.events_here() {
             events.push(self.event(value)?);
         }

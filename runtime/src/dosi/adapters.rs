@@ -3,7 +3,7 @@ use std::{collections::HashSet, path::Path};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::process::Framing;
+use super::process::{Framing, Input};
 use crate::agents::Agent;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,8 +48,7 @@ pub(super) struct Launch {
     pub arguments: Vec<String>,
     pub framing: Framing,
     pub variables: Vec<(String, String)>,
-    pub input: Option<String>,
-    pub initial: Vec<String>,
+    pub input: Input,
 }
 
 pub(super) struct Choice<'a> {
@@ -81,8 +80,9 @@ impl Adapter {
         matches!(self, Self::Copilot(copilot) if copilot.setup_id.is_some())
     }
 
-    pub(super) const fn per_turn(&self) -> bool {
-        matches!(self, Self::Codex(_))
+    /// Whether the agent takes one message, and the next one needs a new process.
+    pub(super) const fn per_turn(agent: Agent) -> bool {
+        matches!(agent, Agent::Codex)
     }
 
     pub(super) fn launch(&mut self, choice: &Choice<'_>, message: Option<&str>) -> Launch {
@@ -123,14 +123,12 @@ impl Adapter {
         }
     }
 
-    pub(super) fn ended(&mut self) -> Option<Event> {
+    /// What went wrong, if the agent ended before it said that the turn was over.
+    pub(super) fn problem(&mut self) -> Option<String> {
         match self {
-            Self::Claude(claude) => claude.problem.take().map(|message| Event::TurnEnd {
-                failed: true,
-                message: Some(message),
-            }),
+            Self::Claude(claude) => claude.problem.take(),
+            Self::Codex(codex) => codex.problem.take(),
             Self::Copilot(_) => None,
-            Self::Codex(codex) => codex.ended(),
         }
     }
 }
@@ -208,8 +206,7 @@ impl Claude {
             arguments,
             framing: Framing::Lines,
             variables: Vec::new(),
-            input: None,
-            initial: message.map(claude_user_message).into_iter().collect(),
+            input: Input::Lines(message.map(claude_user_message)),
         }
     }
 
@@ -409,7 +406,6 @@ fn answer(request: &Value) -> String {
 pub(super) struct Codex {
     started: HashSet<String>,
     problem: Option<String>,
-    finished: bool,
 }
 
 impl Codex {
@@ -443,8 +439,7 @@ impl Codex {
             arguments,
             framing: Framing::Lines,
             variables: Vec::new(),
-            input: Some(message.to_owned()),
-            initial: Vec::new(),
+            input: Input::Whole(message.to_owned()),
         }
     }
 
@@ -462,33 +457,20 @@ impl Codex {
                 .collect(),
             Some("item.started") => self.item(value.get("item").unwrap_or_default(), false),
             Some("item.completed") => self.item(value.get("item").unwrap_or_default(), true),
-            Some("turn.completed") => {
-                self.finished = true;
-                vec![Event::TurnEnd {
-                    failed: false,
-                    message: None,
-                }]
-            }
-            Some("turn.failed") => {
-                self.finished = true;
-                vec![Event::TurnEnd {
-                    failed: true,
-                    message: text("/error/message").or_else(|| self.problem.take()),
-                }]
-            }
+            Some("turn.completed") => vec![Event::TurnEnd {
+                failed: false,
+                message: None,
+            }],
+            Some("turn.failed") => vec![Event::TurnEnd {
+                failed: true,
+                message: text("/error/message").or_else(|| self.problem.take()),
+            }],
             Some("error") => {
                 self.problem = text("/message");
                 Vec::new()
             }
             _ => Vec::new(),
         }
-    }
-
-    fn ended(&mut self) -> Option<Event> {
-        (!self.finished).then(|| Event::TurnEnd {
-            failed: true,
-            message: self.problem.take(),
-        })
     }
 
     fn item(&mut self, item: &Value, completed: bool) -> Vec<Event> {
@@ -615,8 +597,7 @@ impl Copilot {
                 .collect(),
             framing: Framing::ContentLength,
             variables: vec![("COPILOT_AUTO_UPDATE".to_owned(), "false".to_owned())],
-            input: None,
-            initial: vec![req],
+            input: Input::Lines(Some(req)),
         }
     }
 

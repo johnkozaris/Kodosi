@@ -63,7 +63,7 @@ impl Runtime {
                 self.person_changed();
             }
             NetworkEvent::Elsewhere(None) => self.attention.lose_elsewhere(),
-            NetworkEvent::Dosi(sequence) => self.dosi_nudge(sequence),
+            NetworkEvent::Dosi(sequence) => self.dosi_chat_mut().nudge(sequence),
             NetworkEvent::Notes(sequence) => self.notes.project_changed(sequence),
             NetworkEvent::Speech => self.speech_refresh(),
         }

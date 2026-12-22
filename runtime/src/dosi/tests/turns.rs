@@ -6,17 +6,20 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::agents::{Agent, AgentChoiceChange, AgentPick, Runner};
 use crate::dosi::{
     Chat as Viewer, DosiAgent, DosiBody, DosiComputer, DosiEntry, DosiFile, DosiFileText, DosiItem,
-    DosiLog, DosiRecord, DosiTone, DosiToolStatus, DosiVoice, Failure, Message, Output, PerFile,
-    SharedText, WorkspaceResult,
+    DosiLog, DosiRecord, DosiTone, DosiToolStatus, DosiVoice, Output, PerFile, SharedText,
+    WorkspaceResult, WorkspaceWrite,
+    chat::Account,
     engine::{Answer, Engine, Runners},
 };
+use crate::network;
 
+const LONG: Duration = Duration::from_secs(60);
 const STUB: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 printf '%s' "$*" | tr '\n' ' ' >> "$here/arguments"
@@ -130,6 +133,28 @@ impl Server {
             devices: self.devices.clone(),
         }
     }
+
+    fn text(&self, file: DosiFile) -> Option<&str> {
+        self.files[file].as_ref()?.text.as_deref()
+    }
+
+    fn write(&mut self, device: Uuid, record: DosiRecord) -> u64 {
+        self.records.push((device, record));
+        self.records.len() as u64
+    }
+
+    fn save(&mut self, write: &WorkspaceWrite) -> WorkspaceResult {
+        let sequence = self.records.len() as u64;
+        let file = &mut self.files[write.edit.file];
+        file.as_ref()
+            .and_then(|current| write.check(current.text.as_deref(), sequence))
+            .unwrap_or_else(|| {
+                *file = Some(SharedText {
+                    text: write.edit.text.clone(),
+                });
+                WorkspaceResult::Confirmed(sequence)
+            })
+    }
 }
 
 struct Shared {
@@ -140,21 +165,15 @@ struct Shared {
 
 struct Rig {
     engine: Engine,
-    messages: mpsc::Receiver<Message>,
     base: PathBuf,
     shared: Option<Shared>,
     _root: tempfile::TempDir,
 }
 
 impl Engine {
-    fn edit_file(
-        &mut self,
-        file: DosiFile,
-        text: Option<&str>,
-        out: &mut Output,
-    ) -> crate::Result<DosiFileText> {
-        let current = self.read_file(file, out);
-        self.write_file(file, &current.revision, text, out)
+    fn edit_file(&mut self, file: DosiFile, text: Option<&str>) -> crate::Result<DosiFileText> {
+        let current = self.read_file(file);
+        self.write_file(file, &current.revision, text)
     }
 }
 
@@ -162,10 +181,8 @@ impl Rig {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let base = kodosi_os::fs::canonicalize(root.path()).unwrap();
-        let (engine, messages) = Self::engine(&base);
         Self {
-            engine,
-            messages,
+            engine: Self::engine(&base),
             base,
             shared: None,
             _root: root,
@@ -188,17 +205,15 @@ impl Rig {
             .shared
             .as_ref()
             .map(|shared| (shared.user, shared.device.to_string()));
-        let mut out = Output::default();
-        self.engine.share(account, || computer.to_owned(), &mut out);
-        self.apply(out);
+        self.engine.share(account, || computer.to_owned());
+        self.tend();
     }
 
     fn instruct(&mut self, text: &str) {
-        let mut out = Output::default();
         self.engine
-            .edit_file(DosiFile::Instructions, Some(text), &mut out)
+            .edit_file(DosiFile::Instructions, Some(text))
             .unwrap();
-        self.apply(out);
+        self.tend();
     }
 
     fn computer(&self, name: &str) -> DosiComputer {
@@ -208,7 +223,7 @@ impl Rig {
         }
     }
 
-    fn engine(base: &Path) -> (Engine, mpsc::Receiver<Message>) {
+    fn engine(base: &Path) -> Engine {
         let program = base.join("claude");
         if !program.exists() {
             kodosi_os::process::write_program(&program, STUB).unwrap();
@@ -222,69 +237,35 @@ impl Rig {
 
     fn restart(&mut self, computer: &str) {
         self.engine.shutdown();
-        let (engine, messages) = Self::engine(&self.base);
-        self.engine = engine;
-        self.messages = messages;
+        self.engine = Self::engine(&self.base);
         self.join(computer);
     }
 
-    fn apply(&mut self, mut out: Output) {
-        let Some(shared) = &self.shared else {
-            return;
-        };
+    /// What the runtime does after each step, with a server that answers at once.
+    fn tend(&mut self) {
         loop {
+            self.engine.tick(Instant::now());
+            let out = self.engine.chat.take();
+            let saves = self.engine.next_saves();
             let generation = self.engine.chat.generation();
-            let mut next = Output::default();
-            if let Some(record) = out.write.take() {
-                let mut server = shared.server.lock().unwrap();
-                server.records.push((shared.device, record));
-                let sequence = server.records.len() as u64;
-                drop(server);
-                self.engine.handle(
-                    Message::Written {
-                        generation,
-                        result: Ok(sequence),
-                    },
-                    &mut next,
-                );
-            }
-            if let Some(after) = out.sync.take() {
-                let log = shared.server.lock().unwrap().read(shared.device, after);
-                self.engine.handle(
-                    Message::Synced {
-                        generation,
-                        result: Ok(log),
-                    },
-                    &mut next,
-                );
-            }
-            for write in out.saves {
-                let mut server = shared.server.lock().unwrap();
-                let sequence = server.records.len() as u64;
-                let file = &mut server.files[write.edit.file];
-                let result = file
-                    .as_ref()
-                    .and_then(|current| write.check(current.text.as_deref(), sequence))
-                    .unwrap_or_else(|| {
-                        *file = Some(SharedText {
-                            text: write.edit.text.clone(),
-                        });
-                        WorkspaceResult::Confirmed(sequence)
-                    });
-                drop(server);
-                self.engine.handle(
-                    Message::Saved {
-                        generation,
-                        edit: write.edit,
-                        result: Ok(result),
-                    },
-                    &mut next,
-                );
-            }
-            if next.write.is_none() && next.sync.is_none() && next.saves.is_empty() {
+            let Some(shared) = &self.shared else {
+                return;
+            };
+            if out.write.is_none() && out.read.is_none() && saves.is_empty() {
                 return;
             }
-            out = next;
+            if let Some(record) = out.write {
+                let sequence = shared.server.lock().unwrap().write(shared.device, record);
+                self.engine.chat.written(generation, Ok(sequence));
+            }
+            if let Some(after) = out.read {
+                let log = shared.server.lock().unwrap().read(shared.device, after);
+                self.engine.synced(generation, Ok(log));
+            }
+            for write in saves {
+                let result = shared.server.lock().unwrap().save(&write);
+                self.engine.saved(generation, &write.edit, Ok(result));
+            }
         }
     }
 
@@ -293,20 +274,31 @@ impl Rig {
     }
 
     fn snapshot(&self) -> Value {
-        self.engine.snapshot()["dosi"].clone()
+        json!(self.engine.snapshot())
     }
 
     fn items(&self) -> Vec<DosiItem> {
         serde_json::from_value(self.snapshot()["items"].clone()).unwrap()
     }
 
+    /// What went to terminals since this was asked last.
+    fn typed(&mut self) -> Vec<(String, String)> {
+        std::mem::take(&mut self.engine.typing)
+            .into_iter()
+            .map(|typing| (typing.session, typing.text))
+            .collect()
+    }
+
+    /// Goes on like the runtime does, which tends the engine before it waits.
     async fn until(&mut self, done: impl Fn(&Self) -> bool + Send + Sync) {
         tokio::time::timeout(Duration::from_secs(10), async {
+            self.tend();
             while !done(self) {
-                let message = self.messages.recv().await.unwrap();
-                let mut out = Output::default();
-                self.engine.handle(message, &mut out);
-                self.apply(out);
+                let due = self.engine.due().unwrap_or(Instant::now() + LONG);
+                if let Ok(step) = tokio::time::timeout_at(due, self.engine.next()).await {
+                    step(&mut self.engine);
+                }
+                self.tend();
             }
         })
         .await
@@ -318,30 +310,24 @@ impl Rig {
     }
 
     fn send(&mut self, text: &str) {
-        let mut out = Output::default();
-        self.engine
-            .send(text, vec![], None, None, None, &mut out)
-            .unwrap();
-        self.apply(out);
+        self.engine.send(text, vec![], None, None, None).unwrap();
+        self.tend();
     }
 
     fn stop(&mut self) {
-        let mut out = Output::default();
-        self.engine.stop(&mut out);
-        self.apply(out);
+        self.engine.stop();
+        self.tend();
     }
 
     fn nudge(&mut self) {
-        let mut out = Output::default();
-        self.engine.chat.nudge(None, &mut out);
-        self.apply(out);
+        self.engine.chat.nudge(None);
+        self.tend();
     }
 
     async fn question(&mut self, question: &str) -> DosiItem {
         self.send("slow please");
         self.until(|rig| !rig.file("token").is_empty()).await;
         let token = self.file("token");
-        let mut out = Output::default();
         self.engine
             .ask(
                 &token,
@@ -350,10 +336,9 @@ impl Rig {
                 Vec::new(),
                 false,
                 None,
-                &mut out,
             )
             .unwrap();
-        self.apply(out);
+        self.tend();
         self.stop();
         self.idle().await;
         self.items()
@@ -375,9 +360,8 @@ impl Phone {
     fn new(server: &Arc<Mutex<Server>>, user: Uuid) -> Self {
         let parent = kodosi_os::fs::canonicalize(&std::env::temp_dir()).unwrap();
         let root = tempfile::tempdir_in(parent).unwrap();
-        let (viewer, _) = Viewer::load(root.path());
         let mut phone = Self {
-            viewer,
+            viewer: Viewer::load(root.path()),
             server: Arc::clone(server),
             user,
             device: Server::device(server),
@@ -387,11 +371,17 @@ impl Phone {
         phone
     }
 
+    fn sign_in(&mut self) {
+        self.viewer.switch_account(Some(Account {
+            user: self.user,
+            device: self.device.to_string(),
+            computer: String::new(),
+        }));
+    }
+
     fn join(&mut self) {
-        let mut out = Output::default();
-        self.viewer
-            .share(Some((self.user, self.device.to_string())), &mut out);
-        self.apply(out);
+        self.sign_in();
+        self.tend();
     }
 
     fn without_storage(&mut self, run: impl FnOnce(&mut Self)) {
@@ -400,37 +390,26 @@ impl Phone {
     }
 
     fn restart(&mut self) {
-        (self.viewer, _) = Viewer::load(self._root.path());
+        self.viewer = Viewer::load(self._root.path());
         self.join();
     }
 
+    /// Hands words over, and returns what goes to the server first.
     fn submit(&mut self, text: &str, target: &Rig, voice: Option<DosiVoice>) -> Output {
-        let mut out = Output::default();
+        let computer = Some(target.computer("Studio"));
         self.viewer
-            .send(
-                text,
-                vec![],
-                None,
-                Some(target.computer("Studio")),
-                voice,
-                &mut out,
-            )
+            .send(text, vec![], None, computer, voice)
             .unwrap();
-        out
+        self.viewer.take()
     }
 
     fn store(&self, record: DosiRecord) -> u64 {
-        let mut server = self.server.lock().unwrap();
-        server.records.push((self.device, record));
-        server.records.len() as u64
+        self.server.lock().unwrap().write(self.device, record)
     }
 
-    fn written(&mut self, result: Result<u64, Failure>) -> Output {
-        let mut out = Output::default();
-        let generation = self.viewer.generation();
-        self.viewer
-            .handle(Message::Written { generation, result }, &mut out);
-        out
+    fn written(&mut self, result: network::Result<u64>) -> Output {
+        self.viewer.written(self.viewer.generation(), result);
+        self.viewer.take()
     }
 
     fn accept(&mut self, record: DosiRecord) -> Output {
@@ -439,47 +418,41 @@ impl Phone {
     }
 
     fn reject(&mut self, retry: bool) -> Output {
-        self.written(Err(Failure {
-            retry,
-            message: crate::text::Text::plain("Delivery failed"),
-        }))
+        self.written(Err(if retry { unanswered() } else { refusal() }))
+    }
+
+    /// What the runtime does after each step, with a server that answers at once.
+    fn tend(&mut self) {
+        let out = self.viewer.take();
+        self.apply(out);
     }
 
     fn apply(&mut self, mut out: Output) {
         loop {
             let generation = self.viewer.generation();
-            let mut next = Output::default();
-            if let Some(record) = out.write.take() {
-                next = self.accept(record);
-            }
-            if let Some(after) = out.sync.take() {
-                let log = self.server.lock().unwrap().read(self.device, after);
-                let synced = Message::Synced {
-                    generation,
-                    result: Ok(log),
-                };
-                self.viewer.handle(synced, &mut next);
-            }
-            if next.write.is_none() && next.sync.is_none() {
+            if out.write.is_none() && out.read.is_none() {
                 return;
             }
-            out = next;
+            if let Some(record) = out.write {
+                let sequence = self.store(record);
+                self.viewer.written(generation, Ok(sequence));
+            }
+            if let Some(after) = out.read {
+                let log = self.server.lock().unwrap().read(self.device, after);
+                self.viewer.synced(generation, Ok(log));
+            }
+            out = self.viewer.take();
         }
     }
 
-    fn act(&mut self, act: impl FnOnce(&mut Viewer, &mut Output)) {
-        self.act_result(act);
-    }
-
-    fn act_result<T>(&mut self, act: impl FnOnce(&mut Viewer, &mut Output) -> T) -> T {
-        let mut out = Output::default();
-        let result = act(&mut self.viewer, &mut out);
-        self.apply(out);
+    fn act<T>(&mut self, act: impl FnOnce(&mut Viewer) -> T) -> T {
+        let result = act(&mut self.viewer);
+        self.tend();
         result
     }
 
     fn snapshot(&self) -> Value {
-        self.viewer.snapshot()["dosi"].clone()
+        json!(self.viewer.snapshot())
     }
 
     fn items(&self) -> Vec<DosiItem> {
@@ -487,15 +460,12 @@ impl Phone {
     }
 
     fn ask(&mut self, text: &str, computer: DosiComputer) {
-        self.act(|viewer, out| {
-            viewer
-                .send(text, vec![], None, Some(computer), None, out)
-                .unwrap();
-        });
+        self.act(|viewer| viewer.send(text, vec![], None, Some(computer), None))
+            .unwrap();
     }
 
     fn nudge(&mut self) {
-        self.act(|viewer, out| viewer.nudge(None, out));
+        self.act(|viewer| viewer.nudge(None));
     }
 
     fn waiting(&self) -> Vec<String> {
@@ -505,6 +475,26 @@ impl Phone {
             .iter()
             .map(|ask| ask["computer"]["name"].as_str().unwrap().to_owned())
             .collect()
+    }
+}
+
+/// What the server answers after it lost its records.
+fn lost() -> DosiLog {
+    DosiLog {
+        reset: true,
+        ..DosiLog::default()
+    }
+}
+
+fn unanswered() -> network::Error {
+    network::Error::ProjectKeysPending
+}
+
+fn refusal() -> network::Error {
+    network::Error::Backend {
+        status: 400,
+        message: crate::text::Text::plain("Refused"),
+        limit: None,
     }
 }
 
@@ -578,9 +568,11 @@ async fn a_withdrawal_that_failed_to_upload_survives_a_restart() {
     let mut phone = Phone::new(&server, user);
     phone.ask("withdraw this", studio.computer("Studio"));
     let id = phone.items()[0].id.clone();
-    let mut out = Output::default();
-    phone.viewer.unqueue(&id, &mut out).unwrap();
-    assert!(matches!(out.write, Some(DosiRecord::Stop { .. })));
+    phone.viewer.unqueue(&id).unwrap();
+    assert!(matches!(
+        phone.viewer.take().write,
+        Some(DosiRecord::Stop { .. })
+    ));
     phone.reject(true);
     let mut snapshot = phone.snapshot();
     crate::text::render(&mut snapshot, crate::text::Language::English);
@@ -594,7 +586,7 @@ async fn a_withdrawal_that_failed_to_upload_survives_a_restart() {
     assert!(phone.waiting().is_empty());
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn an_unconfirmed_stop_cannot_disappear_when_the_outbox_is_unwritable() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
@@ -603,14 +595,13 @@ async fn an_unconfirmed_stop_cannot_disappear_when_the_outbox_is_unwritable() {
     phone.ask("still waiting", studio.computer("Studio"));
     let id = phone.items()[0].id.clone();
     phone.without_storage(|phone| {
-        let mut out = Output::default();
-        assert!(phone.viewer.unqueue(&id, &mut out).is_err());
-        assert!(out.write.is_none());
+        assert!(phone.viewer.unqueue(&id).is_err());
+        assert!(phone.viewer.take().write.is_none());
         assert!(phone.snapshot()["asks"][0]["cancellation"].is_null());
     });
     phone.restart();
     assert_eq!(people(&phone.items()), ["still waiting"]);
-    phone.act(|viewer, out| viewer.unqueue(&id, out).unwrap());
+    phone.act(|viewer| viewer.unqueue(&id).unwrap());
     assert!(phone.items().is_empty());
 }
 
@@ -623,7 +614,7 @@ async fn withdrawal_before_dispatch_keeps_typed_and_spoken_prompts_off_the_mac()
         let mut phone = Phone::new(&server, user);
         let mut out = phone.submit("withdraw this", &studio, voice);
         let id = phone.items()[0].id.clone();
-        phone.act(|v, out| v.unqueue(&id, out).unwrap());
+        phone.act(|v| v.unqueue(&id).unwrap());
         assert!(phone.waiting().is_empty());
         while let Some(record) = out.write.take() {
             out = phone.accept(record);
@@ -652,7 +643,7 @@ async fn withdrawal_during_a_write_or_backoff_does_not_retry_the_old_prompt_or_l
         if !cancel_first {
             assert!(phone.reject(true).write.is_none());
         }
-        phone.act(|v, out| v.unqueue(&id, out).unwrap());
+        phone.act(|v| v.unqueue(&id).unwrap());
         if cancel_first {
             let stop = phone.reject(true);
             phone.apply(stop);
@@ -792,24 +783,19 @@ async fn restarting_before_the_failure_notice_is_saved_keeps_the_only_copy_of_a_
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_failed_local_save_keeps_the_draft_out_of_both_the_log_and_the_queue() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
     let studio = Rig::shared(&server, user, "Studio");
     let mut phone = Phone::new(&server, user);
     phone.without_storage(|phone| {
-        let mut out = Output::default();
-        let result = phone.viewer.send(
-            "draft",
-            vec![],
-            None,
-            Some(studio.computer("Studio")),
-            None,
-            &mut out,
-        );
+        let result =
+            phone
+                .viewer
+                .send("draft", vec![], None, Some(studio.computer("Studio")), None);
         assert!(result.is_err());
-        assert!(out.write.is_none());
+        assert!(phone.viewer.take().write.is_none());
         assert!(phone.items().is_empty() && phone.waiting().is_empty());
     });
     phone.ask("retry", studio.computer("Studio"));
@@ -883,7 +869,7 @@ async fn a_local_message_queued_before_remote_renewal_is_recoverable_but_never_s
     studio.send("Review my queued text");
     assert_eq!(studio.snapshot()["queued"].as_array().unwrap().len(), 1);
     phone.nudge();
-    phone.act_result(Viewer::renew).unwrap();
+    phone.act(Viewer::renew).unwrap();
     let sent = server.lock().unwrap().records.len();
     studio.nudge();
     assert!(!studio.engine.works());
@@ -903,7 +889,7 @@ async fn a_message_that_waits_here_comes_back_when_dosi_is_turned_off() {
     let mut studio = Rig::shared(&server, Uuid::now_v7(), "Studio");
     studio.send("First turn");
     studio.send("Review my queued text");
-    studio.engine.turn(false, &mut Output::default());
+    studio.engine.turn_on(false);
     assert_eq!(studio.snapshot()["queued"], json!([]));
     assert_eq!(
         people(&studio.items()),
@@ -922,11 +908,11 @@ async fn a_new_conversation_supersedes_undispatched_requests() {
         let pending = phone.submit("old request", &studio, None);
         if remote {
             let mut other = Phone::new(&server, user);
-            other.act_result(Viewer::renew).unwrap();
-            other.act_result(Viewer::renew).unwrap();
+            other.act(Viewer::renew).unwrap();
+            other.act(Viewer::renew).unwrap();
             phone.nudge();
         } else {
-            phone.act_result(Viewer::renew).unwrap();
+            phone.act(Viewer::renew).unwrap();
         }
         phone.apply(pending);
         phone.restart();
@@ -961,23 +947,23 @@ async fn a_message_that_waits_for_a_computer_comes_back_at_the_end_of_the_next_c
         assert_eq!(phone.waiting(), ["Studio"]);
         let mut shown = vec!["Review my text"];
         if remote {
-            mac.act_result(Viewer::renew).unwrap();
+            mac.act(Viewer::renew).unwrap();
             mac.ask("Meanwhile", studio.computer("Studio"));
             phone.nudge();
             shown.insert(0, "Meanwhile");
         } else {
-            phone.act_result(Viewer::renew).unwrap();
+            phone.act(Viewer::renew).unwrap();
         }
         for _ in 0..2 {
             assert_eq!(people(&phone.items()), shown);
             assert!(phone.items().last().is_some_and(failed));
             phone.restart();
         }
-        mac.act_result(Viewer::renew).unwrap();
+        mac.act(Viewer::renew).unwrap();
         phone.nudge();
         assert_eq!(people(&phone.items()), ["Review my text"]);
         assert!(!people(&mac.items()).contains(&"Review my text".to_owned()));
-        phone.act_result(Viewer::renew).unwrap();
+        phone.act(Viewer::renew).unwrap();
         phone.restart();
         assert!(phone.items().is_empty());
     }
@@ -992,7 +978,8 @@ async fn every_device_follows_a_chat_that_was_started_without_the_server() {
     studio.idle().await;
     let mut phone = Phone::new(&server, user);
     drop(phone.submit("Never left", &studio, None));
-    phone.viewer.renew(&mut Output::default()).unwrap();
+    phone.viewer.renew().unwrap();
+    drop(phone.viewer.take());
     phone.restart();
     assert_eq!(people(&phone.items()), ["Never left"]);
     phone.ask("Second", studio.computer("Studio"));
@@ -1027,43 +1014,15 @@ async fn a_failed_request_is_visible_here_but_never_part_of_another_agents_conte
     let user = Uuid::now_v7();
     let studio = Rig::shared(&server, user, "Studio");
     let mut laptop = Rig::shared(&server, user, "Laptop");
-    let mut out = Output::default();
-    laptop
-        .engine
-        .send(
-            "never sent",
-            vec![],
-            None,
-            Some(studio.computer("Studio")),
-            None,
-            &mut out,
-        )
-        .unwrap();
-    let mut next = Output::default();
-    let generation = laptop.engine.chat.generation();
-    let sequence = {
-        let mut remote = server.lock().unwrap();
-        let device = laptop.shared.as_ref().unwrap().device;
-        remote.records.push((device, out.write.unwrap()));
-        remote.records.len() as u64
-    };
-    laptop.engine.handle(
-        Message::Written {
-            generation,
-            result: Ok(sequence),
-        },
-        &mut next,
-    );
-    laptop.engine.handle(
-        Message::Written {
-            generation,
-            result: Err(Failure {
-                retry: false,
-                message: crate::text::Text::plain("Rejected"),
-            }),
-        },
-        &mut Output::default(),
-    );
+    let target = Some(studio.computer("Studio"));
+    let chat = &mut laptop.engine.chat;
+    chat.send("never sent", vec![], None, target, None).unwrap();
+    let begin = chat.take().write.unwrap();
+    let device = laptop.shared.as_ref().unwrap().device;
+    let sequence = server.lock().unwrap().write(device, begin);
+    chat.written(chat.generation(), Ok(sequence));
+    assert!(chat.take().write.is_some());
+    chat.written(chat.generation(), Err(refusal()));
     laptop.restart("Laptop");
     assert_eq!(people(&laptop.items()), ["never sent"]);
     laptop.send("current");
@@ -1077,25 +1036,16 @@ async fn an_archived_question_cannot_be_replaced_or_written_to_the_next_chat() {
     let server = Arc::new(Mutex::new(Server::default()));
     let mut host = Rig::shared(&server, Uuid::now_v7(), "Studio");
     let question = host.question("Which folder?").await;
-    let mut out = Output::default();
-    host.engine.handle(
-        Message::Synced {
-            generation: host.engine.chat.generation(),
-            result: Ok(DosiLog {
-                reset: true,
-                ..DosiLog::default()
-            }),
-        },
-        &mut out,
-    );
     host.engine
-        .send("Later", vec![], None, None, None, &mut out)
-        .unwrap();
-    assert!(host.engine.renew(&mut out).is_err());
+        .synced(host.engine.chat.generation(), Ok(lost()));
+    host.engine.send("Later", vec![], None, None, None).unwrap();
+    assert!(host.engine.renew().is_err());
+    host.engine.tick(Instant::now());
     assert_eq!(host.snapshot()["queued"][0]["text"], "Later");
     assert!(host.items().contains(&question));
-    host.engine.turn(false, &mut out);
-    assert!(out.write.is_none());
+    host.engine.turn_on(false);
+    host.engine.tick(Instant::now());
+    assert!(host.engine.chat.take().write.is_none());
     assert!(host.items().contains(&question));
 }
 
@@ -1111,22 +1061,11 @@ async fn withdrawals_during_replacement_are_local_until_the_request_is_reconcile
             phone.apply(send);
         }
         let id = phone.items()[0].id.clone();
-        let mut reload = Output::default();
-        phone.viewer.handle(
-            Message::Synced {
-                generation: phone.viewer.generation(),
-                result: Ok(DosiLog {
-                    reset: true,
-                    ..DosiLog::default()
-                }),
-            },
-            &mut reload,
-        );
-        let mut cancel = Output::default();
-        phone.viewer.unqueue(&id, &mut cancel).unwrap();
-        phone.viewer.retry_now(&mut cancel);
-        assert!(cancel.write.is_none());
+        phone.viewer.synced(phone.viewer.generation(), Ok(lost()));
+        phone.viewer.unqueue(&id).unwrap();
         assert_eq!(phone.items().is_empty(), !delivered);
+        let reload = phone.viewer.take();
+        assert!(reload.write.is_none());
         phone.apply(reload);
         assert!(phone.waiting().is_empty());
         assert!(phone.items().is_empty());
@@ -1139,7 +1078,7 @@ async fn withdrawals_during_replacement_are_local_until_the_request_is_reconcile
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_replacement_waits_for_storage_and_never_resends_an_uncertain_request() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
@@ -1150,28 +1089,16 @@ async fn a_replacement_waits_for_storage_and_never_resends_an_uncertain_request(
     assert!(phone.submit("Next", &studio, None).write.is_none());
     let previous = phone.viewer.generation();
     server.lock().unwrap().records.clear();
-    let mut reset = Output::default();
-    phone.viewer.handle(
-        Message::Synced {
-            generation: previous,
-            result: Ok(server.lock().unwrap().read(phone.device, 2)),
-        },
-        &mut reset,
-    );
-    assert_eq!(reset.sync, Some(0));
-    phone.without_storage(|phone| phone.apply(reset));
+    let log = server.lock().unwrap().read(phone.device, 2);
+    phone.viewer.synced(previous, Ok(log));
+    phone.without_storage(|phone| {
+        assert!(phone.viewer.take().read.is_none());
+    });
     assert_eq!(people(&phone.items()), ["Old", "Uncertain", "Next"]);
     assert_eq!(phone.snapshot()["state"], "connecting");
     assert!(phone.snapshot()["syncProblem"].is_object());
-    let mut late = Output::default();
-    phone.viewer.handle(
-        Message::Written {
-            generation: previous,
-            result: Ok(3),
-        },
-        &mut late,
-    );
-    assert!(late.write.is_none());
+    phone.viewer.written(previous, Ok(3));
+    assert!(phone.viewer.take().write.is_none());
     phone.act(Viewer::retry_now);
     assert_eq!(people(&phone.items()), ["Old", "Uncertain", "Next"]);
     assert_eq!(phone.items().iter().filter(|item| failed(item)).count(), 2);
@@ -1184,33 +1111,24 @@ async fn a_replacement_waits_for_storage_and_never_resends_an_uncertain_request(
     ));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_cached_phone_reports_a_failed_read_without_blocking_or_replaying_a_request() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
     let studio = Rig::shared(&server, user, "Studio");
     let mut phone = Phone::new(&server, user);
     phone.ask("First", studio.computer("Studio"));
-    (phone.viewer, _) = Viewer::load(phone._root.path());
-    let mut opening = Output::default();
+    phone.viewer = Viewer::load(phone._root.path());
+    phone.sign_in();
+    assert_eq!(phone.viewer.take().read, Some(2));
     phone
         .viewer
-        .share(Some((user, phone.device.to_string())), &mut opening);
-    assert_eq!(opening.sync, Some(2));
-    let mut failed = Output::default();
-    phone.viewer.handle(
-        Message::Synced {
-            generation: phone.viewer.generation(),
-            result: Err(crate::network::Error::ProjectKeysPending),
-        },
-        &mut failed,
-    );
-    assert!(failed.snapshot);
+        .synced(phone.viewer.generation(), Err(unanswered()));
+    assert!(phone.viewer.take().snapshot);
     assert!(phone.snapshot()["syncProblem"].is_object());
     assert_eq!(people(&phone.items()), ["First"]);
+    assert!(phone.viewer.take().read.is_none());
     phone.ask("Next", studio.computer("Studio"));
-    assert!(phone.snapshot()["syncProblem"].is_object());
-    phone.act(Viewer::retry_now);
     assert!(phone.snapshot()["syncProblem"].is_null());
     assert_eq!(people(&phone.items()), ["First", "Next"]);
     assert_eq!(server.lock().unwrap().records.len(), 3);
@@ -1227,20 +1145,12 @@ async fn a_change_during_initial_sync_releases_a_queued_message_once() {
         user,
         device,
     });
-    let mut out = Output::default();
     rig.engine
-        .share(Some((user, device.to_string())), || "Mac".into(), &mut out);
-    assert_eq!(out.sync, Some(0));
-    let generation = rig.engine.chat.generation();
-    let mut failed = Output::default();
-    rig.engine.handle(
-        Message::Synced {
-            generation,
-            result: Err(crate::network::Error::ProjectKeysPending),
-        },
-        &mut failed,
-    );
-    assert!(failed.snapshot);
+        .share(Some((user, device.to_string())), || "Mac".into());
+    assert_eq!(rig.engine.chat.take().read, Some(0));
+    rig.engine
+        .synced(rig.engine.chat.generation(), Err(unanswered()));
+    assert!(rig.engine.chat.take().snapshot);
     rig.send("hi");
     assert!(rig.snapshot()["syncProblem"].is_object());
     assert_eq!(rig.snapshot()["queued"][0]["text"], "hi");
@@ -1255,10 +1165,8 @@ async fn a_change_during_initial_sync_releases_a_queued_message_once() {
             },
         ));
     }
-    let mut changed = Output::default();
-    rig.engine.chat.nudge(Some(1), &mut changed);
-    assert_eq!(changed.sync, Some(0));
-    rig.apply(changed);
+    rig.engine.chat.retry_now();
+    rig.tend();
     rig.idle().await;
     rig.nudge();
     assert_eq!(rig.snapshot()["queued"], json!([]));
@@ -1291,9 +1199,7 @@ async fn a_lost_provider_conversation_starts_over_with_the_whole_history() {
             agent: Some(Agent::Claude),
         },
     ] {
-        rig.engine
-            .configure(&change, &mut Output::default())
-            .unwrap();
+        rig.engine.configure(&change).unwrap();
     }
     let setup = &rig.snapshot()["setup"];
     assert_eq!(setup["agent"], "claude");
@@ -1330,8 +1236,7 @@ async fn only_dosi_asks_and_the_answer_continues_without_a_new_bubble() {
                 vec!["a".to_owned()],
                 Vec::new(),
                 false,
-                None,
-                &mut Output::default()
+                None
             )
             .is_err()
     );
@@ -1343,7 +1248,6 @@ async fn only_dosi_asks_and_the_answer_continues_without_a_new_bubble() {
             Vec::new(),
             false,
             None,
-            &mut Output::default(),
         )
         .unwrap();
     rig.stop();
@@ -1355,15 +1259,11 @@ async fn only_dosi_asks_and_the_answer_continues_without_a_new_bubble() {
         .unwrap();
     assert!(
         rig.engine
-            .answer(
-                &question.id,
-                vec!["api".to_owned(), "web".to_owned()],
-                &mut Output::default()
-            )
+            .answer(&question.id, vec!["api".to_owned(), "web".to_owned()])
             .is_err()
     );
     rig.engine
-        .answer(&question.id, vec!["web".to_owned()], &mut Output::default())
+        .answer(&question.id, vec!["web".to_owned()])
         .unwrap();
     rig.until(|rig| texts(&rig.items()).len() == 1 && rig.snapshot()["state"] == "idle")
         .await;
@@ -1394,7 +1294,6 @@ async fn a_terminal_answer_types_its_keys_and_own_words_go_to_dosi() {
                 vec!["y".to_owned(), "n".to_owned()],
                 false,
                 Some("notes".to_owned()),
-                &mut Output::default(),
             )
             .unwrap();
     }
@@ -1405,26 +1304,17 @@ async fn a_terminal_answer_types_its_keys_and_own_words_go_to_dosi() {
         .into_iter()
         .filter(|item| matches!(item.body, DosiBody::Question { .. }))
         .collect::<Vec<_>>();
-    let mut out = Output::default();
     rig.engine
-        .answer(&questions[0].id, vec!["Yes".to_owned()], &mut out)
+        .answer(&questions[0].id, vec!["Yes".to_owned()])
         .unwrap();
-    let typed = out
-        .typing
-        .iter()
-        .map(|typing| (typing.session.as_str(), typing.text.as_str()))
-        .collect::<Vec<_>>();
-    assert_eq!(typed, [("notes", "y\r")]);
+    rig.tend();
+    assert_eq!(rig.typed(), [("notes".into(), "y\r".into())]);
     assert_eq!(rig.snapshot()["state"], "idle");
-    let mut out = Output::default();
     rig.engine
-        .answer(
-            &questions[1].id,
-            vec!["Wait for the review".to_owned()],
-            &mut out,
-        )
+        .answer(&questions[1].id, vec!["Wait for the review".to_owned()])
         .unwrap();
-    assert!(out.typing.is_empty());
+    rig.tend();
+    assert!(rig.typed().is_empty());
     assert_eq!(rig.snapshot()["state"], "working");
     rig.idle().await;
     let input = rig.file("input");
@@ -1432,10 +1322,7 @@ async fn a_terminal_answer_types_its_keys_and_own_words_go_to_dosi() {
     assert!(input.contains(r#"in their own words: \"Wait for the review\". Kodosi typed nothing"#));
     let items = rig.items();
     rig.engine.shutdown();
-    let (engine, _) = Rig::engine(&rig.base);
-    let restored: Vec<DosiItem> =
-        serde_json::from_value(engine.snapshot()["dosi"]["items"].clone()).unwrap();
-    assert_eq!(restored, items);
+    assert_eq!(Rig::engine(&rig.base).snapshot().items, items);
 }
 
 #[tokio::test]
@@ -1477,39 +1364,25 @@ async fn two_computers_share_one_conversation_and_tell_each_other_what_they_miss
     assert!(last.contains("Since your last turn") && last.contains("The person: And now?"));
     assert!(!last.contains("What needs me?"));
 
-    let mut out = Output::default();
     studio
         .engine
-        .edit_file(DosiFile::Instructions, Some("Be brief."), &mut out)
+        .edit_file(DosiFile::Instructions, Some("Be brief."))
         .unwrap();
-    studio.apply(out);
+    studio.tend();
     laptop.nudge();
-    let mut read_out = Output::default();
     assert_eq!(
-        laptop
-            .engine
-            .read_file(DosiFile::Instructions, &mut read_out)
-            .text,
+        laptop.engine.read_file(DosiFile::Instructions).text,
         "Be brief."
     );
 
-    let mut memory_out = Output::default();
     studio
         .engine
-        .edit_file(
-            DosiFile::Memory,
-            Some("Prefers Rust and short replies."),
-            &mut memory_out,
-        )
+        .edit_file(DosiFile::Memory, Some("Prefers Rust and short replies."))
         .unwrap();
-    studio.apply(memory_out);
+    studio.tend();
     laptop.nudge();
-    let mut read_memory_out = Output::default();
     assert_eq!(
-        laptop
-            .engine
-            .read_file(DosiFile::Memory, &mut read_memory_out)
-            .text,
+        laptop.engine.read_file(DosiFile::Memory).text,
         "Prefers Rust and short replies."
     );
     assert_eq!(
@@ -1523,9 +1396,8 @@ async fn two_computers_share_one_conversation_and_tell_each_other_what_they_miss
     studio.nudge();
     assert_eq!(studio.items(), items);
 
-    let mut out = Output::default();
-    laptop.engine.renew(&mut out).unwrap();
-    laptop.apply(out);
+    laptop.engine.renew().unwrap();
+    laptop.tend();
     studio.nudge();
     assert_eq!(studio.items(), Vec::new());
     assert_eq!(
@@ -1621,35 +1493,12 @@ async fn words_that_did_not_reach_the_server_go_at_once_when_the_network_is_back
     let mut studio = Rig::shared(&server, user, "Studio");
     let mut phone = Phone::new(&server, user);
 
-    let mut out = Output::default();
-    let computer = studio.computer("Studio");
-    phone
-        .viewer
-        .send(
-            "What needs me?",
-            Vec::new(),
-            None,
-            Some(computer),
-            None,
-            &mut out,
-        )
-        .unwrap();
-    assert!(out.write.take().is_some());
-    let written = Message::Written {
-        generation: phone.viewer.generation(),
-        result: Err(Failure {
-            retry: true,
-            message: crate::text::Text::plain("The network is not there."),
-        }),
-    };
-    let mut out = Output::default();
-    phone.viewer.handle(written, &mut out);
-    assert!(out.write.is_none(), "the next try waits");
-
-    phone.act(|viewer, out| {
-        let generation = viewer.generation();
-        viewer.handle(Message::Retry { generation }, out);
-    });
+    let first = phone.submit("What needs me?", &studio, None);
+    assert!(first.write.is_some());
+    assert!(phone.reject(true).write.is_none(), "the next try waits");
+    let due = phone.viewer.due().unwrap();
+    tokio::time::sleep_until(due).await;
+    phone.tend();
     assert_eq!(phone.waiting(), ["Studio"]);
     studio.nudge();
     studio.idle().await;
@@ -1664,11 +1513,10 @@ async fn a_remote_answer_is_tried_until_its_receipt_and_after_a_restart_only_ret
     let question = studio.question("Which folder?").await;
     let mut phone = Phone::new(&server, user);
     let send = |phone: &mut Phone| {
-        let mut out = Output::default();
         phone
             .viewer
-            .answer(&question.id, vec!["custom folder".into()], &mut out)?;
-        crate::Result::Ok(out.write.unwrap())
+            .answer(&question.id, vec!["custom folder".into()])?;
+        crate::Result::Ok(phone.viewer.take().write.unwrap())
     };
     let pending = |phone: &Phone| {
         phone.items().iter().any(|i| {
@@ -1680,15 +1528,11 @@ async fn a_remote_answer_is_tried_until_its_receipt_and_after_a_restart_only_ret
     let first = send(&mut phone).unwrap();
     assert!(phone.reject(true).write.is_none());
     assert!(pending(&phone) && !phone.items().iter().any(failed));
-    let mut out = Output::default();
-    phone.viewer.retry_now(&mut out);
-    assert_eq!(out.write, Some(first));
-    let told = phone.reject(false).events;
+    phone.viewer.retry_now();
+    assert_eq!(phone.viewer.take().write, Some(first));
+    let told = phone.reject(false).items;
     let notice = phone.items().into_iter().find(failed).unwrap();
-    assert!(
-        told.iter()
-            .any(|event| event["item"]["id"] == notice.id.as_str())
-    );
+    assert!(told.contains(&notice));
     assert!(pending(&phone));
     let lost = send(&mut phone).unwrap();
     assert!(phone.snapshot()["syncProblem"].is_object());
@@ -1718,14 +1562,10 @@ async fn a_new_chat_gives_back_an_answer_that_is_still_on_its_way() {
     let mut phone = Phone::new(&server, user);
     phone
         .viewer
-        .answer(
-            &question.id,
-            vec!["custom folder".into()],
-            &mut Output::default(),
-        )
+        .answer(&question.id, vec!["custom folder".into()])
         .unwrap();
     assert!(phone.reject(true).write.is_none());
-    phone.viewer.renew(&mut Output::default()).unwrap();
+    phone.viewer.renew().unwrap();
     assert_eq!(people(&phone.items()), ["custom folder"]);
     assert!(phone.items().iter().any(failed));
 }
@@ -1736,10 +1576,7 @@ async fn an_answer_to_an_own_question_is_kept_before_anything_acts_on_it() {
     let user = Uuid::now_v7();
     let mut studio = Rig::shared(&server, user, "Studio");
     let question = studio.question("Which folder?").await;
-    let answer = |rig: &mut Rig| {
-        rig.engine
-            .answer(&question.id, vec!["web".into()], &mut Output::default())
-    };
+    let answer = |rig: &mut Rig| rig.engine.answer(&question.id, vec!["web".into()]);
     let given = |items: Vec<DosiItem>| {
         items.iter().any(|item| {
             matches!(&item.body, DosiBody::Question { answer: Some(answer), .. } if answer == &["web"])
@@ -1765,12 +1602,11 @@ async fn a_question_receipt_owns_the_answer_even_when_read_and_write_complete_ou
         let mut studio = Rig::shared(&server, user, "Studio");
         let question = studio.question("Which folder?").await;
         let mut phone = Phone::new(&server, user);
-        let mut out = Output::default();
         phone
             .viewer
-            .answer(&question.id, vec!["web".into()], &mut out)
+            .answer(&question.id, vec!["web".into()])
             .unwrap();
-        let reply = out.write.unwrap();
+        let reply = phone.viewer.take().write.unwrap();
         if sync_first {
             phone.store(reply);
             phone.nudge();
@@ -1781,14 +1617,14 @@ async fn a_question_receipt_owns_the_answer_even_when_read_and_write_complete_ou
             });
             let sequence = phone.store(reply);
             let interrupted = phone.written(Ok(sequence));
-            assert!(interrupted.sync.is_some());
+            assert!(interrupted.read.is_some());
             phone.restart();
         }
         assert!(phone.snapshot()["syncProblem"].is_null());
         assert!(
             phone
                 .viewer
-                .answer(&question.id, vec!["api".into()], &mut Output::default())
+                .answer(&question.id, vec!["api".into()])
                 .is_err()
         );
     }
@@ -1802,7 +1638,6 @@ async fn an_answer_from_another_device_changes_only_the_answer() {
     studio.send("slow please");
     studio.until(|rig| !rig.file("token").is_empty()).await;
     let token = studio.file("token");
-    let mut out = Output::default();
     studio
         .engine
         .ask(
@@ -1812,10 +1647,9 @@ async fn an_answer_from_another_device_changes_only_the_answer() {
             vec!["1".to_owned(), "2".to_owned()],
             false,
             Some("api".to_owned()),
-            &mut out,
         )
         .unwrap();
-    studio.apply(out);
+    studio.tend();
     studio.stop();
     studio.idle().await;
     let mut question = studio
@@ -1843,27 +1677,8 @@ async fn an_answer_from_another_device_changes_only_the_answer() {
             item: question,
         },
     ));
-    let mut out = Output::default();
-    studio.engine.chat.nudge(None, &mut out);
-    let after = out.sync.take().unwrap();
-    let log = server
-        .lock()
-        .unwrap()
-        .read(studio.shared.as_ref().unwrap().device, after);
-    let mut typed = Output::default();
-    studio.engine.handle(
-        Message::Synced {
-            generation: studio.engine.chat.generation(),
-            result: Ok(log),
-        },
-        &mut typed,
-    );
-    let typing = typed
-        .typing
-        .iter()
-        .map(|typing| (typing.session.as_str(), typing.text.as_str()))
-        .collect::<Vec<_>>();
-    assert_eq!(typing, [("api", "1\r")]);
+    studio.nudge();
+    assert_eq!(studio.typed(), [("api".into(), "1\r".into())]);
 }
 
 fn conversation(snapshot: &Value) -> String {
@@ -1895,9 +1710,9 @@ async fn an_attachment_only_phone_turn_reads_the_copy_on_the_target_computer() {
     .await
     .unwrap();
     let device = studio.computer("Studio");
-    phone.act(|viewer, out| {
+    phone.act(|viewer| {
         viewer
-            .send("", vec![receipt.clone()], None, Some(device), None, out)
+            .send("", vec![receipt.clone()], None, Some(device), None)
             .unwrap();
     });
     studio.nudge();
@@ -1947,7 +1762,6 @@ async fn queued_attachments_and_context_belong_to_their_own_turn() {
     )
     .await
     .unwrap();
-    let mut out = Output::default();
     rig.engine
         .send(
             "second turn",
@@ -1955,10 +1769,9 @@ async fn queued_attachments_and_context_belong_to_their_own_turn() {
             Some("Second project".into()),
             None,
             None,
-            &mut out,
         )
         .unwrap();
-    rig.apply(out);
+    rig.tend();
     assert_eq!(
         rig.snapshot()["queued"][0]["attachments"][0]["name"],
         "parts.csv"
@@ -2006,14 +1819,12 @@ async fn two_waiting_phone_messages_after_sleep_use_one_fresh_provider_conversat
     assert_eq!(studio.file("arguments"), first_launch);
     let mut phone = Phone::new(&server, user);
     let target = studio.computer("Studio");
-    let mut out = Output::default();
-    studio.engine.turn(false, &mut out);
-    studio.apply(out);
+    studio.engine.turn_on(false);
+    studio.tend();
     phone.ask("While Studio is off", target.clone());
     studio.nudge();
-    let mut out = Output::default();
-    studio.engine.turn(true, &mut out);
-    studio.apply(out);
+    studio.engine.turn_on(true);
+    studio.tend();
     assert_eq!(studio.file("arguments"), first_launch);
     phone.nudge();
     phone.ask("First message", target.clone());
@@ -2057,7 +1868,6 @@ async fn a_request_is_history_only_after_the_chosen_computer_opens_it() {
     let mut laptop = Rig::shared(&server, user, "Laptop");
     laptop.send("Earlier");
     laptop.idle().await;
-    let mut out = Output::default();
     laptop
         .engine
         .send(
@@ -2066,10 +1876,9 @@ async fn a_request_is_history_only_after_the_chosen_computer_opens_it() {
             None,
             Some(studio.computer("Studio")),
             None,
-            &mut out,
         )
         .unwrap();
-    laptop.apply(out);
+    laptop.tend();
     assert!(laptop.engine.search("Studio only").is_empty());
     assert!(people(&laptop.items()).contains(&"Studio only".to_owned()));
     laptop.send("Separate local turn");
@@ -2098,10 +1907,8 @@ async fn records_that_the_server_loses_or_sends_again_do_not_run_again() {
     studio.idle().await;
     let question = studio.question("Which folder?").await;
     phone.nudge();
-    phone.act(|viewer, out| {
-        viewer
-            .answer(&question.id, vec!["web".to_owned()], out)
-            .unwrap();
+    phone.act(|viewer| {
+        viewer.answer(&question.id, vec!["web".to_owned()]).unwrap();
     });
     studio.nudge();
     studio
@@ -2152,33 +1959,23 @@ async fn pending_workspace_edits_keep_the_last_change_to_each_file() {
     studio.instruct("Before.");
     let mut laptop = Rig::shared(&server, user, "Laptop");
 
-    let mut out = Output::default();
     studio
         .engine
-        .edit_file(DosiFile::Instructions, Some("First."), &mut out)
+        .edit_file(DosiFile::Instructions, Some("First."))
         .unwrap();
     studio
         .engine
-        .edit_file(DosiFile::Memory, Some("Keep this."), &mut out)
+        .edit_file(DosiFile::Memory, Some("Keep this."))
         .unwrap();
     studio
         .engine
-        .edit_file(DosiFile::Instructions, None, &mut out)
+        .edit_file(DosiFile::Instructions, None)
         .unwrap();
-    studio.apply(out);
+    studio.tend();
     laptop.nudge();
 
-    let mut read = Output::default();
-    assert!(
-        !laptop
-            .engine
-            .read_file(DosiFile::Instructions, &mut read)
-            .edited
-    );
-    assert_eq!(
-        laptop.engine.read_file(DosiFile::Memory, &mut read).text,
-        "Keep this."
-    );
+    assert!(!laptop.engine.read_file(DosiFile::Instructions).edited);
+    assert_eq!(laptop.engine.read_file(DosiFile::Memory).text, "Keep this.");
 }
 
 #[tokio::test]
@@ -2205,12 +2002,8 @@ async fn after_a_fresh_start_the_others_take_the_instructions_of_the_first_compu
         text: Some("Be brief.".into()),
     };
     assert_eq!(server.lock().unwrap().files.instructions, Some(brief));
-    let mut out = Output::default();
     assert_eq!(
-        laptop
-            .engine
-            .read_file(DosiFile::Instructions, &mut out)
-            .text,
+        laptop.engine.read_file(DosiFile::Instructions).text,
         "Be brief."
     );
 }
@@ -2300,27 +2093,22 @@ async fn a_message_from_the_phone_reaches_a_resumed_agent_once() {
 #[tokio::test]
 async fn saving_and_resetting_dosi_settings_leave_a_newer_file_intact() {
     let mut rig = Rig::new();
-    let mut out = Output::default();
     let folder = rig.engine.folder().unwrap();
     for (file, name) in [
         (DosiFile::Instructions, "SOUL.md"),
         (DosiFile::Memory, "MEMORY.md"),
     ] {
-        let read = rig.engine.read_file(file, &mut out);
+        let read = rig.engine.read_file(file);
         let path = folder.join(name);
         std::fs::write(&path, "Later edit").unwrap();
         for change in [Some("Old draft"), None] {
-            assert!(
-                rig.engine
-                    .write_file(file, &read.revision, change, &mut out)
-                    .is_err()
-            );
+            assert!(rig.engine.write_file(file, &read.revision, change).is_err());
             assert_eq!(std::fs::read_to_string(&path).unwrap(), "Later edit");
         }
-        let fresh = rig.engine.read_file(file, &mut out);
+        let fresh = rig.engine.read_file(file);
         assert!(
             rig.engine
-                .write_file(file, &fresh.revision, Some("Accepted"), &mut out)
+                .write_file(file, &fresh.revision, Some("Accepted"))
                 .is_ok()
         );
     }
@@ -2354,16 +2142,12 @@ async fn local_soul_memory_and_skill_edits_sync_and_restart_idle_claude() {
     assert!(args.contains("Lives in Athens."));
 
     laptop.nudge();
-    let mut out = Output::default();
     assert_eq!(
-        laptop
-            .engine
-            .read_file(DosiFile::Instructions, &mut out)
-            .text,
+        laptop.engine.read_file(DosiFile::Instructions).text,
         "Speak plainly and skip adjectives."
     );
     assert_eq!(
-        laptop.engine.read_file(DosiFile::Memory, &mut out).text,
+        laptop.engine.read_file(DosiFile::Memory).text,
         "# Memory\n\nLives in Athens."
     );
     assert_eq!(
@@ -2393,21 +2177,17 @@ async fn local_soul_memory_and_skill_edits_sync_and_restart_idle_claude() {
     assert_eq!(studio.file("arguments"), launch);
 
     let other_user = Uuid::now_v7();
-    let mut switch_out = Output::default();
-    laptop.engine.share(
-        Some((other_user, Uuid::now_v7().to_string())),
-        || "Laptop".to_owned(),
-        &mut switch_out,
-    );
+    laptop
+        .engine
+        .share(Some((other_user, Uuid::now_v7().to_string())), || {
+            "Laptop".to_owned()
+        });
     assert_eq!(
         laptop.file("home/.kodosi/dosi/MEMORY.md"),
         crate::dosi::folder::DEFAULT_MEMORY
     );
     assert_eq!(
-        laptop
-            .engine
-            .read_file(DosiFile::Memory, &mut switch_out)
-            .text,
+        laptop.engine.read_file(DosiFile::Memory).text,
         crate::dosi::folder::DEFAULT_MEMORY
     );
 }
@@ -2449,11 +2229,7 @@ async fn oversized_local_memory_file_is_preserved_notifies_dosi_and_clears_on_ac
         .join("\n");
     assert!(
         rig.engine
-            .edit_file(
-                DosiFile::Memory,
-                Some(&too_many_lines),
-                &mut Output::default()
-            )
+            .edit_file(DosiFile::Memory, Some(&too_many_lines))
             .is_err()
     );
 
@@ -2471,65 +2247,43 @@ async fn oversized_local_memory_file_is_preserved_notifies_dosi_and_clears_on_ac
     assert!(input.contains("MEMORY.md") && !input.contains("private-overflow"));
 
     std::fs::write(&memory_path, "# Memory\n\nPrefers concise replies.\n").unwrap();
-    let mut out = Output::default();
     assert_eq!(
-        rig.engine.read_file(DosiFile::Memory, &mut out).text,
+        rig.engine.read_file(DosiFile::Memory).text,
         "# Memory\n\nPrefers concise replies."
     );
-    rig.apply(out);
+    rig.tend();
 
     std::fs::write(&memory_path, &oversized).unwrap();
-    let mut read_out = Output::default();
-    drop(rig.engine.read_file(DosiFile::Memory, &mut read_out));
-    let mut switch_out = Output::default();
-    rig.engine.share(
-        Some((Uuid::now_v7(), Uuid::now_v7().to_string())),
-        || "Studio".to_owned(),
-        &mut switch_out,
-    );
+    drop(rig.engine.read_file(DosiFile::Memory));
+    rig.engine
+        .share(Some((Uuid::now_v7(), Uuid::now_v7().to_string())), || {
+            "Studio".to_owned()
+        });
     assert_eq!(
         std::fs::read_to_string(&memory_path).unwrap(),
         crate::dosi::folder::DEFAULT_MEMORY
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn memory_awaiting_retry_survives_a_restart_and_syncs_with_the_same_account() {
     let server = Arc::new(Mutex::new(Server::default()));
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
-    let mut out = Output::default();
     rig.engine
-        .edit_file(DosiFile::Memory, Some("Before."), &mut out)
+        .edit_file(DosiFile::Memory, Some("Before."))
         .unwrap();
-    rig.apply(out);
-    let mut out = Output::default();
+    rig.tend();
     rig.engine
-        .edit_file(DosiFile::Memory, Some("Edited."), &mut out)
+        .edit_file(DosiFile::Memory, Some("Edited."))
         .unwrap();
-    rig.engine.handle(
-        Message::Saved {
-            generation: rig.engine.chat.generation(),
-            edit: out.saves.pop().unwrap().edit,
-            result: Err(Failure {
-                retry: true,
-                message: crate::text::Text::plain("Offline"),
-            }),
-        },
-        &mut Output::default(),
-    );
+    let edit = rig.engine.next_saves().pop().unwrap().edit;
+    let generation = rig.engine.chat.generation();
+    rig.engine.saved(generation, &edit, Err(unanswered()));
 
     rig.restart("Studio");
     assert_eq!(rig.file("home/.kodosi/dosi/MEMORY.md").trim(), "Edited.");
     assert_eq!(
-        server
-            .lock()
-            .unwrap()
-            .files
-            .memory
-            .as_ref()
-            .unwrap()
-            .text
-            .as_deref(),
+        server.lock().unwrap().text(DosiFile::Memory),
         Some("Edited.")
     );
 }
@@ -2538,9 +2292,8 @@ async fn memory_awaiting_retry_survives_a_restart_and_syncs_with_the_same_accoun
 async fn a_lost_save_reply_does_not_turn_a_newer_offline_edit_into_a_conflict() {
     let server = Arc::new(Mutex::new(Server::default()));
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
-    let mut out = Output::default();
     rig.engine
-        .edit_file(DosiFile::Memory, Some("Sent."), &mut out)
+        .edit_file(DosiFile::Memory, Some("Sent."))
         .unwrap();
     server.lock().unwrap().files.memory = Some(SharedText {
         text: Some("Sent.".into()),
@@ -2548,15 +2301,7 @@ async fn a_lost_save_reply_does_not_turn_a_newer_offline_edit_into_a_conflict() 
     std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Later.\n").unwrap();
     rig.restart("Studio");
     assert_eq!(
-        server
-            .lock()
-            .unwrap()
-            .files
-            .memory
-            .as_ref()
-            .unwrap()
-            .text
-            .as_deref(),
+        server.lock().unwrap().text(DosiFile::Memory),
         Some("Later.")
     );
     assert!(rig.snapshot()["memoryProblem"].is_null());
@@ -2566,37 +2311,24 @@ async fn a_lost_save_reply_does_not_turn_a_newer_offline_edit_into_a_conflict() 
 async fn a_coalesced_save_can_lose_its_reply_before_another_offline_edit() {
     let server = Arc::new(Mutex::new(Server::default()));
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
-    let mut out = Output::default();
     rig.engine
-        .edit_file(DosiFile::Memory, Some("First."), &mut out)
+        .edit_file(DosiFile::Memory, Some("First."))
         .unwrap();
+    let first = rig.engine.next_saves().pop().unwrap().edit;
     rig.engine
-        .edit_file(DosiFile::Memory, Some("Second."), &mut out)
+        .edit_file(DosiFile::Memory, Some("Second."))
         .unwrap();
-    rig.engine.handle(
-        Message::Saved {
-            generation: rig.engine.chat.generation(),
-            edit: out.saves.pop().unwrap().edit,
-            result: Ok(WorkspaceResult::Confirmed(1)),
-        },
-        &mut out,
-    );
+    let generation = rig.engine.chat.generation();
+    rig.engine
+        .saved(generation, &first, Ok(WorkspaceResult::Confirmed(1)));
     server.lock().unwrap().files.memory = Some(SharedText {
-        text: out.saves.pop().unwrap().edit.text,
+        text: rig.engine.next_saves().pop().unwrap().edit.text,
     });
     std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Third.\n").unwrap();
     rig.restart("Studio");
     assert!(rig.snapshot()["memoryProblem"].is_null());
     assert_eq!(
-        server
-            .lock()
-            .unwrap()
-            .files
-            .memory
-            .as_ref()
-            .unwrap()
-            .text
-            .as_deref(),
+        server.lock().unwrap().text(DosiFile::Memory),
         Some("Third.")
     );
 }
@@ -2611,22 +2343,13 @@ async fn a_failed_journal_write_does_not_mark_an_external_edit_as_mirrored() {
         .pending_file(user, DosiFile::Instructions);
     std::fs::create_dir(&pending).unwrap();
     std::fs::write(rig.base.join("home/.kodosi/dosi/SOUL.md"), "From disk.\n").unwrap();
-    let mut out = Output::default();
-    rig.engine.read_file(DosiFile::Instructions, &mut out);
-    assert!(out.saves.is_empty());
+    rig.engine.read_file(DosiFile::Instructions);
+    assert!(rig.engine.next_saves().is_empty());
     std::fs::remove_dir(pending).unwrap();
-    rig.engine.read_file(DosiFile::Instructions, &mut out);
-    rig.apply(out);
+    rig.engine.read_file(DosiFile::Instructions);
+    rig.tend();
     assert_eq!(
-        server
-            .lock()
-            .unwrap()
-            .files
-            .instructions
-            .as_ref()
-            .unwrap()
-            .text
-            .as_deref(),
+        server.lock().unwrap().text(DosiFile::Instructions),
         Some("From disk.")
     );
 }
@@ -2635,36 +2358,19 @@ async fn a_failed_journal_write_does_not_mark_an_external_edit_as_mirrored() {
 async fn a_corrected_file_can_sync_after_a_definitive_refusal() {
     let server = Arc::new(Mutex::new(Server::default()));
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
-    let mut out = Output::default();
     rig.engine
-        .edit_file(DosiFile::Memory, Some("Too much."), &mut out)
+        .edit_file(DosiFile::Memory, Some("Too much."))
         .unwrap();
-    rig.engine.handle(
-        Message::Saved {
-            generation: rig.engine.chat.generation(),
-            edit: out.saves.pop().unwrap().edit,
-            result: Err(Failure {
-                retry: false,
-                message: crate::text::Text::plain("Full"),
-            }),
-        },
-        &mut out,
-    );
+    let edit = rig.engine.next_saves().pop().unwrap().edit;
+    let generation = rig.engine.chat.generation();
+    rig.engine.saved(generation, &edit, Err(refusal()));
     assert!(!rig.snapshot()["memoryProblem"].is_null());
     std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Short.\n").unwrap();
-    rig.engine.read_file(DosiFile::Memory, &mut out);
-    rig.apply(out);
+    rig.engine.read_file(DosiFile::Memory);
+    rig.tend();
     assert!(rig.snapshot()["memoryProblem"].is_null());
     assert_eq!(
-        server
-            .lock()
-            .unwrap()
-            .files
-            .memory
-            .as_ref()
-            .unwrap()
-            .text
-            .as_deref(),
+        server.lock().unwrap().text(DosiFile::Memory),
         Some("Short.")
     );
 }
@@ -2675,7 +2381,7 @@ async fn an_unconfirmed_memory_write_is_only_retried_for_its_original_account() 
     let second = Arc::new(Mutex::new(Server::default()));
     let mut rig = Rig::shared(&first, Uuid::now_v7(), "Studio");
     rig.engine
-        .edit_file(DosiFile::Memory, Some("Private."), &mut Output::default())
+        .edit_file(DosiFile::Memory, Some("Private."))
         .unwrap();
     let owner = rig.shared.replace(Shared {
         server: Arc::clone(&second),
@@ -2688,15 +2394,7 @@ async fn an_unconfirmed_memory_write_is_only_retried_for_its_original_account() 
     rig.shared = owner;
     rig.restart("Studio");
     assert_eq!(
-        first
-            .lock()
-            .unwrap()
-            .files
-            .memory
-            .as_ref()
-            .unwrap()
-            .text
-            .as_deref(),
+        first.lock().unwrap().text(DosiFile::Memory),
         Some("Private.")
     );
 }
@@ -2706,22 +2404,15 @@ async fn a_pending_clear_survives_an_unanswered_earlier_write_and_a_restart() {
     let server = Arc::new(Mutex::new(Server::default()));
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
     rig.instruct("Before.");
-    let mut out = Output::default();
     rig.engine
-        .edit_file(DosiFile::Instructions, Some("First edit."), &mut out)
+        .edit_file(DosiFile::Instructions, Some("First edit."))
         .unwrap();
-    rig.engine
-        .edit_file(DosiFile::Instructions, None, &mut out)
-        .unwrap();
+    rig.engine.edit_file(DosiFile::Instructions, None).unwrap();
     server.lock().unwrap().files.instructions = Some(SharedText {
         text: Some("First edit.".into()),
     });
     rig.restart("Studio");
-    assert!(
-        !rig.engine
-            .read_file(DosiFile::Instructions, &mut Output::default())
-            .edited
-    );
+    assert!(!rig.engine.read_file(DosiFile::Instructions).edited);
     assert_eq!(
         server.lock().unwrap().files.instructions,
         Some(SharedText { text: None })
@@ -2734,11 +2425,7 @@ async fn a_recovered_edit_cannot_silently_replace_a_different_edit_from_another_
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
     rig.instruct("Before.");
     rig.engine
-        .edit_file(
-            DosiFile::Instructions,
-            Some("Local."),
-            &mut Output::default(),
-        )
+        .edit_file(DosiFile::Instructions, Some("Local."))
         .unwrap();
     let remote = SharedText {
         text: Some("Remote.".into()),
@@ -2746,23 +2433,13 @@ async fn a_recovered_edit_cannot_silently_replace_a_different_edit_from_another_
     server.lock().unwrap().files.instructions = Some(remote.clone());
     rig.restart("Studio");
     rig.nudge();
-    let local = rig
-        .engine
-        .read_file(DosiFile::Instructions, &mut Output::default());
+    let local = rig.engine.read_file(DosiFile::Instructions);
     assert_eq!(local.text, "Local.");
     assert!(!rig.snapshot()["instructionsProblem"].is_null());
     assert_eq!(server.lock().unwrap().files.instructions, Some(remote));
     rig.instruct("Local.");
     assert_eq!(
-        server
-            .lock()
-            .unwrap()
-            .files
-            .instructions
-            .as_ref()
-            .unwrap()
-            .text
-            .as_deref(),
+        server.lock().unwrap().text(DosiFile::Instructions),
         Some("Local.")
     );
     rig.restart("Studio");
@@ -2773,28 +2450,19 @@ async fn a_recovered_edit_cannot_silently_replace_a_different_edit_from_another_
 async fn restoring_the_same_account_keeps_offline_memory_edits_through_the_first_sync() {
     let server = Arc::new(Mutex::new(Server::default()));
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
-    let mut out = Output::default();
     rig.engine
-        .edit_file(DosiFile::Memory, Some("Before."), &mut out)
+        .edit_file(DosiFile::Memory, Some("Before."))
         .unwrap();
-    rig.apply(out);
+    rig.tend();
     let path = rig.base.join("home/.kodosi/dosi/MEMORY.md");
 
     std::fs::write(&path, "Edited offline.\n").unwrap();
-    (rig.engine, rig.messages) = Rig::engine(&rig.base);
+    rig.engine = Rig::engine(&rig.base);
     rig.engine.folder().unwrap();
     rig.join("Studio");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "Edited offline.\n");
     assert_eq!(
-        server
-            .lock()
-            .unwrap()
-            .files
-            .memory
-            .as_ref()
-            .unwrap()
-            .text
-            .as_deref(),
+        server.lock().unwrap().text(DosiFile::Memory),
         Some("Edited offline.")
     );
 
@@ -2803,17 +2471,12 @@ async fn restoring_the_same_account_keeps_offline_memory_edits_through_the_first
     server.lock().unwrap().files.memory = Some(SharedText {
         text: Some("From laptop.".to_owned()),
     });
-    (rig.engine, rig.messages) = Rig::engine(&rig.base);
+    rig.engine = Rig::engine(&rig.base);
     rig.engine.folder().unwrap();
     rig.join("Studio");
     rig.engine.meeting_folder().unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), oversized);
-    assert_eq!(
-        rig.engine
-            .read_file(DosiFile::Memory, &mut Output::default())
-            .text,
-        "From laptop."
-    );
+    assert_eq!(rig.engine.read_file(DosiFile::Memory).text, "From laptop.");
 }
 
 #[tokio::test]
@@ -2822,12 +2485,10 @@ async fn an_offline_edit_does_not_migrate_to_another_account_on_restart() {
     let mut rig = Rig::shared(&server, Uuid::now_v7(), "Studio");
     let path = rig.engine.folder().unwrap().join("MEMORY.md");
     std::fs::write(&path, "Private to the first account.\n").unwrap();
-    (rig.engine, rig.messages) = Rig::engine(&rig.base);
+    rig.engine = Rig::engine(&rig.base);
     rig.engine.folder().unwrap();
     assert_eq!(
-        rig.engine
-            .read_file(DosiFile::Memory, &mut Output::default())
-            .text,
+        rig.engine.read_file(DosiFile::Memory).text,
         crate::dosi::folder::DEFAULT_MEMORY
     );
     rig.shared.as_mut().unwrap().user = Uuid::now_v7();
@@ -2846,9 +2507,7 @@ async fn the_first_account_takes_the_local_files_along_and_the_next_one_gets_non
         (DosiFile::Instructions, "Be brief."),
         (DosiFile::Memory, "Lives in Athens."),
     ] {
-        rig.engine
-            .edit_file(file, Some(text), &mut Output::default())
-            .unwrap();
+        rig.engine.edit_file(file, Some(text)).unwrap();
     }
     let kept = |server: &Arc<Mutex<Server>>, file| server.lock().unwrap().files[file].clone();
     let first = Arc::new(Mutex::new(Server::default()));
@@ -2871,7 +2530,7 @@ async fn the_first_account_takes_the_local_files_along_and_the_next_one_gets_non
     sign_in(&mut rig, &second);
     for file in DosiFile::ALL {
         assert_eq!(kept(&second, file), None);
-        let shown = rig.engine.read_file(file, &mut Output::default());
+        let shown = rig.engine.read_file(file);
         assert!(!shown.edited, "{}", shown.text);
     }
 }
@@ -2879,13 +2538,12 @@ async fn the_first_account_takes_the_local_files_along_and_the_next_one_gets_non
 #[tokio::test]
 async fn saving_in_settings_replaces_a_file_that_cannot_be_used() {
     let mut rig = Rig::new();
-    let mut out = Output::default();
     let path = rig.engine.folder().unwrap().join("MEMORY.md");
     std::fs::write(&path, "x".repeat(crate::dosi::MAX_MEMORY_BYTES + 1)).unwrap();
-    let read = rig.engine.read_file(DosiFile::Memory, &mut out);
+    let read = rig.engine.read_file(DosiFile::Memory);
     assert!(rig.snapshot()["memoryProblem"].is_object());
     rig.engine
-        .write_file(DosiFile::Memory, &read.revision, Some("Short."), &mut out)
+        .write_file(DosiFile::Memory, &read.revision, Some("Short."))
         .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "Short.\n");
     assert!(rig.snapshot()["memoryProblem"].is_null());
@@ -2908,7 +2566,7 @@ async fn startup_folder_and_meeting_folder_preserve_offline_and_oversized_soul_a
     std::fs::write(&memory_path, &oversized_memory).unwrap();
 
     // Simulate a fresh restart before any turn syncs local files.
-    let (mut restarted, _rx) = Engine::load(
+    let mut restarted = Engine::load(
         &rig.base.join("data"),
         &rig.base.join("home"),
         Arc::new(Stub {
@@ -2929,9 +2587,8 @@ async fn startup_folder_and_meeting_folder_preserve_offline_and_oversized_soul_a
         oversized_memory
     );
 
-    let mut out = Output::default();
     assert_eq!(
-        restarted.read_file(DosiFile::Instructions, &mut out).text,
+        restarted.read_file(DosiFile::Instructions).text,
         edited_soul.trim()
     );
 }
@@ -3034,7 +2691,7 @@ impl Runners for CopilotStub {
 }
 
 impl Rig {
-    fn copilot_engine(base: &Path) -> (Engine, mpsc::Receiver<Message>) {
+    fn copilot_engine(base: &Path) -> Engine {
         Engine::load(
             &base.join("data"),
             &base.join("home"),
@@ -3048,18 +2705,14 @@ impl Rig {
         let root = tempfile::tempdir().unwrap();
         let base = kodosi_os::fs::canonicalize(root.path()).unwrap();
         kodosi_os::process::write_program(&base.join("copilot-stub"), COPILOT_STUB).unwrap();
-        let (mut engine, messages) = Self::copilot_engine(&base);
+        let mut engine = Self::copilot_engine(&base);
         engine
-            .configure(
-                &AgentChoiceChange::Tab {
-                    agent: Some(Agent::Copilot),
-                },
-                &mut Output::default(),
-            )
+            .configure(&AgentChoiceChange::Tab {
+                agent: Some(Agent::Copilot),
+            })
             .unwrap();
         Self {
             engine,
-            messages,
             base,
             shared: None,
             _root: root,
@@ -3069,7 +2722,7 @@ impl Rig {
     fn lose_copilot_session(&mut self) {
         self.engine.shutdown();
         std::fs::write(self.base.join("missing"), b"").unwrap();
-        (self.engine, self.messages) = Self::copilot_engine(&self.base);
+        self.engine = Self::copilot_engine(&self.base);
     }
 
     fn copilot_prompts(&self) -> Vec<String> {
@@ -3135,52 +2788,27 @@ async fn a_late_idle_after_a_provider_error_cannot_end_the_queued_turn() {
 
 #[tokio::test]
 async fn a_late_session_after_setup_expired_cannot_send_the_failed_prompt() {
-    use crate::dosi::engine::Run;
     let mut rig = Rig::copilot();
     rig.send("expired");
     rig.send("queued");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let message = tokio::time::timeout_at(deadline, rig.messages.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        if let Message::Run(Run::Line { process, .. }) = &message {
-            let expiry = Message::Run(Run::SetupExpired { process: *process });
-            rig.engine.handle(expiry, &mut Output::default());
-            rig.engine.handle(message, &mut Output::default());
-            break;
-        }
-        rig.engine.handle(message, &mut Output::default());
-    }
+    rig.until(|rig| rig.engine.desktop_process().is_some())
+        .await;
+    rig.engine.tick(Instant::now() + LONG);
     rig.idle().await;
     assert_eq!(rig.copilot_prompts(), ["queued"]);
 }
 
 #[tokio::test]
 async fn stopping_during_provider_recovery_releases_the_queue_once() {
-    use crate::dosi::engine::Run;
     let mut rig = Rig::copilot();
     rig.send("first turn");
     rig.idle().await;
     rig.lose_copilot_session();
     rig.send("interrupted");
     rig.send("queued");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let message = tokio::time::timeout_at(deadline, rig.messages.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        let missing = matches!(&message, Message::Run(Run::Line { line, .. }) if line.contains("Session not found"));
-        if missing {
-            rig.stop();
-        }
-        rig.engine.handle(message, &mut Output::default());
-        if missing {
-            break;
-        }
-    }
+    rig.until(|rig| rig.engine.desktop_process().is_some())
+        .await;
+    rig.stop();
     rig.idle().await;
     let prompts = rig.copilot_prompts();
     assert_eq!(prompts.len(), 2);
@@ -3207,7 +2835,7 @@ async fn copilot_does_not_repeat_a_received_prompt_when_its_reply_is_lost() {
     assert_eq!(rig.copilot_prompts(), ["warm", "ambiguous", "next"]);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_typed_request_waits_until_the_device_can_save_that_it_may_be_sent() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
@@ -3219,16 +2847,15 @@ async fn a_typed_request_waits_until_the_device_can_save_that_it_may_be_sent() {
         assert_eq!(phone.waiting(), ["Studio"]);
     });
 
-    let mut out = Output::default();
-    phone.viewer.retry_now(&mut out);
-    let request = out.write.unwrap();
+    phone.viewer.retry_now();
+    let request = phone.viewer.take().write.unwrap();
     assert!(matches!(request, DosiRecord::Ask { .. }));
     phone.restart();
     assert!(phone.items().iter().any(failed));
     assert_eq!(server.lock().unwrap().records.len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn cancelling_a_queued_request_requires_a_saved_withdrawal() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
@@ -3238,13 +2865,11 @@ async fn cancelling_a_queued_request_requires_a_saved_withdrawal() {
     phone.submit("cancel this", &studio, None);
     let id = phone.items()[1].id.clone();
     phone.without_storage(|phone| {
-        let mut out = Output::default();
-        assert!(phone.viewer.unqueue(&id, &mut out).is_err());
+        assert!(phone.viewer.unqueue(&id).is_err());
         assert_eq!(phone.waiting(), ["Studio", "Studio"]);
-        assert!(out.write.is_none());
     });
 
-    phone.act(|v, out| v.unqueue(&id, out).unwrap());
+    phone.act(|v| v.unqueue(&id).unwrap());
     assert_eq!(phone.waiting(), ["Studio"]);
     phone.store(begin);
     phone.restart();

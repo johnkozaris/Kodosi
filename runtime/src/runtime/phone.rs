@@ -9,14 +9,14 @@
 use std::{collections::BTreeSet, path::PathBuf};
 
 use serde_json::Value;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Origin, Runtime, RuntimeHandle, commands::run_on_host, dosi::Keep, target::Target};
 use crate::{
     Command, Config, Error, Result,
-    dosi::{Chat, Output},
+    dosi::{Account, Chat, Output},
     network::{BackendClient, RemoteSession},
     protocol::{ComputerPower, KeepAwake, ListenSide, ListenWord, SessionEntry},
     terminal::Board,
@@ -37,10 +37,10 @@ impl Here {
     #[cfg(test)]
     pub(super) fn unopened(config: Config) -> (Self, Dosi) {
         let talk = talk::Talks::new(std::sync::Arc::default());
-        (Self { talk }, Chat::load(&config.data_root).0)
+        (Self { talk }, Chat::load(&config.data_root))
     }
 
-    pub(super) async fn hear(&mut self) -> crate::talk::Message {
+    pub(super) async fn hear(&mut self, _dosi: &mut Dosi) -> crate::talk::Message {
         self.talk.message().await
     }
 
@@ -64,10 +64,10 @@ pub(super) async fn open(
     _network: &BackendClient,
     handle: &RuntimeHandle,
     _clients: watch::Sender<usize>,
-) -> Result<(Here, Dosi, mpsc::Receiver<crate::dosi::Message>, Door)> {
-    let (dosi, messages) = Chat::load(&config.data_root);
+) -> Result<(Here, Dosi, Door)> {
+    let dosi = Chat::load(&config.data_root);
     let talk = talk::Talks::new(std::sync::Arc::clone(&handle.talk));
-    Ok((Here { talk }, dosi, messages, Door))
+    Ok((Here { talk }, dosi, Door))
 }
 
 pub(super) fn own_name() -> Option<String> {
@@ -98,8 +98,8 @@ impl Runtime {
         self.talk_end(None);
     }
 
-    pub(super) fn dosi_told_here(&mut self, _news: bool, out: &mut Output) {
-        self.talk_hears(&std::mem::take(&mut out.items));
+    pub(super) fn dosi_told_here(&mut self, out: &Output) {
+        self.talk_hears(&out.items);
     }
 
     pub(super) fn events_here(&self) -> Vec<Value> {
@@ -111,6 +111,7 @@ impl Runtime {
 impl Runtime {
     pub(super) fn tend_here(&mut self) {}
     pub(super) fn freshen_dosi(&mut self) {}
+    pub(super) fn dosi_goes_on(&mut self) {}
     pub(super) async fn close_here(&mut self, _for_update: bool) {}
     pub(super) fn keep_dosi_canvas(&mut self) {}
     pub(super) fn publish_locals(&mut self) {}
@@ -128,7 +129,7 @@ impl Runtime {
     pub(super) fn desktop_computers(&self) {}
     pub(super) fn meeting_app_left(&mut self) {}
     pub(super) fn meeting_incomplete(&mut self, _call: &str) {}
-    pub(super) fn save_dosi_files(&self, _user: Uuid, _out: &mut Output) {}
+    pub(super) fn save_dosi_files(&mut self, _user: Uuid, _generation: u64) {}
 }
 
 /// What a computer has, and a phone does not.
@@ -229,11 +230,7 @@ impl Runtime {
         Ok(None)
     }
 
-    pub(super) fn dosi_here(
-        &mut self,
-        command: &Command,
-        _out: &mut Output,
-    ) -> Result<Option<Value>> {
+    pub(super) fn dosi_here(&mut self, command: &Command) -> Result<Value> {
         Err(match command {
             Command::DosiAsk { .. }
             | Command::DosiSearch { .. }
@@ -250,13 +247,15 @@ impl Runtime {
         })
     }
 
-    pub(super) fn share_dosi(
-        &mut self,
-        account: Option<(Uuid, String)>,
-        _new_scope: bool,
-        out: &mut Output,
-    ) {
-        self.dosi.share(account, out);
+    pub(super) fn share_dosi(&mut self, account: Option<(Uuid, String)>, _new_scope: bool) {
+        let account = account.map(|(user, device)| Account {
+            user,
+            device,
+            computer: String::new(),
+        });
+        if self.dosi.differs(account.as_ref()) {
+            self.dosi.switch_account(account);
+        }
     }
 }
 

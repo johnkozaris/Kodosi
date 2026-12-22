@@ -6,7 +6,6 @@ use super::{Runtime, local::Local, target::type_with};
 use crate::{
     Command, Error, Result,
     canvas::{CanvasHandle, Show},
-    dosi::Output,
     protocol::{ListenSide, ListenWord, MeetingReport, MeetingTarget, parse_id},
 };
 
@@ -237,10 +236,9 @@ impl Runtime {
 
     fn meeting_changed(&mut self, dosi: bool) {
         self.emit(self.meeting_state());
-        self.dosi_output(Output {
-            snapshot: dosi,
-            ..Output::default()
-        });
+        if dosi {
+            self.dosi_chat_mut().show_again();
+        }
     }
 
     pub(super) fn fail_meeting_requests(&mut self, only_missing_apps: bool, message: &str) {
@@ -387,11 +385,7 @@ impl Runtime {
         request: String,
     ) -> Result<()> {
         let Some(target) = target else {
-            let mut out = Output::default();
-            self.dosi
-                .send(&request, Vec::new(), None, None, None, &mut out)?;
-            self.dosi_output(out);
-            return Ok(());
+            return self.dosi.send(&request, Vec::new(), None, None, None);
         };
         self.job_capacity()?;
         let local = self.meeting_session(target)?;

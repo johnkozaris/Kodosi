@@ -17,6 +17,17 @@ const SPOKEN: &str = "(The user spoke to you, and a TTS model will speak your re
     there if they want to look. If a request needs deep work or longer reasoning, offer to hand \
     it off to a session or follow up in text.)";
 
+const SIGN_IN: [&str; 8] = [
+    "/login",
+    "log in",
+    "login",
+    "sign in",
+    "authenticat",
+    "api key",
+    "401",
+    "unauthorized",
+];
+
 pub(super) fn effective_effort(configured: Option<&str>, spoken: bool) -> Option<String> {
     if !spoken {
         return configured.map(str::to_owned);
@@ -27,41 +38,201 @@ pub(super) fn effective_effort(configured: Option<&str>, spoken: bool) -> Option
     }
 }
 
-fn tone(message: &str) -> DosiTone {
-    let lower = message.to_ascii_lowercase();
-    if [
-        "/login",
-        "log in",
-        "login",
-        "sign in",
-        "authenticat",
-        "api key",
-        "401",
-        "unauthorized",
-    ]
-    .iter()
-    .any(|word| lower.contains(word))
-    {
-        DosiTone::SignIn
-    } else {
-        DosiTone::Failed
+/// The turn that runs here.
+pub(super) struct Turn {
+    /// What the person said, with what belongs to it.
+    pub text: String,
+    /// The same for the agent, which also hears what it missed before.
+    pub message: String,
+    pub writing: Writing,
+    pub ran_tool: bool,
+    pub stopping: bool,
+    /// When the agent is ended, because it did not stop by itself.
+    pub ends_at: Option<Instant>,
+    /// When the other devices hear again that the turn runs.
+    beat_at: Option<Instant>,
+    /// Items with words that no app got yet, and when the apps get them.
+    unshown: Vec<String>,
+    shown_at: Option<Instant>,
+}
+
+impl Turn {
+    pub(super) fn due(&self) -> Option<Instant> {
+        [self.ends_at, self.beat_at, self.shown_at]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// The words of an item changed, so the apps get it soon.
+    pub(super) fn show(&mut self, item: String) {
+        if !self.unshown.contains(&item) {
+            self.unshown.push(item);
+            let at = Instant::now() + FLUSH_DELAY;
+            self.shown_at.get_or_insert(at);
+        }
+    }
+
+    /// The apps get the item now.
+    pub(super) fn shown(&mut self, item: &str) {
+        self.unshown.retain(|unshown| unshown != item);
     }
 }
 
+/// The message whose files are looked at, and what came of it.
+pub(super) struct Check {
+    message: String,
+    pub files: Option<Result<String>>,
+}
+
 impl Engine {
-    fn check_files(&mut self, id: String, files: Vec<crate::dosi::DosiAttachment>) {
-        let root = self.input_folder();
-        let messages = self.chat.sender();
-        self.doing.checking = Some(id.clone());
-        tokio::task::spawn_blocking(move || {
-            let result = crate::dosi::attachments::for_provider(&root, &files);
-            drop(messages.blocking_send(Message::Run(Run::Attachments { id, result })));
-        });
+    /// Does what time brings, and begins the message that waits longest if nothing else runs.
+    pub(crate) fn tick(&mut self, now: Instant) {
+        let is_due = |at: &mut Instant| *at <= now;
+        let (mut ends, mut beats) = (false, false);
+        if let Some(turn) = &mut self.turn {
+            ends = turn.ends_at.take_if(is_due).is_some();
+            beats = turn.beat_at.take_if(is_due).is_some();
+            if beats {
+                turn.beat_at = Some(now + BEAT);
+            }
+            if turn.shown_at.take_if(is_due).is_some()
+                && let Some(chat) = self.chat.conversation()
+            {
+                let items = turn.unshown.drain(..).filter_map(|id| chat.item(&id));
+                let items = items.cloned().collect::<Vec<_>>();
+                self.chat.out.items.extend(items);
+            }
+        }
+        if beats {
+            self.record_turn(true);
+        }
+        let process = self.process.as_ref();
+        if ends && let Some(child) = process.and_then(Process::child) {
+            child.end();
+        }
+        if process
+            .and_then(Process::over_at)
+            .is_some_and(|at| at <= now)
+        {
+            self.finish(true, None);
+        }
+        while self.is_free() && self.begin_next() {}
     }
 
-    fn compose(&mut self, text: &str, context: Option<String>, voice: Option<DosiVoice>) -> String {
-        self.doing.wake = false;
-        let mut parts = std::mem::take(&mut self.doing.notes);
+    pub(super) fn is_free(&self) -> bool {
+        self.turn.is_none() && !self.checks() && self.chat.remote().is_none() && self.chat.ready()
+    }
+
+    pub(super) fn checks(&self) -> bool {
+        self.check
+            .as_ref()
+            .is_some_and(|check| check.files.is_none())
+    }
+
+    /// Says whether a message was taken. One that names files waits until they were looked at,
+    /// because the person can take it back until then.
+    fn begin_next(&mut self) -> bool {
+        let queued = self.queue.front().filter(|_| self.saved.on);
+        let is_queued = queued.is_some();
+        let next = queued
+            .map(|(queued, _)| (&queued.id, &queued.attachments))
+            .or_else(|| {
+                self.chat
+                    .asked_here()
+                    .map(|ask| (&ask.turn, &ask.attachments))
+            });
+        let Some((id, attachments)) = next else {
+            return self.wake();
+        };
+        let (id, attachments) = (id.clone(), attachments.clone());
+        let Some(files) = self.checked(&id, &attachments) else {
+            return false;
+        };
+        let off = text!(
+            "Dosi is off on {computer}. Turn it on in Settings there.",
+            computer = self.chat.computer()
+        );
+        let ready = self.agent_here(off).and_then(|agent| Ok((agent, files?)));
+        if is_queued {
+            let Some((queued, context)) = self.queue.pop_front() else {
+                return false;
+            };
+            match ready {
+                Ok((agent, files)) => {
+                    let text = self.compose(&queued.text, context, queued.voice, files);
+                    let person = DosiBody::Person {
+                        text: queued.text,
+                        attachments,
+                    };
+                    self.begin(agent, None, Some(person), text, queued.voice);
+                }
+                Err(error) => {
+                    self.chat
+                        .fail_queued(std::iter::once(queued), &error.text());
+                }
+            }
+        } else if let Some(ask) = self.chat.asked_here() {
+            let (text, context, voice) = (ask.text.clone(), ask.context.clone(), ask.voice);
+            self.chat.opened(&id, None);
+            match ready {
+                Ok((agent, files)) => {
+                    let text = self.compose(&text, context, voice, files);
+                    self.begin(agent, Some(id), None, text, voice);
+                }
+                Err(error) => self.refuse(id, &error.text()),
+            }
+        }
+        true
+    }
+
+    /// Continues without a new message, after an answer of the person.
+    fn wake(&mut self) -> bool {
+        let Some(agent) = self.agent().filter(|_| self.saved.on && self.wake) else {
+            return false;
+        };
+        self.sync_local_files();
+        self.wake = false;
+        let notes = std::mem::take(&mut self.notes).join("\n\n");
+        self.begin(agent, None, None, notes, None);
+        true
+    }
+
+    /// What the agent hears of the files of a message, once they were looked at.
+    fn checked(&mut self, message: &str, files: &[DosiAttachment]) -> Option<Result<String>> {
+        if files.is_empty() {
+            return Some(Ok(String::new()));
+        }
+        if let Some(check) = self.check.take().filter(|check| check.message == message) {
+            return check.files;
+        }
+        self.check = Some(Check {
+            message: message.to_owned(),
+            files: None,
+        });
+        let (root, files) = (self.input_folder(), files.to_vec());
+        let look = tokio::task::spawn_blocking(move || attachments::for_provider(&root, &files));
+        let message = message.to_owned();
+        self.jobs.start(look, move |engine: &mut Self, result| {
+            // The person can have stopped the message meanwhile.
+            let check = engine.check.as_mut().filter(|check| check.files.is_none());
+            if let Some(check) = check.filter(|check| check.message == message) {
+                check.files = Some(result.unwrap_or(Err(Error::Stopped)));
+            }
+        });
+        None
+    }
+
+    fn compose(
+        &mut self,
+        text: &str,
+        context: Option<String>,
+        voice: Option<DosiVoice>,
+        files: String,
+    ) -> String {
+        self.sync_local_files();
+        self.wake = false;
+        let mut parts = std::mem::take(&mut self.notes);
         parts.extend(context);
         if let Some(voice) = voice {
             parts.push(SPOKEN.to_owned());
@@ -74,393 +245,139 @@ impl Engine {
                 "(The meeting transcript is growing in \"{file}\" in your folder.)"
             ));
         }
-        parts.push(text.to_owned());
+        parts.extend([text.to_owned(), files]);
+        parts.retain(|part| !part.is_empty());
         parts.join("\n\n")
     }
 
-    pub(super) fn advance(&mut self, out: &mut Output) {
-        self.dispatch(None, out);
-    }
-
-    pub(super) fn dispatch(
-        &mut self,
-        mut checked: Option<(String, Result<String>)>,
-        out: &mut Output,
-    ) {
-        while self.free() {
-            // Leave attachments in their queue during verification. Removal, account
-            // changes and a new conversation can all invalidate a completed read.
-            let local = self.saved.on && !self.queue.is_empty();
-            let next = if local {
-                self.queue
-                    .front()
-                    .map(|(queued, _)| (&queued.id, &queued.attachments))
-            } else {
-                self.chat
-                    .asked_here()
-                    .map(|ask| (&ask.turn, &ask.attachments))
-            };
-            let Some((id, attachments)) = next else {
-                if self.saved.on && self.doing.wake {
-                    self.doing.wake = false;
-                    self.sync_local_files(out);
-                    let message = std::mem::take(&mut self.doing.notes).join("\n\n");
-                    self.begin(None, None, message, None, out);
-                }
-                return;
-            };
-            let files = if attachments.is_empty() {
-                Ok(None)
-            } else if let Some((_, result)) = checked.take().filter(|(known, _)| known == id) {
-                result.map(Some)
-            } else {
-                self.check_files(id.clone(), attachments.clone());
-                return;
-            };
-            let (turn, text, attachments, context, voice) = if local {
-                let Some((queued, context)) = self.queue.pop_front() else {
-                    return;
-                };
-                if let Err(error) = &files {
-                    self.chat
-                        .fail_queued(std::iter::once(queued), &error.text(), out);
-                    continue;
-                }
-                (None, queued.text, queued.attachments, context, queued.voice)
-            } else {
-                let Some(ask) = self.chat.asked_here() else {
-                    return;
-                };
-                let (turn, text, context, voice) = (
-                    ask.turn.clone(),
-                    ask.text.clone(),
-                    ask.context.clone(),
-                    ask.voice,
-                );
-                self.chat.opened(&turn, None);
-                if let Some(reason) = self
-                    .refusal()
-                    .or_else(|| files.as_ref().err().map(Error::text))
-                {
-                    self.refuse(&turn, &reason, out);
-                    continue;
-                }
-                (Some(turn), text, Vec::new(), context, voice)
-            };
-            self.sync_local_files(out);
-            let mut message = self.compose(&text, context, voice);
-            if let Ok(Some(files)) = files {
-                if !message.is_empty() {
-                    message.push_str("\n\n");
-                }
-                message.push_str(&files);
-            }
-            let person = turn.is_none().then_some((text.as_str(), attachments));
-            self.begin(turn, person, message, voice, out);
-            return;
-        }
-    }
-
-    fn has_work(&self) -> bool {
-        (self.saved.on && (!self.queue.is_empty() || self.doing.wake))
-            || self.chat.asked_here().is_some()
-    }
-
-    fn refusal(&self) -> Option<crate::text::Text> {
-        if !self.saved.on {
-            return Some(text!(
-                "Dosi is off on {computer}. Turn it on in Settings there.",
-                computer = self.chat.computer()
-            ));
-        }
-        self.agent().is_none().then(|| {
-            text!(
-                "Install Claude Code, Codex, or Copilot CLI, then choose it for Dosi in Settings."
-            )
-        })
-    }
-
-    fn refuse(&mut self, turn: &str, reason: &crate::text::Text, out: &mut Output) {
-        let computer = self.chat.computer();
-        let conversation = self.chat.current(out);
-        let id = conversation.id.clone();
-        let notice = DosiItem::failure(turn, reason);
-        conversation.place(notice.clone());
-        for open in [true, false] {
-            if !open {
-                out.item(&notice);
-                self.chat.write(notice.clone(), out);
-            }
-            self.chat.append(
-                DosiRecord::Turn {
-                    conversation: id.clone(),
-                    turn: turn.to_owned(),
-                    open,
-                    computer: computer.clone(),
-                    at: conversation::now(),
-                },
-                out,
-            );
-        }
-        out.snapshot = true;
+    /// Answers a request of another device with the reason why nothing runs.
+    fn refuse(&mut self, turn: String, reason: &Text) {
+        let notice = DosiItem::failure(&turn, reason);
+        self.chat.current().place(notice.clone());
+        self.chat.append_turn(&turn, true);
+        self.chat.out.item(&notice);
+        self.chat.write(notice);
+        self.chat.append_turn(&turn, false);
+        self.chat.out.snapshot = true;
     }
 
     fn begin(
         &mut self,
+        agent: Agent,
         turn: Option<String>,
-        person: Option<(&str, Vec<crate::dosi::DosiAttachment>)>,
+        person: Option<DosiBody>,
         text: String,
         voice: Option<DosiVoice>,
-        out: &mut Output,
     ) {
-        let Some(agent) = self.agent().filter(|_| self.saved.on) else {
-            return;
-        };
         let at = conversation::now();
-        let retire = self.retire_at(at);
-        let computer = self.chat.computer();
-        let conversation = self.chat.current(out);
+        let retired = self.retire_at(at);
+        let conversation = self.chat.current();
+        let id = conversation.id.clone();
         let turn = turn.unwrap_or_else(|| Uuid::now_v7().to_string());
-        let closed = conversation.close_questions(false);
-        let earlier = conversation
-            .items()
-            .filter(|item| {
-                item.turn != turn
-                    && (!matches!(item.body, DosiBody::Person { .. } | DosiBody::Notice { .. })
-                        || matches!(
-                            item.body,
-                            DosiBody::Notice {
-                                tone: DosiTone::Fresh,
-                                ..
-                            }
-                        ))
-            })
-            .next_back();
-        let announce = retire
-            && earlier.is_some_and(|item| {
-                !matches!(
-                    item.body,
-                    DosiBody::Notice {
-                        tone: DosiTone::Fresh,
-                        ..
-                    }
-                ) && TurnTime::began(item.at).expired(at)
-            });
-        let fresh = announce.then(|| {
-            conversation.push(DosiBody::Notice {
+        let mut items = conversation.close_questions(false);
+        if retired && was_silent(conversation, &turn, at) {
+            let notice = DosiBody::Notice {
                 tone: DosiTone::Fresh,
                 text: None,
-            })
-        });
-        let person = conversation.begin(turn.clone(), person, voice);
-        let id = conversation.id.clone();
-        if retire {
+            };
+            items.push(conversation.push(Uuid::now_v7().to_string(), notice));
+        }
+        let writing = Writing::new(turn, voice);
+        items.extend(person.map(|person| writing.push(conversation, person)));
+        if retired {
             self.saved
                 .conversations
                 .retain(|saved| saved.conversation != id);
             self.save();
-            self.end_process();
         }
-        self.turns += 1;
-        self.chat.append(
-            DosiRecord::Turn {
-                conversation: id.clone(),
-                turn,
-                open: true,
-                computer,
-                at,
-            },
-            out,
-        );
-        for item in closed.into_iter().chain(fresh).chain(person) {
-            out.item(&item);
-            self.chat.write(item, out);
-        }
-        self.doing.phase = Phase::Working;
-        self.doing.ran_tool = false;
-        self.beat_later();
-        out.snapshot = true;
-        let effort = effective_effort(
-            self.saved.setup.pick(agent).effort.as_deref(),
-            voice.is_some(),
-        );
+        let shared = self.chat.book_user().is_some();
         let key = Key {
             conversation: id,
             agent,
             account: self.account(agent),
-            effort,
+            effort: effective_effort(
+                self.saved.setup.pick(agent).effort.as_deref(),
+                voice.is_some(),
+            ),
         };
-        let message = self.message(&key, &text, Some(TurnTime::began(at)));
-        let reused = self.process.as_mut().is_some_and(|running| {
-            running.key == key
-                && !running.adapter.per_turn()
-                && running
-                    .adapter
-                    .message(&message)
-                    .is_some_and(|line| running.child.write(line))
+        self.turn = Some(Turn {
+            message: String::new(),
+            text,
+            writing,
+            ran_tool: false,
+            stopping: false,
+            ends_at: None,
+            beat_at: shared.then(|| Instant::now() + BEAT),
+            unshown: Vec::new(),
+            shown_at: None,
         });
-        if reused {
-            if let Some(running) = self.process.as_mut() {
-                running.text = text;
-                running.resuming = false;
-            }
-        } else {
-            self.end_process();
-            self.launch(key, Some(message), text, out);
+        // The message counts as taken before the agent can act on it.
+        self.chat.keep_marks();
+        self.record_turn(true);
+        for item in items {
+            self.chat.out.item(&item);
+            self.chat.write(item);
+        }
+        self.chat.out.snapshot = true;
+        self.tell_agent(key, Some(TurnTime::began(at)));
+    }
+
+    /// Tells the other devices that the turn runs, or that it is over.
+    fn record_turn(&mut self, open: bool) {
+        if let Some(turn) = &self.turn {
+            let turn = turn.writing.turn().to_owned();
+            self.chat.append_turn(&turn, open);
         }
     }
 
-    fn beat_later(&self) {
-        if self.chat.book_user().is_some() {
-            self.later(
-                BEAT,
-                Run::Beat {
-                    generation: self.chat.generation(),
-                    turns: self.turns,
-                },
-            );
-        }
-    }
-
-    pub(super) fn flush(&mut self, out: &mut Output) {
-        let Some(conversation) = self.chat.conversation() else {
-            return;
-        };
-        for id in self.doing.dirty.drain(..) {
-            if let Some(item) = conversation.item(&id) {
-                out.item(item);
-            }
-        }
-    }
-
-    pub(super) fn beat(&mut self, generation: u64, turns: u64, out: &mut Output) {
-        if generation != self.chat.generation()
-            || turns != self.turns
-            || self.doing.phase == Phase::Idle
-        {
-            return;
-        }
-        let computer = self.chat.computer();
-        let Some(conversation) = self.chat.conversation() else {
-            return;
-        };
-        let Some(turn) = conversation.turn() else {
-            return;
-        };
-        let record = DosiRecord::Turn {
-            conversation: conversation.id.clone(),
-            turn: turn.to_owned(),
-            open: true,
-            computer,
-            at: conversation::now(),
-        };
-        self.chat.append(record, out);
-        self.beat_later();
-    }
-
-    pub(super) fn finish(&mut self, failed: bool, message: Option<String>, out: &mut Output) {
-        let provider = self.process.as_ref().map(|running| running.key.agent);
-        self.finish_for(provider, failed, message, out);
-    }
-
-    pub(super) fn finish_for(
-        &mut self,
-        provider: Option<Agent>,
-        failed: bool,
-        message: Option<String>,
-        out: &mut Output,
-    ) {
+    /// Ends the turn, if one runs, and after a failure the agent too.
+    pub(super) fn finish(&mut self, failed: bool, problem: Option<String>) {
+        let agent = self.process.as_ref().map(|process| process.key.agent);
         if failed {
-            self.end_process();
+            self.process = None;
         }
-        if self.doing.phase == Phase::Idle {
+        let Some(turn) = self.turn.take() else {
             return;
-        }
-        let interrupted = self.doing.phase == Phase::Stopping;
-        self.doing.phase = Phase::Idle;
-        self.doing.checking = None;
-        self.doing.preparing = None;
-        let computer = self.chat.computer();
+        };
         if let Some(id) = self.chat.conversation_id()
             && let Some(work) = self.saved.last_turn(id)
         {
             work.active = conversation::now();
             self.save();
         }
+        let computer = self.chat.computer();
         let Some(conversation) = self.chat.conversation_mut() else {
             return;
         };
-        let mut settled = conversation.settle(interrupted);
-        self.doing
-            .dirty
-            .retain(|id| !settled.iter().any(|item| item.id == *id));
-        let notice = if interrupted {
-            Some(DosiBody::Notice {
-                tone: DosiTone::Stopped,
-                text: None,
-            })
-        } else if failed {
-            let tone = message.as_deref().map_or(DosiTone::Failed, tone);
-            Some(DosiBody::Notice {
-                tone,
-                text: message.map(|message| {
-                    let text = conversation::clip(message.trim(), 2000);
-                    if tone == DosiTone::SignIn
-                        && let Some(agent) = provider
-                    {
-                        let name = agent.label();
-                        if computer.is_empty() {
-                            return format!("{name}\n{text}");
-                        }
-                        return format!("{name} · {computer}\n{text}");
-                    }
-                    text
-                }),
-            })
-        } else {
-            None
-        };
-        if let Some(body) = notice {
-            settled.push(conversation.push(body));
+        let (id, stopped) = (turn.writing.turn().to_owned(), turn.stopping);
+        let mut settled = turn.writing.settle(conversation, stopped);
+        if stopped || failed {
+            let notice = if stopped {
+                DosiBody::Notice {
+                    tone: DosiTone::Stopped,
+                    text: None,
+                }
+            } else {
+                failure(problem.as_deref(), agent, &computer)
+            };
+            settled.push(conversation.push(id.clone(), notice));
         }
-        let closing = conversation.turn().map(|turn| DosiRecord::Turn {
-            conversation: conversation.id.clone(),
-            turn: turn.to_owned(),
-            open: false,
-            computer,
-            at: conversation::now(),
-        });
-        conversation.end();
         for item in settled {
-            out.item(&item);
-            self.chat.write(item, out);
+            self.chat.out.item(&item);
+            self.chat.write(item);
         }
-        if let Some(closing) = closing {
-            self.chat.append(closing, out);
-        }
-        out.snapshot = true;
-        self.sync_files(true, out);
-        if std::mem::take(&mut self.doing.restart) {
-            self.end_process();
-        }
-        if self.has_work() {
-            self.advance(out);
-        } else if let Some(running) = self
-            .process
-            .as_ref()
-            .filter(|running| !running.adapter.per_turn())
-        {
-            self.later(
-                IDLE_LIFE,
-                Run::Idle {
-                    process: running.child.id,
-                    turns: self.turns,
-                },
-            );
+        self.chat.append_turn(&id, false);
+        self.chat.out.snapshot = true;
+        self.sync_files(turn.ran_tool);
+        self.process.take_if(|process| process.outdated);
+        if let Some(process) = &mut self.process {
+            process.rest();
         }
     }
 
-    pub(super) fn go_on(&mut self, answered: DosiItem, out: &mut Output) {
+    /// The person answered a question. The answer goes to the terminal that it is about, and to
+    /// the agent with its next message or, if only the agent can go on from it, at once.
+    pub(super) fn go_on(&mut self, answered: DosiItem) {
         if !self.saved.on {
             return;
         }
@@ -497,7 +414,7 @@ impl Engine {
                 })
                 .collect::<Vec<_>>();
             for text in &typed {
-                out.typing.push(Typing {
+                self.typing.push(Typing {
                     session: session.clone(),
                     text: format!("{text}\r"),
                 });
@@ -512,13 +429,54 @@ impl Engine {
                     .join(", then ");
                 format!("Kodosi requested {keys} in the session {session}. Delivery is unconfirmed")
             };
-            self.doing.notes.push(format!("{note}. {action}."));
+            self.notes.push(format!("{note}. {action}."));
             if own.is_empty() {
                 return;
             }
         } else {
-            self.doing.notes.push(format!("{note}."));
+            self.notes.push(format!("{note}."));
         }
-        self.doing.wake = true;
+        self.wake = true;
+    }
+}
+
+/// Whether Dosi said nothing for so long before this turn that it should say that it starts anew.
+fn was_silent(conversation: &Conversation, turn: &str, now: i64) -> bool {
+    let is_new_start = |item: &DosiItem| {
+        matches!(
+            item.body,
+            DosiBody::Notice {
+                tone: DosiTone::Fresh,
+                ..
+            }
+        )
+    };
+    conversation
+        .items()
+        .rfind(|item| {
+            let said = !matches!(item.body, DosiBody::Person { .. } | DosiBody::Notice { .. });
+            item.turn != turn && (said || is_new_start(item))
+        })
+        .is_some_and(|last| !is_new_start(last) && TurnTime::began(last.at).expired(now))
+}
+
+/// Says what went wrong, and where to sign in if that is the problem.
+fn failure(problem: Option<&str>, agent: Option<Agent>, computer: &str) -> DosiBody {
+    let problem = problem.map(|problem| conversation::clip(problem.trim(), 2000));
+    let lower = problem.as_deref().map(str::to_ascii_lowercase);
+    let signs_in = lower.is_some_and(|lower| SIGN_IN.iter().any(|word| lower.contains(word)));
+    if !signs_in {
+        return DosiBody::Notice {
+            tone: DosiTone::Failed,
+            text: problem,
+        };
+    }
+    let place = agent.map(|agent| match computer {
+        "" => format!("{}\n", agent.label()),
+        computer => format!("{} · {computer}\n", agent.label()),
+    });
+    DosiBody::Notice {
+        tone: DosiTone::SignIn,
+        text: problem.map(|problem| place.unwrap_or_default() + &problem),
     }
 }

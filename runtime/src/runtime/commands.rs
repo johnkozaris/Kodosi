@@ -196,8 +196,8 @@ impl Runtime {
             Command::RetryConnection { .. } => {
                 self.network.retry_now();
                 self.retry_views_now();
-                self.dosi_retry_now();
-                self.emit(self.dosi.snapshot());
+                self.dosi.retry_now();
+                self.emit(self.dosi_snapshot());
                 self.result(command);
             }
             Command::Lifecycle {
@@ -213,7 +213,7 @@ impl Runtime {
                 }
                 self.network.resume();
                 self.retry_views_now();
-                self.dosi_retry_now();
+                self.dosi.retry_now();
                 self.result(command);
             }
             Command::NetworkChanged { .. } => {
@@ -221,7 +221,7 @@ impl Runtime {
                 self.wakes.network_changed();
                 self.ask_wakes();
                 self.retry_views_now();
-                self.dosi_retry_now();
+                self.dosi.retry_now();
                 self.result(command);
             }
             command if command.is_dosi() => self.dosi_command(command)?,

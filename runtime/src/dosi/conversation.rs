@@ -44,8 +44,6 @@ pub(super) struct Conversation {
     entries: VecDeque<Entry>,
     withdrawn: HashSet<String>,
     writers: VecDeque<(String, String)>,
-    #[cfg(feature = "host")]
-    running: turn::Running,
 }
 
 pub(super) fn now() -> i64 {
@@ -99,8 +97,6 @@ impl Conversation {
             entries: VecDeque::new(),
             withdrawn: HashSet::new(),
             writers: VecDeque::new(),
-            #[cfg(feature = "host")]
-            running: turn::Running::default(),
         }
     }
 
@@ -274,7 +270,7 @@ impl Conversation {
         self.entries.retain_back(MAX_ITEMS);
     }
 
-    fn find(&mut self, id: &str) -> Option<&mut DosiItem> {
+    pub(super) fn item_mut(&mut self, id: &str) -> Option<&mut DosiItem> {
         self.entries
             .iter_mut()
             .rev()
@@ -288,7 +284,7 @@ impl Conversation {
         choices: Vec<String>,
     ) -> Result<DosiItem, crate::text::Text> {
         let item = self
-            .find(id)
+            .item_mut(id)
             .ok_or_else(|| text!("This question is closed."))?;
         Self::set_answer(item, choices)?;
         Ok(item.clone())
@@ -336,7 +332,7 @@ impl Conversation {
     }
 
     pub(super) fn close(&mut self, id: &str) -> Option<DosiItem> {
-        let item = self.find(id)?;
+        let item = self.item_mut(id)?;
         let DosiBody::Question { answer, .. } = &mut item.body else {
             return None;
         };
