@@ -83,7 +83,7 @@ impl Runtime {
             } => {
                 let (folder, arguments) = (PathBuf::from(folder), arguments.clone());
                 self.canvas_job(command, async move {
-                    Ok(canvas.browse(folder, arguments, session, agent).await?)
+                    Ok(canvas.browse(folder, &arguments, &session, agent).await?)
                 });
             }
             Command::CanvasDocument {
@@ -167,15 +167,16 @@ impl Runtime {
                     adblock,
                     excluded_hosts,
                     ..
-                } => browsers
-                    .use_privacy(shared_browser::Privacy {
+                } => {
+                    let privacy = shared_browser::Privacy {
                         form_predictions: *form_predictions,
                         cross_site_cookies: *cross_site_cookies,
                         adblock: *adblock,
                         excluded_hosts: excluded_hosts.clone(),
-                    })
-                    .await
-                    .map(|()| json!({})),
+                    };
+                    browsers.use_privacy(privacy).await;
+                    Ok(json!({}))
+                }
                 _ => browsers.status().await.map(|status| json!(status)),
             }
         });

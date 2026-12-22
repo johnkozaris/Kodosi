@@ -1,9 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        Arc, LazyLock,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::LazyLock,
     time::SystemTime,
 };
 
@@ -26,16 +23,18 @@ static TEMP: LazyLock<PathBuf> = LazyLock::new(|| {
     kodosi_os::fs::canonicalize(&folder).unwrap_or(folder)
 });
 
-#[derive(Clone, Default)]
-pub(super) struct Stamp(Arc<AtomicU64>);
+/// Counts the changes of a canvas, so that people see what is new to them.
+#[derive(Default)]
+pub(super) struct Stamp(u64);
 
 impl Stamp {
-    pub(super) fn next(&self) -> u64 {
-        self.0.fetch_add(1, Ordering::Relaxed) + 1
+    pub(super) const fn next(&mut self) -> u64 {
+        self.0 += 1;
+        self.0
     }
 
-    pub(super) fn now(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
+    pub(super) const fn now(&self) -> u64 {
+        self.0
     }
 }
 
@@ -229,6 +228,7 @@ pub(super) struct Files {
     pages: PathBuf,
     items: Vec<Item>,
     snapshot: Option<Snapshot>,
+    pub(super) stamp: Stamp,
 }
 
 pub(super) async fn examine_all(paths: Vec<PathBuf>) -> Result<Vec<Examined>, Text> {
@@ -245,6 +245,7 @@ impl Files {
             pages: folder.to_owned(),
             items: Vec::new(),
             snapshot: None,
+            stamp: Stamp::default(),
         }
     }
 
@@ -315,7 +316,7 @@ impl Files {
         (paths, preferred)
     }
 
-    pub(super) async fn show(&mut self, files: Vec<Examined>, stamp: &Stamp) -> Showing {
+    pub(super) async fn show(&mut self, files: Vec<Examined>) -> Showing {
         let mut shown = Vec::new();
         for Examined {
             path,
@@ -326,7 +327,7 @@ impl Files {
         } in files
         {
             let key = key_of(&path);
-            let changed = stamp.next();
+            let changed = self.stamp.next();
             let mut item = match self
                 .items
                 .iter()
@@ -356,39 +357,35 @@ impl Files {
             item.forget().await;
             dropped.push(item.listed.name);
         }
-        if shown.len() > 1
+        if let [first, _, ..] = shown.as_slice()
             && let Some(item) = self
                 .items
                 .iter_mut()
-                .find(|item| item.listed.key == shown[0].key)
+                .find(|item| item.listed.key == first.key)
         {
-            item.listed.changed = stamp.next();
+            item.listed.changed = self.stamp.next();
         }
         self.forget_unlisted_snapshot();
         Showing { shown, dropped }
     }
 
-    pub(super) async fn restore(
-        &mut self,
-        paths: Vec<String>,
-        preferred: Option<usize>,
-        stamp: &Stamp,
-    ) {
+    pub(super) async fn restore(&mut self, paths: Vec<String>, preferred: Option<usize>) {
         for key in paths.into_iter().take(MOST_ITEMS).rev() {
             let path = PathBuf::from(&key);
             let Some(kind) = kind_of(&path) else { continue };
             if !self.contains(&key) {
-                let item = self.item(path, key, kind, stamp.next()).await;
+                let changed = self.stamp.next();
+                let item = self.item(path, key, kind, changed).await;
                 self.items.insert(0, item);
             }
         }
-        self.check(stamp).await;
+        self.check().await;
         self.prune().await;
         if let Some(index) = preferred
             && let Some(item) = self.items.get_mut(index)
             && !item.listed.missing
         {
-            item.listed.changed = stamp.next();
+            item.listed.changed = self.stamp.next();
         }
     }
 
@@ -414,10 +411,11 @@ impl Files {
         }
     }
 
-    pub(super) async fn check(&mut self, stamp: &Stamp) -> Checked {
+    pub(super) async fn check(&mut self) -> Checked {
         let mut any = false;
         let mut changed = Vec::new();
-        for item in &mut self.items {
+        let Self { items, stamp, .. } = self;
+        for item in items {
             match item.inspect().await {
                 None if !item.listed.missing => {
                     item.listed.missing = true;
@@ -468,7 +466,6 @@ impl Files {
         revision: u64,
         offset: u64,
         preview: bool,
-        stamp: &Stamp,
     ) -> Result<CanvasAnswer, Text> {
         let item = self
             .items
@@ -492,7 +489,7 @@ impl Files {
                 .as_ref()
                 .is_some_and(|previous| previous != &digest)
             {
-                item.revise(stamp.next());
+                item.revise(self.stamp.next());
                 item.listed.bytes = seen.bytes;
                 item.listed.view = view;
                 item.seen = Some(seen);

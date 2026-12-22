@@ -4,12 +4,11 @@ use base64::Engine as _;
 
 use super::{
     Canvas, CanvasAnswer, CanvasHandle, CanvasOpen, CanvasRequest, PART_BYTES, browser_agent,
-    files::{Files, Showing, Stamp, examine_all},
+    files::{Files, examine_all},
 };
-use crate::text::Text;
 
-async fn show(files: &mut Files, paths: Vec<PathBuf>, stamp: &Stamp) -> Result<Showing, Text> {
-    Ok(files.show(examine_all(paths).await?, stamp).await)
+async fn show(files: &mut Files, paths: Vec<PathBuf>) {
+    files.show(examine_all(paths).await.unwrap()).await;
 }
 
 #[test]
@@ -135,16 +134,13 @@ async fn interleaving_files_cannot_splice_different_versions_of_one_page() {
     let other = folder.path().join("other.html");
     std::fs::write(&page, vec![b'a'; PART_BYTES + 1]).unwrap();
     std::fs::write(&other, b"other").unwrap();
-    let stamp = Stamp::default();
     let mut files = Files::new(folder.path());
-    show(&mut files, vec![page.clone(), other], &stamp)
-        .await
-        .unwrap();
+    show(&mut files, vec![page.clone(), other]).await;
     let items = files.items();
     let (a, b) = (&items[1], &items[0]);
     let read = async |files: &mut Files, item: &super::CanvasItem, offset| {
         files
-            .read(&item.key, item.revision, offset, false, &stamp)
+            .read(&item.key, item.revision, offset, false)
             .await
             .unwrap()
     };
@@ -166,7 +162,7 @@ async fn interleaving_files_cannot_splice_different_versions_of_one_page() {
     let current = &files.items()[1];
     assert_eq!(current.revision, revision);
     assert_eq!(current.bytes, (PART_BYTES + 2) as u64);
-    assert!(files.check(&stamp).await.changed.is_empty());
+    assert!(files.check().await.changed.is_empty());
     let CanvasAnswer::Part { data, .. } = read(&mut files, current, 0).await else {
         panic!("expected the new page");
     };
@@ -185,23 +181,19 @@ async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original
     let other = folder.path().join("old.html");
     std::fs::write(&other, b"older").unwrap();
     std::fs::write(&page, b"first").unwrap();
-    let stamp = Stamp::default();
     let mut files = Files::new(folder.path());
-    show(&mut files, vec![other, page.clone()], &stamp)
-        .await
-        .unwrap();
+    show(&mut files, vec![other, page.clone()]).await;
     std::fs::write(&page, b"edited").unwrap();
-    files.check(&stamp).await;
+    files.check().await;
     let (paths, preferred) = files.saved();
     drop(files);
     std::fs::remove_file(&page).unwrap();
 
-    let stamp = Stamp::default();
     let mut restored = Files::new(folder.path());
-    restored.restore(paths.clone(), preferred, &stamp).await;
+    restored.restore(paths.clone(), preferred).await;
     let read = async |files: &mut Files, item: &super::CanvasItem| {
         let CanvasAnswer::Part { data, .. } = files
-            .read(&item.key, item.revision, 0, false, &stamp)
+            .read(&item.key, item.revision, 0, false)
             .await
             .unwrap()
         else {
@@ -224,7 +216,7 @@ async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original
     assert_eq!(read(&mut restored, &item).await, b"edited");
     assert!(!page.exists());
     std::fs::write(&page, b"newest").unwrap();
-    let changed = restored.check(&stamp).await;
+    let changed = restored.check().await;
     let current = &restored.items()[0];
     assert_eq!(changed.changed, [item.key]);
     assert!(current.recovered_path.is_none());
@@ -238,19 +230,18 @@ async fn a_temporary_page_belongs_only_to_the_canvas_that_kept_it() {
     let path = folder.path().join("report.html");
     let first = folder.path().join("first");
     let second = folder.path().join("second");
-    let stamp = Stamp::default();
     let mut files = Files::new(&first);
     std::fs::write(&path, b"private").unwrap();
-    show(&mut files, vec![path.clone()], &stamp).await.unwrap();
+    show(&mut files, vec![path.clone()]).await;
     let key = files.items()[0].key.clone();
     std::fs::remove_file(&path).unwrap();
     let mut other = Files::new(&second);
-    other.restore(vec![key.clone()], None, &stamp).await;
+    other.restore(vec![key.clone()], None).await;
     assert!(other.items()[0].missing);
 
     files.remove(std::slice::from_ref(&key)).await;
     let mut restored = Files::new(&first);
-    restored.restore(vec![key], None, &stamp).await;
+    restored.restore(vec![key], None).await;
     assert!(restored.items()[0].missing);
 }
 
