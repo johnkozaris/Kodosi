@@ -2,46 +2,25 @@ import KodosiBridge
 import SwiftUI
 
 public struct DeviceTrustChoices: View {
-    public struct Actions {
-        let scan: (() -> Void)?
-        let request: () -> Void
-        let cancelRequest: () -> Void
-        let recover: (String) -> Void
-        let startFresh: () -> Void
-        let stopStartingFresh: () -> Void
-        let signInAgain: () -> Void
-        let retry: () -> Void
-
-        public init(
-            scan: (() -> Void)? = nil,
-            request: @escaping () -> Void, cancelRequest: @escaping () -> Void, recover: @escaping (String) -> Void,
-            startFresh: @escaping () -> Void, stopStartingFresh: @escaping () -> Void,
-            signInAgain: @escaping () -> Void, retry: @escaping () -> Void,
-        ) {
-            self.scan = scan
-            self.request = request
-            self.cancelRequest = cancelRequest
-            self.recover = recover
-            self.startFresh = startFresh
-            self.stopStartingFresh = stopStartingFresh
-            self.signInAgain = signInAgain
-            self.retry = retry
-        }
-    }
-
     @Environment(\.theme) private var theme
     @State private var confirmingReset = false
     @State private var enteringRecoveryKey = false
     @State private var recoveryKey = ""
     @FocusState private var keyFocused: Bool
+    let account: AccountStore
     let trust: DeviceTrust
     let device: String
-    let actions: Actions
+    let scan: (() -> Void)?
+    let signInAgain: () -> Void
 
-    public init(trust: DeviceTrust, device: String, actions: Actions) {
+    public init(
+        account: AccountStore, trust: DeviceTrust, device: String, scan: (() -> Void)? = nil, signInAgain: @escaping () -> Void,
+    ) {
+        self.account = account
         self.trust = trust
         self.device = device
-        self.actions = actions
+        self.scan = scan
+        self.signInAgain = signInAgain
     }
 
     public var body: some View {
@@ -53,7 +32,7 @@ public struct DeviceTrustChoices: View {
         .confirmationDialog(
             Text("Start fresh on this \(device)?", bundle: .module), isPresented: $confirmingReset, titleVisibility: .visible,
         ) {
-            Button(role: .destructive, action: actions.startFresh) { Text("Start fresh", bundle: .module) }
+            Button(role: .destructive, action: account.startFresh) { Text("Start fresh", bundle: .module) }
                 .accessibilityIdentifier("deviceTrust.confirmReset")
         } message: {
             Text("""
@@ -70,7 +49,7 @@ public struct DeviceTrustChoices: View {
         switch trust {
         case .choose:
             VStack(spacing: 12) {
-                if let scan = actions.scan {
+                if let scan {
                     Button(action: scan) {
                         Label {
                             Text("Scan the code on your computer", bundle: .module).trustLabel()
@@ -82,10 +61,10 @@ public struct DeviceTrustChoices: View {
                     .buttonStyle(.kodosi(.primary, size: .large))
                     .accessibilityIdentifier("deviceTrust.scan")
                 }
-                Button(action: actions.request) {
+                Button(action: account.requestDeviceApproval) {
                     Text("Approve from another device", bundle: .module).trustLabel().frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.kodosi(actions.scan == nil ? .primary : .secondary, size: .large))
+                .buttonStyle(.kodosi(scan == nil ? .primary : .secondary, size: .large))
                 .accessibilityIdentifier("deviceTrust.request")
                 ZStack {
                     if enteringRecoveryKey {
@@ -122,14 +101,14 @@ public struct DeviceTrustChoices: View {
                 }
                 VerificationCode(code: code, identifier: "deviceTrust.code")
                 ProgressCaption(text: String(localized: "Waiting for approval", bundle: .module))
-                Button(action: actions.cancelRequest) { Text("Cancel request", bundle: .module) }
+                Button(action: account.cancelDeviceApproval) { Text("Cancel request", bundle: .module) }
                     .buttonStyle(.kodosi(.ghost))
                     .accessibilityIdentifier("deviceTrust.cancelRequest")
             }
         case .joining:
             VStack(spacing: 14) {
                 ProgressCaption(text: String(localized: "Waiting for your computer", bundle: .module))
-                Button(action: actions.cancelRequest) { Text("Cancel request", bundle: .module) }
+                Button(action: account.cancelDeviceApproval) { Text("Cancel request", bundle: .module) }
                     .buttonStyle(.kodosi(.ghost))
                     .accessibilityIdentifier("deviceTrust.cancelRequest")
             }
@@ -149,12 +128,12 @@ public struct DeviceTrustChoices: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("deviceTrust.waiting")
-                Button(action: actions.startFresh) {
+                Button(action: account.startFresh) {
                     Text("Start fresh", bundle: .module).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.kodosi(.primary, size: .large))
                 .accessibilityIdentifier("deviceTrust.startFresh")
-                Button(action: actions.stopStartingFresh) { Text("Do not start fresh", bundle: .module) }
+                Button(action: account.stopReset) { Text("Do not start fresh", bundle: .module) }
                     .buttonStyle(.kodosi(.ghost))
                     .accessibilityIdentifier("deviceTrust.stopReset")
             }
@@ -163,10 +142,10 @@ public struct DeviceTrustChoices: View {
                 ErrorNote(message: message)
                     .accessibilityIdentifier("deviceTrust.error")
                 HStack(spacing: 10) {
-                    Button(action: actions.signInAgain) { Text("Sign in again", bundle: .module) }
+                    Button(action: signInAgain) { Text("Sign in again", bundle: .module) }
                         .buttonStyle(.kodosi(.secondary))
                         .accessibilityIdentifier("deviceTrust.signInAgain")
-                    Button(action: actions.retry) { Text("Try again", bundle: .module) }
+                    Button(action: account.chooseTrust) { Text("Try again", bundle: .module) }
                         .buttonStyle(.kodosi(.primary))
                         .accessibilityIdentifier("deviceTrust.retry")
                 }
@@ -227,9 +206,7 @@ public struct DeviceTrustChoices: View {
     }
 
     private func recover() {
-        let key = recoveryKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return }
-        actions.recover(key)
+        account.useRecoveryKey(recoveryKey)
         recoveryKey = ""
     }
 }

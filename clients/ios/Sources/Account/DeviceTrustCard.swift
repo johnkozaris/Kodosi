@@ -25,13 +25,8 @@ struct DeviceTrustCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } trail: {
-            let account = model.account
-            DeviceTrustChoices(trust: trust, device: ThisDevice.name, actions: .init(
-                scan: { scanning = true },
-                request: account.requestDeviceApproval, cancelRequest: account.cancelDeviceApproval,
-                recover: account.useRecoveryKey, startFresh: account.startFresh, stopStartingFresh: account.stopReset,
-                signInAgain: account.restartSignIn, retry: account.chooseTrust,
-            ))
+            DeviceTrustChoices(account: model.account, trust: trust, device: ThisDevice.name, scan: { scanning = true },
+                               signInAgain: model.account.restartSignIn)
         }
         .sheet(isPresented: $scanning) {
             CodeScanSheet(title: "Scan the code", scan: CodeScan(

@@ -56,27 +56,18 @@ struct GeneralSettingsView: View {
         @Bindable var settings = deps.settings
         VStack(alignment: .leading, spacing: 22) {
             ListGroup(title: "Look") {
-                ListRow(String(localized: "Appearance")) {
-                    SegmentedPill(selection: $themePreference, options: [
-                        SegmentOption(value: .system, title: String(localized: "Auto")),
-                        SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
-                        SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
-                    ], compact: true, identifier: "settings.appearance")
-                        .fittingSettingsRow("Appearance")
-                }
-                ListRow(String(localized: "Text size")) {
-                    SegmentedPill(selection: $textSize, options: TextSize.allCases.map {
-                        SegmentOption(value: $0.rawValue, title: $0.label)
-                    }, compact: true, identifier: "settings.textSize")
-                        .fittingSettingsRow("Text size")
-                }
-                ListRow(String(localized: "App font")) {
-                    SegmentedPill(selection: $appFont, options: [
-                        SegmentOption(value: AppFont.system.rawValue, title: String(localized: "System")),
-                        SegmentOption(value: AppFont.kodosi.rawValue, title: "Kodosi"),
-                    ], compact: true, identifier: "settings.appFont")
-                        .fittingSettingsRow("App font")
-                }
+                ChoiceSetting(String(localized: "Appearance"), selection: $themePreference, options: [
+                    SegmentOption(value: .system, title: String(localized: "Auto")),
+                    SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
+                    SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
+                ], identifier: "settings.appearance")
+                ChoiceSetting(String(localized: "Text size"), selection: $textSize, options: TextSize.allCases.map {
+                    SegmentOption(value: $0.rawValue, title: $0.label)
+                }, identifier: "settings.textSize")
+                ChoiceSetting(String(localized: "App font"), selection: $appFont, options: [
+                    SegmentOption(value: AppFont.system.rawValue, title: String(localized: "System")),
+                    SegmentOption(value: AppFont.kodosi.rawValue, title: "Kodosi"),
+                ], identifier: "settings.appFont")
                 SwitchRow(String(localized: "Reduce motion"), subtitle: systemReducesMotion ? String(localized: "On in System Settings") : nil,
                           isOn: systemReducesMotion ? .constant(true) : $reducesMotion)
                     .disabled(systemReducesMotion)

@@ -22,6 +22,33 @@ public extension View {
     func asksBeforeBlocking(_ person: Binding<PersonEntry?>) -> some View {
         modifier(BlockQuestion(person: person))
     }
+
+    /// Asks before it ends a friendship.
+    func asksBeforeRemoving(_ friend: Binding<FriendEntry?>) -> some View {
+        modifier(FriendRemovalQuestion(friend: friend))
+    }
+}
+
+public extension PeopleStore {
+    var facts: String {
+        guard loaded, !friends.isEmpty || !incoming.isEmpty else { return "" }
+        let count = Counted.friends(friends.count)
+        return incoming.isEmpty ? count : count + " · " + String(localized: "\(incoming.count) waiting")
+    }
+}
+
+private struct FriendRemovalQuestion: ViewModifier {
+    @Environment(AppCore.self) private var app
+    @Binding var friend: FriendEntry?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Remove \(friend?.personName ?? "")?", item: $friend, titleVisibility: .visible) { friend in
+            Button("Remove", role: .destructive) { app.people.remove(friend) }
+                .accessibilityIdentifier("people.confirmRemove")
+        } message: { _ in
+            Text("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
+        }
+    }
 }
 
 private struct BlockQuestion: ViewModifier {

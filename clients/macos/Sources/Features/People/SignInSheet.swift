@@ -19,7 +19,7 @@ struct SignInSheet: View {
             }
             SignInTrack(
                 completed: steps, working: deps.account.stage.isPending,
-                device: String(localized: "This Mac"), symbol: .computerMac,
+                device: ThisDevice.title, symbol: .computerMac,
             )
             Group {
                 switch deps.account.stage {
@@ -31,7 +31,8 @@ struct SignInSheet: View {
                                 .buttonStyle(.kodosi(.ghost, size: .small)).accessibilityIdentifier("signIn.open")
                         }
                     }
-                case let .trustingDevice(trust): DeviceTrustView(trust: trust)
+                case let .trustingDevice(trust):
+                    DeviceTrustChoices(account: deps.account, trust: trust, device: ThisDevice.name, signInAgain: deps.restartSignIn)
                 case let .failed(message, _): ErrorNote(message: message).accessibilityIdentifier("signIn.error")
                 case .signedIn:
                     VStack(spacing: 6) {

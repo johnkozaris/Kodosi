@@ -48,12 +48,9 @@ public final class CommandSink {
         }
     }
 
-    /// Says what went wrong, unless the person gave it up themselves or Kodosi asks again by itself.
+    /// Says what went wrong.
     public func report(_ error: any Error) {
-        switch error {
-        case is CancellationError, RuntimeError.declined, RuntimeError.refresh: return
-        default: onFailure(error.localizedDescription)
-        }
+        if !RuntimeError.isSilent(error) { onFailure(error.localizedDescription) }
     }
 
     /// Does what the person asked for, and says what went wrong.

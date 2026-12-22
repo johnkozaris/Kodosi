@@ -85,6 +85,14 @@ public enum RuntimeError: LocalizedError, Equatable {
         }
     }
 
+    /// The person gave it up themselves, or Kodosi asks again by itself.
+    static func isSilent(_ error: any Error) -> Bool {
+        switch error {
+        case is CancellationError, RuntimeError.declined, RuntimeError.refresh: true
+        default: false
+        }
+    }
+
     /// The app stopped waiting, for another account or because it fell behind.
     public static func gaveUp(_ error: any Error) -> Bool {
         [.accountChanged, .timedOut].contains(error as? RuntimeError)

@@ -1,13 +1,15 @@
 import Foundation
 import KodosiBridge
 
-struct DeviceLabels {
+/// Names that tell the person's devices apart, also when several have the same one.
+@MainActor
+public struct DeviceLabels {
     private let devices: [String: String]
     private let requests: [String: String]
     private let ambiguousRequests: Set<String>
 
-    init(account: AccountStore, hosts: [RuntimeSession]) {
-        let here = String(localized: "This Mac")
+    public init(account: AccountStore, hosts: [RuntimeSession]) {
+        let here = ThisDevice.title
         var names: [String: String] = [:]
         for host in hosts where host.kind == .remote {
             if let id = host.hostDeviceId, names[id] == nil || host.hostName != nil {
@@ -30,19 +32,19 @@ struct DeviceLabels {
         ambiguousRequests = enrolledNames.union(pending.compactMap { id, name in requestLabels[id] != name ? Self.key(name) : nil })
     }
 
-    func device(_ target: MyDeviceEntry) -> String {
+    public func device(_ target: MyDeviceEntry) -> String {
         devices[target.id] ?? target.title
     }
 
-    func host(_ target: RuntimeSession) -> String {
+    public func host(_ target: RuntimeSession) -> String {
         target.kind == .remote ? target.hostDeviceId.flatMap { devices[$0] } ?? target.hostLabel : target.hostLabel
     }
 
-    func request(_ target: DeviceLinkRequest) -> String {
+    public func request(_ target: DeviceLinkRequest) -> String {
         requests[target.id] ?? target.deviceLabel
     }
 
-    func needsCodeContext(_ name: String) -> Bool {
+    public func needsCodeContext(_ name: String) -> Bool {
         ambiguousRequests.contains(Self.key(name))
     }
 
@@ -67,7 +69,7 @@ struct DeviceLabels {
     }
 }
 
-extension AppDependencies {
+public extension AppCore {
     var deviceLabels: DeviceLabels {
         DeviceLabels(account: account, hosts: sessions.entries + dosi.canvases)
     }

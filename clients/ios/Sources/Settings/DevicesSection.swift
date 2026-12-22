@@ -14,9 +14,6 @@ struct DevicesSection: View {
     var body: some View {
         if account.localDeviceEnrolled, let reset = account.otherDeviceReset {
             StartFreshRequest(reset: reset, stop: account.stopReset)
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .raised(Radius.xl, fill: theme.colors.raised)
         }
         if !account.orderedDevices.isEmpty {
             ListGroup(title: "Your devices") {
@@ -28,15 +25,9 @@ struct DevicesSection: View {
         if account.localDeviceEnrolled {
             ListGroup {
                 ForEach(account.deviceRequests) { request in
-                    Button { approving = true } label: {
-                        ListRow(request.deviceLabel, subtitle: String(localized: "Waiting for approval"),
-                                symbol: .pair, tint: TileTint.graphite)
-                        {
-                            StatusSign(form: .hand)
-                        }
-                    }
-                    .buttonStyle(ListRowButtonStyle())
-                    .accessibilityIdentifier("settings.devices.request.\(request.requestId)")
+                    Button { approving = true } label: { DeviceRequestRow(request) }
+                        .buttonStyle(ListRowButtonStyle())
+                        .accessibilityIdentifier("settings.devices.request.\(request.requestId)")
                 }
                 Button { approving = true } label: {
                     ListRow(String(localized: "Add a device"), subtitle: String(localized: "Scan or type the code on the new device"),
@@ -58,7 +49,7 @@ struct DevicesSection: View {
 struct DeviceRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
-    @State private var confirmingRemoval = false
+    @State private var removing: MyDeviceEntry?
     let device: MyDeviceEntry
 
     private var account: AccountStore {
@@ -93,9 +84,10 @@ struct DeviceRow: View {
     }
 
     var body: some View {
+        let name = model.deviceLabels.device(device)
         if let power, !isThisDevice {
             NavigationLink(value: ComputerRoute(deviceId: device.deviceId)) {
-                ListRow(device.title, subtitle: subtitle, symbol: .computer(power.system), tint: TileTint.graphite) {
+                ListRow(name, subtitle: subtitle, symbol: .computer(power.system), tint: TileTint.graphite) {
                     if let busy = power.busy {
                         Text(verbatim: busy.label).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                             .accessibilityIdentifier("settings.devices.busy.\(device.deviceId)")
@@ -107,30 +99,25 @@ struct DeviceRow: View {
             .buttonStyle(ListRowButtonStyle())
             .accessibilityIdentifier("settings.devices.open.\(device.deviceId)")
         } else {
-            ListRow(device.title, subtitle: subtitle, symbol: device.recoveryKey ? .key : isThisDevice ? .phone : .pair,
+            ListRow(name, subtitle: subtitle, symbol: device.recoveryKey ? .key : isThisDevice ? .phone : .pair,
                     tint: isThisDevice ? TileTint.orange : TileTint.graphite)
             {
                 if removable {
-                    Button("Remove…") { confirmingRemoval = true }
+                    Button("Remove…") { removing = device }
                         .buttonStyle(.kodosi(.ghost, size: .small))
-                        .accessibilityLabel(Text("Remove \(device.title)"))
+                        .accessibilityLabel(Text("Remove \(name)"))
                         .accessibilityIdentifier("settings.devices.remove.\(device.deviceId)")
                 }
             }
             .wholeSubtitle()
             .contextMenu {
                 if removable {
-                    Button(role: .destructive) { confirmingRemoval = true } label: {
+                    Button(role: .destructive) { removing = device } label: {
                         Label("Remove…", icon: .minusCircle)
                     }
                 }
             }
-            .confirmationDialog(Text("Remove \(device.title)?"), isPresented: $confirmingRemoval, titleVisibility: .visible) {
-                Button("Remove", role: .destructive) { account.revokeDevice(device) }
-                    .accessibilityIdentifier("settings.devices.confirmRemove")
-            } message: {
-                Text(device.removalMessage(hasRecoveryKey: account.hasRecoveryKey))
-            }
+            .asksBeforeRemoving($removing)
         }
     }
 }

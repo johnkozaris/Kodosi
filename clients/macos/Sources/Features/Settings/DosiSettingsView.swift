@@ -37,7 +37,7 @@ struct DosiSettingsView: View {
                     SegmentedPill(selection: Binding(get: { agent }, set: { choose(.tab($0)) }),
                                   options: installed.map { SegmentOption(value: $0.agent, title: AgentKind(program: $0.agent).label) },
                                   compact: true, identifier: "settings.dosi.agent")
-                        .fittingSettingsRow("Agents")
+                        .fitting(String(localized: "Agents"))
                 }
             }
             ListGroup {

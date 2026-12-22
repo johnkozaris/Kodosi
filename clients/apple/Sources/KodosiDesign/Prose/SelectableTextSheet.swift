@@ -47,34 +47,19 @@ final class SelectedWords {
         }
 
         public var body: some View {
-            NavigationStack {
-                SelectableText(text: text, selection: selection, open: open)
-                    .padding(.horizontal, 16)
-                    .background(theme.colors.surface)
-                    .navigationTitle(Text("Select text", bundle: .module))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            IconButton(title: "Done", bundle: .module, symbol: .close, identifier: "text.select.done", size: 32) {
-                                dismiss()
-                            }
-                        }
-                        .sharedBackgroundVisibility(.hidden)
-                        if let quote {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button {
-                                    let words = selection.words
-                                    if !words.isEmpty { quote(words) }
-                                    dismiss()
-                                } label: { Text("Quote selection", bundle: .module) }
-                                    .disabled(selection.isEmpty)
-                            }
-                        }
+            SelectableText(text: text, selection: selection, open: open)
+                .padding(.horizontal, 16)
+                .sheetPage(Text("Select text", bundle: .module), detents: [.medium, .large], leave: .close("text.select.done")) {
+                    if let quote {
+                        Button {
+                            let words = selection.words
+                            if !words.isEmpty { quote(words) }
+                            dismiss()
+                        } label: { Text("Quote selection", bundle: .module) }
+                            .disabled(selection.isEmpty)
                     }
-            }
-            .presentationDetents([.medium, .large])
-            .kodosiSheet()
-            .onDisappear { afterDismiss?() }
+                }
+                .onDisappear { afterDismiss?() }
         }
 
         private func open(_ url: URL) {

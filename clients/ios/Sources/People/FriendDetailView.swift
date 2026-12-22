@@ -40,7 +40,7 @@ private struct FriendDetailList: View {
     @Environment(\.theme) private var theme
     @Environment(\.openRoute) private var openRoute
     @Environment(\.personActions) private var personActions
-    @State private var confirmingRemoval = false
+    @State private var removing: FriendEntry?
     let friend: FriendEntry
 
     private var people: PeopleStore {
@@ -108,7 +108,7 @@ private struct FriendDetailList: View {
                     }
                 }
                 ListGroup {
-                    Button { confirmingRemoval = true } label: {
+                    Button { removing = friend } label: {
                         ListRow(String(localized: "Remove friend"), symbol: .personRemove, tint: TileTint.red,
                                 titleColor: theme.colors.danger)
                     }
@@ -128,12 +128,7 @@ private struct FriendDetailList: View {
                     .disabled(people.isBusy(friend.handle))
                     .accessibilityIdentifier("people.detail.report")
                 }
-                .confirmationDialog(Text("Remove \(friend.personName)?"), isPresented: $confirmingRemoval, titleVisibility: .visible) {
-                    Button("Remove", role: .destructive) { people.remove(friend) }
-                        .accessibilityIdentifier("people.detail.confirmRemove")
-                } message: {
-                    Text("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
-                }
+                .asksBeforeRemoving($removing)
             }
             .settingsPage()
         }

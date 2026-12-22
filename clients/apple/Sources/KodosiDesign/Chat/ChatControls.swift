@@ -201,36 +201,10 @@ struct ChatUsage: View {
             @ContentBuilder content: @escaping () -> some View,
         ) -> some View {
             sheet(isPresented: isPresented) {
-                FactSheet(title: title, identifier: identifier, content: content)
-                    .presentationDetents(detents)
-                    .kodosiSheet()
-            }
-        }
-    }
-
-    private struct FactSheet<Content: View>: View {
-        @Environment(\.theme) private var theme
-        @Environment(\.dismiss) private var dismiss
-        let title: Text
-        let identifier: String
-        @ContentBuilder let content: () -> Content
-
-        var body: some View {
-            NavigationStack {
                 content()
                     .lineLimit(nil)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(theme.colors.surface)
-                    .navigationTitle(title)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            IconButton(title: "Done", bundle: .module, symbol: .close, identifier: "\(identifier).done", size: 32) {
-                                dismiss()
-                            }
-                        }
-                        .sharedBackgroundVisibility(.hidden)
-                    }
+                    .sheetPage(title, detents: detents, leave: .close("\(identifier).done"))
             }
         }
     }

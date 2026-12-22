@@ -40,96 +40,54 @@ private struct ProjectTaskComposer: View {
     @Environment(\.dismiss) private var dismiss
     let projectId: String
     @State private var draft = ProjectTaskDraft()
-    @State private var busy = false
-    @State private var failure: String?
-    @State private var added = 0
+    @State private var adding = Attempt()
     @FocusState private var focused: Bool
 
     var body: some View {
-        let linkable = model.projects.snapshots[projectId]?.repositories ?? []
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
-                            Image(icon: .add).font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(focused ? theme.colors.accentStrong : theme.colors.inkFaint)
-                            TextField("Add a task", text: $draft.title, axis: .vertical)
-                                .textFieldStyle(.plain)
-                                .tint(theme.colors.accent)
-                                .lineLimit(1 ... 3)
-                                .appTextStyle(.callout)
-                                .focused($focused)
-                                .accessibilityIdentifier("project.task.title")
-                        }
-                        ProjectTaskContext(draft: $draft, repositories: linkable)
-                    }
-                    .padding(14)
-                    .raised(Radius.xl, elevation: focused ? .lifted : .resting)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
-                            .strokeBorder(theme.colors.accent.opacity(focused ? 0.5 : 0), lineWidth: 1.5)
-                    }
-                    .animation(theme.motion.hover, value: focused)
-                    if let failure {
-                        ErrorNote(message: failure).transition(AnyTransition.rise)
-                    }
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(icon: .add).font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(focused ? theme.colors.accentStrong : theme.colors.inkFaint)
+                    TextField("Add a task", text: $draft.title, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .tint(theme.colors.accent)
+                        .lineLimit(1 ... 3)
+                        .appTextStyle(.callout)
+                        .focused($focused)
+                        .accessibilityIdentifier("project.task.title")
                 }
-                .padding(20)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
-                .animation(theme.motion.spring, value: failure)
+                ProjectTaskContext(draft: $draft, repositories: model.projects.snapshots[projectId]?.repositories ?? [])
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(theme.colors.surface)
-            .navigationTitle("New task")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .buttonStyle(.kodosi(.ghost, size: .small))
-                        .fixedSize()
-                        .disabled(busy)
-                        .accessibilityIdentifier("project.task.cancel")
-                }
-                .sharedBackgroundVisibility(.hidden)
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(action: create) {
-                        Text(busy ? "Adding…" : "Add").shimmer(busy)
-                    }
-                    .buttonStyle(.kodosi(.primary, size: .small))
-                    .fixedSize()
-                    .disabled(!draft.canCreate || busy)
-                    .accessibilityIdentifier("project.task.create")
-                }
-                .sharedBackgroundVisibility(.hidden)
+            .padding(14)
+            .raised(Radius.xl, elevation: focused ? .lifted : .resting)
+            .overlay {
+                RoundedRectangle(cornerRadius: Radius.xl, style: .continuous)
+                    .strokeBorder(theme.colors.accent.opacity(focused ? 0.5 : 0), lineWidth: 1.5)
+            }
+            .animation(theme.motion.hover, value: focused)
+            if let failure = adding.failure {
+                ErrorNote(message: failure).transition(AnyTransition.rise)
             }
         }
-        .presentationDetents([.medium, .large])
-        .kodosiSheet()
-        .interactiveDismissDisabled(busy)
-        .sensoryFeedback(.success, trigger: added)
+        .animation(theme.motion.spring, value: adding.failure)
+        .sheetPage(Text("New task"), width: 640, detents: [.medium, .large], leave: .cancel("project.task.cancel", busy: adding.running)) {
+            Button(action: create) {
+                Text(adding.running ? "Adding…" : "Add").shimmer(adding.running)
+            }
+            .disabled(!draft.canCreate || adding.running)
+            .accessibilityIdentifier("project.task.create")
+        }
+        .sensoryFeedback(.success, trigger: adding.done)
         .onAppear { focused = true }
     }
 
     private func create() {
         let submitted = draft
-        guard submitted.canCreate, !busy else { return }
-        busy = true
-        failure = nil
-        let projects = model.projects
-        let projectId = projectId
-        Task {
-            defer { busy = false }
-            do {
-                try await projects.createTask(submitted, in: projectId)
-                added += 1
-                if draft == submitted { dismiss() }
-            } catch is CancellationError {
-                return
-            } catch {
-                failure = error.localizedDescription
-            }
+        guard submitted.canCreate else { return }
+        adding.run { [projects = model.projects] in
+            try await projects.createTask(submitted, in: projectId)
+            if draft == submitted { dismiss() }
         }
     }
 }

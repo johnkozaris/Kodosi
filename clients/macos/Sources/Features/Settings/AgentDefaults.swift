@@ -32,33 +32,18 @@ struct AgentDefaults: View {
             }
             if info.chat {
                 let face = SessionFace(chat: plan.chat)
-                ModeSetting(
-                    title: String(localized: "Opens in"), detail: face.opening(ownChat: info.ownChat),
-                    options: [SessionFace.terminal, .chat].map { SegmentOption(value: $0 == .chat, title: $0.label) },
-                    current: plan.chat, identifier: "settings.agents.view",
-                ) { chat in
-                    choosePick { $0.chat = chat }
-                }
+                ChoiceSetting(String(localized: "Opens in"), subtitle: face.opening(ownChat: info.ownChat), selection: picked(plan.chat) { $0.chat = $1 },
+                              options: [SessionFace.terminal, .chat].map { SegmentOption(value: $0 == .chat, title: $0.label) },
+                              identifier: "settings.agents.view")
             }
             if info.permissions.count > 1 {
-                let permissions = plan.permissions
-                ModeSetting(
-                    title: String(localized: "Permissions"), detail: permissions.detail(for: info.kind),
-                    options: info.permissions.map { SegmentOption(value: $0, title: $0.label) }, current: permissions,
-                    identifier: "settings.agents.permissions",
-                ) { permissions in
-                    choosePick { $0.permissions = permissions }
-                }
+                ChoiceSetting(String(localized: "Permissions"), subtitle: plan.permissions.detail(for: info.kind),
+                              selection: picked(plan.permissions) { $0.permissions = $1 },
+                              options: info.permissions.map { SegmentOption(value: $0, title: $0.label) }, identifier: "settings.agents.permissions")
             }
             if !plan.outputs.isEmpty {
-                let output = plan.output
-                ModeSetting(
-                    title: String(localized: "Verbosity"), detail: output.detail,
-                    options: plan.outputs.map { SegmentOption(value: $0, title: $0.label) }, current: output,
-                    identifier: "settings.agents.output",
-                ) { output in
-                    choosePick { $0.output = output }
-                }
+                ChoiceSetting(String(localized: "Verbosity"), subtitle: plan.output.detail, selection: picked(plan.output) { $0.output = $1 },
+                              options: plan.outputs.map { SegmentOption(value: $0, title: $0.label) }, identifier: "settings.agents.output")
             }
         }
         .task(id: info.agent) { await launcher.loadModels(info.agent) }
@@ -103,6 +88,12 @@ struct AgentDefaults: View {
         }
     }
 
+    private func picked<Value: Equatable>(_ current: Value, _ change: @escaping (inout AgentPick, Value) -> Void) -> Binding<Value> {
+        Binding { current } set: { value in
+            if value != current { choosePick { change(&$0, value) } }
+        }
+    }
+
     private func choosePick(_ change: (inout AgentPick) -> Void) {
         guard var pick = plan.shown else { return }
         change(&pick)
@@ -141,28 +132,5 @@ private struct ChoiceButton<Content: View>: View {
         .accessibilityValue(Text(verbatim: value ?? title))
         .accessibilityIdentifier(identifier)
         .kodosiPopover(isPresented: $open, alignment: .trailing, content: content)
-    }
-}
-
-private struct ModeSetting<Value: Hashable>: View {
-    let title: String
-    let detail: String
-    let options: [SegmentOption<Value>]
-    let current: Value
-    let identifier: String
-    let pick: (Value) -> Void
-
-    var body: some View {
-        ListRow(title, subtitle: detail) {
-            SegmentedPill(selection: Binding(get: { current }, set: { picked in
-                if picked != current {
-                    pick(picked)
-                }
-            }), options: options, compact: true, identifier: identifier)
-                .fittingSettingsRow(LocalizedStringKey(title))
-        }
-        .wholeSubtitle()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: title))
     }
 }

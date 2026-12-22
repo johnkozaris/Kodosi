@@ -14,7 +14,7 @@ struct ComputerDetailView: View {
     @State private var started: String?
     @State private var confirmingSleep = false
     @State private var confirmingTest = false
-    @State private var confirmingRemoval = false
+    @State private var removing: MyDeviceEntry?
     let deviceId: String
 
     private var account: AccountStore {
@@ -115,17 +115,12 @@ struct ComputerDetailView: View {
                 }
                 if account.canRemove(device) {
                     ListGroup {
-                        Button { confirmingRemoval = true } label: {
+                        Button { removing = device } label: {
                             ListRow(String(localized: "Remove…"), symbol: .minusCircle, tint: TileTint.red, titleColor: theme.colors.danger)
                         }
                         .buttonStyle(ListRowButtonStyle())
                         .accessibilityIdentifier("computer.remove")
-                        .confirmationDialog(Text("Remove \(device.title)?"), isPresented: $confirmingRemoval, titleVisibility: .visible) {
-                            Button("Remove", role: .destructive) { account.revokeDevice(device) }
-                                .accessibilityIdentifier("computer.confirmRemove")
-                        } message: {
-                            Text(device.removalMessage(hasRecoveryKey: account.hasRecoveryKey))
-                        }
+                        .asksBeforeRemoving($removing)
                     }
                 }
             }

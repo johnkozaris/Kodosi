@@ -333,8 +333,7 @@ private struct ProjectTaskDetail: View {
     let projectId: String
     let task: ProjectTask
     var finished: () -> Void = {}
-    @State private var pending: ProjectTaskChange?
-    @State private var failure: String?
+    @State private var changing = Attempt()
 
     private var state: ProjectViewState {
         app.projects.view(projectId)
@@ -363,7 +362,7 @@ private struct ProjectTaskDetail: View {
                     .foregroundStyle(theme.colors.inkFaint)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let failure {
+            if let failure = changing.failure {
                 ErrorNote(message: failure).transition(AnyTransition.rise)
             }
         }
@@ -392,28 +391,20 @@ private struct ProjectTaskDetail: View {
     }
 
     private func key(_ title: LocalizedStringKey, _ change: ProjectTaskChange, _ kind: KodosiButtonStyle.Kind, note: String? = nil) -> some View {
-        Button { perform(change, note: note) } label: { Text(title).shimmer(pending == change) }
+        Button { perform(change, note: note) } label: { Text(title).shimmer(changing.subject == change.rawValue) }
         #if os(macOS)
             .buttonStyle(.kodosi(kind, size: .small))
         #else
             .buttonStyle(.kodosi(kind))
         #endif
-            .disabled(pending != nil)
+            .disabled(changing.running)
             .accessibilityIdentifier("project.task.detail.\(change.rawValue)")
     }
 
     private func perform(_ change: ProjectTaskChange, note: String?) {
-        guard pending == nil else { return }
-        pending = change
-        failure = nil
-        Task { [projects = app.projects] in
-            defer { pending = nil }
-            do {
-                try await projects.update(task, in: projectId, change: change, note: note)
-                if change == .close, !task.closed, projects.view(projectId).notes[task.id] == nil { finished() }
-            } catch {
-                failure = error.localizedDescription
-            }
+        changing.run(change.rawValue) { [projects = app.projects] in
+            try await projects.update(task, in: projectId, change: change, note: note)
+            if change == .close, !task.closed, projects.view(projectId).notes[task.id] == nil { finished() }
         }
     }
 }
@@ -493,44 +484,28 @@ public struct ProjectTaskFilter: View {
         let taskId: String
 
         var body: some View {
-            NavigationStack {
-                Group {
-                    if let task = app.projects.snapshots[projectId]?.tasks.first(where: { $0.id == taskId }) {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 18) {
-                                status(task)
-                                Text(task.title)
-                                    .appTextStyle(.title)
-                                    .foregroundStyle(theme.colors.ink)
-                                    .textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                ProjectTaskChips(projectId: projectId, task: task)
-                                ProjectTaskDetail(projectId: projectId, task: task) { dismiss() }
-                            }
-                            .padding(20)
-                            .frame(maxWidth: 640, alignment: .leading)
-                            .frame(maxWidth: .infinity)
-                        }
-                    } else {
-                        EmptyState(title: "This task is not here anymore") {
-                            IconTile(symbol: .tasks, tint: TileTint.graphite, size: 52)
-                        } actions: {
-                            EmptyView()
-                        }
+            Group {
+                if let task = app.projects.snapshots[projectId]?.tasks.first(where: { $0.id == taskId }) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        status(task)
+                        Text(task.title)
+                            .appTextStyle(.title)
+                            .foregroundStyle(theme.colors.ink)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ProjectTaskChips(projectId: projectId, task: task)
+                        ProjectTaskDetail(projectId: projectId, task: task) { dismiss() }
                     }
-                }
-                .background(theme.colors.surface)
-                .navigationTitle("Task")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        IconButton(title: "Done", symbol: .close, identifier: "project.task.sheet.done", size: 32) { dismiss() }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    EmptyState(title: "This task is not here anymore") {
+                        IconTile(symbol: .tasks, tint: TileTint.graphite, size: 52)
+                    } actions: {
+                        EmptyView()
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
             }
-            .presentationDetents([.medium, .large])
-            .kodosiSheet()
+            .sheetPage(Text("Task"), width: 640, detents: [.medium, .large], leave: .close("project.task.sheet.done"))
         }
 
         private func status(_ task: ProjectTask) -> some View {

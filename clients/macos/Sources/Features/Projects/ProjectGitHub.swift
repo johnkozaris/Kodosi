@@ -11,7 +11,7 @@ struct RepositoryPicker: View {
     @State private var choices: RepositoryChoices?
     @State private var failure: String?
     @State private var query = ""
-    @State private var adding: String?
+    @State private var adding = Attempt()
     @FocusState private var searching: Bool
 
     private var linked: Set<String> {
@@ -69,7 +69,7 @@ struct RepositoryPicker: View {
             }
             .frame(maxHeight: 260, alignment: .top)
             .fixedSize(horizontal: false, vertical: true)
-            if let failure {
+            if let failure = adding.failure ?? failure {
                 ErrorNote(message: failure)
             }
         }
@@ -119,7 +119,7 @@ struct RepositoryPicker: View {
                 if choice.private {
                     Image(icon: .lock.fill).font(scaled: 9).foregroundStyle(theme.colors.inkFaint)
                 }
-                if adding == url {
+                if adding.subject == url {
                     Spinner(size: 14)
                 } else if done {
                     Image(icon: .check).font(scaled: 11, weight: .bold).foregroundStyle(theme.colors.ready)
@@ -128,7 +128,7 @@ struct RepositoryPicker: View {
             .padding(.horizontal, 8).controlHeight(choice.folder == nil ? 36 : 44).contentShape(Rectangle())
             .hoverRow()
         }
-        .buttonStyle(.plain).disabled(done || adding != nil)
+        .buttonStyle(.plain).disabled(done || adding.running)
         .accessibilityIdentifier("project.repository.choice.\(AccessibilityIdentifier.token(url))")
     }
 
@@ -147,16 +147,11 @@ struct RepositoryPicker: View {
     }
 
     private func add(_ url: String) {
-        guard adding == nil else { return }
-        adding = url
         failure = nil
-        Task {
-            defer { adding = nil }
-            do {
-                try await deps.projects.addRepository(url, to: projectId)
-                query = ""
-                close()
-            } catch { failure = error.localizedDescription }
+        adding.run(url) { [projects = deps.projects] in
+            try await projects.addRepository(url, to: projectId)
+            query = ""
+            close()
         }
     }
 }
@@ -166,8 +161,9 @@ struct IssuePicker: View {
     @Environment(\.theme) private var theme
     let projectId: String
     @State private var query = ""
-    @State private var failures: [String: String] = [:]
-    @State private var adding: String?
+    @State private var adding = Attempt()
+    /// The repository that the last issue came from.
+    @State private var source: String?
 
     private var repositories: [ProjectRepository] {
         deps.projects.snapshots[projectId]?.repositories ?? []
@@ -219,7 +215,7 @@ struct IssuePicker: View {
             }
         }
         .foregroundStyle(theme.colors.inkFaint).padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
-        if let failure = failures[repository.id] ?? list?.failure {
+        if let failure = (source == repository.id ? adding.failure : nil) ?? list?.failure {
             Text(failure).appTextStyle(.caption).foregroundStyle(theme.colors.danger).padding(.horizontal, 8)
         } else if issues.isEmpty, number == nil, list?.loading == false {
             Text(words.isEmpty ? "No open issues" : "No match").appTextStyle(.caption)
@@ -242,7 +238,7 @@ struct IssuePicker: View {
                 Image(icon: .issue).font(scaled: 12, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
                 Text("Add issue #\(String(number))").appTextStyle(.body).foregroundStyle(theme.colors.ink)
                 Spacer(minLength: 6)
-                if adding == key(number, in: repository) {
+                if adding.subject == key(number, in: repository) {
                     Spinner(size: 14)
                 } else {
                     Image(icon: .add).font(scaled: 11, weight: .bold).foregroundStyle(theme.colors.inkMuted)
@@ -250,7 +246,7 @@ struct IssuePicker: View {
             }
             .padding(.horizontal, 8).frame(height: 34).contentShape(Rectangle()).hoverRow()
         }
-        .buttonStyle(.plain).disabled(adding != nil)
+        .buttonStyle(.plain).disabled(adding.running)
         .accessibilityIdentifier("project.issue.number.\(number).\(AccessibilityIdentifier.token(repository.id))")
     }
 
@@ -262,7 +258,7 @@ struct IssuePicker: View {
                 Text(issue.title).appTextStyle(.body).foregroundStyle(theme.colors.ink).lineLimit(1)
                 Spacer(minLength: 6)
                 Text(verbatim: "#\(issue.number)").appTextStyle(.caption).monospacedDigit().foregroundStyle(theme.colors.inkFaint)
-                if adding == key(issue.number, in: repository) {
+                if adding.subject == key(issue.number, in: repository) {
                     Spinner(size: 14)
                 } else {
                     Image(icon: imported ? .check : .add).font(scaled: 11, weight: .bold)
@@ -272,7 +268,7 @@ struct IssuePicker: View {
             }
             .padding(.horizontal, 8).frame(height: 34).contentShape(Rectangle()).hoverRow()
         }
-        .buttonStyle(.plain).disabled(imported || adding != nil)
+        .buttonStyle(.plain).disabled(imported || adding.running)
         .accessibilityLabel(imported ? Text("\(issue.title) is a task") : Text("Add \(issue.title) to tasks"))
     }
 
@@ -281,15 +277,10 @@ struct IssuePicker: View {
     }
 
     private func add(_ number: UInt64, from repository: ProjectRepository) {
-        guard adding == nil else { return }
-        failures[repository.id] = nil
-        adding = key(number, in: repository)
-        Task {
-            defer { adding = nil }
-            do {
-                try await deps.projects.importIssue(number, from: repository.id, in: projectId)
-                query = ""
-            } catch { failures[repository.id] = error.localizedDescription }
+        source = repository.id
+        adding.run(key(number, in: repository)) { [projects = deps.projects] in
+            try await projects.importIssue(number, from: repository.id, in: projectId)
+            query = ""
         }
     }
 }

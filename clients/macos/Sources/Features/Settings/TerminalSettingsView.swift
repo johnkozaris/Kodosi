@@ -47,12 +47,9 @@ struct TerminalSettingsView: View {
                 }
             }
             ListGroup(title: "Cursor and scrollback") {
-                ListRow(String(localized: "Cursor")) {
-                    SegmentedPill(selection: $draft.cursorStyle, options: DesktopSettings.CursorStyle.allCases.map {
-                        SegmentOption(value: $0, title: $0.label)
-                    }, compact: true, identifier: "settings.terminal.cursor")
-                        .fittingSettingsRow("Cursor")
-                }
+                ChoiceSetting(String(localized: "Cursor"), selection: $draft.cursorStyle, options: DesktopSettings.CursorStyle.allCases.map {
+                    SegmentOption(value: $0, title: $0.label)
+                }, identifier: "settings.terminal.cursor")
                 SwitchRow(String(localized: "Blink the cursor"), isOn: $draft.cursorBlink)
                 ListRow(String(localized: "Scrollback"), subtitle: String(localized: "Lines kept for each terminal")) {
                     KodosiStepper(title: "Scrollback lines", value: $draft.scrollbackLines,
@@ -75,13 +72,10 @@ struct TerminalSettingsView: View {
             ListGroup(title: "Look") {
                 SwitchRow(String(localized: "Keep terminals dark"), isOn: $settings.keepsTerminalsDark)
                     .accessibilityIdentifier("settings.terminal.keepDark")
-                ListRow(String(localized: "Title")) {
-                    SegmentedPill(selection: $summaryFirst, options: [
-                        SegmentOption(value: false, title: String(localized: "Name")),
-                        SegmentOption(value: true, title: String(localized: "Summary")),
-                    ], compact: true, identifier: "settings.terminal.title")
-                        .fittingSettingsRow("Title")
-                }
+                ChoiceSetting(String(localized: "Title"), selection: $summaryFirst, options: [
+                    SegmentOption(value: false, title: String(localized: "Name")),
+                    SegmentOption(value: true, title: String(localized: "Summary")),
+                ], identifier: "settings.terminal.title")
             }
             ListGroup(footer: "A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.") {
                 ListRow(String(localized: "Branch folders"), subtitle: deps.settings.branchFolder ?? String(localized: "Beside the repository"),

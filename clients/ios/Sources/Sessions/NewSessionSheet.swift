@@ -82,19 +82,7 @@ struct NewSessionSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(theme.colors.surface)
-            .navigationTitle("New session")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .buttonStyle(.kodosi(.ghost, size: .small))
-                        .fixedSize()
-                        .disabled(draft.starting)
-                        .accessibilityIdentifier("terminals.new.cancel")
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
+            .sheetBar(Text("New session"), leave: .cancel("terminals.new.cancel", busy: draft.starting)) { dismiss() }
             .navigationDestination(for: FolderRoute.self) { folderPage($0) }
         }
         .onChange(of: computers, initial: true) { draft.stay() }

@@ -166,14 +166,6 @@ struct PeopleHome: View {
     }
 }
 
-extension PeopleStore {
-    var facts: String {
-        guard loaded, !friends.isEmpty || !incoming.isEmpty else { return "" }
-        let count = Counted.friends(friends.count)
-        return incoming.isEmpty ? count : count + " · " + String(localized: "\(incoming.count) waiting")
-    }
-}
-
 private struct FriendTally: Equatable {
     let loaded: Bool
     let count: Int
@@ -193,7 +185,7 @@ private struct FriendListItem: View {
     @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @Environment(\.openRoute) private var openRoute
-    @State private var confirmingRemoval = false
+    @State private var removing: FriendEntry?
     let friend: FriendEntry
     let sessions: [RuntimeSession]
 
@@ -217,7 +209,7 @@ private struct FriendListItem: View {
         }
         .accessibilityIdentifier("people.friend.\(friend.handle)")
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button { confirmingRemoval = true } label: {
+            Button { removing = friend } label: {
                 Label("Remove", icon: .personRemove)
             }
             .tint(theme.colors.danger)
@@ -240,15 +232,10 @@ private struct FriendListItem: View {
                 }
             }
             Divider()
-            Button(role: .destructive) { confirmingRemoval = true } label: {
+            Button(role: .destructive) { removing = friend } label: {
                 Label("Remove…", icon: .personRemove)
             }
         }
-        .confirmationDialog(Text("Remove \(friend.personName)?"), isPresented: $confirmingRemoval, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { people.remove(friend) }
-                .accessibilityIdentifier("people.confirmRemove")
-        } message: {
-            Text("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
-        }
+        .asksBeforeRemoving($removing)
     }
 }

@@ -15,19 +15,22 @@ struct SettingsHome: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                AccountHeader()
+                AccountCard()
                 if !wide, bar.endsWithSettings {
                     RestPlaces()
                 }
                 FriendsSection()
                 DevicesSection()
                 if account.localDeviceEnrolled {
-                    RecoverySection()
+                    RecoveryKeyCard()
                 }
                 TerminalSection()
                 AgentsSection()
                 if account.isReady { SpeechSettings(symbol: .mic).id(account.userId) }
-                DocumentsSection()
+                VStack(alignment: .leading, spacing: 8) {
+                    ListHeader(title: "Documents").padding(.leading, 4)
+                    DocumentSettings()
+                }
                 NotificationsSection()
                 PrivacySection()
                 if !wide {
@@ -35,7 +38,7 @@ struct SettingsHome: View {
                 }
                 LanguageSection()
                 AboutSection()
-                AccountDeletion()
+                AccountDeletion { _ in account.reopenDeletionPage() }
                 KodosiWordmark(size: 15)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -49,6 +52,14 @@ struct SettingsHome: View {
         .navigationDestination(for: ComputerRoute.self) { ComputerDetailView(deviceId: $0.deviceId) }
         .navigationDestination(for: SessionRoute.self) { SessionScreen(sessionId: $0.sessionId) }
         .navigationDestination(for: ProjectRoute.self) { ProjectScreen(projectId: $0.projectId) }
+        .sheet(isPresented: Binding { account.newRecoveryKey != nil } set: { if !$0 { account.dismissRecoveryKey() } }) {
+            RecoveryKeySheet(key: account.newRecoveryKey ?? "") { account.dismissRecoveryKey() }
+        }
+        .sheet(isPresented: Binding { account.deletionPage != nil } set: { if !$0 { account.closeDeletionPage() } }) {
+            if let page = account.deletionPage {
+                SafariView(url: page).ignoresSafeArea()
+            }
+        }
         .refreshable { await account.refreshDevices() }
         .task { await account.refreshDevices() }
         .task(id: account.computers.map(\.deviceId)) { await model.refreshLaunchers() }

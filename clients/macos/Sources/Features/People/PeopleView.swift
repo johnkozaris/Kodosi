@@ -11,19 +11,13 @@ struct PeopleView: View {
     @State private var sending = false
     @FocusState private var adding: Bool
 
-    private var facts: String {
-        let waiting = deps.people.incoming.count
-        let friends = Counted.friends(deps.people.friends.count)
-        return waiting > 0 ? friends + " · " + String(localized: "\(waiting) waiting") : friends
-    }
-
     var body: some View {
         if !deps.account.isReady {
             SignInView(title: "Add the people you work with", message: "Friends can open the sessions you share, and you can open theirs.")
         } else {
             SteadyScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    PageHeader(title: "Friends", facts: facts) {
+                    PageHeader(title: "Friends", facts: deps.people.facts) {
                         Button(action: copyInvite) {
                             Label(copied ? String(localized: "Invite copied") : String(localized: "Copy my invite"),
                                   icon: copied ? .check : .link)
@@ -65,10 +59,8 @@ struct PeopleView: View {
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 260, maximum: 360), spacing: 14, alignment: .top)], alignment: .leading, spacing: 14) {
                             ForEach(deps.people.friends.enumerated(), id: \.element.id) { index, friend in
-                                FriendItem(friend: friend) { pendingRemoval = friend } block: {
-                                    personActions.block(friend.person)
-                                }
-                                .arrive(delay: 0.04 * Double(min(index, 8) + 2))
+                                FriendItem(friend: friend) { pendingRemoval = friend }
+                                    .arrive(delay: 0.04 * Double(min(index, 8) + 2))
                             }
                         }
                     }
@@ -91,11 +83,7 @@ struct PeopleView: View {
                 .animation(theme.motion.snappy, value: copied)
             }
             .modifier(ShowsFriend())
-            .confirmationDialog("Remove \(pendingRemoval?.personName ?? "")?", item: $pendingRemoval, titleVisibility: .visible) { friend in
-                Button("Remove", role: .destructive) { deps.people.remove(friend) }
-            } message: { _ in
-                Text("You stop sharing sessions with each other, and each of you leaves the projects that the other owns. Kodosi does not undo the commands that they already ran.")
-            }
+            .asksBeforeRemoving($pendingRemoval)
             .task(id: copied) {
                 guard copied else { return }
                 try? await Task.sleep(for: .seconds(2))
@@ -179,20 +167,19 @@ private struct FriendItem: View {
     @State private var invite = ""
     let friend: FriendEntry
     let remove: () -> Void
-    let block: () -> Void
 
     var body: some View {
         let name = friend.personName
-        FriendCard(friend: friend, shared: deps.listedSessions.filter { $0.ownerUserId == friend.userId }, openSession: open,
-                   trust: trust, verify: toggleVerify)
+        FriendCard(friend: friend, shared: deps.listedSessions.filter { $0.ownerUserId == friend.userId },
+                   openSession: { deps.activateSession($0.id) }, trust: { deps.people.trust(friend) }, verify: { verifying.toggle() })
         {
             Menu {
                 if !friend.isVerified {
                     Button("Verify with their invite…") { verifying = true }
                 }
                 Button("Remove…", role: .destructive, action: remove)
-                Button("Block…", role: .destructive, action: block)
-                Button("Report…", role: .destructive, action: report)
+                Button("Block…", role: .destructive) { personActions.block(friend.person) }
+                Button("Report…", role: .destructive) { personActions.report(friend.person) }
             } label: {
                 Image(icon: .more).font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.colors.inkFaint)
                     .frame(width: 26, height: 26).contentShape(Circle())
@@ -224,21 +211,5 @@ private struct FriendItem: View {
                 invite = ""
             }
         }
-    }
-
-    private func open(_ session: RuntimeSession) {
-        deps.activateSession(session.id)
-    }
-
-    private func trust() {
-        deps.people.trust(friend)
-    }
-
-    private func report() {
-        personActions.report(friend.person)
-    }
-
-    private func toggleVerify() {
-        verifying.toggle()
     }
 }

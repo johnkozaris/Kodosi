@@ -66,12 +66,10 @@ struct ProjectRepositoriesSection: View {
     @ScaledMetric(relativeTo: .body) private var arrow: CGFloat = 12
     let projectId: String
     @State private var address = ""
-    @State private var connecting = false
-    @State private var failure: String?
-    @State private var connected = 0
+    @State private var connecting = Attempt()
 
     private var ready: Bool {
-        !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !connecting
+        !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !connecting.running
     }
 
     var body: some View {
@@ -97,12 +95,12 @@ struct ProjectRepositoriesSection: View {
                         .submitLabel(.go)
                         .onSubmit(connect)
                         .accessibilityIdentifier("projects.repository.address")
-                    Button(connecting ? "Connecting…" : "Connect", action: connect)
+                    Button(connecting.running ? "Connecting…" : "Connect", action: connect)
                         .buttonStyle(.kodosi(.primary))
                         .disabled(!ready)
                         .accessibilityIdentifier("projects.repository.connect")
                 }
-                if let failure {
+                if let failure = connecting.failure {
                     Text(failure)
                         .appTextStyle(.footnote)
                         .foregroundStyle(theme.colors.caution)
@@ -110,7 +108,7 @@ struct ProjectRepositoriesSection: View {
             }
             .padding(12)
         }
-        .sensoryFeedback(.success, trigger: connected)
+        .sensoryFeedback(.success, trigger: connecting.done)
     }
 
     private func row(_ repository: ProjectRepository) -> some View {
@@ -123,23 +121,11 @@ struct ProjectRepositoriesSection: View {
 
     private func connect() {
         guard ready else { return }
-        connecting = true
-        failure = nil
-        let projects = model.projects
-        let projectId = projectId
         let value = address
-        Task {
-            defer { connecting = false }
-            do {
-                try await projects.addRepository(value, to: projectId)
-                if address == value {
-                    address = ""
-                }
-                connected += 1
-            } catch is CancellationError {
-                return
-            } catch {
-                failure = error.localizedDescription
+        connecting.run { [projects = model.projects] in
+            try await projects.addRepository(value, to: projectId)
+            if address == value {
+                address = ""
             }
         }
     }
