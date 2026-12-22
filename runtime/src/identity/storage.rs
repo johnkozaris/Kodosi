@@ -229,19 +229,27 @@ impl Secrets {
     }
 
     fn keep(&self, label: &str, value: &str, keychain: impl FnOnce() -> bool) -> Result<()> {
-        let place = match self.place()? {
+        let known = self.place()?;
+        let first = known.is_none();
+        let place = match known {
             Some(place) => place,
             None if keychain() => self.remember(Place::System(self.system()))?,
             None => self.remember(Place::Files)?,
         };
-        match place {
+        let kept = match place {
             Place::System(system) => system
                 .store(label, value)
                 .map_err(|error| invalid(error.to_string())),
             Place::Files => {
                 write_private(&self.root.join(label), value.as_bytes()).map_err(Into::into)
             }
+        };
+        if first && kept.is_err() {
+            // A place without a secret must not bind the next sign-in.
+            *self.lock_place()? = None;
+            drop(remove(&self.root.join(LOCATION_FILE)));
         }
+        kept
     }
 
     pub(crate) fn delete(&self, key: &str) -> Result<()> {
@@ -437,6 +445,14 @@ mod tests {
         *store.place.lock().unwrap() = None;
         assert!(store.keep("kodosi.tokens", "secret", || false).is_err());
         assert!(store.location().get().is_none());
+
+        let root = data.path().join("claimed");
+        fs::create_dir_all(root.join("kodosi.tokens/taken")).unwrap();
+        let store = Secrets::new(root.clone(), "test", true);
+        *store.place.lock().unwrap() = None;
+        assert!(store.keep("kodosi.tokens", "secret", || false).is_err());
+        assert!(store.location().get().is_none());
+        assert!(!root.join(LOCATION_FILE).exists());
     }
 
     #[cfg(unix)]
