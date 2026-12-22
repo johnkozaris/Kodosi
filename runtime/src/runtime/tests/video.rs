@@ -63,7 +63,7 @@ async fn a_full_display_does_not_block_replacing_the_viewer_or_closing_the_strea
         .await
         .unwrap();
     runtime
-        .close_document(&Command::DocumentClose {
+        .apply(&Command::DocumentClose {
             request_id: Uuid::now_v7().to_string(),
             pipe: video.pipe.to_string(),
         })
@@ -150,12 +150,11 @@ async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_h
     // reach the host before any acknowledgement for the still-held frame.
     let marker = json!({"type":"marker"});
     runtime
-        .send_to_document(&Command::DocumentSend {
-            request_id: Uuid::now_v7().to_string(),
-            pipe: video.pipe.to_string(),
-            more: false,
-            data: base64::engine::general_purpose::STANDARD.encode(stream::viewer::json(&marker)),
-        })
+        .send_to_document(
+            video.pipe,
+            false,
+            &base64::engine::general_purpose::STANDARD.encode(stream::viewer::json(&marker)),
+        )
         .unwrap();
     assert_eq!(said(&mut requests).await, marker);
     watch.took.send(Took::Taken).await.unwrap();

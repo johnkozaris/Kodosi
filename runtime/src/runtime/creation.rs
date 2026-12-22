@@ -348,11 +348,9 @@ pub(super) async fn mount_antigravity_plugin(home: PathBuf, notes: PathBuf) {
 
 impl Runtime {
     pub(super) fn create(&mut self, command: Command) -> Result<()> {
-        let Command::CreateSession { request_id, .. } = &command else {
-            return Err(Error::Invalid("expected session creation".to_owned()));
-        };
+        let request = command.request_id();
         let existing = self.local.iter().find_map(|(id, local)| {
-            (local.creation.request_id() == request_id).then_some((*id, &local.creation))
+            (local.creation.request_id() == request).then_some((*id, &local.creation))
         });
         if let Some((id, existing)) = existing {
             if existing != &command {
@@ -361,7 +359,7 @@ impl Runtime {
                 ));
             }
             self.publish_catalog();
-            self.emit(json!({"type":"session.result", "requestId":request_id, "sessionId":id, "operation":"session.create"}));
+            self.emit(json!({"type":"session.result", "requestId":request, "sessionId":id, "operation":"session.create"}));
             return Ok(());
         }
         let like = self.can_start(&command)?;

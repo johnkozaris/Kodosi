@@ -16,7 +16,10 @@ use tokio::io::AsyncWriteExt as _;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::browser::KEPT_PROFILE;
-use crate::{protocol::BrowserCopyScope, text::Text};
+use crate::{
+    protocol::{BrowserCopyScope, BrowserSource},
+    text::Text,
+};
 
 const ENGINE_PROGRAM_VARIABLE: &str = "KODOSI_BROWSER_ENGINE";
 const LINK: u32 = shared_browser::link::VERSION;
@@ -65,12 +68,14 @@ struct Installation {
     _exclusive: tokio::sync::OwnedMutexGuard<()>,
 }
 
+#[derive(Serialize)]
 pub(crate) struct BrowserStatus {
-    pub(crate) sources: Vec<shared_browser::SignInSource>,
-    pub(crate) sites: usize,
-    pub(crate) engine: Option<String>,
-    pub(crate) getting: Option<u8>,
-    pub(crate) privacy: Privacy,
+    sources: Vec<BrowserSource>,
+    sites: usize,
+    engine: Option<String>,
+    getting: Option<u8>,
+    #[serde(flatten)]
+    privacy: Privacy,
 }
 
 pub(crate) struct BrowserHost {
@@ -255,8 +260,14 @@ impl BrowserHost {
         };
         let profiles = self.profiles();
         let (sources, sites) = tokio::task::spawn_blocking(move || {
+            let sources = shared_browser::sign_in_sources().into_iter();
+            let sources = sources.map(|source| BrowserSource {
+                name: source.name,
+                browser: source.browser.to_owned(),
+                protected: source.protected,
+            });
             (
-                shared_browser::sign_in_sources(),
+                sources.collect(),
                 shared_browser::copied_sites(&profiles, KEPT_PROFILE),
             )
         })

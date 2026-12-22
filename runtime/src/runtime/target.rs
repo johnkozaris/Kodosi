@@ -275,26 +275,6 @@ impl TerminalTarget {
         }
     }
 
-    pub(super) fn change_agent(&self, change: crate::agents::AgentSettings) -> Answer<()> {
-        self.tell_other_computer(TerminalControl::Agent {
-            change: Box::new(change),
-        })
-    }
-
-    pub(super) fn ask_changes(&self) -> Answer<()> {
-        self.tell_other_computer(TerminalControl::Changes)
-    }
-
-    fn tell_other_computer(&self, control: TerminalControl) -> Answer<()> {
-        match self {
-            #[cfg(feature = "host")]
-            Self::Local(_) => crate::terminal::refused(Error::Invalid(
-                "expected a terminal on another computer".to_owned(),
-            )),
-            Self::Remote(terminal) => terminal.tell(control),
-        }
-    }
-
     pub(super) fn end(&self, closing: bool) -> Answer<()> {
         match self {
             #[cfg(feature = "host")]

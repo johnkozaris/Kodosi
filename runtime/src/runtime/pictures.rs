@@ -11,7 +11,6 @@ use super::{Runtime, completion::Completion};
 use crate::{
     Command, Error, Result,
     chat::{ChatRequest, PicturePart},
-    protocol::parse_id,
     terminal::{MOST_FILE_BYTES, PictureFormat},
 };
 
@@ -80,26 +79,25 @@ enum Stage {
 }
 
 impl Runtime {
-    pub(super) fn fetch_picture(&mut self, command: &Command) -> Result<()> {
-        let Command::ChatPicture {
-            pipe, name, small, ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a picture of a chat".to_owned()));
-        };
-        let pipe = parse_id(pipe)?;
+    pub(super) fn fetch_picture(
+        &mut self,
+        command: &Command,
+        pipe: Uuid,
+        name: &str,
+        small: bool,
+    ) -> Result<()> {
         if !self.is_chat(pipe) {
             return Err(Error::NotFound);
         }
-        if let Some(file) = kept(&self.coming.folder, name, *small) {
+        if let Some(file) = kept(&self.coming.folder, name, small) {
             self.picture_answered(command, &Ok(file));
             return Ok(());
         }
         self.coming.enqueue(
             Wanted {
                 pipe,
-                name: name.clone(),
-                small: *small,
+                name: name.to_owned(),
+                small,
             },
             command,
         )?;

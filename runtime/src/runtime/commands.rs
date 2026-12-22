@@ -11,6 +11,7 @@ use super::{Origin, Runtime, completion::Completion, sharing};
 use crate::protocol::SessionStatus;
 use crate::{
     Command, CommandEnvelope, Error, Result,
+    network::TerminalControl,
     protocol::{AppLifecycle, PowerBusy, SessionEntry, parse_id, same_participants},
     terminal::Answer,
 };
@@ -41,7 +42,23 @@ impl Runtime {
             Command::OpenRemote { session_id, .. } => {
                 self.open_view(parse_id(session_id)?, command, consumer, lifetime)
             }
-            Command::DocumentOpen { .. } => self.open_document(command, consumer, lifetime),
+            Command::DocumentOpen {
+                session_id,
+                pipe,
+                key,
+                ..
+            } => {
+                self.open_document(
+                    parse_id(session_id)?,
+                    parse_id(pipe)?,
+                    key,
+                    consumer,
+                    lifetime,
+                )?;
+                self.result(command);
+                self.keep_pipes();
+                Ok(())
+            }
             Command::SpeechOpen { .. }
             | Command::SpeechSave { .. }
             | Command::SpeechFeed { .. } => self.speech_command(command, consumer, lifetime),
@@ -130,15 +147,45 @@ impl Runtime {
                 self.emit(value);
             }
             Command::RenameSession { .. } => self.rename(command)?,
-            Command::Input { .. } => self.send_input(command)?,
-            Command::ChangeAgent { .. } => self.change_agent(command)?,
+            Command::Input { text, enter, .. } => self.send_input(command, text, *enter)?,
+            Command::ChangeAgent { change, .. } => self.change_agent(command, change)?,
             Command::Paste { .. } => self.paste(command)?,
-            Command::Read { .. } => self.read(command)?,
-            Command::CanvasAsk { .. } | Command::CanvasAttach { .. } => self.ask_canvas(command)?,
-            Command::DocumentSend { .. } => self.send_to_document(command)?,
-            Command::DocumentClose { .. } => self.close_document(command)?,
+            Command::Read {
+                history,
+                conversation,
+                ..
+            } => self.read(command, *history, *conversation)?,
+            Command::CanvasAsk {
+                session_id,
+                request,
+                ..
+            } => {
+                let canvas = self.canvas_to_ask(session_id, request.changes_control())?;
+                self.canvas_job(command, canvas.canvas(request.clone()));
+            }
+            Command::CanvasAttach {
+                session_id,
+                path,
+                page,
+                ..
+            } => {
+                let canvas = self.canvas_to_ask(session_id, false)?;
+                let attached = canvas.attach(PathBuf::from(path), *page);
+                self.canvas_job(command, async move {
+                    let key = attached.await?;
+                    Ok(crate::canvas::CanvasAnswer::Attached { key })
+                });
+            }
+            Command::DocumentSend {
+                pipe, more, data, ..
+            } => self.send_to_document(parse_id(pipe)?, *more, data)?,
+            Command::DocumentClose { pipe, .. } => {
+                self.pipes.remove(&parse_id(pipe)?);
+            }
             Command::ChatSend { .. } => self.send_to_chat(command)?,
-            Command::ChatPicture { .. } => self.fetch_picture(command)?,
+            Command::ChatPicture {
+                pipe, name, small, ..
+            } => self.fetch_picture(command, parse_id(pipe)?, name, *small)?,
             Command::SaveDraft {
                 session_id,
                 key,
@@ -232,7 +279,9 @@ impl Runtime {
                 self.job_capacity()?;
                 self.network_command(command.clone());
             }
-            Command::MarkSession { .. } => self.mark_session(command)?,
+            Command::MarkSession {
+                session_id, unread, ..
+            } => self.mark_session(command, session_id, *unread)?,
             Command::PickFace {
                 session_id, face, ..
             } => {
@@ -343,20 +392,12 @@ impl Runtime {
         names.collect()
     }
 
-    fn read(&mut self, command: &Command) -> Result<()> {
-        let Command::Read {
-            history,
-            conversation,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a terminal read".to_owned()));
-        };
+    fn read(&mut self, command: &Command, history: bool, conversation: bool) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
         let target = self.target(id)?;
-        let read: Answer<String> = if *conversation {
+        let read: Answer<String> = if conversation {
             #[cfg(feature = "host")]
             let folders = self.local.get(&id).map_or_else(Vec::new, |local| {
                 vec![
@@ -375,7 +416,7 @@ impl Runtime {
             );
             Box::pin(read_conversation(chat, folders))
         } else {
-            target.read(*history)
+            target.read(history)
         };
         let command = command.clone();
         self.spawn(async move {
@@ -387,10 +428,11 @@ impl Runtime {
         Ok(())
     }
 
-    fn change_agent(&mut self, command: &Command) -> Result<()> {
-        let Command::ChangeAgent { change, .. } = command else {
-            return Err(Error::Invalid("expected a change of the agent".to_owned()));
-        };
+    fn change_agent(
+        &mut self,
+        command: &Command,
+        change: &crate::agents::AgentSettings,
+    ) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         #[cfg(feature = "host")]
@@ -400,8 +442,10 @@ impl Runtime {
             return Ok(());
         }
         self.job_capacity()?;
-        let change = self.target(id)?.change_agent(change.clone());
-        self.terminal_job(command, change);
+        let change = Box::new(change.clone());
+        let terminal = self.remote(id).ok_or(Error::NotFound)?;
+        let changed = terminal.tell(TerminalControl::Agent { change });
+        self.terminal_job(command, changed);
         Ok(())
     }
 
@@ -488,17 +532,9 @@ impl Runtime {
         Ok(())
     }
 
-    fn mark_session(&mut self, command: &Command) -> Result<()> {
-        let Command::MarkSession {
-            session_id: key,
-            unread,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a mark of a session".to_owned()));
-        };
+    fn mark_session(&mut self, command: &Command, key: &str, unread: bool) -> Result<()> {
         let id = parse_id(key)?;
-        if *unread {
+        if unread {
             let looked = self.watched().contains(key);
             self.unread.marking(key, looked);
         } else {
@@ -506,7 +542,7 @@ impl Runtime {
                 let Some(terminal) = self.remote(id) else {
                     return self.open_for_action(id, command);
                 };
-                let seen = terminal.tell(crate::network::TerminalControl::Seen);
+                let seen = terminal.tell(TerminalControl::Seen);
                 self.hold_action(id, command);
                 let request = command.request_id().to_owned();
                 self.attention.told(key, tokio::time::Instant::now());
@@ -541,10 +577,10 @@ impl Runtime {
             self.terminal_job(command, shown);
             return Ok(());
         }
-        if self.remote(id).is_none() {
+        let Some(terminal) = self.remote(id) else {
             return self.open_for_action(id, command);
-        }
-        let asked = self.target(id)?.ask_changes();
+        };
+        let asked = terminal.tell(TerminalControl::Changes);
         self.hold_action(id, command);
         self.terminal_job(command, asked);
         Ok(())

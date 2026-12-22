@@ -146,21 +146,12 @@ fn retry_wait(failures: u32) -> Duration {
 impl Runtime {
     pub(super) fn open_document(
         &mut self,
-        command: &Command,
+        session: Uuid,
+        pipe: Uuid,
+        key: &str,
         consumer: Uuid,
         lifetime: CancellationToken,
     ) -> Result<()> {
-        let Command::DocumentOpen {
-            session_id,
-            pipe,
-            key,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a document".to_owned()));
-        };
-        let session = parse_id(session_id)?;
-        let pipe = parse_id(pipe)?;
         if !self.listed(&session) {
             return Err(Error::NotFound);
         }
@@ -213,7 +204,7 @@ impl Runtime {
             pipe,
             Kept {
                 session,
-                key: key.clone(),
+                key: key.to_owned(),
                 consumer,
                 lifetime,
                 news,
@@ -228,30 +219,13 @@ impl Runtime {
                 told: Told::Nothing,
             },
         );
-        self.result(command);
-        self.keep_pipes();
         Ok(())
     }
 
-    pub(super) fn close_document(&mut self, command: &Command) -> Result<()> {
-        let Command::DocumentClose { pipe, .. } = command else {
-            return Err(Error::Invalid("expected a document".to_owned()));
-        };
-        self.pipes.remove(&parse_id(pipe)?);
-        Ok(())
-    }
-
-    pub(super) fn send_to_document(&mut self, command: &Command) -> Result<()> {
-        let Command::DocumentSend {
-            pipe, more, data, ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a document frame".to_owned()));
-        };
-        let id = parse_id(pipe)?;
+    pub(super) fn send_to_document(&mut self, pipe: Uuid, more: bool, data: &str) -> Result<()> {
         let scope = self.scope.clone();
-        let kept = self.pipes.get_mut(&id).ok_or(Error::NotFound)?;
-        kept.within_frame = *more;
+        let kept = self.pipes.get_mut(&pipe).ok_or(Error::NotFound)?;
+        kept.within_frame = more;
         let State::Open {
             sender,
             filling,
@@ -262,7 +236,7 @@ impl Runtime {
             return Ok(());
         };
         if *skipping {
-            *skipping = *more;
+            *skipping = more;
             return Ok(());
         }
         let failure =
@@ -273,7 +247,7 @@ impl Runtime {
                 Err(base64::DecodeSliceError::OutputSliceTooSmall) => {
                     Error::Invalid("The document frame is too long.".to_owned())
                 }
-                Ok(()) if *more || sender.try_send(std::mem::take(filling)).is_ok() => {
+                Ok(()) if more || sender.try_send(std::mem::take(filling)).is_ok() => {
                     return Ok(());
                 }
                 Ok(()) => Error::Busy,

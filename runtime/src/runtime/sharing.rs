@@ -260,8 +260,11 @@ impl Runtime {
         computer: Option<&str>,
         requester: Requester,
     ) -> Result<()> {
-        if matches!(command, Command::AnswerSharing { .. }) {
-            return self.answer_sharing(command, requester.origin);
+        if let Command::AnswerSharing {
+            approval_id, allow, ..
+        } = command
+        {
+            return self.answer_sharing(command, approval_id, *allow, requester.origin);
         }
         #[cfg(feature = "host")]
         if matches!(command, Command::Login { .. } | Command::FinishLogin { .. }) {
@@ -1203,28 +1206,26 @@ impl Runtime {
             "operation":operation,"message":message}));
     }
 
-    fn answer_sharing(&mut self, command: &Command, origin: Origin) -> Result<()> {
-        let Command::AnswerSharing {
-            approval_id, allow, ..
-        } = command
-        else {
-            return Err(Error::Invalid(
-                "expected an answer to a question".to_owned(),
-            ));
-        };
+    fn answer_sharing(
+        &mut self,
+        command: &Command,
+        approval: &str,
+        allow: bool,
+        origin: Origin,
+    ) -> Result<()> {
         if origin != Origin::App {
             return Err(Error::Refused(text!(
                 "Only the Kodosi app can allow sharing."
             )));
         }
         self.expire_approvals();
-        let outcome = if *allow {
+        let outcome = if allow {
             ApprovalOutcome::Allowed
         } else {
             ApprovalOutcome::Refused
         };
         let asked = self
-            .end_approval(parse_id(approval_id)?, outcome)
+            .end_approval(parse_id(approval)?, outcome)
             .ok_or_else(|| Error::Refused(text!("This request has already ended.")))?
             .asked;
         self.result(command);
@@ -1232,7 +1233,7 @@ impl Runtime {
         match asked {
             Asked::Command(held) => {
                 let asked = held.command.clone();
-                let outcome = if *allow {
+                let outcome = if allow {
                     self.run_held(*held)
                 } else {
                     Err(refused)
@@ -1241,7 +1242,7 @@ impl Runtime {
                     self.error(&asked, &error);
                 }
             }
-            Asked::SignIn(sign_in) if *allow => drop(sign_in.reply.send(Ok(()))),
+            Asked::SignIn(sign_in) if allow => drop(sign_in.reply.send(Ok(()))),
             asked @ Asked::SignIn(_) => asked.end(self, &refused),
         }
         Ok(())

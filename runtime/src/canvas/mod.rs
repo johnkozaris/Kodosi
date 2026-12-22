@@ -298,6 +298,19 @@ pub enum CanvasRequest {
     ShowScreen,
 }
 
+impl CanvasRequest {
+    /// Takes the control of a computer, hands it back or ends it.
+    pub(crate) const fn changes_control(&self) -> bool {
+        use crate::desktop::DesktopIntent::{LiveStart, Resume, Stop};
+        matches!(
+            self,
+            Self::Desktop {
+                intent: Stop { .. } | LiveStart { .. } | Resume { .. },
+            }
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CanvasScreen {

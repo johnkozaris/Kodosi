@@ -113,45 +113,30 @@ async fn provider_reply(
     launcher: &Arc<Launcher>,
     command: &Command,
 ) -> Result<Value> {
-    match command {
+    let root = |provider| provider::state_root(home, provider).map_err(Error::Invalid);
+    let result = match command {
         Command::InspectAgents { .. } => {
-            return Ok(serde_json::to_value(
-                launcher.catalog().await.map_err(Error::Invalid)?,
-            )?);
+            serde_json::to_value(launcher.catalog().await.map_err(Error::Invalid)?)?
         }
         Command::InspectAgentModels { agent, ask, .. } => {
-            return Ok(serde_json::to_value(launcher.models(*agent, *ask).await)?);
+            serde_json::to_value(launcher.models(*agent, *ask).await)?
         }
         Command::InspectAgentUpdates { force, .. } => {
-            return Ok(serde_json::to_value(launcher.agent_updates(*force).await)?);
+            serde_json::to_value(launcher.agent_updates(*force).await)?
         }
         Command::InstallAgent { agent, .. } => {
-            return Ok(serde_json::to_value(launcher.install_agent(*agent))?);
+            serde_json::to_value(launcher.install_agent(*agent))?
         }
-        Command::UpdateAgent { agent, .. } => {
-            return Ok(serde_json::to_value(launcher.update_agent(*agent))?);
-        }
+        Command::UpdateAgent { agent, .. } => serde_json::to_value(launcher.update_agent(*agent))?,
         Command::InspectAgentTasks { after, .. } => {
-            return Ok(serde_json::to_value(launcher.agent_tasks(*after).await)?);
+            serde_json::to_value(launcher.agent_tasks(*after).await)?
         }
-        Command::AddAgentAccount { agent, name, .. } => {
-            return Ok(serde_json::to_value(
-                launcher
-                    .add_account(*agent, name)
-                    .await
-                    .map_err(Error::Text)?,
-            )?);
-        }
-        _ => {}
-    }
-    let provider = match command {
-        Command::DiscoverConversations { provider, .. }
-        | Command::ReadConversation { provider, .. }
-        | Command::InspectProvider { provider, .. } => *provider,
-        _ => return Err(Error::Invalid("expected provider request".to_owned())),
-    };
-    let root = provider::state_root(home, provider).map_err(Error::Invalid)?;
-    let result = match command {
+        Command::AddAgentAccount { agent, name, .. } => serde_json::to_value(
+            launcher
+                .add_account(*agent, name)
+                .await
+                .map_err(Error::Text)?,
+        )?,
         Command::DiscoverConversations {
             provider,
             working_directory,
@@ -161,7 +146,7 @@ async fn provider_reply(
             ..
         } => serde_json::to_value(
             provider::discover_history(
-                &root,
+                &root(*provider)?,
                 *provider,
                 working_directory.as_deref(),
                 cursor.as_deref(),
@@ -181,7 +166,7 @@ async fn provider_reply(
             ..
         } => serde_json::to_value(
             provider::read(
-                &root,
+                &root(*provider)?,
                 *provider,
                 working_directory,
                 native_conversation_id,
@@ -198,7 +183,7 @@ async fn provider_reply(
             ..
         } => serde_json::to_value(
             provider::inspect(
-                &root,
+                &root(*provider)?,
                 *provider,
                 working_directory.as_deref(),
                 crate::agents::executable(shell, provider.executable()).await,

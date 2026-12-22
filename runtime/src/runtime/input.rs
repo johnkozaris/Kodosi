@@ -218,18 +218,15 @@ impl Runtime {
         });
     }
 
-    pub(super) fn send_input(&mut self, command: &Command) -> Result<()> {
-        let Command::Input { text, enter, .. } = command else {
-            return Err(Error::Invalid("expected terminal input".to_owned()));
-        };
+    pub(super) fn send_input(&mut self, command: &Command, text: &str, enter: bool) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
         let target = self.target(id)?;
-        let input = if *enter {
-            target.type_line(text.clone(), false)
+        let input = if enter {
+            target.type_line(text.to_owned(), false)
         } else {
-            target.send_input(Bytes::from(text.clone().into_bytes()))
+            target.send_input(Bytes::from(text.to_owned()))
         };
         self.terminal_job(command, input);
         Ok(())
@@ -257,29 +254,23 @@ impl Runtime {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn send_message(&mut self, command: &Command) -> Result<()> {
-        let Command::Message {
-            text,
-            from_session_id,
-            agent,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a message".to_owned()));
-        };
+    pub(super) fn send_message(
+        &mut self,
+        command: &Command,
+        text: &str,
+        from: Option<&str>,
+        agent: Option<&str>,
+    ) -> Result<()> {
         let id = self.command_session(command)?;
         self.reachable(id)?;
         self.job_capacity()?;
-        let from = from_session_id
-            .as_deref()
-            .map(crate::protocol::parse_id)
-            .transpose()?;
+        let from = from.map(crate::protocol::parse_id).transpose()?;
         if from == Some(id) {
             return Err(Error::Invalid(
                 "This is your own session. Send the message to another session.".to_owned(),
             ));
         }
-        let line = crate::chat::relay::message_line(&self.sender(from, agent.as_deref()), text);
+        let line = crate::chat::relay::message_line(&self.sender(from, agent), text);
         let delivery = self.target(id)?.type_line(line, true);
         self.terminal_job(command, delivery);
         Ok(())

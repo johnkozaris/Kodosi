@@ -10,7 +10,7 @@ use super::{
     },
     run_on_host,
 };
-use crate::{Command, Error, Result, protocol::WakeTest};
+use crate::{Command, Error, Result, agents::AgentStart, protocol::WakeTest};
 
 impl Runtime {
     pub(super) fn on_host(&mut self, command: &Command) -> Option<Result<()>> {
@@ -21,8 +21,17 @@ impl Runtime {
                 self.result(command);
                 Ok(())
             }
-            Command::Message { .. } => self.send_message(command),
-            Command::RunInSession { .. } => self.run_in_session(command),
+            Command::Message {
+                text,
+                from_session_id,
+                agent,
+                ..
+            } => self.send_message(command, text, from_session_id.as_deref(), agent.as_deref()),
+            Command::RunInSession {
+                command: line,
+                agent,
+                ..
+            } => self.run_in_session(command, line.clone(), agent.clone()),
             Command::BrowserStatus { .. }
             | Command::BrowserCopy { .. }
             | Command::BrowserForget { .. }
@@ -31,9 +40,15 @@ impl Runtime {
             | Command::BrowserSet { .. } => self.use_browser_settings(command),
             Command::ScreenStatus { .. } | Command::ScreenAllow { .. } => self.use_screen(command),
             Command::CanvasShow { .. }
-            | Command::CanvasDesktop { .. }
             | Command::CanvasBrowse { .. }
             | Command::CanvasDocument { .. } => self.use_canvas(command),
+            Command::CanvasDesktop {
+                session_id,
+                expected_runtime_incarnation_id: incarnation,
+                caller,
+                tool,
+                ..
+            } => self.use_desktop(command, session_id, incarnation, *caller, tool),
             Command::Look { look, .. } => {
                 if self.look.change(*look) {
                     for local in self.local.values_mut() {
@@ -108,16 +123,13 @@ impl Runtime {
         Ok(())
     }
 
-    fn run_in_session(&mut self, command: &Command) -> Result<()> {
+    fn run_in_session(
+        &mut self,
+        command: &Command,
+        line: Option<String>,
+        agent: Option<AgentStart>,
+    ) -> Result<()> {
         let id = self.command_session(command)?;
-        let Command::RunInSession {
-            command: line,
-            agent,
-            ..
-        } = command
-        else {
-            return Err(Error::Invalid("expected a command to run".to_owned()));
-        };
         self.job_capacity()?;
         let (terminal, folder, name) = self
             .local
@@ -137,7 +149,6 @@ impl Runtime {
                 crate::agents::notes_folder(&self.config.data_root),
             )
         });
-        let (line, agent) = (line.clone(), agent.clone());
         let command = command.clone();
         self.spawn(async move {
             let result = async {
