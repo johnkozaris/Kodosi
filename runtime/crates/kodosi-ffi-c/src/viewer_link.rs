@@ -254,7 +254,6 @@ async fn stream_terminal(
     token: &SubscriptionState,
     mut subscriber: terminal::Subscription,
 ) {
-    let mut retry: Option<tokio::time::Instant> = None;
     let mut refreshes = terminal::RefreshRetry::default();
     loop {
         tokio::select! {
@@ -266,22 +265,9 @@ async fn stream_terminal(
                     () = token.cancel.cancelled() => break,
                     result = runtime.terminal_checkpoint(session, subscriber.connection_id) => result,
                 };
-                match fresh {
-                    Ok(cut) => {
-                        refreshes.worked();
-                        subscriber.refresh(cut);
-                    }
-                    Err(error) => {
-                        retry = refreshes
-                            .failed(session, &error)
-                            .map(|wait| tokio::time::Instant::now() + wait);
-                    }
-                }
+                refreshes.answered(session, &mut subscriber, fresh);
             }
-            () = async { tokio::time::sleep_until(retry.unwrap_or_else(tokio::time::Instant::now)).await }, if retry.is_some() => {
-                retry = None;
-                token.refresh.notify_one();
-            }
+            () = refreshes.due() => token.refresh.notify_one(),
             frame = subscriber.recv() => {
                 let (reason, final_sequence) = match frame {
                     Ok(Some(terminal::Frame::Data(frame))) => {
@@ -295,7 +281,6 @@ async fn stream_terminal(
                     }
                     Ok(Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot { checkpoint, next_sequence }))) => {
                         if state.checkpoint(token, &checkpoint, next_sequence) {
-                            retry = None;
                             refreshes.worked();
                             continue;
                         }

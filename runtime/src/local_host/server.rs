@@ -411,10 +411,13 @@ async fn serve_terminal(
         futures_util::future::BoxFuture<'static, Result<crate::network::CheckpointCut>>,
     > = None;
     let mut refresh_wanted = false;
-    let mut retry: Option<tokio::time::Instant> = None;
     let mut refreshes = terminal::RefreshRetry::default();
     loop {
-        if refresh_wanted && refreshing.is_none() && retry.is_none() && subscription.can_refresh() {
+        if refresh_wanted
+            && refreshing.is_none()
+            && !refreshes.waits()
+            && subscription.can_refresh()
+        {
             refresh_wanted = false;
             let handle = runtime.clone();
             refreshing = Some(Box::pin(async move {
@@ -436,18 +439,9 @@ async fn serve_terminal(
             }
             cut=async { match refreshing.as_mut() { Some(refresh)=>refresh.await, None=>std::future::pending().await } },if refreshing.is_some()=>{
                 refreshing=None;
-                match cut {
-                    Ok(cut)=>{
-                        refreshes.worked();
-                        subscription.refresh(cut);
-                    }
-                    Err(error)=>{
-                        retry=refreshes.failed(session,&error).map(|wait|tokio::time::Instant::now()+wait);
-                        refresh_wanted=retry.is_some();
-                    }
-                }
+                refreshes.answered(session,&mut subscription,cut);
             }
-            ()=async { tokio::time::sleep_until(retry.unwrap_or_else(tokio::time::Instant::now)).await },if retry.is_some()=>retry=None,
+            ()=refreshes.due()=>refresh_wanted=true,
             frame=read_frame(&mut reader),if admissions.len()<PENDING && controls.len()<PENDING=>{
                 let bytes=frame?;
                 match bytes.first() {
@@ -479,7 +473,6 @@ async fn serve_terminal(
                     write_frame(&mut writer,&resize_frame(rows,cols,cell,at_sequence)?).await?;
                 }
                 Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot{checkpoint,next_sequence}))=>{
-                    retry=None;
                     refresh_wanted=false;
                     refreshes.worked();
                     write_checkpoint(&mut writer, &checkpoint, next_sequence).await?;

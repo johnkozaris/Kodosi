@@ -156,7 +156,7 @@ impl Subscription {
         }
     }
 
-    pub fn refresh(&mut self, cut: CheckpointCut) {
+    fn refresh(&mut self, cut: CheckpointCut) {
         self.refreshed = Some(Box::new(cut));
     }
 
@@ -175,31 +175,55 @@ impl Drop for Subscription {
     }
 }
 
+/// When a view that did not get its fresh snapshot asks for it again.
 #[derive(Default)]
 pub struct RefreshRetry {
     failures: u32,
     failure: crate::diagnostics::Repeats,
+    again: Option<tokio::time::Instant>,
 }
 
 impl RefreshRetry {
-    pub fn failed(&mut self, session: Uuid, error: &Error) -> Option<Duration> {
+    pub fn answered(
+        &mut self,
+        session: Uuid,
+        view: &mut Subscription,
+        fresh: Result<CheckpointCut>,
+    ) {
+        let error = match fresh {
+            Ok(cut) => {
+                view.refresh(cut);
+                return self.worked();
+            }
+            Err(error) => error,
+        };
         let gone = matches!(error, Error::NotFound | Error::Stale | Error::Stopped);
-        if self.failure.new_failure(error) {
+        if self.failure.new_failure(&error) {
             tracing::warn!(%session, %error, again = !gone, "terminal view refresh failed");
-        }
-        if gone {
-            return None;
         }
         let wait = REFRESH_RETRY
             .saturating_mul(2_u32.saturating_pow(self.failures))
             .min(LONGEST_REFRESH_RETRY);
+        self.again = (!gone).then(|| tokio::time::Instant::now() + wait);
         self.failures = self.failures.saturating_add(1);
-        Some(wait)
+    }
+
+    pub const fn waits(&self) -> bool {
+        self.again.is_some()
+    }
+
+    pub async fn due(&mut self) {
+        let Some(again) = self.again else {
+            return std::future::pending().await;
+        };
+        tokio::time::sleep_until(again).await;
+        self.again = None;
     }
 
     pub fn worked(&mut self) {
         self.failures = 0;
         self.failure.worked();
+        self.again = None;
     }
 }
 
