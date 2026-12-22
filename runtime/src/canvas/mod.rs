@@ -196,6 +196,8 @@ pub struct CanvasBrowser {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub highlight: Option<BrowserHighlight>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<BrowserAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<crate::text::Text>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own_sign_ins: bool,
@@ -216,6 +218,14 @@ pub struct BrowserTab {
     pub title: String,
     pub url: String,
     pub active: bool,
+}
+
+/// What an agent did last in the browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BrowserAction {
+    pub agent: String,
+    pub words: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -437,6 +447,10 @@ impl CanvasBrowser {
                     && highlight.width <= MOST_SIDE
                     && highlight.height <= MOST_SIDE
             })
+            && self
+                .last
+                .as_ref()
+                .is_none_or(|last| bounded(&last.agent, 64) && bounded(&last.words, 256))
             && self
                 .problem
                 .as_ref()

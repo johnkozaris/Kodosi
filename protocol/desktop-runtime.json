@@ -852,8 +852,7 @@
       "home?": "string",
       "items?": "[CanvasItem]",
       "open?": "CanvasOpen | null",
-      "screen?": "CanvasScreen | null",
-      "sequence": "u64"
+      "screen?": "CanvasScreen | null"
     },
     "CanvasAnswer": {
       "by answer": {
@@ -878,14 +877,12 @@
       "changed": "u64",
       "doing?": "BrowserDoing | null",
       "getting?": "u8 | null",
-      "height": "u32",
       "highlight?": "BrowserHighlight | null",
       "last?": "BrowserAction | null",
       "ownSignIns?": "boolean",
       "problem?": "string | null",
       "state": "BrowserState",
-      "tabs?": "[BrowserTab]",
-      "width": "u32"
+      "tabs?": "[BrowserTab]"
     },
     "CanvasItem": {
       "bytes": "u64",

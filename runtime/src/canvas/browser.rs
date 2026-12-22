@@ -12,8 +12,8 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use uuid::Uuid;
 
 use super::{
-    BrowserAct, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState, BrowserTab,
-    CanvasAnswer, CanvasBrowser, PipeEnds,
+    BrowserAct, BrowserAction, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState,
+    BrowserTab, CanvasAnswer, CanvasBrowser, PipeEnds,
     browser_agent::{
         AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, blocked, box_arguments,
         refused_error,
@@ -157,6 +157,7 @@ impl Browser {
                 getting: None,
                 doing: None,
                 highlight: None,
+                last: None,
                 problem: None,
                 own_sign_ins,
             },
@@ -425,8 +426,13 @@ impl Browser {
                 Some(target) => self.point(&folder, window, target).await,
                 None => None,
             };
+            let doer = agent.clone();
             self.change(|state| {
-                state.doing = Some(BrowserDoing { agent, kind, point });
+                state.doing = Some(BrowserDoing {
+                    agent: doer,
+                    kind,
+                    point,
+                });
             });
             if point.is_some() {
                 tokio::time::sleep(POINTER_LEAD).await;
@@ -439,7 +445,11 @@ impl Browser {
                     .await
             }
         };
-        self.finish(acting);
+        let action = acting.then(|| BrowserAction {
+            agent,
+            words: command.words(),
+        });
+        self.finish(action);
         let run = run.map_err(|problem| self.problem(problem))?;
         Ok(history.format_answer(run, session, used))
     }
@@ -491,6 +501,10 @@ impl Browser {
                 at,
             });
             state.doing = None;
+            state.last = Some(BrowserAction {
+                agent,
+                words: command.words(),
+            });
             state.changed = at;
         });
         // A subsequent show command must not overtake this focus change.
@@ -600,10 +614,11 @@ impl Browser {
         }))
     }
 
-    fn finish(&self, acted: bool) {
+    fn finish(&self, action: Option<BrowserAction>) {
         self.change(|state| {
             state.doing = None;
-            if acted {
+            if let Some(action) = action {
+                state.last = Some(action);
                 state.changed = self.stamp.next();
             }
         });
