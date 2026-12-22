@@ -88,7 +88,9 @@ fun SessionsScreen(
     val state by store.state.collectAsStateWithLifecycle()
     val query = rememberTextFieldState()
     var folded by rememberSaveable { mutableStateOf(emptySet<String>()) }
-    val sessions = SessionCatalog.matching(state.sessions.filter { !it.hidden }, query.text.toString())
+    val agents = AgentKind.entries.associateWith { agentLabel(it) }
+    val listed = state.sessions.filter { !it.hidden }
+    val sessions = SessionCatalog.matching(listed, query.text.toString(), agents::getValue)
     val groups = SessionCatalog.groups(
         sessions,
         stringResource(R.string.remote_computer),

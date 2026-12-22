@@ -1,6 +1,7 @@
 package com.kodosi.mobile.sessions
 
 import com.kodosi.mobile.account.byName
+import java.text.Normalizer
 
 enum class StatusForm { CHANGED, HAND, QUESTION, KEY, DONE, FAILED }
 
@@ -58,8 +59,9 @@ object SessionCatalog {
         it.repositoryDir?.takeIf(String::isNotEmpty) ?: it.workingDir
     }.toList().sortedWith(compareBy(nullsLast()) { it.first })
 
-    fun matching(sessions: List<RuntimeSession>, query: String): List<RuntimeSession> {
-        val words = query.trim()
+    /** Finds the words in what a row shows, whatever their case and accents. */
+    fun matching(sessions: List<RuntimeSession>, query: String, name: (AgentKind) -> String): List<RuntimeSession> {
+        val words = query.trim().plain()
         if (words.isEmpty()) return sessions
         return sessions.filter { session ->
             listOfNotNull(
@@ -69,10 +71,18 @@ object SessionCatalog {
                 session.ownerName,
                 session.projectName,
                 session.folderName,
-                session.repositoryDir?.takeIf(String::isNotEmpty)?.let(::lastName)
+                session.repositoryDir?.takeIf(String::isNotEmpty)?.let(::lastName),
+                name(session.agent)
             )
-                .any { it.contains(words, ignoreCase = true) }
+                .any { words in it.plain() }
         }
+    }
+
+    private fun String.plain(): String {
+        // The Japanese sound marks make another letter. Accents do not.
+        val letters = Normalizer.normalize(this, Normalizer.Form.NFD)
+            .filter { it.category != CharCategory.NON_SPACING_MARK || it in "\u3099\u309A" }
+        return Normalizer.normalize(letters, Normalizer.Form.NFC).uppercase()
     }
 
     private fun <T> sorted(groups: Map<String, Pair<String, T>>): List<Pair<String, Pair<String, T>>> =
