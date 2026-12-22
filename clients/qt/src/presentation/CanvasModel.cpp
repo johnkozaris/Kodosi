@@ -6,7 +6,6 @@
 
 #include <kodosi_runtime.h>
 
-#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QJsonArray>
@@ -43,11 +42,6 @@ quint64 windowRevision(const SessionCatalogModel::Session& session)
         || (session.kind != QStringLiteral("local") && session.connectionState != QStringLiteral("connected")))
         return 0;
     return number(session.canvas.value(QStringLiteral("desktopRevision")));
-}
-
-qint64 now()
-{
-    return QDateTime::currentMSecsSinceEpoch();
 }
 
 std::optional<QByteArray> decoded(const QJsonValue& value)
@@ -99,11 +93,6 @@ CanvasModel::CanvasModel(CommandDispatcher& commands, SessionCatalogModel& sessi
 {
     connect(&sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this, &CanvasModel::observe);
     connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &CanvasModel::observe);
-}
-
-QString CanvasModel::storedId(const QString& sessionId, const QString& key)
-{
-    return sessionId + QLatin1Char('\n') + key;
 }
 
 QVariantMap CanvasModel::item(const QString& sessionId, const QString& key) const
@@ -175,23 +164,23 @@ void CanvasModel::observe()
     m_views.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_chosen.removeIf([&](const auto& entry) { return gone(entry.key()); });
     m_woken.removeIf(gone);
-    const auto keeps = [this](const QString& id, std::optional<quint64> revision) {
-        const auto session = id.section(QLatin1Char('\n'), 0, 0);
-        const auto owner = m_observed.constFind(session);
+    const auto keeps = [this](const File& id, std::optional<quint64> revision) {
+        const auto owner = m_observed.constFind(id.sessionId);
         if (owner == m_observed.cend())
             return false;
         if (!owner->connected)
             return true;
-        const auto file = item(session, id.section(QLatin1Char('\n'), 1));
+        const auto file = item(id.sessionId, id.key);
         return !file.isEmpty() && !file.value(QStringLiteral("missing")).toBool()
             && (!revision || number(file.value(QStringLiteral("revision"))) <= *revision);
     };
     m_readings.removeIf([&](const auto& entry) { return !keeps(entry.key(), std::nullopt); });
     m_requests.removeIf([&](const auto& entry) {
         const auto& request = entry.value();
-        return request.asked == Asked::Read && !m_readings.contains(storedId(request.sessionId, request.key));
+        return (request.asked == Asked::Read || request.asked == Asked::Preview)
+            && !m_readings.contains(request.file());
     });
-    m_storedOrder.removeIf([&](const QString& id) {
+    m_storedOrder.removeIf([&](const File& id) {
         if (keeps(id, m_stored.value(id).revision))
             return false;
         m_stored.remove(id);
@@ -518,53 +507,56 @@ void CanvasModel::follow(const QString& sessionId, const QUrl& link)
 
 bool CanvasModel::load(const QString& sessionId, const QString& key)
 {
+    return read(sessionId, key, false);
+}
+
+void CanvasModel::saveCopy(const QString& sessionId, const QString& key)
+{
+    read(sessionId, key, true);
+}
+
+bool CanvasModel::read(const QString& sessionId, const QString& key, bool copy)
+{
     const auto item = this->item(sessionId, key);
     if (item.isEmpty() || item.value(QStringLiteral("missing")).toBool())
         return false;
-    const auto id = storedId(sessionId, key);
-    if (const auto found = m_stored.constFind(id);
-        found != m_stored.cend() && found->revision >= number(item.value(QStringLiteral("revision")))) {
+    const File id { sessionId, key, !copy && item.value(QStringLiteral("hasPreview")).toBool() };
+    const auto revision = number(item.value(QStringLiteral("revision")));
+    if (const auto found = m_stored.constFind(id); found != m_stored.cend() && found->revision >= revision) {
         m_storedOrder.removeOne(id);
         m_storedOrder.append(id);
+        if (copy)
+            emit copyReady(item.value(QStringLiteral("name")).toString(), found->data);
         return true;
     }
-    read(sessionId, key, false);
+    const auto [reading, inserted] = m_readings.tryEmplace(id, Reading { revision, {}, std::nullopt });
+    reading->copy |= copy;
+    reading->display |= !copy;
+    if (inserted)
+        askPart(id);
     return false;
 }
 
-void CanvasModel::read(const QString& sessionId, const QString& key, bool copy)
-{
-    const auto id = storedId(sessionId, key);
-    if (const auto found = m_readings.find(id); found != m_readings.end()) {
-        found->copy = found->copy || copy;
-        return;
-    }
-    m_readings.insert(id,
-        { sessionId, key, number(item(sessionId, key).value(QStringLiteral("revision"))), {}, std::nullopt, 0, copy });
-    askPart(id);
-}
-
-void CanvasModel::askPart(const QString& id)
+void CanvasModel::askPart(const File& id)
 {
     const auto& reading = m_readings[id];
-    const auto error = ask(Asked::Read, reading.sessionId,
-        { { QStringLiteral("type"), QStringLiteral("read") }, { QStringLiteral("key"), reading.key },
-            { QStringLiteral("revision"), static_cast<qint64>(reading.revision) },
+    const auto error = ask(id.preview ? Asked::Preview : Asked::Read, id.sessionId,
+        { { QStringLiteral("type"), QStringLiteral("read") }, { QStringLiteral("key"), id.key },
+            { QStringLiteral("preview"), id.preview }, { QStringLiteral("revision"), static_cast<qint64>(reading.revision) },
             { QStringLiteral("offset"), reading.data.size() } },
-        reading.key);
+        id.key);
     if (!error.isEmpty())
         endReading(id, error);
 }
 
-void CanvasModel::receivePart(const Request& request, const QJsonObject& answer)
+void CanvasModel::receivePart(const File& id, const QJsonObject& answer)
 {
-    const auto id = storedId(request.sessionId, request.key);
     const auto found = m_readings.find(id);
     if (found == m_readings.end())
         return;
     auto& reading = *found;
     const auto kind = answer.value(QStringLiteral("answer")).toString();
-    const auto listed = number(item(request.sessionId, request.key).value(QStringLiteral("revision")));
+    const auto listed = number(item(id.sessionId, id.key).value(QStringLiteral("revision")));
     if (kind == QStringLiteral("stale") || listed > reading.revision) {
         const auto newer = answer.value(QStringLiteral("revision")).toInteger(-1);
         if (newer < 0 || ++reading.rounds >= mostRounds) {
@@ -580,7 +572,7 @@ void CanvasModel::receivePart(const Request& request, const QJsonObject& answer)
     const auto offset = answer.value(QStringLiteral("offset")).toInteger(-1);
     const auto total = answer.value(QStringLiteral("total")).toInteger(-1);
     const auto part = decoded(answer.value(QStringLiteral("data")));
-    if (kind != QStringLiteral("part") || answer.value(QStringLiteral("key")).toString() != reading.key
+    if (kind != QStringLiteral("part") || answer.value(QStringLiteral("key")).toString() != id.key
         || answer.value(QStringLiteral("revision")).toInteger(-1) != static_cast<qint64>(reading.revision)
         || offset != reading.data.size() || total < 0 || total > mostItemBytes
         || (reading.total && *reading.total != static_cast<quint64>(total)) || !part
@@ -596,20 +588,22 @@ void CanvasModel::receivePart(const Request& request, const QJsonObject& answer)
     }
     const auto done = m_readings.take(id);
     store(id, done.revision, done.data);
-    emit loaded(done.sessionId, done.key);
+    if (done.display)
+        emit loaded(id.sessionId, id.key);
     if (done.copy)
-        emit copyReady(item(done.sessionId, done.key).value(QStringLiteral("name")).toString(), done.data);
+        emit copyReady(item(id.sessionId, id.key).value(QStringLiteral("name")).toString(), done.data);
 }
 
-void CanvasModel::endReading(const QString& id, const QString& failure)
+void CanvasModel::endReading(const File& id, const QString& failure)
 {
     const auto reading = m_readings.take(id);
-    emit failed(reading.sessionId, reading.key, failure);
+    if (reading.display)
+        emit failed(id.sessionId, id.key, failure);
     if (reading.copy)
         emit problem(failure);
 }
 
-void CanvasModel::store(const QString& id, quint64 revision, QByteArray data)
+void CanvasModel::store(const File& id, quint64 revision, QByteArray data)
 {
     m_storedOrder.removeOne(id);
     m_stored.insert(id, { revision, std::move(data) });
@@ -621,17 +615,12 @@ void CanvasModel::store(const QString& id, quint64 revision, QByteArray data)
         bytes -= m_stored.take(m_storedOrder.takeFirst()).data.size();
 }
 
-std::optional<QByteArray> CanvasModel::stored(const QString& sessionId, const QString& key) const
-{
-    const auto found = m_stored.constFind(storedId(sessionId, key));
-    return found == m_stored.cend() ? std::nullopt : std::optional(found->data);
-}
-
 int CanvasModel::publish(const QString& sessionId, const QString& key)
 {
-    const auto source = storedId(sessionId, key);
+    const auto item = this->item(sessionId, key);
+    const File source { sessionId, key, item.value(QStringLiteral("hasPreview")).toBool() };
     const auto content = m_stored.constFind(source);
-    if (content == m_stored.cend())
+    if (content == m_stored.cend() || content->revision < number(item.value(QStringLiteral("revision"))))
         return 0;
     const auto shown = std::ranges::find_if(m_published, [&](const Published& page) {
         return page.source == source && page.revision == content->revision;
@@ -640,7 +629,7 @@ int CanvasModel::publish(const QString& sessionId, const QString& key)
                                            : *shown;
     if (shown != m_published.end())
         m_published.erase(shown);
-    page.type = item(sessionId, key).value(QStringLiteral("kind")).toString() == QStringLiteral("pdf")
+    page.type = item.value(QStringLiteral("kind")).toString() == QStringLiteral("pdf")
         ? QByteArrayLiteral("application/pdf")
         : QByteArrayLiteral("text/html;charset=utf-8");
     m_published.append(std::move(page));
@@ -683,21 +672,9 @@ std::optional<std::pair<QByteArray, QByteArray>> CanvasModel::published(const QU
     return std::pair(found->type, found->data);
 }
 
-void CanvasModel::saveCopy(const QString& sessionId, const QString& key)
-{
-    const auto item = this->item(sessionId, key);
-    if (item.isEmpty())
-        return;
-    const auto found = m_stored.constFind(storedId(sessionId, key));
-    if (found != m_stored.cend() && found->revision >= number(item.value(QStringLiteral("revision"))))
-        emit copyReady(item.value(QStringLiteral("name")).toString(), found->data);
-    else
-        read(sessionId, key, true);
-}
-
 bool CanvasModel::attach(const QString& sessionId, const QUrl& file)
 {
-    return attach(file, { Asked::Attach, sessionId, {}, now() });
+    return attach(file, { Asked::Attach, sessionId, {} });
 }
 
 void CanvasModel::giveFiles(const QString& sessionId, const QString& chooser, const QList<QUrl>& files)
@@ -708,7 +685,7 @@ void CanvasModel::giveFiles(const QString& sessionId, const QString& chooser, co
     }
     auto giving = std::make_shared<Giving>(chooser, QStringList(files.size()), files.size());
     for (qsizetype i = 0; i < files.size(); ++i) {
-        const Request request { Asked::Give, sessionId, {}, now(), giving, i };
+        const Request request { Asked::Give, sessionId, {}, giving, i };
         if (!attach(files.at(i), request))
             gave(request, {});
     }
@@ -778,7 +755,7 @@ QString CanvasModel::ask(Asked asked, const QString& sessionId, QJsonObject requ
         { QStringLiteral("request"), request } };
     if (const auto sent = m_commands.send(QJsonDocument(command).toJson(QJsonDocument::Compact)); !sent)
         return sent.error().message;
-    m_requests.insert(id, { asked, sessionId, key, now() });
+    m_requests.insert(id, { asked, sessionId, key });
     return {};
 }
 
@@ -816,10 +793,11 @@ void CanvasModel::apply(const QJsonObject& event)
         return;
     }
     case Asked::Read:
+    case Asked::Preview:
         if (failed)
-            endReading(storedId(request.sessionId, request.key), message);
+            endReading(request.file(), message);
         else
-            receivePart(request, answer);
+            receivePart(request.file(), answer);
         return;
     case Asked::Act:
         if (failed && opens(request.sessionId)) {

@@ -88,7 +88,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val item = shownFile?.takeIf { !shelf }
     var opening by rememberSaveable(sessionId) { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
-    var actionItem by remember { mutableStateOf<CanvasItem?>(null) }
+    var actionItem by remember(sessionId, session?.incarnationId) { mutableStateOf<CanvasItem?>(null) }
     val menuItem = actionItem ?: item
     val links = LocalLinkOpener.current
 
@@ -98,7 +98,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         menu = true
     }
     var working by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf<CanvasItem?>(null) }
+    var saving by remember(sessionId, session?.incarnationId) { mutableStateOf<CanvasItem?>(null) }
     var selection by remember(item?.key) { mutableStateOf<suspend () -> String?>({ null }) }
 
     fun askAbout(key: String?, words: suspend () -> String?) {
@@ -128,7 +128,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         if (uri != null && target != null) {
             scope.launch {
                 model.runAction {
-                    val data = model.canvas.content(sessionId, target)
+                    val data = model.canvas.source(sessionId, target)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) }
                             ?: throw RuntimeFailure(model.words.didNotWork)
@@ -296,14 +296,14 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                     )
 
                     item != null && item.view != null && item.view !in preferences.disabledViewers ->
-                        key(item.key) {
+                        key(sessionId, item.key) {
                             DocumentView(model, sessionId, item, Modifier.fillMaxSize(), selection = {
                                 selection =
                                     it
                             })
                         }
 
-                    item != null -> key(item.key) {
+                    item != null -> key(sessionId, item.key) {
                         CanvasFile(model, sessionId, item, Modifier.fillMaxSize(), selection = {
                             selection = it
                         })

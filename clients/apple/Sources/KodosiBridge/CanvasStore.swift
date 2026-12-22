@@ -44,7 +44,8 @@ public final class CanvasStore {
     private struct Stored: Hashable {
         let session: String
         let key: String
-        let revision: UInt64
+        let preview: Bool
+        var revision: UInt64
     }
 
     private struct Reading {
@@ -70,7 +71,7 @@ public final class CanvasStore {
     /// Each session's canvas view, kept as the runtime gave it.
     @ObservationIgnored private var views: [String: Data] = [:]
     @ObservationIgnored private var observed: [String: Observed] = [:]
-    public private(set) var reads: [String: Double] = [:]
+    private var reads: [Stored: Double] = [:]
     private let started: UInt64
     @ObservationIgnored private var stored: [(key: Stored, data: Data)] = []
     @ObservationIgnored private var reading: [Stored: Reading] = [:]
@@ -375,25 +376,28 @@ public final class CanvasStore {
     }
 
     public func stored(_ item: CanvasItem, in session: String) -> Data? {
-        let key = Stored(session: session, key: item.key, revision: item.revision)
+        let key = Stored(session: session, key: item.key, preview: item.hasPreview, revision: item.revision)
         return stored.last { $0.key == key }?.data
     }
 
     public func read(_ key: String, in session: String) -> Double? {
-        reads[Self.place(session, key)]
+        reads.first { $0.key.session == session && $0.key.key == key }?.value
     }
 
-    private static func place(_ session: String, _ key: String) -> String {
-        session + "\u{1F}" + key
+    public func source(of item: CanvasItem, in session: String) async throws -> Data {
+        try await fetch(Stored(session: session, key: item.key, preview: false, revision: item.revision)).data
     }
 
     public func content(of item: CanvasItem, in session: String) async throws -> (revision: UInt64, data: Data) {
+        try await fetch(Stored(session: session, key: item.key, preview: item.hasPreview, revision: item.revision))
+    }
+
+    private func fetch(_ key: Stored) async throws -> (revision: UInt64, data: Data) {
         try Task.checkCancellation()
-        let key = Stored(session: session, key: item.key, revision: item.revision)
         if let index = stored.lastIndex(where: { $0.key == key }) {
             let entry = stored.remove(at: index)
             stored.append(entry)
-            return (item.revision, entry.data)
+            return (key.revision, entry.data)
         }
         let task: Task<(UInt64, Data), any Error>
         if let current = reading[key], !current.task.isCancelled {
@@ -401,8 +405,10 @@ public final class CanvasStore {
             reading[key]?.readers += 1
         } else {
             task = Task {
-                let (revision, data) = try await read(item, in: session)
-                store(Stored(session: session, key: item.key, revision: revision), data)
+                let (revision, data) = try await read(key)
+                var received = key
+                received.revision = revision
+                store(received, data)
                 return (revision, data)
             }
             reading[key] = Reading(task: task)
@@ -410,7 +416,7 @@ public final class CanvasStore {
         defer {
             if reading[key]?.task == task {
                 reading[key] = nil
-                reads[Self.place(session, item.key)] = nil
+                reads[key] = nil
             }
         }
         return try await withTaskCancellationHandler {
@@ -501,16 +507,16 @@ public final class CanvasStore {
         return try event.value("answer", as: Answer.self)
     }
 
-    private func read(_ item: CanvasItem, in session: String) async throws -> (UInt64, Data) {
-        let place = Self.place(session, item.key)
+    private func read(_ item: Stored) async throws -> (UInt64, Data) {
         var revision = item.revision
         var data = Data()
         var total: UInt64?
         for _ in 0 ..< 4 {
             while total.map({ UInt64(data.count) < $0 }) ?? true {
                 let offset = UInt64(data.count)
-                let answer = try await ask(session, .object([
-                    "type": .string("read"), "key": .string(item.key), "revision": .uint(revision), "offset": .uint(offset),
+                let answer = try await ask(item.session, .object([
+                    "type": .string("read"), "key": .string(item.key), "preview": .bool(item.preview),
+                    "revision": .uint(revision), "offset": .uint(offset),
                 ]))
                 try Task.checkCancellation()
                 if answer.answer == "stale", let newer = answer.revision {
@@ -526,7 +532,7 @@ public final class CanvasStore {
                 else { throw CanvasError.unreadable }
                 data.append(part)
                 total = size
-                reads[place] = size > 0 ? Double(data.count) / Double(size) : 1
+                reads[item] = size > 0 ? Double(data.count) / Double(size) : 1
             }
             if let total, UInt64(data.count) == total {
                 return (revision, data)
@@ -545,7 +551,9 @@ public final class CanvasStore {
 
     private func store(_ key: Stored, _ data: Data) {
         guard keeps(key), data.count <= Self.mostStoredBytes else { return }
-        if let index = stored.firstIndex(where: { $0.key.session == key.session && $0.key.key == key.key }) {
+        if let index = stored.firstIndex(where: {
+            $0.key.session == key.session && $0.key.key == key.key && $0.key.preview == key.preview
+        }) {
             guard stored[index].key.revision <= key.revision else { return }
             stored.remove(at: index)
         }

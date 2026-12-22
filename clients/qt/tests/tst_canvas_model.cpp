@@ -368,7 +368,6 @@ private slots:
         QCOMPARE(commands.request().value(QStringLiteral("offset")).toInt(), 5);
         model.apply(answer(commands, part(key, 2, 5, 9, QByteArrayLiteral("an</"))));
         QCOMPARE(loaded.size(), 1);
-        QCOMPARE(model.stored(id, key).value_or(QByteArray {}), QByteArrayLiteral("<p>Plan</"));
         QVERIFY(model.load(id, key));
         const auto address = QUrl(model.pageAddress(id, key));
         QCOMPARE(model.published(address).value_or(std::pair<QByteArray, QByteArray> {}).second, QByteArrayLiteral("<p>Plan</"));
@@ -397,7 +396,7 @@ private slots:
             model.apply(answer(commands, part(key, 1, 0, 4, QByteArrayLiteral("ab"))));
             model.apply(answer(commands, last));
             QCOMPARE(failed.size(), 1);
-            QVERIFY(!model.stored(id, key));
+            QVERIFY(model.pageAddress(id, key).isEmpty());
         }
     }
 

@@ -838,11 +838,15 @@ impl Actor {
             CanvasRequest::Desktop { .. } => drop(reply.send(Err(busy()))),
             CanvasRequest::Read {
                 key,
+                preview,
                 revision,
                 offset,
             } => {
                 let before = self.stamp.now();
-                let answer = self.files.read(&key, revision, offset, &self.stamp).await;
+                let answer = self
+                    .files
+                    .read(&key, revision, offset, preview, &self.stamp)
+                    .await;
                 if matches!(&answer, Ok(CanvasAnswer::Stale { revision, .. }) if *revision > before)
                 {
                     self.change = Some(self.mark(key));

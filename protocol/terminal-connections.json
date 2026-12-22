@@ -1,7 +1,7 @@
 {
   "terminalConnectionProtocolVersion": 29,
   "oldestTerminalConnectionProtocolVersion": 29,
-  "channelProtocolVersion": 31,
+  "channelProtocolVersion": 32,
   "compatibilityPolicy": {
     "deviceConnection": "the server admits each device whose hello protocolVersion is from oldestTerminalConnectionProtocolVersion to terminalConnectionProtocolVersion; it refuses others with refused, reason version",
     "channel": "each side offers the ALPN protocols kodosi-channel/ with each version from its channelProtocolVersion down to 1, and the host selects the newest that both have; a side whose own version is not the selected one, or that has no selected protocol, closes the channel and shows that the other computer must update Kodosi. The accept frame carries the host's channelProtocolVersion; a host that selected an older version sends only the accept frame and closes, and a viewer whose version differs from it closes the channel and shows which side must update Kodosi"
@@ -153,7 +153,7 @@
         "body": "requestId:16 bytes, JSON control (resize, focus, message, paste, interrupt, close, canvas, agent, seen); at most 32768 bytes of JSON, or 65536 for paste",
         "paste": "names (up to eight file names returned by the host for this terminal), text (up to 24576 bytes). The host escapes the paths for its shell and writes them and the text in a single paste, without Return. Line breaks and tabs require bracketed paste. Other controls are refused. Only the completed terminal write confirms this request.",
         "agent": "a change of the agent in front: change, with the model, effort, fast mode, permissions or output to change; the host accepts it at once and types the agent's own commands when the agent waits for its next prompt",
-        "canvas": "the host answers a file read with canvasPart frames, other canvas controls with controlValue and refusals with controlResult; a file for the canvas goes as a file",
+        "canvas": "a read requests the source file (preview false) or its rendered page (preview true for an item with hasPreview). Both use the same file revision and independent offsets. The host answers a file read with canvasPart frames, other canvas controls with controlValue and refusals with controlResult; a file for the canvas goes as a file",
         "seen": "the person of the viewer looks at the terminal: an app in the state kodosi shows it; the viewer sends it when the status of the terminal has attention, and the host ends the attention only for a device of the terminal's owner"
       },
       "refresh": {

@@ -58,6 +58,7 @@ fn remote_file_keys_obey_the_same_byte_limit_in_requests_and_snapshots() {
                 }
                 for request in [
                     CanvasRequest::Read {
+                        preview: false,
                         key: key.clone(),
                         revision: 1,
                         offset: 0,
@@ -173,7 +174,7 @@ async fn a_large_file_comes_in_parts_of_one_revision() {
         let revision = item.revision;
         assert!(revision > previous);
         assert_eq!(
-            files.read(&key, previous, 0, &stamp).await.unwrap(),
+            files.read(&key, previous, 0, false, &stamp).await.unwrap(),
             CanvasAnswer::Stale {
                 key: key.clone(),
                 revision
@@ -189,7 +190,10 @@ async fn a_large_file_comes_in_parts_of_one_revision() {
                 offset: at,
                 revision: version,
                 ..
-            } = files.read(&key, revision, offset, &stamp).await.unwrap()
+            } = files
+                .read(&key, revision, offset, false, &stamp)
+                .await
+                .unwrap()
             else {
                 panic!("expected a part at {offset}");
             };
@@ -203,7 +207,12 @@ async fn a_large_file_comes_in_parts_of_one_revision() {
             );
             offset += expected.len() as u64;
         }
-        assert!(files.read(&key, revision, offset, &stamp).await.is_err());
+        assert!(
+            files
+                .read(&key, revision, offset, false, &stamp)
+                .await
+                .is_err()
+        );
     }
 }
 
@@ -223,7 +232,7 @@ async fn interleaving_files_cannot_splice_different_versions_of_one_page() {
     let (a, b) = (&items[1], &items[0]);
     let read = async |files: &mut Files, item: &super::CanvasItem, offset| {
         files
-            .read(&item.key, item.revision, offset, &stamp)
+            .read(&item.key, item.revision, offset, false, &stamp)
             .await
             .unwrap()
     };
@@ -299,7 +308,7 @@ async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original
     restored.restore(paths.clone(), preferred, &stamp).await;
     let read = async |files: &mut Files, item: &super::CanvasItem| {
         let CanvasAnswer::Part { data, .. } = files
-            .read(&item.key, item.revision, 0, &stamp)
+            .read(&item.key, item.revision, 0, false, &stamp)
             .await
             .unwrap()
         else {
@@ -381,7 +390,7 @@ async fn a_new_read_retries_a_failed_save_even_if_the_page_has_not_changed() {
     show(&mut files, vec![path.clone()], &stamp).await.unwrap();
     let item = &files.items()[0];
     files
-        .read(&item.key, item.revision, 0, &stamp)
+        .read(&item.key, item.revision, 0, false, &stamp)
         .await
         .unwrap();
     std::fs::remove_file(&pages).unwrap();
@@ -390,11 +399,11 @@ async fn a_new_read_retries_a_failed_save_even_if_the_page_has_not_changed() {
     show(&mut files, vec![other], &stamp).await.unwrap();
     let other = &files.items()[0];
     files
-        .read(&other.key, other.revision, 0, &stamp)
+        .read(&other.key, other.revision, 0, false, &stamp)
         .await
         .unwrap();
     files
-        .read(&item.key, item.revision, 0, &stamp)
+        .read(&item.key, item.revision, 0, false, &stamp)
         .await
         .unwrap();
     std::fs::remove_file(path).unwrap();
@@ -429,7 +438,7 @@ async fn a_file_that_returns_with_unchanged_metadata_becomes_readable_again() {
     assert!(!item.missing && item.revision > before.revision);
     assert!(matches!(
         files
-            .read(&item.key, item.revision, 0, &stamp)
+            .read(&item.key, item.revision, 0, false, &stamp)
             .await
             .unwrap(),
         CanvasAnswer::Part { .. }
@@ -608,15 +617,24 @@ async fn reading_a_changed_text_document_keeps_text_view_even_when_html_wrapper_
         .unwrap();
     let item = files.items().remove(0);
     assert_eq!(item.view, Some(super::DocumentView::Text));
-    assert!(matches!(
-        files
-            .read(&item.key, item.revision, 0, &stamp)
+    assert!(item.has_preview);
+    for preview in [true, false, true] {
+        let CanvasAnswer::Part { total, data, .. } = files
+            .read(&item.key, item.revision, 0, preview, &stamp)
             .await
-            .unwrap(),
-        CanvasAnswer::Part { .. }
-    ));
+            .unwrap()
+        else {
+            panic!("expected the same source revision")
+        };
+        let bytes = super::BASE64.decode(data).unwrap();
+        if preview {
+            assert!(total > 512 * 1024 && bytes.starts_with(b"<!doctype html>"));
+        } else {
+            assert_eq!(bytes, initial.as_bytes());
+        }
+    }
 
-    // Modify file with same byte length and wait/re-read without check() to trigger digest recovery.
+    // Evict the snapshot to detect a same-length edit by its digest.
     std::fs::write(&json_path, &updated).unwrap();
     let other_path = folder.path().join("other.txt");
     std::fs::write(&other_path, b"evict snapshot").unwrap();
@@ -628,14 +646,14 @@ async fn reading_a_changed_text_document_keeps_text_view_even_when_html_wrapper_
         .unwrap();
     assert!(matches!(
         files
-            .read(&other.key, other.revision, 0, &stamp)
+            .read(&other.key, other.revision, 0, false, &stamp)
             .await
             .unwrap(),
         CanvasAnswer::Part { .. }
     ));
 
     let answer = files
-        .read(&item.key, item.revision, 0, &stamp)
+        .read(&item.key, item.revision, 0, false, &stamp)
         .await
         .unwrap();
     assert!(matches!(answer, CanvasAnswer::Stale { .. }));

@@ -196,8 +196,22 @@ impl Examined {
 struct Snapshot {
     key: String,
     revision: u64,
-    bytes: Bytes,
+    source: Bytes,
+    preview: Option<Bytes>,
     used: tokio::time::Instant,
+}
+
+impl Snapshot {
+    async fn preview(&mut self, name: String) -> Result<&Bytes, Text> {
+        if let Some(ref bytes) = self.preview {
+            return Ok(bytes);
+        }
+        let source = self.source.clone();
+        let rendered = tokio::task::spawn_blocking(move || page::page(&name, &source))
+            .await
+            .map_err(|_| text!("The canvas could not read the file."))?;
+        Ok(self.preview.insert(rendered.into()))
+    }
 }
 
 pub(super) struct Shown {
@@ -253,6 +267,7 @@ impl Files {
                 recovered_path: None,
                 name: name_of(&path),
                 kind,
+                has_preview: page_source(&path),
                 view: None,
                 revision: changed,
                 bytes: 0,
@@ -452,6 +467,7 @@ impl Files {
         key: &str,
         revision: u64,
         offset: u64,
+        preview: bool,
         stamp: &Stamp,
     ) -> Result<CanvasAnswer, Text> {
         let item = self
@@ -485,7 +501,8 @@ impl Files {
             self.snapshot = Some(Snapshot {
                 key: key.to_owned(),
                 revision: item.listed.revision,
-                bytes,
+                source: bytes,
+                preview: None,
                 used: tokio::time::Instant::now(),
             });
         }
@@ -500,7 +517,12 @@ impl Files {
             .as_mut()
             .ok_or_else(|| text!("The canvas could not read the file."))?;
         snapshot.used = tokio::time::Instant::now();
-        let total = snapshot.bytes.len();
+        let bytes = if preview && item.listed.has_preview {
+            snapshot.preview(item.listed.name.clone()).await?
+        } else {
+            &snapshot.source
+        };
+        let total = bytes.len();
         let start =
             usize::try_from(offset).map_err(|_| Text::plain("This part is past the end."))?;
         if start > total || (start == total && total > 0) {
@@ -514,7 +536,7 @@ impl Files {
             revision,
             offset,
             total: total as u64,
-            data: super::BASE64.encode(&snapshot.bytes[start..end]),
+            data: super::BASE64.encode(&bytes[start..end]),
         })
     }
 }
@@ -608,13 +630,8 @@ async fn load(
             *view != DocumentView::Text
                 || (source.len() as u64 <= MOST_PAGE_SOURCE && FORMATS.opens(&path, &source))
         });
-        let bytes = if page_source(&path) {
-            page::page(&name, &source)
-        } else {
-            source
-        };
-        let digest = crate::hex::sha256_hex(&bytes);
-        Ok((Bytes::from(bytes), digest, seen.into(), view))
+        let digest = crate::hex::sha256_hex(&source);
+        Ok((Bytes::from(source), digest, seen.into(), view))
     })
     .await
     .map_err(|_| text!("The canvas could not read the file."))?

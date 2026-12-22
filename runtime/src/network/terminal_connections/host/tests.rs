@@ -343,6 +343,7 @@ async fn a_canvas_file_reply_yields_to_terminal_input_and_output_between_parts()
             request_id,
             control: TerminalControl::Canvas {
                 request: crate::canvas::CanvasRequest::Read {
+                    preview: false,
                     key: "plot.png".into(),
                     revision: 1,
                     offset: 0,

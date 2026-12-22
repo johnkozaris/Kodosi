@@ -19,7 +19,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 
 class CanvasStore(private val commands: CommandSink, private val words: Words, private val scope: CoroutineScope) {
-    private data class FileKey(val session: String, val key: String)
+    private data class FileKey(val session: String, val key: String, val preview: Boolean)
     private data class Cached(val revision: Long, val bytes: ByteArray)
 
     /**
@@ -197,22 +197,28 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     fun trim() = cache.clear()
 
     fun stored(session: String, item: CanvasItem): ByteArray? =
-        cache[FileKey(session, item.key)]?.takeIf { it.revision == item.revision }?.bytes
+        cache[FileKey(session, item.key, item.hasPreview)]?.takeIf { it.revision == item.revision }?.bytes
 
-    suspend fun content(session: String, item: CanvasItem): ByteArray {
-        stored(session, item)?.let { return it }
-        val key = FileKey(session, item.key)
+    suspend fun source(session: String, item: CanvasItem): ByteArray =
+        fetch(FileKey(session, item.key, false), item.revision)
+
+    suspend fun content(session: String, item: CanvasItem): ByteArray =
+        fetch(FileKey(session, item.key, item.hasPreview), item.revision)
+
+    private suspend fun fetch(key: FileKey, requested: Long): ByteArray {
+        cache[key]?.takeIf { it.revision == requested }?.let { return it.bytes }
         val epoch = generation
-        var revision = item.revision
+        var revision = requested
         repeat(4) {
             var result: ByteArray? = null
             var offset = 0
             while (true) {
                 val answer = ask(
-                    session,
+                    key.session,
                     fields(
                         "type" to "read",
-                        "key" to item.key,
+                        "key" to key.key,
+                        "preview" to key.preview,
                         "revision" to revision,
                         "offset" to offset
                     )
@@ -225,7 +231,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
                 val size = answer.number("total") ?: throw RuntimeFailure(words.didNotWork)
                 val part = answer.string("data")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
                     ?: throw RuntimeFailure(words.didNotWork)
-                if (answer.string("answer") != "part" || answer.string("key") != item.key ||
+                if (answer.string("answer") != "part" || answer.string("key") != key.key ||
                     answer.number("revision") != revision || answer.number("offset") != offset.toLong() ||
                     size !in 0..MAX_FILE_BYTES.toLong() || offset + part.size > size ||
                     (part.isEmpty() && size != 0L) || (result != null && result.size.toLong() != size)
@@ -267,7 +273,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
 
     suspend fun remove(session: String, key: String) {
         ask(session, fields("type" to "remove", "keys" to listOf(key)))
-        cache.remove(FileKey(session, key))
+        cache.keys.removeAll { it.session == session && it.key == key }
     }
 
     suspend fun removeAll(session: String) {
@@ -277,7 +283,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
 
     suspend fun trash(session: String, key: String) {
         ask(session, fields("type" to "trash", "key" to key))
-        cache.remove(FileKey(session, key))
+        cache.keys.removeAll { it.session == session && it.key == key }
     }
 
     suspend fun wake(session: String) {

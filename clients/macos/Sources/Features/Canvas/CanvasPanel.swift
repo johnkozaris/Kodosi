@@ -401,7 +401,7 @@ struct CanvasPanel: View {
     private func save(_ item: CanvasItem) {
         Task {
             do {
-                let (_, data) = try await deps.canvas.content(of: item, in: session.id)
+                let data = try await deps.canvas.source(of: item, in: session.id)
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = item.name
                 guard panel.runModal() == .OK, let url = panel.url else { return }

@@ -681,8 +681,9 @@ std::optional<QVariantMap> SessionCatalogModel::decodeCanvas(const QJsonValue& v
     for (const auto& entry : items.toArray()) {
         const auto item = entry.toObject();
         const auto missing = item.value(QStringLiteral("missing"));
+        const auto preview = item.value(QStringLiteral("hasPreview"));
         if (!entry.isObject() || !text(item.value(QStringLiteral("key")), 1024)
-            || !text(item.value(QStringLiteral("name")), 512)
+            || !text(item.value(QStringLiteral("name")), 512) || (!preview.isUndefined() && !preview.isBool())
             || !QStringList { QStringLiteral("page"), QStringLiteral("picture"), QStringLiteral("pdf"), QStringLiteral("document"),
                                 QStringLiteral("sheet"), QStringLiteral("presentation") }
                     .contains(item.value(QStringLiteral("kind")).toString())

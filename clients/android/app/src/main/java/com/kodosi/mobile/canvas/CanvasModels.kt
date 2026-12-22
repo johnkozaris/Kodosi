@@ -112,6 +112,7 @@ data class CanvasItem(
     val revision: Long,
     val bytes: Long,
     val changed: Long,
+    val hasPreview: Boolean = false,
     val missing: Boolean = false
 ) {
     val available: Boolean get() = !missing && key.isNotEmpty() && key != "browser" && key != "screen"

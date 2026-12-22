@@ -170,6 +170,7 @@ public struct CanvasItem: Decodable, Equatable, Identifiable, Sendable {
     public let filePath: String
     public let name: String
     public let kind: Kind
+    public let hasPreview: Bool
     public let view: View?
     public let revision: UInt64
     public let bytes: UInt64
@@ -187,6 +188,7 @@ public struct CanvasItem: Decodable, Equatable, Identifiable, Sendable {
         filePath = key
         self.name = name
         self.kind = kind
+        hasPreview = false
         self.view = view
         self.revision = revision
         self.bytes = bytes
@@ -200,6 +202,7 @@ public struct CanvasItem: Decodable, Equatable, Identifiable, Sendable {
         filePath = try container.decodeIfPresent(String.self, forKey: .recoveredPath) ?? key
         name = try container.decode(String.self, forKey: .name)
         kind = try container.decode(Kind.self, forKey: .kind)
+        hasPreview = try container.decodeIfPresent(Bool.self, forKey: .hasPreview) ?? false
         view = try container.decodeIfPresent(View.self, forKey: .view)
         revision = try container.decode(UInt64.self, forKey: .revision)
         bytes = try container.decode(UInt64.self, forKey: .bytes)
@@ -207,7 +210,7 @@ public struct CanvasItem: Decodable, Equatable, Identifiable, Sendable {
         missing = try container.decodeIfPresent(Bool.self, forKey: .missing) ?? false
     }
 
-    private enum CodingKeys: String, CodingKey { case key, recoveredPath, name, kind, view, revision, bytes, changed, missing }
+    private enum CodingKeys: String, CodingKey { case key, recoveredPath, name, kind, hasPreview, view, revision, bytes, changed, missing }
 }
 
 public struct CanvasBrowser: Decodable, Equatable, Sendable {

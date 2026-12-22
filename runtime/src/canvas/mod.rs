@@ -125,6 +125,9 @@ pub struct CanvasItem {
     pub recovered_path: Option<String>,
     pub name: String,
     pub kind: CanvasKind,
+    /// The display needs a rendered page distinct from the original file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_preview: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<DocumentView>,
     pub revision: u64,
@@ -272,6 +275,7 @@ pub enum CanvasRequest {
     },
     Read {
         key: String,
+        preview: bool,
         revision: u64,
         offset: u64,
     },

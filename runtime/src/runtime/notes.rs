@@ -148,6 +148,7 @@ impl Runtime {
         }
         let item = choice.item;
         let read = target.canvas(CanvasRequest::Read {
+            preview: false,
             key: item.key.clone(),
             revision: item.revision,
             offset: 0,

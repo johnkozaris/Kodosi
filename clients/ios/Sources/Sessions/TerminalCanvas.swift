@@ -278,7 +278,7 @@ struct CanvasScreen: View {
     private func save(_ item: CanvasItem, from session: RuntimeSession) {
         Task {
             do {
-                let (_, data) = try await store.content(of: item, in: session.id)
+                let data = try await store.source(of: item, in: session.id)
                 copy = CanvasCopy(name: item.name, data: data)
             } catch { model.notices.show(error) }
         }

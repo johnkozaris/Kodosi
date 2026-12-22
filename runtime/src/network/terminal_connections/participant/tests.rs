@@ -352,6 +352,7 @@ async fn interleaved_reads(view: &mut View) {
             .send(RemoteRequest::Control {
                 control: TerminalControl::Canvas {
                     request: crate::canvas::CanvasRequest::Read {
+                        preview: false,
                         key: key.into(),
                         revision: 1,
                         offset: 0,

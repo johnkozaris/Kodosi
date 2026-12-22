@@ -71,7 +71,6 @@ public:
     Q_INVOKABLE void giveFiles(const QString& sessionId, const QString& chooser, const QList<QUrl>& files);
     [[nodiscard]] std::optional<std::pair<QByteArray, QByteArray>> published(const QUrl& address) const;
     [[nodiscard]] std::optional<QByteArray> published(int number) const;
-    [[nodiscard]] std::optional<QByteArray> stored(const QString& sessionId, const QString& key) const;
 
     Q_INVOKABLE void wake(const QString& sessionId);
     Q_INVOKABLE void wakeAsleep(const QString& sessionId);
@@ -107,14 +106,23 @@ private:
         bool connected = false;
         bool operator==(const Observed&) const = default;
     };
-    struct Reading {
+    struct File {
         QString sessionId;
         QString key;
+        bool preview;
+        bool operator==(const File&) const = default;
+        friend size_t qHash(const File& file, size_t seed = 0) noexcept
+        {
+            return qHashMulti(seed, file.sessionId, file.key, file.preview);
+        }
+    };
+    struct Reading {
         quint64 revision = 0;
         QByteArray data;
         std::optional<quint64> total;
         int rounds = 0;
         bool copy = false;
+        bool display = false;
     };
     struct Stored {
         quint64 revision = 0;
@@ -122,7 +130,7 @@ private:
     };
     struct Published {
         int number = 0;
-        QString source;
+        File source;
         quint64 revision = 0;
         QByteArray type;
         QByteArray data;
@@ -139,14 +147,15 @@ private:
         quint64 retried = 0;
         QVariantMap state;
     };
-    enum class Asked { Read, Act, Wake, Remove, Attach, Give, Desktop, DesktopRead };
+    enum class Asked { Read, Preview, Act, Wake, Remove, Attach, Give, Desktop, DesktopRead };
     struct Request {
         Asked asked;
         QString sessionId;
         QString key;
-        qint64 sent = 0;
         std::shared_ptr<Giving> giving = {};
         qsizetype position = 0;
+
+        [[nodiscard]] File file() const { return { sessionId, key, asked == Asked::Preview }; }
     };
 
     CommandDispatcher& m_commands;
@@ -160,9 +169,9 @@ private:
     quint64 m_started = 0;
     QHash<QString, QString> m_chosen;
     QSet<QString> m_woken;
-    QHash<QString, Stored> m_stored;
-    QStringList m_storedOrder;
-    QHash<QString, Reading> m_readings;
+    QHash<File, Stored> m_stored;
+    QList<File> m_storedOrder;
+    QHash<File, Reading> m_readings;
     QHash<QString, Request> m_requests;
     QList<Published> m_published;
     int m_publishedCount = 0;
@@ -177,12 +186,11 @@ private:
     bool attach(const QUrl& file, const Request& request);
     void gave(const Request& request, const QString& key);
     void act(const QString& sessionId, const QVariantMap& action);
-    void read(const QString& sessionId, const QString& key, bool copy);
-    void askPart(const QString& id);
-    void receivePart(const Request& request, const QJsonObject& answer);
-    void endReading(const QString& id, const QString& failure);
-    void store(const QString& id, quint64 revision, QByteArray data);
+    bool read(const QString& sessionId, const QString& key, bool copy);
+    void askPart(const File& id);
+    void receivePart(const File& id, const QJsonObject& answer);
+    void endReading(const File& id, const QString& failure);
+    void store(const File& id, quint64 revision, QByteArray data);
     [[nodiscard]] QString ask(Asked asked, const QString& sessionId, QJsonObject request, const QString& key = {});
-    [[nodiscard]] static QString storedId(const QString& sessionId, const QString& key);
 };
 }

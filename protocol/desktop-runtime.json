@@ -11817,6 +11817,9 @@
                     "format": "u64",
                     "type": "integer"
                   },
+                  "preview": {
+                    "type": "boolean"
+                  },
                   "revision": {
                     "format": "u64",
                     "type": "integer"
@@ -11828,6 +11831,7 @@
                 "required": [
                   "type",
                   "key",
+                  "preview",
                   "revision",
                   "offset"
                 ],
@@ -19245,6 +19249,9 @@
                               "changed": {
                                 "format": "u64",
                                 "type": "integer"
+                              },
+                              "hasPreview": {
+                                "type": "boolean"
                               },
                               "key": {
                                 "type": "string"
@@ -28001,6 +28008,9 @@
                                 "format": "u64",
                                 "type": "integer"
                               },
+                              "hasPreview": {
+                                "type": "boolean"
+                              },
                               "key": {
                                 "type": "string"
                               },
@@ -31010,7 +31020,7 @@
     ]
   },
   "ffiAbiVersion": 19,
-  "protocolVersion": 155,
+  "protocolVersion": 156,
   "terminal": {
     "checkpointMaxBytes": 281018368,
     "checkpointSchema": 6,
