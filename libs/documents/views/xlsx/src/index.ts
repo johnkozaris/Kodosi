@@ -1,7 +1,6 @@
 import {
   type Area,
   areaOf,
-  batchOf,
   type Client,
   colorOf,
   type Editor,
@@ -634,7 +633,7 @@ class XlsxEditor implements Editor, Pictures {
   }
 
   batch(): unknown | null {
-    return this.workbookChanged || this.held.length > 0 ? null : batchOf(this.outbox.next());
+    return this.workbookChanged || this.held.length > 0 ? null : this.outbox.batch();
   }
 
   private run(mutations: Mutation[]): void {

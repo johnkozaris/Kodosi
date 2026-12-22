@@ -3,12 +3,12 @@ import { type Client, type Editor, type Person, type Sent, Status } from "@docum
 import type { Changed, Peer } from "@documents/contract";
 import { redo, redoDepth, undo, undoDepth } from "prosemirror-history";
 import type { Node as ProseNode } from "prosemirror-model";
-import { type Command, EditorState, type Plugin, type Transaction } from "prosemirror-state";
+import type { Command, Plugin, Transaction } from "prosemirror-state";
 import { type EditorProps, EditorView } from "prosemirror-view";
+import { textKeys } from "./keys";
+import { LiveText } from "./live";
 import { peersPlugin, showPeers } from "./marks";
-import { received, stepsIn, textPlugins, unsentSteps } from "./steps";
 import "./text.css";
-import { Waiting } from "./waiting";
 
 /** The text of a file and how a page edits it. */
 export interface Opened extends EditorProps {
@@ -25,9 +25,8 @@ export abstract class SharedText<Snapshot> implements Editor {
   protected abstract readonly bar: Bar;
   protected abstract readonly holder: HTMLElement;
   protected view: EditorView | undefined;
+  private text: LiveText | undefined;
   private canEdit = false;
-  private readonly key = crypto.randomUUID();
-  private readonly waiting = new Waiting();
   private placeWaits = false;
 
   constructor(root: HTMLElement, client: Client) {
@@ -42,25 +41,19 @@ export abstract class SharedText<Snapshot> implements Editor {
 
   load(snapshot: unknown, person: Person, sent: Sent): void {
     const { doc, keys, plugins, attributes, ...props } = this.open(snapshot as Snapshot);
-    let state = EditorState.create({
-      doc,
-      plugins: [...textPlugins(this.key, keys), peersPlugin(), ...plugins],
-    });
-    const { steps, lost } = this.waiting.loaded(doc, this.view?.state, sent);
-    if (steps.length > 0) {
-      const transaction = state.tr.setMeta("addToHistory", false);
-      for (const step of steps) transaction.step(step);
-      state = state.apply(transaction);
-    }
+    const all = [...textKeys(keys), peersPlugin(), ...plugins];
+    const lost = this.text?.reopen(doc, all, sent);
     if (lost !== undefined) this.status.kept(lost);
+    this.text ??= new LiveText(doc, all, crypto.randomUUID());
+    const text = this.text;
     this.view?.destroy();
     this.canEdit = person.canEdit;
     this.view = new EditorView(this.holder, {
       ...props,
-      state,
+      state: text.state,
       attributes: { ...attributes, role: "textbox" },
       editable: () => this.canEdit,
-      dispatchTransaction: (transaction) => this.dispatch(transaction),
+      dispatchTransaction: (transaction) => this.dispatch(text, transaction),
     });
     if (this.canEdit) this.showKeys(this.view);
     else this.bar.show(null);
@@ -72,35 +65,29 @@ export abstract class SharedText<Snapshot> implements Editor {
     this.bar.show(null);
   }
 
-  private dispatch(transaction: Transaction): void {
-    const view = this.view;
-    if (!view) return;
-    view.updateState(view.state.apply(transaction));
+  private dispatch(text: LiveText, transaction: Transaction): void {
+    this.view?.updateState(text.apply(transaction));
     if (transaction.docChanged) this.client.pull();
-    if (transaction.docChanged || transaction.selectionSet) this.sendPlace(view.state);
+    if (transaction.docChanged || transaction.selectionSet) this.sendPlace(text);
     this.bar.update();
   }
 
-  private sendPlace(state: EditorState): void {
-    this.placeWaits = unsentSteps(state) !== null;
-    const { from, to } = state.selection;
+  private sendPlace(text: LiveText): void {
+    this.placeWaits = text.waits;
+    const { from, to } = text.state.selection;
     if (!this.placeWaits) this.client.place({ from, to });
   }
 
   batch(): unknown | null {
-    const steps = this.view && unsentSteps(this.view.state);
-    if (!steps) return null;
-    this.waiting.sending(steps.length);
-    return { kind: "steps", steps };
+    const steps = this.text?.batch();
+    return steps ? { kind: "steps", steps } : null;
   }
 
   apply(changed: Changed, own: boolean): void {
-    const view = this.view;
-    if (!view) return;
-    const steps = stepsIn(view.state, (changed.body as { steps: unknown[] }).steps);
-    this.waiting.changed(steps, own);
-    view.dispatch(received(view.state, steps, own ? this.key : changed.client));
-    if (own && this.placeWaits) this.sendPlace(view.state);
+    if (!this.text) return;
+    const { steps } = changed.body as { steps: unknown[] };
+    this.view?.dispatch(this.text.received(steps, changed.client, own));
+    if (own && this.placeWaits) this.sendPlace(this.text);
   }
 
   peers(peers: readonly Peer[]): void {

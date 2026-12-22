@@ -11,7 +11,6 @@ import {
 import {
   type Area,
   areaOf,
-  batchOf,
   type Client,
   colorOf,
   type Editor,
@@ -881,7 +880,7 @@ class PdfEditor implements Editor, Pictures {
   }
 
   batch(): unknown | null {
-    return batchOf(this.outbox.next());
+    return this.outbox.batch();
   }
 
   apply(changed: Changed, own: boolean): void {

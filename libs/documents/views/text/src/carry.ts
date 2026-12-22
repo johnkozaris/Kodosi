@@ -1,7 +1,5 @@
 import type { Sent } from "@documents/client";
-import { sendableSteps } from "prosemirror-collab";
 import type { Node as ProseNode } from "prosemirror-model";
-import type { EditorState } from "prosemirror-state";
 import { ReplaceStep, type Step, StepMap, Transform } from "prosemirror-transform";
 
 interface Carried {
@@ -186,13 +184,18 @@ function textOf(typed: Transform, fromStep: number): string {
     .join("\n");
 }
 
-function carry(
+/**
+ * Moves the steps that wait for the host into a newly opened text, or tells which words they
+ * wrote if they no longer fit. The first `count` steps were on their way.
+ */
+export function carry(
   confirmed: ProseNode,
   waiting: readonly Step[],
   count: number,
   sent: Sent,
-  snapshot: ProseNode,
+  snapshot: ProseNode | null,
 ): Carried {
+  if (waiting.length === 0) return { steps: [], lost: undefined };
   const typed = new Transform(confirmed);
   for (const step of waiting) {
     if (typed.maybeStep(step).failed) break;
@@ -200,7 +203,7 @@ function carry(
   const batch = Math.min(count, typed.steps.length);
   const complete = typed.steps.length === waiting.length;
   const fits = (from: number, proving: boolean) =>
-    complete ? way(typed, from, proving, snapshot) : null;
+    complete && snapshot ? way(typed, from, proving, snapshot) : null;
   let steps: Step[] | null = null;
   if (sent === "none" || sent === "lost") steps = fits(0, false);
   else if (sent === "taken") steps = fits(batch, false);
@@ -214,30 +217,4 @@ function carry(
   const shown = sent === "taken" ? batch : 0;
   const before = typed.docs[shown] ?? typed.doc;
   return { steps: [], lost: alike(before, typed.doc) ? undefined : textOf(typed, shown) };
-}
-
-export class Waiting {
-  private confirmed: ProseNode | undefined;
-  private sent = 0;
-
-  sending(steps: number): void {
-    this.sent = steps;
-  }
-
-  changed(steps: readonly Step[], own: boolean): void {
-    if (own) this.sent = 0;
-    for (const step of steps) {
-      if (this.confirmed) this.confirmed = step.apply(this.confirmed).doc ?? this.confirmed;
-    }
-  }
-
-  loaded(snapshot: ProseNode, before: EditorState | undefined, sent: Sent): Carried {
-    const waiting = before ? (sendableSteps(before)?.steps ?? []) : [];
-    const confirmed = this.confirmed;
-    const count = sent === "none" ? 0 : this.sent;
-    this.confirmed = snapshot;
-    this.sent = 0;
-    if (!confirmed || waiting.length === 0) return { steps: [], lost: undefined };
-    return carry(confirmed, waiting, count, sent, snapshot);
-  }
 }

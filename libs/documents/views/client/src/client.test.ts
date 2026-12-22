@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import type { Changed, Peer, ToClient, ToDocument } from "@documents/contract";
 import { Client, type Editor, type Pipe, type Sent } from "./client";
 import { encodeAssetRequest } from "./frame";
-import { batchOf, Outbox } from "./outbox";
+import { Outbox } from "./outbox";
 
 class TestPipe implements Pipe {
   readonly sent: ToDocument[] = [];
@@ -36,7 +36,7 @@ class TestPipe implements Pipe {
 }
 
 class OutboxEditor implements Editor {
-  readonly outbox = new Outbox<string>();
+  readonly outbox = new Outbox<{ kind: string }>();
   dropped = false;
   readonly events: string[] = [];
   readonly status = {
@@ -57,7 +57,7 @@ class OutboxEditor implements Editor {
   }
 
   batch(): unknown | null {
-    return batchOf(this.outbox.next());
+    return this.outbox.batch();
   }
 
   people: readonly Peer[] = [];
@@ -66,6 +66,12 @@ class OutboxEditor implements Editor {
     this.people = peers;
   }
   closed(): void {}
+}
+
+function kindsOf(pipe: TestPipe): unknown[] {
+  return pipe.sent.map((message) =>
+    message.type === "change" ? (message.body as { kind: string }).kind : message.type,
+  );
 }
 
 function joined(
@@ -95,15 +101,13 @@ test("a batch that the document refused goes no more, and what came after it goe
   const pipe = new TestPipe();
   client.attach(pipe);
   await pipe.deliver(joined(0));
-  editor.outbox.add("refused");
+  editor.outbox.add({ kind: "refused" });
   const sent = client.pull();
-  editor.outbox.add("after");
+  editor.outbox.add({ kind: "after" });
   await sent;
   await pipe.deliver({ type: "refused", seq: 1, reason: "invalid" });
   await pipe.deliver(joined(0));
-  expect(
-    pipe.sent.map((message) => (message.type === "change" ? message.body : message.type)),
-  ).toEqual(["join", "refused", "join", "after"]);
+  expect(kindsOf(pipe)).toEqual(["join", "refused", "join", "after"]);
   expect(editor.dropped).toBe(true);
 });
 
@@ -114,17 +118,15 @@ test("a batch that the document took goes once, and what came after it goes on t
   const pipe = new TestPipe();
   client.attach(pipe);
   await pipe.deliver(joined(0));
-  editor.outbox.add("taken");
+  editor.outbox.add({ kind: "taken" });
   const sent = client.pull();
-  editor.outbox.add("after");
+  editor.outbox.add({ kind: "after" });
   await sent;
   client.detach();
   const again = new TestPipe();
   client.attach(again);
   await again.deliver(joined(1, 1, 8));
-  expect(
-    again.sent.map((message) => (message.type === "change" ? message.body : message.type)),
-  ).toEqual(["join", "after"]);
+  expect(kindsOf(again)).toEqual(["join", "after"]);
   expect(editor.dropped).toBe(false);
 });
 
@@ -145,9 +147,9 @@ test("a page that is left waits until the file has its last edit, or the connect
     rev: seq,
     body: {},
   });
-  editor.outbox.add("first");
+  editor.outbox.add({ kind: "first" });
   const sent = client.pull();
-  editor.outbox.add("last");
+  editor.outbox.add({ kind: "last" });
   await sent;
   let left = 0;
   const leave = () => client.settled().then(() => left++);
@@ -157,7 +159,7 @@ test("a page that is left waits until the file has its last edit, or the connect
   expect(left).toBe(0);
   await pipe.deliver(answer(2));
   await leaving;
-  editor.outbox.add("unsent");
+  editor.outbox.add({ kind: "unsent" });
   const gone = leave();
   client.detach();
   await gone;
@@ -169,7 +171,7 @@ test("what is being typed in a cell is finished before a snapshot takes the plac
   const typing = Object.assign(editor, {
     leave: async () => {
       await Promise.resolve();
-      editor.outbox.add("typed");
+      editor.outbox.add({ kind: "typed" });
     },
   });
   const client = new Client();
@@ -177,7 +179,7 @@ test("what is being typed in a cell is finished before a snapshot takes the plac
   const pipe = new TestPipe();
   client.attach(pipe);
   await pipe.deliver(joined(3));
-  expect(pipe.sent.at(-1)).toMatchObject({ type: "change", base: 3, body: "typed" });
+  expect(pipe.sent.at(-1)).toMatchObject({ type: "change", base: 3, body: { kind: "typed" } });
 });
 
 test("a reconnect clears absent peers and restores the last cursor only on the same document", async () => {
@@ -263,16 +265,14 @@ test("an edit encoded during reconnect waits for the new document to join", asyn
   const first = new TestPipe();
   client.attach(first);
   await first.deliver(joined(0));
-  editor.outbox.add("still mine");
+  editor.outbox.add({ kind: "still mine" });
   client.pull();
   client.detach();
   const again = new TestPipe();
   await client.attach(again);
   expect(again.sent.map((message) => message.type)).toEqual(["join"]);
   await again.deliver(joined(1, null, 8));
-  expect(
-    again.sent.map((message) => (message.type === "change" ? message.body : message.type)),
-  ).toEqual(["join", "still mine"]);
+  expect(kindsOf(again)).toEqual(["join", "still mine"]);
 });
 
 test("a slow compressed change cannot cross a reload on the same pipe", async () => {
@@ -294,7 +294,7 @@ test("a slow compressed change cannot cross a reload on the same pipe", async ()
     return bytes;
   });
   try {
-    editor.outbox.add("large edit".repeat(2048));
+    editor.outbox.add({ kind: "large edit".repeat(2048) });
     const sending = client.pull();
     expect(encoding).toHaveBeenCalledTimes(1);
     await compressed.promise;
@@ -318,7 +318,7 @@ test("a sent edit is not replayed when the replacement host cannot confirm it", 
   const first = new TestPipe();
   client.attach(first);
   await first.deliver(joined(0));
-  editor.outbox.add("possibly applied");
+  editor.outbox.add({ kind: "possibly applied" });
   await client.pull();
   expect(first.sent.map((message) => message.type)).toEqual(["join", "change"]);
   client.detach();
@@ -336,7 +336,7 @@ test("a late snapshot from a detached document cannot acknowledge a pending edit
   const first = new TestPipe();
   client.attach(first);
   await first.deliver(joined(0));
-  editor.outbox.add("unanswered");
+  editor.outbox.add({ kind: "unanswered" });
   await client.pull();
   const late = first.deliver(joined(1, 1));
   client.detach();
@@ -344,9 +344,7 @@ test("a late snapshot from a detached document cannot acknowledge a pending edit
   client.attach(again);
   await late;
   await again.deliver(joined(0, 0, 8));
-  expect(
-    again.sent.map((message) => (message.type === "change" ? message.body : message.type)),
-  ).toEqual(["join", "unanswered"]);
+  expect(kindsOf(again)).toEqual(["join", "unanswered"]);
 });
 
 test("a reconnect that changes access reloads the editor before sending queued edits", async () => {
@@ -356,7 +354,7 @@ test("a reconnect that changes access reloads the editor before sending queued e
   const first = new TestPipe();
   client.attach(first);
   await first.deliver(joined(1));
-  editor.outbox.add("still mine");
+  editor.outbox.add({ kind: "still mine" });
   for (const canEdit of [false, true]) {
     const pipe = new TestPipe();
     client.attach(pipe);
@@ -402,7 +400,7 @@ test("an unsent edit waits through a read-only recovery view", async () => {
   const first = new TestPipe();
   client.attach(first);
   await first.deliver(joined(0));
-  editor.outbox.add("still mine");
+  editor.outbox.add({ kind: "still mine" });
   const recovery = new TestPipe();
   client.attach(recovery);
   await recovery.deliver({ ...joined(0, null, 8, false), recovery: true });
@@ -412,9 +410,7 @@ test("an unsent edit waits through a read-only recovery view", async () => {
   const editable = new TestPipe();
   client.attach(editable);
   await editable.deliver(joined(1, null, 9));
-  expect(
-    editable.sent.map((message) => (message.type === "change" ? message.body : message.type)),
-  ).toEqual(["join", "still mine"]);
+  expect(kindsOf(editable)).toEqual(["join", "still mine"]);
 });
 
 test("reconnecting requests each missing asset once and keeps every pending reader", async () => {
@@ -483,7 +479,7 @@ test("a closed document cannot send more edits and reopens with a fresh snapshot
   client.attach(pipe);
   await pipe.deliver(joined(6));
   await pipe.deliver({ type: "closed", reason: "removed" });
-  editor.outbox.add("late");
+  editor.outbox.add({ kind: "late" });
   await client.pull();
   expect(pipe.sent.map((message) => message.type)).toEqual(["join"]);
   const next = new TestPipe();
@@ -499,7 +495,7 @@ test("reconnecting after a behind refusal keeps the unconfirmed batch", async ()
   client.attach(first);
   await first.deliver(joined(0, 0, 7));
 
-  editor.outbox.add("confirmed");
+  editor.outbox.add({ kind: "confirmed" });
   await client.pull();
   const firstChange = first.sent[1] as Extract<ToDocument, { type: "change" }>;
   expect(firstChange.seq).toBe(1);
@@ -510,10 +506,10 @@ test("reconnecting after a behind refusal keeps the unconfirmed batch", async ()
     author: "Ana",
     client: clientId,
     seq: 1,
-    body: "confirmed",
+    body: { kind: "confirmed" },
   });
 
-  editor.outbox.add("retried");
+  editor.outbox.add({ kind: "retried" });
   await client.pull();
   expect((first.sent[2] as Extract<ToDocument, { type: "change" }>).seq).toBe(2);
   await first.deliver({ type: "refused", seq: 2, reason: "behind" });
@@ -524,7 +520,5 @@ test("reconnecting after a behind refusal keeps the unconfirmed batch", async ()
   client.attach(next);
   await next.deliver(joined(2, 1, 8));
   expect(editor.dropped).toBe(false);
-  expect(
-    next.sent.map((message) => (message.type === "change" ? message.body : message.type)),
-  ).toEqual(["join", "retried"]);
+  expect(kindsOf(next)).toEqual(["join", "retried"]);
 });

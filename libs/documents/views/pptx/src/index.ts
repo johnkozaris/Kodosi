@@ -2,472 +2,257 @@ import { Bar, composingKey, keyOf, rule, undoKey } from "@documents/bar";
 import {
   type Area,
   areaOf,
-  batchOf,
   type Client,
-  colorOf,
   type Editor,
   followLink,
+  type Group,
   Outbox,
-  opensLink,
   type Person,
   type Pictures,
+  partsOf,
   type Sent,
   Status,
   settled,
 } from "@documents/client";
 import type { Changed, Peer } from "@documents/contract";
-import { followsLinks, received, stepsIn, textPlugins, unsentSteps } from "@documents/text";
-import Konva from "konva";
+import { say } from "@documents/words";
 import { Plus, TextCursorInput, Trash } from "lucide";
 import { Node as ProseNode } from "prosemirror-model";
-import { type Command, EditorState, TextSelection } from "prosemirror-state";
-import { EditorView } from "prosemirror-view";
 import {
+  assetsOf,
   type Change,
-  changesSlides,
+  Deck,
   type Fields,
   Fitting,
+  newId,
   type Shape,
   type Slide,
   type Snapshot,
   touches,
 } from "./deck";
-import { newId } from "./ids";
-import {
-  colorIn,
-  familyIn,
-  type Link,
-  layOut,
-  levelRules,
-  linkTitle,
-  type Measure,
-  schema,
-  unsentText,
-} from "./text";
+import { SlideList } from "./list";
+import { type Scene, Stage } from "./stage";
+import { type Link, schema } from "./text";
+import { Texts } from "./texts";
+import { Writing } from "./writing";
 import "./pptx.css";
-import { say } from "@documents/words";
 
-interface Place {
-  slide?: string;
-  shape?: string;
-}
+const TEXT_BOX = { x: 1_000_000, y: 1_000_000, width: 3_000_000, height: 900_000 };
 
-const EMU_PER_PIXEL = 9525;
-const ROTATION_UNITS = 60000;
-const TEXT_INSET = 9;
-const TEXT_BOX_WIDTH = 3_000_000;
-const TEXT_BOX_HEIGHT = 900_000;
-const TEXT_BOX_AT = 1_000_000;
-
-const STAGE_INSET = 16;
-
-const measurer = document.createElement("canvas").getContext("2d");
-
-function textWidth(font: string, text: string): number {
-  if (!measurer) return 0;
-  measurer.font = font;
-  return measurer.measureText(text).width;
-}
-
-function pixels(emu: number): number {
-  return emu / EMU_PER_PIXEL;
-}
-
-function textKey(slide: string, shape: string): string {
-  return `${slide}/${shape}`;
-}
-
-// What someone types over all words keeps the place and look of the first paragraph.
-const selectWords: Command = ({ doc, tr }, dispatch) => {
-  const words = TextSelection.between(doc.resolve(0), doc.resolve(doc.content.size));
-  dispatch?.(tr.setSelection(words));
-  return true;
-};
-
-interface SlidePicture {
-  source: Promise<HTMLImageElement | undefined>;
-  decoded?: HTMLImageElement;
-  targets: Konva.Image[];
-}
-
-function picturesOf(slides: readonly Slide[]): Set<string> {
-  const assets = new Set<string>();
-  for (const slide of slides) {
-    for (const shape of slide.behind) if (shape.asset) assets.add(shape.asset);
-    for (const shape of slide.shapes) if (shape.asset) assets.add(shape.asset);
-  }
-  return assets;
-}
-
-class PptxEditor implements Editor, Pictures {
-  private readonly client: Client;
-  private readonly list: HTMLElement;
-  private readonly stageHolder: HTMLElement;
-  private readonly stageRoot: HTMLDivElement;
-  private readonly bar: Bar;
+class PptxEditor implements Editor, Pictures, Scene {
   readonly status: Status;
+  /** The host could not keep a shape as this page sent it. */
+  needsSnapshot = false;
+  deck: Deck | undefined;
+  selected: string | null = null;
+  people: readonly Peer[] = [];
+  canEdit = false;
+  private readonly client: Client;
+  private readonly bar: Bar;
   private readonly undoKey = undoKey(() => this.undoLast());
+  private readonly list: SlideList;
+  private readonly stage: Stage;
+  private readonly texts = new Texts((link) => this.follow(link));
   private readonly outbox = new Outbox<Change>();
-  private readonly clientKey = crypto.randomUUID();
-  private readonly texts = new Map<string, EditorState>();
-  private readonly images = new Map<string, SlidePicture>();
-  private readonly slideButtons = new Map<string, HTMLButtonElement>();
-  private readonly pendingText = new Map<string, { slide: string; shape: string }>();
-  private readonly undoes: Change[] = [];
-  private readonly textLook = document.createElement("style");
-  private stage: Konva.Stage | undefined;
-  private layer: Konva.Layer | undefined;
-  private transformer: Konva.Transformer | undefined;
-  private resized: ResizeObserver | undefined;
-  private deck: Snapshot | undefined;
+  private undoes: Change[] = [];
   private current = "";
-  private selected: string | null = null;
-  private people: readonly Peer[] = [];
-  private textView: EditorView | undefined;
-  private textShape: string | null = null;
-  private canEdit = true;
-  private holding = false;
+  private writing: Writing | undefined;
 
   constructor(root: HTMLElement, client: Client) {
     this.client = client;
     this.status = new Status(root);
     this.bar = new Bar(say("Slides"), this.status);
-    root.append(this.bar.element);
-    const body = root.appendChild(document.createElement("div"));
+    this.list = new SlideList(
+      (slide) => this.open(slide),
+      (slide, index) => this.moveSlide(slide, index),
+    );
+    this.stage = new Stage(this, client, () => this.placeWriting());
+    this.stage.element.addEventListener("keydown", (event) => this.key(event));
+    const body = document.createElement("div");
     body.className = "slides-body";
-    this.list = body.appendChild(document.createElement("div"));
-    this.list.className = "slides-list";
-    this.stageHolder = body.appendChild(document.createElement("div"));
-    this.stageHolder.className = "slides-stage";
-    this.stageHolder.tabIndex = 0;
-    this.stageRoot = this.stageHolder.appendChild(document.createElement("div"));
-    root.appendChild(this.textLook);
-    this.stageHolder.addEventListener("keydown", (event) => this.key(event));
+    body.append(this.list.element, this.stage.element);
+    root.append(this.bar.element, body);
+  }
+
+  get slide(): Slide | undefined {
+    return this.deck?.slide(this.current);
+  }
+
+  get writes(): string | null {
+    return this.writing?.shape ?? null;
+  }
+
+  wordsOf(shape: Shape): ProseNode {
+    const text = this.texts.of(this.current, shape.id);
+    return text?.state.doc ?? ProseNode.fromJSON(schema, shape.text);
   }
 
   private showBar(): void {
     const key = (label: string, icon: typeof Plus, press: () => void) =>
       keyOf({ label, icon, press });
-    const all = [
+    const keys = [
       this.undoKey,
       rule(),
       key(say("New slide"), Plus, () => this.addSlide()),
       key(say("Text box"), TextCursorInput, () => this.addTextBox()),
       key(say("Delete"), Trash, () => this.removeSelected()),
     ];
-    this.bar.show(this.canEdit ? all : null, () =>
+    this.bar.show(this.canEdit ? keys : null, () =>
       this.undoKey.show({ enabled: this.undoes.length > 0 }),
     );
   }
 
   private key(event: KeyboardEvent): void {
-    if (!this.canEdit || this.textView || composingKey(event)) return;
-    if ((event.metaKey || event.ctrlKey) && event.key === "z") {
-      event.preventDefault();
-      this.undoLast();
-    } else if (event.key === "Delete" || event.key === "Backspace") {
-      event.preventDefault();
-      this.removeSelected();
-    }
+    if (!this.canEdit || this.writing || composingKey(event)) return;
+    if ((event.metaKey || event.ctrlKey) && event.key === "z") this.undoLast();
+    else if (event.key === "Delete" || event.key === "Backspace") this.removeSelected();
+    else return;
+    event.preventDefault();
   }
 
   load(raw: unknown, person: Person, sent: Sent): void {
-    const deck = raw as Snapshot;
+    const deck = new Deck(raw as Snapshot);
     const dropped = this.outbox.loaded(sent);
     const fitting = new Fitting(deck.slides);
     this.outbox.move((change) => fitting.fit(change));
-    this.closeText();
-    const shown = new Map(
-      deck.slides.flatMap((slide) =>
-        slide.shapes.map((shape) => [textKey(slide.id, shape.id), shape.text] as const),
-      ),
-    );
-    const unsent = unsentText(this.texts, (key) => shown.get(key));
-    this.undoes.length = 0;
+    for (const change of this.outbox.unanswered()) deck.change(change);
+    const lost = this.texts.reopen(deck, sent);
+    if (lost || dropped || fitting.lost) this.status.kept(lost);
+    this.stopWriting();
     this.deck = deck;
-    this.selected = null;
     this.canEdit = person.canEdit;
+    this.needsSnapshot = false;
+    this.undoes = [];
+    this.selected = null;
+    if (!this.slide) this.current = deck.slides[0]?.id ?? "";
+    this.client.retainAssets(assetsOf(deck.slides));
     this.showBar();
-    this.texts.clear();
-    this.pendingText.clear();
-    for (const slide of deck.slides) {
-      for (const shape of slide.shapes) this.addText(slide.id, shape);
-    }
-    for (const change of this.outbox.unanswered()) this.showChange(change);
-    const assets = picturesOf(deck.slides);
-    this.client.retainAssets(assets);
-    for (const asset of this.images.keys()) {
-      if (!assets.has(asset)) this.images.delete(asset);
-    }
-    if (unsent || dropped || fitting.lost) this.status.kept(unsent);
-    if (!deck.slides.some((slide) => slide.id === this.current)) {
-      this.current = deck.slides[0]?.id ?? "";
-    }
     this.drawList();
-    this.drawSlide();
-    this.resized?.disconnect();
-    this.resized = new ResizeObserver(() => this.resizeStage());
-    this.resized.observe(this.stageHolder);
+    this.stage.letGo();
+    this.stage.draw();
   }
 
-  private addText(slide: string, shape: Shape): void {
-    if (!shape.text) return;
-    this.texts.set(
-      textKey(slide, shape.id),
-      EditorState.create({
-        doc: ProseNode.fromJSON(schema, shape.text),
-        plugins: [
-          ...textPlugins(this.clientKey, { "Mod-a": selectWords }),
-          followsLinks((link) => this.follow(link)),
-        ],
-      }),
-    );
+  apply(changed: Changed, own: boolean): void {
+    const changes = partsOf(changed.body as Change | Group<Change>);
+    const before = this.current;
+    if (own) this.outbox.answered();
+    for (const change of changes) {
+      if (change.kind === "text") this.receive(change, changed.client, own);
+      else if (!own) this.showForeign(change);
+      else if (change.kind === "addShape") {
+        const shape = this.deck?.shape(change.slide, change.shape.id);
+        if (shape && shape.source !== change.shape.source) this.needsSnapshot = true;
+      }
+    }
+    if (own) return;
+    if (changes.some((change) => change.kind.endsWith("Slide"))) this.drawList();
+    if (this.current !== before) this.client.place({ slide: this.current });
+    if (this.current !== before || changes.some((change) => touches(change, this.current))) {
+      this.draw();
+    }
   }
 
-  private slide(): Slide | undefined {
-    return this.deck?.slides.find((slide) => slide.id === this.current);
+  private receive(
+    { slide, shape, steps }: Extract<Change, { kind: "text" }>,
+    client: string,
+    own: boolean,
+  ): void {
+    const text = this.texts.of(slide, shape);
+    if (!text) return;
+    const state = text.apply(text.received(steps, client, own));
+    if (this.writing?.text === text) this.writing.show(state);
   }
 
-  private color(value: string | null | undefined): string | undefined {
-    return colorIn(this.deck?.theme, value);
+  /** Shows what someone else did, except where a change from here is on its way. */
+  private showForeign(change: Change): void {
+    const waiting = this.outbox.unanswered();
+    if (change.kind === "shape") {
+      const own = waiting.flatMap((known) =>
+        known.kind === "shape" && touches(known, change.slide, change.shape)
+          ? Object.keys(known.fields)
+          : [],
+      );
+      const fields = Object.entries(change.fields).filter(([name]) => !own.includes(name));
+      this.show({ ...change, fields: Object.fromEntries(fields) });
+      return;
+    }
+    if (change.kind === "removeSlide" || change.kind === "removeShape") {
+      const shape = change.kind === "removeShape" ? change.shape : undefined;
+      const gone = (known: Change) => touches(known, change.slide, shape);
+      this.outbox.move((known) => (gone(known) ? null : known));
+      this.undoes = this.undoes.filter((known) => !gone(known));
+    }
+    this.show(change);
+  }
+
+  /** Puts a change in the deck, and lets go of everything that it took away. */
+  private show(change: Change): void {
+    const deck = this.deck;
+    if (!deck) return;
+    deck.change(change);
+    this.texts.follow(deck);
+    if (!this.slide) {
+      this.current = deck.slides[0]?.id ?? "";
+      this.selected = null;
+      this.stage.letGo();
+    }
+    if (this.selected && !deck.shape(this.current, this.selected)) {
+      this.selected = null;
+      this.stage.letGo();
+    }
+    const { writing } = this;
+    if (writing && !deck.shape(writing.slide, writing.shape)) this.stopWriting();
+  }
+
+  /** Makes a change here and sends it. */
+  private change(change: Change): void {
+    this.show(change);
+    this.outbox.add(change);
+    this.client.pull();
+  }
+
+  batch(): unknown | null {
+    return this.outbox.batch(this.texts.waiting());
+  }
+
+  private draw(): void {
+    this.bar.update();
+    this.stage.draw();
+    this.placeWriting();
   }
 
   private drawList(): void {
-    const slides = this.deck?.slides ?? [];
-    this.slideButtons.clear();
-    this.list.replaceChildren(
-      ...slides.map((slide, index) => {
-        const item = document.createElement("button");
-        item.type = "button";
-        item.className = "slides-item";
-        item.textContent = String(index + 1);
-        item.ariaPressed = String(slide.id === this.current);
-        this.slideButtons.set(slide.id, item);
-        item.draggable = this.canEdit;
-        item.addEventListener("click", () => this.open(slide.id));
-        if (!this.canEdit) return item;
-        item.addEventListener("dragstart", (event) => {
-          event.dataTransfer?.setData("application/x-kodosi-slide", slide.id);
-        });
-        item.addEventListener("dragover", (event) => event.preventDefault());
-        item.addEventListener("drop", (event) => {
-          event.preventDefault();
-          const moved = event.dataTransfer?.getData("application/x-kodosi-slide");
-          if (moved && moved !== slide.id && this.slideButtons.has(moved))
-            this.moveSlide(moved, index);
-        });
-        return item;
-      }),
-    );
-    this.drawPresence();
-  }
-
-  private drawPresence(): void {
-    for (const group of this.list.querySelectorAll(".slides-peers")) group.remove();
-    for (const peer of this.people) {
-      const id = (peer.place as Place | null)?.slide;
-      const button = id && this.slideButtons.get(id);
-      if (!button) continue;
-      const group =
-        button.querySelector(".slides-peers") ?? button.appendChild(document.createElement("span"));
-      group.className = "slides-peers";
-      const dot = group.appendChild(document.createElement("span"));
-      dot.className = "slides-peer";
-      dot.title = peer.name;
-      dot.style.background = colorOf(peer.person);
-    }
+    this.list.draw(this.deck?.slides ?? [], this.current, this.people, this.canEdit);
   }
 
   private open(slide: string): void {
-    this.closeText();
-    const previous = this.slideButtons.get(this.current);
-    if (previous) previous.ariaPressed = "false";
+    this.stopWriting();
     this.current = slide;
     this.selected = null;
     this.client.place({ slide });
-    const button = this.slideButtons.get(slide);
-    if (button) button.ariaPressed = "true";
-    this.drawSlide();
+    this.list.choose(slide);
+    this.stage.letGo();
+    this.draw();
   }
 
-  private scale(): number {
-    const deck = this.deck;
-    if (!deck) return 1;
-    const width = (this.stageHolder.clientWidth - 2 * STAGE_INSET) / pixels(deck.width);
-    const height = (this.stageHolder.clientHeight - 2 * STAGE_INSET) / pixels(deck.height);
-    const scale = Math.min(width, height);
-    return scale > 0 && Number.isFinite(scale) ? scale : 1;
+  select(shape: string | null): void {
+    this.selected = shape;
+    this.stage.element.focus({ preventScroll: true });
+    this.stage.choose();
+    this.client.place(shape ? { slide: this.current, shape } : { slide: this.current });
   }
 
-  private resizeStage(): void {
-    const { stage, deck, stageHolder } = this;
-    if (!stage || !deck || this.holding || !stageHolder.clientWidth || !stageHolder.clientHeight)
-      return;
-    const scale = this.scale();
-    if (stage.scaleX() !== scale) {
-      stage.scale({ x: scale, y: scale });
-      stage.size({ width: pixels(deck.width) * scale, height: pixels(deck.height) * scale });
+  moved(shape: Shape, fields: Fields): void {
+    if (this.canEdit && this.slide?.shapes.includes(shape)) {
+      const { x, y, width, height, rotation } = shape;
+      const at = { kind: "shape", slide: this.current, shape: shape.id } as const;
+      this.undoes.push({ ...at, fields: { x, y, width, height, rotation } });
+      this.change({ ...at, fields });
     }
-    if (this.textView) this.placeText();
+    this.draw();
   }
 
-  private redraw(): void {
-    if (this.holding) return;
-    this.drawSlide();
-    if (this.textView) this.placeText();
-  }
-
-  private drawSlide(): void {
-    this.bar.update();
-    const deck = this.deck;
-    const slide = this.slide();
-    this.holding = false;
-    this.stage?.destroy();
-    this.stage = undefined;
-    this.layer = undefined;
-    this.transformer = undefined;
-    // Keep source bytes for offline navigation. Only the displayed slide needs decoded pixels.
-    const shown = picturesOf(slide ? [slide] : []);
-    for (const [asset, image] of this.images) {
-      image.targets.length = 0;
-      if (image.decoded && !shown.has(asset)) this.images.delete(asset);
-    }
-    if (!deck || !slide) return;
-    const scale = this.scale();
-    const stage = new Konva.Stage({
-      container: this.stageRoot,
-      width: pixels(deck.width) * scale,
-      height: pixels(deck.height) * scale,
-      scaleX: scale,
-      scaleY: scale,
-    });
-    const layer = new Konva.Layer();
-    stage.add(layer);
-    this.stage = stage;
-    this.layer = layer;
-    layer.add(
-      new Konva.Rect({
-        width: pixels(deck.width),
-        height: pixels(deck.height),
-        fill: this.color(slide.background) ?? "#ffffff",
-        listening: false,
-      }),
-    );
-    for (const shape of slide.behind) this.drawShape(shape, false);
-    for (const shape of slide.shapes.toSorted((left, right) => left.order - right.order)) {
-      this.drawShape(shape, this.canEdit);
-    }
-    this.transformer = new Konva.Transformer({
-      keepRatio: false,
-      ignoreStroke: true,
-      flipEnabled: false,
-    });
-    layer.add(this.transformer);
-    const chosen = this.selected ? this.nodeOf(this.selected) : undefined;
-    if (chosen && !this.textView) this.transformer.nodes([chosen]);
-    stage.on("click tap", (event) => {
-      if (event.target === stage || !event.target.findAncestor(".editable", true)) {
-        this.select(null);
-      }
-    });
-    this.drawPeers();
-  }
-
-  private nodeOf(shape: string): Konva.Node | undefined {
-    return this.layer?.findOne((node: Konva.Node) => node.id() === shape);
-  }
-
-  private drawPeers(): void {
-    const layer = this.layer;
-    const slide = this.slide();
-    if (!layer || !slide) return;
-    for (const old of layer.find(".peer")) old.destroy();
-    for (const peer of this.people) {
-      const place = peer.place as Place | null;
-      const shape = slide.shapes.find((known) => known.id === place?.shape);
-      if (place?.slide !== slide.id || !shape) continue;
-      const color = colorOf(peer.person);
-      const mark = new Konva.Group({
-        name: "peer",
-        x: pixels(shape.x),
-        y: pixels(shape.y),
-        rotation: shape.rotation / ROTATION_UNITS,
-        listening: false,
-      });
-      mark.add(
-        new Konva.Rect({
-          width: pixels(shape.width),
-          height: pixels(shape.height),
-          stroke: color,
-          strokeWidth: 2,
-        }),
-      );
-      mark.add(new Konva.Text({ y: -16, text: peer.name, fontSize: 12, fill: color }));
-      layer.add(mark);
-    }
-    layer.batchDraw();
-  }
-
-  private drawShape(shape: Shape, editable: boolean): void {
-    const layer = this.layer;
-    if (!layer) return;
-    const group = new Konva.Group({
-      id: shape.id,
-      name: editable ? "editable" : "behind",
-      x: pixels(shape.x),
-      y: pixels(shape.y),
-      rotation: shape.rotation / ROTATION_UNITS,
-      draggable: editable,
-    });
-    const width = pixels(shape.width);
-    const height = pixels(shape.height);
-    const fill = this.color(shape.fill);
-    const stroke = this.color(shape.line);
-    const body =
-      shape.geometry === "ellipse"
-        ? new Konva.Ellipse({
-            x: width / 2,
-            y: height / 2,
-            radiusX: width / 2,
-            radiusY: height / 2,
-          })
-        : new Konva.Rect({
-            width,
-            height,
-            cornerRadius: shape.geometry === "roundRect" ? Math.min(width, height) / 6 : 0,
-          });
-    body.fill(fill ?? "transparent");
-    if (stroke) body.stroke(stroke);
-    group.add(body);
-    if (shape.asset) this.drawPicture(group, shape.asset, width, height);
-    if (shape.text && shape.id !== this.textShape) group.add(this.textNode(shape, width, height));
-    if (editable) this.bindShape(group, shape);
-    if (shape.link) this.linkOn(group, shape.link, editable);
-    layer.add(group);
-  }
-
-  private linkOn(node: Konva.Node, link: Link, editing: boolean): void {
-    const holder = () => this.stage?.container();
-    node.on("mouseenter", () => {
-      const element = holder();
-      if (!element) return;
-      element.style.cursor = "pointer";
-      element.title = linkTitle(link);
-    });
-    node.on("mouseleave", () => {
-      const element = holder();
-      if (!element) return;
-      element.style.cursor = "";
-      element.title = "";
-    });
-    node.on("click tap", (event) => {
-      if (!opensLink(event.evt as MouseEvent, editing)) return;
-      event.cancelBubble = true;
-      this.follow(link);
-    });
-  }
-
-  private follow(link: Link): void {
+  follow(link: Link): void {
     if (link.href) {
       followLink(link.href);
       return;
@@ -480,229 +265,51 @@ class PptxEditor implements Editor, Pictures {
       firstslide: 0,
       lastslide: slides.length - 1,
     };
-    const target = link.slide
-      ? slides.find((slide) => slide.id === link.slide)
-      : slides[steps[link.jump ?? ""] ?? -1];
+    const target = link.slide ? this.deck?.slide(link.slide) : slides[steps[link.jump ?? ""] ?? -1];
     if (target) this.open(target.id);
   }
 
-  private fontMeasure(): Measure {
-    return {
-      width: textWidth,
-      face: (font) => familyIn(this.deck?.theme, font),
-    };
-  }
-
-  private textNode(shape: Shape, width: number, height: number): Konva.Group {
-    const state = this.texts.get(textKey(this.current, shape.id));
-    const tree = state?.doc ?? ProseNode.fromJSON(schema, shape.text);
-    const lines = layOut(
-      tree,
-      width - 2 * TEXT_INSET,
-      height - 2 * TEXT_INSET,
-      shape.look,
-      this.fontMeasure(),
-    );
-    const fallback = this.color("scheme:tx1") ?? "#1a1a1a";
-    const text = new Konva.Group({ x: TEXT_INSET, y: TEXT_INSET });
-    text.add(
-      new Konva.Shape({
-        listening: false,
-        sceneFunc: (context) => {
-          for (const line of lines) {
-            for (const piece of line.pieces) {
-              context.setAttr("font", piece.font);
-              context.setAttr("fillStyle", this.color(piece.color) ?? fallback);
-              context.fillText(piece.text, piece.x, line.baseline);
-              if (piece.underline) context.fillRect(piece.x, line.baseline + 2, piece.width, 1);
-            }
-          }
-        },
-      }),
-    );
-    for (const line of lines) {
-      for (const piece of line.pieces) {
-        if (!piece.link) continue;
-        const area = new Konva.Rect({
-          x: piece.x,
-          y: line.baseline - line.height,
-          width: piece.width,
-          height: line.height,
-          fill: "transparent",
-        });
-        this.linkOn(area, piece.link, this.canEdit);
-        text.add(area);
-      }
-    }
-    return text;
-  }
-
-  private async loadImage(asset: string): Promise<HTMLImageElement | undefined> {
-    try {
-      const bytes = await this.client.asset(asset);
-      const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>]));
-      try {
-        const image = new Image();
-        image.src = url;
-        await image.decode();
-        return image;
-      } finally {
-        URL.revokeObjectURL(url);
-      }
-    } catch (error) {
-      if (
-        this.stageRoot.isConnected &&
-        !(error instanceof DOMException && error.name === "AbortError")
-      )
-        console.error(error);
-      return undefined;
-    }
-  }
-
-  private drawPicture(group: Konva.Group, asset: string, width: number, height: number): void {
-    const picture = new Konva.Image({ image: undefined, width, height, listening: false });
-    group.add(picture);
-    const known = this.images.get(asset);
-    if (known?.decoded) picture.image(known.decoded);
-    else if (known) known.targets.push(picture);
-    else {
-      const current: SlidePicture = { source: this.loadImage(asset), targets: [picture] };
-      this.images.set(asset, current);
-      current.source.then((image) => {
-        if (this.images.get(asset) !== current) return;
-        if (!image || !current.targets.length) {
-          this.images.delete(asset);
-          return;
-        }
-        current.decoded = image;
-        for (const target of current.targets) target.image(image);
-        current.targets.length = 0;
-      });
-    }
-  }
-
-  private bindShape(group: Konva.Group, shape: Shape): void {
-    group.on("click tap", () => this.select(shape.id));
-    group.on("dragstart transformstart", () => {
-      this.select(shape.id);
-      this.holding = true;
+  write(shape: Shape): void {
+    const text = this.texts.of(this.current, shape.id);
+    if (!text || this.writing) return;
+    const writing = new Writing(this.stage.element, this.current, shape.id, text, {
+      canEdit: () => this.canEdit,
+      typed: () => this.client.pull(),
+      left: () => {
+        if (this.writing !== writing) return;
+        this.stopWriting();
+        this.draw();
+      },
     });
-    group.on("dragend transformend", () => this.moved(group, shape));
-    group.on("dblclick dbltap", () => this.editText(shape));
-  }
-
-  private select(shape: string | null): void {
-    this.selected = shape;
-    this.stageHolder.focus({ preventScroll: true });
-    const node = shape ? this.nodeOf(shape) : undefined;
-    this.transformer?.nodes(node ? [node] : []);
-    this.client.place(shape ? { slide: this.current, shape } : { slide: this.current });
-  }
-
-  private moved(group: Konva.Group, shape: Shape): void {
-    if (!this.holding) return;
-    this.holding = false;
-    if (!this.canEdit || !this.slide()?.shapes.includes(shape)) {
-      this.redraw();
-      return;
-    }
-    const fields: Fields = {
-      x: Math.round(group.x() * EMU_PER_PIXEL),
-      y: Math.round(group.y() * EMU_PER_PIXEL),
-      width: Math.round(shape.width * group.scaleX()),
-      height: Math.round(shape.height * group.scaleY()),
-      rotation: Math.round(group.rotation() * ROTATION_UNITS),
-    };
-    const before: Fields = {
-      x: shape.x,
-      y: shape.y,
-      width: shape.width,
-      height: shape.height,
-      rotation: shape.rotation,
-    };
-    this.undoes.push({ kind: "shape", slide: this.current, shape: shape.id, fields: before });
-    Object.assign(shape, fields);
-    this.send({ kind: "shape", slide: this.current, shape: shape.id, fields });
-    this.drawSlide();
-  }
-
-  private editText(shape: Shape): void {
-    if (!shape.text || this.textView) return;
-    const slide = this.current;
-    const key = textKey(slide, shape.id);
-    const state = this.texts.get(key);
-    if (!state) return;
-    this.textShape = shape.id;
     this.select(shape.id);
-    this.transformer?.nodes([]);
-    const holder = this.stageHolder.appendChild(document.createElement("div"));
-    holder.className = "slides-text";
-    this.textView = new EditorView(holder, {
-      state,
-      editable: () => this.canEdit,
-      dispatchTransaction: (transaction) => {
-        const view = this.textView;
-        if (!view) return;
-        const next = view.state.apply(transaction);
-        view.updateState(next);
-        this.texts.set(key, next);
-        if (transaction.docChanged) {
-          this.pendingText.set(key, { slide, shape: shape.id });
-          this.client.pull();
-        }
-      },
-      handleDOMEvents: {
-        blur: () => {
-          this.closeText();
-          this.drawSlide();
-          return false;
-        },
-      },
-    });
-    this.drawSlide();
-    this.placeText();
-    this.textView.focus();
+    this.writing = writing;
+    this.draw();
+    writing.focus();
   }
 
-  private placeText(): void {
-    const view = this.textView;
-    const shape = this.slide()?.shapes.find((known) => known.id === this.textShape);
-    const holder = view?.dom.parentElement;
-    const canvas = this.stage?.container().querySelector("canvas");
-    if (!shape || !holder || !canvas) return;
-    const box = canvas.getBoundingClientRect();
-    const frame = this.stageHolder.getBoundingClientRect();
-    const scale = this.scale();
-    holder.style.left = `${box.left - frame.left + pixels(shape.x) * scale}px`;
-    holder.style.top = `${box.top - frame.top + pixels(shape.y) * scale}px`;
-    holder.style.width = `${pixels(shape.width)}px`;
-    holder.style.minHeight = `${pixels(shape.height)}px`;
-    holder.style.padding = `${TEXT_INSET}px`;
-    holder.style.transform = `scale(${scale}) rotate(${shape.rotation / ROTATION_UNITS}deg)`;
-    holder.style.color = this.color("scheme:tx1") ?? "#1a1a1a";
-    this.textLook.textContent = levelRules(shape.look, this.deck?.theme ?? null);
+  private placeWriting(): void {
+    const { writing, deck } = this;
+    const shape = writing && deck?.shape(writing.slide, writing.shape);
+    if (!deck || !shape) return;
+    const { scale, ...corner } = this.stage.corner();
+    writing.place(shape, deck.theme, corner, scale);
   }
 
-  private closeText(): void {
-    const view = this.textView;
-    this.textView = undefined;
-    this.textShape = null;
-    view?.dom.parentElement?.remove();
-    view?.destroy();
+  private stopWriting(): void {
+    const { writing } = this;
+    this.writing = undefined;
+    writing?.close();
   }
 
   private addTextBox(): void {
-    const slide = this.slide();
+    const slide = this.slide;
     if (!slide) return;
     const shape: Shape = {
-      id: newId(slide.shapes.map((known) => known.id)),
+      id: newId(slide.shapes),
       name: "Text box",
       kind: "shape",
       placeholder: null,
-      x: TEXT_BOX_AT,
-      y: TEXT_BOX_AT,
-      width: TEXT_BOX_WIDTH,
-      height: TEXT_BOX_HEIGHT,
+      ...TEXT_BOX,
       rotation: 0,
       geometry: "rect",
       fill: null,
@@ -714,241 +321,64 @@ class PptxEditor implements Editor, Pictures {
       order: slide.shapes.length,
       source: null,
     };
-    slide.shapes.push(shape);
-    this.addText(slide.id, shape);
     this.undoes.push({ kind: "removeShape", slide: slide.id, shape: shape.id });
-    this.send({ kind: "addShape", slide: slide.id, shape });
-    this.selected = shape.id;
-    this.drawSlide();
-    this.editText(shape);
+    this.change({ kind: "addShape", slide: slide.id, shape });
+    this.draw();
+    this.write(shape);
   }
 
   private addSlide(): void {
     const deck = this.deck;
     if (!deck) return;
     const index = deck.slides.findIndex((slide) => slide.id === this.current);
-    const change: Change = {
-      kind: "addSlide",
-      slide: newId(deck.slides.map((slide) => slide.id)),
-      position: this.positionAt(index + 1),
-    };
-    this.showChange(change);
-    this.send(change);
+    const slide = newId(deck.slides);
+    this.change({ kind: "addSlide", slide, position: deck.positionAt(index + 1) });
     this.drawList();
-    this.open(change.slide);
+    this.open(slide);
   }
 
-  private positionAt(index: number): number {
-    const slides = this.deck?.slides ?? [];
-    const before = slides[index - 1]?.position;
-    const after = slides[index]?.position;
-    if (before === undefined) return (after ?? 1) - 1;
-    return after === undefined ? before + 1 : (before + after) / 2;
-  }
-
-  private moveSlide(id: string, index: number): void {
-    const change: Change = { kind: "moveSlide", slide: id, position: this.positionAt(index) };
-    this.showChange(change);
-    this.send(change);
+  private moveSlide(slide: string, index: number): void {
+    this.change({ kind: "moveSlide", slide, position: this.deck?.positionAt(index) ?? 0 });
     this.drawList();
   }
 
   private removeSelected(): void {
-    const slide = this.slide();
+    const { slide, selected } = this;
     if (!slide) return;
-    if (this.selected) {
-      const shape = slide.shapes.find((known) => known.id === this.selected);
+    if (selected) {
+      const shape = slide.shapes.find(({ id }) => id === selected);
       if (shape) {
-        const text = this.texts.get(textKey(slide.id, shape.id))?.doc.toJSON() ?? shape.text;
+        const text = this.texts.of(slide.id, selected)?.state.doc.toJSON() ?? shape.text;
         this.undoes.push({ kind: "addShape", slide: slide.id, shape: { ...shape, text } });
       }
-      const change: Change = { kind: "removeShape", slide: slide.id, shape: this.selected };
-      this.selected = null;
-      this.showChange(change);
-      this.send(change);
-      this.drawSlide();
+      this.change({ kind: "removeShape", slide: slide.id, shape: selected });
+      this.draw();
     } else if ((this.deck?.slides.length ?? 0) > 1) {
-      const change: Change = { kind: "removeSlide", slide: slide.id };
-      this.showChange(change);
-      this.send(change);
+      this.change({ kind: "removeSlide", slide: slide.id });
       this.drawList();
-      this.open(this.deck?.slides[0]?.id ?? "");
+      this.open(this.current);
     }
   }
 
   private undoLast(): void {
     const change = this.undoes.pop();
     if (!change) return;
-    this.showChange(change);
-    this.send(change);
-    this.drawSlide();
+    this.change(change);
+    this.draw();
   }
 
-  private send(change: Change): void {
-    this.outbox.add(change);
-    this.client.pull();
-  }
-
-  private textChanges(): Change[] {
-    const changes: Change[] = [];
-    for (const [key, target] of this.pendingText) {
-      const state = this.texts.get(key);
-      const steps = state && unsentSteps(state);
-      if (steps) changes.push({ kind: "text", ...target, steps });
-      else this.pendingText.delete(key);
-    }
-    return changes;
-  }
-
-  batch(): unknown | null {
-    return batchOf([...this.outbox.next(), ...this.textChanges()]);
-  }
-
-  private covered(slide: string, shape: string): Set<string> {
-    const names = new Set<string>();
-    const visit = (change: Change) => {
-      if (change.kind === "group") change.changes.forEach(visit);
-      else if (change.kind === "shape" && change.slide === slide && change.shape === shape) {
-        for (const name of Object.keys(change.fields)) names.add(name);
-      }
-    };
-    this.outbox.unanswered().forEach(visit);
-    return names;
-  }
-
-  private receiveText(slide: string, shape: string, steps: unknown[], author: string): void {
-    const key = textKey(slide, shape);
-    const state = this.texts.get(key);
-    if (!state) return;
-    const next = state.apply(received(state, stepsIn(state, steps), author));
-    this.texts.set(key, next);
-    if (this.current === slide && this.textShape === shape) this.textView?.updateState(next);
-  }
-
-  private dropText(slide: string, shape: string): void {
-    const key = textKey(slide, shape);
-    this.pendingText.delete(key);
-    this.texts.delete(key);
-  }
-
-  private forget(touching: (change: Change) => boolean): void {
-    this.outbox.move((waiting) => (touching(waiting) ? null : waiting));
-    const kept = this.undoes.filter((undo) => !touching(undo));
-    this.undoes.splice(0, this.undoes.length, ...kept);
-  }
-
-  private showChange(change: Change, own = false, author: string = this.clientKey): void {
-    const deck = this.deck;
-    if (!deck) return;
-    if (change.kind === "group") {
-      for (const inner of change.changes) this.showChange(inner, own, author);
-      return;
-    }
-    if (change.kind === "text") {
-      this.receiveText(change.slide, change.shape, change.steps, author);
-      return;
-    }
-    if (own) return;
-    const slide = deck.slides.find((known) => known.id === change.slide);
-    switch (change.kind) {
-      case "shape": {
-        const shape = slide?.shapes.find((known) => known.id === change.shape);
-        if (!shape) break;
-        const covered =
-          author === this.clientKey ? new Set<string>() : this.covered(change.slide, shape.id);
-        Object.assign(
-          shape,
-          Object.fromEntries(Object.entries(change.fields).filter(([name]) => !covered.has(name))),
-        );
-        break;
-      }
-      case "moveSlide":
-        if (slide) slide.position = change.position;
-        deck.slides.sort((left, right) => left.position - right.position);
-        break;
-      case "addSlide":
-        if (slide) break;
-        deck.slides.push({
-          id: change.slide,
-          position: change.position,
-          shapes: [],
-          behind: [],
-          background: null,
-        });
-        deck.slides.sort((left, right) => left.position - right.position);
-        break;
-      case "removeSlide":
-        deck.slides = deck.slides.filter((known) => known.id !== change.slide);
-        if (change.slide === this.current) {
-          this.closeText();
-          this.selected = null;
-          this.holding = false;
-          this.current = deck.slides[0]?.id ?? "";
-        }
-        for (const shape of slide?.shapes ?? []) this.dropText(change.slide, shape.id);
-        if (author !== this.clientKey) this.forget((waiting) => touches(waiting, change.slide));
-        break;
-      case "addShape":
-        if (slide && !slide.shapes.some((known) => known.id === change.shape.id)) {
-          slide.shapes.push(change.shape);
-          this.addText(slide.id, change.shape);
-        }
-        break;
-      case "removeShape":
-        if (slide) slide.shapes = slide.shapes.filter((known) => known.id !== change.shape);
-        if (this.current === change.slide && this.textShape === change.shape) this.closeText();
-        if (this.current === change.slide && this.selected === change.shape) {
-          this.selected = null;
-          this.holding = false;
-        }
-        this.dropText(change.slide, change.shape);
-        if (author !== this.clientKey) {
-          this.forget((waiting) => touches(waiting, change.slide, change.shape));
-        }
-        break;
-    }
-  }
-
-  private takeBack(change: Change): void {
-    if (change.kind === "group") {
-      for (const inner of change.changes) this.takeBack(inner);
-      return;
-    }
-    if (change.kind !== "addShape") return;
-    const slide = this.deck?.slides.find((known) => known.id === change.slide);
-    const index = slide?.shapes.findIndex((known) => known.id === change.shape.id) ?? -1;
-    if (!slide || index < 0 || slide.shapes[index]?.source === change.shape.source) return;
-    slide.shapes[index] = change.shape;
-    this.addText(slide.id, change.shape);
-    this.redraw();
-  }
-
-  apply(changed: Changed, own: boolean): void {
-    if (own) {
-      this.outbox.answered();
-      this.takeBack(changed.body as Change);
-    }
-    const change = changed.body as Change;
-    const previous = this.current;
-    this.showChange(change, own, own ? this.clientKey : changed.client);
-    if (own) return;
-    if (changesSlides(change)) this.drawList();
-    if (this.current !== previous) this.client.place({ slide: this.current });
-    if (this.current !== previous || touches(change, this.current)) this.redraw();
-  }
-
-  peers(peers: readonly Peer[]): void {
-    this.people = peers;
-    this.drawPresence();
-    this.drawPeers();
+  peers(people: readonly Peer[]): void {
+    this.people = people;
+    this.list.showPeople(people);
+    this.stage.showPeople();
   }
 
   closed(): void {
     this.canEdit = false;
-    this.closeText();
-    this.holding = false;
+    this.stopWriting();
+    this.stage.letGo();
     this.drawList();
-    this.redraw();
+    this.draw();
     this.showBar();
   }
 
@@ -960,20 +390,14 @@ class PptxEditor implements Editor, Pictures {
     const slide = this.deck?.slides[index];
     if (!slide) throw new Error(`There is no slide ${index + 1}.`);
     this.open(slide.id);
-    await Promise.all(
-      [...slide.behind, ...slide.shapes].map(
-        (shape) => shape.asset && this.images.get(shape.asset)?.source,
-      ),
-    );
+    await this.stage.ready();
     await settled();
-    return areaOf(this.stageRoot.querySelector(".konvajs-content") ?? this.stageRoot);
+    return areaOf(this.stage.drawn());
   }
 
   selection(): string {
-    const key = this.textShape ? textKey(this.current, this.textShape) : "";
-    const state = this.texts.get(key);
-    if (!state) return "";
-    return state.doc.textBetween(state.selection.from, state.selection.to, "\n");
+    const state = this.writing?.text.state;
+    return state?.doc.textBetween(state.selection.from, state.selection.to, "\n") ?? "";
   }
 }
 
