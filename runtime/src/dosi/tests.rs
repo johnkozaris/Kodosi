@@ -215,7 +215,7 @@ mod turns;
 
 #[test]
 fn a_turn_that_runs_past_four_leaves_one_fresh_start_due_after_it_finishes() {
-    use super::store::TurnTime;
+    use super::engine::TurnTime;
     use time::{Date, Month, PrimitiveDateTime, Time, UtcOffset};
 
     let sample_secs = Date::from_calendar_date(2026, Month::January, 16)

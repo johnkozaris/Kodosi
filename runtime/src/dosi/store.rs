@@ -8,15 +8,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{DosiEntry, DosiLog, DosiRecord, conversation};
-#[cfg(feature = "host")]
-use super::{DosiFile, WorkspaceEdit};
-#[cfg(feature = "host")]
-use crate::agents::{Agent, AgentChoice};
 
-#[cfg(feature = "host")]
-const STATE: &str = "state.json";
 const LOG: &str = "log.jsonl";
-const SHARED: &str = "shared";
+pub(super) const SHARED: &str = "shared";
 const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 const KEEP_LOG_BYTES: u64 = MAX_LOG_BYTES / 2;
 const MAX_MARKS: usize = 1024;
@@ -140,109 +134,6 @@ fn remember(known: &mut VecDeque<String>, id: &str) -> bool {
     true
 }
 
-#[cfg(feature = "host")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct TurnTime {
-    pub began: i64,
-    pub active: i64,
-}
-
-#[cfg(feature = "host")]
-impl TurnTime {
-    pub(super) fn began(at: i64) -> Self {
-        Self {
-            began: at,
-            active: at,
-        }
-    }
-
-    pub(super) fn expired(self, now: i64) -> bool {
-        use time::{OffsetDateTime, UtcOffset};
-
-        let day = |at_ms: i64| {
-            let secs = at_ms.div_euclid(1000);
-            let offset =
-                UtcOffset::from_whole_seconds(kodosi_os::clock::utc_offset_at(secs)?).ok()?;
-            let local = OffsetDateTime::from_unix_timestamp(secs)
-                .ok()?
-                .to_offset(offset);
-            let date = local.date();
-            if local.hour() < 4 {
-                date.previous_day()
-            } else {
-                Some(date)
-            }
-        };
-        now.saturating_sub(self.active) >= 8 * 60 * 60 * 1000
-            || day(self.began)
-                .zip(day(now))
-                .is_some_and(|(then, today)| then < today)
-    }
-}
-
-#[cfg(feature = "host")]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ProviderConversation {
-    pub conversation: String,
-    pub agent: Agent,
-    pub account: String,
-    pub native_conversation_id: Option<String>,
-    pub seen: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_turn: Option<TurnTime>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub retired: bool,
-}
-
-#[cfg(feature = "host")]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Saved {
-    pub setup: AgentChoice,
-    pub conversations: Vec<ProviderConversation>,
-    pub on: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    mirrored_soul: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    mirrored_memory: Option<String>,
-    #[serde(rename = "mirroredMemoryUser", skip_serializing_if = "Option::is_none")]
-    pub mirrored_user: Option<Uuid>,
-}
-
-#[cfg(feature = "host")]
-impl Saved {
-    /// The hash of the text that was last written to the file in Dosi's folder.
-    pub(super) const fn mirrored(&mut self, file: DosiFile) -> &mut Option<String> {
-        match file {
-            DosiFile::Instructions => &mut self.mirrored_soul,
-            DosiFile::Memory => &mut self.mirrored_memory,
-        }
-    }
-
-    pub(super) fn last_turn(&mut self, conversation: &str) -> Option<&mut TurnTime> {
-        self.conversations
-            .iter_mut()
-            .filter(|s| s.conversation == conversation)
-            .filter_map(|s| s.last_turn.as_mut())
-            .max_by_key(|t| (t.began, t.active))
-    }
-}
-
-#[cfg(feature = "host")]
-impl Default for Saved {
-    fn default() -> Self {
-        Self {
-            setup: AgentChoice::default(),
-            conversations: Vec::new(),
-            on: true,
-            mirrored_soul: None,
-            mirrored_memory: None,
-            mirrored_user: None,
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum Book {
     Local,
@@ -250,7 +141,7 @@ pub(super) enum Book {
 }
 
 pub(super) struct Store {
-    root: PathBuf,
+    pub(super) root: PathBuf,
 }
 
 fn log_tail(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
@@ -280,31 +171,6 @@ impl Store {
         Self { root }
     }
 
-    #[cfg(feature = "host")]
-    pub(super) fn load(&self) -> Saved {
-        let saved = std::fs::read(self.root.join(STATE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
-            .unwrap_or_default();
-        // All accounts of a computer had one file of instructions. It is the last account's.
-        let book = saved.mirrored_user.map_or(Book::Local, Book::Shared);
-        drop(std::fs::rename(
-            self.root.join("instructions.md"),
-            self.text_path(book, DosiFile::Instructions),
-        ));
-        saved
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn save(&self, saved: &Saved) {
-        let written = serde_json::to_vec(saved)
-            .map_err(std::io::Error::from)
-            .and_then(|bytes| kodosi_os::fs::write_private(&self.root.join(STATE), &bytes));
-        if let Err(error) = written {
-            tracing::warn!(%error, "Dosi's state was not saved");
-        }
-    }
-
     pub(super) fn outbox(&self, user: Uuid, device: &str) -> super::outbox::Outbox {
         let device = crate::hex::hex(device.as_bytes());
         let path = self
@@ -312,40 +178,6 @@ impl Store {
             .join(SHARED)
             .join(format!("{user}.{device}.outbox.json"));
         super::outbox::Outbox::open(path)
-    }
-
-    #[cfg(feature = "host")]
-    fn text_path(&self, book: Book, file: DosiFile) -> PathBuf {
-        let name = file.name().to_ascii_lowercase();
-        match book {
-            Book::Local => self.root.join(name),
-            Book::Shared(user) => self.root.join(SHARED).join(format!("{user}.{name}")),
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn pending_file(&self, user: Uuid, file: DosiFile) -> PathBuf {
-        self.text_path(Book::Shared(user), file)
-            .with_added_extension("pending")
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn text(&self, book: Book, file: DosiFile) -> Option<String> {
-        std::fs::read_to_string(self.text_path(book, file))
-            .ok()
-            .filter(|text| !text.trim().is_empty())
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn set_text(&self, book: Book, edit: &WorkspaceEdit) -> io::Result<()> {
-        let path = self.text_path(book, edit.file);
-        if let Some(text) = &edit.text {
-            return kodosi_os::fs::write_private(&path, text.as_bytes());
-        }
-        match std::fs::remove_file(path) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-            _ => Ok(()),
-        }
     }
 
     fn marks_path(&self, user: Uuid) -> PathBuf {

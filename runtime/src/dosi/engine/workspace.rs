@@ -226,7 +226,7 @@ impl Engine {
                     tracing::warn!(%error, file = file.name(), "Dosi could not save a local edit");
                     continue;
                 }
-                if file == DosiFile::Instructions || !after_turn || !self.turn_ran_tool {
+                if file == DosiFile::Instructions || !after_turn || !self.doing.ran_tool {
                     self.restart_process();
                 }
                 out.snapshot = true;
@@ -273,7 +273,7 @@ impl Engine {
                 ),
             ),
         };
-        self.notes.push(format!(
+        self.doing.notes.push(format!(
             "(Kodosi note: `{name}` {problem}, so your local edit was kept on disk but not synced or loaded into your instructions.{cure})"
         ));
     }

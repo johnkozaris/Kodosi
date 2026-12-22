@@ -1923,7 +1923,7 @@ async fn two_waiting_phone_messages_after_sleep_use_one_fresh_provider_conversat
     let yesterday = crate::dosi::conversation::now() - 3 * 24 * 60 * 60 * 1000;
     let store = crate::dosi::store::Store::open(&studio.base.join("data"));
     let mut saved = store.load();
-    saved.conversations[0].last_turn = Some(crate::dosi::store::TurnTime::began(yesterday));
+    saved.conversations[0].last_turn = Some(crate::dosi::engine::TurnTime::began(yesterday));
     store.save(&saved);
     {
         let mut srv = server.lock().unwrap();

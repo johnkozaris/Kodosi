@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     DosiFile, Failure, MAX_INSTRUCTIONS_BYTES, SharedText,
-    store::{Book, Store},
+    store::{Book, SHARED, Store},
 };
 use crate::text::Text;
 
@@ -194,5 +194,37 @@ impl PendingSave {
     pub(super) fn reset(&mut self) {
         self.sending = None;
         self.confirmed = 0;
+    }
+}
+
+impl Store {
+    pub(super) fn text_path(&self, book: Book, file: DosiFile) -> PathBuf {
+        let name = file.name().to_ascii_lowercase();
+        match book {
+            Book::Local => self.root.join(name),
+            Book::Shared(user) => self.root.join(SHARED).join(format!("{user}.{name}")),
+        }
+    }
+
+    pub(super) fn pending_file(&self, user: Uuid, file: DosiFile) -> PathBuf {
+        self.text_path(Book::Shared(user), file)
+            .with_added_extension("pending")
+    }
+
+    pub(super) fn text(&self, book: Book, file: DosiFile) -> Option<String> {
+        std::fs::read_to_string(self.text_path(book, file))
+            .ok()
+            .filter(|text| !text.trim().is_empty())
+    }
+
+    pub(super) fn set_text(&self, book: Book, edit: &WorkspaceEdit) -> std::io::Result<()> {
+        let path = self.text_path(book, edit.file);
+        if let Some(text) = &edit.text {
+            return kodosi_os::fs::write_private(&path, text.as_bytes());
+        }
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 }

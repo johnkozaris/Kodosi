@@ -17,7 +17,6 @@ use super::{
     chat::{Account, Chat, Heard, Message, Output},
     conversation, expression, folder, live,
     process::Child,
-    store::{ProviderConversation, Saved, TurnTime},
 };
 use crate::{
     Error, Result,
@@ -25,7 +24,11 @@ use crate::{
 };
 
 mod provider;
+mod saved;
 mod workspace;
+
+pub(super) use saved::TurnTime;
+use saved::{ProviderConversation, Saved};
 
 const IDLE_LIFE: Duration = Duration::from_mins(10);
 const SETUP_WAIT: Duration = Duration::from_secs(30);
@@ -139,11 +142,29 @@ fn installed(catalog: &agents::AgentCatalog) -> Vec<DosiAgent> {
         .collect()
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Phase {
+    #[default]
     Idle,
     Working,
     Stopping,
+}
+
+/// The work at hand. A new chat or another account starts without it.
+#[derive(Default)]
+struct Doing {
+    phase: Phase,
+    /// The message whose files are looked at.
+    checking: Option<String>,
+    preparing: Option<(u64, Key, Option<String>, String)>,
+    /// What the agent hears with its next message, or at once with `wake`.
+    notes: Vec<String>,
+    wake: bool,
+    /// The process ends after the turn, because its prompt changed.
+    restart: bool,
+    ran_tool: bool,
+    /// Items with words that no app got yet.
+    dirty: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -180,21 +201,14 @@ pub(crate) struct Engine {
     folder: PathBuf,
     saved: Saved,
     agents: Vec<DosiAgent>,
-    phase: Phase,
+    doing: Doing,
     turns: u64,
     queue: VecDeque<(DosiQueued, Option<String>)>,
-    checking: Option<String>,
     process: Option<Running>,
-    preparing: Option<(u64, Key, Option<String>, String)>,
     processes: u64,
-    notes: Vec<String>,
-    wake: bool,
     token: String,
     files: PerFile<workspace::FileState>,
     skills_text: Option<String>,
-    restart: bool,
-    turn_ran_tool: bool,
-    dirty: Vec<String>,
     told: live::Book,
     pub(crate) transcript: Option<String>,
 }
@@ -209,7 +223,7 @@ impl Engine {
     pub(crate) fn desktop_process(&self) -> Option<kodosi_os::process::Identity> {
         self.process
             .as_ref()
-            .filter(|_| self.phase == Phase::Working)?
+            .filter(|_| self.doing.phase == Phase::Working)?
             .child
             .identity
     }
@@ -225,21 +239,14 @@ impl Engine {
             folder: folder::path(home),
             saved: chat.store.load(),
             agents: Vec::new(),
-            phase: Phase::Idle,
+            doing: Doing::default(),
             turns: 0,
             queue: VecDeque::new(),
-            checking: None,
             process: None,
-            preparing: None,
             processes: 0,
-            notes: Vec::new(),
-            wake: false,
             token: Uuid::now_v7().to_string(),
             files: PerFile::default(),
             skills_text: None,
-            restart: false,
-            turn_ran_tool: false,
-            dirty: Vec::new(),
             told: live::Book::default(),
             transcript: None,
             chat,
@@ -302,18 +309,11 @@ impl Engine {
 
     fn quiet(&mut self) {
         self.end_process();
-        self.phase = Phase::Idle;
-        self.checking = None;
-        self.preparing = None;
-        self.notes.clear();
-        self.wake = false;
-        self.dirty.clear();
+        self.doing = Doing::default();
+        self.skills_text = None;
         for file in DosiFile::ALL {
             self.files[file].unusable = false;
         }
-        self.skills_text = None;
-        self.restart = false;
-        self.turn_ran_tool = false;
     }
 
     pub(crate) fn learn(&mut self, catalog: &agents::AgentCatalog, out: &mut Output) {
@@ -358,18 +358,18 @@ impl Engine {
     }
 
     fn free(&self) -> bool {
-        self.phase == Phase::Idle
-            && self.checking.is_none()
+        self.doing.phase == Phase::Idle
+            && self.doing.checking.is_none()
             && self.chat.remote().is_none()
             && self.chat.ready()
     }
 
     pub(crate) fn snapshot(&self) -> Value {
         let chat = self.chat.details();
-        let state = match self.phase {
+        let state = match self.doing.phase {
             _ if !self.saved.on => DosiState::Off,
             Phase::Stopping => DosiState::Stopping,
-            _ if self.checking.is_some() => DosiState::Working,
+            _ if self.doing.checking.is_some() => DosiState::Working,
             Phase::Working => DosiState::Working,
             Phase::Idle if chat.remote.is_none() && self.agent().is_none() => {
                 DosiState::Unavailable
@@ -402,7 +402,7 @@ impl Engine {
     fn unfinished(&self) -> Option<(&str, Vec<&DosiItem>)> {
         self.chat
             .conversation()
-            .filter(|_| self.phase != Phase::Idle)?
+            .filter(|_| self.doing.phase != Phase::Idle)?
             .unfinished()
     }
 
@@ -435,7 +435,7 @@ impl Engine {
 
     #[cfg(feature = "talk")]
     pub(crate) fn works_on(&self, turn: &str) -> bool {
-        let here = self.phase != Phase::Idle
+        let here = self.doing.phase != Phase::Idle
             && self
                 .chat
                 .conversation()
@@ -457,7 +457,9 @@ impl Engine {
     }
 
     pub(crate) fn works(&self) -> bool {
-        self.phase != Phase::Idle || self.checking.is_some() || self.transcript.is_some()
+        self.doing.phase != Phase::Idle
+            || self.doing.checking.is_some()
+            || self.transcript.is_some()
     }
 
     pub(crate) fn folder(&mut self) -> std::io::Result<PathBuf> {
@@ -514,7 +516,7 @@ impl Engine {
     fn check_files(&mut self, id: String, files: Vec<super::DosiAttachment>) {
         let root = self.input_folder();
         let messages = self.chat.sender();
-        self.checking = Some(id.clone());
+        self.doing.checking = Some(id.clone());
         tokio::task::spawn_blocking(move || {
             let result = super::attachments::for_provider(&root, &files);
             drop(messages.blocking_send(Message::Run(Run::Attachments { id, result })));
@@ -522,8 +524,8 @@ impl Engine {
     }
 
     fn compose(&mut self, text: &str, context: Option<String>, voice: Option<DosiVoice>) -> String {
-        self.wake = false;
-        let mut parts = std::mem::take(&mut self.notes);
+        self.doing.wake = false;
+        let mut parts = std::mem::take(&mut self.doing.notes);
         parts.extend(context);
         if let Some(voice) = voice {
             parts.push(SPOKEN.to_owned());
@@ -559,10 +561,10 @@ impl Engine {
                     .map(|ask| (&ask.turn, &ask.attachments))
             };
             let Some((id, attachments)) = next else {
-                if self.saved.on && self.wake {
-                    self.wake = false;
+                if self.saved.on && self.doing.wake {
+                    self.doing.wake = false;
                     self.sync_local_files(out);
-                    let message = std::mem::take(&mut self.notes).join("\n\n");
+                    let message = std::mem::take(&mut self.doing.notes).join("\n\n");
                     self.begin(None, None, message, None, out);
                 }
                 return;
@@ -620,7 +622,8 @@ impl Engine {
     }
 
     fn has_work(&self) -> bool {
-        (self.saved.on && (!self.queue.is_empty() || self.wake)) || self.chat.asked_here().is_some()
+        (self.saved.on && (!self.queue.is_empty() || self.doing.wake))
+            || self.chat.asked_here().is_some()
     }
 
     fn refusal(&self) -> Option<crate::text::Text> {
@@ -733,8 +736,8 @@ impl Engine {
             out.item(&item);
             self.chat.write(item, out);
         }
-        self.phase = Phase::Working;
-        self.turn_ran_tool = false;
+        self.doing.phase = Phase::Working;
+        self.doing.ran_tool = false;
         self.beat_later();
         out.snapshot = true;
         let effort = effective_effort(
@@ -768,7 +771,7 @@ impl Engine {
     }
 
     pub(crate) fn warm(&mut self, conversation: &str, out: &mut Output) {
-        if !self.free() || self.check_fresh() || self.preparing.is_some() {
+        if !self.free() || self.check_fresh() || self.doing.preparing.is_some() {
             return;
         }
         let Some(agent) = self.agent().filter(|_| self.saved.on) else {
@@ -854,7 +857,7 @@ impl Engine {
                         .conversation()
                         .and_then(conversation::Conversation::turn)
                         == Some(turn.as_str());
-                    if running && self.phase == Phase::Working {
+                    if running && self.doing.phase == Phase::Working {
                         self.stop(out);
                     }
                 }
@@ -866,8 +869,8 @@ impl Engine {
     fn run(&mut self, run: Run, out: &mut Output) {
         match run {
             Run::Attachments { id, result } => {
-                if self.checking.as_ref() == Some(&id) {
-                    self.checking = None;
+                if self.doing.checking.as_ref() == Some(&id) {
+                    self.doing.checking = None;
                     self.dispatch(Some((id, result)), out);
                 }
             }
@@ -888,12 +891,12 @@ impl Engine {
                 }
             }
             Run::Idle { process, turns } => {
-                if self.phase == Phase::Idle && self.current(process) && self.turns == turns {
+                if self.doing.phase == Phase::Idle && self.current(process) && self.turns == turns {
                     self.end_process();
                 }
             }
             Run::Late { process, turns } => {
-                if self.phase == Phase::Stopping
+                if self.doing.phase == Phase::Stopping
                     && self.current(process)
                     && self.turns == turns
                     && let Some(running) = self.process.as_mut()
@@ -910,7 +913,7 @@ impl Engine {
         let Some(conversation) = self.chat.conversation() else {
             return;
         };
-        for id in self.dirty.drain(..) {
+        for id in self.doing.dirty.drain(..) {
             if let Some(item) = conversation.item(&id) {
                 out.item(item);
             }
@@ -918,7 +921,9 @@ impl Engine {
     }
 
     fn beat(&mut self, generation: u64, turns: u64, out: &mut Output) {
-        if generation != self.chat.generation() || turns != self.turns || self.phase == Phase::Idle
+        if generation != self.chat.generation()
+            || turns != self.turns
+            || self.doing.phase == Phase::Idle
         {
             return;
         }
@@ -955,13 +960,13 @@ impl Engine {
         if failed {
             self.end_process();
         }
-        if self.phase == Phase::Idle {
+        if self.doing.phase == Phase::Idle {
             return;
         }
-        let interrupted = self.phase == Phase::Stopping;
-        self.phase = Phase::Idle;
-        self.checking = None;
-        self.preparing = None;
+        let interrupted = self.doing.phase == Phase::Stopping;
+        self.doing.phase = Phase::Idle;
+        self.doing.checking = None;
+        self.doing.preparing = None;
         let computer = self.chat.computer();
         if let Some(id) = self.chat.conversation_id()
             && let Some(work) = self.saved.last_turn(id)
@@ -973,7 +978,8 @@ impl Engine {
             return;
         };
         let mut settled = conversation.settle(interrupted);
-        self.dirty
+        self.doing
+            .dirty
             .retain(|id| !settled.iter().any(|item| item.id == *id));
         let notice = if interrupted {
             Some(DosiBody::Notice {
@@ -981,9 +987,7 @@ impl Engine {
                 text: None,
             })
         } else if failed {
-            let tone = message
-                .as_deref()
-                .map_or(DosiTone::Failed, conversation::tone);
+            let tone = message.as_deref().map_or(DosiTone::Failed, tone);
             Some(DosiBody::Notice {
                 tone,
                 text: message.map(|message| {
@@ -1023,7 +1027,7 @@ impl Engine {
         }
         out.snapshot = true;
         self.sync_files(true, out);
-        if std::mem::take(&mut self.restart) {
+        if std::mem::take(&mut self.doing.restart) {
             self.end_process();
         }
         if self.has_work() {
@@ -1044,23 +1048,23 @@ impl Engine {
     }
 
     pub(crate) fn stop(&mut self, out: &mut Output) {
-        if let Some(id) = self.checking.take() {
+        if let Some(id) = self.doing.checking.take() {
             let stopped =
                 Error::Refused(text!("You stopped this message before Dosi received it."));
             self.dispatch(Some((id, Err(stopped))), out);
             out.snapshot = true;
             return;
         }
-        if self.phase == Phase::Idle {
+        if self.doing.phase == Phase::Idle {
             self.chat.stop_remote(out);
             return;
         }
-        if self.phase != Phase::Working {
+        if self.doing.phase != Phase::Working {
             return;
         }
-        self.phase = Phase::Stopping;
+        self.doing.phase = Phase::Stopping;
         out.snapshot = true;
-        if self.preparing.take().is_some() {
+        if self.doing.preparing.take().is_some() {
             self.finish(false, None, out);
             return;
         }
@@ -1156,14 +1160,14 @@ impl Engine {
                     .join(", then ");
                 format!("Kodosi requested {keys} in the session {session}. Delivery is unconfirmed")
             };
-            self.notes.push(format!("{note}. {action}."));
+            self.doing.notes.push(format!("{note}. {action}."));
             if own.is_empty() {
                 return;
             }
         } else {
-            self.notes.push(format!("{note}."));
+            self.doing.notes.push(format!("{note}."));
         }
-        self.wake = true;
+        self.doing.wake = true;
     }
 
     pub(crate) fn ask(
@@ -1176,7 +1180,7 @@ impl Engine {
         session: Option<String>,
         out: &mut Output,
     ) -> Result<()> {
-        if token != self.token || self.phase != Phase::Working {
+        if token != self.token || self.doing.phase != Phase::Working {
             return Err(Error::Invalid(
                 "Only Dosi in the Kodosi app asks with buttons. Ask in your answer.".to_owned(),
             ));
@@ -1225,9 +1229,9 @@ impl Engine {
             self.transcript = None;
             let reason = text!("Dosi is off on this computer. Turn it on in Settings.");
             self.fail_queued(&reason, out);
-            self.notes.clear();
-            self.wake = false;
-            if self.phase == Phase::Working {
+            self.doing.notes.clear();
+            self.doing.wake = false;
+            if self.doing.phase == Phase::Working {
                 self.stop(out);
             }
             self.chat.close_own_questions(out);
@@ -1260,10 +1264,10 @@ impl Engine {
     }
 
     fn restart_process(&mut self) {
-        if self.phase == Phase::Idle {
+        if self.doing.phase == Phase::Idle {
             self.end_process();
         } else {
-            self.restart = true;
+            self.doing.restart = true;
         }
     }
 
@@ -1306,7 +1310,7 @@ impl Engine {
     }
 
     fn retire_at(&mut self, now: i64) -> bool {
-        if self.phase != Phase::Idle || !self.saved.on || self.chat.remote().is_some() {
+        if self.doing.phase != Phase::Idle || !self.saved.on || self.chat.remote().is_some() {
             return false;
         }
         let Some(chat) = self.chat.conversation() else {
@@ -1335,7 +1339,7 @@ impl Engine {
             }
             self.save();
         }
-        self.preparing = None;
+        self.doing.preparing = None;
         self.end_process();
         true
     }
@@ -1387,4 +1391,25 @@ async fn prepare(
     agents::runner(shell, home, agent, &account)
         .await
         .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))
+}
+
+fn tone(message: &str) -> DosiTone {
+    let lower = message.to_ascii_lowercase();
+    if [
+        "/login",
+        "log in",
+        "login",
+        "sign in",
+        "authenticat",
+        "api key",
+        "401",
+        "unauthorized",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+    {
+        DosiTone::SignIn
+    } else {
+        DosiTone::Failed
+    }
 }

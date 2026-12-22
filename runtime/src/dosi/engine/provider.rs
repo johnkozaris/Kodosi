@@ -81,7 +81,7 @@ impl Engine {
         self.processes += 1;
         let process = self.processes;
         let runner = self.runners.runner(key.agent, key.account.clone());
-        self.preparing = Some((process, key, message, text));
+        self.doing.preparing = Some((process, key, message, text));
         self.chat.deliver(async move {
             Message::Run(Run::Prepared {
                 process,
@@ -203,10 +203,10 @@ impl Engine {
         result: std::result::Result<agents::Runner, String>,
         out: &mut Output,
     ) {
-        if self.preparing.as_ref().map(|(id, ..)| *id) != Some(process) {
+        if self.doing.preparing.as_ref().map(|(id, ..)| *id) != Some(process) {
             return;
         }
-        let Some((_, key, message, text)) = self.preparing.take() else {
+        let Some((_, key, message, text)) = self.doing.preparing.take() else {
             return;
         };
         let wanted = if message.is_some() {
@@ -214,7 +214,7 @@ impl Engine {
         } else {
             Phase::Idle
         };
-        if self.phase != wanted {
+        if self.doing.phase != wanted {
             return;
         }
         let agent = key.agent;
@@ -275,7 +275,7 @@ impl Engine {
                 return;
             }
             Event::TurnEnd { failed, message } => return self.finish(failed, message, out),
-            _ if self.phase == Phase::Idle => return,
+            _ if self.doing.phase == Phase::Idle => return,
             Event::TextDelta { block, text } => return self.stream(&block, text, false),
             Event::ReasoningDelta { block, text } => return self.stream(&block, text, true),
             Event::TextDone { block, text } => self
@@ -287,7 +287,7 @@ impl Engine {
                 .conversation_mut()
                 .and_then(|chat| chat.reasoning_done(&block, &text)),
             Event::ToolStart { id, name, input } => {
-                self.turn_ran_tool = true;
+                self.doing.ran_tool = true;
                 if let Some(chat) = self.chat.conversation_mut()
                     && let Some(item) =
                         chat.tool_start(id, receipt::of(&self.folder, &name, &input))
@@ -302,7 +302,7 @@ impl Engine {
                 .and_then(|chat| chat.tool_end(&id, failed, &output)),
         };
         if let Some(item) = item {
-            self.dirty.retain(|id| *id != item.id);
+            self.doing.dirty.retain(|id| *id != item.id);
             out.item(&item);
             self.chat.write(item, out);
         }
@@ -316,11 +316,11 @@ impl Engine {
         else {
             return;
         };
-        if self.dirty.contains(&id) {
+        if self.doing.dirty.contains(&id) {
             return;
         }
-        self.dirty.push(id);
-        if self.dirty.len() == 1 {
+        self.doing.dirty.push(id);
+        if self.doing.dirty.len() == 1 {
             self.later(FLUSH_DELAY, Run::Flush);
         }
     }
@@ -331,7 +331,7 @@ impl Engine {
             saved.native_conversation_id = None;
         }
         self.save();
-        match self.phase {
+        match self.doing.phase {
             Phase::Working => {
                 let message = self.message(&running.key, &running.text, None);
                 self.launch(running.key, Some(message), running.text, out);
@@ -348,7 +348,7 @@ impl Engine {
         let Some(mut running) = self.process.take() else {
             return;
         };
-        if self.phase == Phase::Idle {
+        if self.doing.phase == Phase::Idle {
             return;
         }
         let missing = error.as_deref().is_some_and(|error| {
