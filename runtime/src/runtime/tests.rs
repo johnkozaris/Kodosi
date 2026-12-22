@@ -1,8 +1,8 @@
 use bytes::Bytes;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::{sync::oneshot, time::timeout};
 
-use super::{events::answer, *};
+use super::*;
 use crate::{
     CommandEnvelope,
     network::{RemoteConnection, RemoteSession, TerminalControl},
@@ -95,7 +95,7 @@ async fn a_stale_epoch_creates_nothing_and_hears_why() {
         let mut refused = false;
         loop {
             let event = events.recv().await.unwrap();
-            if event.event.kind() == "session.error" {
+            if event.event.kind() == "command.error" {
                 assert_eq!(event.event.request_id(), Some(stale.as_str()));
                 assert_eq!(event.recipient, Some(runtime.handle.consumer()));
                 refused = true;
@@ -188,10 +188,9 @@ async fn an_app_that_fell_behind_gets_the_whole_state_again_also_after_an_accoun
         .collect();
     let snapshot: Vec<_> = runtime
         .snapshot_events()
-        .unwrap()
         .iter()
         .map(|event| (event.event.kind(), Some(consumer), runtime.scope.epoch))
-        .chain([("app.result", Some(consumer), runtime.scope.epoch)])
+        .chain([("command.done", Some(consumer), runtime.scope.epoch)])
         .collect();
     assert_eq!(heard, snapshot);
     assert!(heard.iter().any(|(kind, ..)| *kind == "sessions.snapshot"));
@@ -366,19 +365,6 @@ pub(in crate::runtime) async fn open_view(
     requests.recv().await.unwrap();
     updates.send(first_snapshot()).await.unwrap();
     (view.await.unwrap(), requests, updates)
-}
-
-#[test]
-fn every_command_can_fail_with_an_answer_that_its_app_can_read() {
-    for sample in crate::protocol::tests::commands() {
-        let envelope: CommandEnvelope =
-            serde_json::from_value(crate::protocol::tests::envelope(sample)).unwrap();
-        let failed = answer(&envelope.command, Err(&Error::Busy));
-        assert!(
-            crate::protocol::EventBody::new(failed.clone()).is_ok(),
-            "{failed}"
-        );
-    }
 }
 
 pub(in crate::runtime) async fn complete_next_job(runtime: &mut Runtime) {

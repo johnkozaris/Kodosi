@@ -1,18 +1,20 @@
 use crate::{Error, Result, agents::Agent, text::Text};
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 pub(crate) mod check;
 mod command;
 mod event;
+mod reply;
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;
 mod validate;
 
 pub use command::{Command, CommandEnvelope};
-pub use event::{ErrorCause, Event, EventBody, control_answer};
+pub use event::{Event, EventBody, control_answer};
+pub use reply::{ErrorCause, Reply, SharedScreen};
 pub(crate) use validate::MAX_LISTEN_TIME;
 
 // Membership is a set. Reordering it during a refresh must not invalidate an owner's review.
@@ -389,35 +391,6 @@ pub enum FileState {
     Sending,
     Sent,
     Failed,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(tag = "operation", content = "result", deny_unknown_fields)]
-pub enum ProviderReply {
-    #[serde(rename = "provider.discoverConversations")]
-    Conversations(crate::provider::ConversationListPage),
-    #[serde(rename = "provider.readConversation")]
-    Conversation(crate::provider::ConversationPage),
-    #[serde(rename = "provider.inspect")]
-    Inspect(crate::provider::ProviderInfo),
-    #[serde(rename = "provider.agents")]
-    Agents(crate::agents::AgentCatalog),
-    #[serde(rename = "provider.agentModels")]
-    AgentModels(crate::agents::AgentModelsReply),
-    #[serde(rename = "provider.usage")]
-    Usage(crate::agents::AgentUsageReply),
-    #[serde(rename = "provider.agentUpdates")]
-    AgentUpdates(crate::agents::AgentUpdatesReply),
-    #[serde(rename = "provider.installAgent")]
-    InstallAgent(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.updateAgent")]
-    UpdateAgent(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.agentTasks")]
-    AgentTasks(crate::agents::AgentTasksReply),
-    #[serde(rename = "provider.addAccount")]
-    AddAccount(crate::agents::AgentAccount),
-    #[serde(rename = "provider.choose")]
-    Choice(crate::agents::AgentChoice),
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
@@ -859,38 +832,30 @@ pub fn answers(operation: &str) -> bool {
     )
 }
 
-/// The first word of an operation. Its answers start with it too.
-pub fn area(operation: &str) -> &str {
+/// The first word of an operation.
+pub(crate) fn area(operation: &str) -> &str {
     operation.split('.').next().unwrap_or(operation)
 }
 
-/// The answer that says why an operation did not happen.
-pub fn refusal(request: &str, operation: &str, message: &impl Serialize) -> Value {
-    json!({"type":format!("{}.error", area(operation)), "requestId":request, "operation":operation, "message":message})
-}
-
+/// Whether an event of this kind answers a command.
 pub fn is_final(kind: &str) -> bool {
-    matches!(kind.rsplit_once('.'), Some((_, "result" | "error")))
+    kind.starts_with("command.")
 }
 
+/// What an event says to the one who asked, if it answers this request.
 pub fn answer(event: &Value, request: &str) -> Option<std::result::Result<Value, String>> {
-    if event.get("requestId").and_then(Value::as_str) != Some(request) {
+    if event["requestId"] != request {
         return None;
     }
-    match event
-        .get("type")
-        .and_then(Value::as_str)?
-        .rsplit_once('.')?
-        .1
-    {
-        "result" => Some(Ok(event.clone())),
-        "error" => Some(Err(event
-            .get("message")
-            .and_then(|message| serde_json::from_value::<Text>(message.clone()).ok())
-            .map_or_else(
-                || text!("That did not work.").to_string(),
-                |text| text.to_string(),
-            ))),
+    match event["type"].as_str()? {
+        "command.done" | "command.result" => Some(Ok(event.clone())),
+        "command.error" => Some(Err(serde_json::from_value::<Text>(
+            event["message"].clone(),
+        )
+        .map_or_else(
+            |_| text!("That did not work.").to_string(),
+            |text| text.to_string(),
+        ))),
         _ => None,
     }
 }

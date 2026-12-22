@@ -8,17 +8,17 @@
 
 use std::{collections::BTreeSet, path::PathBuf};
 
-use serde_json::Value;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Origin, Runtime, RuntimeHandle, commands::run_on_host, dosi::Keep, target::Target};
 use crate::{
-    Command, Config, Error, Result,
+    Command, Config, Error, EventBody, Result,
     dosi::{Account, Chat, Output},
     network::{BackendClient, RemoteSession},
-    protocol::{ComputerPower, KeepAwake, ListenSide, ListenWord, SessionEntry},
+    projects::Snapshot,
+    protocol::{ComputerPower, KeepAwake, ListenSide, ListenWord, Reply, SessionEntry},
     terminal::Board,
 };
 
@@ -102,8 +102,8 @@ impl Runtime {
         self.talk_hears(&out.items);
     }
 
-    pub(super) fn events_here(&self) -> Vec<Value> {
-        self.here.talk.snapshot().into_iter().collect()
+    pub(super) fn events_here(&self) -> impl Iterator<Item = EventBody> {
+        self.here.talk.snapshot().into_iter()
     }
 }
 
@@ -124,7 +124,7 @@ impl Runtime {
     pub(super) fn closing_here(&mut self, _id: Uuid) {}
     pub(super) fn hear_terminal(&mut self, _id: Uuid) {}
     pub(super) fn projects_listed(&mut self, _present: &BTreeSet<String>) {}
-    pub(super) fn note_mentions(&mut self, _content: &Value) {}
+    pub(super) fn note_mentions(&mut self, _content: &Snapshot) {}
     pub(super) fn note_sign_in(&mut self, _command: &Command, _origin: Origin) {}
     pub(super) fn desktop_computers(&self) {}
     pub(super) fn meeting_app_left(&mut self) {}
@@ -230,7 +230,7 @@ impl Runtime {
         Ok(None)
     }
 
-    pub(super) fn dosi_here(&mut self, command: &Command) -> Result<Value> {
+    pub(super) fn dosi_here(&mut self, command: &Command) -> Result<Option<Reply>> {
         Err(match command {
             Command::DosiAsk { .. }
             | Command::DosiSearch { .. }

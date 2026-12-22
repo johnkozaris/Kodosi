@@ -132,31 +132,23 @@ pub(super) fn meanwhile(event: &Value) -> Option<String> {
 
 pub(super) fn result(event: &Value, context: &Context) -> String {
     let latest = |kind: &str| context.latest.get(kind).cloned().unwrap_or_default();
-    match (
-        event["type"].as_str().unwrap_or_default(),
-        event["operation"].as_str().unwrap_or_default(),
-    ) {
-        ("auth.result", "auth.logout") => "Signed out.".to_owned(),
-        ("auth.result", "auth.deleteAccount") => "The account is deleted.".to_owned(),
-        ("auth.result", _) => account(context),
-        ("devices.result", "devices.recovery.create") => format!(
+    let operation = event["operation"].as_str().unwrap_or_default();
+    match operation {
+        "auth.logout" => "Signed out.".to_owned(),
+        "auth.deleteAccount" => "The account is deleted.".to_owned(),
+        "devices.recovery.create" => format!(
             "{}\nKeep this key in a safe place. It approves a new device when you have no other approved device. Kodosi does not show it again.",
             text(event, "key")
         ),
-        ("devices.result", "devices.link.approve") => format!(
+        "devices.link.approve" => format!(
             "{} is approved.",
             text(&latest("devices.link.resolved"), "deviceLabel")
         ),
-        ("devices.result", "devices.link.cancelSelf") => "The request is cancelled.".to_owned(),
-        ("devices.result", _) => devices(
-            &latest("devices.list"),
-            &latest("devices.hosts"),
-            &latest("power.state"),
-        ),
-        ("power.result", "power.sleep") => "The computer goes to sleep.".to_owned(),
-        ("friends.result" | "project.result", _) if unapproved(context) => account(context),
-        ("friends.result", "friends.invite") => text(event, "text"),
-        ("friends.result", "friends.befriend") => {
+        "devices.link.cancelSelf" => "The request is cancelled.".to_owned(),
+        "power.sleep" => "The computer goes to sleep.".to_owned(),
+        "power.keepAwake" => "Done.".to_owned(),
+        "friends.invite" if !unapproved(context) => text(event, "text"),
+        "friends.befriend" if !unapproved(context) => {
             let done = if event["befriended"] == "accepted" {
                 "You accepted their friend request."
             } else {
@@ -164,24 +156,33 @@ pub(super) fn result(event: &Value, context: &Context) -> String {
             };
             format!("{done}\n{}", friends(&latest("friends.snapshot")))
         }
-        ("friends.result", _) => friends(&latest("friends.snapshot")),
-        ("project.result", "project.show") => {
+        "project.show" if !unapproved(context) => {
             "The Kodosi app shows the project when it is open.".to_owned()
         }
-        ("project.result", _) | ("power.result", "power.keepAwake") => "Done.".to_owned(),
-        ("session.result", _) => session_result(event, context),
-        ("meeting.result", "meeting.control") => super::meeting::report(&event["report"]),
-        ("provider.result", "provider.agents") => agents(&event["result"]),
-        ("provider.result", "provider.agentModels") => agent_models(&event["result"]),
-        ("provider.result", "provider.usage") => usage(&event["result"], crate::identity::now_ms()),
-        ("dosi.result", "dosi.stop") => "Dosi stops.".to_owned(),
-        ("dosi.result", "dosi.search") => found(&event["found"], true),
-        ("dosi.result", "dosi.read") => found(&event["found"], false),
-        ("dosi.result", "dosi.ask") => {
+        "meeting.control" => super::meeting::report(&event["report"]),
+        "provider.agents" => agents(&event["result"]),
+        "provider.agentModels" => agent_models(&event["result"]),
+        "provider.usage" => usage(&event["result"], crate::identity::now_ms()),
+        "dosi.stop" => "Dosi stops.".to_owned(),
+        "dosi.search" => found(&event["found"], true),
+        "dosi.read" => found(&event["found"], false),
+        "dosi.ask" => {
             "The person sees the question. End your turn; the answer comes as the next message."
                 .to_owned()
         }
-        _ => serde_json::to_string_pretty(event).unwrap_or_default(),
+        _ => match crate::protocol::area(operation) {
+            "auth" => account(context),
+            "devices" => devices(
+                &latest("devices.list"),
+                &latest("devices.hosts"),
+                &latest("power.state"),
+            ),
+            "friends" | "project" if unapproved(context) => account(context),
+            "friends" => friends(&latest("friends.snapshot")),
+            "project" => "Done.".to_owned(),
+            "session" => session_result(event, context),
+            _ => serde_json::to_string_pretty(event).unwrap_or_default(),
+        },
     }
 }
 

@@ -1067,18 +1067,45 @@ fn validated_command<'de, D: Deserializer<'de>>(
 }
 
 impl Command {
-    pub(crate) fn is_draft(&self) -> bool {
-        matches!(self, Self::SaveDraft { .. } | Self::AppendDraft { .. })
-    }
-
-    pub(crate) fn desktop_owner_only(&self) -> bool {
-        matches!(
-            self,
+    /// Why neither the `kodosi` command nor another device may send this, if so.
+    pub(crate) fn only_from_the_app(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::SaveDraft { .. } | Self::AppendDraft { .. } => {
+                "Only the app can access chat drafts."
+            }
+            Self::SpeechSave { .. }
+            | Self::SpeechOpen { .. }
+            | Self::SpeechFeed { .. }
+            | Self::TalkStart {
+                speech: Some(_), ..
+            } => "Only the app can use speech settings.",
             Self::CanvasAsk {
                 request: crate::canvas::CanvasRequest::Desktop { .. },
                 ..
+            } => "Use the Kodosi app to control a window.",
+            Self::DocumentOpen { key, .. } if key == crate::desktop::WINDOW_PIPE => {
+                "Use the Kodosi app to control a window."
             }
-        ) || matches!(self, Self::DocumentOpen { key, .. } if key == crate::desktop::WINDOW_PIPE)
+            Self::MeetingStart { .. }
+            | Self::MeetingHeard { .. }
+            | Self::MeetingStop { .. }
+            | Self::MeetingReply { .. } => "Only the recording app can write a meeting transcript.",
+            _ => return None,
+        })
+    }
+
+    /// What a client says about itself. It counts whichever account the client knows.
+    pub(crate) const fn is_about_the_client(&self) -> bool {
+        matches!(
+            self,
+            Self::Visible { .. }
+                | Self::Presence { .. }
+                | Self::Lifecycle { .. }
+                | Self::NetworkChanged { .. }
+                | Self::Resync { .. }
+                | Self::Look { .. }
+                | Self::NotesSend { .. }
+        )
     }
 
     pub fn is_dosi(&self) -> bool {
@@ -1087,14 +1114,6 @@ impl Command {
 
     pub fn is_talk(&self) -> bool {
         area(self.operation()) == "talk"
-    }
-
-    pub fn is_speech(&self) -> bool {
-        area(self.operation()) == "speech"
-    }
-
-    pub fn from_recorder(&self) -> bool {
-        area(self.operation()) == "meeting" && !matches!(self, Self::MeetingControl { .. })
     }
 
     pub const fn runs_on_other_computers(&self) -> bool {

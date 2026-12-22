@@ -2,14 +2,13 @@
 
 use std::{borrow::Cow, collections::VecDeque, time::Duration};
 
-use serde_json::Value;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
-    Command, Error, Result, network,
+    Command, Error, EventBody, Result, network,
     protocol::{APPROVAL_WAIT, ClientKind, SessionEntry, answer_time},
 };
 
@@ -143,7 +142,7 @@ impl Runtime {
         self.tell_waiting(
             command.request_id(),
             command.operation(),
-            &text!("Waiting for an earlier request to end."),
+            text!("Waiting for an earlier request to end."),
         );
         self.lane.queued.push_back(Queued {
             held,
@@ -249,11 +248,14 @@ impl Runtime {
     }
 
     fn computer_online(&self, computer: &str) -> Result<()> {
-        self.cached_events
-            .get("devices.hosts")
-            .and_then(|hosts| hosts["deviceIds"].as_array())
-            .is_none_or(|hosts| hosts.iter().any(|host| host.as_str() == Some(computer)))
-            .ok_or_else(|| Error::Text(text!("That computer is not online.")))
+        match self.lists.get("devices.hosts") {
+            Some(EventBody::DevicesHosts { device_ids })
+                if !device_ids.iter().any(|online| online == computer) =>
+            {
+                Err(Error::Text(text!("That computer is not online.")))
+            }
+            _ => Ok(()),
+        }
     }
 
     pub(super) fn checked(&mut self, held: Held, facts: &Facts, current: bool) {
@@ -360,9 +362,9 @@ impl Runtime {
             .map(|(consumer, _)| *consumer)
     }
 
-    pub(super) fn tell_apps(&mut self, value: &Value) {
+    pub(super) fn tell_apps(&mut self, event: &EventBody) {
         for app in self.apps().collect::<Vec<_>>() {
-            self.tell(app, value.clone());
+            self.tell(app, event.clone());
         }
     }
 

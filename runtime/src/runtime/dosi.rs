@@ -1,14 +1,13 @@
 use futures_util::future::BoxFuture;
-use serde_json::{Value, json};
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::{MAX_JOBS, Runtime, asking::Question};
 use crate::{
-    Command, Error, Event, EventBody, Result,
+    Command, Error, EventBody, Result,
     dosi::{DosiComputer, DosiContext, DosiLive},
     network,
-    protocol::{SessionEntry, SessionKind},
+    protocol::{Reply, SessionEntry, SessionKind},
 };
 
 const FIRST_RETRY: Duration = Duration::from_secs(1);
@@ -61,20 +60,11 @@ impl Runtime {
         canvases
     }
 
-    pub(super) fn dosi_canvases_event(&self, canvases: Vec<SessionEntry>) -> Event {
-        Event {
-            account_user_id: self.scope.user.clone(),
-            account_epoch: self.scope.epoch,
-            event: EventBody::DosiCanvases { canvases },
-            recipient: None,
-        }
-    }
-
     pub(super) fn tell_dosi_canvases(&mut self) {
         let canvases = self.dosi_canvases();
         if self.dosi_canvases_told.as_ref() != Some(&canvases) {
             self.dosi_canvases_told = Some(canvases.clone());
-            self.send_event(self.dosi_canvases_event(canvases));
+            self.emit(EventBody::DosiCanvases { canvases });
         }
     }
 
@@ -180,7 +170,8 @@ impl Runtime {
     }
 
     pub(super) fn dosi_command(&mut self, command: &Command) -> Result<()> {
-        let fields = match command {
+        let mut reply = None;
+        match command {
             Command::DosiSend {
                 pictures, files, ..
             } if !pictures.is_empty() || !files.is_empty() => {
@@ -197,33 +188,26 @@ impl Runtime {
                     .and_then(|context| self.dosi_context(context));
                 let computer = device.as_deref().map(|device| self.dosi_computer(device));
                 self.dosi.send(text, Vec::new(), context, computer, None)?;
-                Value::Null
             }
-            Command::DosiStop { .. } => {
-                self.dosi.stop();
-                Value::Null
-            }
-            Command::DosiUnqueue { queued_id, .. } => {
-                self.dosi.unqueue(queued_id)?;
-                Value::Null
-            }
+            Command::DosiStop { .. } => self.dosi.stop(),
+            Command::DosiUnqueue { queued_id, .. } => self.dosi.unqueue(queued_id)?,
             Command::DosiAnswer {
                 item_id, choices, ..
             } => {
                 self.dosi.answer(item_id, choices.clone())?;
-                Value::Null
             }
-            Command::DosiNew { .. } => {
-                self.dosi.renew()?;
-                Value::Null
-            }
+            Command::DosiNew { .. } => self.dosi.renew()?,
             Command::DosiHistory { before, .. } => {
-                json!({"page":self.dosi_chat().page(before)})
+                let page = self.dosi_chat().page(before);
+                reply = Some(Reply::DosiHistory { page });
             }
-            _ => self.dosi_here(command)?,
-        };
+            _ => reply = self.dosi_here(command)?,
+        }
         self.tend_dosi();
-        self.result_with(command, fields);
+        match reply {
+            Some(reply) => self.reply(command, reply),
+            None => self.result(command),
+        }
         Ok(())
     }
 
@@ -236,24 +220,19 @@ impl Runtime {
     }
 
     pub(super) fn dosi_computer(&self, device: &str) -> DosiComputer {
-        let name = self
-            .cached_events
-            .get("devices.list")
-            .and_then(|list| list.get("devices"))
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .find(|entry| entry.get("deviceId").and_then(Value::as_str) == Some(device))
-            .and_then(|entry| entry.get("label").and_then(Value::as_str))
-            .unwrap_or_default();
+        let known = self
+            .devices()
+            .iter()
+            .find(|known| known.device_id == device);
         DosiComputer {
             device: device.to_owned(),
-            name: name.to_owned(),
+            name: known.map_or_default(|known| known.label.clone()),
         }
     }
 
-    pub(super) fn dosi_snapshot(&self) -> Value {
-        json!({"type":"dosi.snapshot","dosi":self.dosi.snapshot()})
+    pub(super) fn dosi_snapshot(&self) -> EventBody {
+        let dosi = self.dosi.snapshot();
+        EventBody::DosiSnapshot { dosi }
     }
 
     /// Lets Dosi go on, and does what follows from it: tells the apps, writes to the log, reads it.
@@ -261,7 +240,8 @@ impl Runtime {
         self.dosi_goes_on();
         let out = self.dosi_chat_mut().take();
         for item in &out.items {
-            self.emit(json!({"type":"dosi.item","item":item.clone().shown()}));
+            let item = item.clone().shown();
+            self.emit(EventBody::DosiItem { item });
         }
         if out.snapshot {
             self.emit(self.dosi_snapshot());
@@ -310,7 +290,7 @@ impl Runtime {
         );
     }
 
-    fn dosi_watched(&mut self, answer: Result<Value>) {
+    fn dosi_watched(&mut self, answer: Result<Option<Reply>>) {
         let told = answer.and_then(live_of).and_then(|(version, live)| {
             live.is_none_or(|live| self.dosi_chat_mut().live(live))
                 .then_some(version)
@@ -367,14 +347,9 @@ impl Runtime {
     }
 }
 
-fn live_of(answer: Value) -> Result<(u64, Option<DosiLive>)> {
-    match EventBody::new(answer) {
-        Ok(EventBody::DosiResult {
-            live_version: Some(version),
-            live,
-            ..
-        }) => Ok((version, live)),
-        Ok(EventBody::DosiError { message, .. }) => Err(Error::Text(message)),
+fn live_of(reply: Option<Reply>) -> Result<(u64, Option<DosiLive>)> {
+    match reply {
+        Some(Reply::DosiLive { live_version, live }) => Ok((live_version, live)),
         _ => Err(Error::Text(crate::protocol::other_version())),
     }
 }

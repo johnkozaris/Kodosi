@@ -10,10 +10,11 @@ pub(in crate::runtime) fn know_friends(runtime: &mut Runtime, friends: &[(&str, 
             "verified":true,"identityState":"fixed","inviteNeeded":false})
         })
         .collect::<Vec<_>>();
-    runtime.cached_events.insert(
-        "friends.snapshot".to_owned(),
-        json!({"type":"friends.snapshot","friends":friends,"incoming":[],"outgoing":[],"blocked":[]}),
-    );
+    runtime.keep_list(event(json!({"type":"friends.snapshot","friends":friends,"incoming":[],"outgoing":[],"blocked":[]})));
+}
+
+fn event(event: Value) -> crate::EventBody {
+    serde_json::from_value(event).unwrap()
 }
 
 pub(in crate::runtime) fn signed(friends: &[(&str, &str)]) -> sharing::Friends {
@@ -339,7 +340,7 @@ async fn a_wider_cli_share_waits_for_the_owner_app() {
     let mut expected = vec![
         (Some(app), "sharing.approvalEnded".to_owned()),
         (Some(later), "sharing.approvalEnded".to_owned()),
-        (Some(app), "sharing.result".to_owned()),
+        (Some(app), "command.done".to_owned()),
     ];
     expected.sort();
     assert_eq!(answered, expected);
@@ -387,7 +388,7 @@ async fn a_question_that_the_app_refuses_that_waits_too_long_or_that_another_acc
             .map(|(_, event)| event["outcome"].clone());
         let error = heard
             .iter()
-            .find(|(to, event)| *to == Some(command) && event["type"] == "session.error")
+            .find(|(to, event)| *to == Some(command) && event["type"] == "command.error")
             .map(|(_, event)| (event["message"].clone(), event.get("cause").cloned()));
         (outcome, error)
     };
@@ -491,7 +492,7 @@ async fn with_no_app_a_widening_is_refused_and_narrowing_or_another_device_asks_
         sent(&mut runtime, &[&ana, &ben], Origin::Command).await,
         [(
             Some(command),
-            json!("session.error"),
+            json!("command.error"),
             json!(
                 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices."
             )
@@ -502,7 +503,7 @@ async fn with_no_app_a_widening_is_refused_and_narrowing_or_another_device_asks_
         sent(&mut runtime, &[&ana, &ben], Origin::Device).await,
         [(
             Some(command),
-            json!("session.error"),
+            json!("command.error"),
             json!("Only the computer that hosts this session can change it.")
         )],
         "a share from another device was asked there, and does not travel on"
@@ -559,8 +560,7 @@ async fn the_owner_is_asked_only_when_someone_new_would_get_in() {
     let project = || Uuid::now_v7();
     let (release, solo, team) = (project(), project(), project());
     let (quiet, crowded, unchecked) = (project(), project(), project());
-    runtime.cached_events.insert(
-        "projects.snapshot".to_owned(),
+    runtime.keep_list(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":release,"name":"Release","ownerUserId":"owner"},
             {"id":solo,"name":"Solo","ownerUserId":"owner"},
@@ -568,7 +568,7 @@ async fn the_owner_is_asked_only_when_someone_new_would_get_in() {
             {"id":quiet,"name":"Quiet","ownerUserId":"owner"},
             {"id":crowded,"name":"Crowded","ownerUserId":"owner"},
             {"id":unchecked,"name":"Unchecked","ownerUserId":"owner"}]}),
-    );
+    ));
     let in_release = RemoteSession {
         name: "Deploy".to_owned(),
         project_id: Some(release),
@@ -918,12 +918,11 @@ async fn incomplete_membership_or_placement_never_skips_consent() {
         ..
     } = sharing_fixture();
     let (team, solo) = (Uuid::now_v7(), Uuid::now_v7());
-    runtime.cached_events.insert(
-        "projects.snapshot".to_owned(),
+    runtime.keep_list(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":team,"name":"Team","ownerUserId":"owner"},
             {"id":solo,"name":"Solo","ownerUserId":"owner"}]}),
-    );
+    ));
     let friends = || Some(signed(&[(&ana, "ana"), (&ben, "ben")]));
     let in_solo = RemoteSession {
         shared_with: Vec::new(),
@@ -1093,7 +1092,7 @@ async fn a_request_of_an_account_that_left_while_this_device_read_for_its_questi
             .iter()
             .map(|(to, event)| (*to, event["type"].as_str()))
             .collect::<Vec<_>>(),
-        [(Some(agent), Some("session.error"))]
+        [(Some(agent), Some("command.error"))]
     );
     assert!(runtime.approvals.is_empty());
 }
@@ -1111,11 +1110,10 @@ async fn a_project_choice_asks_when_its_people_cannot_be_verified_and_counts_onl
     let (app, app_life) = joined(&mut runtime, Origin::App);
     let (command, command_life) = joined(&mut runtime, Origin::Command);
     let team = Uuid::now_v7();
-    runtime.cached_events.insert(
-        "projects.snapshot".to_owned(),
+    runtime.keep_list(event(
         json!({"type":"projects.snapshot","invitations":[],"projects":[
             {"id":team,"name":"Team","ownerUserId":"owner"}]}),
-    );
+    ));
     runtime.command(
         &as_client(&runtime, attach(&terminal, team)),
         command,
@@ -1301,7 +1299,7 @@ async fn a_friend_request_asks_the_owner_only_about_a_user_name_that_can_get_it(
             .collect::<Vec<_>>(),
         [(
             Some(command),
-            Some("friends.error"),
+            Some("command.error"),
             Some("No Kodosi account has this user name."),
             None
         )],
@@ -1381,11 +1379,10 @@ pub(in crate::runtime) async fn befriend_carl(
     } else {
         Vec::new()
     };
-    runtime.cached_events.insert(
-        "friends.snapshot".to_owned(),
+    runtime.keep_list(event(
         json!({"type":"friends.snapshot","friends":[],"incoming":incoming,"outgoing":[],
             "blocked":[]}),
-    );
+    ));
     let (address, sent) = friend_server(carl, asked).await;
     let storage = tempfile::tempdir().unwrap();
     reaching(&mut runtime, &address, &storage);
@@ -1439,7 +1436,7 @@ async fn befriending_accepts_the_request_of_a_person_who_asked_and_else_asks_the
     assert_eq!(question["title"], "Accept @carl as a friend?");
     assert_eq!(
         (&answer["type"], &answer["befriended"]),
-        (&json!("friends.result"), &json!("accepted"))
+        (&json!("command.result"), &json!("accepted"))
     );
     assert_eq!(
         changes,
@@ -1451,14 +1448,14 @@ async fn befriending_accepts_the_request_of_a_person_who_asked_and_else_asks_the
     assert_eq!(question["title"], "Add @carl as a friend?");
     assert_eq!(
         (&answer["type"], &answer["befriended"]),
-        (&json!("friends.result"), &json!("requested"))
+        (&json!("command.result"), &json!("requested"))
     );
     assert_eq!(changes, [json!({"userId":carl})]);
 
     let (_, answer, changes, _) = befriend_carl(&carl, "carl", true, false).await;
     assert_eq!(
         (&answer["type"], &answer["cause"]),
-        (&json!("friends.error"), &json!("declined")),
+        (&json!("command.error"), &json!("declined")),
         "an app ends quietly when the owner said no"
     );
     assert_eq!(changes, Vec::<Value>::new(), "a refusal sends nothing");
@@ -1507,11 +1504,10 @@ async fn a_request_reads_what_its_question_counts_before_it_asks() {
             terminal,
             ..
         } = sharing_fixture();
-        runtime.cached_events.insert(
-            "projects.snapshot".to_owned(),
+        runtime.keep_list(event(
             json!({"type":"projects.snapshot","invitations":[],"projects":[
                 {"id":team,"name":"Team","ownerUserId":"owner"}]}),
-        );
+        ));
         let (address, _sent) = friend_server("carl", false).await;
         let storage = tempfile::tempdir().unwrap();
         reaching(&mut runtime, &address, &storage);

@@ -8,14 +8,13 @@ use std::{
     time::Duration,
 };
 
-use serde::Serialize;
 use shared_browser::{Browsers, Privacy, Settings};
 use tokio::sync::{Mutex, OnceCell, watch};
 use tokio_util::task::AbortOnDropHandle;
 
 use super::browser::KEPT_PROFILE;
 use crate::{
-    protocol::{BrowserCopyScope, BrowserSource},
+    protocol::{BrowserCopyScope, BrowserSource, Reply},
     runtime::saver::Saver,
     text::Text,
 };
@@ -25,16 +24,6 @@ const ENGINE_PROGRAM_VARIABLE: &str = "KODOSI_BROWSER_ENGINE";
 const LOOK_EVERY: Duration = Duration::from_hours(24);
 const READING: &str = "sign-in-copy";
 const SETTINGS: &str = "settings.json";
-
-#[derive(Serialize)]
-pub(crate) struct BrowserStatus {
-    sources: Vec<BrowserSource>,
-    sites: usize,
-    engine: Option<String>,
-    getting: Option<u8>,
-    #[serde(flatten)]
-    privacy: Privacy,
-}
 
 pub(crate) struct BrowserHost {
     folder: PathBuf,
@@ -128,7 +117,7 @@ impl BrowserHost {
         }
     }
 
-    pub(crate) async fn status(&self) -> Result<BrowserStatus, Text> {
+    pub(crate) async fn status(&self) -> Result<Reply, Text> {
         let engine = match own_program() {
             Some(program) => Some(program.display().to_string()),
             None => (self.installer.version().await).map(|version| format!("Chromium {version}")),
@@ -148,12 +137,16 @@ impl BrowserHost {
         })
         .await
         .map_err(|problem| Text::plain(problem.to_string()))?;
-        Ok(BrowserStatus {
+        let privacy = self.browsers.privacy();
+        Ok(Reply::Browser {
             sources,
-            sites: sites.map_err(copy_problem)?,
+            sites: sites.map_err(copy_problem)? as u64,
             engine,
             getting: *self.getting().borrow(),
-            privacy: self.browsers.privacy(),
+            form_predictions: privacy.form_predictions,
+            cross_site_cookies: privacy.cross_site_cookies,
+            adblock: privacy.adblock,
+            excluded_hosts: privacy.excluded_hosts,
         })
     }
 

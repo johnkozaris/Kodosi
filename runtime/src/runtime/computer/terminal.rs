@@ -5,11 +5,11 @@ use std::{
     sync::Arc,
 };
 
-use serde_json::json;
 use uuid::Uuid;
 
 use super::{MAX_SESSIONS, Runtime, entry, target::Target};
 use crate::{
+    EventBody,
     agents::{Agent, AgentSettings},
     canvas::{CanvasAnswer, CanvasHandle, CanvasRequest, PipeEnds},
     chat::ChatHandle,
@@ -110,7 +110,9 @@ impl Runtime {
                 }
             }
             Said::Bell => {
-                self.emit(json!({"type":"term.bell", "sessionId":id}));
+                self.emit(EventBody::TerminalBell {
+                    session_id: key.clone(),
+                });
                 if self.local_entry(id).is_some_and(entry::calls)
                     && !self.attention.signed(&key)
                     && unwatched(self)
@@ -136,9 +138,13 @@ impl Runtime {
                 self.attention.mark_here(&key);
                 self.publish_catalog();
                 if let Some(cue) = self.attention.notification_cue(tokio::time::Instant::now()) {
-                    self.emit(json!({"type":"term.notification", "sessionId":id,
-                        "runtimeIncarnationId":incarnation, "title":title, "body":body,
-                        "cue":cue}));
+                    self.emit(EventBody::TerminalNotification {
+                        session_id: key,
+                        runtime_incarnation_id: incarnation.to_string(),
+                        title,
+                        body,
+                        cue,
+                    });
                 }
             }
             Said::Ended(reason) => {

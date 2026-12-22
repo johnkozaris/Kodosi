@@ -1,14 +1,13 @@
 use std::collections::HashMap;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
 use super::Runtime;
 use crate::{
-    Command, Error, Event, EventBody, Result,
+    Command, Error, EventBody, Result,
     protocol::ListenSide,
     speech::{self, Feed, Frame, Input, Recognition, Settings, Source},
 };
@@ -55,15 +54,15 @@ impl Default for Speech {
 }
 
 impl Speech {
-    pub(super) fn state(&self) -> Value {
+    pub(super) fn state(&self) -> EventBody {
         let settings = &self.settings;
-        json!(EventBody::SpeechState {
+        EventBody::SpeechState {
             revision: self.revision,
             configured: settings.key.is_some(),
             enabled: settings.enabled,
             region: settings.region,
             voice: settings.voice.clone(),
-        })
+        }
     }
 
     pub(super) async fn receive(&mut self) -> Option<Message> {
@@ -97,8 +96,10 @@ impl Runtime {
         );
     }
 
-    fn speech_updated(&mut self, request: Option<String>, result: Result<(u64, Settings)>) {
-        if request.is_some() {
+    /// Takes the settings that the server has now: those that a command saved, or those that a
+    /// look at them found.
+    fn speech_updated(&mut self, saved_by: Option<&Command>, result: Result<(u64, Settings)>) {
+        if saved_by.is_some() {
             self.speech.saving = false;
         } else {
             self.speech.reading = false;
@@ -121,15 +122,12 @@ impl Runtime {
             }
             Ok(())
         });
-        if let Some(id) = request {
+        if let Some(command) = saved_by {
             match result {
-                Ok(()) => self
-                    .emit(json!({"type":"speech.result","requestId":id,"operation":"speech.save"})),
+                Ok(()) => self.result(command),
                 Err(error) => {
-                    self.emit(json!({"type":"speech.error","requestId":id,"operation":"speech.save","message":error.text()}));
-                    if !matches!(error, Error::Stale) {
-                        self.speech.refresh = true;
-                    }
+                    self.error(command, &error);
+                    self.speech.refresh |= !matches!(error, Error::Stale);
                 }
             }
         } else if result.is_err() && self.speech.settings.enabled {
@@ -170,13 +168,13 @@ impl Runtime {
     ) -> Result<()> {
         match command {
             Command::SpeechSave {
-                request_id,
                 revision,
                 enabled,
                 region,
                 voice,
                 key,
                 remove,
+                ..
             } => {
                 let (account, _) = self.approved_account().ok_or(Error::Stale)?;
                 if *revision != self.speech.revision {
@@ -212,7 +210,7 @@ impl Runtime {
                     None
                 };
                 let network = self.network.clone();
-                let (request, revision) = (Some(request_id.clone()), *revision);
+                let (command, revision) = (command.clone(), *revision);
                 self.speech.saving = true;
                 self.speech.refresh |= self.speech.reading;
                 let saving = async move {
@@ -226,7 +224,7 @@ impl Runtime {
                     Ok((next, settings))
                 };
                 self.spawn_for_person(saving, move |runtime, result| {
-                    runtime.speech_updated(request, result);
+                    runtime.speech_updated(Some(&command), result);
                 });
             }
             Command::SpeechOpen {
@@ -312,28 +310,16 @@ impl Runtime {
         Ok(())
     }
 
-    fn speech_emit(&mut self, consumer: Uuid, stream: String, frame: Frame) {
-        self.send_event(Event {
-            account_user_id: self.scope.user.clone(),
-            account_epoch: self.scope.epoch,
-            recipient: Some(consumer),
-            event: EventBody::SpeechFrame { stream, frame },
-        });
-    }
-
     pub(super) fn speech_closed(&mut self, owner: &Stream, stream: String, error: Option<Error>) {
         if error.is_some()
             && let Some((call, _)) = &owner.meeting
         {
             self.meeting_incomplete(call);
         }
-        self.speech_emit(
-            owner.consumer,
-            stream,
-            Frame::Closed {
-                problem: error.map(|e| e.text()),
-            },
-        );
+        let frame = Frame::Closed {
+            problem: error.map(|error| error.text()),
+        };
+        self.tell(owner.consumer, EventBody::SpeechFrame { stream, frame });
     }
 
     pub(super) fn speech_message(&mut self, message: Message) {
@@ -365,7 +351,7 @@ impl Runtime {
                 self.speech_closed(&owner, stream, Some(error));
             }
         } else {
-            self.speech_emit(consumer, stream, frame);
+            self.tell(consumer, EventBody::SpeechFrame { stream, frame });
         }
     }
 }
@@ -476,7 +462,7 @@ mod tests {
         let mut speech = Speech::default();
         speech.settings.key = Some(ProjectKey(key.into()));
         assert!(!format!("{envelope:?}").contains(key));
-        assert!(!speech.state().to_string().contains(key));
+        assert!(!format!("{:?}", speech.state()).contains(key));
         assert!(!envelope.command.runs_on_other_computers());
     }
 }

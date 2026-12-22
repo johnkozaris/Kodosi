@@ -5,14 +5,13 @@ use std::{
     time::Duration,
 };
 
-use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Runtime, remote_views::View, session_change::apply};
 use crate::{
-    Command, Error, Result,
+    Command, Error, EventBody, Result,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
-    protocol::{Joined, SessionEntry, SessionKind, SessionStatus},
+    protocol::{Joined, Reply, SessionEntry, SessionKind, SessionStatus},
     terminal::TerminalMetadata,
 };
 
@@ -41,7 +40,7 @@ impl Remote {
 }
 
 pub(super) struct Starting {
-    pub(super) answer: Value,
+    pub(super) answer: EventBody,
     pub(super) until: tokio::time::Instant,
     pub(super) opens_chat: bool,
 }
@@ -292,11 +291,10 @@ impl Runtime {
             return Err(Error::Refused(text!("Do this on the computer itself.")));
         }
         self.job_capacity()?;
-        let request = serde_json::to_value(command)?;
         let network = self.network.clone();
-        let asked = computer.clone();
+        let (asked, request) = (computer.clone(), command.clone());
         let asking = async move {
-            let answer = network.ask_computer(&asked, request).await;
+            let answer = network.ask_computer(&asked, &request).await;
             answer.map_err(Error::from)
         };
         self.spawn_for(command, asking, move |runtime, command, answer| {
@@ -305,26 +303,20 @@ impl Runtime {
         Ok(())
     }
 
-    fn asked(&mut self, command: &Command, computer: &str, answer: Value) -> Result<()> {
-        let event = self
-            .event(answer.clone())
-            .map_err(|_| Error::Text(crate::protocol::other_version()))?;
-        if event.event.request_id() != Some(command.request_id()) || !event.event.is_answer() {
+    fn asked(&mut self, command: &Command, computer: &str, answer: EventBody) -> Result<()> {
+        if answer.request_id() != Some(command.request_id()) || !answer.is_answer() {
             return Err(Error::Text(crate::protocol::other_version()));
         }
-        if let (Command::KeepAwake { keep_awake, .. }, crate::EventBody::PowerResult { .. }) =
-            (command, &event.event)
+        if let (Command::KeepAwake { keep_awake, .. }, EventBody::CommandDone { .. }) =
+            (command, &answer)
         {
             self.kept_awake(computer, *keep_awake);
         }
-        let started = match (command, &event.event) {
-            (
-                Command::CreateSession { .. },
-                crate::EventBody::SessionResult {
-                    session_id: Some(id),
-                    ..
-                },
-            ) => Uuid::parse_str(id).ok(),
+        let started = match &answer {
+            EventBody::CommandResult {
+                reply: Reply::Created { session_id },
+                ..
+            } => Uuid::parse_str(session_id).ok(),
             _ => None,
         };
         match started {

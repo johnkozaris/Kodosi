@@ -7,13 +7,12 @@ use std::{
     sync::Arc,
 };
 
-use serde_json::Value;
 use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
-use super::{MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, entry, events, saver, target};
+use super::{MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, entry, saver, target};
 use crate::{
-    Command, Config, Error, Result,
+    Command, Config, Error, EventBody, Result,
     dosi::Chat,
     local_host::{HostDescription, HostLock, LocalServer},
     network::{BackendClient, RemoteSession},
@@ -422,8 +421,8 @@ impl Runtime {
     }
 
     /// Events that only a computer adds to the state that an app starts with.
-    pub(super) fn events_here(&self) -> Vec<Value> {
-        vec![self.meeting_state()]
+    pub(super) fn events_here(&self) -> impl Iterator<Item = EventBody> {
+        std::iter::once(self.meeting_state())
     }
 
     pub(super) fn note_sign_in(&mut self, command: &Command, origin: Origin) {

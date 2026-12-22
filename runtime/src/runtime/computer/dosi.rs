@@ -1,11 +1,14 @@
 //! What the runtime does for Dosi on the computer where Dosi runs.
 
 use bytes::Bytes;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{Chat, Command, Error, Result, Runtime};
-use crate::{dosi, network, protocol::SessionEntry, runtime::dosi::Keep};
+use crate::{
+    EventBody, dosi, network,
+    protocol::{Reply, SessionEntry},
+    runtime::dosi::Keep,
+};
 
 impl Runtime {
     pub(in crate::runtime) const fn dosi_chat(&self) -> &Chat {
@@ -24,9 +27,9 @@ impl Runtime {
         self.dosi.tick(tokio::time::Instant::now());
     }
 
-    /// A command that only the computer where Dosi runs carries out. Returns what it answers.
-    pub(in crate::runtime) fn dosi_here(&mut self, command: &Command) -> Result<Value> {
-        Ok(match command {
+    /// A command that only the computer where Dosi runs carries out. Gives what it brings back.
+    pub(in crate::runtime) fn dosi_here(&mut self, command: &Command) -> Result<Option<Reply>> {
+        Ok(Some(match command {
             Command::DosiAsk {
                 token,
                 question,
@@ -44,45 +47,46 @@ impl Runtime {
                     *multiple,
                     terminal.clone(),
                 )?;
-                Value::Null
+                return Ok(None);
             }
-            Command::DosiSearch { words, .. } => json!({"found":self.dosi.search(words)}),
-            Command::DosiRead { item_id, .. } => json!({"found":self.dosi.read(item_id)?}),
+            Command::DosiSearch { words, .. } => Reply::DosiFound {
+                found: self.dosi.search(words),
+            },
+            Command::DosiRead { item_id, .. } => Reply::DosiRead {
+                found: self.dosi.read(item_id)?,
+            },
             Command::DosiUse { on, .. } => {
                 self.dosi.turn_on(*on);
                 self.keep_dosi_canvas();
-                Value::Null
+                return Ok(None);
             }
             Command::DosiConfigure { change, .. } => {
                 self.dosi.configure(change)?;
-                Value::Null
+                return Ok(None);
             }
-            Command::DosiReadFile { file, .. } => json!({"file":self.dosi.read_file(*file)}),
+            Command::DosiReadFile { file, .. } => Reply::DosiFile {
+                file: self.dosi.read_file(*file),
+            },
             Command::DosiWriteFile {
                 file,
                 text,
                 expected_revision,
                 ..
             } => {
-                let saved = self
-                    .dosi
-                    .write_file(*file, expected_revision, text.as_deref())?;
-                json!({"file":saved})
+                let text = text.as_deref();
+                let file = self.dosi.write_file(*file, expected_revision, text)?;
+                Reply::DosiFileSaved { file }
             }
             Command::DosiLive { after, .. } => {
-                let (version, live) = self.dosi.live_since(*after);
-                let mut fields = json!({"liveVersion":version});
-                if let Some(live) = live {
-                    fields["live"] = json!(live);
-                }
-                fields
+                let (live_version, live) = self.dosi.live_since(*after);
+                Reply::DosiLive { live_version, live }
             }
             Command::DosiWarm { conversation, .. } => {
                 self.dosi.warm(conversation);
-                Value::Null
+                return Ok(None);
             }
             _ => return Err(Error::Invalid("expected a Dosi command".to_owned())),
-        })
+        }))
     }
 
     pub(in crate::runtime) fn own_dosi_canvas(&self) -> Option<&SessionEntry> {
@@ -164,18 +168,8 @@ impl Runtime {
 
     fn dosi_input_failed(&mut self, error: &Error) {
         tracing::warn!(%error, "an answer of Dosi did not reach its terminal");
-        self.tell_apps(&json!({
-            "type": "session.notice",
-            "message": text!("Dosi could not confirm delivery. Check before sending again.")
-        }));
-    }
-
-    pub(super) fn learn_agents(&mut self, command: &Command, value: &Value) {
-        if !matches!(command, Command::InspectAgents { .. }) {
-            return;
-        }
-        if let Ok(catalog) = serde_json::from_value(value.clone()) {
-            self.dosi.learn(&catalog);
-        }
+        self.tell_apps(&EventBody::SessionNotice {
+            message: text!("Dosi could not confirm delivery. Check before sending again."),
+        });
     }
 }

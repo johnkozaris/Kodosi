@@ -1,6 +1,5 @@
 //! The questions that wait for the owner's OK in the app.
 
-use serde_json::{Value, json};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -11,10 +10,8 @@ use super::{
     shown,
 };
 use crate::{
-    Command, Error, Event, Result, network,
-    protocol::{
-        APPROVAL_READ, APPROVAL_WAIT, ApprovalOutcome, ClientKind, answer_time, parse_id, short_id,
-    },
+    Command, Error, Event, EventBody, Result, network,
+    protocol::{APPROVAL_READ, APPROVAL_WAIT, ApprovalOutcome, answer_time, parse_id, short_id},
     text::Text,
 };
 
@@ -51,7 +48,7 @@ impl Asked {
 
 pub(in crate::runtime) struct Approval {
     asked: Asked,
-    question: Value,
+    question: EventBody,
     until: Instant,
 }
 
@@ -93,22 +90,21 @@ impl Runtime {
         request: &str,
     ) -> Instant {
         let id = Uuid::now_v7();
-        let from = match origin {
-            Origin::App => ClientKind::App,
-            Origin::Command | Origin::Device => ClientKind::Command,
+        let by_command = origin != Origin::App;
+        let shown = EventBody::SharingApproval {
+            approval_id: id.to_string(),
+            operation: operation.to_owned(),
+            title: question.title.clone(),
+            message: question.message.clone(),
+            consent: question.consent.clone(),
+            confirm: question.confirm.clone(),
+            asker: by_command.then(|| text!("The kodosi command asked for this.")),
+            read_seconds: APPROVAL_READ.as_secs(),
         };
-        let shown = json!({"type":"sharing.approval","approvalId":id,"operation":operation,
-            "title":question.title,"message":question.message,"consent":question.consent,
-            "confirm":question.confirm,
-            "asker":(from == ClientKind::Command).then(|| text!("The kodosi command asked for this.")),
-            "readSeconds":APPROVAL_READ.as_secs()});
         self.tell_apps(&shown);
-        if from == ClientKind::Command {
-            self.tell_waiting(
-                request,
-                operation,
-                &text!("Waiting for your OK in the Kodosi app."),
-            );
+        if by_command {
+            let message = text!("Waiting for your OK in the Kodosi app.");
+            self.tell_waiting(request, operation, message);
         }
         let until = Instant::now() + APPROVAL_WAIT;
         self.approvals.insert(
@@ -122,9 +118,12 @@ impl Runtime {
         until
     }
 
-    pub(super) fn tell_waiting(&mut self, request: &str, operation: &str, message: &Text) {
-        self.emit(json!({"type":"sharing.waiting","requestId":request,
-            "operation":operation,"message":message}));
+    pub(super) fn tell_waiting(&mut self, request: &str, operation: &str, message: Text) {
+        self.emit(EventBody::SharingWaiting {
+            request_id: request.to_owned(),
+            operation: operation.to_owned(),
+            message,
+        });
     }
 
     pub(super) fn answer_sharing(
@@ -171,7 +170,10 @@ impl Runtime {
 
     fn end_approval(&mut self, id: Uuid, outcome: ApprovalOutcome) -> Option<Approval> {
         let approval = self.approvals.remove(&id)?;
-        self.tell_apps(&json!({"type":"sharing.approvalEnded","approvalId":id,"outcome":outcome}));
+        self.tell_apps(&EventBody::SharingApprovalEnded {
+            approval_id: id.to_string(),
+            outcome,
+        });
         Some(approval)
     }
 
@@ -222,14 +224,12 @@ impl Runtime {
         {
             return Vec::new();
         }
-        self.approvals
-            .values()
-            .filter_map(|approval| {
-                let mut event = self.event(approval.question.clone()).ok()?;
-                event.recipient = Some(consumer);
-                Some(event)
-            })
-            .collect()
+        let questions = self.approvals.values().map(|approval| {
+            let mut event = self.event(approval.question.clone());
+            event.recipient = Some(consumer);
+            event
+        });
+        questions.collect()
     }
 
     pub(in crate::runtime) fn show_approvals(&mut self, consumer: Uuid) {

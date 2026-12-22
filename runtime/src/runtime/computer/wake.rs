@@ -1,11 +1,9 @@
 //! How this computer sleeps, and what it does to wake others.
 
-use serde_json::json;
-
 use super::Runtime;
 use crate::{
     Command, Error, Result,
-    protocol::{ComputerPower, ComputerSystem, KeepAwake, WakeDetails, WakeTest},
+    protocol::{ComputerPower, ComputerSystem, KeepAwake, Reply, WakeDetails, WakeTest},
     runtime::wake::{did_not_stay_asleep, expectation, sign},
     text::Text,
     wake::{self, OwnNetwork},
@@ -18,8 +16,12 @@ impl Runtime {
         let reading = async move { Ok(OwnNetwork::read(&network, |_| true).await) };
         self.spawn_for(command, reading, |runtime, command, own| {
             let power = &runtime.here.power;
-            let details = own.details(power.keeps_awake(), power.tested().cloned());
-            runtime.result_with(command, json!({ "wake": details }));
+            let wake = own.details(power.keeps_awake(), power.tested().cloned());
+            let reply = match command {
+                Command::RecordWakeTest { .. } => Reply::WakesNow { wake },
+                _ => Reply::Wakes { wake },
+            };
+            runtime.reply(command, reply);
             Ok(())
         });
         Ok(())
@@ -44,7 +46,7 @@ impl Runtime {
                 .map_err(|error| Error::Text(Text::plain(error.to_string())))
         };
         self.spawn_for(command, signaling, |runtime, command, signal| {
-            runtime.result_with(command, json!({ "signal": signal }));
+            runtime.reply(command, Reply::Signaled { signal });
             Ok(())
         });
         Ok(())

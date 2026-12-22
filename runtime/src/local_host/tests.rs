@@ -100,7 +100,7 @@ async fn hosted(kind: HostKind) -> (tempfile::TempDir, PathBuf, RuntimeHandle) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_app_itself_allows_sharing_and_resumes_a_window_whatever_a_client_calls_itself() {
     let (_storage, root, handle) = hosted(HostKind::Background).await;
-    async fn ask(root: &Path, kind: ClientKind, mut command: Value) -> Option<String> {
+    async fn ask(root: &Path, kind: ClientKind, mut command: Value) -> String {
         let mut client = Client::connect(root, kind).await.unwrap();
         let scope = client.initial_events[0].clone();
         let request = Uuid::now_v7().to_string();
@@ -109,14 +109,10 @@ async fn only_the_app_itself_allows_sharing_and_resumes_a_window_whatever_a_clie
         command["accountEpoch"] = scope["accountEpoch"].clone();
         client.command(command).await.unwrap();
         loop {
-            let frame = client.next().await.unwrap();
-            if frame["requestId"] == request.as_str() {
-                assert_eq!(frame["kind"], "rejected");
-                return None;
-            }
-            if frame["event"]["requestId"] == request.as_str() {
-                assert_eq!(frame["event"]["type"], "sharing.error");
-                return frame["event"]["message"].as_str().map(str::to_owned);
+            let event = client.next().await.unwrap()["event"].take();
+            if event["requestId"] == request.as_str() {
+                assert_eq!(event["type"], "command.error");
+                return event["message"].as_str().unwrap().to_owned();
             }
         }
     }
@@ -124,18 +120,21 @@ async fn only_the_app_itself_allows_sharing_and_resumes_a_window_whatever_a_clie
     let resume = json!({"type":"canvas.request","sessionId":Uuid::now_v7(),
         "request":{"type":"desktop","intent":{"do":"resume","run":Uuid::now_v7(),"generation":2}}});
     for kind in [ClientKind::App, ClientKind::Command] {
-        assert_eq!(ask(&root, kind, resume.clone()).await, None);
         assert_eq!(
-            ask(&root, kind, share.clone()).await.as_deref(),
-            Some("Only the Kodosi app can allow sharing.")
+            ask(&root, kind, resume.clone()).await,
+            "Use the Kodosi app to control a window."
+        );
+        assert_eq!(
+            ask(&root, kind, share.clone()).await,
+            "Only the Kodosi app can allow sharing."
         );
     }
     #[cfg(target_os = "macos")]
     {
         let (app, _) = serve_into(claim_app(&root).unwrap().unwrap(), true).await;
         assert_eq!(
-            ask(&root, ClientKind::App, share).await.as_deref(),
-            Some("This request has already ended.")
+            ask(&root, ClientKind::App, share).await,
+            "This request has already ended."
         );
         assert!(desktop::connect(&root).await.is_some());
         app.shutdown().await;

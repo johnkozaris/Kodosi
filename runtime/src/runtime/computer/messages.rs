@@ -3,7 +3,6 @@ use std::{
     sync::Arc,
 };
 
-use serde_json::Value;
 use uuid::Uuid;
 
 use super::{
@@ -13,6 +12,7 @@ use super::{
 use crate::{
     Command, Error, Result,
     chat::relay::{self, Mention},
+    projects::{Message, Snapshot},
     protocol::SessionEntry,
     terminal::{ProgramState, ProgramStatus},
 };
@@ -45,16 +45,14 @@ pub(in crate::runtime) struct Mentions {
 impl Mentions {
     /// Apply removals to both waiting messages and author checks already in flight.
     /// The latest position never moves backwards when a page is cleared or reordered.
-    pub(super) fn observe<'a>(&mut self, project: Uuid, content: &'a Value) -> Vec<&'a Value> {
-        let messages = content["messages"]
-            .as_array()
-            .map_or(&[][..], Vec::as_slice);
-        let cleared = content["clearedPosition"].as_u64().unwrap_or_default();
-        let deleted: HashSet<_> = messages
+    pub(super) fn observe<'a>(&mut self, project: Uuid, content: &'a Snapshot) -> Vec<&'a Message> {
+        let cleared = content.cleared_position;
+        let deleted: HashSet<_> = content
+            .messages
             .iter()
-            .chain(content["replacements"].as_array().into_iter().flatten())
-            .filter(|message| message["deleted"] == true)
-            .filter_map(|message| message["position"].as_u64())
+            .chain(&content.replacements)
+            .filter(|message| message.deleted)
+            .map(|message| message.position)
             .collect();
         if cleared > 0 || !deleted.is_empty() {
             self.retain(|_, mention| {
@@ -65,17 +63,13 @@ impl Mentions {
         let previous = self.seen.get(&project).copied();
         let mut latest = previous.unwrap_or_default().max(cleared);
         let mut fresh = Vec::new();
-        for message in messages {
-            let Some(position) = message["position"].as_u64() else {
-                continue;
-            };
+        for message in &content.messages {
+            let position = message.position;
             latest = latest.max(position);
             if previous.is_some_and(|seen| position > seen)
                 && position > cleared
                 && !deleted.contains(&position)
-                && message["text"]
-                    .as_str()
-                    .is_some_and(|text| text.contains('@'))
+                && message.text.contains('@')
             {
                 fresh.push(message);
             }
@@ -186,10 +180,8 @@ impl Runtime {
         });
     }
 
-    pub(in crate::runtime) fn note_mentions(&mut self, content: &Value) {
-        let Some(id) = content["projectId"].as_str() else {
-            return;
-        };
+    pub(in crate::runtime) fn note_mentions(&mut self, content: &Snapshot) {
+        let id = content.project_id.as_str();
         let Ok(project) = Uuid::parse_str(id) else {
             return;
         };
@@ -214,33 +206,26 @@ impl Runtime {
         let names = crate::names::MentionNames::new(terminals.iter().map(|(_, name)| *name));
         let now = tokio::time::Instant::now();
         for message in fresh {
-            let text = message["text"].as_str().unwrap_or_default();
             let targets = names
-                .find(text)
+                .find(&message.text)
                 .into_iter()
                 .filter_map(|(_, index)| terminals[index].0)
                 .collect::<HashSet<_>>();
             if targets.is_empty() {
                 continue;
             }
-            let from = message["terminalId"]
-                .as_str()
-                .and_then(|terminal| Uuid::parse_str(terminal).ok());
-            let person = message["authorName"]
-                .as_str()
-                .unwrap_or("Someone")
-                .to_owned();
-            let sender = match message["agent"].as_str() {
+            let from = message.terminal_id.as_deref();
+            let from = from.and_then(|terminal| Uuid::parse_str(terminal).ok());
+            let person = message.author_name.clone();
+            let sender = match message.agent.clone() {
                 Some(agent) => relay::Sender::Agent {
                     person,
-                    agent: agent.to_owned(),
+                    agent,
                     terminal: from.and_then(|terminal| self.place(terminal)),
                 },
                 None => relay::Sender::Person(person),
             };
-            let Some(author) = message["authorId"].as_str() else {
-                continue;
-            };
+            let author = message.author_id.as_str();
             for terminal in targets {
                 let entry = &self.here.local[&terminal].entry;
                 let owner = self.scope.user.as_deref();
@@ -256,8 +241,8 @@ impl Runtime {
                         .unwrap_or_else(|| "project".to_owned()),
                     project_id: project,
                     from: sender.clone(),
-                    text: text.to_owned(),
-                    position: message["position"].as_u64().unwrap_or_default(),
+                    text: message.text.clone(),
+                    position: message.position,
                 };
                 if Some(author) == owner {
                     self.here.mentions.keep(terminal, mention);

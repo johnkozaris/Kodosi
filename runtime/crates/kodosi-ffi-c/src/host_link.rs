@@ -214,7 +214,7 @@ impl Runner {
                 // another copy of the old host while the desktop is quitting.
                 return;
             }
-            link.pending.fail_all(state, &json!(lost()));
+            link.pending.fail_all(state, &lost());
             client = reconnect(&link.root).await;
             let (sender, receiver) = mpsc::channel(COMMAND_QUEUE);
             *lock(&link.queue) = sender;
@@ -258,7 +258,7 @@ async fn serve(
                 match commands.command(command).await {
                     Ok(()) => {}
                     Err(Error::Invalid(message)) => {
-                        pending.fail(state, &request, &json!(Text::plain(message)));
+                        pending.fail(state, &request, Text::plain(message));
                     }
                     Err(error) => {
                         tracing::warn!(%error, "could not write to the Kodosi host; reconnecting");
@@ -302,10 +302,9 @@ fn receive(mut frame: Value, pending: &Pending, state: &State) {
             }
         }
         Some("rejected") => {
-            if let (Some(request), Some(message)) = (
-                frame.get("requestId").and_then(Value::as_str),
-                frame.get("message"),
-            ) {
+            if let Some(request) = frame["requestId"].as_str()
+                && let Ok(message) = serde_json::from_value(frame["message"].clone())
+            {
                 pending.fail(state, request, message);
             }
         }

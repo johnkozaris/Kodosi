@@ -212,7 +212,6 @@ async fn serve_connection(
             runtime.command_client(origin.into()),
             cancel,
             host,
-            app,
             caller,
         )
         .await;
@@ -266,7 +265,6 @@ async fn serve_commands(
     runtime: RuntimeHandle,
     cancel: CancellationToken,
     host: HostDescription,
-    app: bool,
     caller: Option<kodosi_os::process::Identity>,
 ) -> Result<()> {
     let (snapshot, mut events) = runtime.observe().await?;
@@ -295,10 +293,6 @@ async fn serve_commands(
                     ClientRequest::Command{mut command}=>{
                         let request_id=command.command.request_id().to_owned();
                         let operation=command.command.operation();
-                        if !app && (command.command.desktop_owner_only() || command.command.from_recorder() || command.command.is_speech() || command.command.is_draft()) {
-                            write_json(&mut writer,&json!({"kind":"rejected","requestId":request_id,"operation":operation,"message":"Use the Kodosi app for this action."})).await?;
-                            continue;
-                        }
                         if let crate::Command::CanvasDesktop { caller: peer, .. } = &mut command.command {
                             *peer = caller;
                         }

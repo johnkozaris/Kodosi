@@ -1,12 +1,12 @@
-use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Runtime, local::Local, target::type_with};
 use crate::{
-    Command, Error, Result,
+    Command, Error, EventBody, Result,
     canvas::{CanvasHandle, Show},
-    protocol::{ListenSide, ListenWord, MeetingReport, MeetingTarget, parse_id},
+    protocol::{ListenSide, ListenWord, MeetingReport, MeetingTarget, Reply, parse_id},
+    text::Text,
 };
 
 mod transcript;
@@ -74,7 +74,12 @@ impl Runtime {
                     .get_mut(request_id)
                     .ok_or(Error::Stale)?
                     .recorder = Some(app);
-                self.tell(app, json!({"type":"meeting.request","ticket":request_id,"target":target,"action":action}));
+                let request = EventBody::MeetingRequest {
+                    ticket: request_id.clone(),
+                    target: target.clone(),
+                    action: action.clone(),
+                };
+                self.tell(app, request);
                 return Ok(());
             }
             Command::MeetingReply { ticket, report, .. } => {
@@ -120,8 +125,7 @@ impl Runtime {
                     *room,
                     lifetime,
                 )?;
-                let mut answer = super::events::answer(command, Ok(()));
-                answer["meeting"] = json!(listening.state());
+                let meeting = listening.state();
                 let show = Show {
                     paths: vec![listening.path().to_owned()],
                     address: None,
@@ -149,7 +153,7 @@ impl Runtime {
                     incomplete: false,
                 });
                 self.meeting_changed(target.is_none());
-                self.emit(answer);
+                self.reply(command, Reply::MeetingStarted { meeting });
                 return Ok(());
             }
             Command::MeetingHeard {
@@ -219,19 +223,25 @@ impl Runtime {
     }
 
     fn meeting_reply(&mut self, ticket: &str, report: &MeetingReport) {
-        let event = match report {
+        self.emit(match report {
             MeetingReport::Failed { message } => {
-                json!({"type":"meeting.error","operation":"meeting.control","requestId":ticket,"message":message})
+                let message = Text::plain(message.clone());
+                EventBody::failed(ticket, "meeting.control", message, None)
             }
-            _ => {
-                json!({"type":"meeting.result","operation":"meeting.control","requestId":ticket,"report":report})
-            }
-        };
-        self.emit(event);
+            report => EventBody::CommandResult {
+                request_id: ticket.to_owned(),
+                reply: Reply::MeetingReport {
+                    report: report.clone(),
+                },
+            },
+        });
     }
 
-    pub(super) fn meeting_state(&self) -> Value {
-        json!({"type":"meeting.state","call":self.here.meeting.as_ref().map(|active|active.listening.id())})
+    pub(super) fn meeting_state(&self) -> EventBody {
+        let active = self.here.meeting.as_ref();
+        EventBody::MeetingState {
+            call: active.map(|active| active.listening.id().to_string()),
+        }
     }
 
     fn meeting_changed(&mut self, dosi: bool) {
@@ -305,10 +315,8 @@ impl Runtime {
                 if let Err(error) = active.listening.recover_tail() {
                     tracing::warn!(%error, "could not recover the end of the meeting");
                 }
-                self.tell(
-                    active.app,
-                    json!({"type":"meeting.notice","message":error.text()}),
-                );
+                let message = error.text();
+                self.tell(active.app, EventBody::MeetingNotice { message });
             }
             self.close_meeting(false);
         }
@@ -328,7 +336,7 @@ impl Runtime {
                     "The meeting transcript changed during recording. Unsaved words are in {file}.",
                     file = path.to_string_lossy().into_owned()
                 );
-                self.tell(app, json!({"type":"meeting.notice","message":message}));
+                self.tell(app, EventBody::MeetingNotice { message });
             }
             self.close_meeting(false);
         } else {
@@ -411,7 +419,8 @@ impl Runtime {
 
     fn notes_asked(&mut self, app: Uuid, result: Result<()>) {
         if let Err(error) = result {
-            self.tell(app, json!({"type":"meeting.notice","message":error.text()}));
+            let message = error.text();
+            self.tell(app, EventBody::MeetingNotice { message });
         }
     }
 }

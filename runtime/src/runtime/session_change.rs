@@ -2,10 +2,10 @@
 
 use super::{Runtime, remote_views::View};
 use crate::{
+    EventBody,
     protocol::{Joined, SessionEntry, SessionKind},
     terminal::{SessionChange, TerminalMetadata, Told},
 };
-use serde_json::json;
 use uuid::Uuid;
 
 /// Puts what a terminal says about itself into its entry.
@@ -108,8 +108,14 @@ impl Runtime {
                 sent,
                 total,
                 message,
-            } => self.emit(json!({"type":"session.file", "sessionId":id, "name":name,
-                "state":state, "sent":sent, "total":total, "message":message})),
+            } => self.emit(EventBody::SessionFile {
+                session_id: id.to_string(),
+                name,
+                state,
+                sent,
+                total,
+                message,
+            }),
             Told::Paused => self.remote_paused(id),
             Told::Wanted => self.remote_wanted(id),
             Told::Resumed => self.remote_resumed(id),

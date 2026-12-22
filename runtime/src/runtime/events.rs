@@ -1,13 +1,13 @@
 //! Events to the clients, and who waits for which answer.
 
-use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Runtime, catalog};
 use crate::{
-    Command, Error, Event, Result,
-    protocol::{self, ErrorCause},
+    Command, Error, Event, EventBody, Result,
+    canvas::CanvasAnswer,
+    protocol::{ErrorCause, PRESENCE_AWAY_SECONDS, Reply, VERSION},
 };
 
 pub(super) struct Answer {
@@ -17,27 +17,14 @@ pub(super) struct Answer {
     pub(super) recorder: Option<Uuid>,
 }
 
-pub(super) fn answer(command: &Command, outcome: std::result::Result<(), &Error>) -> Value {
-    let (request, operation) = (command.request_id(), command.operation());
-    let area = protocol::area(operation);
-    let mut value = match outcome {
-        Ok(()) => {
-            json!({"type":format!("{area}.result"), "requestId":request, "operation":operation})
-        }
-        Err(error) => {
-            let mut value = protocol::refusal(request, operation, &error.text());
-            if let Some(cause) = cause(command, error) {
-                value["cause"] = json!(cause);
-            }
-            value
-        }
-    };
-    match (area, command.session_id(), command.project_id()) {
-        ("project", _, Some(project)) => value["projectId"] = json!(project),
-        ("chat", ..) | (_, None, _) => {}
-        (_, Some(session), _) => value["sessionId"] = json!(session),
-    }
-    value
+fn failed(command: &Command, error: &Error) -> EventBody {
+    let cause = cause(command, error);
+    EventBody::failed(
+        command.request_id(),
+        command.operation(),
+        error.text(),
+        cause,
+    )
 }
 
 fn cause(command: &Command, error: &Error) -> Option<ErrorCause> {
@@ -63,15 +50,12 @@ fn cause(command: &Command, error: &Error) -> Option<ErrorCause> {
 pub(super) const MAX_ANSWERS: usize = 256;
 
 impl Runtime {
-    pub(super) fn event(&self, value: Value) -> Result<Event> {
-        Event::new(self.scope.user.clone(), self.scope.epoch, value)
+    pub(super) fn event(&self, event: EventBody) -> Event {
+        Event::new(self.scope.user.clone(), self.scope.epoch, event)
     }
 
-    pub(super) fn emit(&mut self, value: Value) {
-        let mut event = match self.event(value) {
-            Ok(event) => event,
-            Err(error) => return tracing::error!(%error, "invalid runtime event"),
-        };
+    pub(super) fn emit(&mut self, event: EventBody) {
+        let mut event = self.event(event);
         if let Some(request) = event.event.request_id() {
             let last = event.event.is_answer();
             if last {
@@ -90,9 +74,11 @@ impl Runtime {
         }
         let of_the_desktop = matches!(
             &event.event,
-            crate::EventBody::CanvasResult {
-                answer: crate::canvas::CanvasAnswer::DesktopTool { .. }
-                    | crate::canvas::CanvasAnswer::Desktop { .. },
+            EventBody::CommandResult {
+                reply: Reply::CanvasDesktop { .. }
+                    | Reply::CanvasAnswer {
+                        answer: CanvasAnswer::Desktop { .. }
+                    },
                 ..
             }
         );
@@ -156,17 +142,13 @@ impl Runtime {
     }
 
     pub(super) fn refuse(&mut self, command: &Command, consumer: Uuid, error: &Error) {
-        self.tell(consumer, answer(command, Err(error)));
+        self.tell(consumer, failed(command, error));
     }
 
-    pub(super) fn tell(&mut self, consumer: Uuid, value: Value) {
-        match self.event(value) {
-            Ok(mut event) => {
-                event.recipient = Some(consumer);
-                self.send_event(event);
-            }
-            Err(error) => tracing::error!(%error, "invalid runtime event"),
-        }
+    pub(super) fn tell(&mut self, consumer: Uuid, event: EventBody) {
+        let mut event = self.event(event);
+        event.recipient = Some(consumer);
+        self.send_event(event);
     }
 
     pub(super) fn prune_answers(&mut self) {
@@ -181,20 +163,20 @@ impl Runtime {
             Error::Stopped => &Error::NotFound,
             error => error,
         };
-        self.emit(answer(command, Err(error)));
+        self.emit(failed(command, error));
     }
 
     pub(super) fn result(&mut self, command: &Command) {
-        self.emit(answer(command, Ok(())));
+        self.emit(EventBody::done(command.request_id(), command.operation()));
     }
 
-    /// Answers a command that worked, with the fields of the object `fields`.
-    pub(super) fn result_with(&mut self, command: &Command, fields: Value) {
-        let mut value = answer(command, Ok(()));
-        if let (Some(value), Value::Object(fields)) = (value.as_object_mut(), fields) {
-            value.extend(fields);
-        }
-        self.emit(value);
+    /// Answers a command that worked and brought something back.
+    pub(super) fn reply(&mut self, command: &Command, reply: Reply) {
+        debug_assert_eq!(reply.kind(), command.operation());
+        self.emit(EventBody::CommandResult {
+            request_id: command.request_id().to_owned(),
+            reply,
+        });
     }
 
     pub(super) fn finish(&mut self, command: &Command) {
@@ -204,32 +186,31 @@ impl Runtime {
         }
     }
 
-    pub(super) fn ready_event(&self) -> Value {
-        json!({"type":"system.ready", "protocolVersion":crate::protocol::VERSION, "host":self.host,
-            "awaySeconds":crate::protocol::PRESENCE_AWAY_SECONDS})
+    pub(super) const fn ready_event(&self) -> EventBody {
+        EventBody::SystemReady {
+            protocol_version: VERSION,
+            host: self.host,
+            away_seconds: PRESENCE_AWAY_SECONDS,
+        }
     }
 
-    pub(super) fn snapshot_events(&self) -> Result<Vec<Event>> {
-        let mut events = Vec::new();
-        for value in [
+    /// All that an app which starts now has to know.
+    pub(super) fn snapshot_events(&self) -> Vec<Event> {
+        let start = [
             self.ready_event(),
             self.auth_event(),
             self.connection_event(),
-        ] {
-            events.push(self.event(value)?);
-        }
+        ];
+        let state = [self.power_event(), self.notes_state(), self.speech.state()];
+        let mut events = Vec::from(start.map(|event| self.event(event)));
         events.push(self.listing(self.entries()).event());
-        events.push(self.event(self.dosi_snapshot())?);
-        for value in self.events_here() {
-            events.push(self.event(value)?);
-        }
-        events.push(self.dosi_canvases_event(self.dosi_canvases()));
-        events.push(self.event(self.power_event())?);
-        events.push(self.event(self.notes_state())?);
-        events.push(self.event(self.speech.state())?);
-        for value in self.cached_events.values() {
-            events.push(self.event(value.clone())?);
-        }
-        Ok(events)
+        events.push(self.event(self.dosi_snapshot()));
+        events.extend(self.events_here().map(|event| self.event(event)));
+        events.push(self.event(EventBody::DosiCanvases {
+            canvases: self.dosi_canvases(),
+        }));
+        events.extend(state.map(|event| self.event(event)));
+        events.extend(self.lists.values().map(|list| self.event(list.clone())));
+        events
     }
 }

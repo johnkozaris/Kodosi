@@ -139,7 +139,7 @@ impl RuntimeHandle {
         self.ask_in_turn(move |runtime, reply| {
             drop(reply.send(runtime.observation(consumer)));
         })
-        .await?
+        .await
     }
 
     pub async fn direct(&self) -> Result<mpsc::Receiver<Event>> {
@@ -155,7 +155,7 @@ impl RuntimeHandle {
             runtime.send_waiting_list();
             drop(reply.send(runtime.snapshot_events()));
         })
-        .await?
+        .await
     }
 
     pub async fn subscribe_terminal(&self, session_id: Uuid) -> Result<Subscription> {
@@ -304,12 +304,12 @@ impl Runtime {
         }
     }
 
-    pub(super) fn observation(&mut self, consumer: Uuid) -> Result<Observation> {
+    pub(super) fn observation(&mut self, consumer: Uuid) -> Observation {
         self.send_waiting_list();
         let receiver = self.events.subscribe();
-        let mut events = self.snapshot_events()?;
+        let mut events = self.snapshot_events();
         events.extend(self.open_questions(consumer));
-        Ok((events, receiver))
+        (events, receiver)
     }
 
     pub(super) fn join(

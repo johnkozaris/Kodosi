@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use super::*;
 use crate::runtime::{computer::tests::listed_session as kept, tests::registry_fixture};
 
@@ -41,7 +43,12 @@ async fn returning_even_between_ticks_revokes_the_cached_restart_and_needs_a_ful
     let (mut runtime, _root) = registry_fixture();
     let client = Uuid::now_v7();
     let lifetime = CancellationToken::new();
-    let quiet = |runtime: &Runtime| runtime.cached_events["system.restart"]["quiet"] == true;
+    let quiet = |runtime: &Runtime| {
+        matches!(
+            runtime.lists["system.restart"],
+            EventBody::SystemRestart { quiet: true, .. }
+        )
+    };
     let elsewhere = |runtime: &mut Runtime, here| {
         runtime.network_event(BackendEvent {
             generation: runtime.network.generation(),

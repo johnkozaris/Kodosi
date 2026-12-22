@@ -2,15 +2,14 @@
 
 use std::{borrow::Cow, collections::HashSet, path::PathBuf, time::Duration};
 
-use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Origin, Runtime, sharing, target::type_line};
 use crate::{
-    Command, CommandEnvelope, Error, Result,
+    Command, CommandEnvelope, Error, EventBody, Result,
     network::TerminalControl,
-    protocol::{AppLifecycle, PowerBusy, SessionEntry, parse_id, same_participants},
+    protocol::{AppLifecycle, PowerBusy, Reply, SessionEntry, parse_id, same_participants},
     terminal::{Answer, SentFile},
 };
 
@@ -88,7 +87,7 @@ impl Runtime {
                 Ok(())
             }
             Command::Resync { .. } => {
-                for mut event in self.snapshot_events()? {
+                for mut event in self.snapshot_events() {
                     event.recipient = Some(consumer);
                     self.send_event(event);
                 }
@@ -117,7 +116,7 @@ impl Runtime {
             }
             Command::SuggestBranch { .. } => {
                 let branch = crate::names::new_branch(&self.session_names());
-                self.result_with(command, json!({ "branch": branch }));
+                self.reply(command, Reply::Branch { branch });
             }
             Command::RenameSession { .. } => self.rename(command)?,
             Command::Input { text, enter, .. } => self.send_input(command, text, *enter)?,
@@ -186,11 +185,15 @@ impl Runtime {
                 if !self.listed(&parse_id(session_id)?) {
                     return Err(Error::NotFound);
                 }
-                self.emit(json!({"type":"session.show", "sessionId":session_id}));
+                self.emit(EventBody::SessionShow {
+                    session_id: session_id.clone(),
+                });
                 self.result(command);
             }
             Command::ShowProject { project_id, .. } => {
-                self.emit(json!({"type":"project.show", "projectId":project_id}));
+                self.emit(EventBody::ProjectShow {
+                    project_id: project_id.clone(),
+                });
                 self.result(command);
             }
             Command::RetryConnection { .. } => {
@@ -391,7 +394,7 @@ impl Runtime {
             target.read(history)
         };
         self.spawn_for(command, read, |runtime, command, text| {
-            runtime.result_with(command, json!({ "text": text }));
+            runtime.reply(command, Reply::Read { text });
             Ok(())
         });
         Ok(())
@@ -656,43 +659,13 @@ impl Runtime {
             self.refuse(command, consumer, &rejected(error));
             return;
         }
-        let outcome = if self.is_stale(envelope)
-            && !matches!(
-                command,
-                Command::Visible { .. }
-                    | Command::Presence { .. }
-                    | Command::Lifecycle { .. }
-                    | Command::NetworkChanged { .. }
-                    | Command::Resync { .. }
-                    | Command::Look { .. }
-                    | Command::NotesSend { .. }
-            ) {
+        let app_only = command
+            .only_from_the_app()
+            .filter(|_| origin != Origin::App);
+        let outcome = if self.is_stale(envelope) && !command.is_about_the_client() {
             Err(Error::Stale)
-        } else if origin != Origin::App
-            && (command.is_speech()
-                || matches!(
-                    command,
-                    Command::TalkStart {
-                        speech: Some(_),
-                        ..
-                    }
-                ))
-        {
-            Err(Error::Invalid(
-                "Only the app can use speech settings.".into(),
-            ))
-        } else if command.is_draft() && (origin != Origin::App || envelope.computer.is_some()) {
-            Err(Error::Invalid(
-                "Only the app can access chat drafts.".into(),
-            ))
-        } else if origin != Origin::App && command.desktop_owner_only() {
-            Err(Error::Invalid(
-                "Use the Kodosi app to control a window.".to_owned(),
-            ))
-        } else if origin != Origin::App && command.from_recorder() {
-            Err(Error::Invalid(
-                "Only the recording app can write a meeting transcript.".to_owned(),
-            ))
+        } else if let Some(reason) = app_only {
+            Err(Error::Invalid(reason.to_owned()))
         } else {
             let requester = sharing::Requester {
                 consumer,

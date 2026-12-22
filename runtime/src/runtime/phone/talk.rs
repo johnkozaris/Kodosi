@@ -4,7 +4,6 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use serde_json::{Value, json};
 use tokio::{sync::mpsc, time::Instant};
 use uuid::Uuid;
 
@@ -125,16 +124,16 @@ impl Talks {
         }
     }
 
-    pub(super) fn snapshot(&self) -> Option<Value> {
+    pub(super) fn snapshot(&self) -> Option<EventBody> {
         if self.open.as_ref().is_some_and(|open| !open.announced) {
             return None;
         }
         Some(self.state(None))
     }
 
-    fn state(&self, problem: Option<Text>) -> Value {
+    fn state(&self, problem: Option<Text>) -> EventBody {
         let talk = self.open.as_ref().map(|open| open.talk.shown().clone());
-        json!(EventBody::TalkState { talk, problem })
+        EventBody::TalkState { talk, problem }
     }
 
     pub(super) fn due(&self) -> Option<Instant> {
@@ -204,15 +203,13 @@ impl Runtime {
         let Some(conversation) = self.dosi_chat().conversation_id().map(str::to_owned) else {
             return;
         };
-        let Ok(request) = serde_json::to_value(Command::DosiWarm {
+        let warm = Command::DosiWarm {
             request_id: Uuid::now_v7().to_string(),
             conversation,
-        }) else {
-            return;
         };
         let (network, device) = (self.network.clone(), device.to_owned());
         tokio::spawn(async move {
-            if let Err(error) = network.ask_computer(&device, request).await {
+            if let Err(error) = network.ask_computer(&device, &warm).await {
                 tracing::debug!(%error, "a computer did not start Dosi's agent before a talk");
             }
         });
@@ -349,7 +346,7 @@ impl Runtime {
                         }
                     }
                 }
-                Do::Finish { last } => self.emit(json!(EventBody::TalkFinish { last })),
+                Do::Finish { last } => self.emit(EventBody::TalkFinish { last }),
                 Do::Reach => {
                     self.network.retry_now();
                     self.retry_views_now();

@@ -51,6 +51,12 @@ them has stands in [computer](../runtime/src/runtime/computer) or
 session on another computer comes from three sources: the server's list, what the session said last,
 and the view that follows it. Its entry in the list is worked out from them each time.
 
+Clients send commands and hear events. Both are typed in the runtime
+([protocol](../runtime/src/protocol)), and their contract file is written from these types. A command
+ends in one of three ways: it worked, it worked and brought something back, or it failed with words
+for the person and what the failure means. News go to every client, an answer only to the one who
+asked.
+
 ## Sessions
 
 The computer that starts a session owns its process, its terminal state (kept with Ghostty's VT

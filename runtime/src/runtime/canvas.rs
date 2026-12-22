@@ -2,11 +2,15 @@
 
 use std::sync::Arc;
 
-use serde_json::json;
 use uuid::Uuid;
 
 use super::Runtime;
-use crate::{Command, Result, canvas::CanvasAnswer, protocol::parse_id, terminal::Board};
+use crate::{
+    Command, Error, Result,
+    canvas::CanvasAnswer,
+    protocol::{Reply, parse_id},
+    terminal::Board,
+};
 
 impl Runtime {
     pub(super) fn canvas_to_ask(&self, session: &str, urgent: bool) -> Result<Arc<dyn Board>> {
@@ -34,8 +38,20 @@ impl Runtime {
             if let Some(Ok(id)) = command.session_id().map(Uuid::parse_str) {
                 runtime.hear_terminal(id);
             }
-            runtime.result_with(command, json!({ "answer": answer }));
+            runtime.reply(command, reply(command, answer)?);
             Ok(())
         });
     }
+}
+
+fn reply(command: &Command, answer: CanvasAnswer) -> Result<Reply> {
+    Ok(match command {
+        Command::CanvasAsk { .. } => Reply::CanvasAnswer { answer },
+        Command::CanvasAttach { .. } => Reply::CanvasAttached { answer },
+        Command::CanvasShow { .. } => Reply::CanvasShown { answer },
+        Command::CanvasBrowse { .. } => Reply::CanvasBrowsed { answer },
+        Command::CanvasDocument { .. } => Reply::CanvasDocument { answer },
+        Command::CanvasDesktop { .. } => Reply::CanvasDesktop { answer },
+        _ => return Err(Error::Invalid("expected a canvas command".to_owned())),
+    })
 }

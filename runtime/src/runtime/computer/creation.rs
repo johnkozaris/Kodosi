@@ -5,7 +5,6 @@ use std::{
     sync::Arc,
 };
 
-use serde_json::json;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -15,9 +14,9 @@ use super::{
     restore::Unfinished,
 };
 use crate::{
-    Command, Config, Error, Result,
+    Command, Config, Error, EventBody, Result,
     agents::{AgentStart, Launch, Launcher, RunningAgent},
-    protocol::{SessionEntry, parse_id},
+    protocol::{Reply, SessionEntry, parse_id},
     provider::{self, ConversationIdentity},
     terminal::{NewSession, SessionChange, TerminalSession},
 };
@@ -347,6 +346,11 @@ pub(super) async fn mount_antigravity_plugin(home: PathBuf, notes: PathBuf) {
 }
 
 impl Runtime {
+    fn answer_created(&mut self, command: &Command, id: Uuid) {
+        let session_id = id.to_string();
+        self.reply(command, Reply::Created { session_id });
+    }
+
     pub(super) fn create(&mut self, command: Command) -> Result<()> {
         let request = command.request_id();
         let existing = self.here.local.iter().find_map(|(id, local)| {
@@ -359,7 +363,7 @@ impl Runtime {
                 ));
             }
             self.publish_catalog();
-            self.emit(json!({"type":"session.result", "requestId":request, "sessionId":id, "operation":"session.create"}));
+            self.answer_created(&command, id);
             return Ok(());
         }
         let like = self.can_start(&command)?;
@@ -469,7 +473,7 @@ impl Runtime {
             self.error(&command, &error);
             self.here.links.retire(id);
             if let Some(message) = self.here.restore.failed(id) {
-                self.tell_apps(&json!({"type":"session.notice","message":message}));
+                self.tell_apps(&EventBody::SessionNotice { message });
             }
             self.here.launcher.quiet.release(id);
         }
@@ -483,10 +487,7 @@ impl Runtime {
         mut started: StartedSession,
     ) -> Result<()> {
         let Command::CreateSession {
-            request_id,
-            name,
-            project_id,
-            ..
+            name, project_id, ..
         } = command
         else {
             return Err(Error::Stale);
@@ -570,7 +571,7 @@ impl Runtime {
         self.count_branch(id);
         self.apply_wanted();
         self.publish_catalog();
-        self.emit(json!({"type":"session.result", "requestId":request_id, "sessionId":id, "operation":"session.create"}));
+        self.answer_created(command, id);
         self.hear_terminal(id);
         self.publish_locals();
         Ok(())

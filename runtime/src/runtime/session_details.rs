@@ -1,11 +1,13 @@
 use std::collections::{BTreeSet, HashMap};
 
-use serde_json::Value;
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::{MAX_SESSIONS, Runtime, asking::Question};
-use crate::{Command, Error, EventBody, Result, protocol::SessionDetail};
+use crate::{
+    Command, Error, Result,
+    protocol::{Reply, SessionDetail},
+};
 
 const GAP: Duration = Duration::from_secs(2);
 const FIRST_RETRY: Duration = Duration::from_secs(30);
@@ -110,7 +112,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn details_answered(&mut self, device: &str, answer: Result<Value>) {
+    pub(super) fn details_answered(&mut self, device: &str, answer: Result<Option<Reply>>) {
         let Some(watch) = self.details.watches.get_mut(device) else {
             return;
         };
@@ -166,19 +168,17 @@ impl Runtime {
     }
 }
 
-fn details_of(answer: Value) -> Result<(u64, Option<Vec<SessionDetail>>)> {
-    match EventBody::new(answer) {
-        Ok(EventBody::SessionResult {
-            details_version: Some(version),
+fn details_of(reply: Option<Reply>) -> Result<(u64, Option<Vec<SessionDetail>>)> {
+    match reply {
+        Some(Reply::Details {
+            details_version,
             details,
-            ..
         }) if details.as_ref().is_none_or(|details| {
             details.len() <= MAX_SESSIONS && details.iter().all(SessionDetail::is_valid)
         }) =>
         {
-            Ok((version, details))
+            Ok((details_version, details))
         }
-        Ok(EventBody::SessionError { message, .. }) => Err(Error::Text(message)),
         _ => Err(Error::Text(crate::protocol::other_version())),
     }
 }

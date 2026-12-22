@@ -10,7 +10,6 @@ use std::{
 };
 
 use futures_util::{StreamExt as _, stream::FuturesUnordered};
-use serde_json::Value;
 #[cfg(feature = "host")]
 use tokio::sync::oneshot;
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
@@ -18,7 +17,7 @@ use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 use uuid::Uuid;
 
 use crate::{
-    Command, Config, Error, Event, Result,
+    Command, Config, Error, Event, EventBody, Result,
     network::{BackendClient, BackendConfig, BackendEvent},
     protocol::SessionEntry,
     steps::{Jobs, Step},
@@ -139,8 +138,9 @@ struct Runtime {
     changes: mpsc::Sender<SessionChange>,
     initializing: bool,
     auth_pending: bool,
-    latest_auth: Option<Value>,
-    cached_events: BTreeMap<String, Value>,
+    latest_auth: Option<EventBody>,
+    /// The newest list of each kind, for an app that starts later.
+    lists: BTreeMap<&'static str, EventBody>,
     catalog: catalog::Catalog,
     answers: HashMap<String, Answer>,
 }
@@ -264,7 +264,7 @@ impl Runtime {
             initializing: true,
             auth_pending: false,
             latest_auth: None,
-            cached_events: BTreeMap::new(),
+            lists: BTreeMap::new(),
             catalog: catalog::Catalog::default(),
             answers: HashMap::new(),
         }
