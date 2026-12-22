@@ -8,7 +8,6 @@ use std::{
     thread::JoinHandle,
 };
 
-use fast_image_resize::Resizer;
 use pipewire::{
     self as pw,
     spa::{
@@ -30,11 +29,14 @@ use stream::Region;
 use stream_encode::{Crop, Dmabuf, Imported, Picture};
 
 use super::{
-    frames::{self, LARGEST_POINTER},
+    frames::LARGEST_POINTER,
     hand::Hand,
     wayland::{Steps, Wayland},
 };
-use crate::common::{Cursor, Frames, Places};
+use crate::{
+    common::{Cursor, Frames, Places},
+    taking::{self, Rows, Scaler},
+};
 
 const FRAME_RATE: u32 = 60;
 const DAMAGE_RECTANGLES: i32 = 16;
@@ -362,8 +364,7 @@ struct Drawing {
     held: Option<NonNull<pw_sys::pw_buffer>>,
     imported: HashMap<NonNull<pw_sys::pw_buffer>, (Plane, Imported)>,
     transfer: Transfer,
-    resizer: Resizer,
-    scaled: Vec<u8>,
+    scaler: Scaler,
     fresh: bool,
     pointer: Pointing,
 }
@@ -380,8 +381,7 @@ impl Drawing {
             held: None,
             imported: HashMap::new(),
             transfer: Transfer::Import,
-            resizer: Resizer::new(),
-            scaled: Vec::new(),
+            scaler: Scaler::default(),
             fresh: true,
             pointer,
         }
@@ -572,38 +572,23 @@ impl Drawing {
                 }
                 return;
             }
-            Image::Black => {
-                self.scaled.clear();
-                self.scaled.resize(width * height * 4, 0);
-                &self.scaled[..]
-            }
+            Image::Black => Some(self.scaler.black(target)),
             Image::Pixels(pixels, row) => {
-                let direct =
-                    region.is_none() && target == (format.width, format.height) && row == target.0;
-                if direct && !format.red_first {
-                    pixels
+                let rows = Rows {
+                    pixels,
+                    row,
+                    width: format.width,
+                    height: format.height,
+                };
+                if format.red_first {
+                    self.scaler.fit_red_first(rows, crop, target)
                 } else {
-                    if direct {
-                        self.scaled.clear();
-                        self.scaled.extend_from_slice(pixels);
-                    } else if !frames::scale(
-                        pixels,
-                        (row, format.height),
-                        crop,
-                        target,
-                        &mut self.resizer,
-                        &mut self.scaled,
-                    ) {
-                        return;
-                    }
-                    if format.red_first {
-                        for pixel in self.scaled.as_chunks_mut::<4>().0 {
-                            pixel.swap(0, 2);
-                        }
-                    }
-                    &self.scaled[..]
+                    self.scaler.fit(rows, crop, target)
                 }
             }
+        };
+        let Some(bgra) = bgra else {
+            return;
         };
         self.frames.encode(
             Picture::Pixels {
@@ -647,7 +632,7 @@ impl Drawing {
     }
 
     fn crop(&self, format: Format) -> (Crop, Option<Region>) {
-        frames::crop(
+        taking::crop(
             self.wanted.region,
             self.wanted.logical,
             (f64::from(format.width), f64::from(format.height)),

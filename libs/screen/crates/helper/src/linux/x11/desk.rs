@@ -38,6 +38,7 @@ use crate::{
         typing::{Hands, Held, Stroke},
     },
     session::Event,
+    touch,
 };
 
 const WHEEL_STEP: f64 = 100.0;
@@ -512,7 +513,7 @@ impl Desked {
         let Some(Directed { target, held }) = self.directed else {
             return;
         };
-        if pressed.is_none() && (held || self.hand.busy())
+        if pressed.is_none() && (held || touch::busy())
             || *self
                 .injected
                 .entry(device)
@@ -521,7 +522,7 @@ impl Desked {
             return;
         }
         if held {
-            self.hand.touched();
+            touch::touched();
         }
         let inside = if pressed == Some(true) {
             window::focused(&self.x, target)
@@ -535,7 +536,7 @@ impl Desked {
         if held {
             drop(self.events.send(Event::Interrupted));
         } else {
-            self.hand.touched();
+            touch::touched();
         }
     }
 
@@ -648,21 +649,21 @@ impl Desked {
 
     /// Says whether the input was played.
     pub(super) fn take(&mut self, pending: &Pending) -> bool {
-        if !pending.current(&self.hand) {
+        if !pending.current() {
             return false;
         }
         if let Input::Text { text } = &pending.input {
-            self.type_text(text, |hand| pending.current(hand));
+            self.type_text(text, || pending.current());
         } else {
             self.play(&pending.input, pending.at);
         }
         true
     }
 
-    fn type_text(&mut self, text: &str, goes_on: impl Fn(&Hand) -> bool) {
+    fn type_text(&mut self, text: &str, goes_on: impl Fn() -> bool) {
         let mut characters = text.chars().peekable();
         while let Some(character) = characters.next()
-            && goes_on(&self.hand)
+            && goes_on()
         {
             let keysym = match character {
                 '\r' if characters.peek() == Some(&'\n') => continue,
@@ -930,7 +931,7 @@ impl Hands for Desked {
     }
 
     fn write(&mut self, text: &str) -> bool {
-        self.type_text(text, |_| true);
+        self.type_text(text, || true);
         true
     }
 }

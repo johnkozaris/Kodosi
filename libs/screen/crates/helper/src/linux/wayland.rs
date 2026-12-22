@@ -429,10 +429,6 @@ impl Desktop for Wayland {
         self.watch.wake();
     }
 
-    fn busy(&self) -> bool {
-        self.hand.busy()
-    }
-
     async fn look(&mut self, away: bool) {
         if self.portal.is_none() && !self.reaching {
             self.reaching = true;

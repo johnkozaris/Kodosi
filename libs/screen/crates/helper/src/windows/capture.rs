@@ -1,19 +1,15 @@
 use std::{
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc,
         atomic::{AtomicBool, Ordering},
     },
-    thread::JoinHandle,
     time::{Duration, Instant},
 };
 
-use fast_image_resize::{
-    FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
-    images::{Image, ImageRef},
-};
 use screen::link::{Capture as Wanted, WindowId};
-use stream_encode::Picture;
-use tokio::sync::{mpsc, oneshot};
+use stream::Region;
+use stream_encode::{Crop, Picture};
+use tokio::sync::{mpsc, watch};
 use windows::{
     Win32::{
         Foundation::{E_ACCESSDENIED, HMODULE, RECT},
@@ -48,6 +44,7 @@ use super::{
 use crate::{
     common::{Cursor, Frames},
     session::Event,
+    taking::{self, Rows, Scaler, Taker},
 };
 
 const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -55,23 +52,10 @@ const WAIT: u32 = 100;
 const AGAIN: Duration = Duration::from_millis(250);
 const LOST_LIMIT: Duration = Duration::from_secs(5);
 
-struct Shared {
-    wanted: Mutex<Wanted>,
-    changed: AtomicBool,
-}
-
-impl Shared {
-    fn wanted(&self) -> Wanted {
-        *self.wanted.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
 pub(super) struct Capture {
-    pub(super) frames: Arc<Frames>,
+    pub(super) taker: Taker<Wanted>,
     pub(super) hands: Hands,
     pub(super) window: Option<WindowId>,
-    shared: Arc<Shared>,
-    thread: Option<JoinHandle<()>>,
     _awake: Option<Awake>,
 }
 
@@ -85,60 +69,23 @@ impl Capture {
         cursor: Cursor,
         events: mpsc::UnboundedSender<Event>,
     ) -> Result<Self, String> {
-        let shared = Arc::new(Shared {
-            wanted: Mutex::new(wanted),
-            changed: AtomicBool::new(false),
-        });
-        let (ready, started) = oneshot::channel();
-        let taking = Arc::clone(&shared);
         let output = Arc::clone(&frames);
-        let thread = std::thread::Builder::new()
-            .name("kodosi-screen-capture".to_owned())
-            .spawn(
-                move || match Duplicated::device(&device, window.is_none()) {
-                    Ok(duplicated) => {
-                        let taking = Taking::new(duplicated, taking, output, cursor, events);
-                        drop(ready.send(Ok(())));
-                        taking.run(window);
-                    }
-                    Err(problem) => drop(ready.send(Err(problem))),
-                },
-            )
-            .map_err(|error| error.to_string())?;
-        started
-            .await
-            .unwrap_or_else(|_| Err("the capture did not start".to_owned()))?;
+        let open = move |wants| {
+            let duplicated = Duplicated::device(&device, window.is_none())?;
+            Ok(Taking::new(duplicated, wants, output, cursor, events))
+        };
+        let take = move |taking: Taking| taking.run(window).map_err(|error| error.message());
         Ok(Self {
-            window: window.map(|(window, _)| window),
+            taker: Taker::start(wanted, frames, open, take).await?,
             hands: Hands::default(),
-            frames,
-            shared,
-            thread: Some(thread),
+            window: window.map(|(window, _)| window),
             _awake: Awake::request(),
         })
     }
 
-    pub(super) fn update(&self, wanted: Wanted) {
-        *self
-            .shared
-            .wanted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = wanted;
-        self.shared.changed.store(true, Ordering::Relaxed);
-    }
-
     pub(super) async fn stop(mut self) {
         self.hands.let_go();
-        if let Some(thread) = self.thread.take() {
-            thread.thread().unpark();
-            drop(tokio::task::spawn_blocking(move || thread.join()).await);
-        }
-    }
-}
-
-impl Drop for Capture {
-    fn drop(&mut self) {
-        self.frames.revoke();
+        self.taker.stop().await;
     }
 }
 
@@ -275,6 +222,20 @@ impl Duplicated {
         }
     }
 
+    /// The whole pixels that hold this part.
+    fn bounds(&self, crop: Crop) -> RECT {
+        let left = crop.left.floor() as i32;
+        let top = crop.top.floor() as i32;
+        let right = ((crop.left + crop.width).ceil() as i32).min(signed(self.width));
+        let bottom = ((crop.top + crop.height).ceil() as i32).min(signed(self.height));
+        RECT {
+            left,
+            top,
+            right: right.max(left + 1),
+            bottom: bottom.max(top + 1),
+        }
+    }
+
     fn turned(&self, taken: RECT) -> RECT {
         let (width, height) = (signed(self.width), signed(self.height));
         match self.rotation {
@@ -303,15 +264,14 @@ impl Duplicated {
 
 struct Taking {
     duplicated: Duplicated,
-    shared: Arc<Shared>,
+    wants: watch::Receiver<Wanted>,
     frames: Arc<Frames>,
     events: mpsc::UnboundedSender<Event>,
     pointing: Pointing,
     desktop: Option<ID3D11Texture2D>,
     staging: Option<(ID3D11Texture2D, u32, u32)>,
-    resizer: Resizer,
+    scaler: Scaler,
     turned: Vec<u8>,
-    scaled: Vec<u8>,
     moved: Vec<DXGI_OUTDUPL_MOVE_RECT>,
     dirty: Vec<RECT>,
     changed: f64,
@@ -322,22 +282,21 @@ struct Taking {
 impl Taking {
     fn new(
         duplicated: Duplicated,
-        shared: Arc<Shared>,
+        wants: watch::Receiver<Wanted>,
         frames: Arc<Frames>,
         cursor: Cursor,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
         Self {
             duplicated,
-            shared,
+            wants,
             pointing: Pointing::new(cursor),
             frames,
             events,
             desktop: None,
             staging: None,
-            resizer: Resizer::new(),
+            scaler: Scaler::default(),
             turned: Vec::new(),
-            scaled: Vec::new(),
             moved: Vec::new(),
             dirty: Vec::new(),
             changed: 1.0,
@@ -346,13 +305,10 @@ impl Taking {
         }
     }
 
-    fn run(mut self, window: Option<(WindowId, f64)>) {
-        let taken = match window {
+    fn run(mut self, window: Option<(WindowId, f64)>) -> windows::core::Result<()> {
+        match window {
             Some((window, scale)) => self.window(window, scale),
             None => self.display(),
-        };
-        if let Err(error) = taken {
-            self.frames.failed(error.message());
         }
     }
 
@@ -467,7 +423,7 @@ impl Taking {
                 self.waiting = true;
                 self.changed = 1.0;
             }
-            if self.shared.changed.swap(false, Ordering::Relaxed) {
+            if taking::news(&mut self.wants).is_some() {
                 self.waiting = true;
             }
             if self.waiting && self.desktop.is_some() && self.wait() == 0 {
@@ -485,7 +441,7 @@ impl Taking {
                 self.wait_for_session();
                 continue;
             }
-            if self.shared.changed.swap(false, Ordering::Relaxed) {
+            if taking::news(&mut self.wants).is_some() {
                 self.changed = 1.0;
                 self.waiting = true;
             }
@@ -602,7 +558,7 @@ impl Taking {
         let moved =
             usize::try_from(moved).unwrap_or_default() / size_of::<DXGI_OUTDUPL_MOVE_RECT>();
         let dirty = usize::try_from(dirty).unwrap_or_default() / size_of::<RECT>();
-        let shown = Crop::of(&self.shared.wanted(), &self.duplicated).bounds(&self.duplicated);
+        let shown = self.duplicated.bounds(self.crop().0);
         let area =
             |rect: RECT| f64::from(rect.right - rect.left) * f64::from(rect.bottom - rect.top);
         let changed: f64 = self.moved[..moved.min(self.moved.len())]
@@ -617,9 +573,9 @@ impl Taking {
 
     fn encode(&mut self) {
         self.encoded_at = Some(Instant::now());
-        let wanted = self.shared.wanted();
-        let crop = Crop::of(&wanted, &self.duplicated);
-        let held = crop.bounds(&self.duplicated);
+        let wanted = *self.wants.borrow();
+        let (crop, region) = self.crop();
+        let held = self.duplicated.bounds(crop);
         let taken = self.duplicated.unturned(held);
         let (Ok(across), Ok(down)) = (
             u32::try_from(taken.right - taken.left),
@@ -662,9 +618,9 @@ impl Taking {
         let rows = usize::try_from(down).unwrap_or_default();
         // SAFETY: the mapped texture holds `rows` rows of `pitch` bytes until it is unmapped.
         let pixels = unsafe { std::slice::from_raw_parts(mapped.pData.cast::<u8>(), pitch * rows) };
-        let shows = Shows {
+        let shows = Rows {
             pixels,
-            pitch,
+            row: mapped.RowPitch / 4,
             width: across,
             height: down,
         };
@@ -678,14 +634,14 @@ impl Taking {
         } else {
             shows
         };
-        let inside = crop.within(held);
-        let picture = scale(
-            &shows,
-            inside,
-            (wanted.width, wanted.height),
-            &mut self.resizer,
-            &mut self.scaled,
-        );
+        let inside = Crop {
+            left: crop.left - f64::from(held.left),
+            top: crop.top - f64::from(held.top),
+            ..crop
+        };
+        let picture = self
+            .scaler
+            .fit(shows, inside, (wanted.width, wanted.height));
         if let Some(bgra) = picture {
             self.frames.encode(
                 Picture::Pixels {
@@ -693,13 +649,23 @@ impl Taking {
                     width: usize::try_from(wanted.width).unwrap_or_default(),
                     height: usize::try_from(wanted.height).unwrap_or_default(),
                 },
-                wanted.region,
+                region,
                 std::mem::take(&mut self.changed),
             );
             self.waiting = false;
         }
         // SAFETY: the texture was mapped above and nothing reads it any longer.
         unsafe { context.Unmap(&staging, 0) };
+    }
+
+    fn crop(&self) -> (Crop, Option<Region>) {
+        let pixels = (
+            f64::from(self.duplicated.width).max(1.0),
+            f64::from(self.duplicated.height).max(1.0),
+        );
+        let scale = self.duplicated.scale;
+        let points = (pixels.0 / scale, pixels.1 / scale);
+        taking::crop(self.wants.borrow().region, points, pixels)
     }
 
     fn staging(&mut self, width: u32, height: u32) -> Option<ID3D11Texture2D> {
@@ -774,69 +740,7 @@ impl Taking {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Crop {
-    left: f64,
-    top: f64,
-    width: f64,
-    height: f64,
-}
-
-impl Crop {
-    fn of(wanted: &Wanted, duplicated: &Duplicated) -> Self {
-        let (width, height) = (
-            f64::from(duplicated.width).max(1.0),
-            f64::from(duplicated.height).max(1.0),
-        );
-        let Some(region) = wanted.region else {
-            return Self {
-                left: 0.0,
-                top: 0.0,
-                width,
-                height,
-            };
-        };
-        let scale = duplicated.scale;
-        let left = (region.x * scale).clamp(0.0, width - 1.0);
-        let top = (region.y * scale).clamp(0.0, height - 1.0);
-        Self {
-            left,
-            top,
-            width: (region.width * scale).clamp(1.0, width - left),
-            height: (region.height * scale).clamp(1.0, height - top),
-        }
-    }
-
-    fn bounds(self, duplicated: &Duplicated) -> RECT {
-        let left = self.left.floor() as i32;
-        let top = self.top.floor() as i32;
-        let right = ((self.left + self.width).ceil() as i32).min(signed(duplicated.width));
-        let bottom = ((self.top + self.height).ceil() as i32).min(signed(duplicated.height));
-        RECT {
-            left,
-            top,
-            right: right.max(left + 1),
-            bottom: bottom.max(top + 1),
-        }
-    }
-
-    fn within(self, bounds: RECT) -> Self {
-        Self {
-            left: self.left - f64::from(bounds.left),
-            top: self.top - f64::from(bounds.top),
-            ..self
-        }
-    }
-}
-
-struct Shows<'a> {
-    pixels: &'a [u8],
-    pitch: usize,
-    width: u32,
-    height: u32,
-}
-
-fn turn<'a>(shows: &Shows<'_>, rotation: DXGI_MODE_ROTATION, turned: &'a mut Vec<u8>) -> Shows<'a> {
+fn turn<'a>(shows: &Rows<'_>, rotation: DXGI_MODE_ROTATION, turned: &'a mut Vec<u8>) -> Rows<'a> {
     let (across, down) = (
         usize::try_from(shows.width).unwrap_or_default(),
         usize::try_from(shows.height).unwrap_or_default(),
@@ -855,58 +759,17 @@ fn turn<'a>(shows: &Shows<'_>, rotation: DXGI_MODE_ROTATION, turned: &'a mut Vec
                 DXGI_MODE_ROTATION_ROTATE270 => (across - 1 - row, column),
                 _ => (across - 1 - column, down - 1 - row),
             };
-            let from = y * shows.pitch + x * 4;
+            let from = (y * shows.row as usize + x) * 4;
             let to = (row * width + column) * 4;
             turned[to..to + 4].copy_from_slice(&shows.pixels[from..from + 4]);
         }
     }
-    Shows {
+    Rows {
         pixels: turned,
-        pitch: width * 4,
+        row: u32::try_from(width).unwrap_or_default(),
         width: u32::try_from(width).unwrap_or_default(),
         height: u32::try_from(height).unwrap_or_default(),
     }
-}
-
-fn scale<'a>(
-    shows: &'a Shows<'_>,
-    inside: Crop,
-    size: (u32, u32),
-    resizer: &mut Resizer,
-    scaled: &'a mut Vec<u8>,
-) -> Option<&'a [u8]> {
-    let (width, height) = size;
-    let row = usize::try_from(width).ok()? * 4;
-    let rows = usize::try_from(height).ok()?;
-    let whole = inside.left.abs() < f64::EPSILON
-        && inside.top.abs() < f64::EPSILON
-        && (inside.width - f64::from(shows.width)).abs() < f64::EPSILON
-        && (inside.height - f64::from(shows.height)).abs() < f64::EPSILON;
-    if whole && (shows.width, shows.height) == size {
-        if shows.pitch == row {
-            return shows.pixels.get(..row * rows);
-        }
-        scaled.clear();
-        for line in shows.pixels.chunks(shows.pitch).take(rows) {
-            scaled.extend_from_slice(line.get(..row)?);
-        }
-        return Some(scaled);
-    }
-    let source = ImageRef::new(
-        u32::try_from(shows.pitch / 4).ok()?,
-        shows.height,
-        shows.pixels,
-        PixelType::U8x4,
-    )
-    .ok()?;
-    scaled.resize(row * rows, 0);
-    let mut target = Image::from_slice_u8(width, height, scaled, PixelType::U8x4).ok()?;
-    let options = ResizeOptions::new()
-        .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
-        .crop(inside.left, inside.top, inside.width, inside.height)
-        .use_alpha(false);
-    resizer.resize(&source, &mut target, &options).ok()?;
-    Some(scaled)
 }
 
 fn denied(error: &windows::core::Error) -> bool {

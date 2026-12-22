@@ -1,17 +1,11 @@
-use crate::common::Frames;
 use std::{
     ffi::c_void,
     os::fd::OwnedFd,
     ptr::NonNull,
-    sync::{
-        Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, Ordering},
-    },
-    thread::JoinHandle,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
-use fast_image_resize::Resizer;
 use rustix::{
     event::{PollFd, PollFlags, Timespec},
     fs::MemfdFlags,
@@ -20,7 +14,7 @@ use rustix::{
 use screen::link::{Pointer, WindowId};
 use stream::Region;
 use stream_encode::{Crop, Picture};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, watch};
 use x11rb::{
     NONE,
     connection::Connection as _,
@@ -40,13 +34,10 @@ use x11rb::{
 
 use super::{Monitor, Server, problem, window};
 use crate::{
-    common::Cursor,
-    linux::{
-        capture::unpremultiplied,
-        frames::{self, LARGEST_POINTER},
-        hand::Hand,
-    },
+    common::{Cursor, Frames},
+    linux::{capture::unpremultiplied, frames::LARGEST_POINTER, hand::Hand},
     session::Event,
+    taking::{self, Rows, Scaler, Taker},
 };
 
 const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -61,23 +52,7 @@ pub(super) struct Wanted {
     pub(super) height: u32,
 }
 
-struct Shared {
-    wanted: Mutex<Wanted>,
-    fresh: AtomicBool,
-}
-
-impl Shared {
-    fn wanted(&self) -> Wanted {
-        *self.wanted.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-pub(super) struct Capture {
-    pub(super) window: Option<WindowId>,
-    pub(super) frames: Arc<Frames>,
-    shared: Arc<Shared>,
-    thread: Option<JoinHandle<()>>,
-}
+pub(super) struct Capture(Taker<Wanted>);
 
 impl Capture {
     pub(super) async fn start(
@@ -88,74 +63,47 @@ impl Capture {
         events: mpsc::UnboundedSender<Event>,
         hand: Arc<Hand>,
     ) -> Result<Self, String> {
-        let shared = Arc::new(Shared {
-            wanted: Mutex::new(wanted),
-            fresh: AtomicBool::new(false),
-        });
-        let (ready, started) = oneshot::channel();
-        let taking = Arc::clone(&shared);
         let output = Arc::clone(&frames);
-        let thread = std::thread::Builder::new()
-            .name("kodosi-screen-capture".to_owned())
-            .spawn(move || {
-                match Screen::open(server, &events, wanted)
-                    .and_then(|screen| Taking::new(screen, wanted, taking))
-                {
-                    Ok(taking) => {
-                        drop(ready.send(Ok(())));
-                        let pointing = Pointing {
-                            cursor,
-                            hand,
-                            shape: None,
-                        };
-                        if let Err(problem) = taking.run(&output, pointing) {
-                            output.failed(problem);
-                        }
-                    }
-                    Err(problem) => drop(ready.send(Err(problem))),
-                }
-            })
-            .map_err(|error| error.to_string())?;
-        started
-            .await
-            .unwrap_or_else(|_| Err("the capture did not start".to_owned()))?;
-        Ok(Self {
-            window: wanted.window,
-            frames,
-            shared,
-            thread: Some(thread),
-        })
+        let open = move |wants| {
+            let screen = Screen::open(server, &events, wanted)?;
+            Taking::new(screen, wanted, wants)
+        };
+        let take = move |taking: Taking| {
+            let pointing = Pointing {
+                cursor,
+                hand,
+                shape: None,
+            };
+            taking.run(&output, pointing)
+        };
+        Taker::start(wanted, frames, open, take).await.map(Self)
     }
 
-    pub(super) fn update(&self, wanted: Wanted) {
-        *self
-            .shared
-            .wanted
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = wanted;
-        self.redraw();
+    pub(super) fn frames(&self) -> &Arc<Frames> {
+        &self.0.frames
     }
 
-    pub(super) fn accepts(&self, wanted: Wanted) -> bool {
-        let current = self.shared.wanted();
-        current.window == wanted.window
-            && (wanted.window.is_none() || current.monitor == wanted.monitor)
+    pub(super) fn window(&self) -> Option<WindowId> {
+        self.0.wanted().window
+    }
+
+    /// Says whether it can: the picture of a window has one size.
+    pub(super) fn update(&self, wanted: Wanted) -> bool {
+        let current = self.0.wanted();
+        let goes_on = current.window == wanted.window
+            && (wanted.window.is_none() || current.monitor == wanted.monitor);
+        if goes_on {
+            self.0.update(wanted);
+        }
+        goes_on
     }
 
     pub(super) fn redraw(&self) {
-        self.shared.fresh.store(true, Ordering::Relaxed);
+        self.0.redraw();
     }
 
-    pub(super) async fn stop(mut self) {
-        if let Some(thread) = self.thread.take() {
-            drop(tokio::task::spawn_blocking(move || thread.join()).await);
-        }
-    }
-}
-
-impl Drop for Capture {
-    fn drop(&mut self) {
-        self.frames.revoke();
+    pub(super) async fn stop(self) {
+        self.0.stop().await;
     }
 }
 
@@ -496,10 +444,9 @@ fn within(changed: Rectangle, monitor: Monitor) -> Option<Rectangle> {
 struct Taking {
     screen: Screen,
     copied: Copied,
-    shared: Arc<Shared>,
+    wants: watch::Receiver<Wanted>,
     wanted: Wanted,
-    resizer: Resizer,
-    scaled: Vec<u8>,
+    scaler: Scaler,
     damaged: bool,
     changed: f64,
     waiting: bool,
@@ -507,15 +454,14 @@ struct Taking {
 }
 
 impl Taking {
-    fn new(screen: Screen, wanted: Wanted, shared: Arc<Shared>) -> Result<Self, String> {
+    fn new(screen: Screen, wanted: Wanted, wants: watch::Receiver<Wanted>) -> Result<Self, String> {
         let copied = Copied::new(&screen, wanted.monitor)?;
         Ok(Self {
             screen,
             copied,
-            shared,
+            wants,
             wanted,
-            resizer: Resizer::new(),
-            scaled: Vec::new(),
+            scaler: Scaler::default(),
             damaged: false,
             changed: 1.0,
             waiting: true,
@@ -544,8 +490,8 @@ impl Taking {
                 std::thread::sleep(POINTER_EVERY);
                 continue;
             }
-            if self.shared.fresh.swap(false, Ordering::Relaxed) {
-                self.follow()?;
+            if let Some(wanted) = taking::news(&mut self.wants) {
+                self.follow(wanted)?;
             }
             while let Some(happened) = self.screen.x.poll_for_event().map_err(problem)? {
                 match happened {
@@ -580,8 +526,7 @@ impl Taking {
         Ok(())
     }
 
-    fn follow(&mut self) -> Result<(), String> {
-        let wanted = self.shared.wanted();
+    fn follow(&mut self, wanted: Wanted) -> Result<(), String> {
         if wanted.monitor != self.copied.monitor {
             let copied = Copied::new(&self.screen, wanted.monitor)?;
             std::mem::replace(&mut self.copied, copied).free(&self.screen.x);
@@ -603,7 +548,7 @@ impl Taking {
         let changed = self.screen.damaged()?;
         self.copied.take(&self.screen, &changed)?;
         let monitor = self.wanted.monitor;
-        let (shown, _) = frames::crop(self.wanted.region, monitor.size(), monitor.size());
+        let (shown, _) = taking::crop(self.wanted.region, monitor.size(), monitor.size());
         let area = |part: &Crop| part.width * part.height;
         let share: f64 = changed
             .iter()
@@ -634,21 +579,14 @@ impl Taking {
         let monitor = self.copied.monitor;
         let (width, height) = (u32::from(monitor.width), u32::from(monitor.height));
         let target = (self.wanted.width, self.wanted.height);
-        let (crop, region) = frames::crop(self.wanted.region, monitor.size(), monitor.size());
-        let pixels = self.copied.mapping.bytes();
-        let picture = if region.is_none() && target == (width, height) {
-            Some(pixels)
-        } else {
-            frames::scale(
-                pixels,
-                (width, height),
-                crop,
-                target,
-                &mut self.resizer,
-                &mut self.scaled,
-            )
-            .then_some(self.scaled.as_slice())
+        let (crop, region) = taking::crop(self.wanted.region, monitor.size(), monitor.size());
+        let rows = Rows {
+            pixels: self.copied.mapping.bytes(),
+            row: width,
+            width,
+            height,
         };
+        let picture = self.scaler.fit(rows, crop, target);
         if let Some(bgra) = picture {
             frames.encode(
                 Picture::Pixels {

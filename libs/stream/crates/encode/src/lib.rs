@@ -94,7 +94,8 @@ pub struct Dmabuf<'a> {
 #[cfg(target_os = "linux")]
 pub struct Imported(vaapi::Surface);
 
-#[cfg(target_os = "linux")]
+/// The part of a picture that is shown, in its pixels.
+#[cfg(not(target_os = "macos"))]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Crop {
     pub left: f64,

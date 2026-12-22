@@ -2,10 +2,6 @@ use std::{
     cell::Cell,
     ffi::c_void,
     ptr::{self, NonNull},
-    sync::{
-        OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
     time::{Duration, Instant},
 };
 
@@ -20,8 +16,8 @@ use objc2_core_graphics::{
 use screen::link::WindowId;
 
 use super::app;
+use crate::touch;
 
-const FIRST: Duration = Duration::from_secs(1);
 const TWICE: Duration = Duration::from_millis(500);
 const ESCAPE: i64 = 53;
 const HEARD: [CGEventType; 14] = [
@@ -40,18 +36,6 @@ const HEARD: [CGEventType; 14] = [
     CGEventType::KeyUp,
     CGEventType::FlagsChanged,
 ];
-
-static STARTED: OnceLock<Instant> = OnceLock::new();
-static LOCAL: AtomicU64 = AtomicU64::new(0);
-
-pub(super) fn busy() -> bool {
-    let at = LOCAL.load(Ordering::Relaxed);
-    at != 0 && Duration::from_millis(now().saturating_sub(at)) < FIRST
-}
-
-fn now() -> u64 {
-    u64::try_from(STARTED.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
-}
 
 /// What the person at the computer did.
 pub(super) enum Touch {
@@ -113,7 +97,7 @@ impl Tap {
         if field(CGEventField::EventSourceUserData) == MARK || self.target.is_some() && !by_hand {
             return None;
         }
-        LOCAL.store(now().max(1), Ordering::Relaxed);
+        touch::touched();
         let recipient = field(CGEventField::EventTargetUnixProcessID);
         let direct = recipient <= 0 || recipient == i64::from(self.target?.pid);
         match kind {

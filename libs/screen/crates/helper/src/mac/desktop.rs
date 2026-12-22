@@ -12,7 +12,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::{
     app,
     capture::Capture,
-    clipboard, hand,
+    clipboard,
     power::{self, Assertion},
     raise,
     sources::{self, Content},
@@ -79,10 +79,6 @@ impl Desktop for Mac {
     fn wake(&mut self) {
         self._woken = None;
         self._woken = Assertion::someone_is_active();
-    }
-
-    fn busy(&self) -> bool {
-        hand::busy()
     }
 
     async fn look(&mut self, away: bool) {

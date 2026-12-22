@@ -90,7 +90,7 @@ async fn run(
             },
             order = taken.recv() => match order {
                 Some(Some(pending)) => {
-                    if !pending.current(&hands.hand) { continue; }
+                    if !pending.current() { continue; }
                     if !hands.take(pending, &socket).await { return; }
                 }
                 Some(None) => {
@@ -202,7 +202,7 @@ impl Played {
         };
         // A long insertion must not keep the session from processing Stop.
         for part in text_parts(text) {
-            if !pending.current(&self.hand) {
+            if !pending.current() {
                 break;
             }
             self.write(part);

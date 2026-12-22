@@ -14,7 +14,10 @@ use stream::viewer::Input;
 use stream_encode::{Encoder, Output};
 use tokio::sync::mpsc;
 
-use crate::common::{self, Frames, Permitted};
+use crate::{
+    common::{self, Frames, Permitted},
+    touch,
+};
 
 const LOOK_EVERY: Duration = Duration::from_secs(2);
 const HOLD_EVERY: Duration = Duration::from_millis(50);
@@ -60,8 +63,6 @@ pub(crate) trait Desktop {
         false
     }
     fn wake(&mut self);
-    /// Whether the person at the computer used it within the last second.
-    fn busy(&self) -> bool;
 
     /// Lists the screens and windows again, now or as news.
     async fn look(&mut self, away: bool);
@@ -518,7 +519,7 @@ impl<D: Desktop> Session<D> {
 
     /// The person at the computer comes first, but what is held may always be let go.
     fn may_play(&self, input: &Input) -> bool {
-        self.available() && self.access.input && (input.releases() || !self.desktop.busy())
+        self.available() && self.access.input && (input.releases() || !touch::busy())
     }
 
     /// Where the input lands. An action brings its window to the front first.
@@ -646,9 +647,6 @@ mod tests {
             self.away
         }
         fn wake(&mut self) {}
-        fn busy(&self) -> bool {
-            false
-        }
         async fn look(&mut self, _: bool) {}
         fn sources(&self) -> Option<&Sources> {
             Some(&self.sources)

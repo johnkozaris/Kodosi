@@ -1,13 +1,4 @@
-use std::{
-    cell::OnceCell,
-    sync::{
-        OnceLock,
-        atomic::{AtomicU64, Ordering},
-        mpsc,
-    },
-    thread::JoinHandle,
-    time::{Duration, Instant},
-};
+use std::{cell::OnceCell, sync::mpsc, thread::JoinHandle};
 
 use tokio::sync::mpsc::UnboundedSender;
 use windows::Win32::{
@@ -22,10 +13,7 @@ use windows::Win32::{
     },
 };
 
-const FIRST: Duration = Duration::from_secs(1);
-
-static STARTED: OnceLock<Instant> = OnceLock::new();
-static LOCAL: AtomicU64 = AtomicU64::new(0);
+use crate::touch;
 
 pub(super) enum Press {
     Key,
@@ -36,21 +24,12 @@ thread_local! {
     static PRESSES: OnceCell<UnboundedSender<Press>> = const { OnceCell::new() };
 }
 
-pub(super) fn busy() -> bool {
-    let at = LOCAL.load(Ordering::Relaxed);
-    at != 0 && Duration::from_millis(now().saturating_sub(at)) < FIRST
-}
-
 fn pressed(press: Press) {
     PRESSES.with(|out| {
         if let Some(out) = out.get() {
             drop(out.send(press));
         }
     });
-}
-
-fn now() -> u64 {
-    u64::try_from(STARTED.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Windows delays all input until these hooks return. Never query a window here.
@@ -122,7 +101,7 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
         // SAFETY: for `HC_ACTION`, `lparam` points to an `MSLLHOOKSTRUCT`.
         let input = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
         if input.flags & LLMHF_INJECTED == 0 {
-            LOCAL.store(now().max(1), Ordering::Relaxed);
+            touch::touched();
             if matches!(
                 wparam.0 as u32,
                 WM_LBUTTONDOWN
@@ -145,7 +124,7 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
         // SAFETY: for `HC_ACTION`, `lparam` points to a `KBDLLHOOKSTRUCT`.
         let input = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         if input.flags.0 & LLKHF_INJECTED.0 == 0 {
-            LOCAL.store(now().max(1), Ordering::Relaxed);
+            touch::touched();
             if matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
                 pressed(Press::Key);
             }

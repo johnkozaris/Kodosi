@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use super::{
     app::Shown,
     capture::Capture,
-    hand::{self, Listening, Press},
+    hand::{Listening, Press},
     power,
     sources::{self, Placed, Screen},
 };
@@ -78,10 +78,6 @@ impl Desktop for Windows {
         power::wake();
     }
 
-    fn busy(&self) -> bool {
-        hand::busy()
-    }
-
     async fn look(&mut self, away: bool) {
         let screens = sources::screens();
         if !away && !screens.is_empty() {
@@ -134,7 +130,7 @@ impl Desktop for Windows {
         request: link::Capture,
         _: Option<&Window>,
     ) -> Result<bool, String> {
-        capture.update(request);
+        capture.taker.update(request);
         Ok(true)
     }
 
@@ -151,7 +147,7 @@ impl Desktop for Windows {
     ) -> Option<Placed> {
         match capture.window {
             Some(window) => sources::window_input(window, input),
-            None => Some(self.screen(capture.frames.source)?.placed),
+            None => Some(self.screen(capture.taker.frames.source)?.placed),
         }
     }
 

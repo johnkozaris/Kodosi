@@ -14,7 +14,7 @@ use stream::viewer::{
 use super::{hand, layout, sources};
 use crate::{
     common::{is_modifier, single},
-    keys,
+    keys, touch,
 };
 
 const TEXT_CHUNK: usize = 20;
@@ -148,7 +148,7 @@ impl Hands {
         let Some(window) = self.window else {
             return true;
         };
-        if hand::busy() {
+        if touch::busy() {
             return false;
         }
         if alone {

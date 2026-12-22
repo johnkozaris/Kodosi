@@ -127,10 +127,6 @@ impl Desktop for X11 {
         }
     }
 
-    fn busy(&self) -> bool {
-        self.hand.busy()
-    }
-
     async fn look(&mut self, away: bool) {
         if away {
             return;
@@ -195,11 +191,7 @@ impl Desktop for X11 {
         window: Option<&Window>,
     ) -> Result<bool, String> {
         let wanted = self.wanted(request, window)?;
-        let goes_on = capture.accepts(wanted);
-        if goes_on {
-            capture.update(wanted);
-        }
-        Ok(goes_on)
+        Ok(capture.update(wanted))
     }
 
     async fn stop(&mut self, capture: Capture) {
@@ -228,8 +220,8 @@ impl Desktop for X11 {
         _: bool,
         _: bool,
     ) -> Option<Self::Place> {
-        let Some(window) = capture.window else {
-            let monitor = self.monitor(capture.frames.source)?;
+        let Some(window) = capture.window() else {
+            let monitor = self.monitor(capture.frames().source)?;
             return Some(placed(input, monitor.origin()));
         };
         let input = input.clone();
@@ -250,8 +242,8 @@ impl Desktop for X11 {
         at: Self::Place,
         _: bool,
     ) -> bool {
-        let pending = Pending::new(input, at, &capture.frames);
-        if capture.window.is_some() {
+        let pending = Pending::new(input, at, capture.frames());
+        if capture.window().is_some() {
             return self.desk.ask(move |desk| desk.take(&pending)).await == Some(true);
         }
         // A long text must not keep the session from hearing that it has to stop.

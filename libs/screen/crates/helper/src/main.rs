@@ -9,6 +9,9 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
 mod session;
+#[cfg(any(target_os = "linux", windows))]
+mod taking;
+mod touch;
 #[cfg(windows)]
 mod windows;
 
