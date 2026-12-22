@@ -26,6 +26,9 @@ from browser_package import file_sha256, link_version
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "scripts/dev"))
+from rust_programs import host_target
+
 ENGINE = ROOT / "libs/browser/engine"
 TOOLS = ROOT / ".tools/browser-engine"
 CEF_CACHE = ROOT / ".tools/cef"
@@ -139,11 +142,6 @@ def cef_folder() -> Path:
     if not (folder / "archive.json").is_file():
         raise SystemExit(f"No CEF in {folder}")
     return folder
-
-
-def host_target() -> str:
-    about = subprocess.run(["rustc", "-vV"], cwd=ROOT, check=True, capture_output=True, encoding="utf-8").stdout
-    return next(line.split(": ", 1)[1] for line in about.splitlines() if line.startswith("host: "))
 
 
 def crates(target: str) -> list[dict]:

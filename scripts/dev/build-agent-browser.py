@@ -6,7 +6,6 @@ and Rust crate licenses to <dir>. Prints the output binary path."""
 from __future__ import annotations
 
 import argparse
-import filecmp
 import hashlib
 import os
 import shutil
@@ -15,7 +14,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from worktree import clone_or_copy, file_lock, shared_root
+from rust_programs import place, write_licenses
+from worktree import file_lock, shared_root
 
 ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = "https://github.com/vercel-labs/agent-browser.git"
@@ -93,13 +93,7 @@ def notices(folder: Path, target: str, output: Path) -> None:
     output.mkdir(parents=True)
     shutil.copyfile(folder / "LICENSE", output / "LICENSE")
     shutil.copyfile(ROOT / "third_party/AgentBrowser.lock", output / "AgentBrowser.lock")
-    subprocess.run(
-        [sys.executable, str(ROOT / "scripts/release/generate-rust-license-inventory.py"),
-         "--manifest", str(folder / "cli/Cargo.toml"), "--target", target,
-         "--root", "agent-browser",
-         "--overrides", str(ROOT / "scripts/licenses/agent-browser-license-overrides.json"),
-         "--output-dir", str(output / "rust")],
-        cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    write_licenses(folder / "cli/Cargo.toml", "agent-browser", target, "agent-browser", output / "rust")
 
 
 def main() -> None:
@@ -112,10 +106,8 @@ def main() -> None:
     with file_lock(WORK / ".lock"):
         folder = source(pinned["commit"], pinned["version"])
         program = build(folder, arguments.target)
-    arguments.output_dir.mkdir(parents=True, exist_ok=True)
     destination = arguments.output_dir / program.name
-    if not destination.exists() or not filecmp.cmp(program, destination, shallow=False):
-        clone_or_copy(program, destination)
+    place(program, destination)
     if arguments.notices:
         notices(folder, arguments.target, arguments.notices)
     print(destination)

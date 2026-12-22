@@ -25,6 +25,7 @@ on:
       - libs/desktop/worker/Cargo.lock
       - third_party/CuaDriver.*
       - scripts/dev/build-desktop-helper.py
+      - scripts/dev/rust_programs.py
       - libs/browser/crate/Cargo.toml
       - .cargo/config.toml
       - rust-toolchain.toml
@@ -86,7 +87,7 @@ jobs:
             esac >> "$GITHUB_OUTPUT"
           }
           changed desktop_worker libs/desktop third_party/CuaDriver.lock third_party/CuaDriver.dispatch.patch \
-            scripts/dev/build-desktop-helper.py scripts/dev/worktree.py .cargo/config.toml rust-toolchain.toml .github/workflows/ci.yml
+            scripts/dev/build-desktop-helper.py scripts/dev/rust_programs.py scripts/dev/worktree.py .cargo/config.toml rust-toolchain.toml .github/workflows/ci.yml
           changed rust runtime VERSION .cargo/config.toml rust-toolchain.toml \
             libs/desktop/Cargo.toml libs/desktop/Cargo.lock libs/desktop/src \
             libs/documents/Cargo.toml libs/documents/crates libs/notes/Cargo.toml libs/notes/crates/notes \

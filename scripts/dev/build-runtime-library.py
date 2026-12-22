@@ -6,13 +6,12 @@ Prints the output directory."""
 from __future__ import annotations
 
 import argparse
-import filecmp
 import json
 import subprocess
 import sys
 from pathlib import Path
 
-from worktree import clone_or_copy
+from rust_programs import host_target, place
 
 
 def archive_name(target: str) -> str:
@@ -21,14 +20,6 @@ def archive_name(target: str) -> str:
 
 def program_name(target: str) -> str:
     return "kodosi.exe" if target.endswith("-windows-msvc") else "kodosi"
-
-
-def host_target() -> str:
-    out = subprocess.run(["rustc", "-vV"], check=True, capture_output=True, text=True).stdout
-    for line in out.splitlines():
-        if line.startswith("host: "):
-            return line.split("host: ", 1)[1].strip()
-    return ""
 
 
 def build(
@@ -85,9 +76,7 @@ def build(
             raise SystemExit("Cargo did not report one kodosi program")
         copies.append((programs[0], bundle / program_name(target)))
     for source, destination in copies:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.exists() or not filecmp.cmp(source, destination, shallow=False):
-            clone_or_copy(source, destination)
+        place(source, destination)
     return bundle
 
 

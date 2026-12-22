@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
+from rust_programs import cargo_environment, place, write_licenses
 from worktree import clone_or_copy, file_lock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,13 +94,7 @@ def notices(folder: Path, target: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for source in (SOURCE / "LICENSE.md", DRIVER / "THIRD_PARTY_NOTICES.md", PIN, PATCH):
         clone_or_copy(source, folder / source.name)
-    subprocess.run(
-        [sys.executable, str(ROOT / "scripts/release/generate-rust-license-inventory.py"),
-         "--manifest", str(WORKER / "Cargo.toml"), "--target", target,
-         "--root", "kodosi-desktop", "--output-dir", str(folder / "rust"),
-         "--overrides", str(ROOT / "scripts/licenses/desktop-license-overrides.json")],
-        cwd=ROOT, check=True, stdout=subprocess.DEVNULL,
-    )
+    write_licenses(WORKER / "Cargo.toml", "kodosi-desktop", target, "desktop", folder / "rust")
 
 
 def main() -> None:
@@ -122,17 +115,11 @@ def main() -> None:
                "--target-dir", str(WORKER / "target"), "--target", args.target]
     if not args.debug:
         command.append("--release")
-    env = os.environ.copy()
-    if args.target.endswith("-apple-darwin"):
-        for name in ("SDKROOT", "DEVELOPER_DIR", "TOOLCHAINS", "CC", "CXX", "LD", "AR", "CFLAGS",
-                     "CXXFLAGS", "LDFLAGS", "CPATH", "IPHONEOS_DEPLOYMENT_TARGET"):
-            env.pop(name, None)
-        env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep) if "/Contents/Developer/" not in part)
-    subprocess.run(command, check=True, cwd=ROOT, env=env)
+    subprocess.run(command, check=True, cwd=ROOT, env=cargo_environment(args.target))
     name = "kodosi-desktop.exe" if args.target.endswith("-windows-msvc") else "kodosi-desktop"
     built = WORKER / "target" / args.target / ("debug" if args.debug else "release") / name
     destination = args.output_dir.resolve() / name
-    clone_or_copy(built, destination)
+    place(built, destination)
     if not args.target.endswith("-apple-darwin"):
         destination.with_suffix(".sha256").write_text(
             hashlib.sha256(destination.read_bytes()).hexdigest() + "\n", encoding="ascii"
