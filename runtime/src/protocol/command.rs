@@ -331,8 +331,7 @@ pub enum Command {
         session_id: String,
         expected_runtime_incarnation_id: String,
         user_ids: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        expected_user_ids: Option<Vec<String>>,
+        expected_user_ids: Vec<String>,
     },
     #[serde(rename = "session.leave")]
     LeaveSession {

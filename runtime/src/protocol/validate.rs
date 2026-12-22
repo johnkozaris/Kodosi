@@ -712,9 +712,7 @@ impl Command {
                 ..
             } => {
                 validate_participants(user_ids)?;
-                if let Some(expected) = expected_user_ids {
-                    validate_participants(expected)?;
-                }
+                validate_participants(expected_user_ids)?;
             }
             Self::Resize { identity, .. } => identity.validate()?,
             Self::Focus {

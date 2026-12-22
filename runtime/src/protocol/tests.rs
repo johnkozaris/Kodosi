@@ -89,7 +89,6 @@ pub(crate) fn commands() -> Vec<Value> {
         json!({"type":"app.look","requestId":ID,"look":"light"}),
         json!({"type":"screen.status","requestId":ID}),
         json!({"type":"screen.allow","requestId":ID,"allowed":true}),
-        json!({"type":"session.share","requestId":ID,"sessionId":ID,"expectedRuntimeIncarnationId":ID,"userIds":[ID]}),
         json!({"type":"session.share","requestId":ID,"sessionId":ID,"expectedRuntimeIncarnationId":ID,"userIds":[ID],"expectedUserIds":[]}),
         json!({"type":"session.attachProject","requestId":ID,"sessionId":ID,"expectedRuntimeIncarnationId":ID,"projectId":null,"expectedProjectId":null,"expectedUserIds":[]}),
         json!({"type":"sharing.answer","requestId":ID,"approvalId":ID,"allow":true}),

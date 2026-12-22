@@ -606,10 +606,7 @@ impl Runtime {
                 if session.project_id.is_some() {
                     return Err(Error::Refused(shared_with_project()));
                 }
-                if expected_user_ids
-                    .as_ref()
-                    .is_some_and(|expected| !same_participants(&session.shared_with, expected))
-                {
+                if !same_participants(&session.shared_with, expected_user_ids) {
                     return Err(Error::Refused(sharing_changed()));
                 }
                 #[cfg(feature = "host")]

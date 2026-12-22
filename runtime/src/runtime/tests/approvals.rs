@@ -40,7 +40,7 @@ fn share(terminal: &RemoteSession, users: &[&str]) -> Command {
         session_id: terminal.id.to_string(),
         expected_runtime_incarnation_id: terminal.incarnation_id.to_string(),
         user_ids: users.iter().map(|user| (*user).to_owned()).collect(),
-        expected_user_ids: Some(terminal.shared_with.clone()),
+        expected_user_ids: terminal.shared_with.clone(),
     }
 }
 
@@ -675,7 +675,7 @@ async fn the_owner_is_asked_only_when_someone_new_would_get_in() {
         expected_user_ids, ..
     } = &mut resent
     {
-        *expected_user_ids = None;
+        expected_user_ids.clear();
     }
     let create = |project: Uuid| {
         let start =
@@ -1856,7 +1856,7 @@ async fn browser_scope_follows_the_last_share_even_when_the_project_update_arriv
                 session_id: id.to_string(),
                 expected_runtime_incarnation_id: incarnation.to_string(),
                 user_ids: vec!["friend".into()],
-                expected_user_ids: None,
+                expected_user_ids: vec![],
             },
         );
         assert_eq!(
@@ -1914,7 +1914,7 @@ async fn a_share_of_a_terminal_here_asks_only_once_it_can_run() {
             session_id: id.to_string(),
             expected_runtime_incarnation_id: incarnation.to_string(),
             user_ids: vec![ben.clone()],
-            expected_user_ids: Some(expected),
+            expected_user_ids: expected,
         };
         runtime.command(
             &as_client(&runtime, widening),
@@ -2087,7 +2087,7 @@ async fn another_device_shares_a_terminal_of_this_computer_but_cannot_answer_its
     let answer = caller
         .answer_call(
             json!({"type":"session.share","requestId":asked,"sessionId":session,
-            "expectedRuntimeIncarnationId":incarnation,"userIds":[Uuid::now_v7()]}),
+            "expectedRuntimeIncarnationId":incarnation,"userIds":[Uuid::now_v7()],"expectedUserIds":[]}),
         )
         .await;
     assert_eq!(

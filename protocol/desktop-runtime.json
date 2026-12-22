@@ -316,7 +316,7 @@
       },
       "session.share": {
         "expectedRuntimeIncarnationId": "string",
-        "expectedUserIds?": "[string] | null",
+        "expectedUserIds": "[string]",
         "requestId": "string",
         "sessionId": "string",
         "userIds": "[string]"

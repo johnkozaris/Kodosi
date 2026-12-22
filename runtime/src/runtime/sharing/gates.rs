@@ -172,13 +172,8 @@ impl Runtime {
         let Some(terminal) = self.owned_terminal(id) else {
             return Ok(Vec::new());
         };
-        let expected = expected_user_ids.as_deref();
-        let known = self.hosts(&id) || expected.is_some();
-        let kept = |user: &String| {
-            known
-                && terminal.shared_with.contains(user)
-                && expected.is_none_or(|expected| expected.contains(user))
-        };
+        let kept =
+            |user: &String| terminal.shared_with.contains(user) && expected_user_ids.contains(user);
         Ok(user_ids
             .iter()
             .filter(|user| user.as_str() != me && !kept(user))

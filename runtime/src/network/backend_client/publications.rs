@@ -206,7 +206,7 @@ impl BackendClient {
         &self,
         id: Uuid,
         incarnation: Uuid,
-        reviewed: Option<BTreeSet<String>>,
+        reviewed: BTreeSet<String>,
         users: BTreeSet<String>,
     ) -> Result<()> {
         let credentials = self.credentials()?;
@@ -225,9 +225,7 @@ impl BackendClient {
         if info.project_id.is_some() || current.project_id.is_some() {
             return Err(Error::Text(crate::runtime::shared_with_project()));
         }
-        if reviewed
-            .as_ref()
-            .is_some_and(|expected| *expected != info.shared_with)
+        if reviewed != info.shared_with
             || !info
                 .shared_with
                 .iter()
