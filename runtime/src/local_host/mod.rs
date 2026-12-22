@@ -69,6 +69,23 @@ struct Welcome {
     refusal: Option<Refusal>,
 }
 
+impl Welcome {
+    fn refusal(reason: impl Into<String>) -> Self {
+        Self {
+            version: VERSION,
+            error: Some(reason.into()),
+            ..Self::default()
+        }
+    }
+
+    fn refused(error: &Error) -> Self {
+        Self {
+            refusal: Refusal::of(error),
+            ..Self::refusal(error.to_string())
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Refusal {

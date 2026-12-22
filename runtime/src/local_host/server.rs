@@ -174,20 +174,14 @@ async fn serve_connection(
             .await
             .map_err(|_| Error::Invalid("local handshake timed out".into()))??;
     if hello.root != root {
-        let refusal = Welcome {
-            version: VERSION,
-            error: Some("local runtime data-root mismatch".into()),
-            ..Welcome::default()
-        };
+        let refusal = Welcome::refusal("local runtime data-root mismatch");
         return write_json(&mut stream, &refusal).await;
     }
     if hello.version != VERSION {
         let refusal = Welcome {
-            version: VERSION,
-            error: Some("local runtime protocol mismatch".into()),
             host: Some(host),
             terminals: local_sessions(&runtime.snapshot().await?),
-            ..Welcome::default()
+            ..Welcome::refusal("local runtime protocol mismatch")
         };
         write_json(&mut stream, &refusal).await?;
         let request = tokio::time::timeout(
@@ -229,15 +223,7 @@ async fn serve_connection(
     };
     let subscription = match subscription {
         Ok(value) => value,
-        Err(error) => {
-            let refusal = Welcome {
-                version: VERSION,
-                error: Some(error.to_string()),
-                refusal: Refusal::of(&error),
-                ..Welcome::default()
-            };
-            return write_json(&mut stream, &refusal).await;
-        }
+        Err(error) => return write_json(&mut stream, &Welcome::refused(&error)).await,
     };
     let connection = subscription.connection_id;
     let result = async {
@@ -359,15 +345,7 @@ async fn serve_video(
 ) -> Result<()> {
     let watch = match runtime.watch_video(pipe).await {
         Ok(watch) => watch,
-        Err(error) => {
-            let refusal = Welcome {
-                version: VERSION,
-                error: Some(error.to_string()),
-                refusal: Refusal::of(&error),
-                ..Welcome::default()
-            };
-            return write_json(&mut stream, &refusal).await;
-        }
+        Err(error) => return write_json(&mut stream, &Welcome::refused(&error)).await,
     };
     write_json(
         &mut stream,
