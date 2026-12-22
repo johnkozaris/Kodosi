@@ -37,12 +37,11 @@ public sealed class PushTokens(KodosiDbContext db, PushSettings settings)
             FROM (
                 SELECT hashtext({token}) AS lock_id
                 UNION
-                SELECT hashtext(CASE WHEN "Platform" = 'apns' THEN lower("Token") ELSE "Token" END)
-                FROM push_tokens WHERE "DeviceId" = {deviceId}
+                SELECT hashtext("Token") FROM push_tokens WHERE "DeviceId" = {deviceId}
                 ORDER BY lock_id
             ) claims
             """, ct);
-        await Claims(platform, token).Where(x => x.DeviceId != deviceId).ExecuteDeleteAsync(ct);
+        await db.PushTokens.Where(x => x.Token == token && x.DeviceId != deviceId).ExecuteDeleteAsync(ct);
         var kept = await db.PushTokens.SingleOrDefaultAsync(x => x.DeviceId == deviceId, ct);
         if (kept is null) db.PushTokens.Add(kept = new PushToken { DeviceId = deviceId, UserId = userId });
         kept.Platform = platform;
@@ -65,8 +64,7 @@ public sealed class PushTokens(KodosiDbContext db, PushSettings settings)
     internal Task<bool> IsCurrentAsync(PushToken token, CancellationToken ct)
     {
         // A pre-existing duplicate has no trustworthy owner until the device registers again.
-        var claims = Claims(token.Platform, token.Token);
-        return Binding(token).AnyAsync(x => !claims.Any(other => other.DeviceId != x.DeviceId), ct);
+        return Binding(token).AnyAsync(x => !db.PushTokens.Any(other => other.Token == x.Token && other.DeviceId != x.DeviceId), ct);
     }
 
     internal Task RemoveAsync(PushToken token, CancellationToken ct) => Binding(token).ExecuteDeleteAsync(ct);
@@ -80,11 +78,6 @@ public sealed class PushTokens(KodosiDbContext db, PushSettings settings)
     private IQueryable<PushToken> Binding(PushToken token) =>
         Active(token.UserId).Where(x => x.DeviceId == token.DeviceId && x.Token == token.Token
             && x.Platform == token.Platform && x.Environment == token.Environment);
-
-    private IQueryable<PushToken> Claims(string platform, string token) =>
-        platform == "apns"
-            ? db.PushTokens.Where(x => x.Token == token || x.Platform == "apns" && x.Token.ToLower() == token.ToLowerInvariant())
-            : db.PushTokens.Where(x => x.Token == token);
 
     private static (string Platform, string Token, string? Environment) Checked(Registration registration) => registration switch
     {
