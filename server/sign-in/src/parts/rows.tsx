@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { say } from "../login/i18n";
 import { cn } from "./cn";
@@ -92,8 +93,8 @@ export function PasswordRow({ end, ...field }: FieldProps) {
             aria-label={say(shown ? "kdsHidePassword" : "kdsShowPassword")}
             aria-pressed={shown}
             onClick={() => {
-              setShown((now) => !now);
-              requestAnimationFrame(() => input.current?.focus());
+              flushSync(() => setShown(!shown));
+              input.current?.focus();
             }}
             className={rowButton}
           >
