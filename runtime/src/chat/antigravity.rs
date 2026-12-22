@@ -954,8 +954,6 @@ impl Agent for Antigravity {
         closed
     }
 
-    fn back(&mut self, _: &mut Chat) {}
-
     fn is_linked(&self) -> bool {
         self.linked
     }

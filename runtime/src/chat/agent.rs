@@ -29,7 +29,7 @@ pub(super) trait Agent: Send {
 
     fn lost(&mut self, chat: &mut Chat) -> Vec<String>;
 
-    fn back(&mut self, chat: &mut Chat);
+    fn back(&mut self, _chat: &mut Chat) {}
 
     fn relinked(&mut self, _chat: &mut Chat) {}
 
