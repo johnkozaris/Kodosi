@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use shared_browser::Driver;
+use shared_browser::{Dialog, DialogKind, Driver};
 use uuid::Uuid;
 
 use super::{BrowserDoingKind, CanvasAnswer, cut};
@@ -225,10 +225,14 @@ pub(super) struct History {
 }
 
 impl History {
-    pub(super) fn since_use(&mut self, used: Option<Instant>) -> Option<u64> {
-        let previous = self.command_at.replace(Instant::now());
-        used.filter(|used| previous.is_none_or(|command| *used > command))
+    /// The seconds since a person used the browser, if that was after the last command.
+    pub(super) fn since_use(&self, used: Option<Instant>) -> Option<u64> {
+        used.filter(|used| self.command_at.is_none_or(|command| *used > command))
             .map(|used| used.elapsed().as_secs())
+    }
+
+    pub(super) fn begin(&mut self) {
+        self.command_at = Some(Instant::now());
     }
 
     pub(super) fn format_answer(
@@ -267,6 +271,23 @@ impl History {
 pub(super) struct Run {
     pub(super) code: i32,
     pub(super) output: String,
+}
+
+/// agent-browser learns of a question only while it is attached to the page, and waits half a minute without it.
+pub(super) fn blocked(dialog: &Dialog, command: &str, person: bool) -> CanvasAnswer {
+    let words = match dialog.kind {
+        DialogKind::Beforeunload => "Leave this page? Changes that someone made are not saved.",
+        _ => &dialog.message,
+    };
+    let answer = "`dialog accept` or `dialog dismiss`";
+    let text = if person {
+        format!(
+            "✗ A person is using the page, and it asks them: \"{words}\" Leave the answer to them, then retry `{command}`. Use {answer} only if they ask you to."
+        )
+    } else {
+        format!("✗ The page asks: \"{words}\" Use {answer}, then retry `{command}`.")
+    };
+    CanvasAnswer::Text { text, code: 1 }
 }
 
 pub(super) fn refused_error(refused: &str) -> Text {
@@ -523,6 +544,8 @@ fn agent_browser_command(binary: &Path, sockets: &Path) -> tokio::process::Comma
         .env("AGENT_BROWSER_SOCKET_DIR", sockets)
         .env("AGENT_BROWSER_IDLE_TIMEOUT_MS", DAEMON_IDLE_MS)
         .env("AGENT_BROWSER_NO_VERSION_CHECK", "1")
+        // Without this it accepts every alert and every page that asks to stay, also when a person closes that page.
+        .env("AGENT_BROWSER_NO_AUTO_DIALOG", "1")
         .stdin(Stdio::null())
         .kill_on_drop(true);
     kodosi_os::process::without_terminal(command.as_std_mut());
@@ -577,6 +600,11 @@ impl<'a> BrowserCommand<'a> {
             operand,
             doing,
         }
+    }
+
+    /// Whether the command needs an answer to the page's question first.
+    pub(super) fn needs_page(&self) -> bool {
+        !matches!(self.name, "" | "close" | "dialog" | "session" | "tab")
     }
 
     pub(super) fn acting(&self) -> bool {

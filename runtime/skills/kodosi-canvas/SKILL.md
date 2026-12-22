@@ -98,6 +98,9 @@ first use).
   without focusing the canvas).
 - `kodosi browser upload @e4 report.pdf`: attaches a file to a file input. Downloads save into this
   session's working directory and appear on the canvas automatically.
+- A page's alert, its question, or its unsaved changes when you leave hold the page until someone
+  answers. The people here see it on the canvas. Leave it to them when they caused it. Otherwise use
+  `kodosi browser dialog accept` or `kodosi browser dialog dismiss`.
 - The browser sleeps after 10 minutes idle and wakes up with existing logins intact.
 - If a page needs the user (sign-in, 2FA, a CAPTCHA, or a step only they should take, such as
   paying), highlight the control with `kodosi browser highlight @e2` (or run `kodosi show browser`)

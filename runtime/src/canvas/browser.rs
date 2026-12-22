@@ -15,7 +15,7 @@ use super::{
     BrowserAct, BrowserAction, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState,
     BrowserTab, CanvasAnswer, CanvasBrowser, PipeEnds,
     browser_agent::{
-        AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, box_arguments, refused,
+        AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, blocked, box_arguments, refused,
         refused_error,
     },
     cut,
@@ -386,10 +386,15 @@ impl Browser {
         agent: Option<String>,
     ) -> Result<CanvasAnswer, Text> {
         let command = BrowserCommand::parse(arguments);
+        let used = history.since_use(window.used_at());
+        let asked = window.state().borrow().dialog.clone();
+        if let Some(dialog) = asked.filter(|_| command.needs_page()) {
+            return Ok(blocked(&dialog, command.name, used.is_some()));
+        }
+        history.begin();
         let acting = command.acting();
         window.driven(acting).await;
         let driver = window.driver();
-        let used = history.since_use(window.used_at());
         let agent = agent.unwrap_or_else(|| "The agent".to_owned());
         if command.name == "highlight" {
             let json = arguments
