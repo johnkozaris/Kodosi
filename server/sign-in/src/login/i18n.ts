@@ -2081,6 +2081,11 @@ export function nameLabel(realm: {
   return say(realm.registrationEmailAsUsername ? "kdsEmail" : "kdsUsernameOrEmail");
 }
 
+/** What a text's length must be. Either end can be 0, which is none. */
+export function sayLength(min: number, max: number): string {
+  return max > 0 ? say("kdsBadLength", min, max) : say("kdsTooShort", min);
+}
+
 const FIELDS: Record<string, Key> = {
   firstName: "kdsFirstName",
   lastName: "kdsLastName",
@@ -2088,10 +2093,10 @@ const FIELDS: Record<string, Key> = {
   username: "kdsUsername",
 };
 
-/** The label of a field of a person's profile. A realm can have fields of its own. */
-export function fieldLabel(name: string, label: string): string {
+/** Our word for a field that every profile has. A realm can have fields of its own. */
+export function fieldLabel(name: string): string | undefined {
   const key = FIELDS[name];
-  return key ? say(key) : sayKey(label);
+  return key && say(key);
 }
 
 /** Whether a text of Keycloak is the message with this key. */

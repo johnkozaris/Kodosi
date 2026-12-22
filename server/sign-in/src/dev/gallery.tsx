@@ -1,8 +1,7 @@
 import { createGetKcContextMock } from "keycloakify/login/KcContext";
 import { useEffect } from "react";
 
-import { Account } from "../account/account";
-import type { AccountService } from "../account/service";
+import { startAccount } from "../account/start";
 import { CARRY_KEY } from "../frame/carry-storage";
 import { themeNames } from "../kc.gen";
 import { dropCode, keepCode } from "../login/device";
@@ -38,7 +37,6 @@ interface Scene {
   code?: boolean;
   tail?: string;
   attributes?: Record<string, unknown>;
-  account?: string;
 }
 
 const refused = (field: string, text: string) => ({
@@ -490,25 +488,13 @@ const SCENES: Record<string, Scene> = {
     },
   },
   other: { page: "login-x509-info.ftl" },
-  account: { page: "info.ftl", account: "full" },
-  "account-new": { page: "info.ftl", account: "new" },
-  "account-down": { page: "info.ftl", account: "down" },
+  account: { page: "info.ftl" },
+  "account-new": { page: "info.ftl" },
+  "account-down": { page: "info.ftl" },
 };
-
-let sample: Promise<AccountService> | undefined;
 
 const language = new URLSearchParams(location.search).get("lang") ?? "en";
 const lang = language === "en" ? "" : `&lang=${language}`;
-
-function openSample(): Promise<AccountService> {
-  const query = new URLSearchParams(location.search);
-  const scene = SCENES[query.get("scene") ?? ""];
-  const bare = query.has("bare") ? "&bare=1" : "";
-  sample ??= Promise.resolve(
-    sampleAccount(scene?.account ?? "", (target) => `?scene=${target}${bare}${lang}`),
-  );
-  return sample;
-}
 
 function Sheet({ names }: { names: string[] }) {
   sessionStorage.removeItem(CARRY_KEY);
@@ -570,8 +556,10 @@ export function Gallery() {
 
   return (
     <>
-      {scene.account ? (
-        <Account kcContext={{ ...sampleContext(), locale: language }} open={openSample} />
+      {name.startsWith("account") ? (
+        startAccount(sampleContext(language), () =>
+          sampleAccount(name, () => location.assign(to("info"))),
+        )
       ) : (
         <KcPage kcContext={kcContext} />
       )}

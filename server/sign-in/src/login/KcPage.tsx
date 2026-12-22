@@ -26,9 +26,11 @@ export default function KcPage({ kcContext }: { kcContext: KcContext }) {
   const Shown = (first[kcContext.pageId] ?? MorePages) as ComponentType<KcContext>;
   return (
     <Opening
-      problem={say("kdsErrorTitle")}
-      action={say("kdsBackToSignIn")}
-      href={kcContext.url.loginRestartFlowUrl || kcContext.url.loginUrl}
+      recovery={() => ({
+        problem: say("kdsErrorTitle"),
+        action: say("kdsBackToSignIn"),
+        href: kcContext.url.loginRestartFlowUrl || kcContext.url.loginUrl,
+      })}
     >
       <Here value={kcContext}>
         <Shown {...kcContext} />

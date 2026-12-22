@@ -9,7 +9,7 @@ import { Avatar } from "../../parts/person";
 import { composingKey, Go, rule, SignOutOthers, TextRow } from "../../parts/rows";
 import { CancelAction, QuietButton, QuietLink } from "../../parts/text";
 import { askOnPress, PersonCheckRow, usePersonCheck } from "../captcha";
-import { fieldLabel, say, sayKey } from "../i18n";
+import { fieldLabel, say, sayKey, sayLength } from "../i18n";
 import type { Page } from "../KcContext";
 import { NewPassword } from "../new-password";
 import { Stage } from "../stage";
@@ -77,9 +77,7 @@ function problemOf(attribute: Attribute, value: string): string | null {
   if (breaksPattern(attribute, typed)) return patternWords(attribute);
   const min = Number(length?.min ?? 0);
   const max = Number(length?.max ?? 0);
-  if (typed.length < min || (max > 0 && typed.length > max))
-    return max > 0 ? say("kdsBadLength", min, max) : say("kdsTooShort", min);
-  return null;
+  return typed.length < min || (max > 0 && typed.length > max) ? sayLength(min, max) : null;
 }
 
 function PersonChip({
@@ -333,7 +331,7 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
                   key={field}
                   id={field}
                   name={field}
-                  label={fieldLabel(field, attribute.displayName ?? field)}
+                  label={fieldLabel(field) ?? sayKey(attribute.displayName ?? field)}
                   type={annotations.inputType?.replace("html5-", "") ?? "text"}
                   value={values[field]}
                   onChange={(event) => change(field, event.target.value)}

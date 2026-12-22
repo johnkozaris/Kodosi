@@ -7,7 +7,7 @@ export type KcContext = {
   authServerUrl: string;
   clientId: string;
   locale: string;
-  supportedLocales?: Record<string, string>;
+  supportedLocales: Record<string, string>;
   realm: {
     name: string;
     registrationEmailAsUsername: boolean;
@@ -17,7 +17,8 @@ export type KcContext = {
   referrerName?: string;
   referrer_uri?: string;
   isLinkedAccountsEnabled: boolean;
-  isViewApplicationsEnabled?: boolean;
+  isViewApplicationsEnabled: boolean;
   deleteAccountAllowed: boolean;
-  msgJSON?: string;
+  /** Keycloak's own words for this page, as JSON. */
+  msgJSON: string;
 };
