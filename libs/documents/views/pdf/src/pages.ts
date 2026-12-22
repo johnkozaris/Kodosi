@@ -1,3 +1,4 @@
+import { element } from "@documents/client";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Page, Rect } from "./file";
 
@@ -100,16 +101,14 @@ export class Pages {
 
   private add(page: Page): void {
     const [width, height] = sizeOf(page);
-    const element = document.createElement("div");
-    element.className = "pdf-page";
-    element.dataset.page = page.id;
-    element.style.width = `calc(var(--zoom) * ${width * ACTUAL}px)`;
-    element.style.height = `calc(var(--zoom) * ${height * ACTUAL}px)`;
-    const layer = element.appendChild(document.createElement("div"));
-    layer.className = "pdf-layer";
+    const layer = element("div", "pdf-layer");
+    const box = element("div", "pdf-page", layer);
+    box.dataset.page = page.id;
+    box.style.width = `calc(var(--zoom) * ${width * ACTUAL}px)`;
+    box.style.height = `calc(var(--zoom) * ${height * ACTUAL}px)`;
     const state = { layered: false, scale: undefined, near: false };
-    this.drawings.set(page.id, { id: page.id, element, layer, ...state });
-    this.visible.observe(element);
+    this.drawings.set(page.id, { id: page.id, element: box, layer, ...state });
+    this.visible.observe(box);
   }
 
   private async open(bytes: Promise<Uint8Array>, worker: pdfjs.PDFWorker): Promise<void> {
@@ -210,8 +209,8 @@ export class Pages {
     return { top: Math.max(area.top, 0), bottom: Math.min(area.bottom, window.innerHeight) };
   }
 
-  private inView({ element }: Drawing): boolean {
-    const box = element.getBoundingClientRect();
+  private inView(drawing: Drawing): boolean {
+    const box = drawing.element.getBoundingClientRect();
     const view = this.view();
     return box.bottom > view.top && box.top < view.bottom;
   }
@@ -246,8 +245,7 @@ export class Pages {
 
   private async drawLayers(drawing: Drawing, page: pdfjs.PDFPageProxy): Promise<void> {
     const viewport = page.getViewport({ scale: ACTUAL });
-    const text = document.createElement("div");
-    text.className = "textLayer";
+    const text = element("div", "textLayer");
     text.style.setProperty("--total-scale-factor", `calc(var(--zoom) * ${ACTUAL})`);
     drawing.element.insertBefore(text, drawing.layer);
     const textContentSource = page.streamTextContent();
@@ -305,8 +303,8 @@ export class Pages {
     const middle = area.top + area.height / 2;
     let nearest: string | undefined;
     let distance = Number.POSITIVE_INFINITY;
-    for (const { id, element } of this.drawings.values()) {
-      const box = element.getBoundingClientRect();
+    for (const [id, drawing] of this.drawings) {
+      const box = drawing.element.getBoundingClientRect();
       const away = Math.max(0, box.top - middle, middle - box.bottom);
       if (away >= distance) continue;
       distance = away;

@@ -1,5 +1,6 @@
 import type { ClosedReason, Peer } from "@documents/contract";
 import { say } from "@documents/words";
+import { button, element } from "./element";
 
 const PEOPLE_COLORS = ["#3c8db5", "#8573d1", "#2f92a3", "#c2659a", "#b58428", "#b362b6", "#607fcc"];
 const HASH_START = 0xcbf29ce484222325n;
@@ -26,21 +27,17 @@ function initialsOf(name: string): string {
 }
 
 export class Status {
-  readonly element = document.createElement("div");
-  private readonly state = document.createElement("output");
-  private readonly people = document.createElement("div");
+  private readonly state = element("output", "document-state");
+  private readonly people = element("div", "document-peers");
+  readonly element = element("div", "document-status", this.state, this.people);
   private readonly root: HTMLElement;
   private readonly marks = new Map<string, { name: string; person: string; mark: HTMLElement }>();
   private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  private readonly notice = document.createElement("div");
+  private readonly notice = element("div", "");
 
   constructor(root: HTMLElement) {
     this.root = root;
-    this.element.className = "document-status";
-    this.state.className = "document-state";
-    this.people.className = "document-peers";
-    this.notice.setAttribute("role", "status");
-    this.element.append(this.state, this.people);
+    this.notice.role = "status";
   }
 
   peers(peers: readonly Peer[]): void {
@@ -53,12 +50,12 @@ export class Status {
     for (const { id, person, name } of peers) {
       const existing = this.marks.get(id);
       if (existing?.name === name && existing.person === person) continue;
-      const mark = existing?.mark ?? this.people.appendChild(document.createElement("span"));
+      const mark = existing?.mark ?? this.people.appendChild(element("span", ""));
       const agent = id.startsWith("agent-");
       mark.className = agent ? "document-peer document-agent" : "document-peer";
       mark.role = "img";
       mark.title = agent ? say("Agent · {name}", { name }) : name;
-      mark.setAttribute("aria-label", mark.title);
+      mark.ariaLabel = mark.title;
       mark.textContent = initialsOf(name);
       mark.style.background = colorOf(person);
       this.marks.set(id, { name, person, mark });
@@ -112,21 +109,14 @@ export class Status {
   }
 
   kept(text: string): void {
-    const notice = this.root.appendChild(document.createElement("div"));
-    notice.className = "document-kept";
-    const words = notice.appendChild(document.createElement("p"));
-    words.textContent = text
+    const words = text
       ? say("Some of your edits no longer fit the file. Here is what you wrote:")
       : say("Some of your edits no longer fit the file.");
-    if (text) {
-      const kept = notice.appendChild(document.createElement("div"));
-      kept.className = "document-kept-text";
-      kept.textContent = text;
-    }
-    const close = notice.appendChild(document.createElement("button"));
-    close.type = "button";
-    close.textContent = say("Close");
+    const kept = text ? [element("div", "document-kept-text", text)] : [];
+    const close = button("", say("Close"));
+    const notice = element("div", "document-kept", element("p", "", words), ...kept, close);
     close.addEventListener("click", () => notice.remove());
+    this.root.append(notice);
   }
 }
 

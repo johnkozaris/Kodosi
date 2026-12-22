@@ -1,4 +1,4 @@
-import { type Client, colorOf, opensLink, showPicture } from "@documents/client";
+import { type Client, colorOf, element, opensLink, showPicture } from "@documents/client";
 import type { Peer } from "@documents/contract";
 import Konva from "konva";
 import type { Node as ProseNode } from "prosemirror-model";
@@ -44,8 +44,8 @@ function widthOf(font: string, text: string): number {
 
 /** A slide, drawn on a canvas. */
 export class Stage {
-  readonly element = document.createElement("div");
-  private readonly canvas = document.createElement("div");
+  private readonly canvas = element("div", "");
+  readonly element = element("div", "slides-stage", this.canvas);
   private readonly scene: Scene;
   private readonly client: Client;
   private readonly pictures = new Map<string, Promise<HTMLImageElement | undefined>>();
@@ -58,9 +58,7 @@ export class Stage {
   constructor(scene: Scene, client: Client, resized: () => void) {
     this.scene = scene;
     this.client = client;
-    this.element.className = "slides-stage";
     this.element.tabIndex = 0;
-    this.element.append(this.canvas);
     new ResizeObserver(() => {
       this.fit();
       resized();
@@ -121,7 +119,7 @@ export class Stage {
     const width = pixels(deck.width);
     const height = pixels(deck.height);
     const stage = new Konva.Stage({
-      container: this.canvas as HTMLDivElement,
+      container: this.canvas,
       width: width * scale,
       height: height * scale,
       scaleX: scale,

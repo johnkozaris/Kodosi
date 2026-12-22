@@ -1,3 +1,4 @@
+import { element } from "@documents/client";
 import type { LiveText } from "@documents/text";
 import type { EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
@@ -10,8 +11,8 @@ export class Writing {
   readonly slide: string;
   readonly shape: string;
   readonly text: LiveText;
-  private readonly holder = document.createElement("div");
   private readonly rules = document.createElement("style");
+  private readonly holder = element("div", "slides-text", this.rules);
   private readonly view: EditorView;
 
   constructor(
@@ -24,8 +25,6 @@ export class Writing {
     this.slide = slide;
     this.shape = shape;
     this.text = text;
-    this.holder.className = "slides-text";
-    this.holder.append(this.rules);
     over.append(this.holder);
     this.view = new EditorView(this.holder, {
       state: text.state,

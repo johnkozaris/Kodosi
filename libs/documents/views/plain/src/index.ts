@@ -1,5 +1,5 @@
 import { Bar, Zoom } from "@documents/bar";
-import { type Area, areaOf, type Client, type Pictures, settled } from "@documents/client";
+import { type Area, areaOf, type Client, element, type Pictures, settled } from "@documents/client";
 import { historyKeys, type Opened, SharedText } from "@documents/text";
 import { say } from "@documents/words";
 import { Node as ProseNode } from "prosemirror-model";
@@ -11,12 +11,11 @@ import "./plain.css";
 
 class PlainEditor extends SharedText<{ doc: unknown }> implements Pictures {
   protected readonly bar: Bar;
-  protected readonly holder = document.createElement("div");
+  protected readonly holder = element("div", "document-page plain-page");
   private areas: Area[] = [];
 
   constructor(root: HTMLElement, client: Client) {
     super(root, client);
-    this.holder.className = "document-page plain-page";
     const zoom = new Zoom({
       area: this.holder,
       inset: 0,

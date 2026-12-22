@@ -1,3 +1,4 @@
+import { element } from "@documents/client";
 import type { Rect } from "./file";
 import { boxOf, cover, type Point } from "./layer";
 import type { Sheet } from "./pages";
@@ -50,8 +51,7 @@ export class Tools {
   }
 
   private down(event: PointerEvent): void {
-    const element = (event.target as Element).closest<HTMLElement>(".pdf-page");
-    const page = element?.dataset.page;
+    const page = (event.target as Element).closest<HTMLElement>(".pdf-page")?.dataset.page;
     if (!page) return;
     this.does.pressed(page);
     const sheet = this.does.sheetOf(page);
@@ -62,8 +62,7 @@ export class Tools {
     } else if (this.tool === "redact") {
       event.preventDefault();
       this.area.setPointerCapture(event.pointerId);
-      const box = sheet.element.appendChild(document.createElement("div"));
-      box.className = "pdf-redaction";
+      const box = sheet.element.appendChild(element("div", "pdf-redaction"));
       this.drag = { pointer: event.pointerId, sheet, from: at, box };
     }
   }
@@ -93,8 +92,8 @@ export class Tools {
 }
 
 /** Where on the page this is, in pixels at its actual size. */
-function pointOf({ element, viewport }: Sheet, event: PointerEvent): Point {
-  const box = element.getBoundingClientRect();
-  const scale = box.width / (viewport?.width || box.width);
+function pointOf(sheet: Sheet, event: PointerEvent): Point {
+  const box = sheet.element.getBoundingClientRect();
+  const scale = box.width / (sheet.viewport?.width || box.width);
   return [(event.clientX - box.left) / scale, (event.clientY - box.top) / scale];
 }

@@ -4,6 +4,7 @@ import {
   areaOf,
   type Client,
   type Editor,
+  element,
   followLink,
   type Group,
   Outbox,
@@ -68,9 +69,7 @@ class PptxEditor implements Editor, Pictures, Scene {
     );
     this.stage = new Stage(this, client, () => this.placeWriting());
     this.stage.element.addEventListener("keydown", (event) => this.key(event));
-    const body = document.createElement("div");
-    body.className = "slides-body";
-    body.append(this.list.element, this.stage.element);
+    const body = element("div", "slides-body", this.list.element, this.stage.element);
     root.append(this.bar.element, body);
   }
 

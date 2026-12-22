@@ -13,6 +13,7 @@ import {
   areaOf,
   type Client,
   type Editor,
+  element,
   type Group,
   Outbox,
   type Person,
@@ -52,7 +53,7 @@ class PdfEditor implements Editor, Pictures, Desk {
   people: readonly Peer[] = [];
   canEdit = false;
   private readonly client: Client;
-  private readonly area = document.createElement("div");
+  private readonly area = element("div", "document-page pdf-pages");
   private readonly bar: Bar;
   private readonly zoom: Zoom;
   private readonly tools: Tools;
@@ -73,7 +74,6 @@ class PdfEditor implements Editor, Pictures, Desk {
   constructor(root: HTMLElement, client: Client) {
     this.client = client;
     this.status = new Status(root);
-    this.area.className = "document-page pdf-pages";
     this.area.style.setProperty("--space", `${SPACE}px`);
     this.area.addEventListener("scroll", () => this.scrolled(), { passive: true });
     this.zoom = new Zoom({

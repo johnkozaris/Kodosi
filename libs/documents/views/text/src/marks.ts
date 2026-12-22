@@ -1,4 +1,4 @@
-import { colorOf } from "@documents/client";
+import { colorOf, element } from "@documents/client";
 import type { Peer } from "@documents/contract";
 import { sendableSteps } from "prosemirror-collab";
 import type { Node as ProseNode } from "prosemirror-model";
@@ -48,13 +48,11 @@ interface Peers {
 const peerKey = new PluginKey<Peers>("peers");
 
 function caretFor(name: string, color: string): HTMLElement {
-  const caret = document.createElement("span");
-  caret.className = "peer-caret";
-  caret.style.color = color;
-  caret.setAttribute("aria-hidden", "true");
-  const label = caret.appendChild(document.createElement("span"));
-  label.textContent = name;
+  const label = element("span", "", name);
   label.style.background = color;
+  const caret = element("span", "peer-caret", label);
+  caret.style.color = color;
+  caret.ariaHidden = "true";
   return caret;
 }
 

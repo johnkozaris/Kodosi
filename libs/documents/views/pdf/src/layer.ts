@@ -1,4 +1,4 @@
-import { colorOf } from "@documents/client";
+import { button, colorOf, element } from "@documents/client";
 import type { Peer } from "@documents/contract";
 import type { PageViewport } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { Note, Place, Rect } from "./file";
@@ -21,18 +21,18 @@ export function boxOf([x, y]: Point, [toX, toY]: Point): Rect {
   return [Math.min(x, toX), Math.min(y, toY), Math.max(x, toX), Math.max(y, toY)];
 }
 
-/** Puts an element over a box of the page, given in pixels at its actual size. */
-export function cover(element: HTMLElement, viewport: PageViewport, box: Rect): void {
+/** Puts a mark over a box of the page, given in pixels at its actual size. */
+export function cover({ style }: HTMLElement, viewport: PageViewport, box: Rect): void {
   const [left, top, right, bottom] = box;
-  element.style.left = `${(left / viewport.width) * 100}%`;
-  element.style.top = `${(top / viewport.height) * 100}%`;
-  element.style.width = `${((right - left) / viewport.width) * 100}%`;
-  element.style.height = `${((bottom - top) / viewport.height) * 100}%`;
+  style.left = `${(left / viewport.width) * 100}%`;
+  style.top = `${(top / viewport.height) * 100}%`;
+  style.width = `${((right - left) / viewport.width) * 100}%`;
+  style.height = `${((bottom - top) / viewport.height) * 100}%`;
 }
 
-function place(element: HTMLElement, viewport: PageViewport, [x, y, toX, toY]: Rect): void {
+function place(mark: HTMLElement, viewport: PageViewport, [x, y, toX, toY]: Rect): void {
   const from = viewport.convertToViewportPoint(x, y) as Point;
-  cover(element, viewport, boxOf(from, viewport.convertToViewportPoint(toX, toY) as Point));
+  cover(mark, viewport, boxOf(from, viewport.convertToViewportPoint(toX, toY) as Point));
 }
 
 export function drawLayer(sheet: Sheet, desk: Desk): void {
@@ -48,8 +48,7 @@ export function drawLayer(sheet: Sheet, desk: Desk): void {
 
 function drawLink({ layer }: Sheet, viewport: PageViewport, link: Annotation, desk: Desk): void {
   if (!link.url && !link.dest) return;
-  const mark = layer.appendChild(document.createElement("a"));
-  mark.className = "pdf-link";
+  const mark = layer.appendChild(element("a", "pdf-link"));
   place(mark, viewport, link.rect);
   if (link.url) {
     mark.href = link.url;
@@ -119,9 +118,7 @@ export function drawNotes(sheet: Sheet, desk: Desk): void {
   if (!viewport) return;
   for (const mark of layer.querySelectorAll(".pdf-note")) mark.remove();
   for (const [id, note] of desk.notesOn(page)) {
-    const mark = layer.appendChild(document.createElement("button"));
-    mark.type = "button";
-    mark.className = "pdf-note";
+    const mark = layer.appendChild(button("pdf-note"));
     mark.title = note.author ? `${note.author}: ${note.text}` : note.text;
     mark.dataset.note = id;
     if (note.color) mark.style.background = `#${note.color}66`;
@@ -143,12 +140,10 @@ export function drawPeople({ id: page, layer }: Sheet, desk: Desk): void {
   }
   const here = desk.people.filter((peer) => placeOf(peer)?.page === page);
   if (here.length === 0) return;
-  const people = layer.appendChild(document.createElement("div"));
-  people.className = "pdf-people";
-  for (const { name, person } of here) {
-    const mark = people.appendChild(document.createElement("span"));
-    mark.className = "pdf-peer";
-    mark.textContent = name;
+  const people = here.map(({ name, person }) => {
+    const mark = element("span", "pdf-peer", name);
     mark.style.background = colorOf(person);
-  }
+    return mark;
+  });
+  layer.append(element("div", "pdf-people", ...people));
 }

@@ -3,6 +3,7 @@ import {
   type Area,
   areaOf,
   type Client,
+  element,
   followLink,
   type Person,
   type Pictures,
@@ -16,7 +17,7 @@ import { type Command, Plugin } from "prosemirror-state";
 import type { EditorView, NodeView } from "prosemirror-view";
 import { DocxBar } from "./bar";
 import * as commands from "./commands";
-import { PAGE_GAP, pages } from "./pages";
+import { PAGE_GAP, Pages } from "./pages";
 import { fitsPastes, writablePicture } from "./paste";
 import { picture, schema } from "./schema";
 import { type DocxView, pageSize, styleSheet } from "./styles";
@@ -28,8 +29,6 @@ interface Snapshot {
 }
 
 const PAGE_INSET = 16;
-const MOST_PAUSES = 30;
-const PAUSE_MS = 100;
 
 /** Every block has a name of its own, also one that was split, pasted or typed. */
 function blockIds(): Plugin {
@@ -47,18 +46,6 @@ function blockIds(): Plugin {
       return tr.docChanged ? tr : null;
     },
   });
-}
-
-/** Shows a picture of the file once its bytes are here. */
-function pictureView(node: ProseNode, client: Client): NodeView {
-  const { dom } = DOMSerializer.renderSpec(document, picture(node));
-  client
-    .asset(node.attrs.asset)
-    .then((bytes) => showPicture(dom as HTMLImageElement, bytes))
-    .catch((error) => {
-      if (dom.isConnected) console.error(error);
-    });
-  return { dom };
 }
 
 /** A key makes its change, and never what the browser would do with it. */
@@ -90,22 +77,22 @@ function keysFor(design: DocxView): Record<string, Command> {
 
 class DocxEditor extends SharedText<Snapshot> implements Pictures {
   protected readonly bar: DocxBar;
-  protected readonly holder = document.createElement("div");
+  protected readonly holder = element("div", "docx-sheet");
   private readonly root: HTMLElement;
-  private readonly page = document.createElement("div");
+  private readonly page = element("div", "document-page docx-page", this.holder);
   private readonly zoom: Zoom;
   private readonly look = document.createElement("style");
   private readonly sizing = new ResizeObserver(() => this.sizeSheet());
   private scale = 1;
   private design: DocxView = { styles: null, numbering: null, page: null };
+  private pages: Pages | undefined;
   private pageAreas: Area[] = [];
+  /** Pictures that are still on their way. */
+  private readonly coming = new Set<Promise<void>>();
 
   constructor(root: HTMLElement, client: Client) {
     super(root, client);
     this.root = root;
-    this.page.className = "document-page docx-page";
-    this.holder.className = "docx-sheet";
-    this.page.append(this.holder);
     this.zoom = new Zoom({
       area: this.page,
       inset: PAGE_INSET,
@@ -123,6 +110,11 @@ class DocxEditor extends SharedText<Snapshot> implements Pictures {
     const lookOf = (block: ProseNode) => view.styles?.styles[block.attrs.style ?? ""];
     this.design = view;
     this.look.textContent = styleSheet(view);
+    const rules = {
+      keepNext: (block: ProseNode) => lookOf(block)?.keepNext === true,
+      startsPage: (block: ProseNode) => block.attrs.pageBreak || lookOf(block)?.pageBreak === true,
+    };
+    this.pages = new Pages(pageSize(view), rules, () => !this.fitted());
     return {
       doc: text,
       keys: keysFor(view),
@@ -130,17 +122,10 @@ class DocxEditor extends SharedText<Snapshot> implements Pictures {
         blockIds(),
         fitsPastes((asset) => writablePicture(client.heldAsset(asset))),
         followsLinks(({ href }) => followLink(href)),
-        pages(
-          pageSize(view),
-          {
-            keepNext: (block) => lookOf(block)?.keepNext === true,
-            startsPage: (block) => block.attrs.pageBreak || lookOf(block)?.pageBreak === true,
-          },
-          () => !this.fitted(),
-        ),
+        this.pages.plugin,
       ],
       attributes: { class: "docx-text" },
-      nodeViews: { image: (node) => pictureView(node, client) },
+      nodeViews: { image: (node) => this.imageOf(node) },
     };
   }
 
@@ -190,15 +175,26 @@ class DocxEditor extends SharedText<Snapshot> implements Pictures {
     return { width, page: Math.min(width, height) };
   }
 
+  /** Shows a picture of the file once its bytes are here. */
+  private imageOf(node: ProseNode): NodeView {
+    const { dom } = DOMSerializer.renderSpec(document, picture(node));
+    const coming = this.client
+      .asset(node.attrs.asset)
+      .then((bytes) => showPicture(dom as HTMLImageElement, bytes))
+      .catch((error) => {
+        if (dom.isConnected) console.error(error);
+      })
+      .finally(() => this.coming.delete(coming));
+    this.coming.add(coming);
+    return { dom };
+  }
+
   async pictures(): Promise<number> {
-    let last = "";
-    for (let pause = 0; pause < MOST_PAUSES; pause++) {
-      await settled(PAUSE_MS);
-      this.pageAreas = this.pagesNow();
-      const now = JSON.stringify(this.pageAreas);
-      if (now === last) break;
-      last = now;
-    }
+    await Promise.all(this.coming);
+    await settled();
+    if (this.view) this.pages?.finish(this.view);
+    await settled();
+    this.pageAreas = this.pagesNow();
     return this.pageAreas.length;
   }
 

@@ -1,4 +1,4 @@
-import { colorOf } from "@documents/client";
+import { colorOf, element } from "@documents/client";
 import type { Peer } from "@documents/contract";
 import { sheetContentViewportKeys, type Viewport } from "@univerjs/preset-sheets-core";
 import { createElement, Pencil } from "lucide";
@@ -15,14 +15,10 @@ interface Marked {
 
 /** The cells that other people chose, framed over the grid. */
 export class People {
-  readonly element = document.createElement("div");
+  readonly element = element("div", "xlsx-marks");
   private marked = new Map<string, Marked>();
   private grid: Grid | undefined;
   private waiting = 0;
-
-  constructor() {
-    this.element.className = "xlsx-marks";
-  }
 
   open(grid: Grid): void {
     this.grid = grid;
@@ -107,13 +103,11 @@ export class People {
 
 function markOf({ peer, place }: Marked): HTMLElement {
   const color = colorOf(peer.person);
-  const mark = document.createElement("div");
-  mark.className = "xlsx-mark";
-  mark.style.borderColor = color;
-  const name = mark.appendChild(document.createElement("span"));
+  const pencil = place.editing ? [createElement(Pencil, { class: "xlsx-editing" })] : [];
+  const name = element("span", "", ...pencil, peer.name);
   name.style.background = color;
-  if (place.editing) name.append(createElement(Pencil, { class: "xlsx-editing" }));
-  name.append(peer.name);
+  const mark = element("div", "xlsx-mark", name);
+  mark.style.borderColor = color;
   return mark;
 }
 

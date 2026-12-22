@@ -1,5 +1,6 @@
+import { element } from "@documents/client";
 import type { Node as ProseNode } from "prosemirror-model";
-import { Plugin, PluginKey } from "prosemirror-state";
+import { type EditorState, Plugin, PluginKey } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
 interface PageShape {
@@ -43,6 +44,7 @@ interface Hole {
 const pagesKey = new PluginKey<DecorationSet>("pages");
 export const PAGE_GAP = 16;
 const SETTLE_MS = 60;
+const MOST_PASSES = 10;
 const SAME_PIXELS = 0.5;
 
 function rowsOf(table: HTMLTableElement): HTMLTableRowElement[] {
@@ -106,12 +108,12 @@ function linesOf(
   const lines: Line[] = [];
   let forceNext = false;
   view.state.doc.forEach((block, offset, index) => {
-    const element = view.nodeDOM(offset);
-    if (!(element instanceof HTMLElement)) return;
+    const shown = view.nodeDOM(offset);
+    if (!(shown instanceof HTMLElement)) return;
     const common = { block: index, keepNext: rules.keepNext(block) };
     const leftOf = (left: number) => (left - root.left) / zoom;
-    if (element instanceof HTMLTableElement) {
-      const rows = rowsOf(element);
+    if (shown instanceof HTMLTableElement) {
+      const rows = rowsOf(shown);
       let at = offset + 1;
       block.forEach((row, _rowOffset, rowIndex) => {
         const rect = rows[rowIndex]?.getBoundingClientRect();
@@ -133,10 +135,10 @@ function linesOf(
       });
       return;
     }
-    const box = element.getBoundingClientRect();
+    const box = shown.getBoundingClientRect();
     const left = leftOf(box.left);
     const range = document.createRange();
-    range.selectNodeContents(element);
+    range.selectNodeContents(shown);
     let at = offset;
     const addLines = (last: boolean, mark?: Element) => {
       const rects = textLines(range, holes);
@@ -172,7 +174,7 @@ function linesOf(
         forceNext = false;
       }
     };
-    for (const mark of element.querySelectorAll("[data-page-break]")) {
+    for (const mark of shown.querySelectorAll("[data-page-break]")) {
       const after = view.posAtDOM(mark, 0) + 1;
       const last = after === offset + 1 + block.content.size;
       if (!last) range.setEndAfter(mark);
@@ -180,7 +182,7 @@ function linesOf(
       forceNext = true;
       if (last) return;
       at = after;
-      range.selectNodeContents(element);
+      range.selectNodeContents(shown);
       range.setStartAfter(mark);
     }
     addLines(true);
@@ -203,15 +205,15 @@ function settle(lines: readonly Line[], at: number, pageTop: number): number {
   return index > 0 && (lines[index]?.top ?? 0) > pageTop ? index : at;
 }
 
+/** Where the pages break, and the room that the last one leaves. */
 function planBreaks(
   view: EditorView,
   lines: readonly Line[],
   page: PageShape,
-  zoomedTop: number,
-): PageBreak[] {
+): { breaks: PageBreak[]; tail: number } {
   const room = page.height - page.top - page.bottom;
   const breaks: PageBreak[] = [];
-  let pageTop = zoomedTop;
+  let pageTop = page.top;
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
     if (!line) continue;
@@ -234,21 +236,13 @@ function planBreaks(
     pageTop = start.top;
     index = moved;
   }
-  const last = lines.at(-1);
-  breaks.push({
-    kind: "block",
-    position: -1,
-    end: 0,
-    height: room - ((last?.bottom ?? pageTop) - pageTop) + page.bottom,
-    left: 0,
-  });
-  return breaks;
+  const bottom = lines.at(-1)?.bottom ?? pageTop;
+  return { breaks, tail: room - (bottom - pageTop) + page.bottom };
 }
 
 function spaceOf(pageBreak: PageBreak, width: number): HTMLElement {
   const { end, height, left } = pageBreak;
-  const space = document.createElement(pageBreak.kind === "block" ? "div" : "span");
-  space.className = "page-space";
+  const space = element(pageBreak.kind === "block" ? "div" : "span", "page-space");
   space.dataset.end = String(end);
   space.contentEditable = "false";
   space.style.height = `${height}px`;
@@ -262,13 +256,9 @@ function spaceOf(pageBreak: PageBreak, width: number): HTMLElement {
     space.classList.add("page-break");
     return space;
   }
-  const row = document.createElement("tr");
-  row.className = "page-break";
-  const cell = row.appendChild(document.createElement("td"));
+  const cell = element("td", "page-break-cell", space);
   cell.colSpan = 99;
-  cell.className = "page-break-cell";
-  cell.appendChild(space);
-  return row;
+  return element("tr", "page-break", cell);
 }
 
 function decorationOf(pageBreak: PageBreak, width: number): Decoration {
@@ -314,69 +304,78 @@ function pageDecorations(
   );
 }
 
-export function pages(
-  page: PageShape,
-  rules: BlockRules,
-  paged: () => boolean,
-): Plugin<DecorationSet> {
-  const layOut = (view: EditorView) => {
-    if (view.isDestroyed) return;
-    const root = view.dom;
+/** Breaks a text into pages. Outside the paged view it takes the breaks away. */
+export class Pages {
+  readonly plugin: Plugin<DecorationSet>;
+  private readonly page: PageShape;
+  private readonly rules: BlockRules;
+  private readonly paged: () => boolean;
+
+  constructor(page: PageShape, rules: BlockRules, paged: () => boolean) {
+    this.page = page;
+    this.rules = rules;
+    this.paged = paged;
+    this.plugin = new Plugin<DecorationSet>({
+      key: pagesKey,
+      state: {
+        init: () => DecorationSet.empty,
+        apply: (transaction, set) =>
+          transaction.getMeta(pagesKey) ?? set.map(transaction.mapping, transaction.doc),
+      },
+      props: { decorations: (state) => pagesKey.getState(state) },
+      view: (view) => this.follow(view),
+    });
+  }
+
+  /** Lays the pages out anew a moment after someone typed or the view has another size. */
+  private follow(view: EditorView) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => requestAnimationFrame(() => this.layOut(view)), SETTLE_MS);
+    };
+    const resized = new ResizeObserver(schedule);
+    resized.observe(view.dom);
+    document.fonts.ready.then(schedule, console.error);
+    return {
+      update: (_view: EditorView, { doc }: EditorState) => {
+        if (doc !== view.state.doc) schedule();
+      },
+      destroy: () => {
+        clearTimeout(timer);
+        resized.disconnect();
+      },
+    };
+  }
+
+  /** Lays the pages out until no break moves any more. */
+  finish(view: EditorView): void {
+    for (let pass = 0; pass < MOST_PASSES && this.layOut(view); pass++);
+  }
+
+  /** Says whether a break moved. */
+  private layOut(view: EditorView): boolean {
+    if (view.isDestroyed) return false;
     const current = pagesKey.getState(view.state) ?? DecorationSet.empty;
-    if (!paged()) {
-      root.style.paddingBottom = "";
-      if (current === DecorationSet.empty) return;
-      view.dispatch(
-        view.state.tr.setMeta(pagesKey, DecorationSet.empty).setMeta("addToHistory", false),
-      );
-      return;
-    }
+    const paged = this.paged();
+    if (!paged) view.dom.style.paddingBottom = "";
+    const breaks = paged ? this.breaks(view, current) : DecorationSet.empty;
+    if (breaks === current) return false;
+    const { tr } = view.state;
+    view.dispatch(tr.setMeta(pagesKey, breaks).setMeta("addToHistory", false));
+    return true;
+  }
+
+  private breaks(view: EditorView, current: DecorationSet): DecorationSet {
+    const root = view.dom;
     const zoom = Number(root.dataset.scale) || 1;
     const holes = [...root.querySelectorAll(".page-break")]
       .map((space) => space.getBoundingClientRect())
       .map(({ top, height }) => ({ top, height }));
-    const lines = linesOf(view, rules, holes, zoom);
-    const planned = planBreaks(view, lines, page, page.top);
-    const tail = planned.pop();
+    const lines = linesOf(view, this.rules, holes, zoom);
+    const { breaks, tail } = planBreaks(view, lines, this.page);
+    root.style.paddingBottom = `${Math.max(0, tail)}px`;
     const width = root.getBoundingClientRect().width / zoom;
-    if (tail) root.style.paddingBottom = `${Math.max(0, tail.height)}px`;
-    const set = pageDecorations(view.state.doc, current, planned, width);
-    if (set === current) return;
-    view.dispatch(view.state.tr.setMeta(pagesKey, set).setMeta("addToHistory", false));
-  };
-  return new Plugin<DecorationSet>({
-    key: pagesKey,
-    state: {
-      init: () => DecorationSet.empty,
-      apply(transaction, set) {
-        const next = transaction.getMeta(pagesKey) as DecorationSet | undefined;
-        return next ?? set.map(transaction.mapping, transaction.doc);
-      },
-    },
-    props: {
-      decorations(state) {
-        return pagesKey.getState(state);
-      },
-    },
-    view(view) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const schedule = () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => requestAnimationFrame(() => layOut(view)), SETTLE_MS);
-      };
-      const resized = new ResizeObserver(schedule);
-      resized.observe(view.dom);
-      document.fonts.ready.then(schedule, console.error);
-      schedule();
-      return {
-        update: (_view, previous) => {
-          if (previous.doc !== view.state.doc) schedule();
-        },
-        destroy: () => {
-          clearTimeout(timer);
-          resized.disconnect();
-        },
-      };
-    },
-  });
+    return pageDecorations(view.state.doc, current, breaks, width);
+  }
 }

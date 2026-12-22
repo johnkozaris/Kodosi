@@ -3,6 +3,7 @@ import {
   areaOf,
   type Client,
   type Editor,
+  element,
   followLink,
   type Group,
   Outbox,
@@ -52,7 +53,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
   readonly status: Status;
   private readonly root: HTMLElement;
   private readonly client: Client;
-  private readonly canvas = document.createElement("div");
+  private readonly canvas = element("div", "xlsx-canvas");
   private readonly people = new People();
   private readonly bar: XlsxBar;
   private readonly outbox = new Outbox<Change>();
@@ -73,10 +74,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
     this.client = client;
     this.status = new Status(root);
     this.bar = new XlsxBar(this.status);
-    this.canvas.className = "xlsx-canvas";
-    const holder = document.createElement("div");
-    holder.className = "xlsx-holder";
-    holder.append(this.canvas, this.people.element);
+    const holder = element("div", "xlsx-holder", this.canvas, this.people.element);
     root.append(this.bar.element, holder);
     this.canvas.addEventListener(
       "pointerdown",
