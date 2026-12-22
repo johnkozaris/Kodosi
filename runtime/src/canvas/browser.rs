@@ -116,6 +116,10 @@ enum Open {
     Requested,
 }
 
+fn closed() -> Text {
+    text!("The shared browser is closed.")
+}
+
 fn stopped() -> Text {
     text!("The browser stopped. Try again.")
 }
@@ -216,7 +220,7 @@ impl Browser {
                     }
                     return Ok(window.clone());
                 }
-                Some(WindowEnd::LastTab) => return Err(text!("The shared browser is closed.")),
+                Some(WindowEnd::LastTab) => return Err(closed()),
                 // The pipe can reconnect before follow() publishes the failure.
                 Some(WindowEnd::Disconnected) if intent == Open::Watch => return Err(stopped()),
                 Some(_) => {}
@@ -364,7 +368,10 @@ impl Browser {
         tokio::select! {
             biased;
             () = self.closed.cancelled() => Err(text!("The session of this canvas closed.")),
-            _ = window.closed() => Err(stopped()),
+            end = window.closed() => Err(match end {
+                WindowEnd::LastTab => closed(),
+                _ => stopped(),
+            }),
             result = self.run_in(&window, &mut history, folder, &arguments, session, agent) => result,
         }
     }
