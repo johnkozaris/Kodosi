@@ -108,6 +108,7 @@ pub enum ToNotes {
     },
     Pages {
         view: String,
+        epoch: String,
         base: u32,
         pages: Vec<PageEntry>,
         #[serde(default)]
@@ -222,6 +223,7 @@ pub enum ToView {
         body: Body,
     },
     Pages {
+        epoch: String,
         rev: u32,
         pages: Vec<PageEntry>,
         categories: Vec<String>,

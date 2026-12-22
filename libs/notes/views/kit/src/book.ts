@@ -85,7 +85,7 @@ interface Draft {
 }
 
 interface Hooks {
-  listed(): void;
+  listed(replaced?: boolean): void;
   changed(leaf: string): void;
   arrived(monday: string): void;
   full(leaf: string): void;
@@ -835,6 +835,7 @@ export class Book {
     this.post({
       type: "pages",
       view: this.view,
+      epoch: this.epoch,
       base: this.pagesRev,
       pages: this.pages,
       categories: this.categories,
@@ -894,7 +895,15 @@ export class Book {
     if ("to" in message && message.to !== this.view) return;
     switch (message.type) {
       case "book": {
-        this.sendList();
+        const replaced = this.ready && this.epoch !== message.epoch;
+        if (replaced) {
+          clearTimeout(this.listing?.timer);
+          this.listing = undefined;
+          clearTimeout(this.timestampFlush);
+          this.timestampFlush = undefined;
+          this.syncedUpdatedAt.clear();
+          for (const leaf of this.pendingLeafLoads.keys()) this.settleLeafWaiters(leaf, false);
+        } else this.sendList();
         this.epoch = message.epoch;
         this.keepPages(message.pages, true);
         this.categories = message.categories ?? [];
@@ -914,7 +923,7 @@ export class Book {
         this.held = message.unsent ? message.reach : undefined;
         this.keep(message.leaves);
         if (message.week !== this.thisWeek) this.week(this.thisWeek);
-        this.hooks.listed();
+        this.hooks.listed(replaced);
         break;
       }
       case "week":
@@ -1031,7 +1040,7 @@ export class Book {
         break;
       }
       case "pages": {
-        if (message.rev <= this.pagesRev) break;
+        if (message.epoch !== this.epoch || message.rev <= this.pagesRev) break;
         const waits = this.listing !== undefined;
         this.sendList();
         this.pagesRev = message.rev;
