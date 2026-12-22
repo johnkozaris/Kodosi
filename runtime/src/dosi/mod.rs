@@ -18,7 +18,7 @@ mod outbox;
 #[cfg(feature = "host")]
 mod process;
 #[cfg(feature = "host")]
-mod receipt;
+pub(crate) mod receipt;
 pub mod rows;
 #[cfg(feature = "host")]
 mod saves;

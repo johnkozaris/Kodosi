@@ -693,6 +693,16 @@ fn a_shown_file_is_named_by_its_real_path_like_on_the_canvas() {
 }
 
 #[test]
+fn a_session_command_shows_as_a_step_for_the_session_it_names() {
+    use super::receipt::{Shown, command_receipt};
+    let command = "kodosi session run --context long_context api --agent copilot";
+    let Shown::Receipt(receipt) = command_receipt(std::path::Path::new(""), command, None) else {
+        panic!("{command} has no step");
+    };
+    assert_eq!(receipt.target.unwrap().value, "api");
+}
+
+#[test]
 fn what_dosi_puts_on_its_canvas_shows_as_a_step_that_names_it() {
     use super::{
         DosiAction, DosiTargetKind,

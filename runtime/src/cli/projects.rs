@@ -26,12 +26,12 @@ pub(super) struct Arguments {
         global = true,
         help = "The project: its name, its ID or the end of its ID that `kodosi project list` shows. The default is the project of this session"
     )]
-    project: Option<String>,
+    pub(super) project: Option<String>,
     #[command(subcommand)]
-    action: ProjectAction,
+    pub(super) action: ProjectAction,
 }
 #[derive(Subcommand)]
-enum ProjectAction {
+pub(super) enum ProjectAction {
     /// List your projects and pending project invitations.
     List,
     /// Create a new project.
@@ -113,7 +113,7 @@ enum ProjectAction {
     Repo(RepoAction),
 }
 #[derive(Subcommand)]
-enum TaskAction {
+pub(super) enum TaskAction {
     /// List project tasks.
     List {
         /// Only list open, unclaimed tasks.
@@ -164,7 +164,7 @@ enum TaskAction {
     },
 }
 #[derive(Subcommand)]
-enum RepoAction {
+pub(super) enum RepoAction {
     /// List linked repositories.
     List {
         /// List repositories available to add (local session origins and your GitHub repos).

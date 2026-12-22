@@ -23,6 +23,7 @@ mod host;
 mod link;
 mod meeting;
 mod projects;
+pub(crate) mod receipt;
 mod render;
 mod sessions;
 mod terminal;
