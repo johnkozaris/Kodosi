@@ -328,17 +328,7 @@ private struct DosiRowView: View, Equatable {
 
     var body: some View {
         content.environment(\.dosiComputer, row.computer).environment(\.openURL, OpenURLAction { url in
-            let clicked = ClickedLink(url.written, otherComputer: row.computer)
-            if case let .open(target) = clicked.decision {
-                #if os(macOS)
-                    if ExternalOpen.openIfIsolated(target) {
-                        return .handled
-                    }
-                #endif
-                return .systemAction(target)
-            }
-            clicked.reviewInKeyWindow(from: .terminal)
-            return .handled
+            ClickedLink(url.written, otherComputer: row.computer).openFromMessage()
         })
     }
 
@@ -433,7 +423,7 @@ struct DosiItemContent: View {
                             Button(action: find) { Text("Find in chat", bundle: .module) }
                         }
                     }
-                    .sheet(isPresented: $quoting) { ChatQuote(text: text, insert: quote) }
+                    .sheet(isPresented: $quoting) { SelectableTextSheet(text: text, quote: quote) }
                 if !live, !text.isEmpty, !deferFooter, lastReply == item.id {
                     MessageKeys(text: text, row: item.id, scope: "dosi", insertQuote: quote)
                 }

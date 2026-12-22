@@ -90,6 +90,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     }
 
     public var body: some View {
+        let chatCanvas = ChatCanvas(canvas: canvas, open: openCanvas)
         Group {
             #if os(macOS)
                 GeometryReader { tile in
@@ -118,7 +119,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         .environment(\.theme, onScreen ? theme : theme.reducingMotion(true))
         .takesFiles(chat.attachments, enabled: chat.canWriteMessage)
         .environment(\.chatPictures, ChatPictureShow(chat: chat, open: openPicture))
-        .environment(\.chatCanvas, ChatCanvas(canvas: canvas, open: openCanvas))
+        .environment(\.chatCanvas, chatCanvas)
         .environment(\.chatDraft, chat)
         .environment(\.chatSessionOpener, openSession.map(ChatSessionOpener.init(open:)))
         .showsPictures(of: chat, opened: $opened, close: closePicture)
@@ -130,21 +131,11 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
                 return .handled
             }
             let link = url.written
-            if let openCanvas, let shown = canvas?.opened(by: link) {
-                openCanvas(shown)
+            if let show = chatCanvas.action(for: link) {
+                show()
                 return .handled
             }
-            let clicked = ClickedLink(link, otherComputer: otherComputer)
-            if case let .open(target) = clicked.decision {
-                #if os(macOS)
-                    if ExternalOpen.openIfIsolated(target) {
-                        return .handled
-                    }
-                #endif
-                return .systemAction(target)
-            }
-            clicked.reviewInKeyWindow(from: .terminal)
-            return .handled
+            return ClickedLink(link, otherComputer: otherComputer).openFromMessage()
         })
         .task(id: ObjectIdentifier(chat)) { await chat.watch() }
         #if os(macOS)

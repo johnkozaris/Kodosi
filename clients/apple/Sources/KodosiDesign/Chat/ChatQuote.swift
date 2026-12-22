@@ -24,16 +24,14 @@ struct ChatMessageDraft: Identifiable {
     }
 }
 
-struct ChatQuote: View {
-    let text: String
-    let insert: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    #if os(macOS)
+#if os(macOS)
+    struct SelectableTextSheet: View {
+        let text: String
+        let quote: (String) -> Void
+        @Environment(\.dismiss) private var dismiss
         @State private var selected = SelectedWords()
-    #endif
 
-    var body: some View {
-        #if os(macOS)
+        var body: some View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Quote selection", bundle: .module).appTextStyle(.headline)
                 QuoteSelection(text: text, selected: selected)
@@ -42,7 +40,8 @@ struct ChatQuote: View {
                     Button { dismiss() } label: { Text("Cancel", bundle: .module) }
                         .keyboardShortcut(.cancelAction)
                     Button {
-                        quote(selected.isEmpty ? text : selected.words)
+                        let words = selected.isEmpty ? text : selected.words
+                        if !words.isEmpty { quote(words) }
                         dismiss()
                     } label: {
                         Text(selected.isEmpty ? "Quote message" : "Quote selection", bundle: .module)
@@ -51,18 +50,9 @@ struct ChatQuote: View {
                 }
             }
             .padding(16).frame(minWidth: 350, idealWidth: 460, minHeight: 230, idealHeight: 330)
-        #else
-            SelectableTextSheet(text: text, quote: quote)
-        #endif
+        }
     }
 
-    private func quote(_ words: String) {
-        guard !words.isEmpty else { return }
-        insert(words)
-    }
-}
-
-#if os(macOS)
     private struct QuoteSelection: NSViewRepresentable {
         let text: String
         let selected: SelectedWords

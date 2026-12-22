@@ -4,6 +4,11 @@ import SwiftUI
 struct ChatCanvas {
     let canvas: KodosiBridge.Canvas?
     let open: ((CanvasShown) -> Void)?
+
+    func action(for link: String) -> (() -> Void)? {
+        guard let open, let shown = canvas?.opened(by: link) else { return nil }
+        return { open(shown) }
+    }
 }
 
 struct ChatSessionOpener {

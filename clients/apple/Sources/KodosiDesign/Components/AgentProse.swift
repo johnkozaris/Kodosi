@@ -106,6 +106,10 @@ final class ProseReading {
         let text: String
         let folder: String?
         let shown: [String]
+
+        func parse() -> [ProseBlock] {
+            ProseBlock.blocks(of: text, folder: folder, shown: shown)
+        }
     }
 
     private static let long = 16384
@@ -132,7 +136,7 @@ final class ProseReading {
         if let last, words.text.utf8.count > Self.long {
             return last.blocks
         }
-        let blocks = Self.blocksOf(words)
+        let blocks = words.parse()
         last = (words, blocks)
         if cacheable {
             Self.remember(words, blocks: blocks)
@@ -217,11 +221,7 @@ final class ProseReading {
 
     @concurrent
     private static func parseOffMain(_ words: Words) async -> [ProseBlock] {
-        blocksOf(words)
-    }
-
-    private nonisolated static func blocksOf(_ words: Words) -> [ProseBlock] {
-        ProseBlock.blocks(of: words.text, folder: words.folder, shown: words.shown)
+        words.parse()
     }
 }
 
@@ -266,6 +266,22 @@ extension [ProseBlock] {
             }
         }
         .filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+}
+
+@MainActor
+extension ClickedLink {
+    func openFromMessage() -> OpenURLAction.Result {
+        guard case let .open(target) = decision else {
+            reviewInKeyWindow(from: .terminal)
+            return .handled
+        }
+        #if os(macOS)
+            if ExternalOpen.openIfIsolated(target) {
+                return .handled
+            }
+        #endif
+        return .systemAction(target)
     }
 }
 

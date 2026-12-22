@@ -86,7 +86,7 @@ private struct MessageCopy: ViewModifier {
                 }
             }
             .sheet(item: $quoting) { target in
-                ChatQuote(text: text ?? "", insert: target.quote)
+                SelectableTextSheet(text: text ?? "", quote: target.quote)
                     .onChange(of: draft?.messageDraft?.id, initial: true) { _, current in
                         if current != target.id {
                             quoting = nil
@@ -191,7 +191,7 @@ struct MessageKeys: View {
                 IconButton(title: "Quote selection", bundle: .module, symbol: .quote, identifier: "\(scope).message.quote.\(row)", size: Self.size) {
                     quoting = true
                 }
-                .sheet(isPresented: $quoting) { ChatQuote(text: text, insert: quote) }
+                .sheet(isPresented: $quoting) { SelectableTextSheet(text: text, quote: quote) }
             }
             let reading = MessageReader.shared.reading == text
             IconButton(
