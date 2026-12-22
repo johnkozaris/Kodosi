@@ -14,7 +14,7 @@ struct ShareInboxTests {
         try model.receive(JSONDecoder().decode(RuntimeEvent.self, from: JSONSerialization.data(withJSONObject: payload)))
     }
 
-    @Test func `a locked app restoring the same account keeps pending shares until unlock`() async throws {
+    @Test(.timeLimit(.minutes(1))) func `a locked app restoring the same account keeps pending shares until unlock`() async throws {
         defer { try? FileManager.default.removeItem(at: inbox.root) }
         let owner = try #require(try inbox.bind(to: "first"))
         var saved = try inbox.begin(for: owner)
@@ -36,9 +36,7 @@ struct ShareInboxTests {
         try give(model, "auth.ready", "first", 3, ready)
         #expect(lock.locked && model.pendingShares.isEmpty && !model.reviewingShares)
         lock.unlock()
-        for _ in 0 ..< 20 where lock.locked {
-            await Task.yield()
-        }
+        await lock.authentication?.value
         model.resolveShares()
         #expect(!lock.locked && model.pendingShares == [saved] && model.shareRoute == nil)
     }

@@ -6,7 +6,7 @@ import Testing
 import UIKit
 
 struct SettingsTests {
-    @Test func `a cancelled unlock asks again only when Kodosi comes back`() async throws {
+    @Test(.timeLimit(.minutes(1))) func `a cancelled unlock asks again only when Kodosi comes back`() async throws {
         let suite = "SettingsTests.cancel"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -16,22 +16,17 @@ struct SettingsTests {
             questions += 1
             return .refused
         })
-        func settle() async {
-            for _ in 0 ..< 20 {
-                await Task.yield()
-            }
-        }
         lock.sceneChanged(to: .active)
-        await settle()
+        await lock.authentication?.value
         lock.sceneChanged(to: .inactive)
         lock.sceneChanged(to: .active)
-        await settle()
+        await lock.authentication?.value
         #expect(questions == 1)
         #expect(lock.locked)
         let left = ContinuousClock.now
         lock.sceneChanged(to: .background, now: left)
         lock.sceneChanged(to: .active, now: left + .seconds(1))
-        await settle()
+        await lock.authentication?.value
         #expect(questions == 2)
     }
 

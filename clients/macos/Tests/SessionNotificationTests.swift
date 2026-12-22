@@ -2,17 +2,18 @@ import Foundation
 import KodosiBridge
 import KodosiDesign
 @testable import KodosiDesktopCore
+import Observation
 import Testing
 import UserNotifications
 
-private final class NotificationDriver: DesktopNotificationDriving, @unchecked Sendable {
-    private let lock = NSLock()
-    private var requests: [UNNotificationRequest] = []
-    private var removed: [String] = []
-    private var completions: [@Sendable (any Error?) -> Void] = []
-    private var authorization: (@Sendable (UNAuthorizationStatus) -> Void)?
-    private var questions = 0
+@Observable
+private final class NotificationDriver: DesktopNotificationDriving {
+    private(set) var posted: [UNNotificationRequest] = []
+    private(set) var withdrawn: [String] = []
+    private(set) var prompts = 0
     private let answer = AsyncStream<Bool>.makeStream()
+    private let status = AsyncStream<UNAuthorizationStatus>.makeStream()
+    private let delivery = AsyncStream<Void>.makeStream()
     let delaysDelivery: Bool
     let delaysAuthorization: Bool
 
@@ -21,28 +22,14 @@ private final class NotificationDriver: DesktopNotificationDriving, @unchecked S
         self.delaysAuthorization = delaysAuthorization
     }
 
-    var posted: [UNNotificationRequest] {
-        lock.withLock { requests }
-    }
-
-    var withdrawn: [String] {
-        lock.withLock { removed }
-    }
-
-    var prompts: Int {
-        lock.withLock { questions }
-    }
-
-    func getAuthorizationStatus(_ completion: @escaping @Sendable (UNAuthorizationStatus) -> Void) {
-        if delaysAuthorization {
-            lock.withLock { authorization = completion }
-        } else {
-            completion(.authorized)
-        }
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        guard delaysAuthorization else { return .authorized }
+        var statuses = status.stream.makeAsyncIterator()
+        return await statuses.next() ?? .denied
     }
 
     func requestAuthorization() async throws -> Bool {
-        lock.withLock { questions += 1 }
+        prompts += 1
         var answers = answer.stream.makeAsyncIterator()
         return await answers.next() ?? false
     }
@@ -52,104 +39,76 @@ private final class NotificationDriver: DesktopNotificationDriving, @unchecked S
         answer.continuation.finish()
     }
 
-    func add(_ request: UNNotificationRequest, completion: @escaping @Sendable (any Error?) -> Void) {
-        lock.withLock {
-            requests.append(request)
-            if delaysDelivery {
-                completions.append(completion)
-            }
-        }
-        if !delaysDelivery {
-            completion(nil)
+    func add(_ request: UNNotificationRequest) async {
+        posted.append(request)
+        if delaysDelivery {
+            var pending = delivery.stream.makeAsyncIterator()
+            _ = await pending.next()
         }
     }
 
-    func getIdentifiers(_ completion: @escaping @Sendable ([String]) -> Void) {
-        completion([])
-    }
+    func identifiers() async -> [String] { [] }
 
     func remove(identifiers: [String]) {
-        lock.withLock { removed.append(contentsOf: identifiers) }
+        withdrawn.append(contentsOf: identifiers)
     }
 
-    func finishAuthorization(_ status: UNAuthorizationStatus = .authorized) {
-        let callback = lock.withLock {
-            defer { authorization = nil }
-            return authorization
-        }
-        callback?(status)
+    func finishAuthorization(_ result: UNAuthorizationStatus = .authorized) {
+        status.continuation.yield(result)
     }
 
     func finishDelivery() {
-        let callbacks = lock.withLock {
-            defer { completions.removeAll() }
-            return completions
-        }
-        callbacks.forEach { $0(nil) }
+        delivery.continuation.finish()
     }
 }
 
-private func awaitNotification(_ condition: () -> Bool) async {
-    for _ in 0 ..< 200 where !condition() {
-        await Task.yield()
-    }
-    #expect(condition())
-}
-
-@Test func `a background notification never starts a permission request`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a background notification never starts a permission request`() async throws {
     let driver = NotificationDriver(delaysAuthorization: true)
     let notifications = SessionNotifications(driver: driver)
     let session = try runtimeSession(kind: "local", connection: "local")
     notifications.reconcile(sessions: [session], accountEpoch: 1)
-    notifications.post(heading: nil, body: "ready", session: session, cue: .banner)
+    let post = try #require(notifications.post(heading: nil, body: "ready", session: session, cue: .banner))
     driver.finishAuthorization(.notDetermined)
-    for _ in 0 ..< 100 {
-        await Task.yield()
-    }
+    driver.allow()
+    await post.value
     #expect(driver.prompts == 0)
     #expect(driver.posted.isEmpty)
-    driver.allow()
 }
 
-@Test func `a notification may use a permission answer the person already requested`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a notification may use a permission answer the person already requested`() async throws {
     let driver = NotificationDriver(delaysAuthorization: true)
     let notifications = SessionNotifications(driver: driver)
     let session = try runtimeSession(kind: "local", connection: "local")
     notifications.reconcile(sessions: [session], accountEpoch: 1)
-    let request = Task { try await notifications.requestAuthorization() }
-    await awaitNotification { driver.prompts == 1 }
-    notifications.post(heading: nil, body: "ready", session: session, cue: .banner)
+    let request = Task.immediate { try await notifications.requestAuthorization() }
+    let post = try #require(notifications.post(heading: nil, body: "ready", session: session, cue: .banner))
     driver.finishAuthorization(.notDetermined)
     driver.allow()
     let allowed = try await request.value
-    #expect(allowed)
-    await awaitNotification { driver.posted.count == 1 }
+    await post.value
+    #expect(allowed && driver.posted.count == 1)
     #expect(driver.prompts == 1)
 }
 
-@Test func `session notification pending authorization cannot cross restart or account`() async throws {
+@Test(.timeLimit(.minutes(1))) func `session notification pending authorization cannot cross restart or account`() async throws {
     let driver = NotificationDriver(delaysAuthorization: true)
     let notifications = SessionNotifications(driver: driver)
     let session = try runtimeSession(kind: "local", connection: "local")
     notifications.reconcile(sessions: [session], accountEpoch: 1)
-    notifications.post(heading: nil, body: "old", session: session, cue: .banner)
+    let first = try #require(notifications.post(heading: nil, body: "old", session: session, cue: .banner))
     notifications.clear()
     notifications.reconcile(sessions: [session], accountEpoch: 1)
     driver.finishAuthorization()
-    for _ in 0 ..< 100 {
-        await Task.yield()
-    }
+    await first.value
     #expect(driver.posted.isEmpty)
-    notifications.post(heading: nil, body: "another account", session: session, cue: .banner)
+    let second = try #require(notifications.post(heading: nil, body: "another account", session: session, cue: .banner))
     notifications.reconcile(sessions: [session], accountEpoch: 2)
     driver.finishAuthorization()
-    for _ in 0 ..< 100 {
-        await Task.yield()
-    }
+    await second.value
     #expect(driver.posted.isEmpty)
 }
 
-@Test func `session notification coalesces and bounds inflight work`() async throws {
+@Test(.timeLimit(.minutes(1))) func `session notification coalesces and bounds inflight work`() async throws {
     let driver = NotificationDriver(delaysDelivery: true)
     let notifications = SessionNotifications(driver: driver)
     let sessions = try (0 ..< 40).map { _ in try runtimeSession(UUIDv7.generate(), kind: "local", connection: "local") }
@@ -158,20 +117,20 @@ private func awaitNotification(_ condition: () -> Bool) async {
         notifications.post(heading: String(repeating: "x", count: 2000), body: "ready", session: session, cue: .banner)
         notifications.post(heading: nil, body: "duplicate", session: session, cue: .banner)
     }
-    await awaitNotification { driver.posted.count == 32 }
+    for await count in Observations({ driver.posted.count }) where count >= 32 { break }
     #expect(Set(driver.posted.map(\.identifier)).count == 32)
     #expect(driver.posted.allSatisfy { $0.content.subtitle.count == 1024 })
     notifications.clear()
     driver.finishDelivery()
 }
 
-@Test func `session notification withdraws on replacement and on another account`() async throws {
+@Test(.timeLimit(.minutes(1))) func `session notification withdraws on replacement and on another account`() async throws {
     let driver = NotificationDriver()
     let notifications = SessionNotifications(driver: driver)
     let session = try runtimeSession(kind: "local", connection: "local")
     notifications.reconcile(sessions: [session], accountEpoch: 1)
-    notifications.post(heading: nil, body: "ready", session: session, cue: .banner)
-    await awaitNotification { driver.posted.count == 1 }
+    await notifications.post(heading: nil, body: "ready", session: session, cue: .banner)?.value
+    #expect(driver.posted.count == 1)
     let old = try #require(driver.posted.first?.identifier)
     let replacement = try JSONDecoder().decode(RuntimeSession.self, from: JSONEncoder().encode([
         "id": JSONValue.string(session.id), "incarnationId": .string(UUIDv7.generate()),
@@ -181,8 +140,8 @@ private func awaitNotification(_ condition: () -> Bool) async {
     ]))
     notifications.reconcile(sessions: [replacement], accountEpoch: 1)
     #expect(driver.withdrawn.contains(old))
-    notifications.post(heading: nil, body: "new", session: replacement, cue: .banner)
-    await awaitNotification { driver.posted.count == 2 }
+    await notifications.post(heading: nil, body: "new", session: replacement, cue: .banner)?.value
+    #expect(driver.posted.count == 2)
     let current = try #require(driver.posted.last?.identifier)
     notifications.reconcile(sessions: [replacement], accountEpoch: 2)
     #expect(driver.withdrawn.contains(current))

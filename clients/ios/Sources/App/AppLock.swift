@@ -36,7 +36,7 @@ final class AppLock {
     private(set) var locked: Bool
     private(set) var enabled: Bool
     @ObservationIgnored private var left: ContinuousClock.Instant?
-    @ObservationIgnored private var asking = false
+    @ObservationIgnored private(set) var authentication: Task<Void, Never>?
     @ObservationIgnored private var asked = false
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let canProve: () -> Bool
@@ -86,16 +86,15 @@ final class AppLock {
     }
 
     func unlock() {
-        guard locked, !asking else { return }
+        guard locked, authentication == nil else { return }
         guard canProve() else {
             turnOff()
             return
         }
-        asking = true
         asked = true
-        Task {
+        authentication = Task {
             let answer = await ask()
-            asking = false
+            authentication = nil
             switch answer {
             case .proved: locked = false
             case .refused: break

@@ -123,18 +123,15 @@ func `a refused project post keeps both the original and any newer draft`(_ next
 }
 
 @MainActor
-@Test func `account change cancels pending mutation`() async throws {
-    var sent = false
-    let commands = CommandSink()
-    commands.transport = { _ in
-        MainActor.assumeIsolated { sent = true }
+@Test(.timeLimit(.minutes(1))) func `account change cancels pending mutation`() async throws {
+    let log = ProjectCommandLog()
+    let commands = CommandSink { data in
+        log.append(data)
         return 0
     }
     commands.setAccount(userId: "owner", epoch: 1)
     let request = Task { try await commands.request("session.rename", ["requestId": .string("mine")]) }
-    for _ in 0 ..< 100 where !sent {
-        await Task.yield()
-    }
+    _ = try await log.next("session.rename")
     commands.setAccount(userId: nil, epoch: 2)
     await #expect(throws: RuntimeError.accountChanged) { try await request.value }
     let message = "The session or the account changed. Try again."

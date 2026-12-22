@@ -5,7 +5,7 @@ import KodosiKit
 import Testing
 
 @MainActor
-@Test func `a busy resume supersedes an unanswered pause and ignores its late acknowledgement`() async throws {
+@Test(.timeLimit(.minutes(1))) func `a busy resume supersedes an unanswered pause and ignores its late acknowledgement`() async throws {
     let lifecycle = ActivityReport("app.lifecycle")
     defer { lifecycle.reset() }
     let (requests, sent) = AsyncStream.makeStream(of: [String: JSONValue].self)
@@ -38,7 +38,7 @@ import Testing
     lifecycle.report("background", via: commands, finished: { paused = true })
     let pause = try #require(await next.next())
     #expect(pause["state"] == .string("background"))
-    lifecycle.report("foreground", via: commands, finished: { resumed = true })
+    lifecycle.report("foreground", via: commands, finished: { resumed = true; sent.finish() })
     let busy = try #require(await next.next())
     #expect(busy["state"] == .string("foreground"))
     lifecycle.report("foreground", via: commands)
@@ -51,9 +51,7 @@ import Testing
     #expect(retry["state"] == .string("foreground") && retry["requestId"] != resume["requestId"])
     #expect(!resumed && !paused)
     try acknowledge(retry)
-    for _ in 0 ..< 100 where !resumed {
-        await Task.yield()
-    }
+    #expect(await next.next() == nil)
     lifecycle.report("foreground", via: commands)
     #expect(resumed && !paused && count == 4)
 }

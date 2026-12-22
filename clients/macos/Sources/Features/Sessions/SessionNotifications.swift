@@ -43,16 +43,11 @@ final class SessionNotifications {
     func activate() {
         guard !activated else { return }
         activated = true
-        driver.getIdentifiers { [weak self] identifiers in
-            Task { @MainActor in
-                guard let self else { return }
-                let obsolete = identifiers.filter {
-                    $0.hasPrefix("terminal-") && !self.issued.contains($0)
-                }
-                if !obsolete.isEmpty {
-                    self.driver.remove(identifiers: obsolete)
-                }
-            }
+        Task { [weak self, driver] in
+            let identifiers = await driver.identifiers()
+            guard let self else { return }
+            let obsolete = identifiers.filter { $0.hasPrefix("terminal-") && !issued.contains($0) }
+            if !obsolete.isEmpty { driver.remove(identifiers: obsolete) }
         }
     }
 
@@ -79,13 +74,14 @@ final class SessionNotifications {
         driver.remove(identifiers: [identifier])
     }
 
-    func post(heading: String?, body: String?, session: RuntimeSession, cue: Cue, alert: Bool = false) {
+    @discardableResult
+    func post(heading: String?, body: String?, session: RuntimeSession, cue: Cue, alert: Bool = false) -> Task<Void, Never>? {
         let identifier = identifier(session)
         let id = session.id
         let incarnation = session.incarnationId
         guard incarnations[id] == incarnation,
               issued.contains(identifier) || issued.count < 256,
-              pending.count < 32, pending.insert(identifier).inserted else { return }
+              pending.count < 32, pending.insert(identifier).inserted else { return nil }
         issued.insert(identifier)
         if alert {
             alerts.insert(identifier)
@@ -104,28 +100,36 @@ final class SessionNotifications {
         content.userInfo = [Self.terminalKey: session.id]
         let epoch = accountEpoch
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
-        deliver(
-            request,
-            remainsRelevant: { [weak self] in
+        return Task { [weak self, driver, authorization] in
+            @MainActor func current() -> Bool {
                 self?.accountEpoch == epoch && self?.issued.contains(identifier) == true && self?.incarnations[id] == incarnation
-            },
-            completion: { [weak self, driver] in
-                Task { @MainActor in
-                    self?.pending.remove(identifier)
-                    if self?.accountEpoch != epoch || self?.issued.contains(identifier) != true ||
-                        self?.incarnations[id] != incarnation
-                    {
-                        driver.remove(identifiers: [identifier])
-                    }
-                }
-            },
-        )
+            }
+            defer {
+                self?.pending.remove(identifier)
+                if !current() { driver.remove(identifiers: [identifier]) }
+            }
+            let status = await driver.authorizationStatus()
+            guard current() else { return }
+            switch status {
+            case .authorized, .provisional, .ephemeral: break
+            case .notDetermined:
+                // A background notice may wait for an existing prompt, never start one.
+                guard let authorization, await (try? authorization.value) == true, current() else { return }
+            case .denied:
+                Logger.app.info("Terminal notification skipped because notifications are disabled")
+                return
+            @unknown default:
+                Logger.app.warning("Terminal notification skipped for an unknown authorization status")
+                return
+            }
+            do { try await driver.add(request) } catch {
+                Logger.app.warning("Terminal notification failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     func authorizationStatus() async -> UNAuthorizationStatus {
-        await withCheckedContinuation { reply in
-            driver.getAuthorizationStatus { reply.resume(returning: $0) }
-        }
+        await driver.authorizationStatus()
     }
 
     func requestAuthorization() async throws -> Bool {
@@ -134,37 +138,6 @@ final class SessionNotifications {
         authorization = request
         defer { authorization = nil }
         return try await request.value
-    }
-
-    private func deliver(
-        _ request: UNNotificationRequest,
-        remainsRelevant: @escaping @MainActor @Sendable () -> Bool,
-        completion: @escaping @Sendable () -> Void,
-    ) {
-        let driver = driver
-        driver.getAuthorizationStatus { [authorization] status in
-            Task { @MainActor in
-                guard remainsRelevant() else { return completion() }
-                switch status {
-                case .authorized, .provisional, .ephemeral:
-                    break
-                case .notDetermined:
-                    guard let authorization, let granted = try? await authorization.value, granted, remainsRelevant() else { return completion() }
-                case .denied:
-                    Logger.app.info("Terminal notification skipped because notifications are disabled")
-                    return completion()
-                @unknown default:
-                    Logger.app.warning("Terminal notification skipped for an unknown authorization status")
-                    return completion()
-                }
-                driver.add(request) { error in
-                    if let error {
-                        Logger.app.warning("Terminal notification failed: \(error.localizedDescription)")
-                    }
-                    completion()
-                }
-            }
-        }
     }
 
     private func identifier(_ session: RuntimeSession) -> String {
