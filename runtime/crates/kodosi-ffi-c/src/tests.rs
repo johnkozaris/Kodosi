@@ -15,7 +15,8 @@ fn the_memory_meter_accepts_the_same_drafts_as_the_write_command() {
         String::from("first\0hidden"),
     ] {
         let usage = measure(text.as_bytes());
-        let command = Command::DosiWriteMemory {
+        let command = Command::DosiWriteFile {
+            file: kodosi_runtime::dosi::DosiFile::Memory,
             expected_revision: "0".repeat(64),
             request_id: Uuid::now_v7().to_string(),
             text: Some(text),

@@ -9,16 +9,14 @@ use uuid::Uuid;
 
 use super::{DosiEntry, DosiLog, DosiRecord, conversation};
 #[cfg(feature = "host")]
+use super::{DosiFile, WorkspaceEdit};
+#[cfg(feature = "host")]
 use crate::agents::{Agent, AgentChoice};
 
 #[cfg(feature = "host")]
 const STATE: &str = "state.json";
 const LOG: &str = "log.jsonl";
 const SHARED: &str = "shared";
-#[cfg(feature = "host")]
-const INSTRUCTIONS: &str = "instructions.md";
-#[cfg(feature = "host")]
-const MEMORY: &str = "memory.md";
 const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
 const KEEP_LOG_BYTES: u64 = MAX_LOG_BYTES / 2;
 const MAX_MARKS: usize = 1024;
@@ -205,15 +203,23 @@ pub(super) struct Saved {
     pub conversations: Vec<ProviderConversation>,
     pub on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mirrored_soul: Option<String>,
+    mirrored_soul: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub mirrored_memory: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mirrored_memory_user: Option<Uuid>,
+    mirrored_memory: Option<String>,
+    #[serde(rename = "mirroredMemoryUser", skip_serializing_if = "Option::is_none")]
+    pub mirrored_user: Option<Uuid>,
 }
 
 #[cfg(feature = "host")]
 impl Saved {
+    /// The hash of the text that was last written to the file in Dosi's folder.
+    pub(super) const fn mirrored(&mut self, file: DosiFile) -> &mut Option<String> {
+        match file {
+            DosiFile::Instructions => &mut self.mirrored_soul,
+            DosiFile::Memory => &mut self.mirrored_memory,
+        }
+    }
+
     pub(super) fn last_turn(&mut self, conversation: &str) -> Option<&mut TurnTime> {
         self.conversations
             .iter_mut()
@@ -232,7 +238,7 @@ impl Default for Saved {
             on: true,
             mirrored_soul: None,
             mirrored_memory: None,
-            mirrored_memory_user: None,
+            mirrored_user: None,
         }
     }
 }
@@ -276,10 +282,17 @@ impl Store {
 
     #[cfg(feature = "host")]
     pub(super) fn load(&self) -> Saved {
-        std::fs::read(self.root.join(STATE))
+        let saved = std::fs::read(self.root.join(STATE))
             .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+            .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
+            .unwrap_or_default();
+        // All accounts of a computer had one file of instructions. It is the last account's.
+        let book = saved.mirrored_user.map_or(Book::Local, Book::Shared);
+        drop(std::fs::rename(
+            self.root.join("instructions.md"),
+            self.text_path(book, DosiFile::Instructions),
+        ));
+        saved
     }
 
     #[cfg(feature = "host")]
@@ -302,14 +315,37 @@ impl Store {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn pending_file(&self, user: Uuid, edit: &super::WorkspaceEdit) -> PathBuf {
-        let name = match edit {
-            super::WorkspaceEdit::Instructions(_) => INSTRUCTIONS,
-            super::WorkspaceEdit::Memory(_) => MEMORY,
-        };
-        self.root
-            .join(SHARED)
-            .join(format!("{user}.{name}.pending"))
+    fn text_path(&self, book: Book, file: DosiFile) -> PathBuf {
+        let name = file.name().to_ascii_lowercase();
+        match book {
+            Book::Local => self.root.join(name),
+            Book::Shared(user) => self.root.join(SHARED).join(format!("{user}.{name}")),
+        }
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn pending_file(&self, user: Uuid, file: DosiFile) -> PathBuf {
+        self.text_path(Book::Shared(user), file)
+            .with_added_extension("pending")
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn text(&self, book: Book, file: DosiFile) -> Option<String> {
+        std::fs::read_to_string(self.text_path(book, file))
+            .ok()
+            .filter(|text| !text.trim().is_empty())
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn set_text(&self, book: Book, edit: &WorkspaceEdit) -> io::Result<()> {
+        let path = self.text_path(book, edit.file);
+        if let Some(text) = &edit.text {
+            return kodosi_os::fs::write_private(&path, text.as_bytes());
+        }
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 
     fn marks_path(&self, user: Uuid) -> PathBuf {
@@ -450,48 +486,5 @@ impl Store {
             return Err(io::Error::from(io::ErrorKind::InvalidData));
         }
         Ok(&bytes[bytes.len() - kept..])
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn instructions(&self) -> Option<String> {
-        std::fs::read_to_string(self.root.join(INSTRUCTIONS))
-            .ok()
-            .filter(|text| !text.trim().is_empty())
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn set_instructions(&self, text: Option<&str>) -> std::io::Result<()> {
-        write_optional(&self.root.join(INSTRUCTIONS), text)
-    }
-
-    #[cfg(feature = "host")]
-    fn memory_path(&self, book: Book) -> PathBuf {
-        match book {
-            Book::Local => self.root.join(MEMORY),
-            Book::Shared(user) => self.root.join(SHARED).join(format!("{user}.{MEMORY}")),
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn memory(&self, book: Book) -> Option<String> {
-        std::fs::read_to_string(self.memory_path(book))
-            .ok()
-            .filter(|text| !text.trim().is_empty())
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn set_memory(&self, book: Book, text: Option<&str>) -> std::io::Result<()> {
-        write_optional(&self.memory_path(book), text)
-    }
-}
-
-#[cfg(feature = "host")]
-fn write_optional(path: &Path, text: Option<&str>) -> std::io::Result<()> {
-    if let Some(text) = text {
-        return kodosi_os::fs::write_private(path, text.as_bytes());
-    }
-    match std::fs::remove_file(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
     }
 }

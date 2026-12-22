@@ -70,7 +70,7 @@ impl Engine {
         if message.is_none() {
             self.sync_local_files(out);
         }
-        if let Err(error) = self.prepare_folder(None) {
+        if let Err(error) = self.prepare_folder(&[]) {
             self.finish(
                 true,
                 Some(format!("Dosi's folder is not ready: {error}")),
@@ -119,8 +119,8 @@ impl Engine {
         self.save();
         let pick = self.saved.setup.pick(key.agent);
         let system_prompt = folder::system_prompt(
-            &self.instructions(),
-            &self.memory_text(),
+            &self.text(DosiFile::Instructions),
+            &self.text(DosiFile::Memory),
             self.skills_text.as_deref().unwrap_or_default(),
         );
         let launch = adapter.launch(

@@ -364,6 +364,7 @@
 "This device was removed.": "このデバイスは削除されました。",
 "This file changed. Reload it before saving.": "ファイルが変更されました。保存する前に再読み込みしてください。",
 "This file changed on another computer. Your copy is saved here. Save again to use it everywhere.": "別のコンピュータでこのファイルが変更されました。このコンピュータに保存した内容をすべての端末で使うには、もう一度保存してください。",
+"{name} on this computer is too long or damaged, so Dosi does not use it. Save here to replace it.": "このコンピュータの {name} は長すぎるか破損しているため、Dosi は使用しません。ここで保存すると置き換えられます。",
 "This file is not on the canvas.": "このファイルはキャンバスにありません。",
 "This folder is not in a Git repository.": "このフォルダは Git リポジトリ内にありません。",
 "This folder is not there.": "このフォルダは存在しません。",

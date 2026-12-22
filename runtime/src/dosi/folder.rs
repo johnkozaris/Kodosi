@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::conversation::clip;
+use super::{DosiFile, PerFile, conversation::clip};
 
 const READY_SKILLS: &[(&str, &str)] = &[
     ("kodosi", crate::agents::SKILL),
@@ -45,8 +45,23 @@ pub(super) const DEFAULT_SOUL: &str = include_str!("../../skills/kodosi-dosi/SOU
 pub(super) const DEFAULT_MEMORY: &str = "# Memory\n";
 const DEFAULT_AGENTS: &str = include_str!("../../skills/kodosi-dosi/AGENTS.md");
 pub(crate) const SKILL: &str = include_str!("../../skills/kodosi-dosi/SKILL.md");
-pub(super) const SOUL_FILE: &str = "SOUL.md";
-pub(super) const MEMORY_FILE: &str = "MEMORY.md";
+
+impl DosiFile {
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::Instructions => "SOUL.md",
+            Self::Memory => "MEMORY.md",
+        }
+    }
+
+    /// The words that Dosi comes with.
+    pub(super) const fn original(self) -> &'static str {
+        match self {
+            Self::Instructions => DEFAULT_SOUL,
+            Self::Memory => DEFAULT_MEMORY,
+        }
+    }
+}
 
 pub(super) fn path(home: &Path) -> PathBuf {
     home.join(".kodosi").join("dosi")
@@ -61,14 +76,15 @@ pub(super) fn has_memory_content(text: &str) -> bool {
     !rest.is_empty()
 }
 
-fn inline_section(text: &str, file: &str) -> String {
+fn inline_section(text: &str, file: DosiFile) -> String {
     let trimmed = text.trim();
     if trimmed.len() <= MAX_INLINE_SECTION_BYTES {
         return trimmed.to_owned();
     }
     format!(
-        "{}\n\n(Truncated for length; read `{file}` in your workspace for the full text.)",
-        &trimmed[..trimmed.floor_char_boundary(MAX_INLINE_SECTION_BYTES)]
+        "{}\n\n(Truncated for length; read `{}` in your workspace for the full text.)",
+        &trimmed[..trimmed.floor_char_boundary(MAX_INLINE_SECTION_BYTES)],
+        file.name()
     )
 }
 
@@ -139,13 +155,13 @@ pub(super) fn skills(folder: &Path) -> String {
 
 pub(super) fn system_prompt(soul: &str, memory: &str, skills: &str) -> String {
     let mut parts = Vec::new();
-    let soul = inline_section(soul, SOUL_FILE);
+    let soul = inline_section(soul, DosiFile::Instructions);
     if !soul.is_empty() {
         parts.push(soul);
     }
     parts.push(BUILTIN.trim().to_owned());
     if has_memory_content(memory) {
-        let memory = inline_section(memory, MEMORY_FILE);
+        let memory = inline_section(memory, DosiFile::Memory);
         parts.push(format!("## Memory (MEMORY.md)\n\n{memory}"));
     }
     let used: usize = parts.iter().map(String::len).sum::<usize>() + parts.len().saturating_mul(2);
@@ -167,11 +183,7 @@ pub(super) fn system_prompt(soul: &str, memory: &str, skills: &str) -> String {
     parts.join("\n\n")
 }
 
-pub(super) fn prepare(
-    folder: &Path,
-    soul: Option<&str>,
-    memory: Option<&str>,
-) -> std::io::Result<()> {
+pub(super) fn prepare(folder: &Path, texts: &PerFile<Option<String>>) -> std::io::Result<()> {
     if let Some(parent) = folder.parent() {
         kodosi_os::fs::create_private_dir(parent)?;
     }
@@ -206,11 +218,10 @@ pub(super) fn prepare(
             return Err(error);
         }
     }
-    if let Some(soul) = soul {
-        write_if_changed(&folder.join(SOUL_FILE), soul)?;
-    }
-    if let Some(memory) = memory {
-        write_if_changed(&folder.join(MEMORY_FILE), memory)?;
+    for file in DosiFile::ALL {
+        if let Some(text) = &texts[file] {
+            write_if_changed(&folder.join(file.name()), text)?;
+        }
     }
     Ok(())
 }

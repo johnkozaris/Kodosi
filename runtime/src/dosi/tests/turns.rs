@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use crate::agents::{Agent, AgentChoiceChange, AgentPick, Runner};
 use crate::dosi::{
-    Chat as Viewer, DosiAgent, DosiBody, DosiComputer, DosiEntry, DosiFile, DosiInstructions,
-    DosiItem, DosiLog, DosiRecord, DosiTone, DosiToolStatus, DosiVoice, Failure, Message, Output,
-    SharedText, WorkspaceEdit, WorkspaceResult,
+    Chat as Viewer, DosiAgent, DosiBody, DosiComputer, DosiEntry, DosiFile, DosiFileText, DosiItem,
+    DosiLog, DosiRecord, DosiTone, DosiToolStatus, DosiVoice, Failure, Message, Output, PerFile,
+    SharedText, WorkspaceResult,
     engine::{Answer, Engine, Runners},
 };
 
@@ -94,8 +94,7 @@ impl Runners for Stub {
 #[derive(Default)]
 struct Server {
     records: Vec<(Uuid, DosiRecord)>,
-    instructions: Option<SharedText>,
-    memory: Option<SharedText>,
+    files: PerFile<Option<SharedText>>,
     devices: BTreeSet<String>,
 }
 
@@ -126,8 +125,7 @@ impl Server {
         DosiLog {
             sequence: entries.last().map_or(after, |entry| entry.sequence),
             entries,
-            instructions: self.instructions.clone(),
-            memory: self.memory.clone(),
+            files: self.files.clone(),
             reset: false,
             devices: self.devices.clone(),
         }
@@ -154,7 +152,7 @@ impl Engine {
         file: DosiFile,
         text: Option<&str>,
         out: &mut Output,
-    ) -> crate::Result<DosiInstructions> {
+    ) -> crate::Result<DosiFileText> {
         let current = self.read_file(file, out);
         self.write_file(file, &current.revision, text, out)
     }
@@ -263,16 +261,13 @@ impl Rig {
             for write in out.saves {
                 let mut server = shared.server.lock().unwrap();
                 let sequence = server.records.len() as u64;
-                let file = match &write.edit {
-                    WorkspaceEdit::Instructions(_) => &mut server.instructions,
-                    WorkspaceEdit::Memory(_) => &mut server.memory,
-                };
+                let file = &mut server.files[write.edit.file];
                 let result = file
                     .as_ref()
                     .and_then(|current| write.check(current.text.as_deref(), sequence))
                     .unwrap_or_else(|| {
                         *file = Some(SharedText {
-                            text: write.edit.text().map(str::to_owned),
+                            text: write.edit.text.clone(),
                         });
                         WorkspaceResult::Confirmed(sequence)
                     });
@@ -2169,7 +2164,7 @@ async fn after_a_fresh_start_the_others_take_the_instructions_of_the_first_compu
     let brief = SharedText {
         text: Some("Be brief.".into()),
     };
-    assert_eq!(server.lock().unwrap().instructions, Some(brief));
+    assert_eq!(server.lock().unwrap().files.instructions, Some(brief));
     let mut out = Output::default();
     assert_eq!(
         laptop
@@ -2489,6 +2484,7 @@ async fn memory_awaiting_retry_survives_a_restart_and_syncs_with_the_same_accoun
         server
             .lock()
             .unwrap()
+            .files
             .memory
             .as_ref()
             .unwrap()
@@ -2506,7 +2502,7 @@ async fn a_lost_save_reply_does_not_turn_a_newer_offline_edit_into_a_conflict() 
     rig.engine
         .edit_file(DosiFile::Memory, Some("Sent."), &mut out)
         .unwrap();
-    server.lock().unwrap().memory = Some(SharedText {
+    server.lock().unwrap().files.memory = Some(SharedText {
         text: Some("Sent.".into()),
     });
     std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Later.\n").unwrap();
@@ -2515,6 +2511,7 @@ async fn a_lost_save_reply_does_not_turn_a_newer_offline_edit_into_a_conflict() 
         server
             .lock()
             .unwrap()
+            .files
             .memory
             .as_ref()
             .unwrap()
@@ -2544,8 +2541,8 @@ async fn a_coalesced_save_can_lose_its_reply_before_another_offline_edit() {
         },
         &mut out,
     );
-    server.lock().unwrap().memory = Some(SharedText {
-        text: out.saves.pop().unwrap().edit.text().map(str::to_owned),
+    server.lock().unwrap().files.memory = Some(SharedText {
+        text: out.saves.pop().unwrap().edit.text,
     });
     std::fs::write(rig.base.join("home/.kodosi/dosi/MEMORY.md"), "Third.\n").unwrap();
     rig.restart("Studio");
@@ -2554,6 +2551,7 @@ async fn a_coalesced_save_can_lose_its_reply_before_another_offline_edit() {
         server
             .lock()
             .unwrap()
+            .files
             .memory
             .as_ref()
             .unwrap()
@@ -2570,7 +2568,7 @@ async fn a_failed_journal_write_does_not_mark_an_external_edit_as_mirrored() {
     let mut rig = Rig::shared(&server, user, "Studio");
     rig.instruct("Before.");
     let pending = crate::dosi::store::Store::open(&rig.base.join("data"))
-        .pending_file(user, &WorkspaceEdit::Instructions(None));
+        .pending_file(user, DosiFile::Instructions);
     std::fs::create_dir(&pending).unwrap();
     std::fs::write(rig.base.join("home/.kodosi/dosi/SOUL.md"), "From disk.\n").unwrap();
     let mut out = Output::default();
@@ -2583,6 +2581,7 @@ async fn a_failed_journal_write_does_not_mark_an_external_edit_as_mirrored() {
         server
             .lock()
             .unwrap()
+            .files
             .instructions
             .as_ref()
             .unwrap()
@@ -2620,6 +2619,7 @@ async fn a_corrected_file_can_sync_after_a_definitive_refusal() {
         server
             .lock()
             .unwrap()
+            .files
             .memory
             .as_ref()
             .unwrap()
@@ -2643,7 +2643,7 @@ async fn an_unconfirmed_memory_write_is_only_retried_for_its_original_account() 
         device: Server::device(&second),
     });
     rig.restart("Studio");
-    assert!(second.lock().unwrap().memory.is_none());
+    assert!(second.lock().unwrap().files.memory.is_none());
     assert!(!rig.file("home/.kodosi/dosi/MEMORY.md").contains("Private."));
     rig.shared = owner;
     rig.restart("Studio");
@@ -2651,6 +2651,7 @@ async fn an_unconfirmed_memory_write_is_only_retried_for_its_original_account() 
         first
             .lock()
             .unwrap()
+            .files
             .memory
             .as_ref()
             .unwrap()
@@ -2672,7 +2673,7 @@ async fn a_pending_clear_survives_an_unanswered_earlier_write_and_a_restart() {
     rig.engine
         .edit_file(DosiFile::Instructions, None, &mut out)
         .unwrap();
-    server.lock().unwrap().instructions = Some(SharedText {
+    server.lock().unwrap().files.instructions = Some(SharedText {
         text: Some("First edit.".into()),
     });
     rig.restart("Studio");
@@ -2682,7 +2683,7 @@ async fn a_pending_clear_survives_an_unanswered_earlier_write_and_a_restart() {
             .edited
     );
     assert_eq!(
-        server.lock().unwrap().instructions,
+        server.lock().unwrap().files.instructions,
         Some(SharedText { text: None })
     );
 }
@@ -2702,7 +2703,7 @@ async fn a_recovered_edit_cannot_silently_replace_a_different_edit_from_another_
     let remote = SharedText {
         text: Some("Remote.".into()),
     };
-    server.lock().unwrap().instructions = Some(remote.clone());
+    server.lock().unwrap().files.instructions = Some(remote.clone());
     rig.restart("Studio");
     rig.nudge();
     let local = rig
@@ -2710,12 +2711,13 @@ async fn a_recovered_edit_cannot_silently_replace_a_different_edit_from_another_
         .read_file(DosiFile::Instructions, &mut Output::default());
     assert_eq!(local.text, "Local.");
     assert!(!rig.snapshot()["instructionsProblem"].is_null());
-    assert_eq!(server.lock().unwrap().instructions, Some(remote));
+    assert_eq!(server.lock().unwrap().files.instructions, Some(remote));
     rig.instruct("Local.");
     assert_eq!(
         server
             .lock()
             .unwrap()
+            .files
             .instructions
             .as_ref()
             .unwrap()
@@ -2747,6 +2749,7 @@ async fn restoring_the_same_account_keeps_offline_memory_edits_through_the_first
         server
             .lock()
             .unwrap()
+            .files
             .memory
             .as_ref()
             .unwrap()
@@ -2757,7 +2760,7 @@ async fn restoring_the_same_account_keeps_offline_memory_edits_through_the_first
 
     let oversized = "x".repeat(crate::dosi::MAX_MEMORY_BYTES + 1);
     std::fs::write(&path, &oversized).unwrap();
-    server.lock().unwrap().memory = Some(SharedText {
+    server.lock().unwrap().files.memory = Some(SharedText {
         text: Some("From laptop.".to_owned()),
     });
     (rig.engine, rig.messages) = Rig::engine(&rig.base);
@@ -2793,7 +2796,59 @@ async fn an_offline_edit_does_not_migrate_to_another_account_on_restart() {
         std::fs::read_to_string(path).unwrap(),
         crate::dosi::folder::DEFAULT_MEMORY
     );
-    assert!(server.lock().unwrap().memory.is_none());
+    assert!(server.lock().unwrap().files.memory.is_none());
+}
+
+#[tokio::test]
+async fn the_first_account_takes_the_local_files_along_and_the_next_one_gets_none_of_them() {
+    let mut rig = Rig::new();
+    for (file, text) in [
+        (DosiFile::Instructions, "Be brief."),
+        (DosiFile::Memory, "Lives in Athens."),
+    ] {
+        rig.engine
+            .edit_file(file, Some(text), &mut Output::default())
+            .unwrap();
+    }
+    let kept = |server: &Arc<Mutex<Server>>, file| server.lock().unwrap().files[file].clone();
+    let first = Arc::new(Mutex::new(Server::default()));
+    let second = Arc::new(Mutex::new(Server::default()));
+    let sign_in = |rig: &mut Rig, server: &Arc<Mutex<Server>>| {
+        rig.shared = Some(Shared {
+            server: Arc::clone(server),
+            user: Uuid::now_v7(),
+            device: Server::device(server),
+        });
+        rig.join("Studio");
+    };
+    sign_in(&mut rig, &first);
+    assert_eq!(
+        DosiFile::ALL.map(|file| kept(&first, file).and_then(|shared| shared.text)),
+        [Some("Be brief.".into()), Some("Lives in Athens.".into())]
+    );
+    rig.shared = None;
+    rig.join("Studio");
+    sign_in(&mut rig, &second);
+    for file in DosiFile::ALL {
+        assert_eq!(kept(&second, file), None);
+        let shown = rig.engine.read_file(file, &mut Output::default());
+        assert!(!shown.edited, "{}", shown.text);
+    }
+}
+
+#[tokio::test]
+async fn saving_in_settings_replaces_a_file_that_cannot_be_used() {
+    let mut rig = Rig::new();
+    let mut out = Output::default();
+    let path = rig.engine.folder().unwrap().join("MEMORY.md");
+    std::fs::write(&path, "x".repeat(crate::dosi::MAX_MEMORY_BYTES + 1)).unwrap();
+    let read = rig.engine.read_file(DosiFile::Memory, &mut out);
+    assert!(rig.snapshot()["memoryProblem"].is_object());
+    rig.engine
+        .write_file(DosiFile::Memory, &read.revision, Some("Short."), &mut out)
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "Short.\n");
+    assert!(rig.snapshot()["memoryProblem"].is_null());
 }
 
 #[tokio::test]

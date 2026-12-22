@@ -4,21 +4,39 @@ use super::{
     BackendClient, Credentials, Error, Hidden, Item, PAGE_LIMIT, Payload, ProjectCache, Result,
     Uuid,
 };
-use crate::dosi::{DosiEntry, DosiLog, DosiRecord, SharedText};
+use crate::dosi::{DosiEntry, DosiFile, DosiLog, DosiRecord, PerFile, SharedText};
 #[cfg(feature = "host")]
-use crate::dosi::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
+use crate::dosi::{WorkspaceResult, WorkspaceWrite};
 
 pub(super) const RECORDS: &str = "network/dosi-records.json";
 
-const fn memory_item(project: Uuid) -> Uuid {
-    Uuid::from_u128(project.as_u128() ^ 1)
+impl DosiFile {
+    const fn item(self, project: Uuid) -> Uuid {
+        match self {
+            Self::Instructions => project,
+            Self::Memory => Uuid::from_u128(project.as_u128() ^ 1),
+        }
+    }
+
+    #[cfg(feature = "host")]
+    const fn payload(self, text: Option<String>) -> Payload {
+        match self {
+            Self::Instructions => Payload::DosiInstructions { text },
+            Self::Memory => Payload::DosiMemory { text },
+        }
+    }
+
+    fn read(payload: Payload) -> Option<(Self, Option<String>)> {
+        match payload {
+            Payload::DosiInstructions { text } => Some((Self::Instructions, text)),
+            Payload::DosiMemory { text } => Some((Self::Memory, text)),
+            _ => None,
+        }
+    }
 }
 
-#[derive(Default)]
-struct Kept {
-    instructions: Option<String>,
-    memory: Option<String>,
-}
+/// The device that wrote each file.
+type Writers = PerFile<Option<String>>;
 
 impl ProjectCache {
     fn dosi_devices(&self, credentials: &Credentials, project: Uuid) -> BTreeSet<String> {
@@ -59,11 +77,9 @@ impl ProjectCache {
             return Ok(None);
         }
         let content = BackendClient::project_payload(cached, project, known)?;
-        let text = match (&write.edit, content) {
-            (WorkspaceEdit::Instructions(_), Payload::DosiInstructions { text })
-            | (WorkspaceEdit::Memory(_), Payload::DosiMemory { text }) => text,
-            _ => return Err(Error::Stale),
-        };
+        let (_, text) = DosiFile::read(content)
+            .filter(|(file, _)| *file == write.edit.file)
+            .ok_or(Error::Stale)?;
         Ok(write.check(text.as_deref(), known.sequence))
     }
 
@@ -73,7 +89,7 @@ impl ProjectCache {
         project: Uuid,
         items: &[Item],
         log: &mut DosiLog,
-        kept: &mut Kept,
+        writers: &mut Writers,
     ) -> Result<()> {
         let cached = self.alone(credentials, project, Hidden::Dosi)?;
         for item in items {
@@ -94,17 +110,13 @@ impl ProjectCache {
                         record,
                     });
                 }
-                Some(Payload::DosiInstructions { text })
-                    if item.kind == "task" && item.id == project =>
-                {
-                    log.instructions = Some(SharedText { text });
-                    kept.instructions = Some(item.device_id.clone());
-                }
-                Some(Payload::DosiMemory { text })
-                    if item.kind == "task" && item.id == memory_item(project) =>
-                {
-                    log.memory = Some(SharedText { text });
-                    kept.memory = Some(item.device_id.clone());
+                Some(payload) if item.kind == "task" => {
+                    if let Some((file, text)) = DosiFile::read(payload)
+                        && item.id == file.item(project)
+                    {
+                        log.files[file] = Some(SharedText { text });
+                        writers[file] = Some(item.device_id.clone());
+                    }
                 }
                 _ => {}
             }
@@ -143,15 +155,8 @@ impl BackendClient {
     ) -> Result<WorkspaceResult> {
         let credentials = self.enrolled_credentials(account)?;
         let project = self.own_hidden(&credentials, Hidden::Dosi).await?;
-        let (item, payload) = match &write.edit {
-            WorkspaceEdit::Instructions(text) => {
-                (project, Payload::DosiInstructions { text: text.clone() })
-            }
-            WorkspaceEdit::Memory(text) => (
-                memory_item(project),
-                Payload::DosiMemory { text: text.clone() },
-            ),
-        };
+        let item = write.edit.file.item(project);
+        let payload = write.edit.file.payload(write.edit.text.clone());
         let saved = async {
             for _ in 0..3 {
                 let page = self
@@ -231,7 +236,7 @@ impl BackendClient {
             .await
             .writing_key(credentials, project)?;
         let mut log = DosiLog::default();
-        let mut kept = Kept::default();
+        let mut writers = Writers::default();
         let mut after = after;
         loop {
             let page = self
@@ -246,20 +251,16 @@ impl BackendClient {
                 return Ok(log);
             }
             let cache = self.inner.projects.lock().await;
-            cache.dosi_records(credentials, project, &page.items, &mut log, &mut kept)?;
+            cache.dosi_records(credentials, project, &page.items, &mut log, &mut writers)?;
             if !page.has_more {
                 log.devices = cache.dosi_devices(credentials, project);
-                if kept
-                    .instructions
-                    .is_some_and(|device| !log.devices.contains(&device))
-                {
-                    log.instructions = None;
-                }
-                if kept
-                    .memory
-                    .is_some_and(|device| !log.devices.contains(&device))
-                {
-                    log.memory = None;
+                for file in DosiFile::ALL {
+                    if writers[file]
+                        .as_ref()
+                        .is_some_and(|device| !log.devices.contains(device))
+                    {
+                        log.files[file] = None;
+                    }
                 }
                 log.sequence = page.read_through(after)?;
                 return Ok(log);

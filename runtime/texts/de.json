@@ -364,6 +364,7 @@
 "This device was removed.": "Dieses Gerät wurde entfernt.",
 "This file changed. Reload it before saving.": "Diese Datei hat sich geändert. Lade sie vor dem Speichern neu.",
 "This file changed on another computer. Your copy is saved here. Save again to use it everywhere.": "Die Datei wurde auf einem anderen Computer geändert. Deine Kopie ist hier gespeichert. Speichere sie erneut, um sie überall zu verwenden.",
+"{name} on this computer is too long or damaged, so Dosi does not use it. Save here to replace it.": "{name} auf diesem Computer ist zu lang oder beschädigt, deshalb verwendet Dosi die Datei nicht. Speichere hier, um sie zu ersetzen.",
 "This file is not on the canvas.": "Diese Datei ist nicht im Canvas.",
 "This folder is not in a Git repository.": "Dieser Ordner ist in keinem Git-Repository.",
 "This folder is not there.": "Dieser Ordner existiert nicht.",

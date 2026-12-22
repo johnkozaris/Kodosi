@@ -1,5 +1,5 @@
 use crate::dosi::{
-    DosiBody, DosiEntry, DosiItem, DosiLog, DosiRecord, Output, WorkspaceEdit,
+    DosiBody, DosiEntry, DosiFile, DosiItem, DosiLog, DosiRecord, Output, WorkspaceEdit,
     chat::{Account, Chat},
     conversation::{Conversation, MAX_TEXT_BYTES},
     store::{Book, Store},
@@ -139,7 +139,10 @@ async fn replacing_a_shared_log_keeps_the_last_readable_copy_through_failure_and
     assert_ne!(blocked, reason);
     assert_ne!(blocked, waiting);
     assert_eq!(store.log(book).entries, [entry(8)]);
-    let edit = WorkspaceEdit::Memory(Some("Keep this edit.".into()));
+    let edit = WorkspaceEdit {
+        file: DosiFile::Memory,
+        text: Some("Keep this edit.".into()),
+    };
     chat.save(edit.clone(), true, &mut out).unwrap();
     assert!(out.saves.is_empty());
     let (mut chat, _messages) = Chat::load(dir.path());

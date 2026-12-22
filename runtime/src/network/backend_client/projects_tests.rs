@@ -1,5 +1,7 @@
 use super::super::tests::fixture;
 use super::*;
+#[cfg(feature = "host")]
+use crate::dosi::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::{network::BackendConfig, projects::crypto_tests::person};
 
 #[test]
@@ -1230,9 +1232,12 @@ async fn only_a_quota_refusal_can_shorten_a_dosi_reply_and_it_does_not_revoke_ac
 }
 
 #[cfg(feature = "host")]
-fn workspace_write(edit: crate::dosi::WorkspaceEdit, before: &str) -> crate::dosi::WorkspaceWrite {
-    crate::dosi::WorkspaceWrite {
-        edit,
+fn workspace_write(file: DosiFile, text: Option<&str>, before: &str) -> WorkspaceWrite {
+    WorkspaceWrite {
+        edit: WorkspaceEdit {
+            file,
+            text: text.map(str::to_owned),
+        },
         base: crate::hex::sha256_hex(before.as_bytes()),
         previous: None,
     }
@@ -1243,10 +1248,7 @@ fn workspace_write(edit: crate::dosi::WorkspaceEdit, before: &str) -> crate::dos
 async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
     let (_root, network, credentials, fake) = dosi_project().await;
     let user = credentials.user_id.parse().unwrap();
-    let write = workspace_write(
-        crate::dosi::WorkspaceEdit::Instructions(Some("New".into())),
-        "Before",
-    );
+    let write = workspace_write(DosiFile::Instructions, Some("New"), "Before");
     let key = network
         .inner
         .projects
@@ -1295,7 +1297,7 @@ async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
         .insert(1, key);
     assert!(matches!(
         network.dosi_save(user, &write).await,
-        Ok(crate::dosi::WorkspaceResult::Confirmed(2))
+        Ok(WorkspaceResult::Confirmed(2))
     ));
 
     fake.items.lock().unwrap()[0]["signature"] = json!("");
@@ -1307,9 +1309,9 @@ async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
 async fn a_dosi_sync_queued_by_another_account_cannot_use_the_current_project() {
     let (_root, network, _, fake) = dosi_project().await;
     let other = Uuid::now_v7();
-    let edit = crate::dosi::WorkspaceEdit::Memory(Some("Private".to_owned()));
+    let write = workspace_write(DosiFile::Memory, Some("Private"), "");
     assert!(matches!(
-        network.dosi_save(other, &workspace_write(edit, "")).await,
+        network.dosi_save(other, &write).await,
         Err(Error::Stale)
     ));
     assert!(matches!(
@@ -1326,7 +1328,7 @@ async fn a_dosi_sync_queued_by_another_account_cannot_use_the_current_project() 
 #[cfg(feature = "host")]
 #[tokio::test]
 async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
-    use crate::dosi::{DosiRecord, SharedText, WorkspaceEdit};
+    use crate::dosi::{DosiRecord, SharedText};
     let (_root, network, credentials, fake) = dosi_project().await;
     let user = credentials.user_id.parse().unwrap();
     let project = fake.project;
@@ -1338,16 +1340,16 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     let brief = SharedText {
         text: Some("Be brief.".into()),
     };
-    let first = workspace_write(WorkspaceEdit::Instructions(brief.text.clone()), "");
+    let first = workspace_write(DosiFile::Instructions, brief.text.as_deref(), "");
     network.dosi_save(user, &first).await.unwrap();
     assert!(matches!(
         network.dosi_save(user, &first).await.unwrap(),
-        crate::dosi::WorkspaceResult::Confirmed(3)
+        WorkspaceResult::Confirmed(3)
     ));
-    let stale = workspace_write(WorkspaceEdit::Instructions(None), "An older version");
+    let stale = workspace_write(DosiFile::Instructions, None, "An older version");
     assert!(matches!(
         network.dosi_save(user, &stale).await.unwrap(),
-        crate::dosi::WorkspaceResult::Changed(_)
+        WorkspaceResult::Changed(_)
     ));
     let log = network.dosi_read(user, 0).await.unwrap();
     assert_eq!(
@@ -1357,7 +1359,7 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
             .collect::<Vec<_>>(),
         [(1, true, &begin)]
     );
-    assert_eq!(log.instructions, Some(brief));
+    assert_eq!(log.files.instructions, Some(brief));
     assert_eq!(log.sequence, 3);
     assert_eq!(
         log.devices.iter().collect::<Vec<_>>(),
@@ -1368,13 +1370,16 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     network
         .dosi_save(
             user,
-            &workspace_write(WorkspaceEdit::Instructions(None), "Be brief."),
+            &workspace_write(DosiFile::Instructions, None, "Be brief."),
         )
         .await
         .unwrap();
     let later = network.dosi_read(user, 3).await.unwrap();
     assert_eq!(later.entries, Vec::new());
-    assert_eq!((later.instructions, later.sequence), (Some(standard), 4));
+    assert_eq!(
+        (later.files.instructions, later.sequence),
+        (Some(standard), 4)
+    );
 
     let memory = SharedText {
         text: Some("# Memory\n\nPrefers terse answers.".into()),
@@ -1382,13 +1387,13 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     network
         .dosi_save(
             user,
-            &workspace_write(WorkspaceEdit::Memory(memory.text.clone()), ""),
+            &workspace_write(DosiFile::Memory, memory.text.as_deref(), ""),
         )
         .await
         .unwrap();
     let with_memory = network.dosi_read(user, 4).await.unwrap();
     assert_eq!(
-        (with_memory.memory, with_memory.sequence),
+        (with_memory.files.memory, with_memory.sequence),
         (Some(memory), 5)
     );
 
@@ -1736,10 +1741,7 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
             },
         );
         let mut known: Item = serde_json::from_value(old.items.lock().unwrap()[0].clone()).unwrap();
-        let write = workspace_write(
-            crate::dosi::WorkspaceEdit::Instructions(Some("New".into())),
-            "",
-        );
+        let write = workspace_write(DosiFile::Instructions, Some("New"), "");
         let cache = network.inner.projects.lock().await;
         assert!(
             cache.projects[&project]

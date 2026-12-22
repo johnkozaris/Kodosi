@@ -10,6 +10,7 @@ mod conversation;
 mod engine;
 #[cfg(feature = "host")]
 mod expression;
+mod files;
 #[cfg(feature = "host")]
 mod folder;
 mod live;
@@ -19,6 +20,8 @@ mod process;
 #[cfg(feature = "host")]
 mod receipt;
 pub mod rows;
+#[cfg(feature = "host")]
+mod saves;
 mod shared;
 mod store;
 #[cfg(all(test, feature = "host"))]
@@ -31,17 +34,21 @@ pub(crate) use chat::{Chat, Failure, Message, Output};
 pub(crate) use conversation::SEARCH_LIMIT;
 #[cfg(feature = "host")]
 pub(crate) use engine::{Engine, Installed};
+pub(crate) use files::check_memory;
+pub use files::{
+    DosiFile, DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,
+    MemoryUsage, PerFile, SharedText, memory_usage,
+};
 #[cfg(feature = "host")]
 pub(crate) use folder::SKILL;
+#[cfg(feature = "host")]
+pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 
 use serde::{Deserialize, Serialize};
 
 use crate::agents::{Agent, AgentChoice};
 
 pub const MAX_MESSAGE_BYTES: usize = 24 * 1024;
-pub const MAX_INSTRUCTIONS_BYTES: usize = 32 * 1024;
-pub const MAX_MEMORY_BYTES: usize = 12 * 1024;
-pub const MAX_MEMORY_LINES: usize = 200;
 pub const MAX_QUESTION_BYTES: usize = 1024;
 pub const MAX_OPTION_BYTES: usize = 200;
 pub const MAX_OPTIONS: usize = 8;
@@ -448,25 +455,6 @@ pub struct DosiFound {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DosiInstructions {
-    pub revision: String,
-    pub text: String,
-    pub edited: bool,
-}
-
-#[cfg(feature = "host")]
-impl DosiInstructions {
-    fn new(text: String, edited: bool) -> Self {
-        Self {
-            revision: WorkspaceWrite::fingerprint(Some(&text)),
-            text,
-            edited,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DosiPage {
     pub items: Vec<DosiItem>,
     pub earlier: bool,
@@ -516,124 +504,13 @@ pub struct DosiEntry {
     pub record: DosiRecord,
 }
 
-#[cfg(feature = "host")]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DosiFile {
-    Instructions,
-    Memory,
-}
-
-#[cfg(feature = "host")]
-impl DosiFile {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Instructions => folder::SOUL_FILE,
-            Self::Memory => folder::MEMORY_FILE,
-        }
-    }
-}
-
-#[cfg(feature = "host")]
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum WorkspaceEdit {
-    Instructions(Option<String>),
-    Memory(Option<String>),
-}
-
-#[cfg(feature = "host")]
-impl WorkspaceEdit {
-    fn file(&self) -> DosiFile {
-        match self {
-            Self::Instructions(_) => DosiFile::Instructions,
-            Self::Memory(_) => DosiFile::Memory,
-        }
-    }
-
-    pub(crate) fn text(&self) -> Option<&str> {
-        match self {
-            Self::Instructions(text) | Self::Memory(text) => text.as_deref(),
-        }
-    }
-}
-
-#[cfg(feature = "host")]
-#[derive(Clone, Serialize, Deserialize)]
-pub(crate) struct WorkspaceWrite {
-    pub edit: WorkspaceEdit,
-    pub base: String,
-    pub previous: Option<String>,
-}
-
-#[cfg(feature = "host")]
-pub(crate) enum WorkspaceResult {
-    Confirmed(u64),
-    Changed(String),
-}
-
-#[cfg(feature = "host")]
-impl WorkspaceWrite {
-    fn fingerprint(text: Option<&str>) -> String {
-        crate::hex::sha256_hex(text.unwrap_or_default().as_bytes())
-    }
-
-    pub(crate) fn check(&self, text: Option<&str>, sequence: u64) -> Option<WorkspaceResult> {
-        if self.edit.text() == text {
-            return Some(WorkspaceResult::Confirmed(sequence));
-        }
-        let current = Self::fingerprint(text);
-        (current != self.base && self.previous.as_ref() != Some(&current))
-            .then_some(WorkspaceResult::Changed(current))
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SharedText {
-    pub text: Option<String>,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DosiLog {
     pub entries: Vec<DosiEntry>,
     pub sequence: u64,
-    pub instructions: Option<SharedText>,
-    pub memory: Option<SharedText>,
+    pub files: PerFile<Option<SharedText>>,
     pub reset: bool,
     pub devices: std::collections::BTreeSet<String>,
-}
-
-fn memory_lines(text: &str) -> usize {
-    text.trim_end_matches(['\r', '\n']).lines().count()
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub struct MemoryUsage {
-    pub lines: usize,
-    pub valid: bool,
-}
-
-pub fn memory_usage(text: &str) -> MemoryUsage {
-    let lines = memory_lines(text);
-    let fits = text.len() <= MAX_MEMORY_BYTES && lines <= MAX_MEMORY_LINES;
-    MemoryUsage {
-        lines,
-        valid: !text.contains('\0') && (fits || text.trim().is_empty()),
-    }
-}
-
-pub(crate) fn check_memory(text: &str) -> crate::Result<()> {
-    if memory_usage(text).valid {
-        return Ok(());
-    }
-    if text.contains('\0') {
-        return Err(crate::Error::Invalid(
-            "memory must not contain NUL bytes".to_owned(),
-        ));
-    }
-    Err(crate::Error::Refused(text!(
-        "Dosi's memory has at most {lines} lines and {kib} KB.",
-        lines = MAX_MEMORY_LINES,
-        kib = MAX_MEMORY_BYTES / 1024,
-    )))
 }
 
 #[cfg(feature = "host")]

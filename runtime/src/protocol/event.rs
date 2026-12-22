@@ -504,9 +504,7 @@ pub enum EventBody {
         request_id: String,
         operation: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        instructions: Option<crate::dosi::DosiInstructions>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        memory: Option<crate::dosi::DosiInstructions>,
+        file: Option<crate::dosi::DosiFileText>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         page: Option<crate::dosi::DosiPage>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

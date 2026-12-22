@@ -556,8 +556,8 @@ void DosiFile::submit(QJsonValue text)
     if (m_saving)
         return;
     const bool writing = !text.isUndefined();
-    const auto type = QStringLiteral("dosi.") + m_name + (writing ? QStringLiteral(".write") : QStringLiteral(".read"));
-    QJsonObject values;
+    const auto type = writing ? QStringLiteral("dosi.file.write") : QStringLiteral("dosi.file.read");
+    QJsonObject values { { QStringLiteral("file"), m_name } };
     if (writing) {
         values.insert(QStringLiteral("text"), text);
         values.insert(QStringLiteral("expectedRevision"), m_stored->revision);
@@ -580,7 +580,7 @@ void DosiFile::finish(const QJsonObject& event, const QString& submitted)
     m_message = event.value(QStringLiteral("message")).toString();
     // A background read must not silently rebase a draft typed while it was loading.
     if (event.value(QStringLiteral("type")) == QStringLiteral("dosi.result") && (wrote || m_text == submitted)) {
-        const auto file = event.value(m_name).toObject();
+        const auto file = event.value(QStringLiteral("file")).toObject();
         const auto text = file.value(QStringLiteral("text"));
         const auto revision = file.value(QStringLiteral("revision")).toString();
         const auto edited = file.value(QStringLiteral("edited"));

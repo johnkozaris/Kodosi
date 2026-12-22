@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::{
     DosiAsk, DosiBody, DosiComputer, DosiConversation, DosiEntry, DosiItem, DosiLive, DosiLog,
-    DosiPage, DosiRecord, DosiRemote, DosiSnapshot, DosiState, DosiVoice, SharedText,
+    DosiPage, DosiRecord, DosiRemote, DosiSnapshot, DosiState, DosiVoice, PerFile, SharedText,
     conversation::{self, Conversation, Delivery},
     live,
     outbox::Failed,
@@ -95,16 +95,13 @@ pub(crate) struct Account {
 )]
 pub(super) struct Synced {
     pub heard: Vec<Heard>,
-    pub instructions: Option<SharedText>,
-    pub memory: Option<SharedText>,
+    pub files: PerFile<Option<SharedText>>,
 }
 
 pub(super) enum Heard {
     RecordsLost,
     #[cfg(feature = "host")]
-    Uninstructed,
-    #[cfg(feature = "host")]
-    Unremembered,
+    Missing(DosiFile),
     ConversationReplaced,
     #[cfg_attr(
         not(feature = "host"),
@@ -1103,7 +1100,7 @@ impl Chat {
         self.send_or_retry(again.write, out);
         self.read(again.sync, out);
         #[cfg(feature = "host")]
-        out.saves.extend(again.saves.into_iter().flatten());
+        out.saves.extend(again.saves);
     }
 
     pub(super) fn written(
@@ -1306,8 +1303,7 @@ impl Chat {
             self.request_sync(out);
             return Some(Synced {
                 heard: vec![Heard::RecordsLost],
-                instructions: None,
-                memory: None,
+                files: PerFile::default(),
             });
         }
         let restoring = shared.synced().is_none();
@@ -1341,16 +1337,12 @@ impl Chat {
             return None;
         };
         #[cfg(feature = "host")]
-        let (uninstructed, unremembered) = shared.workspace(&mut log);
+        let missing = shared.workspace(&mut log);
         let again = shared.synced_to(log.sequence);
         #[cfg(feature = "host")]
         if replacing {
             self.resume_workspace(out);
         }
-        #[cfg(feature = "host")]
-        let (instructions, memory) = (log.instructions, log.memory);
-        #[cfg(not(feature = "host"))]
-        let (instructions, memory) = (None, None);
         self.devices = devices;
         if self
             .last
@@ -1365,13 +1357,7 @@ impl Chat {
                 chat.restore_requests(out);
             }
             #[cfg(feature = "host")]
-            if uninstructed {
-                heard.push(Heard::Uninstructed);
-            }
-            #[cfg(feature = "host")]
-            if unremembered {
-                heard.push(Heard::Unremembered);
-            }
+            heard.extend(missing.into_iter().map(Heard::Missing));
             chat.replay(log.entries, restoring, out, &mut heard);
             // A first sync can replay several earlier conversations. Only a
             // switch away from one already on screen retires local work.
@@ -1412,16 +1398,14 @@ impl Chat {
         out.snapshot = true;
         Some(Synced {
             heard,
-            instructions,
-            memory,
+            files: log.files,
         })
     }
 
     #[cfg(feature = "host")]
     pub(super) fn resume_workspace(&mut self, out: &mut Output) {
         if let Log::Shared(shared) = &mut self.log {
-            out.saves
-                .extend(shared.workspace_saves().into_iter().flatten());
+            out.saves.extend(shared.workspace_saves());
         }
     }
 
@@ -1441,7 +1425,7 @@ impl Chat {
         out: &mut Output,
     ) -> std::io::Result<()> {
         if let Log::Shared(shared) = &mut self.log {
-            let problem = shared.problem(edit.file()).is_some();
+            let problem = shared.problem(edit.file).is_some();
             out.saves.extend(shared.save(edit, from_settings)?);
             out.snapshot |= problem;
         }
@@ -1452,7 +1436,7 @@ impl Chat {
     pub(super) fn saved(
         &mut self,
         generation: u64,
-        edit: WorkspaceEdit,
+        edit: &WorkspaceEdit,
         result: std::result::Result<WorkspaceResult, Failure>,
         out: &mut Output,
     ) {
@@ -1466,11 +1450,10 @@ impl Chat {
         if let Err(failure) = &result
             && !retry
         {
-            tracing::warn!(message = %failure.message, file = edit.file().name(), "Dosi's file was not shared");
+            tracing::warn!(message = %failure.message, file = edit.file.name(), "Dosi's file was not shared");
         }
-        let file = edit.file();
         out.saves.extend(shared.saved(edit, result));
-        out.snapshot |= shared.problem(file).is_some();
+        out.snapshot |= shared.problem(edit.file).is_some();
         if retry {
             self.retry_later();
         }

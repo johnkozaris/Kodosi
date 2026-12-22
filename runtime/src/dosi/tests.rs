@@ -74,7 +74,7 @@ fn preparing_a_workspace_preserves_user_instructions() {
         .unwrap()
         .join(".kodosi")
         .join("dosi");
-    super::folder::prepare(&root, None, None).unwrap();
+    super::folder::prepare(&root, &super::PerFile::default()).unwrap();
     let edits = [
         (
             "AGENTS.md",
@@ -86,7 +86,7 @@ fn preparing_a_workspace_preserves_user_instructions() {
     for (file, text) in edits {
         std::fs::write(root.join(file), text).unwrap();
     }
-    super::folder::prepare(&root, None, None).unwrap();
+    super::folder::prepare(&root, &super::PerFile::default()).unwrap();
     for (file, text) in edits {
         assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), text);
     }

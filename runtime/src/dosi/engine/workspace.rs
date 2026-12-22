@@ -1,16 +1,25 @@
-//! The two Dosi workspace files share one path for disk edits, settings and remote updates.
-use super::{DosiFile, Engine, Output, WorkspaceEdit, folder};
+//! Both files share one path for edits on disk, in Settings and on other computers.
+use super::{DosiFile, Engine, Output, PerFile, WorkspaceEdit, folder};
 use crate::{
     Error, Result,
     dosi::{
-        DosiInstructions, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES, check_memory,
-        memory_lines,
+        DosiFileText, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES, WorkspaceWrite,
+        check_memory, files::memory_lines, store::Book,
     },
+    text::Text,
 };
 use std::path::Path;
 
+#[derive(Default)]
+pub(super) struct FileState {
+    /// The person's words, not the ones that Dosi comes with.
+    pub edited: bool,
+    /// The copy in the folder cannot be used. Dosi was told.
+    pub unusable: bool,
+}
+
 impl DosiFile {
-    fn normalized(self, text: Option<&str>) -> WorkspaceEdit {
+    fn edit(self, text: Option<&str>) -> WorkspaceEdit {
         let text = text
             .map(str::trim)
             .filter(|text| match self {
@@ -18,45 +27,81 @@ impl DosiFile {
                 Self::Memory => folder::has_memory_content(text),
             })
             .map(str::to_owned);
-        match self {
-            Self::Instructions => WorkspaceEdit::Instructions(text),
-            Self::Memory => WorkspaceEdit::Memory(text),
-        }
+        WorkspaceEdit { file: self, text }
     }
 }
 
 impl Engine {
     fn stored(&self, file: DosiFile) -> Option<String> {
-        match file {
-            DosiFile::Instructions => self.chat.store.instructions(),
-            DosiFile::Memory => self.chat.store.memory(self.chat.book()),
-        }
+        self.chat.store.text(self.chat.book(), file)
+    }
+
+    pub(super) fn text(&self, file: DosiFile) -> String {
+        self.stored(file)
+            .unwrap_or_else(|| file.original().to_owned())
     }
 
     fn store_edit(&mut self, edit: &WorkspaceEdit) -> std::io::Result<()> {
-        match edit {
-            WorkspaceEdit::Instructions(text) => {
-                self.chat.store.set_instructions(text.as_deref())?;
-                self.edited = text.is_some();
-            }
-            WorkspaceEdit::Memory(text) => {
-                self.chat
-                    .store
-                    .set_memory(self.chat.book(), text.as_deref())?;
-                self.memory_edited = text.is_some();
-            }
-        }
+        self.chat.store.set_text(self.chat.book(), edit)?;
+        self.files[edit.file].edited = edit.text.is_some();
         Ok(())
     }
 
-    fn displayed(&self, file: DosiFile) -> DosiInstructions {
-        match file {
-            DosiFile::Instructions => DosiInstructions::new(self.instructions(), self.edited),
-            DosiFile::Memory => DosiInstructions::new(self.memory_text(), self.memory_edited),
+    /// Opens the files of the account that Dosi now works for. The first one to sign in takes
+    /// along what was written here before.
+    pub(super) fn open_files(&mut self, joining: bool) {
+        for file in DosiFile::ALL {
+            let text = self.stored(file);
+            self.files[file] = FileState {
+                edited: text.is_some(),
+                unusable: false,
+            };
+            if joining
+                && text.is_none()
+                && let text @ Some(_) = self.chat.store.text(Book::Local, file)
+                && let Err(error) = self.store_edit(&WorkspaceEdit { file, text })
+            {
+                tracing::warn!(%error, file = file.name(), "Dosi's file did not go with the account");
+            }
         }
     }
 
-    pub(crate) fn read_file(&mut self, file: DosiFile, out: &mut Output) -> DosiInstructions {
+    /// The server was read from its start and has no such file.
+    pub(super) fn offer(&mut self, file: DosiFile, out: &mut Output) {
+        let text = self.stored(file);
+        if text.is_none() {
+            return;
+        }
+        let taken = text == self.chat.store.text(Book::Local, file);
+        if let Err(error) = self.chat.save(WorkspaceEdit { file, text }, false, out) {
+            tracing::warn!(%error, file = file.name(), "Dosi's file was not queued");
+        } else if taken {
+            // It is this account's now. The next one to sign in here must not get it.
+            let none = WorkspaceEdit { file, text: None };
+            drop(self.chat.store.set_text(Book::Local, &none));
+        }
+    }
+
+    fn displayed(&self, file: DosiFile) -> DosiFileText {
+        let text = self.text(file);
+        DosiFileText {
+            revision: WorkspaceWrite::fingerprint(Some(&text)),
+            text,
+            edited: self.files[file].edited,
+        }
+    }
+
+    pub(super) fn file_problem(&self, file: DosiFile) -> Option<Text> {
+        if self.files[file].unusable {
+            return Some(text!(
+                "{name} on this computer is too long or damaged, so Dosi does not use it. Save here to replace it.",
+                name = file.name()
+            ));
+        }
+        self.chat.workspace_problem(file)
+    }
+
+    pub(crate) fn read_file(&mut self, file: DosiFile, out: &mut Output) -> DosiFileText {
         self.sync_local_files(out);
         self.displayed(file)
     }
@@ -67,64 +112,60 @@ impl Engine {
         revision: &str,
         text: Option<&str>,
         out: &mut Output,
-    ) -> Result<DosiInstructions> {
+    ) -> Result<DosiFileText> {
         if let (DosiFile::Memory, Some(text)) = (file, text) {
             check_memory(text)?;
         }
-        if self.read_file(file, out).revision != revision || !self.can_mirror(file) {
+        if self.read_file(file, out).revision != revision {
             return Err(Error::Refused(text!(
                 "This file changed. Reload it before saving."
             )));
         }
-        let edit = file.normalized(text);
-        self.adopt(&edit, true, out)?;
+        let edit = file.edit(text);
+        self.adopt(&edit, &[file], out)?;
         self.chat.save(edit, true, out)?;
         Ok(self.displayed(file))
     }
 
+    /// Takes over a text, and writes it into the folder. An unread edit there stays,
+    /// unless the file is one to `replace`.
     pub(super) fn adopt(
         &mut self,
         edit: &WorkspaceEdit,
-        replace: bool,
+        replace: &[DosiFile],
         out: &mut Output,
     ) -> Result<()> {
-        let file = edit.file();
-        if self.stored(file).as_deref() == edit.text() {
+        if self.stored(edit.file) != edit.text {
+            self.store_edit(edit)?;
+            self.restart_process();
+            out.snapshot = true;
+        } else if replace.is_empty() {
             return Ok(());
         }
-        self.store_edit(edit)?;
-        self.prepare_folder(replace.then_some(file))?;
-        self.restart_process();
-        out.snapshot = true;
+        self.prepare_folder(replace)?;
+        for file in replace {
+            out.snapshot |= std::mem::take(&mut self.files[*file].unusable);
+        }
         Ok(())
     }
 
-    pub(super) fn prepare_folder(&mut self, replace: Option<DosiFile>) -> std::io::Result<()> {
-        let mirror = |file| replace == Some(file) || self.can_mirror(file);
-        let soul = mirror(DosiFile::Instructions).then(|| mirrored_text(&self.instructions()));
-        let memory = mirror(DosiFile::Memory).then(|| mirrored_text(&self.memory_text()));
-        let write_soul = soul.as_deref();
-        let write_memory = memory.as_deref();
-        folder::prepare(&self.folder, write_soul, write_memory)?;
+    pub(super) fn prepare_folder(&mut self, replace: &[DosiFile]) -> std::io::Result<()> {
+        let texts = PerFile::of(|file| {
+            (replace.contains(&file) || self.can_mirror(file))
+                .then(|| mirrored_text(&self.text(file)))
+        });
+        folder::prepare(&self.folder, &texts)?;
         self.skills_text = Some(folder::skills(&self.folder));
+        let user = self.chat.book_user();
         let mut changed = false;
-        if let Some(soul) = write_soul {
-            let soul_hash = crate::hex::sha256_hex(soul.as_bytes());
-            if self.saved.mirrored_soul.as_deref() != Some(soul_hash.as_str()) {
-                self.saved.mirrored_soul = Some(soul_hash);
-                changed = true;
-            }
-        }
-        if let Some(memory) = write_memory {
-            let user = self.chat.book_user();
-            let memory_hash = crate::hex::sha256_hex(memory.as_bytes());
-            if self.saved.mirrored_memory_user != user
-                || self.saved.mirrored_memory.as_deref() != Some(memory_hash.as_str())
-            {
-                self.saved.mirrored_memory = Some(memory_hash);
-                self.saved.mirrored_memory_user = user;
-                changed = true;
-            }
+        for file in DosiFile::ALL {
+            let Some(text) = &texts[file] else {
+                continue;
+            };
+            let hash = Some(crate::hex::sha256_hex(text.as_bytes()));
+            changed |= self.saved.mirrored_user != user || *self.saved.mirrored(file) != hash;
+            self.saved.mirrored_user = user;
+            *self.saved.mirrored(file) = hash;
         }
         if changed {
             self.save();
@@ -132,47 +173,24 @@ impl Engine {
         Ok(())
     }
 
-    pub(super) fn instructions(&self) -> String {
-        self.chat
-            .store
-            .instructions()
-            .unwrap_or_else(|| folder::DEFAULT_SOUL.to_owned())
-    }
-
-    pub(super) fn memory_text(&self) -> String {
-        self.chat
-            .store
-            .memory(self.chat.book())
-            .unwrap_or_else(|| folder::DEFAULT_MEMORY.to_owned())
-    }
-
-    fn disk_edit(&self, file: DosiFile) -> Option<LocalFileEdit> {
-        let (hash, limit, lines) = match file {
-            DosiFile::Instructions => (
-                self.saved.mirrored_soul.as_deref(),
-                MAX_INSTRUCTIONS_BYTES,
-                None,
-            ),
-            DosiFile::Memory if self.saved.mirrored_memory_user != self.chat.book_user() => {
-                return matches!(self.folder.join(file.name()).try_exists(), Ok(false))
-                    .then_some(LocalFileEdit::Unchanged);
-            }
-            DosiFile::Memory => (
-                self.saved.mirrored_memory.as_deref(),
-                MAX_MEMORY_BYTES,
-                Some(MAX_MEMORY_LINES),
-            ),
-        };
+    fn disk_edit(&mut self, file: DosiFile) -> Option<LocalFileEdit> {
+        let path = self.folder.join(file.name());
+        if self.saved.mirrored_user != self.chat.book_user() {
+            return matches!(path.try_exists(), Ok(false)).then_some(LocalFileEdit::Unchanged);
+        }
+        let hash = self.saved.mirrored(file).clone();
         Some(read_edited_file(
-            &self.folder.join(file.name()),
-            hash,
+            &path,
+            hash.as_deref(),
             hash.is_none() && self.stored(file).is_none(),
-            limit,
-            lines,
+            match file {
+                DosiFile::Instructions => (MAX_INSTRUCTIONS_BYTES, usize::MAX),
+                DosiFile::Memory => (MAX_MEMORY_BYTES, MAX_MEMORY_LINES),
+            },
         ))
     }
 
-    fn can_mirror(&self, file: DosiFile) -> bool {
+    fn can_mirror(&mut self, file: DosiFile) -> bool {
         matches!(self.disk_edit(file), Some(LocalFileEdit::Unchanged))
     }
 
@@ -181,24 +199,25 @@ impl Engine {
     }
 
     pub(super) fn sync_files(&mut self, after_turn: bool, out: &mut Output) {
-        for file in [DosiFile::Instructions, DosiFile::Memory] {
+        for file in DosiFile::ALL {
             let Some(edit) = self.disk_edit(file) else {
                 continue;
             };
             let (text, hash) = match edit {
-                LocalFileEdit::Changed(text, hash) => (text, hash),
-                LocalFileEdit::Unchanged => {
-                    *self.unusable(file) = false;
+                LocalFileEdit::TooLarge | LocalFileEdit::Invalid => {
+                    self.note_unusable(file, matches!(edit, LocalFileEdit::TooLarge), out);
                     continue;
                 }
-                LocalFileEdit::TooLarge | LocalFileEdit::Invalid => {
-                    self.note_unusable_local_file(file, matches!(edit, LocalFileEdit::TooLarge));
-                    continue;
+                LocalFileEdit::Unchanged | LocalFileEdit::Changed(..) => {
+                    out.snapshot |= std::mem::take(&mut self.files[file].unusable);
+                    let LocalFileEdit::Changed(text, hash) = edit else {
+                        continue;
+                    };
+                    (text, hash)
                 }
             };
-            *self.unusable(file) = false;
-            let edit = file.normalized(Some(&text));
-            if self.stored(file).as_deref() != edit.text() {
+            let edit = file.edit(Some(&text));
+            if self.stored(file) != edit.text {
                 if let Err(error) = self
                     .chat
                     .save(edit.clone(), false, out)
@@ -212,10 +231,7 @@ impl Engine {
                 }
                 out.snapshot = true;
             }
-            match file {
-                DosiFile::Instructions => self.saved.mirrored_soul = Some(hash),
-                DosiFile::Memory => self.saved.mirrored_memory = Some(hash),
-            }
+            *self.saved.mirrored(file) = Some(hash);
             self.save();
         }
         if let Some(known) = &self.skills_text {
@@ -227,49 +243,39 @@ impl Engine {
         }
     }
 
-    fn unusable(&mut self, file: DosiFile) -> &mut bool {
-        match file {
-            DosiFile::Instructions => &mut self.oversized_soul,
-            DosiFile::Memory => &mut self.oversized_memory,
+    fn note_unusable(&mut self, file: DosiFile, too_large: bool, out: &mut Output) {
+        if std::mem::replace(&mut self.files[file].unusable, true) {
+            return;
         }
-    }
-
-    fn note_unusable_local_file(&mut self, file: DosiFile, too_large: bool) {
-        let is_memory = file == DosiFile::Memory;
-        let flag = self.unusable(file);
-        let file = file.name();
-        let kib = if is_memory {
-            MAX_MEMORY_BYTES / 1024
-        } else {
-            MAX_INSTRUCTIONS_BYTES / 1024
+        out.snapshot = true;
+        let name = file.name();
+        tracing::warn!(
+            file = name,
+            too_large,
+            "Dosi's file in the folder cannot be used"
+        );
+        let (problem, cure) = match file {
+            _ if !too_large => ("is not valid UTF-8 text".to_owned(), String::new()),
+            DosiFile::Instructions => {
+                let kib = MAX_INSTRUCTIONS_BYTES / 1024;
+                (
+                    format!("exceeds the {kib} KiB sync limit"),
+                    format!(" Trim `{name}` below {kib} KiB to sync it."),
+                )
+            }
+            DosiFile::Memory => (
+                format!(
+                    "exceeds the {MAX_MEMORY_LINES}-line / {} KiB limit",
+                    MAX_MEMORY_BYTES / 1024
+                ),
+                format!(
+                    " Trim `{name}`—move longer notes into `notes/` with one-line pointers—to sync it."
+                ),
+            ),
         };
-        if too_large {
-            tracing::warn!(
-                file,
-                kib,
-                "local profile file exceeds sync limit and was not synced"
-            );
-        } else {
-            tracing::warn!(
-                file,
-                "local profile file is not valid UTF-8 text and was not synced"
-            );
-        }
-        if !*flag {
-            *flag = true;
-            let notice = match (too_large, is_memory) {
-                (true, true) => format!(
-                    "(Kodosi note: `{file}` exceeds the {MAX_MEMORY_LINES}-line / {kib} KiB limit, so your local edit was kept on disk but not synced or loaded into your instructions. Trim `{file}`—move longer notes into `notes/` with one-line pointers—to sync it.)"
-                ),
-                (true, false) => format!(
-                    "(Kodosi note: `{file}` exceeds the {kib} KiB sync limit, so your local edit was kept on disk but not synced or loaded into your instructions. Trim `{file}` below {kib} KiB to sync it.)"
-                ),
-                (false, _) => format!(
-                    "(Kodosi note: `{file}` is not valid UTF-8 text, so your local edit was kept on disk but not synced or loaded into your instructions.)"
-                ),
-            };
-            self.notes.push(notice);
-        }
+        self.notes.push(format!(
+            "(Kodosi note: `{name}` {problem}, so your local edit was kept on disk but not synced or loaded into your instructions.{cure})"
+        ));
     }
 }
 
@@ -293,8 +299,7 @@ fn read_edited_file(
     path: &Path,
     mirrored_hash: Option<&str>,
     adopt_without_mirror: bool,
-    max_bytes: usize,
-    max_lines: Option<usize>,
+    (max_bytes, max_lines): (usize, usize),
 ) -> LocalFileEdit {
     use std::io::Read as _;
 
@@ -316,7 +321,7 @@ fn read_edited_file(
     let Ok(text) = String::from_utf8(bytes) else {
         return LocalFileEdit::Invalid;
     };
-    if max_lines.is_some_and(|max| memory_lines(&text) > max) {
+    if memory_lines(&text) > max_lines {
         return LocalFileEdit::TooLarge;
     }
     if text.contains('\0') {

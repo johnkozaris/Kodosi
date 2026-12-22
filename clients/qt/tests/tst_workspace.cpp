@@ -186,7 +186,7 @@ private slots:
             f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.result") },
                 { QStringLiteral("operation"), command.value(QStringLiteral("type")) },
                 { QStringLiteral("requestId"), command.value(QStringLiteral("requestId")) },
-                { QStringLiteral("memory"), QJsonObject { { QStringLiteral("text"), text }, { QStringLiteral("edited"), true },
+                { QStringLiteral("file"), QJsonObject { { QStringLiteral("text"), text }, { QStringLiteral("edited"), true },
                     { QStringLiteral("revision"), QStringLiteral("revision-") + text } } } }, 1);
         };
         file->load();
@@ -275,7 +275,7 @@ private slots:
         f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.result") },
             { QStringLiteral("operation"), read.value(QStringLiteral("type")) },
             { QStringLiteral("requestId"), read.value(QStringLiteral("requestId")) },
-            { QStringLiteral("memory"), QJsonObject { { QStringLiteral("text"), QStringLiteral("Mine") },
+            { QStringLiteral("file"), QJsonObject { { QStringLiteral("text"), QStringLiteral("Mine") },
                 { QStringLiteral("edited"), true }, { QStringLiteral("revision"), QStringLiteral("initial") } } } }, 1);
         QVERIFY(!file->dirty());
         f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },

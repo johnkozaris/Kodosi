@@ -324,8 +324,8 @@ impl Command {
 
     fn validate_dosi(&self) -> Result<()> {
         use crate::dosi::{
-            MAX_ANSWER_BYTES, MAX_INSTRUCTIONS_BYTES, MAX_MESSAGE_BYTES, MAX_OPTION_BYTES,
-            MAX_OPTIONS, MAX_QUESTION_BYTES,
+            DosiFile, MAX_ANSWER_BYTES, MAX_INSTRUCTIONS_BYTES, MAX_MESSAGE_BYTES,
+            MAX_OPTION_BYTES, MAX_OPTIONS, MAX_QUESTION_BYTES,
         };
         match self {
             Self::DosiSend {
@@ -418,17 +418,15 @@ impl Command {
                     return Err(Error::Invalid("Give the words to find.".to_owned()));
                 }
             }
-            Self::DosiWriteInstructions {
-                text: Some(instructions),
+            Self::DosiWriteFile {
+                file,
+                text: Some(text),
                 ..
-            } if instructions.trim().is_empty() => {}
-            Self::DosiWriteInstructions {
-                text: Some(instructions),
-                ..
-            } => writing(instructions, "instructions", MAX_INSTRUCTIONS_BYTES)?,
-            Self::DosiWriteMemory {
-                text: Some(memory), ..
-            } => crate::dosi::check_memory(memory)?,
+            } => match file {
+                DosiFile::Memory => crate::dosi::check_memory(text)?,
+                DosiFile::Instructions if text.trim().is_empty() => {}
+                DosiFile::Instructions => writing(text, "instructions", MAX_INSTRUCTIONS_BYTES)?,
+            },
             _ => {}
         }
         Ok(())

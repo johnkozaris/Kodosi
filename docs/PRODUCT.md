@@ -154,11 +154,11 @@ draft instead of sending the words without them. The conversation shows which fi
 
 Dosi's workspace holds editable `SOUL.md` (persona and tone), `MEMORY.md` (durable memories up to
 200 lines and 12 KB, with longer reference material in `notes/`), `AGENTS.md` (workspace layout),
-and `skills/` (bundled Kodosi and workflow skills plus your own). `SOUL.md` and `MEMORY.md` sync
-across your computers and are also editable in Settings, while Kodosi always supplies its built-in
-operating rules directly to the agent. You have one conversation with Dosi. After a long silence its
-agent starts fresh with that context and the last messages, so an old conversation is not summarized
-again and again, and Dosi finds earlier words with a search.
+and `skills/` (bundled Kodosi and workflow skills plus your own). `SOUL.md` and `MEMORY.md` belong
+to your account: they sync across your computers and are also editable in Settings. Kodosi always
+supplies its built-in operating rules directly to the agent. You have one conversation with Dosi.
+After a long silence its agent starts fresh with that context and the last messages, so an old
+conversation is not summarized again and again, and Dosi finds earlier words with a search.
 
 On a phone or tablet you can also talk with Dosi: you speak, and it answers aloud, in English by default. Dosi
 answers when you finished your thought, you can speak over it to stop it, and a short line tells you

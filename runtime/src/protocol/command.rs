@@ -791,20 +791,15 @@ pub enum Command {
         request_id: String,
         change: AgentChoiceChange,
     },
-    #[serde(rename = "dosi.instructions.read")]
-    DosiReadInstructions { request_id: String },
-    #[serde(rename = "dosi.instructions.write")]
-    DosiWriteInstructions {
+    #[serde(rename = "dosi.file.read")]
+    DosiReadFile {
         request_id: String,
-        expected_revision: String,
-        #[serde(default)]
-        text: Option<String>,
+        file: crate::dosi::DosiFile,
     },
-    #[serde(rename = "dosi.memory.read")]
-    DosiReadMemory { request_id: String },
-    #[serde(rename = "dosi.memory.write")]
-    DosiWriteMemory {
+    #[serde(rename = "dosi.file.write")]
+    DosiWriteFile {
         request_id: String,
+        file: crate::dosi::DosiFile,
         expected_revision: String,
         #[serde(default)]
         text: Option<String>,
@@ -947,10 +942,8 @@ impl Command {
                 | Self::DosiNew { .. }
                 | Self::DosiUse { .. }
                 | Self::DosiConfigure { .. }
-                | Self::DosiReadInstructions { .. }
-                | Self::DosiWriteInstructions { .. }
-                | Self::DosiReadMemory { .. }
-                | Self::DosiWriteMemory { .. }
+                | Self::DosiReadFile { .. }
+                | Self::DosiWriteFile { .. }
                 | Self::DosiHistory { .. }
                 | Self::DosiLive { .. }
                 | Self::DosiWarm { .. }

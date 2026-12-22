@@ -5,8 +5,6 @@ use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
 use super::{MAX_JOBS, Runtime, completion::Completion};
-#[cfg(feature = "host")]
-use crate::dosi::DosiFile;
 use crate::{
     Command, Error, Event, EventBody, Result,
     dosi::{Chat, DosiComputer, DosiContext, DosiLive, Failure, Message, Output},
@@ -310,40 +308,26 @@ impl Runtime {
                 None
             }
             #[cfg(feature = "host")]
-            Command::DosiReadInstructions { .. } => {
-                Some(json!({"instructions":self.dosi.read_file(DosiFile::Instructions, &mut out)}))
+            Command::DosiReadFile { file, .. } => {
+                Some(json!({"file":self.dosi.read_file(*file, &mut out)}))
             }
             #[cfg(feature = "host")]
-            Command::DosiReadMemory { .. } => {
-                Some(json!({"memory":self.dosi.read_file(DosiFile::Memory, &mut out)}))
-            }
-            #[cfg(feature = "host")]
-            Command::DosiWriteInstructions {
+            Command::DosiWriteFile {
+                file,
                 text,
                 expected_revision,
                 ..
-            }
-            | Command::DosiWriteMemory {
-                text,
-                expected_revision,
-                ..
-            } => {
-                let (file, field) = match command {
-                    Command::DosiWriteMemory { .. } => (DosiFile::Memory, "memory"),
-                    _ => (DosiFile::Instructions, "instructions"),
-                };
-                match self
-                    .dosi
-                    .write_file(file, expected_revision, text.as_deref(), &mut out)
-                {
-                    Ok(saved) => Some(json!({(field):saved})),
-                    Err(error) => {
-                        // A local edit discovered by the revision check still needs to sync.
-                        self.dosi_output(out);
-                        return Err(error);
-                    }
+            } => match self
+                .dosi
+                .write_file(*file, expected_revision, text.as_deref(), &mut out)
+            {
+                Ok(saved) => Some(json!({"file":saved})),
+                Err(error) => {
+                    // A local edit discovered by the revision check still needs to sync.
+                    self.dosi_output(out);
+                    return Err(error);
                 }
-            }
+            },
             Command::DosiHistory { before, .. } => {
                 Some(json!({"page":self.dosi_chat().page(before)}))
             }
@@ -369,10 +353,8 @@ impl Runtime {
             | Command::DosiWarm { .. }
             | Command::DosiUse { .. }
             | Command::DosiConfigure { .. }
-            | Command::DosiReadInstructions { .. }
-            | Command::DosiWriteInstructions { .. }
-            | Command::DosiReadMemory { .. }
-            | Command::DosiWriteMemory { .. } => {
+            | Command::DosiReadFile { .. }
+            | Command::DosiWriteFile { .. } => {
                 return Err(Error::Text(super::commands::no_dosi()));
             }
             _ => return Err(Error::Invalid("expected a Dosi command".to_owned())),

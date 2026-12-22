@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::{
     AGENTS, DosiAgent, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem, DosiLive,
-    DosiLiveItem, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice,
-    WorkspaceEdit,
+    DosiLiveItem, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice, PerFile,
+    SharedText, WorkspaceEdit,
     adapters::Adapter,
     chat::{Account, Chat, Heard, Message, Output},
     conversation, expression, folder, live,
@@ -190,17 +190,13 @@ pub(crate) struct Engine {
     notes: Vec<String>,
     wake: bool,
     token: String,
-    edited: bool,
-    memory_edited: bool,
-    oversized_soul: bool,
-    oversized_memory: bool,
+    files: PerFile<workspace::FileState>,
     skills_text: Option<String>,
     restart: bool,
     turn_ran_tool: bool,
     dirty: Vec<String>,
     told: live::Book,
     pub(crate) transcript: Option<String>,
-    migrating_memory: Option<String>,
 }
 
 impl Engine {
@@ -224,11 +220,10 @@ impl Engine {
         runners: Arc<dyn Runners>,
     ) -> (Self, mpsc::Receiver<Message>) {
         let (chat, receiver) = Chat::load(data_root);
-        let store = &chat.store;
-        let engine = Self {
+        let mut engine = Self {
             runners,
             folder: folder::path(home),
-            saved: store.load(),
+            saved: chat.store.load(),
             agents: Vec::new(),
             phase: Phase::Idle,
             turns: 0,
@@ -240,19 +235,16 @@ impl Engine {
             notes: Vec::new(),
             wake: false,
             token: Uuid::now_v7().to_string(),
-            edited: store.instructions().is_some(),
-            memory_edited: store.memory(chat.book()).is_some(),
-            oversized_soul: false,
-            oversized_memory: false,
+            files: PerFile::default(),
             skills_text: None,
             restart: false,
             turn_ran_tool: false,
             dirty: Vec::new(),
             told: live::Book::default(),
             transcript: None,
-            migrating_memory: None,
             chat,
         };
+        engine.open_files(false);
         (engine, receiver)
     }
 
@@ -268,25 +260,19 @@ impl Engine {
             computer: String::new(),
         });
         let user = account.as_ref().map(|account| account.user);
-        let switching = self.saved.mirrored_memory_user != user;
+        let switching = self.saved.mirrored_user != user;
         if !self.chat.differs(account.as_ref()) && !switching {
             return;
         }
         self.transcript = None;
         self.queue.clear();
         self.quiet();
-        // The local book opens before sign-in is restored. Only migrate a genuinely local file.
-        let joining = self.chat.book_user().is_none()
-            && user.is_some()
-            && self.saved.mirrored_memory_user.is_none();
-        let local_memory = if joining {
-            if self.folder.exists() {
-                self.sync_local_files(out);
-            }
-            self.chat.store.memory(super::store::Book::Local)
-        } else {
-            None
-        };
+        // The local book opens before sign-in is restored. Only take along what nobody owns.
+        let joining =
+            self.chat.book_user().is_none() && user.is_some() && self.saved.mirrored_user.is_none();
+        if joining && self.folder.exists() {
+            self.sync_local_files(out);
+        }
         let account = account.map(|account| Account {
             computer: computer(),
             ..account
@@ -295,18 +281,20 @@ impl Engine {
         if self.agents.is_empty() {
             self.refresh_agents();
         }
-        self.migrating_memory = local_memory;
-        self.memory_edited = self.chat.store.memory(self.chat.book()).is_some();
+        self.open_files(joining);
         if self.folder.exists() {
             if !switching {
                 self.sync_local_files(out);
             }
-            if let Err(error) = self.prepare_folder(switching.then_some(DosiFile::Memory)) {
+            let replace: &[DosiFile] = if switching { &DosiFile::ALL } else { &[] };
+            if let Err(error) = self.prepare_folder(replace) {
                 tracing::warn!(%error, "Dosi's folder did not update for the account");
             }
-        } else if switching || self.saved.mirrored_memory.is_some() {
-            self.saved.mirrored_memory = None;
-            self.saved.mirrored_memory_user = user;
+        } else {
+            for file in DosiFile::ALL {
+                *self.saved.mirrored(file) = None;
+            }
+            self.saved.mirrored_user = user;
             self.save();
         }
         self.chat.resume_workspace(out);
@@ -320,8 +308,9 @@ impl Engine {
         self.notes.clear();
         self.wake = false;
         self.dirty.clear();
-        self.oversized_soul = false;
-        self.oversized_memory = false;
+        for file in DosiFile::ALL {
+            self.files[file].unusable = false;
+        }
         self.skills_text = None;
         self.restart = false;
         self.turn_ran_tool = false;
@@ -395,10 +384,10 @@ impl Engine {
                 picks: AGENTS.map(|agent| self.saved.setup.pick(agent)).to_vec(),
             },
             agents: self.agents.clone(),
-            instructions_edited: self.edited,
-            memory_edited: self.memory_edited,
-            instructions_problem: self.chat.workspace_problem(DosiFile::Instructions),
-            memory_problem: self.chat.workspace_problem(DosiFile::Memory),
+            instructions_edited: self.files.instructions.edited,
+            memory_edited: self.files.memory.edited,
+            instructions_problem: self.file_problem(DosiFile::Instructions),
+            memory_problem: self.file_problem(DosiFile::Memory),
             folder: self.folder.to_string_lossy().into_owned(),
             queued: self
                 .queue
@@ -472,7 +461,7 @@ impl Engine {
     }
 
     pub(crate) fn folder(&mut self) -> std::io::Result<PathBuf> {
-        self.prepare_folder(None)?;
+        self.prepare_folder(&[])?;
         Ok(self.folder.clone())
     }
 
@@ -825,21 +814,15 @@ impl Engine {
         match message {
             Message::Written { generation, result } => self.chat.written(generation, result, out),
             Message::Synced { generation, result } => {
-                let Some(synced) = self.chat.synced(generation, result, out) else {
+                let Some(mut synced) = self.chat.synced(generation, result, out) else {
                     return;
                 };
                 self.heard(synced.heard, out);
-                if let Some(instructions) = synced.instructions
-                    && let Err(error) =
-                        self.adopt(&WorkspaceEdit::Instructions(instructions.text), false, out)
-                {
-                    tracing::warn!(%error, "Dosi's instructions from another computer were not kept");
-                }
-                if let Some(memory) = synced.memory {
-                    self.migrating_memory = None;
-                    if let Err(error) = self.adopt(&WorkspaceEdit::Memory(memory.text), false, out)
+                for file in DosiFile::ALL {
+                    if let Some(SharedText { text }) = synced.files[file].take()
+                        && let Err(error) = self.adopt(&WorkspaceEdit { file, text }, &[], out)
                     {
-                        tracing::warn!(%error, "Dosi's memory from another computer was not kept");
+                        tracing::warn!(%error, file = file.name(), "Dosi's file from another computer was not kept");
                     }
                 }
                 self.advance(out);
@@ -848,7 +831,7 @@ impl Engine {
                 generation,
                 edit,
                 result,
-            } => self.chat.saved(generation, edit, result, out),
+            } => self.chat.saved(generation, &edit, result, out),
             Message::Retry { generation } => self.chat.retry(generation, out),
             Message::Gone { generation, turn } => {
                 if self.chat.gone(generation, &turn, out) {
@@ -862,42 +845,8 @@ impl Engine {
     fn heard(&mut self, heard: Vec<Heard>, out: &mut Output) {
         for heard in heard {
             match heard {
-                Heard::RecordsLost => {
-                    self.migrating_memory = None;
-                    self.quiet();
-                }
-                Heard::Uninstructed => {
-                    if let Some(text) = self.chat.store.instructions()
-                        && let Err(error) =
-                            self.chat
-                                .save(WorkspaceEdit::Instructions(Some(text)), false, out)
-                    {
-                        tracing::warn!(%error, "Dosi's instructions were not queued");
-                    }
-                }
-                Heard::Unremembered => {
-                    let migrated = self.migrating_memory.take();
-                    if self.chat.store.memory(self.chat.book()).is_none()
-                        && let Some(local) = migrated
-                        && self
-                            .chat
-                            .store
-                            .set_memory(self.chat.book(), Some(&local))
-                            .is_ok()
-                    {
-                        self.memory_edited = true;
-                        if self.folder.exists() {
-                            drop(self.prepare_folder(None));
-                        }
-                    }
-                    if let Some(text) = self.chat.store.memory(self.chat.book())
-                        && let Err(error) =
-                            self.chat
-                                .save(WorkspaceEdit::Memory(Some(text)), false, out)
-                    {
-                        tracing::warn!(%error, "Dosi's memory was not queued");
-                    }
-                }
+                Heard::RecordsLost => self.quiet(),
+                Heard::Missing(file) => self.offer(file, out),
                 Heard::ConversationReplaced => self.replaced(out),
                 Heard::Stopped(turn) => {
                     let running = self
