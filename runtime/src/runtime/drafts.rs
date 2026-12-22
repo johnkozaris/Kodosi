@@ -1,4 +1,4 @@
-use std::{path::Path, time::Duration};
+use std::{collections::BTreeSet, path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -35,6 +35,14 @@ impl Key {
                 self.host.as_deref(),
             )
     }
+
+    fn has_conversation_of(&self, other: &Self) -> bool {
+        self.conversation == other.conversation
+            && self.account == other.account
+            && self.kind == other.kind
+            && self.owner == other.owner
+            && self.host == other.host
+    }
 }
 
 impl Runtime {
@@ -61,12 +69,22 @@ impl Runtime {
         })
     }
 
-    pub(super) fn unsent_message(&self, pipe: Uuid, conversation: &str) -> ChatDraft {
+    pub(super) fn unsent_message(&mut self, pipe: Uuid, conversation: &str) -> ChatDraft {
         self.pipes
             .get(&pipe)
-            .and_then(|kept| self.draft_key(&kept.session.to_string(), conversation).ok())
-            .and_then(|key| self.drafts.get(&key).cloned())
+            .map(|kept| kept.session.to_string())
+            .and_then(|session| self.unsent_in(&session, conversation))
             .unwrap_or_default()
+    }
+
+    fn unsent_in(&mut self, session: &str, conversation: &str) -> Option<ChatDraft> {
+        let key = self.draft_key(session, conversation).ok()?;
+        let listed = self
+            .session_entries()
+            .map(|entry| entry.id.clone())
+            .collect();
+        self.drafts.adopt(&key, &listed);
+        self.drafts.get(&key).cloned()
     }
 }
 
@@ -179,6 +197,21 @@ impl Drafts {
         }
     }
 
+    // A session names only the one before it. A device that was off while the computer restarted
+    // twice still knows the conversation, and whose computer it is on.
+    fn adopt(&mut self, key: &Key, listed: &BTreeSet<String>) {
+        if self.get(key).is_some() {
+            return;
+        }
+        let left = self.entries.iter_mut().rev().find(|saved| {
+            saved.key.has_conversation_of(key) && !listed.contains(&saved.key.session)
+        });
+        if let Some(saved) = left {
+            saved.key.session.clone_from(&key.session);
+            self.save();
+        }
+    }
+
     pub(super) fn forget(&mut self, session: &str) {
         let before = self.entries.len();
         self.entries.retain(|saved| saved.key.session != session);
@@ -264,5 +297,36 @@ mod tests {
         again.put(key, &ChatDraft::default(), Some(&draft));
         again.saved().await;
         assert!(Drafts::load(&data).entries.is_empty());
+    }
+
+    #[tokio::test]
+    async fn unsent_text_finds_its_conversation_after_restarts_that_this_device_missed() {
+        let (mut runtime, _root) = registry_fixture();
+        let [old, now] = [Uuid::now_v7(), Uuid::now_v7()];
+        let draft = ChatDraft {
+            text: "keep this".into(),
+            literal: false,
+            quote: None,
+        };
+        runtime
+            .remotes
+            .insert(old, session(&old.to_string(), json!({})));
+        let key = runtime.draft_key(&old.to_string(), "one").unwrap();
+        runtime.drafts.put(key, &draft, None);
+        let restarted = session(&now.to_string(), json!({"restoredFrom":Uuid::now_v7()}));
+        runtime.remotes.insert(now, restarted);
+        let unsent = |runtime: &mut Runtime, host: &str, conversation: &str| {
+            runtime.remotes.get_mut(&now).unwrap().host_device_id = Some(host.into());
+            runtime.unsent_in(&now.to_string(), conversation)
+        };
+        assert_eq!(
+            unsent(&mut runtime, "studio", "one"),
+            None,
+            "its session is there"
+        );
+        runtime.remotes.remove(&old);
+        assert_eq!(unsent(&mut runtime, "elsewhere", "one"), None);
+        assert_eq!(unsent(&mut runtime, "studio", "two"), None);
+        assert_eq!(unsent(&mut runtime, "studio", "one"), Some(draft));
     }
 }
