@@ -131,10 +131,16 @@ fun <T> fade(): FiniteAnimationSpec<T> = if (reducedMotion()) snap() else tween(
 fun <T> snappy(): FiniteAnimationSpec<T> =
     if (reducedMotion()) snap() else spring(dampingRatio = 0.8f, stiffness = 620f)
 
+/** `still` opens it at once, for a scroll that needs the final size. */
 @Composable
-fun Unfolding(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val fading = fade<Float>()
-    val sizing = fade<IntSize>()
+fun Unfolding(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    still: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val fading = if (still) snap() else fade<Float>()
+    val sizing = if (still) snap() else fade<IntSize>()
     AnimatedVisibility(
         visible,
         modifier,

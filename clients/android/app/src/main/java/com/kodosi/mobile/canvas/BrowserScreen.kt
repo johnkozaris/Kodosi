@@ -282,12 +282,14 @@ fun BrowserScreen(
     val shownText = address.state.text.toString()
     val site = remember(shownText) { pageHost(shownText, includePort = true) }
     val open: (String) -> Unit = {
-        address.place(it)
-        feed.input(fields("kind" to "open", "address" to it))
-        addressFocused = false
-        focus.clearFocus()
-        keyboard?.hide()
-        view?.requestFocus()
+        if (awake) {
+            address.place(it)
+            feed.input(fields("kind" to "open", "address" to it))
+            addressFocused = false
+            focus.clearFocus()
+            keyboard?.hide()
+            view?.requestFocus()
+        }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -375,7 +377,7 @@ fun BrowserScreen(
                         } else {
                             null
                         },
-                        enabled = awake,
+                        enabled = awake || addressFocused,
                         textStyle = KodosiType.footnote.copy(color = colors.ink),
                         cursorBrush = SolidColor(colors.accent),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).well(colors, CircleShape)

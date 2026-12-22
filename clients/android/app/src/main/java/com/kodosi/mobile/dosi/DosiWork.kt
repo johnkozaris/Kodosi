@@ -1,11 +1,6 @@
 package com.kodosi.mobile.dosi
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,6 +51,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.chat.ChatType
 import com.kodosi.mobile.chat.ChatWords
 import com.kodosi.mobile.chat.TrailChip
+import com.kodosi.mobile.chat.stepMatch
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.strings
@@ -73,7 +69,6 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Unfolding
-import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.snappy
 
@@ -320,9 +315,10 @@ internal fun DosiWork(
     val failedCount = work.failed
     val seconds = work.seconds
 
-    LaunchedEffect(findTarget) {
-        val target = findTarget ?: return@LaunchedEffect
-        val matched = items.firstOrNull { it.id == target } ?: return@LaunchedEffect
+    val matched = findTarget?.let { target -> items.firstOrNull { it.id == target } }
+    fun found(kind: String) = matched?.takeIf { it.body.string("kind") == kind }?.id
+    LaunchedEffect(matched?.id) {
+        if (matched == null) return@LaunchedEffect
         attention = null
         openStage = true
         when (matched.body.string("kind")) {
@@ -418,11 +414,7 @@ internal fun DosiWork(
         val hasChips = failedCount > 0 || reasoning.isNotEmpty() || touched.isNotEmpty() ||
             decisions.isNotEmpty() || fileEdits.isNotEmpty()
         val showRail = !hasChips || railOpen
-        AnimatedVisibility(
-            openStage,
-            enter = fadeIn(fade()) + expandVertically(snappy()),
-            exit = fadeOut(fade()) + shrinkVertically(snappy())
-        ) {
+        Unfolding(openStage, still = findTarget != null) {
             Column(
                 Modifier.fillMaxWidth().padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -532,7 +524,7 @@ internal fun DosiWork(
 
                 if (thoughtOpen && reasoning.isNotEmpty()) {
                     Box(
-                        Modifier.fillMaxWidth()
+                        Modifier.fillMaxWidth().stepMatch(found("reasoning"))
                             .heightIn(max = 160.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.well)
@@ -547,7 +539,7 @@ internal fun DosiWork(
 
                 if (decisionsOpen && decisions.isNotEmpty()) {
                     Column(
-                        Modifier.fillMaxWidth()
+                        Modifier.fillMaxWidth().stepMatch(found("question"))
                             .clip(RoundedCornerShape(8.dp))
                             .background(colors.well)
                             .padding(10.dp),
@@ -633,7 +625,8 @@ internal fun DosiWork(
                                     item = item,
                                     sessions = sessions,
                                     projects = projects,
-                                    showAttention = item.id == attention || item.id == findTarget,
+                                    showAttention = item.id == attention,
+                                    found = item.id == findTarget,
                                     hold = hold,
                                     open = open,
                                     onCanvas = onCanvas
@@ -732,6 +725,7 @@ private fun DosiStepLine(
     sessions: List<RuntimeSession>,
     projects: List<Project>,
     showAttention: Boolean,
+    found: Boolean,
     hold: () -> Unit,
     open: (DosiItem) -> Unit,
     onCanvas: (DosiItem) -> Boolean
@@ -747,12 +741,13 @@ private fun DosiStepLine(
             val ref = item.targetRef()
             val canOpen =
                 onCanvas(item) || ref?.kind in setOf("terminal", "project", "terminals", "projects", "url")
-            var expanded by rememberSaveable(item.id) { mutableStateOf(showAttention && output != null) }
-            LaunchedEffect(showAttention) { if (showAttention && output != null) expanded = true }
+            val reveal = (showAttention || found) && output != null
+            var expanded by rememberSaveable(item.id) { mutableStateOf(reveal) }
+            LaunchedEffect(reveal) { if (reveal) expanded = true }
             val turn by animateFloatAsState(if (expanded) 90f else 0f, snappy(), label = "dosi step chevron")
             Column {
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).stepMatch(item.id.takeIf { found })
                         .clickable(
                             enabled = output != null || canOpen,
                             interactionSource = remember { MutableInteractionSource() },
@@ -825,6 +820,7 @@ private fun DosiStepLine(
                         style = KodosiType.footnote,
                         color = colors.inkMuted,
                         modifier = Modifier.padding(start = 30.dp, top = 4.dp, bottom = 4.dp)
+                            .stepMatch(item.id.takeIf { found })
                     )
                 }
             }

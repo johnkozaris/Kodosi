@@ -169,6 +169,7 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
     @Synchronized
     private fun finish(list: TouchPointList, erasing: Boolean) {
         val state = contact ?: return
+        contact = null
         val lifted = SystemClock.uptimeMillis()
         val erase = erasing || state.tool == InkTool.ERASER
         post {
@@ -180,7 +181,6 @@ internal class BooxPen private constructor(private val view: InkLayer) : RawInpu
             view.panelUp(stroke, erase, lifted)
             if (ink != null) view.inked()
         }
-        contact = null
     }
 
     override fun onBeginRawDrawing(active: Boolean, point: TouchPoint) = begin(point)

@@ -2,6 +2,7 @@ package com.kodosi.mobile.canvas
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
@@ -98,7 +99,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         menu = true
     }
     var working by remember { mutableStateOf(false) }
-    var saving by remember(sessionId, session?.incarnationId) { mutableStateOf<CanvasItem?>(null) }
+    var saving by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var selection by remember(item?.key) { mutableStateOf<suspend () -> String?>({ null }) }
 
     fun askAbout(key: String?, words: suspend () -> String?) {
@@ -123,15 +124,23 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
         }
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val target = saving
+        val target = canvas?.items?.firstOrNull { it.key == saving }
         saving = null
-        if (uri != null && target != null) {
+        if (uri != null) {
             scope.launch {
                 model.runAction {
-                    val data = model.canvas.source(sessionId, target)
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) }
-                            ?: throw RuntimeFailure(model.words.didNotWork)
+                    try {
+                        val file = target ?: throw RuntimeFailure(model.words.didNotWork)
+                        val data = model.canvas.source(sessionId, file)
+                        withContext(Dispatchers.IO) {
+                            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) }
+                                ?: throw RuntimeFailure(model.words.didNotWork)
+                        }
+                    } catch (error: Exception) {
+                        // The system makes the file before its contents are here.
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                            .onFailure(error::addSuppressed)
+                        throw error
                     }
                 }
             }
@@ -224,7 +233,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                         if (menuItem != null && !menuItem.missing) {
                             KodosiMenuItem(text = { Text(stringResource(R.string.save_copy)) }, onClick = {
                                 menu = false
-                                saving = menuItem
+                                saving = menuItem.key
                                 export.launch(menuItem.name)
                             })
                         }

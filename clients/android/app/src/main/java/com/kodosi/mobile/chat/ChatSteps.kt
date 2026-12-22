@@ -268,7 +268,7 @@ internal fun ChatWork(items: List<ChatItem>, trail: ChatTrail, findTarget: Strin
         val hasChips = failedCount > 0 || reasoning.isNotEmpty() || changedFiles.isNotEmpty() || helpersCount > 0
         val showRail = !hasChips || railOpen
         WorkPictures(items, showReferences = !open || !showRail)
-        Unfolding(open) {
+        Unfolding(open, still = match != null) {
             val railEntries = remember(items, trail.batches) { rail(items, trail.batches) }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (hasChips && !thoughtOnly) {

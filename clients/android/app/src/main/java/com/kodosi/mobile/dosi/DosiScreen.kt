@@ -248,7 +248,7 @@ fun DosiScreen(
     val matchHit = search?.hit
     val matchRow = matchHit?.entryIndex
     val passage = remember(matchHit, needle) { matchHit?.let { FindPassage(needle) } }
-    LaunchedEffect(matchHit, needle) {
+    LaunchedEffect(matchRow) {
         if (matchRow != null) {
             following.on = false
             scroll.scrollToItem(matchRow + if (state.earlier) 1 else 0)
