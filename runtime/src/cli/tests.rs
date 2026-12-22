@@ -71,19 +71,20 @@ async fn live_replacement_check_and_reread_see_the_same_revision() {
         assert_eq!(code, 0, "{text}");
         serde_json::from_str::<Value>(&text).unwrap()
     };
-    let base = run(&["read", file]).await["rev"].as_u64().unwrap();
+    let initial = run(&["read", file]).await;
+    let base = initial["rev"].as_str().unwrap();
     let edit = run(&[
         "apply",
         file,
         "--base",
-        &base.to_string(),
+        base,
         "--ops",
         r#"[{"op":"replaceText","find":"old label","with":"new label"}]"#,
     ])
     .await;
     let check = run(&["check", file]).await;
     let read = run(&["read", file]).await;
-    assert!(edit["rev"].as_u64().unwrap() > base);
+    assert_ne!(edit["rev"], base);
     assert_eq!(check["rev"], edit["rev"]);
     assert_eq!(read["rev"], edit["rev"]);
     assert_eq!(

@@ -44,7 +44,7 @@ impl Rig {
         .unwrap()
     }
 
-    async fn apply(&self, file: &Path, base: u64, ops: Value) -> Result<Value, Failed> {
+    async fn apply(&self, file: &Path, base: String, ops: Value) -> Result<Value, Failed> {
         self.run(Command::Apply(ApplyArguments {
             file: file.to_owned(),
             ops: ops.to_string(),
@@ -55,8 +55,8 @@ impl Rig {
     }
 }
 
-fn rev_of(read: &Value) -> u64 {
-    read["rev"].as_u64().unwrap()
+fn rev_of(read: &Value) -> String {
+    read["rev"].as_str().unwrap().to_owned()
 }
 
 #[tokio::test]
@@ -76,7 +76,7 @@ async fn an_agent_waits_for_its_own_answer_and_not_for_a_change_of_the_same_numb
             Command::Apply(ApplyArguments {
                 file: file.clone(),
                 ops: json!([{ "op": "insertLines", "text": "zero", "after": 0 }]).to_string(),
-                base,
+                base: base.clone(),
                 track: false,
             }),
         )
@@ -89,6 +89,23 @@ async fn an_agent_waits_for_its_own_answer_and_not_for_a_change_of_the_same_numb
         matches!(&late, Err(Failed::Refused(detail)) if detail.contains("Other")),
         "{late:?}"
     );
+}
+
+#[tokio::test]
+async fn a_reopened_file_at_the_same_revision_refuses_the_previous_edit() {
+    let mut rig = rig();
+    let file = rig.path("notes.txt");
+    std::fs::write(&file, "old\n").unwrap();
+    let base = rev_of(&rig.read(&file).await);
+    rig.agents.documents.close().await;
+    std::fs::write(&file, "replacement\n").unwrap();
+    rig.agents = Agents::new(Documents::new(rig.path("state"), formats()));
+    let edit = rig
+        .apply(&file, base, json!([{ "op": "deleteLines", "from": 1 }]))
+        .await;
+    rig.agents.documents.close().await;
+    assert!(matches!(edit, Err(Failed::Refused(_))), "{edit:?}");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "replacement\n");
 }
 
 #[tokio::test]

@@ -23,7 +23,8 @@ Text files keep their line endings and BOM. If a file exceeds live editing limit
 - `kodosi doc new <file>`: creates a `.docx`, `.xlsx`, or `.pptx` file. Pass `--from <file>` to
   generate a document or presentation from Markdown, or a spreadsheet from CSV or JSON.
 - `kodosi doc read <file>`: prints the document with block IDs, cell coordinates, or line numbers,
-  plus the current `rev`. Use `--where <place>` to scope to one block ID, a range like
+  plus a `rev` token for that open file. Pass the whole token unchanged to `--base`.
+  Use `--where <place>` to scope to one block ID, a range like
   `Sheet1!A1:C9`, a slide ID, a page number, or text line ranges like `12`, `10-20`, or `10-`.
   Text reads cap at 2,000 lines and truncate lines past 2,000 characters.
 - `kodosi doc guide <docx|xlsx|pptx|pdf|text> [op]`: prints available operations and their JSON

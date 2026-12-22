@@ -77,9 +77,9 @@ pub struct ApplyArguments {
     /// Operations as inline JSON or path to a JSON file.
     #[arg(long)]
     pub ops: String,
-    /// Revision returned by the previous read.
+    /// Full revision token returned by the previous read or apply.
     #[arg(long)]
-    pub base: u64,
+    pub base: String,
     /// Record text edits in .docx files as tracked changes; other edits apply directly.
     #[arg(long)]
     pub track: bool,
@@ -373,6 +373,7 @@ struct Seat {
     viewer: Viewer,
     pipe: Pipe,
     can_edit: bool,
+    revision_prefix: String,
     client: String,
     seq: u64,
     next_query: u64,
@@ -394,6 +395,7 @@ impl Seat {
         loop {
             match message(&mut pipe).await? {
                 ToClient::Joined {
+                    epoch,
                     can_edit,
                     seq,
                     catchup: Catchup::Snapshot { .. } | Catchup::Missed { .. },
@@ -402,6 +404,7 @@ impl Seat {
                     return Ok(Self {
                         viewer,
                         pipe,
+                        revision_prefix: format!("{epoch:x}-"),
                         can_edit,
                         client,
                         seq: seq.unwrap_or(0),
@@ -417,8 +420,13 @@ impl Seat {
         }
     }
 
-    async fn query(&mut self, body: Value) -> Result<(u64, Value), Failed> {
-        self.ask(|id| ToDocument::Query { id, body }).await
+    fn revision(&self, rev: u64) -> String {
+        format!("{}{rev}", self.revision_prefix)
+    }
+
+    async fn query(&mut self, body: Value) -> Result<(String, Value), Failed> {
+        let (rev, answer) = self.ask(|id| ToDocument::Query { id, body }).await?;
+        Ok((self.revision(rev), answer))
     }
 
     async fn ask(&mut self, asked: impl FnOnce(u64) -> ToDocument) -> Result<(u64, Value), Failed> {
@@ -438,7 +446,15 @@ impl Seat {
         }
     }
 
-    async fn apply(&mut self, base: u64, body: Value) -> Result<u64, Failed> {
+    async fn apply(&mut self, base: &str, body: Value) -> Result<String, Failed> {
+        let base = base
+            .strip_prefix(&self.revision_prefix)
+            .and_then(|rev| rev.parse().ok())
+            .ok_or_else(|| {
+                Failed::Refused(
+                    "This revision belongs to a different document or opening. Read again.".into(),
+                )
+            })?;
         self.seq += 1;
         let seq = self.seq;
         send(&self.pipe, &ToDocument::Change { seq, base, body }).await?;
@@ -452,7 +468,7 @@ impl Seat {
                 ToClient::Changed(changed)
                     if changed.client == self.client && changed.seq == seq =>
                 {
-                    return Ok(changed.rev);
+                    return Ok(self.revision(changed.rev));
                 }
                 ToClient::Refused {
                     seq: refused,
@@ -592,7 +608,7 @@ impl Agents {
                 let ops = parse_ops(arguments.ops).await?;
                 let mut seat = self.seat(viewer, &arguments.file).await?;
                 let body = ops_change(kind, ops, arguments.track, &viewer.name);
-                let rev = seat.apply(arguments.base, body).await?;
+                let rev = seat.apply(&arguments.base, body).await?;
                 seat.used_at = Instant::now();
                 drop(seat);
                 Ok(pretty(&json!({ "rev": rev })))
