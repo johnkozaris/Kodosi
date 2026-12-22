@@ -332,7 +332,6 @@
 "The sign-ins could not be read: {error}": "Δεν ήταν δυνατή η ανάγνωση των συνδέσεων: {error}",
 "The task's repository is unavailable.": "Το αποθετήριο αυτής της εργασίας δεν είναι διαθέσιμο.",
 "The terminal could not apply its new size.": "Το τερματικό δεν μπόρεσε να εφαρμόσει το νέο του μέγεθος.",
-"The terminal could not apply the control.": "Το τερματικό δεν μπόρεσε να εφαρμόσει τον έλεγχο.",
 "The terminal did not accept input from this connection.": "Το τερματικό δεν δέχτηκε είσοδο από αυτή τη σύνδεση.",
 "The text is empty or too long.": "Το κείμενο είναι κενό ή πολύ μεγάλο.",
 "The {count} sessions that run on this computer move to that account, which gets full control of them.": "Οι {count} συνεδρίες που τρέχουν σε αυτόν τον υπολογιστή περνούν σε αυτόν τον λογαριασμό, που αποκτά πλήρη έλεγχό τους.",
