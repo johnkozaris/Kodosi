@@ -12,7 +12,7 @@ use zbus::{
     message::Type as MessageType, names::MemberName,
 };
 
-use super::portal::{CLIPBOARD, DESKTOP, DESKTOP_PATH, Desktop, Problem};
+use super::portal::{self, CLIPBOARD, DESKTOP, DESKTOP_PATH, Desktop};
 use crate::desktop::Event;
 
 const TEXT: [&str; 5] = [
@@ -228,13 +228,10 @@ impl Session {
             .ok()
     }
 
-    async fn call<B>(&self, method: &'static str, body: &B) -> Result<zbus::Message, Problem>
+    async fn call<B>(&self, method: &str, body: &B) -> zbus::Result<zbus::Message>
     where
-        B: serde::Serialize + DynamicType + Sync,
+        B: serde::Serialize + DynamicType,
     {
-        Ok(self
-            .bus
-            .call_method(Some(DESKTOP), DESKTOP_PATH, Some(CLIPBOARD), method, body)
-            .await?)
+        portal::call(&self.bus, CLIPBOARD, method, body).await
     }
 }
