@@ -591,13 +591,8 @@ fn a_person_or_an_agent_cannot_send_the_pieces_that_only_a_merge_brings() {
     assert!(Docx::sendable(&model, &steps(BTreeMap::new(), BTreeMap::new())).is_ok());
     assert!(Docx::sendable(&model, &ops).is_ok());
     assert!(Docx::sendable(&model, &steps(pieces.clone(), BTreeMap::new())).is_err());
-    assert!(Docx::sendable(&model, &steps(BTreeMap::new(), pieces.clone())).is_err());
-    let merge = Change::Merge {
-        ops: Vec::new(),
-        keep: pieces,
-        sources: BTreeMap::new(),
-    };
-    assert!(Docx::sendable(&model, &merge).is_err());
+    assert!(Docx::sendable(&model, &steps(BTreeMap::new(), pieces)).is_err());
+    assert!(serde_json::from_value::<Change>(json!({ "kind": "written" })).is_err());
 }
 
 #[test]
@@ -686,6 +681,158 @@ fn consecutive_outside_writes_after_an_unsaved_local_edit_preserve_both_edits() 
             "Gamma updated 2",
         ]
     );
+}
+
+fn opened(file: &[u8]) -> document::Document<Docx> {
+    use document::{CONTRACT, Document, Input, ToDocument, Viewer, contract};
+
+    let mut doc = Document::<Docx>::open(file.to_vec(), 1, Default::default()).unwrap();
+    doc.step(Input::Connected {
+        recovery: false,
+        pipe: 1,
+        viewer: Viewer {
+            id: "ana".into(),
+            name: "Ana".into(),
+            can_edit: true,
+        },
+    });
+    doc.step(Input::Message {
+        pipe: 1,
+        frame: contract::encode_message(&ToDocument::Join {
+            contract: CONTRACT,
+            client: "ana".into(),
+            epoch: 0,
+            rev: 0,
+            fresh: true,
+        }),
+    });
+    doc
+}
+
+fn edit(doc: &mut document::Document<Docx>, op: Value) {
+    let seq = doc.rev() + 1;
+    doc.step(document::Input::Message {
+        pipe: 1,
+        frame: document::contract::encode_message(&document::ToDocument::Change {
+            seq,
+            base: doc.rev(),
+            body: json!({ "kind": "ops", "ops": [op], "track": false, "author": "Ana" }),
+        }),
+    });
+    assert_eq!(doc.rev(), seq);
+}
+
+fn written_outside(doc: &mut document::Document<Docx>, file: &[u8]) {
+    let effects = doc.step(document::Input::FileChanged {
+        file: file.to_vec(),
+        writer: "Word".into(),
+    });
+    assert!(effects.contains(&document::Effect::FileTaken));
+}
+
+/// The paragraphs as Word saves them, with attributes of its own on each.
+fn word_file(words: &[&str]) -> Vec<u8> {
+    let paragraph = |word| format!(r#"<w:p w:rsidR="00AB"><w:r><w:t>{word}</w:t></w:r></w:p>"#);
+    docx_file(&words.iter().map(paragraph).collect::<String>())
+}
+
+fn words(model: &Model) -> Vec<String> {
+    blocks(model)
+        .iter()
+        .map(|block| block["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_paragraph_added_outside_beside_a_deleted_one_arrives_and_the_file_saves() {
+    let original = word_file(&["Alpha", "Beta", "Last"]);
+    for block in 0..3 {
+        let mut doc = opened(&original);
+        let gone = blocks(doc.model())[block]["id"].clone();
+        edit(&mut doc, json!({ "op": "deleteBlock", "block": gone }));
+        doc.step(document::Input::Saved { rev: 1 });
+        let mut outside = vec!["Alpha", "Beta", "Last"];
+        outside.insert(block + 1, "Added");
+        let file = word_file(&outside);
+        written_outside(&mut doc, &file);
+        outside.remove(block);
+        assert_eq!(words(&read(&saved(doc.model(), &file))), outside);
+    }
+}
+
+#[test]
+fn a_paragraph_that_changed_here_and_outside_keeps_the_words_of_both() {
+    let original = word_file(&["Alpha", "Beta", "Gamma"]);
+    let here = json!({ "op": "replaceText", "find": "Beta", "with": "Beta from here" });
+    for (outside, expected) in [
+        (
+            &["Alpha", "Beta from Word", "Gamma"][..],
+            &["Alpha", "Beta from here", "Beta from Word", "Gamma"][..],
+        ),
+        (&["Alpha", "Gamma"], &["Alpha", "Beta from here", "Gamma"]),
+        (
+            &["Alpha 2", "Beta 2", "Gamma 2"],
+            &["Alpha 2", "Beta from here", "Beta 2", "Gamma 2"],
+        ),
+        (
+            &["Alpha", "Beta from here", "Gamma"],
+            &["Alpha", "Beta from here", "Gamma"],
+        ),
+    ] {
+        let mut doc = opened(&original);
+        edit(&mut doc, here.clone());
+        written_outside(&mut doc, &word_file(outside));
+        assert_eq!(words(doc.model()), expected);
+    }
+    let mut doc = opened(&original);
+    let beta = blocks(doc.model())[1]["id"].clone();
+    edit(&mut doc, json!({ "op": "deleteBlock", "block": beta }));
+    written_outside(&mut doc, &word_file(&["Alpha", "Beta from Word", "Gamma"]));
+    assert_eq!(words(doc.model()), ["Alpha", "Beta from Word", "Gamma"]);
+}
+
+#[test]
+fn an_empty_paragraph_added_outside_cannot_take_the_words_typed_into_another() {
+    let paragraphs = |words: &[&str]| {
+        let paragraph = |word: &&str| match *word {
+            "" => "<w:p/>".to_owned(),
+            word => format!("<w:p><w:r><w:t>{word}</w:t></w:r></w:p>"),
+        };
+        docx_file(&words.iter().map(paragraph).collect::<String>())
+    };
+    let mut doc = opened(&paragraphs(&["", "Alpha", ""]));
+    let last = starts(doc.model())[2] + 1;
+    doc.step(document::Input::Message {
+        pipe: 1,
+        frame: document::contract::encode_message(&document::ToDocument::Change {
+            seq: 1,
+            base: 0,
+            body: json!({ "kind": "steps", "steps": [{
+                "stepType": "replace", "from": last, "to": last,
+                "slice": { "content": [{ "type": "text", "text": "Typed here" }] },
+            }] }),
+        }),
+    });
+    let file = paragraphs(&["", "", "Alpha", ""]);
+    written_outside(&mut doc, &file);
+    let after = read(&saved(doc.model(), &file));
+    assert_eq!(words(&after), ["", "", "Alpha", "Typed here"]);
+}
+
+#[test]
+fn each_save_of_word_arrives_although_word_rewrote_every_paragraph() {
+    let mut doc = opened(&docx_file(
+        "<w:p><w:r><w:t>Alpha</w:t></w:r></w:p><w:p><w:r><w:t>Beta</w:t></w:r></w:p><w:p><w:r><w:t>Gamma</w:t></w:r></w:p>",
+    ));
+    let alpha = first_id(doc.model());
+    edit(
+        &mut doc,
+        json!({ "op": "insertParagraph", "after": alpha, "text": "Local" }),
+    );
+    for outside in [["Alpha", "Beta 1", "Gamma"], ["Alpha", "Beta 1", "Gamma 2"]] {
+        written_outside(&mut doc, &word_file(&outside));
+    }
+    assert_eq!(words(doc.model()), ["Alpha", "Local", "Beta 1", "Gamma 2"]);
 }
 
 #[test]

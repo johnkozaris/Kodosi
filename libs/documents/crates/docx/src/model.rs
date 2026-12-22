@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use text::{Node, Schema, SchemaSpec};
 
-use crate::Op;
+use crate::{Op, merge::Written};
 
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let spec: SchemaSpec = serde_json::from_str(include_str!("../schema.json"))
@@ -59,11 +59,8 @@ pub enum Change {
         #[serde(default)]
         author: String,
     },
-    Merge {
-        ops: Vec<Op>,
-        keep: BTreeMap<String, String>,
-        sources: BTreeMap<String, String>,
-    },
+    #[serde(skip)]
+    Written(Written),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

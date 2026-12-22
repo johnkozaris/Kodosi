@@ -66,15 +66,6 @@ pub enum Op {
         #[serde(default)]
         block: Option<String>,
     },
-    ReplaceBlock {
-        block: String,
-        node: Value,
-    },
-    InsertBlock {
-        #[serde(default)]
-        after: Option<String>,
-        node: Value,
-    },
 }
 
 impl Op {
@@ -84,12 +75,8 @@ impl Op {
             | Self::FormatText { block, .. }
             | Self::AcceptChanges { block }
             | Self::RejectChanges { block } => block.clone(),
-            Self::InsertParagraph { after, .. }
-            | Self::InsertTable { after, .. }
-            | Self::InsertBlock { after, .. } => after.clone(),
-            Self::DeleteBlock { block }
-            | Self::ReplaceBlock { block, .. }
-            | Self::SetStyle { block, .. } => Some(block.clone()),
+            Self::InsertParagraph { after, .. } | Self::InsertTable { after, .. } => after.clone(),
+            Self::DeleteBlock { block } | Self::SetStyle { block, .. } => Some(block.clone()),
             Self::SetCell { table, .. } => Some(table.clone()),
         };
         block.into_iter().collect()
@@ -207,7 +194,7 @@ fn by(author: &str) -> Value {
     json!({ "author": author, "date": "" })
 }
 
-fn paragraph_of(
+pub(crate) fn paragraph_of(
     text: &str,
     style: Option<&str>,
     id: Option<&str>,
@@ -282,16 +269,16 @@ fn block_start(doc: &Node, block: &str) -> Option<(usize, Node)> {
     None
 }
 
-fn end_after(doc: &Node, after: Option<&str>, default: usize) -> Result<usize, String> {
+fn end_after(doc: &Node, after: Option<&str>) -> Result<usize, String> {
     let Some(after) = after else {
-        return Ok(default);
+        return Ok(doc.content().size());
     };
     let (start, node) =
         block_start(doc, after).ok_or_else(|| format!("There is no block {after}."))?;
     Ok(start + node.node_size())
 }
 
-fn new_id(doc: &Node, taken: usize) -> String {
+pub(crate) fn new_id(doc: &Node, taken: usize) -> String {
     let highest = doc
         .content()
         .children()
@@ -571,7 +558,7 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
             Ok(steps)
         }
         Op::InsertParagraph { text, after, style } => {
-            let position = end_after(doc, after.as_deref(), doc.content().size())?;
+            let position = end_after(doc, after.as_deref())?;
             let id = new_id(doc, taken);
             let node = paragraph_of(text, style.as_deref(), Some(&id), by)?;
             Ok(vec![insert_step(position, node)])
@@ -630,7 +617,7 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
             if rows.is_empty() || rows.iter().any(Vec::is_empty) {
                 return Err("A table needs cells.".to_owned());
             }
-            let position = end_after(doc, after.as_deref(), doc.content().size())?;
+            let position = end_after(doc, after.as_deref())?;
             Ok(vec![insert_step(
                 position,
                 table_of(rows, &new_id(doc, taken))?,
@@ -658,23 +645,6 @@ fn op_steps(doc: &Node, op: &Op, by: Option<&Value>, taken: usize) -> Result<Vec
                 slice,
                 structure: false,
             }])
-        }
-        Op::ReplaceBlock { block, node } => {
-            let (start, current) =
-                block_start(doc, block).ok_or_else(|| format!("There is no block {block}."))?;
-            let node = Node::from_json(schema(), node).map_err(|failed| failed.0)?;
-            Ok(vec![Step::Replace {
-                from: start,
-                to: start + current.node_size(),
-                slice: Slice::new(Fragment::from_array(vec![node]), 0, 0),
-                structure: false,
-            }])
-        }
-        Op::InsertBlock { after, node } => {
-            // An outside writer with no preceding block inserted at the start.
-            let position = end_after(doc, after.as_deref(), 0)?;
-            let node = Node::from_json(schema(), node).map_err(|failed| failed.0)?;
-            Ok(vec![insert_step(position, node)])
         }
         Op::AcceptChanges { block } => decide_steps(doc, block.as_deref(), true),
         Op::RejectChanges { block } => decide_steps(doc, block.as_deref(), false),

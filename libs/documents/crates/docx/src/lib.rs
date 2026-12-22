@@ -13,6 +13,7 @@ use document::{Answer, Assets, Format, Guide, Ordered, Refused, Snapshot, Unread
 use serde_json::{Value, json};
 
 pub use blank::new_file;
+pub use merge::Written;
 pub use model::{Change, Docx, Model, Query};
 pub use ops::Op;
 
@@ -36,7 +37,7 @@ impl Format for Docx {
         match change {
             Change::Steps { keep, sources, .. } if keep.is_empty() && sources.is_empty() => Ok(()),
             Change::Ops { .. } => Ok(()),
-            Change::Steps { .. } | Change::Merge { .. } => {
+            Change::Steps { .. } | Change::Written(_) => {
                 Err("Only the server merges a write of another program.".to_owned())
             }
         }
@@ -57,7 +58,7 @@ impl Format for Docx {
 
     fn distance(changes: &[Change]) -> usize {
         match changes {
-            [Change::Merge { ops, .. }] => ops.len(),
+            [Change::Written(written)] => written.distance(),
             _ => changes.len(),
         }
     }

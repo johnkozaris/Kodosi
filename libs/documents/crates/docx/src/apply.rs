@@ -88,17 +88,9 @@ pub(crate) fn apply(
                 .map_err(Refused::Invalid)?;
             (steps, BTreeMap::new(), BTreeMap::new())
         }
-        Change::Merge { ops, keep, sources } => {
-            let steps = ops::to_steps(&model.doc, &ops, None).map_err(Refused::Invalid)?;
-            if steps.is_empty() {
-                return Ok(Change::Steps {
-                    steps,
-                    touched: Vec::new(),
-                    keep: BTreeMap::new(),
-                    sources: BTreeMap::new(),
-                });
-            }
-            (steps, keep, sources)
+        Change::Written(written) => {
+            let (steps, sources) = written.steps(&model.doc).map_err(invalid)?;
+            (steps, written.keep, sources)
         }
     };
     let (doc, touched) = run_steps(&model.doc, &steps).map_err(invalid)?;
