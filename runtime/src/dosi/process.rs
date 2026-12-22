@@ -3,6 +3,8 @@ use std::{
     ffi::OsString,
     path::{Path, PathBuf},
     process::Stdio,
+    sync::Arc,
+    time::Duration,
 };
 
 use tokio::{
@@ -10,6 +12,7 @@ use tokio::{
     sync::mpsc,
 };
 
+use kodosi_os::process::Group;
 use tokio_util::sync::CancellationToken;
 
 use super::{chat::Message, engine::Run};
@@ -18,8 +21,7 @@ use crate::agents::server::{Lines, encode_frame, read_frame};
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 const STDERR_TAIL_BYTES: usize = 4 * 1024;
 const INPUT_LINES: usize = 32;
-#[cfg(unix)]
-const END_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+const END_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Framing {
@@ -39,7 +41,7 @@ pub(super) struct Spawn<'a> {
 
 pub(super) struct Child {
     pub id: u64,
-    pid: Option<u32>,
+    group: Option<Arc<Group>>,
     pub(super) identity: Option<kodosi_os::process::Identity>,
     input: Option<mpsc::Sender<String>>,
     end: CancellationToken,
@@ -57,12 +59,9 @@ impl Child {
     }
 
     pub(super) fn end_now(mut self) {
-        #[cfg(unix)]
-        if let Some(pid) = self.pid {
-            kodosi_os::process::end_group(pid, true);
+        if let Some(group) = &self.group {
+            group.end(true);
         }
-        #[cfg(not(unix))]
-        let _ = self.pid;
         self.end();
     }
 }
@@ -97,6 +96,7 @@ pub(super) fn spawn(
     kodosi_os::process::without_terminal(command.as_std_mut());
     let mut child = command.spawn()?;
     let pid = child.id();
+    let group = pid.and_then(|pid| Group::of(pid).ok()).map(Arc::new);
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let mut stdin = child.stdin.take();
@@ -135,6 +135,7 @@ pub(super) fn spawn(
         })
     };
     let ended = end.clone();
+    let commands = group.clone();
     let tail = tokio::spawn(stderr_tail(stderr));
     let reader = {
         let end = end.clone();
@@ -175,14 +176,13 @@ pub(super) fn spawn(
     tokio::spawn(async move {
         let status = tokio::select! {
             status = child.wait() => {
-                #[cfg(unix)]
-                if let Some(pid) = pid {
-                    kodosi_os::process::end_group(pid, true);
+                if let Some(commands) = &commands {
+                    commands.end(true);
                 }
                 status.ok()
             }
             _ = ended.cancelled() => {
-                stop(pid, &mut child).await;
+                stop(commands.as_deref(), &mut child).await;
                 None
             }
         };
@@ -202,25 +202,22 @@ pub(super) fn spawn(
     });
     Ok(Child {
         id,
-        pid,
+        group,
         identity: pid.and_then(kodosi_os::process::Identity::of),
         input,
         end,
     })
 }
 
-async fn stop(pid: Option<u32>, child: &mut tokio::process::Child) {
-    #[cfg(unix)]
-    if let Some(pid) = pid {
-        kodosi_os::process::end_group(pid, false);
+async fn stop(group: Option<&Group>, child: &mut tokio::process::Child) {
+    if let Some(group) = group {
+        group.end(false);
         let exited = tokio::time::timeout(END_GRACE, child.wait()).await.is_ok();
-        kodosi_os::process::end_group(pid, true);
+        group.end(true);
         if exited {
             return;
         }
     }
-    #[cfg(not(unix))]
-    let _ = pid;
     drop(child.start_kill());
     drop(child.wait().await);
 }
