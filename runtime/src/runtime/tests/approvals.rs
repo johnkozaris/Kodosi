@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 
 fn know_friends(runtime: &mut Runtime, friends: &[(&str, &str, &str)]) {
