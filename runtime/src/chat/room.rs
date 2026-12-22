@@ -663,9 +663,16 @@ impl Room {
                 });
             let taken = match attached {
                 _ if previous == Some(true) => Ok(()),
-                _ if previous.is_some() || !current => {
-                    Err(text!("This message was not sent to the new conversation."))
+                Ok(attached) if previous.is_none() && !current && prompt_for.is_none() => {
+                    // The app has already moved on to the new conversation, so the chat shows
+                    // the message with the others that were waiting when the old one ended.
+                    let reason = other_conversation();
+                    let by = Some(source.person.clone());
+                    self.keep_unsent(by, &text, attached, literal, &reason)
+                        .await;
+                    Err(reason)
                 }
+                _ if previous.is_some() || !current => Err(other_conversation()),
                 Ok(attached) => {
                     self.message(
                         Some(source.person.clone()),
@@ -726,12 +733,6 @@ impl Room {
         prompt_for: Option<&str>,
         literal: bool,
     ) -> Result<(), Text> {
-        let full = || {
-            text!(
-                "There are {most} messages waiting. Remove one or wait for the agent to read one.",
-                most = MOST_QUEUED,
-            )
-        };
         let Some(agent) = self.agent.as_ref().filter(|agent| {
             agent.is_linked() && prompt_for.is_none_or(|name| agent.name() == name)
         }) else {
@@ -761,6 +762,47 @@ impl Room {
             }
             return Ok(());
         }
+        let Some(id) = self.enqueue(by, text, attached, literal).await? else {
+            return Ok(());
+        };
+        self.resume = None;
+        if let Some(agent) = &mut self.agent {
+            if route == Route::Terminal {
+                self.chat.in_terminal(&id);
+            }
+            agent.retry();
+        }
+        Ok(())
+    }
+
+    async fn keep_unsent(
+        &mut self,
+        by: Option<ChatPerson>,
+        text: &str,
+        attached: Attached,
+        literal: bool,
+        reason: &Text,
+    ) {
+        if self.chat.is_full() {
+            return;
+        }
+        let mut kept = self.enqueue(by.clone(), text, attached, literal).await;
+        if kept.is_err() {
+            // The words still count when their files cannot be kept.
+            kept = self.enqueue(by, text, Attached::default(), literal).await;
+        }
+        if let Ok(Some(id)) = kept {
+            self.chat.return_message(&id, reason.to_string());
+        }
+    }
+
+    async fn enqueue(
+        &mut self,
+        by: Option<ChatPerson>,
+        text: &str,
+        attached: Attached,
+        literal: bool,
+    ) -> Result<Option<String>, Text> {
         let (pictured, mut files) = if attached.pictures.is_empty() && attached.files.is_empty() {
             (Vec::new(), Vec::new())
         } else {
@@ -779,7 +821,7 @@ impl Room {
         };
         let text = text.trim();
         if text.is_empty() && pictured.is_empty() && files.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let inline_text = message_text(text, self.files.as_deref(), &mut files).await?;
         let peers = self.peers();
@@ -788,18 +830,10 @@ impl Room {
         } else {
             Message::naming(inline_text, &peers)
         };
-        let id = self
-            .chat
+        self.chat
             .enqueue(message.with_files(&files), by, pictured, literal)
-            .ok_or_else(full)?;
-        self.resume = None;
-        if let Some(agent) = &mut self.agent {
-            if route == Route::Terminal {
-                self.chat.in_terminal(&id);
-            }
-            agent.retry();
-        }
-        Ok(())
+            .map(Some)
+            .ok_or_else(full)
     }
 
     fn act(&mut self, viewer: u64, request: ChatRequest) {
@@ -1138,6 +1172,17 @@ fn read_request(frame: &[u8]) -> Option<(ChatRequest, Result<Attached, Text>)> {
         files: Vec::new(),
     };
     Some((request, attached))
+}
+
+fn full() -> Text {
+    text!(
+        "There are {most} messages waiting. Remove one or wait for the agent to read one.",
+        most = MOST_QUEUED,
+    )
+}
+
+fn other_conversation() -> Text {
+    text!("This message was not sent to the new conversation.")
 }
 
 struct Kept {

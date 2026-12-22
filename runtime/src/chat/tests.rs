@@ -5904,7 +5904,13 @@ async fn answered_and_waiting(
 }
 
 async fn chat_with_a_queue() -> (ChatHandle, crate::canvas::PipeEnds, String) {
-    let chat = ChatHandle::spawn("a".to_owned(), None, None, None);
+    chat_that_keeps_files(None).await
+}
+
+async fn chat_that_keeps_files(
+    files: Option<std::path::PathBuf>,
+) -> (ChatHandle, crate::canvas::PipeEnds, String) {
+    let chat = ChatHandle::spawn("a".to_owned(), None, files, None);
     assert!(report(&chat, "one", 1, events(record!("text"))).await);
     let mut viewer = chat
         .attach("sam".to_owned(), "Sam".to_owned())
@@ -5937,7 +5943,11 @@ async fn replaying_the_same_copilot_conversation_keeps_its_message_receipts() {
 #[tokio::test]
 async fn a_late_attachment_cannot_cross_a_chat_reset_on_the_same_pipe() {
     use base64::Engine as _;
-    let (chat, mut viewer, original) = chat_with_a_queue().await;
+    let folder = tempfile::tempdir().unwrap();
+    let files = kodosi_os::fs::canonicalize(folder.path())
+        .unwrap()
+        .join("kept");
+    let (chat, mut viewer, original) = chat_that_keeps_files(Some(files)).await;
     let delivered = message(&original, "accepted", "Earlier");
     accepted(&mut viewer, &delivered).await;
     let mut upload = message(&original, "upload", "Review my file");
@@ -5972,6 +5982,13 @@ async fn a_late_attachment_cannot_cross_a_chat_reset_on_the_same_pipe() {
         replies[0].1.as_ref().unwrap().to_string(),
         "This message was not sent to the new conversation."
     );
+    let unsent = snapshot(&chat).await.queued;
+    assert_eq!(unsent[1].text, "Review my file");
+    assert_eq!(unsent[1].files[0].name, "private.txt");
+    assert!(
+        unsent[1].refused.is_some() && unsent[1].given.is_none(),
+        "the person still sees what did not go out, and the agent does not get it"
+    );
     accepted(&mut viewer, &delivered).await;
     send(&viewer, &message(&current, "accepted", "Earlier")).await;
     let (replies, _) = answered_and_waiting(&mut viewer, 1, 0).await;
@@ -5981,9 +5998,13 @@ async fn a_late_attachment_cannot_cross_a_chat_reset_on_the_same_pipe() {
     );
     accepted(&mut viewer, &message(&current, "current", "Now")).await;
     let shown = snapshot(&chat).await;
-    assert_eq!(shown.queued.len(), 2);
-    assert!(shown.queued[0].refused.is_some());
-    assert_eq!(shown.queued[1].text, "Now");
+    assert_eq!(shown.queued.len(), 3);
+    assert!(
+        shown.queued[..2]
+            .iter()
+            .all(|queued| queued.refused.is_some())
+    );
+    assert_eq!(shown.queued[2].text, "Now");
 }
 
 #[tokio::test]
