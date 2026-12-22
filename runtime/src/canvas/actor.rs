@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     fmt::Write as _,
     path::{Path, PathBuf},
-    sync::{Arc, Weak},
+    sync::Arc,
     time::Duration,
 };
 
@@ -13,9 +13,10 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasBrowser, CanvasOpen, CanvasRequest,
-    CanvasScreen, PipeEnds, SCREEN_PIPE, ScreenShown, attach,
-    browser::{self, Browser, Places, Session},
+    BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasOpen, CanvasRequest, CanvasScreen,
+    PipeEnds, SCREEN_PIPE, ScreenShown, attach,
+    browser::{self, Browser, Event as BrowserEvent, Session},
+    browser_agent::{self, AgentBrowser},
     engine::BrowserHost,
     files::{self, Files, Showing, Stamp, key_of},
     render,
@@ -57,7 +58,7 @@ impl CanvasServices {
             data_root: data_root.to_owned(),
             documents: DocumentHost::new(data_root),
             browsers: BrowserHost::new(data_root, isolated),
-            agent_browser: browser::agent_browser(),
+            agent_browser: browser_agent::binary(),
             desktop: crate::desktop::Desktop::new(data_root, screen.clone()),
             screen,
         }
@@ -118,16 +119,6 @@ enum Job {
         viewer: shared_browser::Viewer,
         reply: oneshot::Sender<Result<PipeEnds, Text>>,
     },
-    Downloaded {
-        path: PathBuf,
-    },
-    LastTabClosed {
-        browser: Weak<Browser>,
-    },
-    Restarted {
-        browser: Weak<Browser>,
-    },
-    FocusBrowser,
     Edited {
         path: PathBuf,
     },
@@ -178,7 +169,6 @@ impl CanvasHandle {
             stamp: Stamp::default(),
             files: Files::new(pages),
             folder: current_folder,
-            own_jobs: jobs.downgrade(),
             sharing: desktop.sharing(),
             desktop: desktop.clone(),
             desktop_revision: desktop.subscribe(),
@@ -473,14 +463,13 @@ struct Actor {
     stamp: Stamp,
     files: Files,
     folder: watch::Receiver<PathBuf>,
-    own_jobs: mpsc::WeakSender<Job>,
     sharing: watch::Receiver<bool>,
     desktop: crate::desktop::Session,
     desktop_revision: watch::Receiver<Option<u64>>,
     documents: DocumentHost,
     browsers: Arc<BrowserHost>,
     agent_browser: PathBuf,
-    browser: Option<(Arc<Browser>, watch::Receiver<CanvasBrowser>)>,
+    browser: Option<(Arc<Browser>, browser::Updates)>,
     retiring_browser: Option<CancellationToken>,
     screen: ScreenHost,
     watchable: watch::Receiver<bool>,
@@ -542,17 +531,12 @@ impl Actor {
                         self.publish();
                     }
                 }
-                changed = async {
+                event = async {
                     match &mut self.browser {
-                        Some((_, state)) => state.changed().await,
+                        Some((_, updates)) => updates.next().await,
                         None => std::future::pending().await,
                     }
-                } => {
-                    if changed.is_err() {
-                        self.browser = None;
-                    }
-                    self.publish();
-                }
+                } => self.browser_event(event).await,
             }
         }
     }
@@ -577,10 +561,7 @@ impl Actor {
             sequence: self.stamp.now(),
             desktop_revision: *self.desktop_revision.borrow(),
             items: self.files.items(),
-            browser: self
-                .browser
-                .as_ref()
-                .map(|(_, state)| state.borrow().clone()),
+            browser: self.browser.as_ref().map(|(_, updates)| updates.snapshot()),
             screen: self.screen_shown.then(|| CanvasScreen {
                 shared: *self.watchable.borrow(),
             }),
@@ -609,12 +590,14 @@ impl Actor {
                 reply,
             } => {
                 let starts = self.browser.is_none();
-                if let Some(missing) = browser::missing(&self.agent_browser).filter(|_| starts) {
+                if let Some(missing) =
+                    browser_agent::missing(&self.agent_browser).filter(|_| starts)
+                {
                     drop(reply.send(Err(missing)));
                     return;
                 }
                 let browser = self.browser();
-                if !browser::is_highlight(&arguments) {
+                if !browser_agent::is_highlight(&arguments) {
                     self.change = Some(self.mark(BROWSER_PIPE.to_owned()));
                     self.publish();
                 } else if starts {
@@ -658,23 +641,6 @@ impl Actor {
                 }
                 None => drop(reply.send(Err(text!("The shared browser is closed.")))),
             },
-            Job::Downloaded { path } => {
-                match files::examine_all(vec![path]).await {
-                    Ok(files) => drop(self.files.show(files, &self.stamp).await),
-                    Err(problem) => {
-                        tracing::debug!(%problem, "the canvas does not show this download");
-                    }
-                }
-                self.publish();
-            }
-            Job::LastTabClosed { browser } => self.last_tab_closed(&browser),
-            Job::Restarted { browser } => self.restarted(&browser),
-            Job::FocusBrowser => {
-                if self.browser.is_some() {
-                    self.open = Some(self.mark(BROWSER_PIPE.to_owned()));
-                    self.publish();
-                }
-            }
             Job::Edited { path } => {
                 let key = key_of(&kodosi_os::fs::canonicalize(&path).unwrap_or(path));
                 if self.files.contains(&key) {
@@ -729,7 +695,7 @@ impl Actor {
         } = show;
         if (address.is_some() || browser_as_it_is)
             && self.browser.is_none()
-            && let Some(missing) = browser::missing(&self.agent_browser)
+            && let Some(missing) = browser_agent::missing(&self.agent_browser)
         {
             drop(reply.send(Err(missing)));
             return;
@@ -741,7 +707,8 @@ impl Actor {
                 return;
             }
         };
-        let can_browse = self.browser.is_some() || browser::missing(&self.agent_browser).is_none();
+        let can_browse =
+            self.browser.is_some() || browser_agent::missing(&self.agent_browser).is_none();
         let examined = match files::examine_all(paths).await {
             Ok(examined) => examined,
             Err(problem) => {
@@ -943,24 +910,37 @@ impl Actor {
         Ok(key)
     }
 
-    fn last_tab_closed(&mut self, closed: &Weak<Browser>) {
-        let current = self
-            .browser
-            .as_ref()
-            .is_some_and(|(open, _)| Weak::as_ptr(closed) == Arc::as_ptr(open));
-        if current && let Some((browser, _)) = self.browser.take() {
-            self.retiring_browser = Some(browser.retire(false));
-            self.publish();
+    async fn browser_event(&mut self, event: BrowserEvent) {
+        match event {
+            BrowserEvent::Changed => {}
+            BrowserEvent::Downloaded(path) => match files::examine_all(vec![path]).await {
+                Ok(files) => drop(self.files.show(files, &self.stamp).await),
+                Err(problem) => tracing::debug!(%problem, "the canvas does not show this download"),
+            },
+            BrowserEvent::LastTabClosed => {
+                if let Some((browser, _)) = self.browser.take() {
+                    self.retiring_browser = Some(browser.retire(false));
+                }
+            }
+            BrowserEvent::Restart => {
+                if let Some(browser) = self.existing() {
+                    tokio::spawn(async move { drop(browser.act(BrowserAct::Wake).await) });
+                }
+            }
+            BrowserEvent::Focus { at, applied } => {
+                if self
+                    .browser
+                    .as_ref()
+                    .is_some_and(|(_, updates)| updates.highlights(at))
+                {
+                    self.open = Some(self.mark(BROWSER_PIPE.to_owned()));
+                    self.publish();
+                }
+                let _ = applied.send(());
+                return;
+            }
         }
-    }
-
-    fn restarted(&self, restarted: &Weak<Browser>) {
-        if let Some(browser) = self
-            .existing()
-            .filter(|open| Weak::as_ptr(restarted) == Arc::as_ptr(open))
-        {
-            tokio::spawn(async move { drop(browser.act(BrowserAct::Wake).await) });
-        }
+        self.publish();
     }
 
     fn existing(&self) -> Option<Arc<Browser>> {
@@ -982,51 +962,18 @@ impl Actor {
         if let Some(browser) = self.existing() {
             return browser;
         }
-        let browser = Browser::start(
+        let (browser, updates) = Browser::start(
             Session {
                 id: self.id,
                 retiring: self.retiring_browser.clone(),
                 folder: self.folder.clone(),
                 shared: self.sharing.clone(),
-                show: {
-                    let jobs = self.own_jobs.clone();
-                    Box::new(move |path| {
-                        if let Some(jobs) = jobs.upgrade() {
-                            drop(jobs.try_send(Job::Downloaded { path }));
-                        }
-                    })
-                },
-                last_tab_closed: {
-                    let jobs = self.own_jobs.clone();
-                    Box::new(move |browser| {
-                        if let Some(jobs) = jobs.upgrade() {
-                            drop(jobs.try_send(Job::LastTabClosed { browser }));
-                        }
-                    })
-                },
-                restarted: {
-                    let jobs = self.own_jobs.clone();
-                    Box::new(move |browser| {
-                        if let Some(jobs) = jobs.upgrade() {
-                            drop(jobs.try_send(Job::Restarted { browser }));
-                        }
-                    })
-                },
-                focus: {
-                    let jobs = self.own_jobs.clone();
-                    Box::new(move || {
-                        if let Some(jobs) = jobs.upgrade() {
-                            drop(jobs.try_send(Job::FocusBrowser));
-                        }
-                    })
-                },
             },
-            Places::of(&self.data_root, self.agent_browser.clone()),
+            AgentBrowser::new(&self.data_root, self.agent_browser.clone(), self.id),
             Arc::clone(&self.browsers),
             self.stamp.clone(),
         );
-        let state = browser.state();
-        self.browser = Some((Arc::clone(&browser), state));
+        self.browser = Some((Arc::clone(&browser), updates));
         browser
     }
 
@@ -1182,7 +1129,7 @@ pub(crate) fn keep_profiles(data_root: &Path, returning: &HashSet<Uuid>) {
 }
 
 pub(crate) async fn close_left(data_root: &Path) {
-    browser::close_left(data_root).await;
+    browser_agent::close_left(data_root).await;
 }
 
 fn busy() -> Text {

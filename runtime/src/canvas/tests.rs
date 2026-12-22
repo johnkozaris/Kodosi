@@ -4,7 +4,7 @@ use base64::Engine as _;
 
 use super::{
     Canvas, CanvasAnswer, CanvasHandle, CanvasKind, CanvasOpen, CanvasRequest, PART_BYTES,
-    browser::{self},
+    browser_agent,
     files::{Files, Showing, Stamp, examine_all},
 };
 use crate::text::Text;
@@ -448,7 +448,7 @@ async fn a_file_that_returns_with_unchanged_metadata_becomes_readable_again() {
 #[test]
 fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
     let refused = |arguments: &[&str]| {
-        browser::refused(
+        browser_agent::refused(
             &arguments
                 .iter()
                 .map(ToString::to_string)
@@ -469,8 +469,8 @@ fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
         "--config",
     ] {
         let joined = format!("{flag}=x");
-        let measured = browser::box_arguments(&joined);
-        assert!(browser::refused(&measured).is_none());
+        let measured = browser_agent::box_arguments(&joined);
+        assert!(browser_agent::refused(&measured).is_none());
         assert_eq!(measured.last().unwrap().trim_start(), joined);
         for arguments in [
             &[flag, "x", "open"][..],
@@ -499,13 +499,13 @@ fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
     ] {
         assert!(refused(arguments).is_some(), "{arguments:?}");
     }
-    assert!(!browser::answers_alone(&[
+    assert!(!browser_agent::answers_alone(&[
         "--cdp=9222".to_owned(),
         "--help".to_owned(),
     ]));
-    assert!(!browser::answers_alone(&["--cdp=9222".to_owned()]));
-    assert!(browser::answers_alone(&[]));
-    assert!(browser::answers_alone(&["--help".to_owned()]));
+    assert!(!browser_agent::answers_alone(&["--cdp=9222".to_owned()]));
+    assert!(browser_agent::answers_alone(&[]));
+    assert!(browser_agent::answers_alone(&["--help".to_owned()]));
     for arguments in [
         &["open", "https://example.com"][..],
         &["snapshot", "-i", "--json"],
@@ -519,7 +519,7 @@ fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
         assert_eq!(refused(arguments), None, "{arguments:?}");
     }
     let words = |arguments: &[&str]| {
-        browser::BrowserCommand::parse(
+        browser_agent::BrowserCommand::parse(
             &arguments
                 .iter()
                 .map(ToString::to_string)
@@ -568,12 +568,12 @@ fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
     );
     assert_eq!(words(&["click", "[value=private]"]), "click");
     let flag_only_args = ["--json".to_owned()];
-    let flag_only = browser::BrowserCommand::parse(&flag_only_args);
+    let flag_only = browser_agent::BrowserCommand::parse(&flag_only_args);
     assert!(flag_only.words().is_empty());
     assert!(flag_only.doing.is_none());
     let find_named_args =
         ["find", "role", "button", "--name", "Submit", "click"].map(ToOwned::to_owned);
-    let find_named = browser::BrowserCommand::parse(&find_named_args);
+    let find_named = browser_agent::BrowserCommand::parse(&find_named_args);
     assert_eq!(
         find_named.doing.map(|(kind, _)| kind),
         Some(super::BrowserDoingKind::Click)
@@ -591,12 +591,12 @@ async fn a_long_answer_of_agent_browser_is_cut_at_a_character_and_still_ends() {
         ])
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
-    let run = browser::finished(command, std::time::Duration::from_secs(20))
+    let run = browser_agent::finished(command, std::time::Duration::from_secs(20))
         .await
         .unwrap();
     assert_eq!(run.code, 3);
     assert!(run.output.ends_with("\n…"));
-    assert!(run.output.len() <= browser::MOST_OUTPUT + "\n…".len());
+    assert!(run.output.len() <= browser_agent::MOST_OUTPUT + "\n…".len());
     assert!(!run.output.contains(char::REPLACEMENT_CHARACTER));
 }
 
