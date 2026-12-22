@@ -349,13 +349,14 @@ impl Session {
     }
 
     async fn stop(&mut self) {
-        if let Some(capture) = self.capture.take() {
-            capture.stop().await;
-            self.hand.forget_position();
-        }
+        // The encoder can take its time to end. What is held comes up first.
         if let Some(desk) = &self.desk {
             desk.copies(None).await;
             desk.let_go().await;
+        }
+        if let Some(capture) = self.capture.take() {
+            capture.stop().await;
+            self.hand.forget_position();
         }
         self.copied = None;
     }

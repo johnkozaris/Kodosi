@@ -19,6 +19,7 @@ const SHIFT: u8 = 8;
 
 pub(super) struct Hands {
     pub(super) window: Option<WindowId>,
+    pub(super) attached: Option<u32>,
     source: Option<CFRetained<CGEventSource>>,
     held: MouseButton,
     keys: HashMap<String, u16>,
@@ -28,13 +29,25 @@ impl Hands {
     pub(super) fn new(window: Option<WindowId>) -> Self {
         Self {
             window,
+            attached: None,
             source: CGEventSource::new(CGEventSourceStateID::HIDSystemState),
             held: MouseButton::None,
             keys: HashMap::new(),
         }
     }
 
-    pub(super) fn play(&mut self, input: &Input, bounds: CGRect) {
+    pub(super) fn drags(&self, input: &Input) -> bool {
+        let moves = matches!(
+            input,
+            Input::Mouse {
+                action: MouseAction::Move,
+                ..
+            }
+        );
+        moves && self.held != MouseButton::None
+    }
+
+    pub(super) fn play(&mut self, input: &Input, bounds: CGRect, alone: bool) {
         match input {
             Input::Mouse {
                 action,
@@ -76,8 +89,9 @@ impl Hands {
                 code,
                 text.as_deref(),
                 *modifiers,
+                alone,
             ),
-            Input::Text { text } => self.text(text),
+            Input::Text { text } => self.text(text, alone),
         }
     }
 
@@ -126,13 +140,29 @@ impl Hands {
         post(&event, None);
     }
 
-    fn focused(&self) -> bool {
-        self.window
-            .is_none_or(|window| !hand::busy() && sources::focused(window.id))
+    fn focused(&self, alone: bool) -> bool {
+        let Some(window) = self.window else {
+            return true;
+        };
+        if hand::busy() {
+            return false;
+        }
+        if alone {
+            return sources::focused(window.id);
+        }
+        sources::front_window().is_some_and(|front| u32::try_from(front.owner) == Ok(window.pid))
     }
 
-    fn key(&mut self, down: bool, character: &str, code: &str, text: Option<&str>, modifiers: u8) {
-        if down && !self.focused() {
+    fn key(
+        &mut self,
+        down: bool,
+        character: &str,
+        code: &str,
+        text: Option<&str>,
+        modifiers: u8,
+        alone: bool,
+    ) {
+        if down && !self.focused(alone) {
             return;
         }
         let shortcut = modifiers & (CONTROL | META) != 0 && !is_modifier(code);
@@ -188,10 +218,10 @@ impl Hands {
         }
     }
 
-    fn text(&self, text: &str) {
+    fn text(&self, text: &str, alone: bool) {
         let units: Vec<u16> = text.encode_utf16().collect();
         let mut rest = &units[..];
-        while !rest.is_empty() && self.focused() {
+        while !rest.is_empty() && self.focused(alone) {
             let mut end = rest.len().min(TEXT_CHUNK);
             if rest
                 .get(end)

@@ -415,24 +415,27 @@ impl Played {
     }
 
     fn type_text(&self, text: &str) -> bool {
-        let strokes = text
+        let strokes: Vec<_> = text
             .chars()
-            .map(|character| self.keymap.as_ref()?.stroke(character));
-        if let Some(strokes) = strokes.collect::<Option<Vec<_>>>() {
-            for stroke in strokes {
-                self.stroke(stroke);
-            }
-        } else if let Some(writer) = self.device(DeviceCapability::Text)
+            .map(|character| self.keymap.as_ref()?.stroke(character))
+            .collect();
+        if strokes.iter().any(Option::is_none)
+            && let Some(writer) = self.device(DeviceCapability::Text)
             && let Some(text_input) = writer.interface::<ei::Text>()
         {
             for part in text_parts(text) {
                 text_input.utf8(part);
                 self.frame(writer);
             }
-        } else {
-            return false;
+            return true;
         }
-        true
+        // Without direct text, a character that the layout lacks is left out, and its neighbours are not.
+        let mut typed = false;
+        for stroke in strokes.into_iter().flatten() {
+            self.stroke(stroke);
+            typed = true;
+        }
+        typed
     }
 
     fn stroke(&self, stroke: Stroke) {

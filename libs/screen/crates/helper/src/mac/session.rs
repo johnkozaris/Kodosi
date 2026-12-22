@@ -7,7 +7,7 @@ use objc2_application_services::{
 use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CGPoint, CGRect};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use screen::link::{self, Access, Away, FromHelper, Source, Sources, ToHelper, WindowId};
-use stream::viewer::{Input, MouseAction};
+use stream::viewer::Input;
 use stream_encode::Settings;
 use tokio::sync::mpsc;
 
@@ -235,7 +235,7 @@ impl Session {
                     && writing
                     && !hand::busy()
                     && let Some(target) = target
-                    && sources::front_window() != Some(target.id)
+                    && sources::front_window().is_none_or(|front| front.id != target.id)
                     && raise::activate(target).await
                 {
                     tokio::time::sleep(RAISING).await;
@@ -271,8 +271,8 @@ impl Session {
                     && let Some(capture) = &mut self.capture
                     && self.clipboard.put(&text)
                 {
-                    capture.hands.play(&down, bounds);
-                    capture.hands.play(&up, bounds);
+                    capture.hands.play(&down, bounds, false);
+                    capture.hands.play(&up, bounds, false);
                 }
             }
             ToHelper::Ask => {
@@ -397,7 +397,9 @@ impl Session {
             Event::Physical(action) => {
                 let Some(window) = self.bound else { return };
                 let touched = match action {
-                    Physical::Key => sources::front_window() == Some(window.id),
+                    Physical::Key => {
+                        sources::front_window().is_some_and(|front| front.id == window.id)
+                    }
                     // A menu of the app lies over its window, and an overlay that lets
                     // clicks through can too. The person at the computer comes first.
                     Physical::Pointer(at) => {
@@ -483,7 +485,7 @@ impl Session {
         self.tell(reason).await;
     }
 
-    async fn destination(&self, input: &Input) -> Option<CGRect> {
+    async fn destination(&mut self, input: &Input) -> Option<CGRect> {
         let capture = self.active()?;
         let window = capture.hands.window;
         if !self.access.input
@@ -496,26 +498,31 @@ impl Session {
             return sources::bounds(capture.source);
         };
         let target = sources::current(window)?;
-        let bounds = target.bounds;
-        let Input::Mouse { action, x, y, .. } = input else {
-            return raise::focused(target).await.then_some(bounds);
-        };
-        let point = |bounds: CGRect| CGPoint::new(bounds.origin.x + x, bounds.origin.y + y);
-        if !sources::contains(bounds, point(bounds)) {
-            return None;
+        if self.bound.is_some() {
+            return alone(target, input).await.then_some(target.bounds);
         }
-        if app::window_under(point(bounds)).await == Some(window.id) {
-            return Some(bounds);
+        // The app that got the press gets the rest of it, also outside the window.
+        if input.releases() || capture.hands.drags(input) {
+            return Some(target.bounds);
         }
-        // Only a deliberate click in an ordinary shared window may raise it.
-        if self.bound.is_some() || *action != MouseAction::Press || !raise::activate(window).await {
+        let over = over(target, input).await?;
+        let own = over.owner == target.owner
+            && (over.floats() || capture.hands.attached == Some(over.id));
+        if over.id == target.id || own {
+            return Some(target.bounds);
+        }
+        if !input.takes_control() || !raise::activate(window).await {
             return None;
         }
         tokio::time::sleep(RAISING).await;
-        let bounds = sources::current(window)?.bounds;
-        (sources::contains(bounds, point(bounds))
-            && app::window_under(point(bounds)).await == Some(window.id))
-        .then_some(bounds)
+        let target = sources::current(window)?;
+        let over = self::over(target, input).await?;
+        if over.owner != target.owner {
+            return None;
+        }
+        // A sheet, a popover or a list is a window of its own, and stays over the window that it belongs to.
+        self.capture.as_mut()?.hands.attached = Some(over.id);
+        Some(target.bounds)
     }
 
     async fn play(&mut self, input: &Input) {
@@ -524,13 +531,9 @@ impl Session {
             && (!hand::busy() || input.releases())
             && let Some(capture) = &mut self.capture
         {
-            capture.hands.play(input, bounds);
-        } else if !input.hover() {
-            if self.bound.is_some() {
-                self.interrupt(FromHelper::Obstructed).await;
-            } else {
-                self.let_go();
-            }
+            capture.hands.play(input, bounds, self.bound.is_some());
+        } else if self.bound.is_some() && !input.hover() {
+            self.interrupt(FromHelper::Obstructed).await;
         }
     }
 
@@ -644,6 +647,29 @@ impl Session {
     async fn tell(&self, message: FromHelper) {
         drop(self.say.send(link::json(&message)).await);
     }
+}
+
+fn point(window: &sources::Placed, x: f64, y: f64) -> CGPoint {
+    CGPoint::new(window.bounds.origin.x + x, window.bounds.origin.y + y)
+}
+
+/// The window that this input reaches now: the one under the pointer, or the front one for keys.
+async fn over(target: sources::Placed, input: &Input) -> Option<sources::Placed> {
+    match input {
+        Input::Mouse { x, y, .. } => {
+            sources::placed_window(app::window_under(point(&target, *x, *y)).await?)
+        }
+        Input::Key { .. } | Input::Text { .. } => sources::front_window(),
+    }
+}
+
+/// An agent holds only its window. The menus and sheets over it are not part of that.
+async fn alone(target: sources::Placed, input: &Input) -> bool {
+    let Input::Mouse { x, y, .. } = input else {
+        return raise::focused(target).await;
+    };
+    let at = point(&target, *x, *y);
+    sources::contains(target.bounds, at) && app::window_under(at).await == Some(target.id)
 }
 
 fn same(sources: &Sources, known: &Sources) -> bool {

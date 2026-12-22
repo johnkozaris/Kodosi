@@ -153,11 +153,19 @@ pub(super) fn bounds(source: Source) -> Option<CGRect> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Placed {
     pub(super) id: u32,
     pub(super) owner: i32,
     pub(super) bounds: CGRect,
     layer: i64,
+}
+
+impl Placed {
+    /// Menus and most lists lie over every normal window.
+    pub(super) const fn floats(&self) -> bool {
+        self.layer > 0
+    }
 }
 
 pub(super) fn current(target: WindowId) -> Option<Placed> {
@@ -166,7 +174,7 @@ pub(super) fn current(target: WindowId) -> Option<Placed> {
     })
 }
 
-fn placed_window(id: u32) -> Option<Placed> {
+pub(super) fn placed_window(id: u32) -> Option<Placed> {
     let windows = CGWindowListCopyWindowInfo(CGWindowListOption::OptionIncludingWindow, id)?;
     placed(&windows).find(|window| window.id == id)
 }
@@ -181,14 +189,12 @@ pub(super) fn front_window_at(at: CGPoint) -> Option<u32> {
         .map(|window| window.id)
 }
 
-pub(super) fn front_window() -> Option<u32> {
+pub(super) fn front_window() -> Option<Placed> {
     let windows = CGWindowListCopyWindowInfo(
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements,
         0,
     )?;
-    placed(&windows)
-        .find(|window| window.layer == 0)
-        .map(|w| w.id)
+    placed(&windows).find(|window| window.layer == 0)
 }
 
 pub(super) fn focused(id: u32) -> bool {
