@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Completion, Runtime, Scope, sharing::Origin};
+use super::{Runtime, Scope, completion::Completion, sharing::Origin};
 use crate::{
     Command, Error, Result,
     canvas::PipeEnds,

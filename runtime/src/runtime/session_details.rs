@@ -10,7 +10,7 @@ use tokio::{
 };
 use uuid::Uuid;
 
-use super::{Completion, MAX_JOBS, MAX_SESSIONS, Runtime};
+use super::{MAX_JOBS, MAX_SESSIONS, Runtime, completion::Completion};
 use crate::{Command, Error, EventBody, Result, protocol::SessionDetail};
 
 const GAP: Duration = Duration::from_secs(2);
@@ -58,7 +58,7 @@ impl Runtime {
                     .repository_dir
                     .clone()
                     .filter(|folder| crate::terminal::is_valid_folder(folder)),
-                summary: super::activity(&local.entry).and_then(|words| {
+                summary: super::entry::activity(&local.entry).and_then(|words| {
                     crate::terminal::display_text(&words, SessionDetail::MOST_CHARS)
                 }),
                 program: local.entry.program.clone(),
@@ -252,7 +252,7 @@ impl Runtime {
                 let status = shared
                     .filter(|(incarnation, _)| *incarnation == entry.incarnation_id)
                     .and_then(|(_, status)| status);
-                super::forget_stale_title(entry, status.as_ref());
+                super::entry::forget_stale_title(entry, status.as_ref());
                 changed = true;
             }
         }

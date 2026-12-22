@@ -10,7 +10,7 @@ use tokio::{sync::watch, time::Instant};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
-use super::{Completion, MAX_JOBS, Runtime, saver::Saver};
+use super::{MAX_JOBS, Runtime, completion::Completion, saver::Saver};
 use crate::{
     Command, Error, EventBody, Result,
     protocol::{

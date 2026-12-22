@@ -1,8 +1,23 @@
-use super::*;
 #[cfg(feature = "host")]
-use crate::chat::relay;
-use std::sync::Arc;
-use tokio::time::{Instant, timeout};
+use std::path::{Path, PathBuf};
+
+use bytes::Bytes;
+use futures_util::FutureExt as _;
+use serde_json::json;
+use tokio::{
+    sync::oneshot,
+    time::{Instant, timeout},
+};
+
+use super::{events::answer, *};
+use crate::{
+    CommandEnvelope,
+    network::{RemoteConnection, TerminalControl},
+    protocol::{ConnectionState, SessionStatus},
+    terminal::Subscription,
+};
+#[cfg(feature = "host")]
+use crate::{chat::relay, network::BackendReply, terminal::TerminalSession};
 
 mod approvals;
 
@@ -455,7 +470,7 @@ pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
     let launcher = Arc::new(crate::agents::Launcher::load(
         &config.data_root,
         &config.home,
-        &commands::shell(&config),
+        &creation::shell(&config),
     ));
     #[cfg(feature = "host")]
     let dosi_shown = dosi_canvas::Kept::load(&config.data_root);
@@ -479,13 +494,13 @@ pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
                 &config.home,
                 Arc::new(crate::dosi::Installed {
                     launcher: Arc::clone(&launcher),
-                    shell: commands::shell(&config),
+                    shell: creation::shell(&config),
                     home: config.home.clone(),
                 }),
             )
             .0,
             #[cfg(not(feature = "host"))]
-            dosi: crate::dosi::Viewer::load(&config.data_root).0,
+            dosi: crate::dosi::Chat::load(&config.data_root).0,
             notes: crate::notes::Notebook::load(&config.data_root, true),
             speech: speech::Speech::default(),
             #[cfg(feature = "host")]
@@ -725,7 +740,7 @@ async fn a_stream_of_document_parts_leaves_room_for_the_requests_of_its_client()
     };
     let (consumer, lifetime) = (Uuid::now_v7(), CancellationToken::new());
     let pipe = Uuid::now_v7().to_string();
-    for _ in 0..=MAX_ANSWERS {
+    for _ in 0..=super::events::MAX_ANSWERS {
         let part = Command::DocumentSend {
             request_id: Uuid::now_v7().to_string(),
             pipe: pipe.clone(),
@@ -2187,7 +2202,7 @@ async fn shutdown_keeps_the_last_launcher_choice_even_when_the_reply_is_cancelle
     runtime.stop(false).await;
 
     let config = &runtime.config;
-    let reopened = Launcher::load(&config.data_root, &config.home, &commands::shell(config));
+    let reopened = Launcher::load(&config.data_root, &config.home, &creation::shell(config));
     assert_eq!(reopened.choice().agent, Some(Agent::Codex));
 }
 
@@ -2680,7 +2695,8 @@ async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_com
     let (first, again, closed) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     for folder in [first, closed] {
         std::fs::create_dir_all(files.join(folder.to_string())).unwrap();
-        std::fs::create_dir_all(super::canvas_folder(&files.join(folder.to_string()))).unwrap();
+        std::fs::create_dir_all(super::local::canvas_folder(&files.join(folder.to_string())))
+            .unwrap();
     }
     let mut host = restore::Restore::load(root.path());
     let path = "/long-directory".repeat(58);
@@ -2711,8 +2727,8 @@ async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_com
     let returning = loaded.take();
     assert_eq!(returning.len(), MAX_SESSIONS);
     assert_eq!(returning[0].canvas_pick, Some(0));
-    assert!(super::canvas_folder(&files.join(first.to_string())).is_dir());
-    assert!(!super::canvas_folder(&files.join(closed.to_string())).exists());
+    assert!(super::local::canvas_folder(&files.join(first.to_string())).is_dir());
+    assert!(!super::local::canvas_folder(&files.join(closed.to_string())).exists());
     let kept = files.join(first.to_string()).is_dir();
     let left = files.join(closed.to_string()).exists();
     drop(std::fs::remove_dir_all(&files));

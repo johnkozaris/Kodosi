@@ -6,7 +6,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Completion, Runtime, TerminalTarget, messages};
+use super::{Runtime, completion::Completion, messages, target::TerminalTarget};
 use crate::protocol::SessionEntry;
 use crate::terminal::{ProgramState, Waiting};
 use crate::{Error, HostKind, Result};
@@ -56,9 +56,9 @@ fn stops(prompt: bool, program: Option<&str>) -> bool {
 }
 
 pub(super) fn busy(entry: &SessionEntry) -> bool {
-    super::works(entry)
+    super::entry::works(entry)
         || entry.helpers > 0
-        || super::waits(entry) == Some(Waiting::Blocked)
+        || super::entry::waits(entry) == Some(Waiting::Blocked)
         || entry
             .canvas
             .as_ref()

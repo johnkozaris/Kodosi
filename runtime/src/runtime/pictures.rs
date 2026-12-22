@@ -7,7 +7,7 @@ use serde_json::json;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{Completion, Runtime};
+use super::{Runtime, completion::Completion};
 use crate::{
     Command, Error, Result,
     chat::{ChatRequest, PicturePart},
@@ -48,7 +48,7 @@ impl Coming {
             .iter()
             .map(|fetch| fetch.waiting.len())
             .sum::<usize>()
-            >= super::MAX_ANSWERS
+            >= super::events::MAX_ANSWERS
         {
             return Err(Error::Busy);
         }
@@ -216,7 +216,7 @@ impl Runtime {
     fn picture_answered(&self, command: &Command, file: &Result<PathBuf>) {
         match file {
             Ok(file) => {
-                let mut value = super::answer(command, Ok(()));
+                let mut value = super::events::answer(command, Ok(()));
                 value["file"] = json!(file);
                 self.emit(value);
             }

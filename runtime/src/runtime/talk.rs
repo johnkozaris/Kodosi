@@ -1,3 +1,8 @@
+#[cfg(feature = "host")]
+use super::{
+    entry::{activity, continues},
+    talk_message,
+};
 use std::{
     collections::VecDeque,
     path::Path,
@@ -196,7 +201,7 @@ impl Runtime {
             }
             _ => return Err(Error::Invalid("expected a command of a talk".to_owned())),
         }
-        self.emit(super::answer(command, Ok(())));
+        self.emit(super::events::answer(command, Ok(())));
         Ok(())
     }
 

@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Completion, Runtime, TerminalTarget};
+use super::{Runtime, completion::Completion, target::TerminalTarget};
 use crate::{
     Error, Result,
     chat::relay::{self, Mention},

@@ -1,11 +1,17 @@
-use std::collections::{HashMap, VecDeque};
-use std::time::Duration;
+use std::{
+    collections::{HashMap, VecDeque},
+    time::Duration,
+};
 
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::agents::AgentSettings;
-use crate::terminal::{ProgramState, ProgramStatus};
+use super::{Runtime, completion::Completion, target::TerminalTarget};
+use crate::{
+    Error, Result,
+    agents::AgentSettings,
+    terminal::{ProgramState, ProgramStatus},
+};
 
 pub(super) const SPACING: Duration = Duration::from_millis(1500);
 
@@ -129,4 +135,158 @@ fn overlaps(earlier: &AgentSettings, later: &AgentSettings) -> bool {
         || (earlier.permissions.is_some() && later.permissions.is_some())
         || (earlier.output.is_some() && later.output.is_some())
         || (earlier.fast.is_some() && later.fast.is_some())
+}
+
+impl Runtime {
+    pub(super) fn change_agent_here(
+        &mut self,
+        id: Uuid,
+        change: &crate::agents::AgentSettings,
+    ) -> Result<()> {
+        let entry = &self.local.get(&id).ok_or(Error::NotFound)?.entry;
+        let agent = entry
+            .program
+            .as_deref()
+            .and_then(crate::agents::Agent::named)
+            .ok_or_else(|| Error::Invalid(crate::agents::NO_RUNNING_AGENT.to_owned()))?;
+        let lines = agent
+            .live_lines(
+                change,
+                entry.face,
+                entry
+                    .program_settings
+                    .as_ref()
+                    .and_then(|settings| settings.permissions),
+            )
+            .map_err(Error::Invalid)?;
+        self.agent_changes.add(id, lines);
+        self.show_pending(id);
+        self.type_agent_changes();
+        Ok(())
+    }
+
+    pub(super) fn rename_here(&mut self, id: Uuid, name: &str) {
+        let Some(local) = self
+            .local
+            .get_mut(&id)
+            .filter(|local| local.entry.name != name)
+        else {
+            return;
+        };
+        name.clone_into(&mut local.entry.name);
+        let Some(line) = local
+            .entry
+            .program
+            .as_deref()
+            .and_then(crate::agents::Agent::named)
+            .and_then(|agent| agent.rename_line(name))
+        else {
+            return;
+        };
+        self.agent_changes
+            .add(id, vec![(line, crate::agents::AgentSettings::default())]);
+        self.type_agent_changes();
+    }
+
+    fn show_pending(&mut self, id: Uuid) {
+        let pending = self.agent_changes.pending(id);
+        if let Some(local) = self.local.get_mut(&id)
+            && local.entry.program_pending != pending
+        {
+            local.entry.program_pending.clone_from(&pending);
+            drop(local.terminal.set_pending(pending));
+            self.publish_catalog();
+        }
+    }
+
+    pub(super) fn type_agent_changes(&mut self) {
+        let now = tokio::time::Instant::now();
+        for id in self.agent_changes.due(now) {
+            let Some(local) = self.local.get(&id).filter(|local| {
+                local.comes_back()
+                    && takes_commands(
+                        local.entry.program.as_deref(),
+                        local.entry.program_status.as_ref(),
+                    )
+            }) else {
+                continue;
+            };
+            let agent = local
+                .entry
+                .program
+                .as_deref()
+                .and_then(crate::agents::Agent::named);
+            let questions = agent.map_or(&[][..], crate::agents::Agent::screen_questions);
+            let session = local.terminal.clone();
+            let terminal = TerminalTarget::Local(local.terminal.clone());
+            let Some(line) = self.agent_changes.take(id) else {
+                continue;
+            };
+            let typed = agent.is_none_or(|agent| agent.types(&line.1));
+            self.spawn(async move {
+                let result = async {
+                    if session.chat.change(line.0.clone()).await {
+                        return Ok(());
+                    }
+                    if !typed
+                        || (!questions.is_empty()
+                            && crate::agents::asks(questions, &session.read(false).await?))
+                    {
+                        return Err(Error::Busy);
+                    }
+                    terminal.type_line(line.0.clone(), true).await
+                }
+                .await;
+                Completion::AgentTyped { id, line, result }
+            });
+        }
+    }
+
+    pub(super) fn agent_typed(
+        &mut self,
+        id: Uuid,
+        line: (String, crate::agents::AgentSettings),
+        result: Result<()>,
+        current: bool,
+    ) {
+        let done = match &result {
+            Ok(())
+            | Err(
+                Error::EnterHeld
+                | Error::Input {
+                    unconfirmed: true, ..
+                },
+            ) => true,
+            Err(error) => {
+                tracing::debug!(%id, error = %error.text(), "a change of the agent waits");
+                false
+            }
+        };
+        let part = line.1.clone();
+        self.agent_changes
+            .typed(id, line, done, tokio::time::Instant::now());
+        if !current {
+            return;
+        }
+        self.show_pending(id);
+        if result.is_ok()
+            && let Some(local) = self.local.get_mut(&id)
+        {
+            local.changed = local.changed.changed(&part);
+            local.conversation.choices_changed();
+            let settings = local
+                .entry
+                .program_settings
+                .clone()
+                .unwrap_or_default()
+                .changed(&part);
+            local.entry.program_settings = Some(settings.clone());
+            drop(local.terminal.set_settings(None, settings));
+            self.publish_catalog();
+        }
+        self.spawn(async {
+            tokio::time::sleep(SPACING).await;
+            Completion::AgentChangeDue
+        });
+    }
 }

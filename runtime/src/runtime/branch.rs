@@ -9,7 +9,7 @@ use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Completion, Runtime, canvas_folder};
+use super::{Runtime, completion::Completion, local::canvas_folder};
 use crate::worktree::{Worktree, WorktreeChanges};
 use crate::{Error, Result};
 
@@ -118,7 +118,7 @@ fn write_diff(file: &Path, diff: &str) -> Result<()> {
 }
 
 impl Runtime {
-    pub(super) fn unused_branch(&self, id: Uuid, local: &super::Local) -> bool {
+    pub(super) fn unused_branch(&self, id: Uuid, local: &super::local::Local) -> bool {
         let Some(branch) = &local.branch else {
             return false;
         };

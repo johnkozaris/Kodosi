@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
-use super::{Completion, Runtime};
+use super::{Runtime, completion::Completion};
 use crate::{
     Command, Error, Event, EventBody, Result,
     protocol::ListenSide,

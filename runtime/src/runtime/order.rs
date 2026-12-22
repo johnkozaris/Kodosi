@@ -6,10 +6,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    account,
-    saver::{MOST_SETTINGS_BYTES, Saver},
-};
+use super::saver::{MOST_SETTINGS_BYTES, Saver};
 use crate::protocol::{SessionEntry, SessionKind};
 
 const MOST_PLACES: usize = 128;
@@ -108,7 +105,10 @@ impl Order {
         for (slot, entry) in slots.zip(moved) {
             *slot = entry;
         }
-        let places = self.accounts.entry(account(user).to_owned()).or_default();
+        let places = self
+            .accounts
+            .entry(user.unwrap_or_default().to_owned())
+            .or_default();
         places.retain(|place| {
             place.list() != list && !ordered.iter().any(|entry| entry.id == place.id)
         });
@@ -130,7 +130,7 @@ impl Order {
     }
 
     pub(super) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) -> bool {
-        let Some(places) = self.accounts.get_mut(account(user)) else {
+        let Some(places) = self.accounts.get_mut(user.unwrap_or_default()) else {
             return false;
         };
         let restored = entries
@@ -140,7 +140,7 @@ impl Order {
         let mut moved = false;
         for place in places.iter_mut() {
             if let Some(entry) = restored.iter().find(|entry| {
-                super::continues(
+                super::entry::continues(
                     entry,
                     &place.id,
                     place.owner.as_deref(),
@@ -156,7 +156,7 @@ impl Order {
             }
         }
         if moved {
-            super::keep_newest(places, |place| place.id.as_str());
+            super::entry::keep_newest(places, |place| place.id.as_str());
             self.save();
         }
         moved
@@ -165,7 +165,7 @@ impl Order {
     pub(super) fn sort(&self, user: Option<&str>, entries: &mut [SessionEntry]) {
         let Some(places) = self
             .accounts
-            .get(account(user))
+            .get(user.unwrap_or_default())
             .filter(|places| !places.is_empty())
         else {
             return;

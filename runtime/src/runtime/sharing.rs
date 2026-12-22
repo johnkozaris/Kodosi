@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Completion, Runtime};
+use super::{Runtime, completion::Completion};
 use crate::{
     Command, Error, Event, EventBody, Result,
     identity::{

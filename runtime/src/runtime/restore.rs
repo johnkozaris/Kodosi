@@ -1,22 +1,27 @@
 use std::{
-    collections::{BTreeMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     io::{self, Read as _},
     path::{Path, PathBuf},
     time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
-use tokio::time::Instant;
+use tokio::{task::JoinSet, time::Instant};
 use uuid::Uuid;
 
+use super::{
+    MAX_JOBS, MAX_SESSIONS, Runtime,
+    completion::Completion,
+    restart,
+    saver::{SaveState, Saver, read_json},
+};
 use crate::{
+    Command,
     agents::{Agent, Notes},
     terminal::TerminalSession,
     text::Text,
     worktree::Worktree,
 };
-
-use super::saver::{SaveState, Saver, read_json};
 
 const FILE: &str = "terminals.json";
 const UPDATING: &str = "updating.json";
@@ -241,7 +246,7 @@ impl Restore {
             .iter()
             .map(|terminal| terminal.files.unwrap_or(terminal.id))
             .collect();
-        super::keep_files(data_root, files).await;
+        super::local::keep_files(data_root, files).await;
     }
 
     pub(super) fn save(&mut self, live: Vec<Saved>) {
@@ -387,7 +392,7 @@ pub(super) async fn agent_line(
     if agent == Agent::Copilot
         && let Some(folder) = &folder
     {
-        super::commands::allow_copilot_link(account.clone(), folder.clone()).await;
+        super::creation::allow_copilot_link(account.clone(), folder.clone()).await;
     }
     let conversation = match (terminal.chat.conversation().await, foreground.group) {
         (Some(conversation), _) => Some(conversation),
@@ -790,5 +795,228 @@ mod tests {
         host.finish(true).await;
         assert!(host.ready_for_update());
         assert!(read_terminals(&path).unwrap().is_empty());
+    }
+}
+
+const AGENT_ANSWER: Duration = Duration::from_secs(2);
+
+impl Runtime {
+    pub(super) async fn agent_lines(&self) -> HashMap<Uuid, AgentLine> {
+        let mut asking = JoinSet::new();
+        for (id, local) in &self.local {
+            if let Some(program) = local.entry.program.clone().filter(|_| local.comes_back()) {
+                let (id, terminal, home) = (*id, local.terminal.clone(), self.config.home.clone());
+                let folder = local.entry.working_dir.clone().map(PathBuf::from);
+                let notes = self.launcher.notes();
+                let changed = local.changed.clone();
+                asking.spawn(async move {
+                    (
+                        id,
+                        agent_line(terminal, program, home, notes, folder, changed).await,
+                    )
+                });
+            }
+        }
+        let mut lines = HashMap::new();
+        let answered = tokio::time::timeout(AGENT_ANSWER, async {
+            while let Some(answer) = asking.join_next().await {
+                if let Ok((id, Some(line))) = answer {
+                    lines.insert(id, line);
+                }
+            }
+        })
+        .await;
+        if answered.is_err() {
+            tracing::warn!("an agent conversation was not found before the host stopped");
+        }
+        lines
+    }
+
+    pub(super) fn remember_conversations(&mut self) {
+        let now = tokio::time::Instant::now();
+        let mut asking = Vec::new();
+        for (id, local) in &mut self.local {
+            let Some(program) = local.entry.program.clone().filter(|program| {
+                crate::agents::Agent::named(program)
+                    .is_some_and(|agent| agent.home().is_some() || agent.runs_in_chat())
+            }) else {
+                continue;
+            };
+            if local.comes_back() && local.conversation.ask(now) {
+                let folder = local.entry.working_dir.clone().map(PathBuf::from);
+                asking.push((
+                    *id,
+                    local.terminal.clone(),
+                    program,
+                    folder,
+                    local.changed.clone(),
+                ));
+            }
+        }
+        let notes = self.launcher.notes();
+        for (id, terminal, program, folder, changed) in asking {
+            let (home, notes) = (self.config.home.clone(), notes.clone());
+            self.spawn(async move {
+                let line =
+                    agent_line(terminal, program.clone(), home, notes, folder, changed).await;
+                Completion::Conversation { id, program, line }
+            });
+        }
+    }
+
+    pub(super) async fn save_screens(&self) {
+        let mut asking = JoinSet::new();
+        for (id, local) in &self.local {
+            if local.comes_back() {
+                let (id, history) = (*id, local.terminal.primary_history());
+                asking.spawn(async move { (id, history.await) });
+            }
+        }
+        let mut screens = Vec::new();
+        while let Some(answer) = asking.join_next().await {
+            if let Ok((id, Ok(screen))) = answer {
+                screens.push((id, screen));
+            }
+        }
+        self.restore.keep_screens(screens);
+    }
+
+    pub(super) fn save_terminals(&mut self, mut lines: HashMap<Uuid, AgentLine>) {
+        let notes = self.launcher.notes();
+        let now = tokio::time::Instant::now();
+        let mut ids = self
+            .local
+            .iter()
+            .filter(|(_, local)| local.comes_back())
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        let live = ids
+            .into_iter()
+            .map(|id| {
+                let local = &self.local[&id];
+                let line = chosen_line(lines.remove(&id), &local.conversation, now).or_else(|| {
+                    local
+                        .entry
+                        .program
+                        .as_deref()
+                        .and_then(|program| usual_line(program, &notes))
+                });
+                let quiet_settings = line.as_ref().and_then(|_| {
+                    if local.entry.program.as_deref() == Some(crate::agents::Agent::Copilot.name())
+                    {
+                        self.launcher.quiet_settings_of(id)
+                    } else {
+                        local.conversation.quiet_settings(now)
+                    }
+                });
+                let chat = line
+                    .as_ref()
+                    .filter(|_| local.entry.face == Some(crate::terminal::TerminalFace::Chat))
+                    .and(local.entry.program.as_deref())
+                    .and_then(crate::agents::Agent::named);
+                let canvas = local.terminal.canvas.saved();
+                Saved {
+                    id,
+                    name: local.entry.name.clone(),
+                    folder: local.entry.working_dir.clone(),
+                    sharing: local.wanted.clone().or_else(|| {
+                        Sharing::of(
+                            local.entry.owner_user_id.as_ref(),
+                            local.entry.project_id.as_ref(),
+                            &local.entry.shared_with,
+                        )
+                    }),
+                    owner: self.terminals_owner.clone(),
+                    line,
+                    worktree: local.branch.as_ref().map(|branch| branch.tree.clone()),
+                    files: (local.files.0 != id).then_some(local.files.0),
+                    canvas: canvas.paths,
+                    canvas_pick: canvas.preferred,
+                    browser: canvas.browser,
+                    screen: canvas.screen,
+                    chat,
+                    quiet_settings,
+                    busy: local
+                        .entry
+                        .program
+                        .as_deref()
+                        .is_some_and(crate::agents::is_agent_name)
+                        && restart::busy(&local.entry),
+                }
+            })
+            .collect();
+        self.restore.save(live);
+        if !self.restore.ready_for_update() {
+            self.postpone_restart();
+        }
+    }
+
+    pub(super) fn restore_saved(&mut self) {
+        let saved = self.restore.take();
+        if !saved.is_empty() {
+            tracing::info!(
+                terminals = saved.len(),
+                "the terminals of the last host come back"
+            );
+        }
+        self.restore.waiting.extend(saved);
+        self.start_waiting_restores();
+    }
+
+    pub(super) fn start_waiting_restores(&mut self) {
+        while !self.restore.waiting.is_empty()
+            && self.jobs.len() < MAX_JOBS
+            && self.local.len() + self.creating.len() < MAX_SESSIONS
+            && let Some(saved) = self.restore.waiting.pop_front()
+        {
+            let command = Command::CreateSession {
+                request_id: Uuid::now_v7().to_string(),
+                name: saved.name.clone(),
+                working_dir: nearest_folder(saved.folder.as_deref()),
+                project_id: None,
+                resume: None,
+                branch: None,
+                worktrees: None,
+                command: saved.line.clone(),
+                agent: None,
+                prompt: None,
+                like: None,
+                size: None,
+            };
+            match self.begin_creation(
+                command,
+                None,
+                Some(self.restore.screen_file(saved.id)),
+                saved.quiet_settings.clone(),
+                Some(saved.files.unwrap_or(saved.id)),
+                saved.chat,
+            ) {
+                Ok(id) => {
+                    self.restore.starting.insert(id, saved);
+                }
+                Err(error) => {
+                    self.restore.waiting.push_front(saved);
+                    tracing::debug!(%error, "a terminal waits for room to come back");
+                    break;
+                }
+            }
+        }
+    }
+
+    pub(super) fn apply_wanted(&mut self) {
+        let Some(user) = self.scope.user.clone() else {
+            return;
+        };
+        for (&id, local) in &mut self.local {
+            if let Some(sharing) = local.wanted.take_if(|sharing| sharing.owner == user) {
+                local.entry.shared_with = if sharing.project.is_some() {
+                    Vec::new()
+                } else {
+                    sharing.people
+                };
+                local.set_project(id, sharing.project, &mut self.mentions);
+            }
+        }
     }
 }

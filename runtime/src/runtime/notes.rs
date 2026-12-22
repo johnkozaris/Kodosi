@@ -2,7 +2,7 @@ use notes::{Answer, Artwork, ArtworkRequest, Reach, ToView};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Completion, Runtime, reachable};
+use super::{Runtime, completion::Completion, entry::reachable};
 use crate::canvas::{CanvasAnswer, CanvasItem, CanvasKind, CanvasRequest};
 
 const MOST_CHOICES: usize = 24;

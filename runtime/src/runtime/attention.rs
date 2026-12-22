@@ -3,14 +3,17 @@ use std::{
     time::Duration,
 };
 
+use serde_json::json;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::{Runtime, completion::Completion};
 use crate::{
-    network::{Elsewhere, TerminalStatus},
+    Error,
+    network::{Elsewhere, TerminalControl, TerminalStatus},
     protocol::{Cue, Presence},
-    terminal::Waiting,
+    terminal::{RemoteTerminal, Waiting},
 };
 
 const SETTLE: Duration = Duration::from_secs(2);
@@ -395,5 +398,110 @@ impl Attention {
         }
         self.sounded = Some(now);
         Cue::Sound
+    }
+}
+
+pub(super) struct Shown {
+    pub(super) lifetime: CancellationToken,
+    pub(super) ids: BTreeSet<String>,
+    pub(super) watching: bool,
+    pub(super) on_screen: bool,
+}
+
+impl Runtime {
+    pub(super) fn call_started(&mut self) {
+        let now = tokio::time::Instant::now();
+        for (id, wait) in self.attention.take_started() {
+            #[cfg(feature = "talk")]
+            self.talk_news(&id, wait);
+            if let Some(cue) = self.attention.call(&id, wait, now) {
+                self.emit(json!({"type":"term.attention", "sessionId":id, "cue":cue}));
+            }
+        }
+    }
+
+    pub(super) fn person_changed(&mut self) {
+        let Some(present) = self.attention.person_changed() else {
+            return;
+        };
+        if present {
+            #[cfg(feature = "host")]
+            self.postpone_restart();
+            return;
+        }
+        let now = tokio::time::Instant::now();
+        for (id, cue) in self.attention.call_waits(now) {
+            self.emit(json!({"type":"term.attention", "sessionId":id, "cue":cue}));
+        }
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn share_marks(&self) {
+        for (id, local) in &self.local {
+            let marked = self.attention.marked_state(&id.to_string());
+            local
+                .marked
+                .send_if_modified(|shared| std::mem::replace(shared, marked) != marked);
+        }
+    }
+
+    pub(super) fn watched(&self) -> BTreeSet<String> {
+        self.visible
+            .iter()
+            .filter(|(client, shown)| {
+                shown.watching && !shown.lifetime.is_cancelled() && self.attention.looks(client)
+            })
+            .flat_map(|(_, shown)| shown.ids.iter().cloned())
+            .collect()
+    }
+
+    pub(super) fn attend(&mut self) {
+        if let Some(presence) = self.attention.changed_presence() {
+            self.network.inner.link.present(presence);
+        }
+        self.person_changed();
+        let watched = self.watched();
+        let now = tokio::time::Instant::now();
+        let ended = self.attention.look(&watched);
+        if self.attention.settle(now, &watched) || ended {
+            self.publish_catalog();
+        }
+        self.tell_seen(&watched, now);
+        for id in self.unread.look(&watched, now) {
+            if let Ok(id) = Uuid::parse_str(&id) {
+                self.take_back_mark(crate::network::Marked::Session(id));
+            }
+        }
+        self.take_back_projects(now);
+    }
+
+    pub(super) fn take_back_mark(&mut self, marked: crate::network::Marked) {
+        let network = self.network.clone();
+        self.spawn(async move {
+            Completion::TakenBack {
+                marked,
+                result: network.mark(marked, false).await.map_err(Error::from),
+            }
+        });
+    }
+
+    fn tell_seen(&mut self, watched: &BTreeSet<String>, now: tokio::time::Instant) {
+        for id in self.attention.to_tell(watched, now) {
+            let Some(connection) = self.streaming(&id) else {
+                continue;
+            };
+            let seen = connection.control(None, TerminalControl::Seen);
+            tokio::spawn(async move {
+                if let Err(error) = seen.await {
+                    tracing::debug!(%error, "a terminal did not hear that its person saw it");
+                }
+            });
+            self.attention.told(&id, now);
+        }
+    }
+
+    pub(super) fn streaming(&self, id: &str) -> Option<&RemoteTerminal> {
+        self.remote(Uuid::parse_str(id).ok()?)
+            .filter(|terminal| !terminal.is_interrupted())
     }
 }

@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, path::Path, time::Duration};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use super::{account, saver::Saver};
+use super::saver::Saver;
 use crate::{
     protocol::{ConnectionState, SessionEntry, SessionStatus},
     terminal::{ProgramState, TerminalFace},
@@ -29,7 +29,7 @@ impl Pick {
     }
 
     fn continued_by(&self, entry: &SessionEntry) -> bool {
-        super::continues(entry, &self.id, self.owner.as_deref(), self.host.as_deref())
+        super::entry::continues(entry, &self.id, self.owner.as_deref(), self.host.as_deref())
     }
 }
 
@@ -107,7 +107,10 @@ impl Faces {
         if starting {
             self.finish(id);
         }
-        let picks = self.accounts.entry(account(user).to_owned()).or_default();
+        let picks = self
+            .accounts
+            .entry(user.unwrap_or_default().to_owned())
+            .or_default();
         picks.retain(|pick| pick.id != id);
         picks.push(Pick {
             id: id.to_owned(),
@@ -143,7 +146,7 @@ impl Faces {
         }
         let Some(picks) = self
             .accounts
-            .get_mut(account(user))
+            .get_mut(user.unwrap_or_default())
             .filter(|picks| !picks.is_empty())
         else {
             return;
@@ -173,7 +176,7 @@ impl Faces {
             true
         });
         if changed {
-            super::keep_newest(picks, |pick| pick.id.as_str());
+            super::entry::keep_newest(picks, |pick| pick.id.as_str());
             self.saver.save_json(&self.accounts);
         }
     }
@@ -193,7 +196,7 @@ impl Faces {
             return TerminalFace::Terminal;
         }
         self.accounts
-            .get(account(user))
+            .get(user.unwrap_or_default())
             .and_then(|picks| picks.iter().rev().find(|pick| pick.of(entry)))
             .map(|pick| pick.face)
             .or(entry.face)

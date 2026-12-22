@@ -3,7 +3,7 @@ use std::{io, path::Path, sync::Arc, time::Duration};
 use serde::{Deserialize, Serialize};
 use tokio::{sync::watch, time::Instant};
 
-use super::{Completion, Runtime, saver::Saver};
+use super::{Runtime, completion::Completion, saver::Saver};
 use crate::{
     Command, Error, Result,
     network::Moment,

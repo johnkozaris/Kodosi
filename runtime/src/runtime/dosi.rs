@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::{Completion, MAX_JOBS, Runtime};
+use super::{MAX_JOBS, Runtime, completion::Completion};
 #[cfg(feature = "host")]
 use crate::dosi::DosiFile;
 use crate::{
@@ -383,7 +383,7 @@ impl Runtime {
 
     fn dosi_answer(&mut self, command: &Command, out: Output, extra: Option<Value>) {
         self.dosi_output(out);
-        let mut answer = super::answer(command, Ok(()));
+        let mut answer = super::events::answer(command, Ok(()));
         if let Some(Value::Object(fields)) = extra {
             for (key, value) in fields {
                 answer[key] = value;

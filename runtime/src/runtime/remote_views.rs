@@ -3,7 +3,7 @@ use tokio::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Completion, MAX_SESSIONS, Runtime, Shown};
+use super::{MAX_SESSIONS, Runtime, attention::Shown, completion::Completion};
 use crate::{
     Command, Error, Result,
     network::{RemoteConnection, RemoteLoss, STABLE_CONNECTION},

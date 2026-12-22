@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Completion, Local, Runtime, TerminalTarget};
+use super::{Runtime, completion::Completion, local::Local, target::TerminalTarget};
 use crate::{
     Command, Error, Result,
     canvas::{CanvasHandle, Show},
@@ -124,7 +124,7 @@ impl Runtime {
                     *room,
                     lifetime,
                 )?;
-                let mut answer = super::answer(command, Ok(()));
+                let mut answer = super::events::answer(command, Ok(()));
                 answer["meeting"] = json!(listening.state());
                 let show = Show {
                     paths: vec![listening.path().to_owned()],

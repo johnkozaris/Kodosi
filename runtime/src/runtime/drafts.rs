@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use super::{Runtime, account, continues, saver::Saver};
+use super::{Runtime, entry::continues, saver::Saver};
 use crate::{
     Error, Result,
     protocol::{ChatDraft, ConnectionState, SessionEntry, SessionKind},
@@ -26,7 +26,7 @@ pub(super) struct Key {
 
 impl Key {
     fn follows(&self, user: Option<&str>, entry: &SessionEntry) -> bool {
-        self.account == account(user)
+        self.account == user.unwrap_or_default()
             && self.kind == entry.kind
             && continues(
                 entry,
@@ -52,7 +52,7 @@ impl Runtime {
             return Err(Error::Stale);
         }
         Ok(Key {
-            account: account(self.scope.user.as_deref()).to_owned(),
+            account: self.scope.user.clone().unwrap_or_default(),
             session: entry.id.clone(),
             kind: entry.kind,
             owner: entry.owner_user_id.clone().filter(|_| remote),
