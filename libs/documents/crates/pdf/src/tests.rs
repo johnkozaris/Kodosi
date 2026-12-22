@@ -404,7 +404,7 @@ fn a_redaction_refuses_a_page_that_draws_what_it_cannot_look_into() {
 }
 
 #[test]
-fn redaction_refuses_text_it_cannot_locate_or_remove() {
+fn a_redaction_removes_every_copy_of_its_words_and_keeps_the_other_marks() {
     let file_with = |content: &str, tag: Dictionary| {
         let mut document = Document::load_mem(&pdf_file()).unwrap();
         let page = document.get_pages()[&1];
@@ -422,37 +422,45 @@ fn redaction_refuses_text_it_cannot_locate_or_remove() {
         document.save_to(&mut file).unwrap();
         file
     };
-    for content in [
-        "/Span << /ActualText (secret number public) >> BDC BT /F1 12 Tf 72 600 Td (secret number) Tj 380 0 Td (public) Tj ET EMC",
-        "/Span << /Alt (secret number) >> DP BT /F1 12 Tf 72 600 Td (secret number) Tj ET",
-        "/Span /Missing BDC BT /F1 12 Tf 72 600 Td (secret number) Tj ET EMC",
-        "BT /F1 12 Tf 72 500 Td 100 Ts (secret number) Tj ET",
-        "BT /F1 12 Tf 72 700 Td -100 Ts (secret number) Tj ET",
-    ] {
-        let file = file_with(content, Dictionary::new());
+    let secret = "BT /F1 12 Tf 72 600 Td (secret number) Tj ET";
+    let public =
+        "/Span << /ActualText (kept words) >> BDC BT /F1 12 Tf 72 100 Td (public) Tj ET EMC";
+    let redacts = |content: &str, tag: Dictionary| {
+        let file = file_with(&format!("{public} {content} {public}"), tag);
         let mut model = read(&file);
-        assert!(
-            matches!(redacted(&mut model), Err(Refused::Invalid(_))),
-            "{content}"
-        );
+        redacted(&mut model).unwrap_or_else(|refused| panic!("{content}: {refused:?}"));
+        let result = saved(&model, &file);
+        assert!(!contains_bytes(&result, b"secret"), "{content}");
+        assert!(contains_bytes(&result, b"kept words"), "{content}");
+        assert!(text_of(&result, 1).contains("public"), "{content}");
+    };
+    for content in [
+        format!("/Span << /ActualText (secret number) /MCID 1 >> BDC {secret} EMC"),
+        format!("/P << /E (secret) >> BDC /Span << /Alt (secret) >> BDC {secret} EMC EMC"),
+        format!("/P BMC /Span << /K [<< /T (secret) >>] >> BDC {secret} EMC EMC"),
+        format!("/Span << /Alt (secret number) >> DP {secret}"),
+        "BT /F1 12 Tf 72 500 Td 100 Ts (secret number) Tj ET".to_owned(),
+        "BT /F1 12 Tf 72 700 Td -100 Ts (secret number) Tj ET".to_owned(),
+    ] {
+        redacts(&content, Dictionary::new());
+    }
+    let tagged = format!("/Span /Tag BDC {secret} EMC");
+    redacts(&tagged, dictionary! { "MCID" => 1 });
+
+    // Shared or missing properties cannot be changed for this content alone.
+    let words = dictionary! { "Alt" => Object::string_literal("secret number") };
+    for (content, tag) in [
+        (tagged, words),
+        (
+            format!("/Span /Missing BDC {secret} EMC"),
+            Dictionary::new(),
+        ),
+    ] {
+        let file = file_with(&content, tag);
+        let mut model = read(&file);
+        assert!(matches!(redacted(&mut model), Err(Refused::Invalid(_))));
         assert_eq!(saved(&model, &file), file);
     }
-
-    let tagged = "/Span /Tag BDC BT /F1 12 Tf 72 600 Td 0 Ts (secret number) Tj ET EMC";
-    let file = file_with(
-        tagged,
-        dictionary! { "Alt" => Object::string_literal("secret number") },
-    );
-    let mut model = read(&file);
-    assert!(matches!(redacted(&mut model), Err(Refused::Invalid(_))));
-    assert_eq!(saved(&model, &file), file);
-
-    let file = file_with(tagged, dictionary! { "MCID" => 1 });
-    let mut model = read(&file);
-    redacted(&mut model).unwrap();
-    let result = saved(&model, &file);
-    assert!(!contains_bytes(&result, b"secret number"));
-    assert!(!text_of(&result, 1).contains("secret number"));
 }
 
 #[test]

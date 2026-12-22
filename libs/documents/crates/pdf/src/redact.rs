@@ -64,51 +64,36 @@ fn landing([left, bottom, right, top]: [f64; 4], matrix: Matrix) -> [f64; 4] {
     ])
 }
 
+/// What `q` saves and `Q` restores.
 #[derive(Clone, Copy)]
-struct SavedState {
-    graphics: Matrix,
+struct Graphics {
+    matrix: Matrix,
     font_size: f64,
     leading: f64,
     char_space: f64,
     word_space: f64,
     h_scale: f64,
+    rise: f64,
 }
 
 struct State {
-    graphics: Matrix,
-    stack: Vec<SavedState>,
+    now: Graphics,
+    stack: Vec<Graphics>,
     text: Matrix,
     line: Matrix,
     x_min: f64,
     x_max: f64,
-    font_size: f64,
-    leading: f64,
-    char_space: f64,
-    word_space: f64,
-    h_scale: f64,
 }
 
 impl State {
-    fn new(
-        graphics: Matrix,
-        font_size: f64,
-        leading: f64,
-        char_space: f64,
-        word_space: f64,
-        h_scale: f64,
-    ) -> Self {
+    fn new(now: Graphics) -> Self {
         Self {
-            graphics,
+            now,
             stack: Vec::new(),
             text: IDENTITY,
             line: IDENTITY,
             x_min: 0.0,
             x_max: 0.0,
-            font_size,
-            leading,
-            char_space,
-            word_space,
-            h_scale,
         }
     }
 
@@ -120,13 +105,17 @@ impl State {
     }
 
     fn take_text_bytes(&mut self, bytes: &[u8], size: f64, span_min: &mut f64, span_max: &mut f64) {
-        let scale = self.h_scale;
+        let Graphics {
+            char_space,
+            word_space,
+            h_scale,
+            ..
+        } = self.now;
         let count = bytes.len() as f64;
         let spaces = bytes.iter().filter(|&&b| b == b' ').count() as f64;
-        let low = (count * (size * NARROWEST_LETTER + self.char_space) + spaces * self.word_space)
-            * scale;
-        let high =
-            (count * (size * WIDEST_LETTER + self.char_space) + spaces * self.word_space) * scale;
+        let width =
+            |letter: f64| (count * (size * letter + char_space) + spaces * word_space) * h_scale;
+        let (low, high) = (width(NARROWEST_LETTER), width(WIDEST_LETTER));
         let (step_min, step_max) = if low <= high {
             (low, high)
         } else {
@@ -141,8 +130,8 @@ impl State {
     }
 
     fn advance_text(&mut self, operation: &Operation) -> [f64; 4] {
-        let size = self.font_size.abs().max(1.0);
-        let scale = self.h_scale;
+        let size = self.now.font_size.abs().max(1.0);
+        let (scale, rise) = (self.now.h_scale, self.now.rise);
         let mut span_min = f64::INFINITY;
         let mut span_max = f64::NEG_INFINITY;
 
@@ -178,17 +167,13 @@ impl State {
             span_min = self.x_min.min(self.x_max);
             span_max = self.x_max.max(self.x_min);
         }
-        let matrix = multiply(self.text, self.graphics);
-        box_of(&[
-            apply(matrix, span_min, -size * 0.3),
-            apply(matrix, span_max, -size * 0.3),
-            apply(matrix, span_min, size * 1.1),
-            apply(matrix, span_max, size * 1.1),
-        ])
+        let matrix = multiply(self.text, self.now.matrix);
+        let (bottom, top) = (rise - size * 0.3, rise + size * 1.1);
+        landing([span_min, bottom, span_max, top], matrix)
     }
 
     fn image_box(&self) -> [f64; 4] {
-        landing([0.0, 0.0, 1.0, 1.0], self.graphics)
+        landing([0.0, 0.0, 1.0, 1.0], self.now.matrix)
     }
 
     fn step(&mut self, operation: &Operation, rects: &[[f64; 4]]) -> bool {
@@ -200,29 +185,14 @@ impl State {
                 .unwrap_or(0.0)
         };
         match operation.operator.as_str() {
-            "q" => self.stack.push(SavedState {
-                graphics: self.graphics,
-                font_size: self.font_size,
-                leading: self.leading,
-                char_space: self.char_space,
-                word_space: self.word_space,
-                h_scale: self.h_scale,
-            }),
-            "Q" => {
-                if let Some(saved) = self.stack.pop() {
-                    self.graphics = saved.graphics;
-                    self.font_size = saved.font_size;
-                    self.leading = saved.leading;
-                    self.char_space = saved.char_space;
-                    self.word_space = saved.word_space;
-                    self.h_scale = saved.h_scale;
-                } else {
-                    return true;
-                }
-            }
+            "q" => self.stack.push(self.now),
+            "Q" => match self.stack.pop() {
+                Some(saved) => self.now = saved,
+                None => return true,
+            },
             "cm" => {
                 if let Some(matrix) = matrix_of(&operation.operands) {
-                    self.graphics = multiply(matrix, self.graphics);
+                    self.now.matrix = multiply(matrix, self.now.matrix);
                 }
             }
             "BT" => {
@@ -231,11 +201,12 @@ impl State {
                 self.x_min = 0.0;
                 self.x_max = 0.0;
             }
-            "Tf" => self.font_size = number(1),
-            "TL" => self.leading = number(0),
-            "Tc" => self.char_space = number(0),
-            "Tw" => self.word_space = number(0),
-            "Tz" => self.h_scale = number(0) / 100.0,
+            "Tf" => self.now.font_size = number(1),
+            "TL" => self.now.leading = number(0),
+            "Tc" => self.now.char_space = number(0),
+            "Tw" => self.now.word_space = number(0),
+            "Tz" => self.now.h_scale = number(0) / 100.0,
+            "Ts" => self.now.rise = number(0),
             "Tm" => {
                 if let Some(matrix) = matrix_of(&operation.operands) {
                     self.text = matrix;
@@ -246,19 +217,19 @@ impl State {
             }
             "Td" => self.move_line(number(0), number(1)),
             "TD" => {
-                self.leading = -number(1);
+                self.now.leading = -number(1);
                 self.move_line(number(0), number(1));
             }
-            "T*" => self.move_line(0.0, -self.leading),
+            "T*" => self.move_line(0.0, -self.now.leading),
             "Tj" | "TJ" => return hits(self.advance_text(operation), rects),
             "'" => {
-                self.move_line(0.0, -self.leading);
+                self.move_line(0.0, -self.now.leading);
                 return hits(self.advance_text(operation), rects);
             }
             "\"" => {
-                self.word_space = number(0);
-                self.char_space = number(1);
-                self.move_line(0.0, -self.leading);
+                self.now.word_space = number(0);
+                self.now.char_space = number(1);
+                self.move_line(0.0, -self.now.leading);
                 return hits(self.advance_text(operation), rects);
             }
             "BI" => return hits(self.image_box(), rects),
@@ -321,37 +292,49 @@ fn unsure(name: &[u8]) -> String {
     )
 }
 
-fn check_text(
+/// Takes the words out of a mark around something that a redaction removed, because they can repeat it.
+fn forget_words(
     document: &Document,
     resources: &Dictionary,
-    operation: &Operation,
+    mark: &mut Operation,
 ) -> Result<(), String> {
-    let operands = operation.operands.as_slice();
-    match operation.operator.as_str() {
-        // State::advance_text estimates glyph bounds at the baseline.
-        "Ts" if !matches!(operands, [rise] if number_of(rise) == Some(0.0)) => {
-            return Err(unsure(b"raised or lowered text"));
+    match mark.operands.as_mut_slice() {
+        [Object::Name(_)] => Ok(()),
+        [Object::Name(_), Object::Dictionary(properties)] => {
+            properties
+                .as_hashmap_mut()
+                .retain(|_, value| !holds_words(value));
+            Ok(())
         }
-        "BDC" | "DP" => {
-            // These properties survive removal of both the glyphs and StructTreeRoot.
-            let properties = match operands {
-                [Object::Name(_), Object::Dictionary(inline)] => Some(inline),
-                [Object::Name(_), Object::Name(name)] => resources
-                    .get_deref(b"Properties", document)
-                    .and_then(Object::as_dict)
-                    .and_then(|names| names.get_deref(name, document))
-                    .and_then(Object::as_dict)
-                    .ok(),
-                _ => None,
+        [Object::Name(_), Object::Name(name)] => {
+            let properties = resources
+                .get_deref(b"Properties", document)
+                .and_then(Object::as_dict)
+                .and_then(|names| names.get_deref(name, document))
+                .and_then(Object::as_dict)
+                .map_err(|_| unsure(b"marked content with unreadable properties"))?;
+            // Other content can share these properties.
+            let words: [&[u8]; 3] = [b"ActualText", b"Alt", b"E"];
+            if words.iter().any(|key| properties.has(key)) {
+                return Err(unsure(b"marked content with shared alternate text"));
             }
-            .ok_or_else(|| unsure(b"marked content with unreadable properties"))?;
-            if properties.has(b"ActualText") || properties.has(b"Alt") {
-                return Err(unsure(b"marked content with alternate text"));
-            }
+            Ok(())
         }
-        _ => {}
+        _ => Err(unsure(b"marked content with unreadable properties")),
     }
-    Ok(())
+}
+
+fn holds_words(value: &Object) -> bool {
+    match value {
+        Object::Null
+        | Object::Boolean(_)
+        | Object::Integer(_)
+        | Object::Real(_)
+        | Object::Name(_) => false,
+        Object::Array(items) => items.iter().any(holds_words),
+        Object::Dictionary(entries) => entries.iter().any(|(_, value)| holds_words(value)),
+        Object::String(..) | Object::Stream(_) | Object::Reference(_) => true,
+    }
 }
 
 fn failed(error: impl std::fmt::Display) -> String {
@@ -440,10 +423,17 @@ impl Redaction<'_> {
         let mut path_ops: Vec<Operation> = Vec::new();
         let mut path_points: Vec<(f64, f64)> = Vec::new();
         let mut path_has_clip = false;
+        let mut open_marks: Vec<usize> = Vec::new();
+        let mut point_marks: Vec<usize> = Vec::new();
+        let mut marks_to_empty: HashSet<usize> = HashSet::new();
+        let mut removed = false;
 
         for operation in operations {
-            check_text(self.document, resources, &operation)?;
-            if path_points_of(&operation, state.graphics, &mut path_points) {
+            if std::mem::take(&mut removed) {
+                modified = true;
+                marks_to_empty.extend(&open_marks);
+            }
+            if path_points_of(&operation, state.now.matrix, &mut path_points) {
                 path_ops.push(operation);
                 continue;
             }
@@ -462,7 +452,7 @@ impl Redaction<'_> {
             if is_path_paint(&operation.operator) {
                 let hit = !path_points.is_empty() && hits(box_of(&path_points), self.rects);
                 if hit {
-                    modified = true;
+                    removed = true;
                     if path_has_clip {
                         kept.append(&mut path_ops);
                         kept.push(Operation::new("n", Vec::new()));
@@ -482,6 +472,14 @@ impl Redaction<'_> {
                 path_points.clear();
                 path_has_clip = false;
             }
+            match operation.operator.as_str() {
+                "BMC" | "BDC" => open_marks.push(kept.len()),
+                "DP" => point_marks.push(kept.len()),
+                "EMC" => {
+                    open_marks.pop();
+                }
+                _ => {}
+            }
 
             if operation.operator == "Do" {
                 let original_name = operation
@@ -500,13 +498,13 @@ impl Redaction<'_> {
                         if let Some(name) = original_name {
                             dropped_xobjects.insert(name);
                         }
-                        modified = true;
+                        removed = true;
                     }
                     ObjectOutcome::ReplaceForm { new_id } => {
                         if let Some(name) = original_name {
                             dropped_xobjects.insert(name);
                         }
-                        modified = true;
+                        removed = true;
                         let fresh = fresh_xobject_name(&mut used_xobjects, &mut next_xobject);
                         replacements.push((fresh.clone(), new_id));
                         let mut rewritten = operation;
@@ -517,13 +515,24 @@ impl Redaction<'_> {
                     }
                 }
             } else if state.step(&operation, self.rects) {
-                modified = true;
+                removed = true;
             } else {
                 kept.push(operation);
             }
         }
         if !path_ops.is_empty() {
             kept.append(&mut path_ops);
+        }
+        if removed {
+            modified = true;
+            marks_to_empty.extend(&open_marks);
+        }
+        if modified {
+            // A point does not say what it describes.
+            marks_to_empty.extend(&point_marks);
+        }
+        for mark in marks_to_empty {
+            forget_words(self.document, resources, &mut kept[mark])?;
         }
         let removed_xobjects = dropped_xobjects
             .into_iter()
@@ -595,7 +604,7 @@ impl Redaction<'_> {
             .and_then(|matrix| numbers(self.document, matrix))
             .and_then(|numbers| <[f64; 6]>::try_from(numbers).ok())
             .unwrap_or(IDENTITY);
-        let graphics = multiply(matrix, state.graphics);
+        let graphics = multiply(matrix, state.now.matrix);
         let bounds = stream
             .dict
             .get(b"BBox")
@@ -614,14 +623,10 @@ impl Redaction<'_> {
             .decompressed_content_with_limit(DEFAULT_MAX_DECOMPRESSED_SIZE)
             .map_err(failed)?;
         let operations = Content::decode(&content).map_err(failed)?.operations;
-        let start = State::new(
-            graphics,
-            state.font_size,
-            state.leading,
-            state.char_space,
-            state.word_space,
-            state.h_scale,
-        );
+        let start = State::new(Graphics {
+            matrix: graphics,
+            ..state.now
+        });
         let result = self.operations(operations, &resources, start, depth)?;
         if !result.modified && result.replacements.is_empty() {
             return Ok(None);
@@ -690,7 +695,15 @@ pub(crate) fn redact(file: &[u8], page: ObjectId, rects: &[[f64; 4]]) -> Result<
         document: &mut document,
         rects,
     };
-    let start = State::new(IDENTITY, 12.0, 0.0, 0.0, 0.0, 1.0);
+    let start = State::new(Graphics {
+        matrix: IDENTITY,
+        font_size: 12.0,
+        leading: 0.0,
+        char_space: 0.0,
+        word_space: 0.0,
+        h_scale: 1.0,
+        rise: 0.0,
+    });
     let result = redaction.operations(operations, &resources, start, 0)?;
     let mut wrapped =
         Vec::with_capacity(result.kept.len() + result.unclosed_q + 2 + rects.len() * 2 + 3);
