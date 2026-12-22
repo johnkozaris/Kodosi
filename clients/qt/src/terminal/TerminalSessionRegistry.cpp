@@ -1,5 +1,4 @@
 #include "terminal/TerminalSessionRegistry.hpp"
-#include "logging/PerformanceSpan.hpp"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -228,11 +227,7 @@ bool TerminalSessionRegistry::unregisterSurface(const TerminalSurfaceIdentity& i
 
 void TerminalSessionRegistry::receiveData(TerminalData data) noexcept
 {
-    ScopedPerformanceSpan span(u"frame.apply"_s, 8);
-    const auto entries = m_impl->exact(data.subscription);
-    if (entries.empty())
-        return span.setOutcome(u"stale"_s);
-    for (const auto& entry : entries) {
+    for (const auto& entry : m_impl->exact(data.subscription)) {
         if (entry->waits())
             continue;
         if (auto written = entry->kernel.writeData(data); !written)
@@ -246,10 +241,6 @@ void TerminalSessionRegistry::receiveData(TerminalData data) noexcept
 
 void TerminalSessionRegistry::receiveControl(TerminalControl control) noexcept
 {
-    ScopedPerformanceSpan span(u"frame.control"_s, 8);
-    const auto entries = m_impl->exact(control.subscription);
-    if (entries.empty())
-        return span.setOutcome(u"stale"_s);
     const auto object = QJsonDocument::fromJson(control.json).object();
     const auto type = object["type"_L1].toString();
     const auto text = [&object](QLatin1StringView field) { return object[field].toString(); };
@@ -261,7 +252,7 @@ void TerminalSessionRegistry::receiveControl(TerminalControl control) noexcept
         event = TerminalFocusOutcome { type == "term.focusApplied"_L1, text("requestId"_L1), text("reason"_L1) };
     else if (type == "term.resizeApplied"_L1 || type == "term.resizeRejected"_L1)
         event = TerminalResizeOutcome { type == "term.resizeApplied"_L1, text("requestId"_L1) };
-    for (const auto& entry : entries) {
+    for (const auto& entry : m_impl->exact(control.subscription)) {
         if (event)
             entry->tell(*event);
         else if (type == "term.resize"_L1 && !entry->waits())
@@ -280,15 +271,9 @@ void TerminalSessionRegistry::receiveConnectResult(TerminalConnectResult result)
 bool TerminalSessionRegistry::installCheckpoint(
     TerminalCheckpoint checkpoint) noexcept
 {
-    ScopedPerformanceSpan span(u"frame.checkpoint"_s, 16);
     const auto targets = m_impl->checkpointTargets(checkpoint.subscription, checkpoint.nextSequence);
-    if (!targets) {
-        span.setOutcome(u"stale"_s);
-        return false;
-    }
-    if (targets->entries.empty()) {
-        return true;
-    }
+    if (!targets || targets->entries.empty())
+        return targets.has_value();
     bool allAccepted = true;
     bool anyCurrent = false;
     const auto install = [&](const Entries& entries) {
@@ -314,11 +299,6 @@ bool TerminalSessionRegistry::installCheckpoint(
         } else {
             install(*additional);
         }
-    }
-    if (!allAccepted) {
-        span.setOutcome(u"rejected"_s);
-    } else if (!anyCurrent) {
-        span.setOutcome(u"inactive"_s);
     }
     return allAccepted && anyCurrent;
 }

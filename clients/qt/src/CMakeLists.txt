@@ -54,8 +54,6 @@ qt_add_library(kodosi-application STATIC
     app/ApplicationLifecycleModel.hpp
     app/AppActivation.cpp
     app/AppActivation.hpp
-    logging/PerformanceSpan.cpp
-    logging/PerformanceSpan.hpp
     logging/QtLogForwarder.cpp
     logging/QtLogForwarder.hpp
     presentation/AccountModel.cpp

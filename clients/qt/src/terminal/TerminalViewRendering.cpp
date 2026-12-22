@@ -1,14 +1,10 @@
 #include "terminal/TerminalView.hpp"
 
-#include "logging/PerformanceSpan.hpp"
-
 #include <QQuickWindow>
 #include <QSGSimpleTextureNode>
 #include <QSGTexture>
 
 #include <algorithm>
-
-using namespace Qt::StringLiterals;
 
 namespace kodosi {
 
@@ -31,7 +27,6 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
         && m_renderedFont == m_font;
     if (!node || !sameRaster || m_renderedFrame != m_frame || m_renderedOptions != options
         || !qFuzzyCompare(m_renderedViewportScale, scale)) {
-        ScopedPerformanceSpan span(u"frame.raster"_s, 16);
         if (!sameRaster
             || !TerminalRasterizer::repaintChangedRows(m_renderedImage, *m_renderedFrame, m_renderedOptions, *m_frame, m_font, options))
             m_renderedImage = TerminalRasterizer::render(*m_frame, m_font, ratio, options);
@@ -43,10 +38,8 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* old, UpdatePaintNodeData*)
                                        : window()->createTextureFromImage(image, m_frame->background.alpha() == 255
                                                  ? QQuickWindow::TextureIsOpaque
                                                  : QQuickWindow::TextureHasAlphaChannel);
-        if (!texture) {
-            span.setOutcome(u"failed"_s);
+        if (!texture)
             return nothing();
-        }
         if (!node) {
             node = new QSGSimpleTextureNode;
             node->setOwnsTexture(true);

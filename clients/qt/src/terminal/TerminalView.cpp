@@ -1,6 +1,5 @@
 #include "terminal/TerminalView.hpp"
 
-#include "logging/PerformanceSpan.hpp"
 #include "presentation/AgentPictures.hpp"
 
 #include <kodosi_runtime.h>
@@ -273,10 +272,8 @@ void TerminalView::takeEvents()
     }
     if (told.frame)
         show(told.frame);
-    if (told.output) {
-        ScopedPerformanceSpan span(u"frame.build"_s, 8);
+    if (told.output)
         show(terminal->kernel->latestFrame());
-    }
     for (auto& event : told.events) {
         if (m_terminal != terminal)
             return;
