@@ -56,7 +56,7 @@ Item {
         anchors.fill: parent
         keys: ["text/uri-list"]
         onDropped: drop => {
-            if (drop.hasUrls && !Models.Dosi.filesHeld) {
+            if (drop.hasUrls && !Models.Dosi.sending) {
                 Models.Dosi.addFiles(drop.urls, Models.Dosi.draftVersion);
                 drop.accept(Qt.CopyAction);
             }
@@ -65,8 +65,10 @@ Item {
 
     Connections {
         function onDraftChanged() {
-            if (field.text !== Models.Dosi.draft)
-                field.text = Models.Dosi.draft
+            if (field.text === Models.Dosi.draft)
+                return
+            field.text = Models.Dosi.draft
+            root.toEnd()
         }
         function onAsked() {
             field.forceActiveFocus()
@@ -246,19 +248,6 @@ Item {
                 onClicked: Models.Account.retryConnection()
             }
         }
-        NoticePill {
-            identifier: "dosi.returned"
-            width: parent.width
-            text: Models.Dosi.returnedDraft
-            visible: text.length > 0
-            actionText: qsTranslate("ProjectConversation", "Add to draft")
-            onDismissed: Models.Dosi.resolveDraft(false)
-            onActionClicked: {
-                Models.Dosi.resolveDraft(true)
-                field.forceActiveFocus()
-                field.cursorPosition = field.length
-            }
-        }
         Flow {
             visible: Models.Dosi.attachmentNames.length > 0
             width: parent.width
@@ -276,7 +265,7 @@ Item {
                     KIconButton {
                         glyph: "close"
                         size: 22
-                        enabled: !Models.Dosi.filesHeld
+                        enabled: !Models.Dosi.sending
                         Accessible.name: qsTranslate("ChatDock", "Remove")
                         onClicked: Models.Dosi.removeFile(draftFile.index)
                     }
@@ -410,7 +399,7 @@ Item {
                     objectName: "dosi.attach"
                     Accessible.id: objectName
                     Accessible.name: qsTr("Attach files")
-                    enabled: !Models.Dosi.filesHeld && Models.Dosi.state !== "off" && Models.Dosi.state !== "unavailable"
+                    enabled: !Models.Dosi.sending && Models.Dosi.state !== "off" && Models.Dosi.state !== "unavailable"
                     onClicked: Models.DesktopFiles.requestDosiFiles(Models.Dosi.draftVersion)
                 }
                 Item {
@@ -432,7 +421,7 @@ Item {
                     SendKey {
                         anchors.fill: parent
                         visible: !root.stops
-                        ready: root.typed && !Models.Dosi.sending && !Models.Dosi.returnedDraft
+                        ready: root.typed && !Models.Dosi.sending
                         busy: Models.Dosi.sending
                         objectName: "dosi.send"
                         Accessible.id: objectName

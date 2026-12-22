@@ -93,8 +93,6 @@ class DosiModel final : public QObject {
     Q_PROPERTY(QStringList attachmentNames READ attachmentNames NOTIFY draftChanged FINAL)
     Q_PROPERTY(quint64 draftVersion READ draftVersion NOTIFY draftChanged FINAL)
     Q_PROPERTY(bool sending READ sending NOTIFY draftChanged FINAL)
-    Q_PROPERTY(QString returnedDraft READ returnedDraft NOTIFY draftChanged FINAL)
-    Q_PROPERTY(bool filesHeld READ filesHeld NOTIFY draftChanged FINAL)
     Q_PROPERTY(QVariantMap canvas READ canvas NOTIFY canvasChanged FINAL)
 
 public:
@@ -124,9 +122,6 @@ public:
     QStringList attachmentNames() const;
     quint64 draftVersion() const { return m_draftVersion; }
     bool sending() const { return m_sending != nullptr; }
-    bool filesHeld() const { return m_sending && m_sending->version == m_draftVersion; }
-    QString returnedDraft() const { return m_returned; }
-    Q_INVOKABLE void resolveDraft(bool restore);
     Q_INVOKABLE void addFiles(const QList<QUrl>& files, quint64 version);
     Q_INVOKABLE bool addInk(const QString& encoded);
     Q_INVOKABLE bool pasteFiles();
@@ -160,8 +155,8 @@ private:
     friend class Workspace;
     friend class DosiFile;
 
+    /// The words and files of a message stay in the box until its receipt.
     struct Submission {
-        quint64 version;
         QString words;
         QStringList pictures;
         ~Submission();
@@ -197,7 +192,7 @@ private:
     QString m_draft;
     QList<DraftFile> m_files;
     std::shared_ptr<Submission> m_sending;
-    QString m_returned;
+    /// A new number retires the files that someone still picks for the account that left.
     quint64 m_draftVersion = 0;
     bool m_primed = false;
     bool m_earlier = false;

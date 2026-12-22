@@ -30,6 +30,8 @@
 
 namespace kodosi {
 namespace {
+    const auto writtenDraft = QStringLiteral("draft");
+
 QVariantMap bodyOf(const QVariant& item)
 {
     return item.toMap().value(QStringLiteral("body")).toMap();
@@ -300,7 +302,7 @@ qint64 DosiModel::attachmentBytes() const
 
 bool DosiModel::addInk(const QString& encoded)
 {
-    if (filesHeld() || m_files.size() >= KODOSI_MESSAGE_MAX_FILES)
+    if (sending() || m_files.size() >= KODOSI_MESSAGE_MAX_FILES)
         return false;
     const auto png = inkPicture(encoded);
     if (png.isEmpty() || attachmentBytes() + png.size() > KODOSI_MESSAGE_MAX_BYTES)
@@ -312,7 +314,7 @@ bool DosiModel::addInk(const QString& encoded)
 
 void DosiModel::addFiles(const QList<QUrl>& files, quint64 version)
 {
-    if (version != m_draftVersion || filesHeld() || files.isEmpty())
+    if (version != m_draftVersion || sending() || files.isEmpty())
         return;
     auto kept = m_files;
     auto bytes = attachmentBytes();
@@ -339,7 +341,7 @@ void DosiModel::addFiles(const QList<QUrl>& files, quint64 version)
 
 void DosiModel::removeFile(int index)
 {
-    if (!filesHeld() && index >= 0 && index < m_files.size()) {
+    if (!sending() && index >= 0 && index < m_files.size()) {
         m_files.removeAt(index);
         emit draftChanged();
     }
@@ -366,25 +368,17 @@ DosiModel::Submission::~Submission()
 
 void DosiModel::finishSend(bool accepted)
 {
-    // A previous chat's receipt can only offer unsent words for review.
     const auto sent = std::exchange(m_sending, {});
-    const bool current = sent->version == m_draftVersion;
-    if (accepted && current)
+    if (accepted) {
+        // What someone typed meanwhile stays.
+        if (m_draft.startsWith(sent->words)) {
+            auto start = sent->words.size();
+            while (start < m_draft.size() && m_draft.at(start).isSpace())
+                ++start;
+            m_draft = m_draft.sliced(start);
+        }
         m_files.clear();
-    else if (!accepted && current && m_draft.isEmpty())
-        m_draft = sent->words;
-    else if (!accepted)
-        m_returned = sent->words;
-    emit draftChanged();
-}
-
-void DosiModel::resolveDraft(bool restore)
-{
-    if (m_returned.isEmpty())
-        return;
-    const auto words = std::exchange(m_returned, {});
-    if (restore)
-        m_draft = m_draft.isEmpty() ? words : words + QLatin1Char('\n') + m_draft;
+    }
     emit draftChanged();
 }
 
@@ -437,42 +431,33 @@ void DosiModel::send(const QString& text)
     if (const auto where = context(); !where.isEmpty())
         values.insert(QStringLiteral("context"), where);
     if (!draft) {
-        request(type, values);
+        request(type, values, QString {});
         return;
     }
-    // Keep at most one unanswered message, including while its chat is being replaced.
-    if (m_sending || !m_returned.isEmpty())
+    if (m_sending)
         return;
     const auto attached = m_files;
     const auto sent = std::make_shared<Submission>();
-    sent->version = ++m_draftVersion;
-    sent->words = std::exchange(m_draft, {});
+    sent->words = m_draft;
     m_sending = sent;
+    emit draftChanged();
     const QPointer<DosiModel> owner(this);
-    auto submit = [owner, sent, type, values = std::move(values)](QStringList files, bool ready) mutable {
+    auto submit = [owner, sent, type, values = std::move(values)](const QStringList& files, bool ready) mutable {
         if (!owner || owner->m_sending != sent)
             return;
-        if (owner->m_draftVersion != sent->version) {
-            owner->finishSend(false);
-            return;
-        }
         if (ready) {
             if (!sent->pictures.isEmpty())
                 values.insert(QStringLiteral("pictures"), QJsonArray::fromStringList(sent->pictures));
             if (!files.isEmpty())
                 values.insert(QStringLiteral("files"), QJsonArray::fromStringList(files));
-            if (!owner->request(type, std::move(values), QString {}).isEmpty())
-                return;
+            ready = !owner->request(type, std::move(values), writtenDraft).isEmpty();
         } else {
             owner->m_workspace.setError(unreadablePicture());
         }
-        if (owner && owner->m_sending == sent)
+        if (!ready && owner && owner->m_sending == sent)
             owner->finishSend(false);
     };
-    emit draftChanged();
-    if (!owner || owner->m_sending != sent)
-        return;
-    if (attached.isEmpty() || owner->m_draftVersion != sent->version) {
+    if (attached.isEmpty()) {
         submit({}, true);
         return;
     }
@@ -727,12 +712,6 @@ void DosiModel::applySnapshot(const QJsonObject& dosi)
     const auto previous = conversation(m_snapshot);
     const bool replaced = m_snapshot.isEmpty() || previous != conversation(dosi);
     const bool moved = m_snapshot.value(QStringLiteral("last")) != dosi.value(QStringLiteral("last"));
-    const bool retireDraft = replaced && !previous.isEmpty();
-    if (retireDraft) {
-        // The first conversation can arrive before the first receipt. Only a replacement retires its picks.
-        ++m_draftVersion;
-        m_files.clear();
-    }
     m_snapshot = dosi;
     for (auto* file : { &m_memory, &m_instructions }) {
         const auto problem = dosi.value(file->name() + QStringLiteral("Problem")).toString();
@@ -765,8 +744,6 @@ void DosiModel::applySnapshot(const QJsonObject& dosi)
             m_seenTurn = turnOf(m_items.last());
     }
     rebuild();
-    if (retireDraft)
-        emit draftChanged();
 }
 
 void DosiModel::upsert(const QVariantMap& item)
@@ -870,7 +847,8 @@ void DosiModel::receive(const QJsonObject& event, bool accepted)
         pending.file->finish(event, pending.value);
         return;
     }
-    if (pending.operation == QStringLiteral("dosi.send") && m_sending)
+    const bool sent = pending.operation == QStringLiteral("dosi.send");
+    if (sent && pending.value == writtenDraft && m_sending)
         finishSend(accepted);
     const auto history = pending.operation == QStringLiteral("dosi.history");
     if (history)
@@ -878,7 +856,8 @@ void DosiModel::receive(const QJsonObject& event, bool accepted)
     if (!accepted) {
         if (history)
             emit changed();
-        if (!event.value(QStringLiteral("refused")).toBool())
+        // A message that was not sent is still in the box, so its reason must show.
+        if (sent || !event.value(QStringLiteral("refused")).toBool())
             m_workspace.setError(event.value(QStringLiteral("message")).toString());
         return;
     }
@@ -1207,7 +1186,6 @@ void DosiModel::reset()
     m_sending.reset();
     m_pending.clear();
     m_files.clear();
-    m_returned.clear();
     m_draft.clear();
     m_snapshot = {};
     m_items.clear();

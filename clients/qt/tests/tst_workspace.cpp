@@ -213,6 +213,52 @@ private slots:
         reply(late, QStringLiteral("third"));
         QVERIFY(!file->loaded() && file->text().isEmpty());
     }
+    void aMessageForDosiStaysInTheBoxUntilItsReceipt()
+    {
+        Fixture f;
+        auto& dosi = f.workspace.dosi();
+        const auto chat = [&](const QString& id) {
+            const QJsonObject conversation { { QStringLiteral("id"), id } };
+            f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.snapshot") },
+                { QStringLiteral("dosi"), QJsonObject { { QStringLiteral("state"), QStringLiteral("idle") }, { QStringLiteral("conversation"), conversation } } } }, 1);
+        };
+        const auto sent = [&] {
+            QList<QJsonObject> messages;
+            std::ranges::copy_if(f.commands.values, std::back_inserter(messages),
+                [](const QJsonObject& command) { return command.value(QStringLiteral("type")) == QStringLiteral("dosi.send"); });
+            return messages;
+        };
+        const auto answer = [&](const QString& type) {
+            f.workspace.apply({ { QStringLiteral("type"), type }, { QStringLiteral("requestId"), sent().last().value(QStringLiteral("requestId")) },
+                { QStringLiteral("refused"), true }, { QStringLiteral("message"), QStringLiteral("Dosi is full") } }, 1);
+        };
+        QFile file(f.root + QStringLiteral("/plan.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write("plan") == 4);
+        file.close();
+        const QStringList attached { QStringLiteral("plan.txt") };
+
+        chat(QStringLiteral("one"));
+        dosi.addFiles({ QUrl::fromLocalFile(file.fileName()) }, dosi.draftVersion());
+        dosi.setDraft(QStringLiteral("Compare this"));
+        chat(QStringLiteral("two"));
+        QCOMPARE(dosi.draft(), QStringLiteral("Compare this"));
+        QCOMPARE(dosi.attachmentNames(), attached);
+
+        dosi.send();
+        QTRY_COMPARE(sent().size(), 1);
+        dosi.send();
+        answer(QStringLiteral("dosi.error"));
+        QCOMPARE(dosi.draft(), QStringLiteral("Compare this"));
+        QCOMPARE(dosi.attachmentNames(), attached);
+        QCOMPARE(f.workspace.error(), QStringLiteral("Dosi is full"));
+
+        dosi.send();
+        QTRY_COMPARE(sent().size(), 2);
+        dosi.setDraft(QStringLiteral("Compare this and one more thing"));
+        answer(QStringLiteral("dosi.result"));
+        QCOMPARE(dosi.draft(), QStringLiteral("and one more thing"));
+        QVERIFY(dosi.attachmentNames().isEmpty() && !dosi.sending());
+    }
     void aDosiConflictKeepsTheLocalCopyAndOffersAnExplicitSave()
     {
         Fixture f;

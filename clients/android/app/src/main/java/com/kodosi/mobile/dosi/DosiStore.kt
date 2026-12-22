@@ -213,12 +213,8 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
             "dosi.snapshot" -> {
                 val next = event.value<DosiSnapshot>("dosi")
-                val previousId = state.value.snapshot?.conversation?.string("id")
-                val replaced = next.conversation?.string("id") != previousId
-                if (replaced) {
-                    growing.clear()
-                    if (previousId != null) draft.retireAttachments()
-                }
+                val replaced = next.conversation?.string("id") != state.value.snapshot?.conversation?.string("id")
+                if (replaced) growing.clear()
                 state.update { previous ->
                     val first = next.items.firstOrNull()?.id
                     val start = if (!replaced && next.earlier) previous.items.indexOfFirst { it.id == first } else -1

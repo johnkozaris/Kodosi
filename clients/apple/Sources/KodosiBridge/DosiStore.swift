@@ -99,10 +99,6 @@ public final class DosiStore {
         seenTurn = nil
         primed = false
         draft = ""
-        retireAttachments()
-    }
-
-    private func retireAttachments() {
         attachments.discard()
         attachments = DraftAttachments()
         sending = false
@@ -160,7 +156,6 @@ public final class DosiStore {
 
     private func apply(_ next: DosiSnapshot) {
         let replaced = next.conversation?.id != snapshot?.conversation?.id
-        if replaced, snapshot?.conversation != nil { retireAttachments() }
         let wasBusy = busy
         snapshot = next
         if wasBusy != busy { invalidateRows() }
@@ -264,9 +259,8 @@ public final class DosiStore {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pictures.isEmpty || !files.isEmpty else { return }
         let owner = attachments
-        let conversation = snapshot?.conversation?.id
         @MainActor func send(_ written: [URL]) async throws {
-            guard attachments === owner, snapshot?.conversation?.id == conversation else { throw RuntimeError.unavailable }
+            guard attachments === owner else { throw RuntimeError.unavailable }
             var fields: [String: JSONValue] = ["text": .string(text)]
             fields["context"] = context.json
             fields["device"] = computer.map { .string($0.device) }
