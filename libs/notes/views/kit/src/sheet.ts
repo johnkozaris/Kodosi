@@ -264,7 +264,7 @@ export class Sheet {
         this.bubble.hide();
       },
       () => {
-        const text = this.editor.selectedText();
+        const text = this.editor.caret.selectedText();
         this.bubble.hide();
         if (text) void this.copy(text);
       },
@@ -306,7 +306,7 @@ export class Sheet {
       targets: () => this.targets ?? [],
       newSession: host.newSession,
       reference: () => {
-        const selection = this.editor.selectedStrokes();
+        const selection = this.editor.hand.selectedStrokes();
         const strokes = selection.length ? selection : this.editor.writing.ink.strokes;
         if (!strokes.length) return;
         return { selected: selection.length > 0, load: () => this.inkData(strokes) };
@@ -325,14 +325,14 @@ export class Sheet {
     this.toolbox = new Toolbox({
       artwork: this.gallery.trigger,
       changed: () => {
-        this.editor.mode = this.toolbox.doing;
-        this.editor.shapeKind = this.toolbox.shape;
-        this.editor.nib = this.toolbox.pen;
-        this.editor.eraserRadius = this.toolbox.eraserRadius;
+        this.editor.hand.mode = this.toolbox.doing;
+        this.editor.hand.shapeKind = this.toolbox.shape;
+        this.editor.hand.nib = this.toolbox.pen;
+        this.editor.hand.eraserRadius = this.toolbox.eraserRadius;
         this.pen?.update();
       },
-      selection: () => this.editor.selectedStrokes(),
-      painted: (color) => this.editor.paint(color),
+      selection: () => this.editor.hand.selectedStrokes(),
+      painted: (color) => this.editor.hand.paint(color),
       paperChanged: (paper) => this.editor.setPaper(paper),
       undo: () => this.editor.undo(),
       redo: () => this.editor.redo(),
@@ -417,7 +417,7 @@ export class Sheet {
   }
 
   cancelPen(): void {
-    this.editor.penCancel();
+    this.editor.hand.penCancel();
   }
 
   hide(): void {
@@ -601,7 +601,7 @@ export class Sheet {
       if (this.isDayLeaf()) this.placeWeekArrows();
       const active = document.activeElement;
       if (active && this.head.root.contains(active)) active.scrollIntoView({ block: "nearest" });
-      else this.editor.reveal();
+      else this.editor.caret.reveal();
     }).observe(this.scroll);
   }
 
@@ -648,7 +648,7 @@ export class Sheet {
     if (this.overlaySidebar && !this.sidebarCollapsed) {
       event.preventDefault();
       this.setSidebarCollapsed(true);
-    } else if (this.editor.unchoose()) {
+    } else if (this.editor.hand.unchoose()) {
       event.preventDefault();
     } else if (this.drawMode) {
       event.preventDefault();
@@ -750,7 +750,7 @@ export class Sheet {
   private setDrawMode(on: boolean): void {
     if (on && (this.penFirst || this.touch.matches) && this.formatOpen) this.setFormatOpen(false);
     this.drawMode = on;
-    this.editor.drawWithPointer = on;
+    this.editor.hand.drawWithPointer = on;
     this.chrome.setDrawMode(on);
     document.documentElement.toggleAttribute("data-draw", on);
     if (on) {
@@ -1242,8 +1242,8 @@ export class Sheet {
 
   private updateSelectionUI(): void {
     this.chrome.setActiveKind(this.editor.activeKind());
-    const rect = this.editor.selectionRect();
-    if (rect && this.editor.selectedText().trim()) {
+    const rect = this.editor.caret.selectionRect();
+    if (rect && this.editor.caret.selectedText().trim()) {
       this.bubble.position(rect, this.paper);
     } else {
       this.bubble.hide();
@@ -1542,7 +1542,7 @@ export class Sheet {
   }
 
   private currentSelectedText(): string {
-    const editorSel = this.editor.selectedText();
+    const editorSel = this.editor.caret.selectedText();
     if (editorSel.trim()) return editorSel;
     const native = getSelection();
     if (

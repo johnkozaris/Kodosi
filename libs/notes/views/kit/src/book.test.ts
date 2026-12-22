@@ -9,8 +9,8 @@ import {
   type ToView,
 } from "@notes/contract";
 import { Book } from "./book";
-import { canonicalPage } from "./editor";
 import { Answer, framesOf } from "./frames";
+import { canonicalPage } from "./page";
 
 type Says<T> = T extends { to: string } ? Omit<T, "to"> : T;
 
