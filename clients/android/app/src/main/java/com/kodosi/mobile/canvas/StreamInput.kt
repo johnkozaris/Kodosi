@@ -108,10 +108,10 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
             interrupt()
             field = value
         }
-    private val reconcile = Runnable { clearAim() }
     private var scrollSpan: Float? = null
     private var held = false
-    private var dragging = false
+    protected var dragging = false
+        private set
     private var holdX = 0f
     private var holdY = 0f
     private var pairAt = -1L
@@ -191,6 +191,22 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
 
     protected abstract fun move(from: Offset, to: Offset, factor: Float)
 
+    /** Whether the picture follows a pointer that nobody presses. */
+    protected open val hovers: Boolean get() = true
+
+    /** Whether the other side can forget a press. Otherwise the press ends where it was last. */
+    protected open val forgetsPress: Boolean get() = false
+
+    protected open fun pointed(point: Offset, pressed: Boolean) = Unit
+
+    /** Where the pointer stands that a finger on the trackpad pushes by [delta]. */
+    protected open fun aim(delta: Offset = Offset.Zero): Offset? = null
+
+    /** The finger rests, so the pointer is again where the other computer has it. */
+    protected open fun settleAim() = Unit
+
+    protected open fun clearAim() = Unit
+
     protected open fun paste() {
         context.copiedText()?.takeIf { canPaste(it, pasteTooLarge) }
             ?.let { feed.input(fields("kind" to "text", "text" to it)) }
@@ -220,9 +236,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         modifiers: Int = 0
     ): Boolean {
         if (!interactive) return false
-        if (feed is ScreenFeed && feed.run != null && action == "move" && button == "none" && !feed.control.value) {
-            return false
-        }
+        if (action == "move" && button == "none" && !hovers) return false
         if (action == "press" && pressed != null) return false
         if (action == "release" && pressed != button) return false
         if (action == "move" && button != (pressed ?: "none")) return false
@@ -237,10 +251,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         if (action == "press") pressed = button
         if (action == "release") pressed = null
         if (pressed != null) lastPoint = point
-        if (feed is ScreenFeed && feed.run != null && action != "wheel") {
-            feed.aiming.value = point
-            if (action == "press") feed.windowClicks.value++
-        }
+        if (action != "wheel") pointed(point, action == "press")
         val fit = placement.fit(w, h)
         feed.input(
             fields(
@@ -255,23 +266,6 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
             )
         )
         return true
-    }
-
-    private fun clearAim() {
-        removeCallbacks(reconcile)
-        (feed as? ScreenFeed)?.aiming?.value = null
-    }
-
-    private fun aim(delta: Offset = Offset.Zero): Offset? {
-        if (!trackpad || feed !is ScreenFeed) return null
-        val location = feed.trackpadPoint(delta, width.toFloat(), height.toFloat()) ?: return null
-        if (delta != Offset.Zero) reconcileAim()
-        return location
-    }
-
-    private fun reconcileAim() {
-        removeCallbacks(reconcile)
-        if (!dragging && (feed as? ScreenFeed)?.run == null) postDelayed(reconcile, 180L)
     }
 
     private fun rightClick(x: Float, y: Float) {
@@ -310,7 +304,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
                     clearAim()
                 }
                 fingers = if (event.pointerCount == 2) Fingers(event) else null
-                scrollSpan = if (trackpad && feed is ScreenFeed) fingers?.span else null
+                scrollSpan = if (trackpad) fingers?.span else null
                 pairAt = if (event.pointerCount == 2 && !held) event.eventTime else -1L
                 held = false
                 dragging = false
@@ -365,7 +359,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
                 dragging = false
                 if (dragged && trackpad) {
                     releaseLastPoint()
-                    reconcileAim()
+                    settleAim()
                 } else if (dragged) {
                     mouse("release", event.x, event.y, "left", 1)
                 } else if (held) {
@@ -380,7 +374,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
 
     private fun cancelPress() {
         if (pressed == null) return
-        if (feed is BrowserFeed) {
+        if (forgetsPress) {
             pressed = null
             feed.input(fields("kind" to "cancelInput"))
         } else {
@@ -570,39 +564,32 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
     }
 
     protected fun key(value: String, code: String, number: Int, modifiers: Int = 0) {
-        feed.input(
-            fields(
-                "kind" to "key",
-                "action" to "down",
-                "key" to value,
-                "code" to code,
-                "keyCode" to number,
-                "modifiers" to modifiers
+        for (action in listOf("down", "up")) {
+            feed.input(
+                fields(
+                    "kind" to "key",
+                    "action" to action,
+                    "key" to value,
+                    "code" to code,
+                    "keyCode" to number,
+                    "modifiers" to modifiers
+                )
             )
-        )
-        feed.input(
-            fields(
-                "kind" to "key",
-                "action" to "up",
-                "key" to value,
-                "code" to code,
-                "keyCode" to number,
-                "modifiers" to modifiers
-            )
-        )
+        }
     }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (!typing || missedTouch) return super.onKeyDown(keyCode, event)
         val named = when (keyCode) {
-            KeyEvent.KEYCODE_ENTER -> Triple("Enter", "Enter", 13)
-            KeyEvent.KEYCODE_DEL -> Triple("Backspace", "Backspace", 8)
-            KeyEvent.KEYCODE_FORWARD_DEL -> Triple("Delete", "Delete", 46)
-            KeyEvent.KEYCODE_TAB -> Triple("Tab", "Tab", 9)
-            KeyEvent.KEYCODE_ESCAPE -> Triple("Escape", "Escape", 27)
-            KeyEvent.KEYCODE_DPAD_LEFT -> Triple("ArrowLeft", "ArrowLeft", 37)
-            KeyEvent.KEYCODE_DPAD_UP -> Triple("ArrowUp", "ArrowUp", 38)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> Triple("ArrowRight", "ArrowRight", 39)
-            KeyEvent.KEYCODE_DPAD_DOWN -> Triple("ArrowDown", "ArrowDown", 40)
+            KeyEvent.KEYCODE_ENTER -> "Enter" to 13
+            KeyEvent.KEYCODE_DEL -> "Backspace" to 8
+            KeyEvent.KEYCODE_FORWARD_DEL -> "Delete" to 46
+            KeyEvent.KEYCODE_TAB -> "Tab" to 9
+            KeyEvent.KEYCODE_ESCAPE -> "Escape" to 27
+            KeyEvent.KEYCODE_DPAD_LEFT -> "ArrowLeft" to 37
+            KeyEvent.KEYCODE_DPAD_UP -> "ArrowUp" to 38
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight" to 39
+            KeyEvent.KEYCODE_DPAD_DOWN -> "ArrowDown" to 40
             else -> null
         }
         val modifiers = modifiers(event.metaState)
@@ -611,7 +598,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
             return true
         }
         if (named != null) {
-            key(named.first, named.second, named.third, modifiers)
+            key(named.first, named.first, named.second, modifiers)
             return true
         }
         val char = event.getUnicodeChar(

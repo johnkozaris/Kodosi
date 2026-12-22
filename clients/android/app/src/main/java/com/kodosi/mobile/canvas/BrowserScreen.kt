@@ -56,7 +56,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -83,18 +82,15 @@ import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
-import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.MenuKey
 import com.kodosi.mobile.ui.ProgressCaption
-import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.ring
 import com.kodosi.mobile.ui.well
-import java.text.NumberFormat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -197,13 +193,15 @@ fun BrowserScreen(
     LaunchedEffect(waking) {
         if (waking) quietly { model.canvas.wakeOnce(session) }
     }
-    val shows = browserShows(
-        offline,
-        failed = failure != null || undecodable || browser.problem != null,
-        getting = browser.getting != null,
-        live = live && picture,
-        kept = picture || still != null
-    )
+    val instead = when {
+        offline -> VideoShows.Note(AppSymbol.OFFLINE, stringResource(R.string.computer_offline, computer))
+
+        failure != null || undecodable || browser.problem != null ->
+            VideoShows.Note(AppSymbol.WARNING, stringResource(R.string.browser_cant_show), retries = true)
+
+        else -> browser.getting?.let { VideoShows.Getting(it) }
+    }
+    val shows = VideoShows.of(instead, live = live && picture, kept = picture || still != null)
     val retry = {
         feed.retry()
         if (browser.state == "asleep") model.act { model.canvas.wake(session) }
@@ -402,7 +400,7 @@ fun BrowserScreen(
                         }
                     },
                     update = {
-                        it.interactive = shows == BrowserShows.LIVE && awake
+                        it.interactive = shows == VideoShows.Live && awake
                         it.typing = connected
                         it.show(page, pictureSize, zoom)
                     },
@@ -410,7 +408,7 @@ fun BrowserScreen(
                 )
             }
             val lastPicture = still
-            if (shows == BrowserShows.RESTING && !picture && lastPicture != null) {
+            if (shows == VideoShows.Resting && !picture && lastPicture != null) {
                 Image(
                     lastPicture.asImageBitmap(),
                     null,
@@ -434,47 +432,11 @@ fun BrowserScreen(
             }
             BrowserPointers(page, browser, feed, zoom.value)
             KodosiTheme(dark = true) {
-                if (shows == BrowserShows.RESTING && (picture || still == null)) {
+                if (shows == VideoShows.Resting && (picture || still == null)) {
                     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))
                 }
-                Fading(
-                    shows,
-                    Modifier.fillMaxSize(),
-                    key = { it.takeUnless { shown -> shown == BrowserShows.LIVE || shown == BrowserShows.RESTING } }
-                ) { shown ->
-                    when (shown) {
-                        BrowserShows.OFFLINE -> VideoNote(
-                            AppSymbol.OFFLINE,
-                            stringResource(R.string.computer_offline, computer)
-                        )
-
-                        BrowserShows.CANT -> VideoNote(
-                            AppSymbol.WARNING,
-                            stringResource(R.string.browser_cant_show),
-                            retry
-                        )
-
-                        BrowserShows.GETTING -> Column(
-                            Modifier.fillMaxSize().padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            ProgressCaption(stringResource(R.string.loading))
-                            browser.getting?.let { getting ->
-                                val locale = LocalConfiguration.current.locales[0]
-                                val percent = remember(getting, locale) {
-                                    NumberFormat.getPercentInstance(locale).format(getting / 100.0)
-                                }
-                                Text(percent, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
-                            }
-                        }
-
-                        BrowserShows.OPENING -> FirstWait()
-
-                        BrowserShows.LIVE, BrowserShows.RESTING -> Unit
-                    }
-                }
-                if (soundHint && sound != null && shows == BrowserShows.LIVE) {
+                VideoCover(shows, retry)
+                if (soundHint && sound != null && shows == VideoShows.Live) {
                     Text(
                         stringResource(R.string.browser_sound_hint),
                         modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
@@ -484,11 +446,6 @@ fun BrowserScreen(
                         color = colors.ink
                     )
                 }
-                ReconnectingNotice(
-                    shows == BrowserShows.RESTING,
-                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
-                    patience = RECONNECTING_PATIENCE
-                )
             }
         }
     }

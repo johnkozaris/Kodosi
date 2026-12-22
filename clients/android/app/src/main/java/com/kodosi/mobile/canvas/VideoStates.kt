@@ -3,6 +3,7 @@ package com.kodosi.mobile.canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -17,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -26,64 +28,93 @@ import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.ButtonSize
+import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiSpinner
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
+import com.kodosi.mobile.ui.ProgressCaption
+import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.well
+import java.text.NumberFormat
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 
-internal enum class ScreenShows {
-    OFFLINE,
-    SHARING_OFF,
-    LOCKED,
-    ANOTHER_ACCOUNT,
-    ASLEEP,
-    UNRECORDED,
-    CANT,
-    LIVE,
-    RESTING,
-    OPENING
+/** What a person sees where the picture of a computer goes. */
+internal sealed interface VideoShows {
+    data object Live : VideoShows
+
+    /** The last picture, until the next one comes. */
+    data object Resting : VideoShows
+
+    data object Opening : VideoShows
+
+    /** The computer still gets its browser. */
+    data class Getting(val percent: Int) : VideoShows
+
+    data class Note(val symbol: AppSymbol, val line: String, val retries: Boolean = false) : VideoShows
+
+    val pictured: Boolean get() = this == Live || this == Resting
+
+    companion object {
+        /** [instead] stands there whatever the picture does. */
+        fun of(instead: VideoShows?, live: Boolean, kept: Boolean): VideoShows = instead ?: if (live) {
+            Live
+        } else if (kept) {
+            Resting
+        } else {
+            Opening
+        }
+    }
 }
 
-internal fun screenShows(
-    shared: Boolean,
-    offline: Boolean,
-    away: ScreenFeed.Away?,
-    recording: Boolean,
-    failed: Boolean,
-    live: Boolean,
-    kept: Boolean
-): ScreenShows = when {
-    offline -> ScreenShows.OFFLINE
-    !shared -> ScreenShows.SHARING_OFF
-    away == ScreenFeed.Away.LOCKED -> ScreenShows.LOCKED
-    away == ScreenFeed.Away.ANOTHER_ACCOUNT -> ScreenShows.ANOTHER_ACCOUNT
-    away == ScreenFeed.Away.ASLEEP -> ScreenShows.ASLEEP
-    !recording -> ScreenShows.UNRECORDED
-    failed -> ScreenShows.CANT
-    live -> ScreenShows.LIVE
-    kept -> ScreenShows.RESTING
-    else -> ScreenShows.OPENING
+/** What covers the picture while it does not move. */
+@Composable
+internal fun BoxScope.VideoCover(shows: VideoShows, retry: () -> Unit) {
+    Fading(
+        shows,
+        Modifier.fillMaxSize(),
+        key = {
+            if (it.pictured) {
+                null
+            } else if (it is VideoShows.Getting) {
+                "getting"
+            } else {
+                it
+            }
+        }
+    ) { shown ->
+        when (shown) {
+            is VideoShows.Note -> VideoNote(shown.symbol, shown.line, retry.takeIf { shown.retries })
+            is VideoShows.Getting -> Getting(shown.percent)
+            VideoShows.Opening -> FirstWait()
+            VideoShows.Live, VideoShows.Resting -> Unit
+        }
+    }
+    ReconnectingNotice(
+        shows == VideoShows.Resting,
+        Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+        patience = 6.seconds
+    )
 }
-
-internal enum class BrowserShows { OFFLINE, CANT, GETTING, LIVE, RESTING, OPENING }
-
-internal fun browserShows(offline: Boolean, failed: Boolean, getting: Boolean, live: Boolean, kept: Boolean) = when {
-    offline -> BrowserShows.OFFLINE
-    failed -> BrowserShows.CANT
-    getting -> BrowserShows.GETTING
-    live -> BrowserShows.LIVE
-    kept -> BrowserShows.RESTING
-    else -> BrowserShows.OPENING
-}
-
-internal val RECONNECTING_PATIENCE = 6.seconds
 
 @Composable
-internal fun VideoNote(symbol: AppSymbol, line: String, retry: (() -> Unit)? = null) {
+private fun Getting(percent: Int) {
+    val locale = LocalConfiguration.current.locales[0]
+    val words = remember(percent, locale) { NumberFormat.getPercentInstance(locale).format(percent / 100.0) }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        ProgressCaption(stringResource(R.string.loading))
+        Text(words, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
+    }
+}
+
+@Composable
+private fun VideoNote(symbol: AppSymbol, line: String, retry: (() -> Unit)? = null) {
     val colors = KodosiTheme.colors
     Column(
         Modifier.fillMaxSize().background(colors.terminal).padding(24.dp),
@@ -106,7 +137,7 @@ internal fun VideoNote(symbol: AppSymbol, line: String, retry: (() -> Unit)? = n
 }
 
 @Composable
-internal fun FirstWait() {
+private fun FirstWait() {
     var long by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(FIRST_WAIT_MS)
