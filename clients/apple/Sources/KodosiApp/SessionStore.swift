@@ -149,7 +149,7 @@ public final class SessionStore {
     }
 
     public func start(_ session: SessionStart) async throws -> String? {
-        try await commands.request("session.create", session.fields).string("sessionId")
+        try await commands.request("session.create", session.json).string("sessionId")
     }
 
     public func open(_ id: String) async throws {
@@ -168,7 +168,7 @@ public final class SessionStore {
         let before = entries.map(\.id).filter(Set(ids).contains)
         arrangement = ids
         entries = entries.arranging(ids)
-        commands.request("session.arrange", ["sessionIds": .array(ids.map(JSONValue.string))]) { [weak self] result in
+        commands.request("session.arrange", ["sessionIds": .strings(ids)]) { [weak self] result in
             guard let self, arrangement == ids else { return }
             arrangement = nil
             if case let .failure(error) = result {
@@ -182,7 +182,7 @@ public final class SessionStore {
         commands.perform("session.unread", ["sessionId": .string(session.id), "unread": .bool(unread)])
     }
 
-    public func mutate(_ operation: String, session target: RuntimeSession, fields: [String: JSONValue] = [:]) async throws {
+    public func mutate(_ operation: String, session target: RuntimeSession, fields: JSONValue = [:]) async throws {
         try await commands.mutate(operation, session: target, current: session(target.id), fields: fields)
     }
 
@@ -220,7 +220,7 @@ public final class SessionStore {
         act("session.leave", on: session)
     }
 
-    private func act(_ operation: String, on session: RuntimeSession, fields: [String: JSONValue] = [:]) {
+    private func act(_ operation: String, on session: RuntimeSession, fields: JSONValue = [:]) {
         commands.attempt { [weak self] in try await self?.mutate(operation, session: session, fields: fields) }
     }
 }

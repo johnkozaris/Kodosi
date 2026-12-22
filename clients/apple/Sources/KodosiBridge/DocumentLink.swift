@@ -169,14 +169,11 @@ public final class DocumentLink: Sendable {
         guard let pipe = readyPipe, commands.account == account else { throw RuntimeError.unavailable }
         @MainActor func send(_ written: [URL]) async throws {
             guard readyPipe == pipe, commands.account == account, stillCurrent() else { throw RuntimeError.unavailable }
-            var fields: [String: JSONValue] = [
-                "pipe": .string(pipe), "messageId": .string(id), "text": .string(text),
-                "destination": .string(destination),
-                "pictures": .array(written.map { .string($0.path) }), "files": .array(files.map { .string($0.path) }),
-            ]
-            fields["promptFor"] = promptFor.map { .object(["agent": .string($0.agent), "incarnationId": .string($0.incarnation)]) }
-            if literal { fields["literal"] = .bool(true) }
-            _ = try await commands.request("chat.send", fields)
+            _ = try await commands.request("chat.send", [
+                "pipe": .string(pipe), "messageId": .string(id), "text": .string(text), "destination": .string(destination),
+                "pictures": .strings(written.map(\.path)), "files": .strings(files.map(\.path)), "literal": literal ? true : nil,
+                "promptFor": promptFor.map { ["agent": .string($0.agent), "incarnationId": .string($0.incarnation)] },
+            ])
         }
         if pictures.isEmpty {
             try await send([])
@@ -205,7 +202,7 @@ public final class DocumentLink: Sendable {
     @discardableResult
     private func retire(_ pipe: String) -> Task<Void, Never>? {
         videoPipes?.unwatch(pipe)
-        let fields = ["pipe": JSONValue.string(pipe)]
+        let fields: JSONValue = ["pipe": .string(pipe)]
         guard commands.post("document.close", fields, for: account) == Int32(KODOSI_FFI_BUSY) else { return nil }
         return Task { @MainActor [commands, account] in
             for delay in Self.retryDelays {

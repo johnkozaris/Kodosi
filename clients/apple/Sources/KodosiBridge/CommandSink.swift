@@ -68,58 +68,34 @@ public final class CommandSink {
     }
 
     @discardableResult
-    public func send(_ type: String, _ fields: [String: JSONValue] = [:]) -> Int32? {
-        send(Self.command(type, fields))
+    public func send(_ type: String, _ fields: JSONValue = [:]) -> Int32? {
+        post(type, fields)
     }
 
-    @discardableResult
-    public func send(_ command: some Encodable) -> Int32? {
-        do {
-            return try post(command)
-        } catch {
-            report(error)
-            return Int32(KODOSI_FFI_DESER_FAILED)
-        }
-    }
-
-    nonisolated func post(_ type: String, _ fields: [String: JSONValue], for account: Account) -> Int32? {
-        do {
-            return try post(Self.command(type, fields), for: account)
-        } catch {
-            return Int32(KODOSI_FFI_DESER_FAILED)
-        }
-    }
-
-    private nonisolated func post(_ command: some Encodable, for account: Account? = nil) throws -> Int32? {
+    /// Sends nothing when the account is no longer the one that this is for.
+    nonisolated func post(_ type: String, _ fields: JSONValue, for account: Account? = nil) -> Int32? {
         let line = line.withLock { $0 }
         if let account, account != line.account {
             return nil
         }
         guard let transport = line.transport else { return nil }
-        return try transport(JSONEncoder().encode(RuntimeCommandEnvelope(
-            accountUserId: line.account.userId,
-            accountEpoch: line.account.epoch,
-            command: command,
-        )))
-    }
-
-    private nonisolated static func command(_ type: String, _ fields: [String: JSONValue]) -> RuntimeCommand {
-        var fields = fields
-        if fields["requestId"] == nil {
-            fields["requestId"] = .string(UUIDv7.generate())
-        }
-        return RuntimeCommand(type: type, fields: fields)
+        var command = fields
+        command["type"] = .string(type)
+        command["requestId"] = fields["requestId"] ?? .string(UUIDv7.generate())
+        command["accountUserId"] = line.account.userId.map(JSONValue.string) ?? .null
+        command["accountEpoch"] = .uint(line.account.epoch)
+        return command.encoded().map(transport) ?? Int32(KODOSI_FFI_DESER_FAILED)
     }
 
     /// Asks for something that shows by its events, and says when the runtime refuses it. `ended` runs in any case.
-    public func perform(_ type: String, _ fields: [String: JSONValue] = [:], ended: @escaping () -> Void = {}) {
+    public func perform(_ type: String, _ fields: JSONValue = [:], ended: @escaping () -> Void = {}) {
         request(type, fields) { [weak self] result in
             ended()
             if case let .failure(error) = result, !RuntimeError.gaveUp(error) { self?.report(error) }
         }
     }
 
-    public func request(_ type: String, _ fields: [String: JSONValue] = [:], completion: @escaping (Result<RuntimeEvent, any Error>) -> Void) {
+    public func request(_ type: String, _ fields: JSONValue = [:], completion: @escaping (Result<RuntimeEvent, any Error>) -> Void) {
         do {
             try submit(type, fields, answered: completion)
         } catch {
@@ -128,7 +104,7 @@ public final class CommandSink {
     }
 
     /// Throws when the runtime does not take the command. Its answer comes later.
-    public func submit(_ type: String, _ fields: [String: JSONValue], answered: @escaping (Result<RuntimeEvent, any Error>) -> Void) throws {
+    public func submit(_ type: String, _ fields: JSONValue, answered: @escaping (Result<RuntimeEvent, any Error>) -> Void) throws {
         let requestId = fields["requestId"]?.stringValue ?? UUIDv7.generate()
         guard pending[requestId] == nil else {
             throw RuntimeError.invalidResponse(String(localized: "That is already in progress.", bundle: .module))
@@ -143,16 +119,17 @@ public final class CommandSink {
         }
     }
 
-    public func request(_ type: String, _ fields: [String: JSONValue] = [:]) async throws -> RuntimeEvent {
+    public func request(_ type: String, _ fields: JSONValue = [:]) async throws -> RuntimeEvent {
         let requestId = fields["requestId"]?.stringValue ?? UUIDv7.generate()
-        let fields = fields.merging(["requestId": .string(requestId)]) { given, _ in given }
-        return try await withTaskCancellationHandler {
+        var asked = fields
+        asked["requestId"] = .string(requestId)
+        return try await withTaskCancellationHandler { [asked] in
             try await withCheckedThrowingContinuation { continuation in
                 guard !Task.isCancelled else {
                     continuation.resume(throwing: CancellationError())
                     return
                 }
-                request(type, fields) { continuation.resume(with: $0) }
+                request(type, asked) { continuation.resume(with: $0) }
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.finish(requestId, result: .failure(CancellationError())) }
@@ -160,7 +137,7 @@ public final class CommandSink {
     }
 
     public func mutate(
-        _ operation: String, session target: RuntimeSession, current: RuntimeSession?, fields: [String: JSONValue] = [:],
+        _ operation: String, session target: RuntimeSession, current: RuntimeSession?, fields: JSONValue = [:],
     ) async throws {
         guard let current, current.id == target.id, current.incarnationId == target.incarnationId else {
             throw RuntimeError.sessionChanged
@@ -168,16 +145,16 @@ public final class CommandSink {
         try await mutate(operation, validated: current, fields: fields)
     }
 
-    func share(_ operation: String, expected: SessionAudience, current: RuntimeSession?, fields: [String: JSONValue]) async throws {
+    func share(_ operation: String, expected: SessionAudience, current: RuntimeSession?, fields: JSONValue) async throws {
         guard let current, current.canOpen, current.isOwner, current.audience == expected else {
             throw RuntimeError.sessionChanged
         }
         var fields = fields
-        fields["expectedUserIds"] = .array(expected.people.sorted().map(JSONValue.string))
+        fields["expectedUserIds"] = .strings(expected.people.sorted())
         try await mutate(operation, validated: current, fields: fields)
     }
 
-    private func mutate(_ operation: String, validated current: RuntimeSession, fields: [String: JSONValue]) async throws {
+    private func mutate(_ operation: String, validated current: RuntimeSession, fields: JSONValue) async throws {
         var fields = fields
         fields["sessionId"] = .string(current.id)
         fields["expectedRuntimeIncarnationId"] = .string(current.incarnationId)
@@ -233,24 +210,5 @@ public final class CommandSink {
 
     public nonisolated static func didAcceptSynchronously(_ result: Int32?) -> Bool {
         result == Int32(KODOSI_FFI_OK)
-    }
-
-    public func sendTerminalFocus(sessionId: String, clientId: String, subscriptionGeneration: UInt64, requestId: String,
-                                  expectedRuntimeIncarnationId: String, returning: Bool = false) -> Int32?
-    {
-        send(TerminalCommand.focus(sessionId: sessionId, clientId: clientId, subscriptionGeneration: subscriptionGeneration,
-                                   requestId: requestId, expectedRuntimeIncarnationId: expectedRuntimeIncarnationId,
-                                   returning: returning))
-    }
-
-    public func sendTerminalBlur(sessionId: String, clientId: String, subscriptionGeneration: UInt64,
-                                 expectedRuntimeIncarnationId: String) -> Int32?
-    {
-        send(TerminalCommand.blur(sessionId: sessionId, clientId: clientId, subscriptionGeneration: subscriptionGeneration,
-                                  requestId: UUIDv7.generate(), expectedRuntimeIncarnationId: expectedRuntimeIncarnationId))
-    }
-
-    public func sendTerminalResize(sessionId: String, identity: TerminalResizeIdentity) -> Int32? {
-        send(TerminalCommand.resize(sessionId: sessionId, identity: identity))
     }
 }

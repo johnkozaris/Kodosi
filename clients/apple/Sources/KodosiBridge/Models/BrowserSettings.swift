@@ -55,7 +55,7 @@ public extension CommandSink {
         _ = try await request("browser.set", ["formPredictions": .bool(formPredictions),
                                               "crossSiteCookies": .bool(crossSiteCookies),
                                               "adblock": .bool(adblock),
-                                              "excludedHosts": .array(excludedHosts.map(JSONValue.string))])
+                                              "excludedHosts": .strings(excludedHosts)])
     }
 
     func getBrowser() async throws {
@@ -64,8 +64,8 @@ public extension CommandSink {
 
     func copySignIns(from source: String, scope: SignInScope) async throws -> Int {
         let selection: JSONValue = switch scope {
-        case let .site(domain): .object(["site": .string(domain)])
-        case .all: .string("all")
+        case let .site(domain): ["site": .string(domain)]
+        case .all: "all"
         }
         return try await request("browser.copy", ["name": .string(source), "scope": selection]).value("sites")
     }

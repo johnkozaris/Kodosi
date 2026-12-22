@@ -166,7 +166,7 @@ extension AppDependencies {
         guard accountKnown, report != reportedVisible, commands.transport != nil else { return }
         reportedVisible = report
         commands.perform("session.visible", [
-            "sessionIds": .array(report.sessionIds.map(JSONValue.string)), "watching": .bool(report.watching),
+            "sessionIds": .strings(report.sessionIds), "watching": .bool(report.watching),
             "onScreen": .bool(report.onScreen),
         ])
     }

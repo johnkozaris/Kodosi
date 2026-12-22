@@ -56,11 +56,14 @@ public final class BrowserFeed: VideoFeed {
     }
 
     override func resize(to size: VideoSize) {
-        channel.post(ToBrowserWindow.size(size))
+        channel.post(["type": "size", "size": size.json])
     }
 
     override func watch(_ size: VideoSize, opened: Bool) {
-        channel.post(ToBrowserWindow.watch(size, decoders: DeviceDecoder.here, opened: opened, layer: Self.hostsLayer))
+        channel.post([
+            "type": "watch", "size": size.json, "decoders": DeviceDecoder.json, "anchors": true, "opened": .bool(opened),
+            "layer": .bool(Self.hostsLayer),
+        ])
     }
 
     override func join() {
@@ -165,7 +168,7 @@ public final class BrowserFeed: VideoFeed {
         }
         listener = sound
         channel.listen(sound)
-        channel.post(ToBrowserWindow.listen(selection, stream))
+        channel.post(["type": "listen", "selection": .uint(UInt64(selection)), "stream": .uint(UInt64(stream))])
     }
 
     public func mute() {
@@ -175,7 +178,7 @@ public final class BrowserFeed: VideoFeed {
         self.listener = nil
         channel.listen(nil)
         if joined, let selection = window.selection {
-            channel.post(ToBrowserWindow.listen(selection, nil))
+            channel.post(["type": "listen", "selection": .uint(UInt64(selection))])
         }
     }
 
@@ -276,10 +279,10 @@ public final class BrowserFeed: VideoFeed {
         }
         if case let .viewer(input) = event {
             guard takes(input) else { return }
-            channel.post(ToBrowserWindow.input(event), motion: input.isMotion)
+            channel.post(["type": "input", "input": event.json], motion: input.isMotion)
             if input.isPlainMove { return }
         } else {
-            channel.post(ToBrowserWindow.input(event))
+            channel.post(["type": "input", "input": event.json])
         }
         touches += 1
         switch event {
@@ -420,36 +423,4 @@ public final class BrowserFeed: VideoFeed {
             icons = kept
         }
     }
-}
-
-private enum ToBrowserWindow: Encodable {
-    case watch(VideoSize, decoders: [DeviceDecoder], opened: Bool, layer: Bool)
-    case size(VideoSize)
-    case input(BrowserInput)
-    case listen(UInt32, UInt32?)
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: Field.self)
-        switch self {
-        case let .watch(size, decoders, opened, layer):
-            try container.encode("watch", forKey: .type)
-            try container.encode(size, forKey: .size)
-            try container.encode(decoders, forKey: .decoders)
-            try container.encode(true, forKey: .anchors)
-            try container.encode(opened, forKey: .opened)
-            try container.encode(layer, forKey: .layer)
-        case let .size(size):
-            try container.encode("size", forKey: .type)
-            try container.encode(size, forKey: .size)
-        case let .listen(selection, stream):
-            try container.encode("listen", forKey: .type)
-            try container.encode(selection, forKey: .selection)
-            try container.encodeIfPresent(stream, forKey: .stream)
-        case let .input(input):
-            try container.encode("input", forKey: .type)
-            try container.encode(input, forKey: .input)
-        }
-    }
-
-    private enum Field: String, CodingKey { case type, size, input, decoders, anchors, opened, layer, selection, stream }
 }

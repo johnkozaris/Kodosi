@@ -31,17 +31,12 @@ public struct SessionStart: Equatable, Sendable {
         self.size = size
     }
 
-    public var fields: [String: JSONValue] {
-        var fields: [String: JSONValue] = [:]
-        let words = [
-            ("name", name), ("projectId", projectId), ("workingDir", directory), ("computer", computer), ("command", command), ("like", like),
-            ("prompt", prompt), ("branch", branch), ("worktrees", worktrees),
+    public var json: JSONValue {
+        [
+            "name": name.map(JSONValue.string), "projectId": projectId.map(JSONValue.string), "workingDir": directory.map(JSONValue.string),
+            "computer": computer.map(JSONValue.string), "command": command.map(JSONValue.string), "like": like.map(JSONValue.string),
+            "prompt": prompt.map(JSONValue.string), "branch": branch.map(JSONValue.string), "worktrees": worktrees.map(JSONValue.string),
+            "agent": agent?.json, "size": size,
         ]
-        for case let (key, value?) in words {
-            fields[key] = .string(value)
-        }
-        fields["agent"] = agent?.json
-        fields["size"] = size
-        return fields
     }
 }

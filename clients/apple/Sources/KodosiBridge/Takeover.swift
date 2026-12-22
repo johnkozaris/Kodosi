@@ -243,9 +243,7 @@ package final class Takeover {
                 _ = try await preview.read.value
                 try Task.checkCancellation()
             }
-            var fields = ["words": JSONValue.string(text)]
-            fields["previous"] = last?.previous
-            let read = try await control.liveRequest(self, "liveRead", fields: fields)
+            let read = try await control.liveRequest(self, "liveRead", fields: ["words": .string(text), "previous": last?.previous])
             guard quiet else { return }
             guard expires > .now, read.result == nil || read.result == "observed" else { return feedback = .notConfirmed }
             guard let controls = read.controls, let first = controls.first else {

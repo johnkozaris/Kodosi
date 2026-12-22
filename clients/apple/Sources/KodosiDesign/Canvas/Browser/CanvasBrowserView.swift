@@ -282,10 +282,7 @@ public struct CanvasBrowserView: View {
     }
 
     private var tabs: [BrowserWindow.Tab] {
-        if !feed.window.tabs.isEmpty {
-            return feed.window.tabs
-        }
-        return browser.tabs.map { BrowserWindow.Tab(id: $0.id, title: $0.title, address: $0.url, active: $0.active, loading: false) }
+        feed.window.tabs.isEmpty ? browser.windowTabs : feed.window.tabs
     }
 
     private var tabStrip: some View {

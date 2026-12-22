@@ -7,26 +7,13 @@ public struct CanvasScreen: Decodable, Equatable, Sendable {
 }
 
 public struct Canvas: Decodable, Equatable, Sendable {
-    public let items: [CanvasItem]
+    @OrEmpty public private(set) var items: [CanvasItem]
     public let browser: CanvasBrowser?
     public let screen: CanvasScreen?
     public let desktopRevision: UInt64?
     public let open: CanvasOpen?
     public let change: CanvasOpen?
-    public let home: String
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        items = try container.decodeIfPresent([CanvasItem].self, forKey: .items) ?? []
-        browser = try container.decodeIfPresent(CanvasBrowser.self, forKey: .browser)
-        screen = try container.decodeIfPresent(CanvasScreen.self, forKey: .screen)
-        desktopRevision = try container.decodeIfPresent(UInt64.self, forKey: .desktopRevision)
-        open = try container.decodeIfPresent(CanvasOpen.self, forKey: .open)
-        change = try container.decodeIfPresent(CanvasOpen.self, forKey: .change)
-        home = try container.decodeIfPresent(String.self, forKey: .home) ?? ""
-    }
-
-    private enum CodingKeys: String, CodingKey { case items, browser, screen, desktopRevision, open, change, home }
+    @OrEmpty public private(set) var home: String
 
     public var shown: [CanvasShown] {
         items.map(CanvasShown.item) + (browser.map { [CanvasShown.browser($0)] } ?? []) + (screen == nil ? [] : [.screen])
@@ -142,50 +129,24 @@ public struct CanvasItem: Decodable, Equatable, Identifiable, Sendable {
     public enum View: String, Decodable, Sendable { case docx, xlsx, pptx, pdf, text }
 
     public let key: String
-    public let filePath: String
+    /// Where the file is, if it moved.
+    private let recoveredPath: String?
     public let name: String
     public let kind: Kind
-    public let hasPreview: Bool
+    @OrEmpty public private(set) var hasPreview: Bool
     public let view: View?
     public let revision: UInt64
     public let bytes: UInt64
     public let changed: UInt64
-    public let missing: Bool
+    @OrEmpty public private(set) var missing: Bool
 
     public var id: String {
         key
     }
 
-    public init(key: String, name: String, kind: Kind, view: View? = nil, revision: UInt64, bytes: UInt64, changed: UInt64,
-                missing: Bool = false)
-    {
-        self.key = key
-        filePath = key
-        self.name = name
-        self.kind = kind
-        hasPreview = false
-        self.view = view
-        self.revision = revision
-        self.bytes = bytes
-        self.changed = changed
-        self.missing = missing
+    public var filePath: String {
+        recoveredPath ?? key
     }
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        key = try container.decode(String.self, forKey: .key)
-        filePath = try container.decodeIfPresent(String.self, forKey: .recoveredPath) ?? key
-        name = try container.decode(String.self, forKey: .name)
-        kind = try container.decode(Kind.self, forKey: .kind)
-        hasPreview = try container.decodeIfPresent(Bool.self, forKey: .hasPreview) ?? false
-        view = try container.decodeIfPresent(View.self, forKey: .view)
-        revision = try container.decode(UInt64.self, forKey: .revision)
-        bytes = try container.decode(UInt64.self, forKey: .bytes)
-        changed = try container.decode(UInt64.self, forKey: .changed)
-        missing = try container.decodeIfPresent(Bool.self, forKey: .missing) ?? false
-    }
-
-    private enum CodingKeys: String, CodingKey { case key, recoveredPath, name, kind, hasPreview, view, revision, bytes, changed, missing }
 }
 
 public struct CanvasBrowser: Decodable, Equatable, Sendable {
@@ -193,29 +154,20 @@ public struct CanvasBrowser: Decodable, Equatable, Sendable {
 
     public let state: State
     public let changed: UInt64
-    public let tabs: [BrowserTab]
+    @OrEmpty public private(set) var tabs: [BrowserTab]
     public let getting: Int?
     public let doing: BrowserDoing?
     public let highlight: BrowserHighlight?
     public let problem: String?
-    public let ownSignIns: Bool
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        state = try container.decode(State.self, forKey: .state)
-        changed = try container.decode(UInt64.self, forKey: .changed)
-        tabs = try container.decodeIfPresent([BrowserTab].self, forKey: .tabs) ?? []
-        getting = try container.decodeIfPresent(Int.self, forKey: .getting)
-        doing = try container.decodeIfPresent(BrowserDoing.self, forKey: .doing)
-        highlight = try container.decodeIfPresent(BrowserHighlight.self, forKey: .highlight)
-        problem = try container.decodeIfPresent(String.self, forKey: .problem)
-        ownSignIns = try container.decodeIfPresent(Bool.self, forKey: .ownSignIns) ?? false
-    }
-
-    private enum CodingKeys: String, CodingKey { case state, changed, tabs, getting, doing, highlight, problem, ownSignIns }
+    @OrEmpty public private(set) var ownSignIns: Bool
 
     public var activeTab: BrowserTab? {
         tabs.first(where: \.active)
+    }
+
+    /// The tabs as the browser's own window lists them, for as long as it has not said so itself.
+    public var windowTabs: [BrowserWindow.Tab] {
+        tabs.map { BrowserWindow.Tab(id: $0.id, title: $0.title, address: $0.url, active: $0.active, loading: false, blocked: 0) }
     }
 }
 
@@ -263,13 +215,11 @@ enum BrowserMessage: Decodable, Sendable {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if container.contains(.motion) {
-            self = try .motion(container.decode([BrowserWindow.Pointer].self, forKey: .motion))
+            self = try .motion(container(.motion))
         } else {
             self = try .snapshot(
                 BrowserWindow(from: decoder),
-                pointers: container.decode([BrowserWindow.Pointer].self, forKey: .pointers),
-                copied: container.decodeIfPresent(String.self, forKey: .copied),
-                icons: container.decodeIfPresent([String: String].self, forKey: .icons) ?? [:],
+                pointers: container(.pointers), copied: container.ifPresent(.copied), icons: container.orEmpty(.icons),
             )
         }
     }
@@ -347,14 +297,11 @@ public struct BrowserWindow: Decodable, Equatable, Sendable {
         }
     }
 
-    public struct Adblock: Decodable, Equatable, Sendable {
+    public struct Adblock: HasEmpty, Sendable {
         public let enabled: Bool
         public let paused: Bool
 
-        public init(enabled: Bool = true, paused: Bool = false) {
-            self.enabled = enabled
-            self.paused = paused
-        }
+        public static let empty = Adblock(enabled: true, paused: false)
     }
 
     public struct Tab: Decodable, Equatable, Identifiable, Sendable {
@@ -363,69 +310,27 @@ public struct BrowserWindow: Decodable, Equatable, Sendable {
         public let address: String
         public let active: Bool
         public let loading: Bool
-        public let blocked: Int
-
-        public init(id: String, title: String, address: String, active: Bool, loading: Bool, blocked: Int = 0) {
-            self.id = id
-            self.title = title
-            self.address = address
-            self.active = active
-            self.loading = loading
-            self.blocked = blocked
-        }
-
-        public init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            id = try container.decode(String.self, forKey: .id)
-            title = try container.decode(String.self, forKey: .title)
-            address = try container.decode(String.self, forKey: .address)
-            active = try container.decode(Bool.self, forKey: .active)
-            loading = try container.decode(Bool.self, forKey: .loading)
-            blocked = try container.decodeIfPresent(Int.self, forKey: .blocked) ?? 0
-        }
-
-        private enum CodingKeys: String, CodingKey { case id, title, address, active, loading, blocked }
+        @OrEmpty public private(set) var blocked: Int
     }
 
-    public var tabs: [Tab] = []
-    public var selection: UInt32?
-    public var width = 0
-    public var height = 0
-    public var shape = ""
-    public var menu: Menu?
-    public var dialog: Dialog?
-    public var chooser: Chooser?
-    public var downloads: [Download] = []
-    public var layer: UInt32?
-    public var adblock = Adblock()
+    @OrEmpty public private(set) var tabs: [Tab] = []
+    public internal(set) var selection: UInt32?
+    public private(set) var width = 0
+    public private(set) var height = 0
+    public private(set) var shape = ""
+    public internal(set) var menu: Menu?
+    public internal(set) var dialog: Dialog?
+    public internal(set) var chooser: Chooser?
+    @OrEmpty public private(set) var downloads: [Download] = []
+    public private(set) var layer: UInt32?
+    @OrEmpty public private(set) var adblock: Adblock = .empty
 
     public var size: CGSize {
         CGSize(width: width, height: height)
     }
-
-    public init() {}
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        tabs = try container.decodeIfPresent([Tab].self, forKey: .tabs) ?? []
-        selection = try container.decodeIfPresent(UInt32.self, forKey: .selection)
-        width = try container.decode(Int.self, forKey: .width)
-        height = try container.decode(Int.self, forKey: .height)
-        shape = try container.decode(String.self, forKey: .shape)
-        menu = try container.decodeIfPresent(Menu.self, forKey: .menu)
-        dialog = try container.decodeIfPresent(Dialog.self, forKey: .dialog)
-        chooser = try container.decodeIfPresent(Chooser.self, forKey: .chooser)
-        downloads = try container.decodeIfPresent([Download].self, forKey: .downloads) ?? []
-        layer = try container.decodeIfPresent(UInt32.self, forKey: .layer)
-        adblock = try container.decodeIfPresent(Adblock.self, forKey: .adblock) ?? Adblock()
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case tabs, selection, width, height, shape, menu, dialog, chooser, downloads, layer, adblock
-    }
 }
 
-public enum BrowserInput: Encodable, Equatable, Sendable {
+public enum BrowserInput: Equatable, Sendable {
     case viewer(ViewerInput)
     case cancelInput
     case open(String)
@@ -439,60 +344,24 @@ public enum BrowserInput: Encodable, Equatable, Sendable {
     case files([String], chooser: String)
     case adblock(enabled: Bool, site: Bool)
 
-    public func encode(to encoder: any Encoder) throws {
-        if case let .viewer(input) = self {
-            try input.encode(to: encoder)
-            return
-        }
-        var container = encoder.container(keyedBy: Field.self)
+    var json: JSONValue {
         switch self {
-        case .viewer:
-            break
-        case .cancelInput:
-            try container.encode("cancelInput", forKey: .kind)
-        case let .open(address):
-            try container.encode("open", forKey: .kind)
-            try container.encode(address, forKey: .address)
-        case .back:
-            try container.encode("back", forKey: .kind)
-        case .forward:
-            try container.encode("forward", forKey: .kind)
-        case .reload:
-            try container.encode("reload", forKey: .kind)
-        case let .tab(id):
-            try container.encode("tab", forKey: .kind)
-            try container.encode(id, forKey: .id)
-        case .newTab:
-            try container.encode("newTab", forKey: .kind)
-        case let .closeTab(id):
-            try container.encode("closeTab", forKey: .kind)
-            try container.encode(id, forKey: .id)
-        case let .choose(menu, choice):
-            try container.encode("choose", forKey: .kind)
-            try container.encode(menu, forKey: .menu)
-            try container.encodeIfPresent(choice, forKey: .choice)
-        case let .paste(menu, text):
-            try container.encode("paste", forKey: .kind)
-            try container.encode(menu, forKey: .menu)
-            try container.encode(text, forKey: .text)
+        case let .viewer(input): input.json
+        case .cancelInput: ["kind": "cancelInput"]
+        case let .open(address): ["kind": "open", "address": .string(address)]
+        case .back: ["kind": "back"]
+        case .forward: ["kind": "forward"]
+        case .reload: ["kind": "reload"]
+        case let .tab(id): ["kind": "tab", "id": .string(id)]
+        case .newTab: ["kind": "newTab"]
+        case let .closeTab(id): ["kind": "closeTab", "id": .string(id)]
+        case let .choose(menu, choice): ["kind": "choose", "menu": .int(Int64(menu)), "choice": choice.map { .int(Int64($0)) }]
+        case let .paste(menu, text): ["kind": "paste", "menu": .int(Int64(menu)), "text": .string(text)]
         case let .dialog(id, accept, text):
-            try container.encode(id, forKey: .id)
-            try container.encode("dialog", forKey: .kind)
-            try container.encode(accept, forKey: .accept)
-            try container.encodeIfPresent(text, forKey: .text)
-        case let .files(paths, chooser):
-            try container.encode(chooser, forKey: .chooser)
-            try container.encode("files", forKey: .kind)
-            try container.encode(paths, forKey: .paths)
-        case let .adblock(enabled, site):
-            try container.encode("adblock", forKey: .kind)
-            try container.encode(enabled, forKey: .enabled)
-            try container.encode(site, forKey: .site)
+            ["kind": "dialog", "id": .string(id), "accept": .bool(accept), "text": text.map(JSONValue.string)]
+        case let .files(paths, chooser): ["kind": "files", "paths": .strings(paths), "chooser": .string(chooser)]
+        case let .adblock(enabled, site): ["kind": "adblock", "enabled": .bool(enabled), "site": .bool(site)]
         }
-    }
-
-    private enum Field: String, CodingKey {
-        case kind, text, address, id, menu, choice, accept, paths, chooser, enabled, site
     }
 }
 
@@ -501,7 +370,7 @@ public enum BrowserAct: Equatable, Sendable {
 
     var json: JSONValue {
         switch self {
-        case .wake: .object(["do": .string("wake")])
+        case .wake: ["do": "wake"]
         }
     }
 }

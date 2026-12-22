@@ -39,16 +39,14 @@ public final class SpeechAccount {
             let name = event.string("voice") ?? ""
             voice = name.isEmpty ? "Emma" : name
             if changed { closeStreams() }
-        } else if event.type == "speech.frame", let id = event.string("stream"),
-                  case let .object(frame) = event.payload["frame"]
-        {
+        } else if event.type == "speech.frame", let id = event.string("stream"), let frame = event.payload["frame"] {
             streams[id]?.receive(frame)
         }
     }
 
     public func save(enabled: Bool, key: String, region: String, voice: String, remove: Bool = false) async throws {
         guard let commands else { throw RuntimeError.unavailable }
-        var fields: [String: JSONValue] = [
+        var fields: JSONValue = [
             "revision": .uint(revision), "enabled": .bool(enabled), "region": .string(region),
             "voice": .string(voice.isEmpty ? "Emma" : voice), "remove": .bool(remove),
         ]
@@ -81,7 +79,7 @@ public final class SpeechStream {
     private let commands: CommandSink
     private let revision: UInt64
     private let account: CommandSink.Account
-    private let source: [String: JSONValue]
+    private let source: JSONValue
     private let frames: AsyncStream<JSONValue>
     private nonisolated let feed: AsyncStream<JSONValue>.Continuation
     private nonisolated let queued = Mutex((count: 0, flushed: false))
@@ -93,7 +91,7 @@ public final class SpeechStream {
     public var onAudio: ((Data) -> Void)?
     public var onClose: ((any Error?) -> Void)?
 
-    public init(revision: UInt64, source: [String: JSONValue]) throws {
+    public init(revision: UInt64, source: JSONValue) throws {
         let owner = SpeechAccount.shared
         guard let commands = owner.commands, owner.active == revision else { throw RuntimeError.accountChanged }
         self.commands = commands
@@ -115,7 +113,7 @@ public final class SpeechStream {
         SpeechAccount.shared.streams[id] = self
         do {
             _ = try await commands.request("speech.open", [
-                "revision": .uint(revision), "stream": .string(id), "source": .object(source),
+                "revision": .uint(revision), "stream": .string(id), "source": source,
             ])
             try Task.checkCancellation()
             if let closed { return try closed.get() }
@@ -136,7 +134,7 @@ public final class SpeechStream {
                     return
                 }
             }
-            let finish = JSONValue.object(["kind": .string("finish")])
+            let finish = JSONValue.object(["kind": "finish"])
             if await !(Self.post(finish, to: id, commands: commands, account: account)), !Task.isCancelled {
                 await self?.failed()
             }
@@ -144,7 +142,7 @@ public final class SpeechStream {
     }
 
     private nonisolated static func post(_ frame: JSONValue, to id: String, commands: CommandSink, account: CommandSink.Account) async -> Bool {
-        let fields = ["stream": JSONValue.string(id), "feed": frame]
+        let fields: JSONValue = ["stream": .string(id), "feed": frame]
         for delay in [0, 5, 10, 20, 40, 80, 160] {
             if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
             guard !Task.isCancelled else { return false }
@@ -156,7 +154,7 @@ public final class SpeechStream {
 
     public nonisolated func audio(_ data: Data) throws {
         guard !data.isEmpty else { return }
-        let frame = JSONValue.object(["kind": .string("audio"), "data": .string(data.base64EncodedString())])
+        let frame = JSONValue.object(["kind": "audio", "data": .string(data.base64EncodedString())])
         try queued.withLock { pending in
             guard pending.count < 64, case .enqueued = feed.yield(frame) else { throw RuntimeError.unavailable }
             pending.count += 1
@@ -166,7 +164,7 @@ public final class SpeechStream {
 
     public func flush() {
         queued.withLock { pending in
-            guard !pending.flushed, case .enqueued = feed.yield(.object(["kind": .string("flush")])) else { return }
+            guard !pending.flushed, case .enqueued = feed.yield(["kind": "flush"]) else { return }
             pending.count += 1
             pending.flushed = true
         }
@@ -209,11 +207,11 @@ public final class SpeechStream {
         close(error)
         Task.detached(priority: .userInitiated) { [id, commands, account] in
             await writer?.value
-            _ = await Self.post(.object(["kind": .string("cancel")]), to: id, commands: commands, account: account)
+            _ = await Self.post(["kind": "cancel"], to: id, commands: commands, account: account)
         }
     }
 
-    fileprivate func receive(_ frame: [String: JSONValue]) {
+    fileprivate func receive(_ frame: JSONValue) {
         switch frame["kind"]?.stringValue {
         case "words":
             guard let text = frame["text"]?.stringValue, let settled = frame["settled"]?.boolValue,

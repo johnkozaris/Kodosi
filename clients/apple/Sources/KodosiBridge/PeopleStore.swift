@@ -34,7 +34,7 @@ public final class PeopleStore {
         guard expected.projectId == nil, current?.status != .offline,
               users.subtracting(expected.people).isSubset(of: eligibleFriendIds) else { throw RuntimeError.unavailable }
         try await commands.share("session.share", expected: expected, current: current, fields: [
-            "userIds": .array(users.sorted().map(JSONValue.string)),
+            "userIds": .strings(users.sorted()),
         ])
     }
 
@@ -163,10 +163,12 @@ public final class PeopleStore {
         act("friends.verify", on: friend.handle, ["invite": .string(invite)])
     }
 
-    private func act(_ type: String, on handle: String, _ fields: [String: JSONValue] = [:]) {
+    private func act(_ type: String, on handle: String, _ fields: JSONValue = [:]) {
         let person = handle.lowercased()
         guard inFlight.insert(person).inserted else { return }
-        commands.perform(type, fields.merging(["username": .string(handle)]) { given, _ in given }) { [weak self] in
+        var fields = fields
+        fields["username"] = .string(handle)
+        commands.perform(type, fields) { [weak self] in
             self?.inFlight.remove(person)
         }
     }

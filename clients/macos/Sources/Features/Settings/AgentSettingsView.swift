@@ -134,7 +134,7 @@ struct AgentSettingsView: View {
                 loading = false
             }
         }
-        var fields: [String: JSONValue] = ["provider": .string(provider.rawValue)]
+        var fields: JSONValue = ["provider": .string(provider.rawValue)]
         if let directory {
             fields["workingDirectory"] = .string(directory)
         }

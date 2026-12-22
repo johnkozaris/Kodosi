@@ -61,11 +61,13 @@ public final class ScreenFeed: VideoFeed {
     }
 
     override func resize(to size: VideoSize) {
-        channel.post(ToScreen.size(size))
+        channel.post(["type": "size", "size": size.json])
     }
 
     override func watch(_ size: VideoSize, opened: Bool) {
-        channel.post(ToScreen.watch(size, decoders: DeviceDecoder.here, opened: opened, commandKey: true))
+        channel.post([
+            "type": "watch", "size": size.json, "decoders": DeviceDecoder.json, "anchors": true, "opened": .bool(opened), "commandKey": true,
+        ])
     }
 
     func beginWindow() {
@@ -180,7 +182,8 @@ public final class ScreenFeed: VideoFeed {
             aiming = CGPoint(x: x, y: y)
             if event == .mousePressed { windowClicks += 1 }
         }
-        channel.post(ToScreen.input(input, generation: window ? authorized : nil), motion: input.isMotion)
+        let generation = window ? authorized.map(JSONValue.uint) : nil
+        channel.post(["type": generation == nil ? "input" : "windowInput", "generation": generation, "input": input.json], motion: input.isMotion)
         if !input.isPlainMove {
             sendSize()
         }
@@ -188,7 +191,7 @@ public final class ScreenFeed: VideoFeed {
 
     public func paste(_ text: String) {
         guard !window, canControl, ViewerInput.canPaste(text) else { return }
-        channel.post(ToScreen.paste(text))
+        channel.post(["type": "paste", "text": .string(text)])
         sendSize()
     }
 
@@ -236,7 +239,7 @@ public final class ScreenFeed: VideoFeed {
 
     public func show(_ source: ScreenSource) {
         guard !window else { return }
-        channel.post(ToScreen.show(source))
+        channel.post(["type": "show", "source": source.json])
     }
 
     public func placement(in view: CGSize) -> VideoPlacement? {
@@ -322,7 +325,10 @@ public final class ScreenFeed: VideoFeed {
         looking = nil
         sentLook = look
         lookSent = now
-        channel.post(ToScreen.look(look, of: source, claim: claim))
+        let region = look.map { look -> JSONValue in
+            ["x": .double(look.minX), "y": .double(look.minY), "width": .double(look.width), "height": .double(look.height)]
+        }
+        channel.post(["type": "look", "source": source.json, "region": region ?? .null, "claim": .bool(claim)])
     }
 
     private func take(_ heard: VideoChannel<ScreenMessage>.Heard, copied: (String) -> Void) {
@@ -427,61 +433,5 @@ public final class ScreenFeed: VideoFeed {
                 }
             }
         }
-    }
-}
-
-private enum ToScreen: Encodable {
-    case watch(VideoSize, decoders: [DeviceDecoder], opened: Bool, commandKey: Bool)
-    case size(VideoSize)
-    case input(ViewerInput, generation: UInt64?)
-    case show(ScreenSource)
-    case look(CGRect?, of: ScreenSource, claim: Bool)
-    case paste(String)
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: Field.self)
-        switch self {
-        case let .watch(size, decoders, opened, commandKey):
-            try container.encode("watch", forKey: .type)
-            try container.encode(size, forKey: .size)
-            try container.encode(decoders, forKey: .decoders)
-            try container.encode(true, forKey: .anchors)
-            try container.encode(opened, forKey: .opened)
-            try container.encode(commandKey, forKey: .commandKey)
-        case let .size(size):
-            try container.encode("size", forKey: .type)
-            try container.encode(size, forKey: .size)
-        case let .input(input, generation):
-            try container.encode(generation == nil ? "input" : "windowInput", forKey: .type)
-            try container.encodeIfPresent(generation, forKey: .generation)
-            try container.encode(input, forKey: .input)
-        case let .show(source):
-            try container.encode("show", forKey: .type)
-            try container.encode(source, forKey: .source)
-        case let .look(look, source, claim):
-            try container.encode(claim, forKey: .claim)
-            try container.encode("look", forKey: .type)
-            try container.encode(source, forKey: .source)
-            try container.encode(look.map(Region.init), forKey: .region)
-        case let .paste(text):
-            try container.encode("paste", forKey: .type)
-            try container.encode(text, forKey: .text)
-        }
-    }
-
-    private enum Field: String, CodingKey { case type, size, decoders, anchors, opened, commandKey, input, generation, source, region, claim, text }
-}
-
-private struct Region: Encodable {
-    let x: Double
-    let y: Double
-    let width: Double
-    let height: Double
-
-    init(_ rect: CGRect) {
-        x = rect.minX
-        y = rect.minY
-        width = rect.width
-        height = rect.height
     }
 }

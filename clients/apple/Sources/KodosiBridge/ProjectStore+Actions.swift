@@ -16,7 +16,7 @@ public extension ProjectStore {
         state.failure = nil
         state.followsLatest = true
         commands.request("project.act", [
-            "requestId": .string(id), "projectId": .string(projectId), "action": .object(ProjectAction.post(text)),
+            "requestId": .string(id), "projectId": .string(projectId), "action": ProjectAction.post(text),
         ]) { [weak state] result in
             guard let state, state.pendingPost?.id == id else { return }
             switch result {
@@ -44,11 +44,11 @@ public extension ProjectStore {
     }
 
     func delete(_ message: ProjectMessage, in projectId: String) async throws {
-        try await act(projectId, ProjectAction.deleteMessage(message.id))
+        try await act(projectId, ["type": "deleteMessage", "messageId": .string(message.id)])
     }
 
     func clearConversation(_ projectId: String) async throws {
-        try await act(projectId, ProjectAction.clearConversation)
+        try await act(projectId, ["type": "clearConversation"])
     }
 
     func update(_ task: ProjectTask, in projectId: String, change: ProjectTaskChange, note: String? = nil) async throws {
@@ -61,7 +61,7 @@ public extension ProjectStore {
 
     func addRepository(_ address: String, to projectId: String) async throws {
         guard !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        try await act(projectId, ProjectAction.addRepository(address))
+        try await act(projectId, ["type": "addRepository", "url": .string(address.trimmingCharacters(in: .whitespacesAndNewlines))])
     }
 
     func loadIssues(_ repositoryId: String, in projectId: String) async {
@@ -73,7 +73,7 @@ public extension ProjectStore {
         list.request = request
         state.issues[repositoryId] = list
         do {
-            let reply = try await act(projectId, ProjectAction.issues(repositoryId))
+            let reply = try await act(projectId, ["type": "issues", "repositoryId": .string(repositoryId)])
             guard reply.string("repositoryId") == repositoryId else { throw RuntimeError.unavailable }
             list.entries = try reply.value("issues")
         } catch {
@@ -85,7 +85,7 @@ public extension ProjectStore {
     }
 
     func importIssue(_ number: UInt64, from repositoryId: String, in projectId: String) async throws {
-        try await act(projectId, ProjectAction.importIssue(repositoryId: repositoryId, number: number))
+        try await act(projectId, ["type": "importIssue", "repositoryId": .string(repositoryId), "number": .uint(number)])
     }
 
     func create(name: String, inviting friends: [String]) async throws -> String {

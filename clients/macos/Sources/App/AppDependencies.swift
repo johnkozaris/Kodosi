@@ -425,9 +425,9 @@ final class AppDependencies: AppCore {
             name: name, directory: directory, computer: computer, projectId: projectId, command: command, agent: agent, like: like,
             prompt: prompt, branch: branch, worktrees: branch == nil ? nil : settings.branchFolder,
             size: startSize(computer: computer, projectId: projectId),
-        ).fields
+        ).json
         if let resume {
-            fields["resume"] = .object(["provider": .string(resume.provider.rawValue), "nativeConversationId": .string(resume.nativeConversationId)])
+            fields["resume"] = ["provider": .string(resume.provider.rawValue), "nativeConversationId": .string(resume.nativeConversationId)]
         }
         let created = try await commands.request("session.create", fields)
         if computer == nil {

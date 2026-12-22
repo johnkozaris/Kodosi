@@ -235,8 +235,8 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
         }
     }
 
-    func post(_ message: some Encodable, motion: Bool = false) {
-        guard let body = try? JSONEncoder().encode(message) else { return }
+    func post(_ message: JSONValue, motion: Bool = false) {
+        guard let body = message.encoded() else { return }
         state.withLock { $0.playback }?.link.send(Data([0]) + body, motion: motion)
     }
 
@@ -274,18 +274,15 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
     }
 }
 
-struct DeviceDecoder: Encodable {
-    static let here = [
-        DeviceDecoder(codec: "h264", hardware: VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)),
-        DeviceDecoder(codec: "hevc", hardware: VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)),
+/// What this device decodes.
+enum DeviceDecoder {
+    static let json: JSONValue = [
+        ["codec": "h264", "hardware": .bool(VTIsHardwareDecodeSupported(kCMVideoCodecType_H264)), "detail": true],
+        ["codec": "hevc", "hardware": .bool(VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)), "detail": true],
     ]
-
-    let codec: String
-    let hardware: Bool
-    let detail = true
 }
 
-struct VideoSize: Encodable, Equatable {
+struct VideoSize: Equatable {
     let width: Int
     let height: Int
     let scale: Double
@@ -295,4 +292,6 @@ struct VideoSize: Encodable, Equatable {
         height = Int(size.height)
         self.scale = Double(hot ? max(1, scale / 2) : scale)
     }
+
+    var json: JSONValue { ["width": .int(Int64(width)), "height": .int(Int64(height)), "scale": .double(scale)] }
 }

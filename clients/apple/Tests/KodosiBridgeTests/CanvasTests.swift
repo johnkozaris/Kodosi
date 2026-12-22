@@ -38,7 +38,13 @@ func canvasTerminal(canvas: [String: JSONValue]?, remote: Bool = false, override
     return try JSONDecoder().decode(RuntimeSession.self, from: JSONEncoder().encode(fields))
 }
 
-private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: .document, view: .text, revision: 1, bytes: 4, changed: 1)
+func canvasFile(_ name: String) throws -> CanvasItem {
+    let fields: JSONValue = [
+        "key": .string(name), "name": .string(name), "kind": "document", "view": "text",
+        "revision": .uint(1), "bytes": .uint(4), "changed": .uint(1),
+    ]
+    return try fields.decode(as: CanvasItem.self)
+}
 
 @Test func `Notes rejects a stale chat recipient`() throws {
     func chat(_ changes: [String: JSONValue]) throws -> RuntimeSession {
@@ -82,7 +88,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
     #expect(canvas.shown(by: tool)?.key == key)
     #expect(canvas.shown(key)?.key == key)
     #expect(canvas.items.first?.filePath == "/saved/page.html")
-    #expect(canvasNotes.filePath == canvasNotes.key)
+    #expect(try canvasFile("notes.txt").filePath == "notes.txt")
 }
 
 @Test func `editing an agent mention preserves the rest of the draft`() throws {
@@ -116,6 +122,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
         return 0
     }
     let store = canvasStore(commands: commands)
+    let canvasNotes = try canvasFile("notes.txt")
     let session = "01992e43-53db-7040-8e02-f6ebf4149b28"
     let closed = Task { try await store.content(of: canvasNotes, in: session) }
     let cancelled = try await log.next("canvas.request")
@@ -172,7 +179,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
         return 0
     }
     let store = canvasStore(commands: commands)
-    let link = store.document(canvasNotes, in: "01992e43-53db-7040-8e02-f6ebf4149b28")
+    let link = try store.document(canvasFile("notes.txt"), in: "01992e43-53db-7040-8e02-f6ebf4149b28")
     defer { link.close() }
     let frames = Mutex<[Data]>([])
     link.onFrame = { frame in frames.withLock { $0.append(frame) } }
@@ -209,8 +216,8 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
         return 0
     }
     let store = canvasStore(commands: commands)
-    let open = store.document(canvasNotes, in: "01992e43-53db-7040-8e02-f6ebf4149b28")
-    let waiting = store.document(canvasNotes, in: "01992e43-53db-7040-8e02-f6ebf4149b29")
+    let open = try store.document(canvasFile("notes.txt"), in: "01992e43-53db-7040-8e02-f6ebf4149b28")
+    let waiting = try store.document(canvasFile("notes.txt"), in: "01992e43-53db-7040-8e02-f6ebf4149b29")
     defer {
         open.close()
         waiting.close()

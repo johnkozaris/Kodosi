@@ -462,7 +462,7 @@ public final class CanvasStore {
             return
         }
         try await open(.screen, of: session) {
-            _ = try await self.ask(session.id, .object(["type": .string("showScreen")]))
+            _ = try await self.ask(session.id, ["type": "showScreen"])
         }
     }
 
@@ -478,7 +478,7 @@ public final class CanvasStore {
     }
 
     public func act(_ act: BrowserAct, in session: String) async throws {
-        _ = try await ask(session, .object(["type": .string("act"), "action": act.json]))
+        _ = try await ask(session, ["type": "act", "action": act.json])
     }
 
     public func attach(_ file: URL, in session: String) async throws {
@@ -501,7 +501,7 @@ public final class CanvasStore {
     }
 
     public func remove(_ keys: [String], in session: String) async throws {
-        _ = try await ask(session, .object(["type": .string("remove"), "keys": .array(keys.map(JSONValue.string))]))
+        _ = try await ask(session, ["type": "remove", "keys": .strings(keys)])
     }
 
     public func removeAll(in session: String) async throws {
@@ -509,7 +509,7 @@ public final class CanvasStore {
     }
 
     public func trash(_ item: CanvasItem, in session: String) async throws {
-        _ = try await ask(session, .object(["type": .string("trash"), "key": .string(item.key)]))
+        _ = try await ask(session, ["type": "trash", "key": .string(item.key)])
     }
 
     private func ask(_ session: String, _ request: JSONValue) async throws -> Answer {
@@ -525,7 +525,7 @@ public final class CanvasStore {
             while total.map({ UInt64(data.count) < $0 }) ?? true {
                 let offset = UInt64(data.count)
                 let answer = try await ask(item.session, .object([
-                    "type": .string("read"), "key": .string(item.key), "preview": .bool(item.preview),
+                    "type": "read", "key": .string(item.key), "preview": .bool(item.preview),
                     "revision": .uint(revision), "offset": .uint(offset),
                 ]))
                 try Task.checkCancellation()

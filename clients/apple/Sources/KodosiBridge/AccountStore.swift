@@ -263,7 +263,7 @@ public final class AccountStore {
         if let name = event.string("displayName") {
             displayName = name
         }
-        localDeviceEnrolled = event.payload["enrolled"] != .bool(false)
+        localDeviceEnrolled = event.payload["enrolled"] != false
         if localDeviceEnrolled {
             stage = .signedIn
         } else if case .trustingDevice = stage {
@@ -323,7 +323,7 @@ public final class AccountStore {
         askSignIn("auth.login.finish", ["url": .string(answer.absoluteString)])
     }
 
-    private func askSignIn(_ type: String, _ fields: [String: JSONValue]) {
+    private func askSignIn(_ type: String, _ fields: JSONValue) {
         commands.request(type, fields) { [weak self, attempt] result in
             guard let self, self.attempt == attempt, case let .failure(error) = result else { return }
             self.attempt = nil
@@ -376,7 +376,7 @@ public final class AccountStore {
     }
 
     /// Asks for one way to trust this device. What goes wrong shows in its place.
-    private func trust(_ way: DeviceTrust, by type: String, _ fields: [String: JSONValue] = [:],
+    private func trust(_ way: DeviceTrust, by type: String, _ fields: JSONValue = [:],
                        answered: @escaping (RuntimeEvent) -> Void = { _ in })
     {
         let attempt = UUID()

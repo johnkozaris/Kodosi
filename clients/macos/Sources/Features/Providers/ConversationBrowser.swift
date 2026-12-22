@@ -40,7 +40,7 @@ final class ConversationBrowser {
             nextCursor = nil
             clearPreview()
         }
-        var fields: [String: JSONValue] = [
+        var fields: JSONValue = [
             "provider": .string(provider.rawValue),
             "limit": .int(50), "maxBytes": .int(131_072),
         ]
@@ -94,7 +94,7 @@ final class ConversationBrowser {
         case .latest:
             end = nil
         }
-        var fields: [String: JSONValue] = [
+        var fields: JSONValue = [
             "provider": .string(selected.provider.rawValue),
             "workingDirectory": .string(selected.workingDirectory),
             "nativeConversationId": .string(selected.nativeConversationId),

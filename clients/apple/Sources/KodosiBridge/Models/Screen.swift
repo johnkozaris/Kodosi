@@ -21,7 +21,7 @@ public struct ScreenSources: Decodable, Equatable, Sendable {
     public init() {}
 }
 
-public enum ScreenSource: Codable, Hashable, Sendable {
+public enum ScreenSource: Decodable, Hashable, Sendable {
     case display(UInt32)
     case window(UInt32)
 
@@ -34,15 +34,10 @@ public enum ScreenSource: Codable, Hashable, Sendable {
         }
     }
 
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: Field.self)
+    var json: JSONValue {
         switch self {
-        case let .display(id):
-            try container.encode("display", forKey: .kind)
-            try container.encode(id, forKey: .id)
-        case let .window(id):
-            try container.encode("window", forKey: .kind)
-            try container.encode(id, forKey: .id)
+        case let .display(id): ["kind": "display", "id": .uint(UInt64(id))]
+        case let .window(id): ["kind": "window", "id": .uint(UInt64(id))]
         }
     }
 
@@ -191,9 +186,9 @@ enum ScreenMessage: Decodable, Sendable {
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if container.contains(.move) {
-            self = try .motion(container.decodeIfPresent(ScreenPointer.self, forKey: .move))
+            self = try .motion(container.ifPresent(.move))
         } else if container.contains(.windowMark) {
-            self = try .windowMark(container.decodeIfPresent(DesktopState.Marker.self, forKey: .windowMark))
+            self = try .windowMark(container.ifPresent(.windowMark))
         } else {
             self = try .state(ScreenState(from: decoder))
         }
@@ -201,7 +196,7 @@ enum ScreenMessage: Decodable, Sendable {
 }
 
 struct ScreenState: Decodable, Sendable {
-    struct Shape: Decodable, Sendable {
+    struct Shape: Decodable, Equatable, Sendable {
         let id: UInt64
         let png: String
         let x: Double
@@ -221,29 +216,12 @@ struct ScreenState: Decodable, Sendable {
     let width: Double
     let height: Double
     let pointer: ScreenPointer?
-    let shapes: [Shape]
+    @OrEmpty private(set) var shapes: [Shape]
     let access: ScreenAccess
     let away: ScreenAway?
     let control: Bool
     let generation: UInt64?
     let copied: String?
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        sources = try container.decodeIfPresent(ScreenSources.self, forKey: .sources)
-        source = try container.decodeIfPresent(ScreenSource.self, forKey: .source)
-        width = try container.decode(Double.self, forKey: .width)
-        height = try container.decode(Double.self, forKey: .height)
-        pointer = try container.decodeIfPresent(ScreenPointer.self, forKey: .pointer)
-        shapes = try container.decodeIfPresent([Shape].self, forKey: .shapes) ?? []
-        access = try container.decode(ScreenAccess.self, forKey: .access)
-        away = try? container.decodeIfPresent(ScreenAway.self, forKey: .away)
-        control = try container.decode(Bool.self, forKey: .control)
-        generation = try container.decodeIfPresent(UInt64.self, forKey: .generation)
-        copied = try container.decodeIfPresent(String.self, forKey: .copied)
-    }
-
-    private enum CodingKeys: String, CodingKey { case sources, source, width, height, pointer, shapes, access, away, control, generation, copied }
 }
 
 public struct ScreenSharing: Equatable, Sendable {

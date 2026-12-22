@@ -38,8 +38,7 @@ struct TerminalResizeContext {
             id: signpostID,
             "cols=\(viewport.columns) rows=\(viewport.rows)",
         )
-        let result = commandSink.sendTerminalResize(sessionId: sessionId, identity: identity)
-        let queued = CommandSink.didAcceptSynchronously(result)
+        let queued = CommandSink.didAcceptSynchronously(commandSink.send("session.resize", identity.fields(sessionId: sessionId)))
         if !queued { lastResize.reject(identity) }
         signposter.endInterval("resize.deliver", interval, "queued=\(queued ? 1 : 0, privacy: .public)")
         return queued

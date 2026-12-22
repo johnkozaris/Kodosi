@@ -329,7 +329,7 @@ final class CallListener {
     private func streaming(_ source: ListenSource, call: String, revision: UInt64, events: AsyncStream<ListenEvent>.Continuation) async throws -> ListenSession {
         func make(_ side: ListenSide) throws -> SpeechStream {
             let stream = try SpeechStream(revision: revision, source: [
-                "kind": .string("meeting"), "call": .string(call), "side": .string(side.rawValue),
+                "kind": "meeting", "call": .string(call), "side": .string(side.rawValue),
                 "languages": SpeechStream.languages,
             ])
             stream.onClose = { error in

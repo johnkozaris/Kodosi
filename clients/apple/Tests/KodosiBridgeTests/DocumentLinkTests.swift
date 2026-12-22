@@ -44,7 +44,7 @@ func opened(_ command: [String: Any], on commands: CommandSink, in links: Docume
         return 0
     }
     let store = canvasStore(commands: commands)
-    let link = store.document(CanvasItem(key: "draft", name: "draft", kind: .document, view: .text, revision: 1, bytes: 4, changed: 1), in: "session")
+    let link = try store.document(canvasFile("draft"), in: "session")
     defer { link.close() }
     let opening = Task { try await link.open() }
     let pipe = try await opened(log.next("document.open"), on: commands, in: store.links)
@@ -70,7 +70,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
         return 0
     }
     let store = canvasStore(commands: commands)
-    let link = store.document(CanvasItem(key: "draft", name: "draft", kind: .document, view: .text, revision: 1, bytes: 4, changed: 1), in: "session")
+    let link = try store.document(canvasFile("draft"), in: "session")
     defer { link.close() }
     nonisolated(unsafe) var news: [DocumentLink.News] = []
     link.onNews = { news.append($0) }

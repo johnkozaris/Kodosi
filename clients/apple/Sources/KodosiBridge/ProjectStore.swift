@@ -233,9 +233,9 @@ public final class ProjectStore {
     }
 
     @discardableResult
-    func act(_ projectId: String, _ action: [String: JSONValue]) async throws -> RuntimeEvent {
+    func act(_ projectId: String, _ action: JSONValue) async throws -> RuntimeEvent {
         guard let member = membership(projectId) else { throw RuntimeError.unavailable }
-        let reply = try await commands.request("project.act", ["projectId": .string(projectId), "action": .object(action)])
+        let reply = try await commands.request("project.act", ["projectId": .string(projectId), "action": action])
         guard memberships[projectId] === member else { throw CancellationError() }
         guard reply.string("projectId") == projectId else { throw RuntimeError.unavailable }
         return reply
@@ -248,12 +248,12 @@ public final class ProjectStore {
     private func receiveList(_ event: RuntimeEvent) throws {
         let received: [ProjectEntry] = try event.value("projects")
         let receivedInvitations: [ProjectInvitationEntry] = try event.value("invitations")
-        let truncated = event.payload["projectsTruncated"] == .bool(true)
+        let truncated = event.payload["projectsTruncated"] == true
         let present = Set(received.map(\.id))
         entries = received
         invitations = receivedInvitations
         listed = true
-        listTruncated = truncated || event.payload["invitationsTruncated"] == .bool(true)
+        listTruncated = truncated || event.payload["invitationsTruncated"] == true
         departed.subtract(present)
         if !truncated {
             forget(Set(memberships.keys).subtracting(present))

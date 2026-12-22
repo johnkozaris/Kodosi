@@ -193,20 +193,25 @@ public extension TerminalProcessFocusCoordinator {
     convenience init(commands: CommandSink) {
         self.init(
             sendFocus: { lease, requestId, returning, completion in
-                completion(CommandSink.didAcceptSynchronously(commands.sendTerminalFocus(
-                    sessionId: lease.sessionId, clientId: lease.subscriptionId,
-                    subscriptionGeneration: lease.subscriptionGeneration,
-                    requestId: requestId, expectedRuntimeIncarnationId: lease.runtimeIncarnationId,
-                    returning: returning,
-                )))
+                completion(CommandSink.didAcceptSynchronously(
+                    commands.send("session.focus", lease.fields(requestId, returning: returning)),
+                ))
             },
             sendBlur: { authority, completion in
-                completion(CommandSink.didAcceptSynchronously(commands.sendTerminalBlur(
-                    sessionId: authority.lease.sessionId, clientId: authority.lease.subscriptionId,
-                    subscriptionGeneration: authority.lease.subscriptionGeneration,
-                    expectedRuntimeIncarnationId: authority.lease.runtimeIncarnationId,
-                )))
+                completion(CommandSink.didAcceptSynchronously(
+                    commands.send("session.blur", authority.lease.fields(authority.requestId)),
+                ))
             },
         )
+    }
+}
+
+private extension TerminalProcessFocusLease {
+    func fields(_ requestId: String, returning: Bool = false) -> JSONValue {
+        [
+            "sessionId": .string(sessionId), "clientId": .string(subscriptionId), "subscriptionGeneration": .uint(subscriptionGeneration),
+            "requestId": .string(requestId), "expectedRuntimeIncarnationId": .string(runtimeIncarnationId),
+            "returning": returning ? true : nil,
+        ]
     }
 }

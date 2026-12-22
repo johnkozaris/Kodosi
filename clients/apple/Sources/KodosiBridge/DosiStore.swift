@@ -261,16 +261,10 @@ public final class DosiStore {
         let owner = attachments
         @MainActor func send(_ written: [URL]) async throws {
             guard attachments === owner else { throw RuntimeError.unavailable }
-            var fields: [String: JSONValue] = ["text": .string(text)]
-            fields["context"] = context.json
-            fields["device"] = computer.map { .string($0.device) }
-            if !written.isEmpty {
-                fields["pictures"] = .array(written.map { .string($0.path) })
-            }
-            if !files.isEmpty {
-                fields["files"] = .array(files.map { .string($0.path) })
-            }
-            _ = try await commands.request("dosi.send", fields)
+            _ = try await commands.request("dosi.send", [
+                "text": .string(text), "context": context.json, "device": computer.map { .string($0.device) },
+                "pictures": written.isEmpty ? nil : .strings(written.map(\.path)), "files": files.isEmpty ? nil : .strings(files.map(\.path)),
+            ])
         }
         if pictures.isEmpty {
             try await send([])
@@ -297,7 +291,7 @@ public final class DosiStore {
 
     public func answer(_ item: DosiItem, choices: [String]) {
         guard openQuestions.contains(item) else { return }
-        commands.perform("dosi.answer", ["itemId": .string(item.id), "choices": .array(choices.map(JSONValue.string))])
+        commands.perform("dosi.answer", ["itemId": .string(item.id), "choices": .strings(choices)])
     }
 
     public func renew() {
