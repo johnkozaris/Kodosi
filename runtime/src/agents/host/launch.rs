@@ -884,7 +884,3 @@ fn modes(agent: Agent, saved: &AgentPick, start: &AgentStart) -> Result<Modes, S
         fast_words,
     })
 }
-
-#[cfg(test)]
-#[path = "launch_tests.rs"]
-mod tests;

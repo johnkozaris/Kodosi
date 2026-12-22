@@ -223,26 +223,23 @@ fn resolve_existing(path: &Path) -> Result<PathBuf> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[test]
-    fn isolated_paths_reject_aliases_of_production_ancestors() {
-        let root = tempfile::tempdir().unwrap();
-        let real = kodosi_os::fs::canonicalize(root.path()).unwrap();
-        let home = real.join("home");
-        std::fs::create_dir(&home).unwrap();
-        let alias = real.join("alias");
-        std::os::unix::fs::symlink(&home, &alias).unwrap();
-        let production = alias.join("kodosi");
-        assert!(validate_isolated(&home, &production, &real.join("unrelated-home")).is_err());
-        assert!(validate_isolated(&home.join("kodosi/test"), &production, &home).is_err());
-    }
 
     #[test]
-    fn isolated_paths_reject_production_and_ancestors() {
+    fn an_isolated_root_never_overlaps_production_or_home_not_even_through_a_link() {
         let home = Path::new("/home/person");
         let production = home.join(".config/kodosi");
         for candidate in [&production, home, Path::new("/"), Path::new("relative")] {
             assert!(validate_isolated(candidate, &production, home).is_err());
         }
         assert!(validate_isolated(Path::new("/tmp/kodosi-test"), &production, home).is_ok());
+
+        let root = tempfile::tempdir().unwrap();
+        let real = kodosi_os::fs::canonicalize(root.path()).unwrap();
+        let home = real.join("home");
+        std::fs::create_dir(&home).unwrap();
+        std::os::unix::fs::symlink(&home, real.join("alias")).unwrap();
+        let production = real.join("alias/kodosi");
+        assert!(validate_isolated(&home, &production, &real.join("other")).is_err());
+        assert!(validate_isolated(&home.join("kodosi/test"), &production, &home).is_err());
     }
 }

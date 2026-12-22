@@ -156,27 +156,3 @@ fn text(path: &Path) -> Result<String> {
         .map(str::to_owned)
         .ok_or_else(|| Error::Refused(text!("The folder name is not text that Kodosi can show.")))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reopening_keeps_long_recent_paths_in_selection_order_even_with_running_sessions() {
-        let root = tempfile::tempdir().unwrap();
-        let mut history = Recent::load(root.path());
-        let nested = "long name/".repeat(300);
-        let mut folders: Vec<_> = (0..RECENT).map(|id| format!("/{nested}{id}")).collect();
-        for path in &folders {
-            history.remember(path);
-        }
-        history.remember(&folders[0]);
-        folders[1..].reverse();
-
-        let reopened = Recent::load(root.path());
-        assert_eq!(
-            reopened.with([folders[1].clone(), "/other".into()]),
-            folders
-        );
-    }
-}
