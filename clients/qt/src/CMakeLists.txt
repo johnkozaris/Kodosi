@@ -396,8 +396,7 @@ qt_add_qml_module(kodosi-ui
         qml/Controls/MentionText.qml
         qml/Controls/PersonBubble.qml
         qml/Controls/Prose.qml
-        qml/Controls/SendKey.qml
-        qml/Controls/StopKey.qml
+        qml/Controls/ComposerActions.qml
         qml/Controls/Cue.qml
         qml/Controls/DosiFace.qml
         qml/Controls/Spinner.qml

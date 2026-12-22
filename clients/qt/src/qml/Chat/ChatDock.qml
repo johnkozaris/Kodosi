@@ -734,39 +734,19 @@ Item {
                 sessionId: root.sessionId
                 look: root.look
             }
-            Item {
+            ComposerActions {
                 id: sendSlot
 
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 anchors.margins: 5
-                width: 30
-                height: 30
-
-                StopKey {
-                    anchors.fill: parent
-                    enabled: root.chat.canWrite
-                    visible: opacity > 0
-                    opacity: root.stops ? 1 : 0
-                    look: root.look
-                    objectName: "chat.stop"
-                    Accessible.id: objectName
-                    onClicked: root.chat.stop()
-
-                    Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy } }
-                }
-                SendKey {
-                    anchors.fill: parent
-                    visible: opacity > 0
-                    opacity: root.stops ? 0 : 1
-                    ready: root.sendable && !root.waits && root.chat.canWrite
-                    look: root.look
-                    objectName: "chat.send"
-                    Accessible.id: objectName
-                    onClicked: root.send()
-
-                    Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy } }
-                }
+                identifier: "chat"
+                look: root.look
+                enabled: root.chat.canWrite
+                stops: root.stops
+                ready: root.sendable && !root.waits && root.chat.canWrite
+                onStop: root.chat.stop()
+                onSend: root.send()
             }
         }
     }

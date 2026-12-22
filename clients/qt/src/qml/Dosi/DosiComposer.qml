@@ -402,31 +402,15 @@ Item {
                     enabled: !Models.Dosi.sending && Models.Dosi.state !== "off" && Models.Dosi.state !== "unavailable"
                     onClicked: Models.DesktopFiles.requestDosiFiles(Models.Dosi.draftVersion)
                 }
-                Item {
+                ComposerActions {
                     Layout.alignment: Qt.AlignBottom
-                    implicitWidth: 30
-                    implicitHeight: 30
-
-                    StopKey {
-                        anchors.fill: parent
-                        visible: opacity > 0
-                        opacity: root.stops ? 1 : 0
-                        objectName: "dosi.stop"
-                        Accessible.id: objectName
-                        ToolTip.text: Models.Shortcuts.hints.stopDosi ? qsTr("Stop (%1)").arg(Models.Shortcuts.hints.stopDosi) : Accessible.name
-                        onClicked: Models.Dosi.stop()
-
-                        Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy } }
-                    }
-                    SendKey {
-                        anchors.fill: parent
-                        visible: !root.stops
-                        ready: root.typed && !Models.Dosi.sending
-                        busy: Models.Dosi.sending
-                        objectName: "dosi.send"
-                        Accessible.id: objectName
-                        onClicked: Models.Dosi.send()
-                    }
+                    identifier: "dosi"
+                    stops: root.stops
+                    ready: root.typed && !Models.Dosi.sending
+                    busy: Models.Dosi.sending
+                    stopHint: Models.Shortcuts.hints.stopDosi ? qsTr("Stop (%1)").arg(Models.Shortcuts.hints.stopDosi) : ""
+                    onStop: Models.Dosi.stop()
+                    onSend: Models.Dosi.send()
                 }
             }
         }

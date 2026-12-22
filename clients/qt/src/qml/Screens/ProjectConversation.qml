@@ -608,14 +608,13 @@ Item {
                         }
                     }
                 }
-                SendKey {
+                ComposerActions {
                     Layout.alignment: Qt.AlignBottom
+                    identifier: "project.message"
                     ready: root.canSend
                     busy: Models.Projects.busy
-                    Accessible.name: qsTr("Send message")
-                    objectName: "project.message.send"
-                    Accessible.id: objectName
-                    onClicked: root.send()
+                    sendLabel: qsTr("Send message")
+                    onSend: root.send()
                 }
             }
         }
