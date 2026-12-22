@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use super::{
-    BackendClient, Credentials, Error, Lookups, Method, ProjectCache, Result, Uuid, Value, invalid,
-    json,
+    BackendClient, CachedProject, Credentials, Error, Item, Lookups, Method, Payload, ProjectCache,
+    Result, Uuid, Value, invalid, json,
 };
 
 const PINS_LIMIT: usize = 64 * 1024;
@@ -79,23 +79,63 @@ impl ProjectCache {
         credentials: &Credentials,
         project: Uuid,
         hidden: Hidden,
-    ) -> Result<()> {
+    ) -> Result<&CachedProject> {
         self.current(credentials)?;
-        let state = &self
-            .projects
-            .get(&project)
-            .and_then(|cached| cached.states.last_key_value())
+        let cached = self.projects.get(&project).ok_or(Error::Stale)?;
+        let state = &cached
+            .states
+            .last_key_value()
             .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?
             .1
             .state;
         (state.owner_user_id == credentials.user_id
             && state.members.keys().eq([&credentials.user_id]))
+        .then_some(cached)
         .ok_or_else(|| {
             invalid(format!(
                 "The server offered {} a project that is not yours alone.",
                 hidden.whose()
             ))
         })
+    }
+}
+
+impl CachedProject {
+    // Only a verified fresh start after account recovery makes old history
+    // permanently unavailable. A missing current key must not advance the cursor.
+    pub(super) fn history_lost(&self, epoch: u64) -> bool {
+        self.states
+            .last_key_value()
+            .is_some_and(|(_, latest)| self.keys.contains_key(&latest.state.epoch))
+            && self
+                .states
+                .values()
+                .rev()
+                .take_while(|entry| entry.state.epoch > epoch)
+                .any(|entry| entry.state.previous_key.is_none())
+    }
+
+    pub(super) fn synced_payload(
+        &self,
+        project: Uuid,
+        item: &Item,
+        limit: usize,
+    ) -> Result<Option<Payload>> {
+        match BackendClient::read_project_payload(self, project, item, limit) {
+            Ok(payload) => Ok(Some(payload)),
+            Err(Error::ProjectKeysPending) => {
+                let state = self.states.get(&item.key_version).ok_or(Error::Stale)?;
+                if self.history_lost(state.state.epoch) {
+                    Ok(None)
+                } else {
+                    Err(Error::ProjectKeysPending)
+                }
+            }
+            Err(error) => {
+                tracing::debug!(%error, item = %item.id, "Skipped an unreadable item in a private project");
+                Ok(None)
+            }
+        }
     }
 }
 

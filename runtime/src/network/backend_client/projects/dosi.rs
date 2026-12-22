@@ -75,11 +75,7 @@ impl ProjectCache {
         log: &mut DosiLog,
         kept: &mut Kept,
     ) -> Result<()> {
-        self.alone(credentials, project, Hidden::Dosi)?;
-        let cached = self
-            .projects
-            .get(&project)
-            .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?;
+        let cached = self.alone(credentials, project, Hidden::Dosi)?;
         for item in items {
             if item.user_id != credentials.user_id {
                 continue;
@@ -89,8 +85,8 @@ impl ProjectCache {
             } else {
                 crate::protocol::PROJECT_ITEM_BYTES
             };
-            match BackendClient::read_project_payload(cached, project, item, limit) {
-                Ok(Payload::Dosi { record }) if item.kind == "message" => {
+            match cached.synced_payload(project, item, limit)? {
+                Some(Payload::Dosi { record }) if item.kind == "message" => {
                     log.entries.push(DosiEntry {
                         sequence: item.sequence,
                         mine: item.device_id == credentials.keys.device_id,
@@ -98,20 +94,19 @@ impl ProjectCache {
                         record,
                     });
                 }
-                Ok(Payload::DosiInstructions { text })
+                Some(Payload::DosiInstructions { text })
                     if item.kind == "task" && item.id == project =>
                 {
                     log.instructions = Some(SharedText { text });
                     kept.instructions = Some(item.device_id.clone());
                 }
-                Ok(Payload::DosiMemory { text })
+                Some(Payload::DosiMemory { text })
                     if item.kind == "task" && item.id == memory_item(project) =>
                 {
                     log.memory = Some(SharedText { text });
                     kept.memory = Some(item.device_id.clone());
                 }
-                Ok(_) => {}
-                Err(error) => tracing::debug!(%error, "Dosi passed over a record it cannot read"),
+                _ => {}
             }
         }
         Ok(())

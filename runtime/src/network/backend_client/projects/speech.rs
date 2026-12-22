@@ -16,8 +16,7 @@ impl ProjectCache {
         credentials: &Credentials,
         project: Uuid,
     ) -> Result<&CachedProject> {
-        self.alone(credentials, project, Hidden::Speech)?;
-        let cached = self.projects.get(&project).ok_or(Error::Stale)?;
+        let cached = self.alone(credentials, project, Hidden::Speech)?;
         if self.hides(project) != Some(Hidden::Speech)
             || cached.states.values().any(|entry| {
                 !entry.state.no_recovery
@@ -100,12 +99,9 @@ impl BackendClient {
                     item,
                     crate::protocol::PROJECT_ITEM_BYTES,
                 )?;
-                let latest = cached.states.last_key_value().ok_or(Error::Stale)?.1;
-                let recovered = cached.keys.contains_key(&latest.state.epoch)
-                    && cached.states.values().any(|state| {
-                        state.state.epoch > entry.state.epoch && state.state.previous_key.is_none()
-                    });
-                let settings = if !cached.keys.contains_key(&entry.state.epoch) && recovered {
+                let settings = if !cached.keys.contains_key(&entry.state.epoch)
+                    && cached.history_lost(entry.state.epoch)
+                {
                     // After losing every enrolled device the owner has to enter a new key.
                     Settings::default()
                 } else {

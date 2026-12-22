@@ -1268,6 +1268,16 @@ async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
         },
     );
     assert!(matches!(network.dosi_save(user, &write).await, Err(e) if e.retry_dosi_save()));
+    let item: Item = serde_json::from_value(fake.items.lock().unwrap()[0].clone()).unwrap();
+    // A key can go missing between a successful initial check and page arrival.
+    assert!(matches!(
+        network.inner.projects.lock().await.projects[&fake.project].synced_payload(
+            fake.project,
+            &item,
+            crate::protocol::PROJECT_ITEM_BYTES,
+        ),
+        Err(Error::ProjectKeysPending)
+    ));
     assert!(
         fake.take_requests()
             .iter()
@@ -1731,6 +1741,12 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
             "",
         );
         let cache = network.inner.projects.lock().await;
+        assert!(
+            cache.projects[&project]
+                .synced_payload(project, &known, crate::protocol::PROJECT_ITEM_BYTES)
+                .unwrap()
+                .is_none()
+        );
         assert!(
             cache
                 .check_dosi_write(&credentials, project, &known, &write)

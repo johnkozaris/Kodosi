@@ -47,32 +47,24 @@ impl ProjectCache {
         project: Uuid,
         items: &[Item],
     ) -> Result<Vec<NoteUnit>> {
-        self.alone(credentials, project, Hidden::Notes)?;
-        let cached = self
-            .projects
-            .get(&project)
-            .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?;
+        let cached = self.alone(credentials, project, Hidden::Notes)?;
         let mut units = Vec::new();
         for item in items {
             if item.user_id != credentials.user_id || item.kind != "task" {
                 continue;
             }
-            match BackendClient::read_project_payload(cached, project, item, NOTE_ITEM_BYTES) {
-                Ok(Payload::Note { unit, data }) => {
-                    match (note_item(project, &unit), BASE64.decode(data)) {
-                        (Ok(id), Ok(bytes)) if id == item.id => units.push(NoteUnit {
-                            unit,
-                            version: item.version,
-                            bytes,
-                        }),
-                        _ => {
-                            tracing::debug!(item = %item.id, "a note in the item of another unit was passed over");
-                        }
+            if let Some(Payload::Note { unit, data }) =
+                cached.synced_payload(project, item, NOTE_ITEM_BYTES)?
+            {
+                match (note_item(project, &unit), BASE64.decode(data)) {
+                    (Ok(id), Ok(bytes)) if id == item.id => units.push(NoteUnit {
+                        unit,
+                        version: item.version,
+                        bytes,
+                    }),
+                    _ => {
+                        tracing::debug!(item = %item.id, "a note in the item of another unit was passed over")
                     }
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::debug!(%error, "a note that this device cannot read was passed over");
                 }
             }
         }
