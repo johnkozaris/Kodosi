@@ -10,7 +10,6 @@ internal static class AccountEndpoints
         {
             if (deletion.ReadsSignInService) throw ApiException.Conflict("Delete your account on the account page of the sign-in service.");
             await accounts.DeleteSignedInAsync(me.User, CurrentUser.SignedInAt(context.User), ct);
-            return Results.NoContent();
         }).RequireAuthorization().RequireRateLimiting(RateLimits.Enrollment);
     }
 }
