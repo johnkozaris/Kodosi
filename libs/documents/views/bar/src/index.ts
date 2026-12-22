@@ -1,5 +1,6 @@
 import "./bar.css";
 
+export * from "./bar";
 export * from "./keyboard";
 export * from "./parts";
 export { closePopover, type MenuEntry } from "./popover";

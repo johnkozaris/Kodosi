@@ -1,6 +1,6 @@
 import { cssString } from "@documents/client";
 import { say } from "@documents/words";
-import { Baseline, ChevronDown, Eye, type IconNode, Minus, Plus } from "lucide";
+import { Baseline, Bold, ChevronDown, type IconNode, Italic, Minus, Plus, Underline } from "lucide";
 import { composingKey, keys } from "./keyboard";
 import {
   attachMenu,
@@ -14,40 +14,11 @@ import {
   reposition,
 } from "./popover";
 
-type Fit = "wide" | "mid" | "narrow";
+export type Fit = "wide" | "mid" | "narrow";
 
-function fit<E extends HTMLElement>(element: E, fits?: Fit): E {
+function fit<E extends HTMLElement>(element: E, fits: Fit | undefined): E {
   if (fits) element.dataset.fits = fits;
   return element;
-}
-
-export class Bar {
-  readonly element = document.createElement("div");
-
-  constructor(label: string) {
-    this.element.className = "document-bar";
-    this.element.role = "toolbar";
-    this.element.ariaLabel = label;
-    this.element.addEventListener("mousedown", (event) => {
-      if (!(event.target as HTMLElement).closest("input")) event.preventDefault();
-    });
-  }
-
-  shows(part: Fit): boolean {
-    return this.element.querySelector(`[data-fits="${part}"]`)?.checkVisibility() ?? false;
-  }
-
-  show(...parts: HTMLElement[]): void {
-    closePopover();
-    this.element.replaceChildren(...parts);
-  }
-}
-
-export function readOnly(): HTMLElement {
-  const label = document.createElement("span");
-  label.className = "bar-read-only";
-  label.append(icon(Eye), say("Read only"));
-  return label;
 }
 
 export function rule(fits?: Fit): HTMLElement {
@@ -55,12 +26,6 @@ export function rule(fits?: Fit): HTMLElement {
   line.className = "bar-rule";
   line.ariaHidden = "true";
   return fit(line, fits);
-}
-
-export function gap(): HTMLElement {
-  const space = document.createElement("span");
-  space.className = "bar-gap";
-  return space;
 }
 
 interface Look {
@@ -76,8 +41,8 @@ export interface Key {
 interface IconKey {
   label: string;
   icon: IconNode;
-  shortcut?: string;
-  fits?: Fit;
+  shortcut?: string | undefined;
+  fits?: Fit | undefined;
 }
 
 function iconKey(options: IconKey): Key {
@@ -148,7 +113,7 @@ export function panelKey(
 interface Toggle {
   label: string;
   icon: IconNode;
-  shortcut?: string;
+  shortcut?: string | undefined;
   press(): void;
 }
 
@@ -181,6 +146,40 @@ export function wellOf(legend: string, toggles: readonly Toggle[], fits?: Fit): 
       }
     },
   };
+}
+
+interface MarkKey<Name> {
+  name: Name;
+  label: string;
+  icon: IconNode;
+  shortcut?: string;
+}
+
+export type MarkKeys<Name> = readonly MarkKey<Name>[];
+
+export const LETTER_MARKS: MarkKeys<"bold" | "italic" | "underline"> = [
+  { name: "bold", label: say("Bold"), icon: Bold, shortcut: keys("B") },
+  { name: "italic", label: say("Italic"), icon: Italic, shortcut: keys("I") },
+  { name: "underline", label: say("Underline"), icon: Underline, shortcut: keys("U") },
+];
+
+export function marksOf<Name>(
+  legend: string,
+  marks: MarkKeys<Name>,
+  isOn: (mark: Name) => boolean,
+  toggle: (mark: Name) => void,
+) {
+  const press = (mark: Name) => () => {
+    toggle(mark);
+    refresh();
+  };
+  const well = wellOf(
+    legend,
+    marks.map((mark) => ({ ...mark, press: press(mark.name) })),
+  );
+  const refresh = () => well.show(marks.map(({ name }) => ({ active: isOn(name) })));
+  refresh();
+  return { element: well.element, refresh };
 }
 
 export interface Choice<V extends string> {
@@ -244,6 +243,21 @@ export function segmentsOf<V extends string>(
   };
 }
 
+export function choiceRow<V extends string>(
+  name: string,
+  label: string,
+  choices: readonly Choice<V>[],
+  chosen: V | null,
+  pick: (value: V) => void,
+): PanelRow {
+  const segments = segmentsOf(label, choices, (value) => {
+    pick(value);
+    segments.show(value);
+  });
+  segments.show(chosen);
+  return [name, segments.element];
+}
+
 interface Picker {
   element: HTMLButtonElement;
   show(text: string, enabled?: boolean, look?: Partial<CSSStyleDeclaration>): void;
@@ -252,7 +266,7 @@ interface Picker {
 export function pickerOf(options: {
   label: string;
   width: number;
-  fits?: Fit;
+  fits?: Fit | undefined;
   entries(): readonly MenuEntry[];
 }): Picker {
   const button = fit(document.createElement("button"), options.fits);

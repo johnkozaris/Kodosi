@@ -1,10 +1,8 @@
 import {
   Bar,
   type Fitting,
-  gap,
   type Key,
   keyOf,
-  readOnly,
   rule,
   type Toggles,
   wellOf,
@@ -175,8 +173,8 @@ class PdfEditor implements Editor, Pictures {
   private readonly layering = new Set<Promise<void>>();
   private scale = 1;
   private resting = 0;
-  private tools: Toggles | undefined;
-  private pageKeys: Key[] = [];
+  private readonly tools: Toggles;
+  private readonly pageKeys: readonly Key[];
   private snapshot: Snapshot | undefined;
   private loading: pdfjs.PDFDocumentLoadingTask | undefined;
   private document: pdfjs.PDFDocumentProxy | undefined;
@@ -195,9 +193,7 @@ class PdfEditor implements Editor, Pictures {
   constructor(root: HTMLElement, client: Client) {
     this.client = client;
     this.status = new Status(root);
-    this.bar = new Bar(say("Pages"));
-    root.append(this.bar.element);
-    this.pagesRoot = root.appendChild(document.createElement("div"));
+    this.pagesRoot = document.createElement("div");
     this.pagesRoot.className = "document-page pdf-pages";
     this.pagesRoot.style.setProperty("--space", `${SPACE}px`);
     this.pagesRoot.addEventListener(
@@ -214,6 +210,27 @@ class PdfEditor implements Editor, Pictures {
       fits: () => this.fits(),
       scale: (scale) => this.zoomTo(scale),
     });
+    this.bar = new Bar(say("Pages"), this.zoom, this.status);
+    root.append(this.bar.element, this.pagesRoot);
+    const toggle = (tool: Tool) => () => this.pick(this.tool === tool ? "read" : tool);
+    this.tools = wellOf(say("Tools"), [
+      { label: say("Note"), icon: StickyNote, press: toggle("note") },
+      { label: say("Redact"), icon: Eraser, press: toggle("redact") },
+    ]);
+    this.pageKeys = [
+      keyOf({
+        label: say("Rotate"),
+        icon: RotateCw,
+        press: () => this.work({ kind: "rotate", degrees: RIGHT_ANGLE }),
+      }),
+      keyOf({ label: say("Move up"), icon: ArrowUp, press: () => this.movePage(-1) }),
+      keyOf({ label: say("Move down"), icon: ArrowDown, press: () => this.movePage(1) }),
+      keyOf({
+        label: say("Remove page"),
+        icon: Trash,
+        press: () => this.work({ kind: "remove" }),
+      }),
+    ];
   }
 
   private fits(): Record<Fitting, number> {
@@ -264,47 +281,14 @@ class PdfEditor implements Editor, Pictures {
   }
 
   private showBar(): void {
-    if (!this.canEdit) {
-      this.tools = undefined;
-      this.pageKeys = [];
-      this.bar.show(readOnly(), gap(), this.zoom.element, this.status.element);
-      this.pick("read");
-      return;
-    }
-    const toggle = (tool: Tool) => () => this.pick(this.tool === tool ? "read" : tool);
-    this.tools = wellOf(say("Tools"), [
-      { label: say("Note"), icon: StickyNote, press: toggle("note") },
-      { label: say("Redact"), icon: Eraser, press: toggle("redact") },
-    ]);
-    this.pageKeys = [
-      keyOf({
-        label: say("Rotate"),
-        icon: RotateCw,
-        press: () => this.work({ kind: "rotate", degrees: RIGHT_ANGLE }),
-      }),
-      keyOf({ label: say("Move up"), icon: ArrowUp, press: () => this.movePage(-1) }),
-      keyOf({ label: say("Move down"), icon: ArrowDown, press: () => this.movePage(1) }),
-      keyOf({
-        label: say("Remove page"),
-        icon: Trash,
-        press: () => this.work({ kind: "remove" }),
-      }),
-    ];
-    this.bar.show(
-      this.tools.element,
-      rule(),
-      ...this.pageKeys.map((key) => key.element),
-      gap(),
-      this.zoom.element,
-      this.status.element,
-    );
-    this.pick(this.tool);
-    this.showPicked();
+    const keys = [this.tools, rule(), ...this.pageKeys];
+    this.bar.show(this.canEdit ? keys : null, () => this.showPicked());
+    this.pick(this.canEdit ? this.tool : "read");
   }
 
   private pick(tool: Tool): void {
     this.tool = tool;
-    this.tools?.show([{ active: tool === "note" }, { active: tool === "redact" }]);
+    this.tools.show([{ active: tool === "note" }, { active: tool === "redact" }]);
     this.pagesRoot.dataset.tool = tool;
   }
 

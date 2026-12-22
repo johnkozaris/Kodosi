@@ -1,28 +1,31 @@
 import {
   Bar,
   type Choice,
+  choiceRow,
   closePopover,
   colourRow,
   fieldPanel,
   fontRow,
   footOf,
-  gap,
-  keyOf,
   keys,
+  LETTER_MARKS,
+  type MarkKeys,
   type MenuEntry,
+  marksOf,
   menuKey,
   openPanel,
   type PanelRow,
   panelKey,
   panelOf,
   pickerOf,
-  readOnly,
+  redoKey,
   rule,
   type Swatch,
   segmentsOf,
   sizeGridOf,
   sizeStepper,
   swatchesOf,
+  undoKey,
   wellOf,
 } from "@documents/bar";
 import { language, say } from "@documents/words";
@@ -39,11 +42,8 @@ import {
   ArrowUp,
   ArrowUpToLine,
   Ban,
-  Bold,
   Check,
   FileDiff,
-  type IconNode,
-  Italic,
   Link,
   LinkBroken,
   List,
@@ -51,7 +51,6 @@ import {
   ListIndentIncrease,
   ListOrdered,
   Plus,
-  Redo2,
   RemoveFormatting,
   SeparatorHorizontal,
   Strikethrough,
@@ -63,8 +62,6 @@ import {
   TextAlignJustify,
   TextAlignStart,
   Trash,
-  Underline,
-  Undo2,
   X,
 } from "lucide";
 import type { Align, MarkName } from "./commands";
@@ -107,24 +104,12 @@ const ALIGNS: readonly Choice<Align>[] = [
     shortcut: keys("J", { shift: true }),
   },
 ];
-interface MarkKey {
-  name: MarkName;
-  label: string;
-  icon: IconNode;
-  key?: string;
-}
-
-const MARKS: readonly MarkKey[] = [
-  { name: "bold", label: say("Bold"), icon: Bold, key: keys("B") },
-  { name: "italic", label: say("Italic"), icon: Italic, key: keys("I") },
-  { name: "underline", label: say("Underline"), icon: Underline, key: keys("U") },
-];
-const EFFECTS: readonly MarkKey[] = [
+const EFFECTS: MarkKeys<MarkName> = [
   {
     name: "strike",
     label: say("Strikethrough"),
     icon: Strikethrough,
-    key: keys("X", { shift: true }),
+    shortcut: keys("X", { shift: true }),
   },
   { name: "superscript", label: say("Superscript"), icon: Superscript },
   { name: "subscript", label: say("Subscript"), icon: Subscript },
@@ -137,22 +122,13 @@ const SPACINGS: readonly Choice<string>[] = LINES.map((line) => ({
 const TABLE_COLUMNS = 8;
 const TABLE_ROWS = 6;
 
-function marksWell(editor: Editor, legend: string, marks: readonly MarkKey[]) {
-  const well = wellOf(
+function marksWell(editor: Editor, legend: string, marks: MarkKeys<MarkName>) {
+  return marksOf(
     legend,
-    marks.map((mark) => ({
-      label: mark.label,
-      icon: mark.icon,
-      ...(mark.key ? { shortcut: mark.key } : {}),
-      press: () => {
-        commands.toggleMark(editor, mark.name);
-        refresh();
-      },
-    })),
+    marks,
+    (mark) => editor.isActive(mark),
+    (mark) => commands.toggleMark(editor, mark),
   );
-  const refresh = () => well.show(marks.map((mark) => ({ active: editor.isActive(mark.name) })));
-  refresh();
-  return { element: well.element, refresh };
 }
 
 function nameOf(name: string): string {
@@ -160,17 +136,14 @@ function nameOf(name: string): string {
 }
 
 export class DocxBar {
-  private readonly bar = new Bar(say("Format"));
+  private readonly bar: Bar;
   private editor: Editor | undefined;
   private view: DocxView = { styles: null, numbering: null, page: null };
-  private refresh: (() => void) | undefined;
-  private pending = 0;
   private checked: ProseNode | undefined;
   private tracked = false;
-  private readonly end: readonly HTMLElement[];
 
-  constructor(end: readonly HTMLElement[]) {
-    this.end = end;
+  constructor(...end: { element: HTMLElement }[]) {
+    this.bar = new Bar(say("Format"), ...end);
   }
 
   get element(): HTMLElement {
@@ -181,25 +154,13 @@ export class DocxBar {
     this.editor = editor;
     this.view = view;
     if (!canEdit) {
-      this.refresh = undefined;
-      this.bar.show(readOnly(), gap(), ...this.end);
+      this.bar.show(null);
       return;
     }
-    const undoKey = keyOf({
-      label: say("Undo"),
-      icon: Undo2,
-      shortcut: keys("Z"),
-      press: () => this.history(undo),
-    });
-    const redoKey = keyOf({
-      label: say("Redo"),
-      icon: Redo2,
-      shortcut: keys("Z", { shift: true }),
-      fits: "narrow",
-      press: () => this.history(redo),
-    });
+    const back = undoKey(() => this.history(undo));
+    const again = redoKey(() => this.history(redo), "narrow");
     const style = this.stylePicker("mid");
-    const marks = marksWell(editor, say("Font style"), MARKS);
+    const marks = marksWell(editor, say("Font style"), LETTER_MARKS);
     const align = segmentsOf(
       say("Alignment"),
       ALIGNS,
@@ -257,11 +218,11 @@ export class DocxBar {
         ];
       },
     });
-    this.refresh = () => {
+    const refresh = () => {
       const state = editor.state;
       const paragraph = commands.paragraphAt(state);
-      undoKey.show({ enabled: undoDepth(state) > 0 });
-      redoKey.show({ enabled: redoDepth(state) > 0 });
+      back.show({ enabled: undoDepth(state) > 0 });
+      again.show({ enabled: redoDepth(state) > 0 });
       style.refresh();
       marks.refresh();
       align.show(commands.alignOf(this.view, paragraph));
@@ -274,29 +235,13 @@ export class DocxBar {
       changes.element.hidden = !this.tracked;
     };
     this.bar.show(
-      undoKey.element,
-      redoKey.element,
-      rule(),
-      style.element,
-      marks.element,
-      align.element,
-      lists.element,
-      text.element,
-      insert.element,
-      table.element,
-      changes.element,
-      gap(),
-      ...this.end,
+      [back, again, rule(), style, marks, align, lists, text, insert, table, changes],
+      refresh,
     );
-    this.refresh();
   }
 
   update(): void {
-    if (this.pending || !this.refresh) return;
-    this.pending = requestAnimationFrame(() => {
-      this.pending = 0;
-      this.refresh?.();
-    });
+    this.bar.update();
   }
 
   private history(command: typeof undo): void {
@@ -343,7 +288,7 @@ export class DocxBar {
     const picker = pickerOf({
       label: say("Style"),
       width: 148,
-      ...(fits ? { fits } : {}),
+      fits,
       entries: () => this.styleEntries(refresh),
     });
     const refresh = () => {
@@ -432,12 +377,12 @@ export class DocxBar {
     ]);
     rows.push([say("Effects"), marksWell(editor, say("Effects"), EFFECTS).element]);
     if (!this.bar.shows("wide")) {
-      const align = segmentsOf(say("Alignment"), ALIGNS, (value) => {
-        commands.setAlign(editor, value);
-        align.show(value);
-      });
-      align.show(commands.alignOf(this.view, commands.paragraphAt(editor.state)));
-      rows.push([say("Alignment"), align.element]);
+      const align = commands.alignOf(this.view, commands.paragraphAt(editor.state));
+      rows.push(
+        choiceRow(say("Alignment"), say("Alignment"), ALIGNS, align, (value) =>
+          commands.setAlign(editor, value),
+        ),
+      );
       const lists = this.listWell();
       rows.push([say("Lists"), lists.element]);
     }
@@ -456,12 +401,11 @@ export class DocxBar {
       ]);
     showIndent();
     rows.push([say("Indent"), indent.element]);
-    const spacing = segmentsOf(say("Spacing"), SPACINGS, (line) => {
-      commands.setLine(editor, line);
-      spacing.show(line);
-    });
-    spacing.show(commands.lineOf(editor.state));
-    rows.push([say("Spacing"), spacing.element]);
+    rows.push(
+      choiceRow(say("Spacing"), say("Spacing"), SPACINGS, commands.lineOf(editor.state), (line) =>
+        commands.setLine(editor, line),
+      ),
+    );
     return panelOf(
       rows,
       footOf([

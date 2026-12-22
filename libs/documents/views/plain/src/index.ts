@@ -1,4 +1,4 @@
-import { Bar, gap, type Key, keyOf, keys, readOnly, Zoom } from "@documents/bar";
+import { Bar, redoKey, undoKey, Zoom } from "@documents/bar";
 import {
   type Area,
   areaOf,
@@ -15,7 +15,6 @@ import { keymap } from "@tiptap/pm/keymap";
 import { Node as ProseNode } from "@tiptap/pm/model";
 import { type Command, EditorState, type Transaction } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
-import { Redo2, Undo2 } from "lucide";
 import { schema } from "./schema";
 import { indented, indentOf, newLine, outdented, pastedSlice } from "./text";
 import "./plain.css";
@@ -28,33 +27,21 @@ class PlainEditor extends SharedText<Snapshot> implements Pictures {
   protected view: EditorView | undefined;
   private readonly bar: Bar;
   private readonly zoom: Zoom;
-  private readonly undoKey: Key;
-  private readonly redoKey: Key;
+  private readonly undoKey = undoKey(() => this.run(undo));
+  private readonly redoKey = redoKey(() => this.run(redo));
   private readonly page = document.createElement("div");
   private canEdit = false;
   private areas: Area[] = [];
 
   constructor(root: HTMLElement, client: Client) {
     super(root, client);
-    this.bar = new Bar(say("Text"));
     this.page.className = "document-page plain-page";
     this.zoom = new Zoom({
       area: this.page,
       inset: 0,
       scale: (scale) => this.page.style.setProperty("--zoom", String(scale)),
     });
-    this.undoKey = keyOf({
-      label: say("Undo"),
-      icon: Undo2,
-      shortcut: keys("Z"),
-      press: () => this.run(undo),
-    });
-    this.redoKey = keyOf({
-      label: say("Redo"),
-      icon: Redo2,
-      shortcut: keys("Z", { shift: true }),
-      press: () => this.run(redo),
-    });
+    this.bar = new Bar(say("Text"), this.zoom, this.status);
     root.append(this.bar.element, this.page);
   }
 
@@ -106,7 +93,7 @@ class PlainEditor extends SharedText<Snapshot> implements Pictures {
     view.updateState(view.state.apply(transaction));
     if (transaction.docChanged) this.numberLines();
     this.send(transaction);
-    this.showKeys();
+    this.bar.update();
   }
 
   private numberLines(): void {
@@ -122,25 +109,12 @@ class PlainEditor extends SharedText<Snapshot> implements Pictures {
   }
 
   private showBar(): void {
-    if (!this.canEdit) {
-      this.bar.show(readOnly(), gap(), this.zoom.element, this.status.element);
-      return;
-    }
-    this.bar.show(
-      this.undoKey.element,
-      this.redoKey.element,
-      gap(),
-      this.zoom.element,
-      this.status.element,
-    );
-    this.showKeys();
-  }
-
-  private showKeys(): void {
-    const state = this.view?.state;
-    if (!state) return;
-    this.undoKey.show({ enabled: undoDepth(state) > 0 });
-    this.redoKey.show({ enabled: redoDepth(state) > 0 });
+    this.bar.show(this.canEdit ? [this.undoKey, this.redoKey] : null, () => {
+      const state = this.view?.state;
+      if (!state) return;
+      this.undoKey.show({ enabled: undoDepth(state) > 0 });
+      this.redoKey.show({ enabled: redoDepth(state) > 0 });
+    });
   }
 
   async pictures(): Promise<number> {

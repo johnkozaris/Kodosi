@@ -1,4 +1,4 @@
-import { Bar, composingKey, gap, type Key, keyOf, keys, readOnly, rule } from "@documents/bar";
+import { Bar, composingKey, keyOf, rule, undoKey } from "@documents/bar";
 import {
   type Area,
   areaOf,
@@ -24,7 +24,7 @@ import { EditorState } from "@tiptap/pm/state";
 import { Step } from "@tiptap/pm/transform";
 import { EditorView } from "@tiptap/pm/view";
 import Konva from "konva";
-import { Plus, TextCursorInput, Trash, Undo2 } from "lucide";
+import { Plus, TextCursorInput, Trash } from "lucide";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import {
   type Change,
@@ -103,7 +103,7 @@ class PptxEditor implements Editor, Pictures {
   private readonly stageRoot: HTMLDivElement;
   private readonly bar: Bar;
   readonly status: Status;
-  private undoKey: Key | undefined;
+  private readonly undoKey = undoKey(() => this.undoLast());
   private readonly outbox = new Outbox<Change>();
   private readonly clientKey = crypto.randomUUID();
   private readonly texts = new Map<string, EditorState>();
@@ -128,7 +128,7 @@ class PptxEditor implements Editor, Pictures {
   constructor(root: HTMLElement, client: Client) {
     this.client = client;
     this.status = new Status(root);
-    this.bar = new Bar(say("Slides"));
+    this.bar = new Bar(say("Slides"), this.status);
     root.append(this.bar.element);
     const body = root.appendChild(document.createElement("div"));
     body.className = "slides-body";
@@ -143,29 +143,18 @@ class PptxEditor implements Editor, Pictures {
   }
 
   private showBar(): void {
-    if (!this.canEdit) {
-      this.undoKey = undefined;
-      this.bar.show(readOnly(), gap(), this.status.element);
-      return;
-    }
-    this.undoKey = keyOf({
-      label: say("Undo"),
-      icon: Undo2,
-      shortcut: keys("Z"),
-      press: () => this.undoLast(),
-    });
     const key = (label: string, icon: typeof Plus, press: () => void) =>
-      keyOf({ label, icon, press }).element;
-    this.bar.show(
-      this.undoKey.element,
+      keyOf({ label, icon, press });
+    const all = [
+      this.undoKey,
       rule(),
       key(say("New slide"), Plus, () => this.addSlide()),
       key(say("Text box"), TextCursorInput, () => this.addTextBox()),
       key(say("Delete"), Trash, () => this.removeSelected()),
-      gap(),
-      this.status.element,
+    ];
+    this.bar.show(this.canEdit ? all : null, () =>
+      this.undoKey.show({ enabled: this.undoes.length > 0 }),
     );
-    this.undoKey.show({ enabled: this.undoes.length > 0 });
   }
 
   private key(event: KeyboardEvent): void {
@@ -327,7 +316,7 @@ class PptxEditor implements Editor, Pictures {
   }
 
   private drawSlide(): void {
-    this.undoKey?.show({ enabled: this.undoes.length > 0 });
+    this.bar.update();
     const deck = this.deck;
     const slide = this.slide();
     this.holding = false;

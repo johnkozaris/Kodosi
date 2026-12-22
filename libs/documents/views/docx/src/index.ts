@@ -141,7 +141,7 @@ class DocxEditor extends SharedText<Snapshot> implements Pictures {
       fits: () => this.fits(),
       scale: (scale) => this.scaleTo(scale),
     });
-    this.bar = new DocxBar([this.zoom.element, this.status.element]);
+    this.bar = new DocxBar(this.zoom, this.status);
     root.append(this.bar.element, this.page, this.look);
     new MutationObserver(() => this.zoom.refit()).observe(root, { attributeFilter: ["data-fit"] });
   }

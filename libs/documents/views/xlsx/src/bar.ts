@@ -1,27 +1,30 @@
 import {
   Bar,
   type Choice,
+  choiceRow,
   closePopover,
   colourRow,
   fieldPanel,
   fontRow,
   footOf,
-  gap,
   keyOf,
-  keys,
+  LETTER_MARKS,
+  type MarkKeys,
   type MenuEntry,
+  marksOf,
   menuKey,
   openPanel,
   type PanelRow,
   panelKey,
   panelOf,
   pickerOf,
-  readOnly,
+  redoKey,
   rule,
   type Swatch,
   segmentsOf,
   sizeStepper,
   swatchesOf,
+  undoKey,
   wellOf,
 } from "@documents/bar";
 import { say } from "@documents/words";
@@ -31,13 +34,9 @@ import {
   AlignVerticalJustifyEnd,
   AlignVerticalJustifyStart,
   Ban,
-  Bold,
-  type IconNode,
-  Italic,
   Paintbrush,
   PencilLine,
   Plus,
-  Redo2,
   RemoveFormatting,
   Sigma,
   Strikethrough,
@@ -48,8 +47,6 @@ import {
   TextAlignStart,
   TextWrap,
   Trash,
-  Underline,
-  Undo2,
 } from "lucide";
 import type { Align, CellLook, MarkName, SheetControl, SheetName, Vertical } from "./control";
 
@@ -93,10 +90,8 @@ const VERTICALS: readonly Choice<Vertical>[] = [
   { value: "center", label: say("Middle"), icon: AlignVerticalJustifyCenter },
   { value: "bottom", label: say("Bottom"), icon: AlignVerticalJustifyEnd },
 ];
-const MARKS: readonly { name: MarkName; label: string; icon: IconNode; key?: string }[] = [
-  { name: "bold", label: say("Bold"), icon: Bold, key: keys("B") },
-  { name: "italic", label: say("Italic"), icon: Italic, key: keys("I") },
-  { name: "underline", label: say("Underline"), icon: Underline, key: keys("U") },
+const MARKS: MarkKeys<MarkName> = [
+  ...LETTER_MARKS,
   { name: "strike", label: say("Strikethrough"), icon: Strikethrough },
 ];
 
@@ -105,13 +100,14 @@ function formatName(pattern: string): string {
 }
 
 export class XlsxBar {
-  private readonly bar = new Bar(say("Format"));
-  private refresh: (() => void) | undefined;
-  private pending = 0;
-  private readonly status: HTMLElement;
+  private readonly bar: Bar;
+  private readonly sheets: ReturnType<XlsxBar["sheetPicker"]>;
+  private control: SheetControl | undefined;
+  private canEdit = false;
 
-  constructor(status: HTMLElement) {
-    this.status = status;
+  constructor(status: { element: HTMLElement }) {
+    this.sheets = this.sheetPicker();
+    this.bar = new Bar(say("Format"), this.sheets, status);
   }
 
   get element(): HTMLElement {
@@ -119,35 +115,22 @@ export class XlsxBar {
   }
 
   show(control: SheetControl, canEdit: boolean): void {
-    const sheets = this.sheetPicker(control, canEdit);
+    this.control = control;
+    this.canEdit = canEdit;
+    const sheets = this.sheets;
     if (!canEdit) {
-      this.refresh = sheets.refresh;
-      this.bar.show(readOnly(), gap(), sheets.element, this.status);
+      this.bar.show(null, sheets.refresh);
       return;
     }
-    const undo = keyOf({
-      label: say("Undo"),
-      icon: Undo2,
-      shortcut: keys("Z"),
-      press: () => control.undo(),
-    });
-    const redo = keyOf({
-      label: say("Redo"),
-      icon: Redo2,
-      shortcut: keys("Z", { shift: true }),
-      fits: "narrow",
-      press: () => control.redo(),
-    });
+    const undo = undoKey(() => control.undo());
+    const redo = redoKey(() => control.redo(), "narrow");
     const format = this.formatPicker(control, "mid");
     const size = this.sizeStepper(control, "wide");
-    const marks = wellOf(
+    const marks = marksOf(
       say("Font style"),
-      MARKS.map((mark) => ({
-        label: mark.label,
-        icon: mark.icon,
-        ...(mark.key ? { shortcut: mark.key } : {}),
-        press: () => control.toggle(mark.name),
-      })),
+      MARKS,
+      (mark) => control.look()?.[mark] ?? false,
+      (mark) => control.toggle(mark),
     );
     const align = segmentsOf(say("Alignment"), ALIGNS, (value) => control.setAlign(value), "wide");
     const text = panelKey({
@@ -203,49 +186,29 @@ export class XlsxBar {
         }));
       },
     });
-    this.refresh = () => {
+    const refresh = () => {
       const look = control.look();
       undo.show({ enabled: control.canUndo() });
       redo.show({ enabled: control.canRedo() });
       format.refresh(look);
       size.refresh(look);
-      marks.show(MARKS.map((mark) => ({ active: look?.[mark.name] ?? false })));
+      marks.refresh();
       align.show(look?.align ?? null);
       sheets.refresh();
     };
-    this.bar.show(
-      undo.element,
-      redo.element,
-      rule(),
-      format.element,
-      size.element,
-      marks.element,
-      align.element,
-      text.element,
-      copy.element,
-      rule("mid"),
-      merge.element,
-      functions.element,
-      gap(),
-      sheets.element,
-      this.status,
-    );
-    this.refresh();
+    const cells = [format, size, marks, align, text, copy, rule("mid"), merge, functions];
+    this.bar.show([undo, redo, rule(), ...cells], refresh);
   }
 
   update(): void {
-    if (this.pending || !this.refresh) return;
-    this.pending = requestAnimationFrame(() => {
-      this.pending = 0;
-      this.refresh?.();
-    });
+    this.bar.update();
   }
 
   private formatPicker(control: SheetControl, fits?: "mid") {
     const picker = pickerOf({
       label: say("Number format"),
       width: 118,
-      ...(fits ? { fits } : {}),
+      fits,
       entries: () => {
         const current = control.look()?.numberFormat ?? "";
         return FORMATS.map((format) => ({
@@ -278,11 +241,13 @@ export class XlsxBar {
     };
   }
 
-  private sheetPicker(control: SheetControl, canEdit: boolean) {
+  private sheetPicker() {
     const picker = pickerOf({
       label: say("Sheet"),
       width: 132,
       entries: () => {
+        const control = this.control;
+        if (!control) return [];
         const sheets = control.sheets();
         const entries: MenuEntry[] = sheets.map((sheet) => ({
           label: sheet.name,
@@ -290,7 +255,7 @@ export class XlsxBar {
           run: () => control.showSheet(sheet.id),
         }));
         const active = sheets.find((sheet) => sheet.active);
-        if (!canEdit || !active) return entries;
+        if (!this.canEdit || !active) return entries;
         return [
           ...entries,
           "separator",
@@ -310,8 +275,7 @@ export class XlsxBar {
       },
     });
     const refresh = () =>
-      picker.show(control.sheets().find((sheet) => sheet.active)?.name ?? say("Sheet"));
-    refresh();
+      picker.show(this.control?.sheets().find((sheet) => sheet.active)?.name ?? say("Sheet"));
     return { element: picker.element, refresh };
   }
 
@@ -368,19 +332,17 @@ export class XlsxBar {
       swatchesOf(say("Fill"), FILLS, look?.fill ?? null, (fill) => control.setFill(fill)),
     ]);
     if (!wide) {
-      const align = segmentsOf(say("Alignment"), ALIGNS, (value) => {
-        control.setAlign(value);
-        align.show(value);
-      });
-      align.show(look?.align ?? null);
-      rows.push([say("Across"), align.element]);
+      rows.push(
+        choiceRow(say("Across"), say("Alignment"), ALIGNS, look?.align ?? null, (value) =>
+          control.setAlign(value),
+        ),
+      );
     }
-    const vertical = segmentsOf(say("Vertical"), VERTICALS, (value) => {
-      control.setVertical(value);
-      vertical.show(value);
-    });
-    vertical.show(look?.vertical ?? "bottom");
-    rows.push([say("Down"), vertical.element]);
+    rows.push(
+      choiceRow(say("Down"), say("Vertical"), VERTICALS, look?.vertical ?? "bottom", (value) =>
+        control.setVertical(value),
+      ),
+    );
     const wrap = wellOf(say("Wrap"), [
       {
         label: say("Wrap text"),

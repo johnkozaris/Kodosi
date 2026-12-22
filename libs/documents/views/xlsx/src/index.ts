@@ -241,7 +241,7 @@ class XlsxEditor implements Editor, Pictures {
     this.root = root;
     this.client = client;
     this.status = new Status(root);
-    this.bar = new XlsxBar(this.status.element);
+    this.bar = new XlsxBar(this.status);
     root.append(this.bar.element);
     const holder = root.appendChild(document.createElement("div"));
     holder.className = "xlsx-holder";
