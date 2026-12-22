@@ -2,9 +2,9 @@ use std::{env, ffi::OsString, fs, io, path::Path};
 
 use tokio::process::Command;
 
-const ZSH_ENV: &str = include_str!("../../shell-integration/zsh/.zshenv");
-const ZSH_MARKS: &str = include_str!("../../shell-integration/zsh/kodosi.zsh");
-const BASH_MARKS: &str = include_str!("../../shell-integration/bash/kodosi.bash");
+const ZSH_ENV: &str = include_str!("../shell-integration/zsh/.zshenv");
+const ZSH_MARKS: &str = include_str!("../shell-integration/zsh/kodosi.zsh");
+const BASH_MARKS: &str = include_str!("../shell-integration/bash/kodosi.bash");
 
 pub(super) fn add(
     shell: &str,

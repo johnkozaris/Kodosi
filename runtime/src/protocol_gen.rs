@@ -247,41 +247,34 @@ fn object(fields: impl IntoIterator<Item = (String, Value)>, required: Vec<Strin
     json!({"type":"object", "properties":fields.into_iter().collect::<Map<_, _>>(), "required":required, "additionalProperties":false})
 }
 
-fn merge(left: Value, right: Value) -> Result<Value> {
-    if let Some(variants) = left.get("oneOf").and_then(Value::as_array) {
-        return Ok(
-            json!({"oneOf":variants.iter().map(|variant| merge(variant.clone(), right.clone())).collect::<Result<Vec<_>>>()?}),
-        );
+/// One object with the fields of both. What has a choice keeps it, with the other fields in each case.
+fn merge(mut left: Value, mut right: Value) -> Result<Value> {
+    if let Value::Array(variants) = left["oneOf"].take() {
+        let merged = variants
+            .into_iter()
+            .map(|variant| merge(variant, right.clone()));
+        return Ok(json!({"oneOf":merged.collect::<Result<Vec<_>>>()?}));
     }
-    if let Some(variants) = right.get("oneOf").and_then(Value::as_array) {
-        return Ok(
-            json!({"oneOf":variants.iter().map(|variant| merge(left.clone(), variant.clone())).collect::<Result<Vec<_>>>()?}),
-        );
+    if let Value::Array(variants) = right["oneOf"].take() {
+        let merged = variants
+            .into_iter()
+            .map(|variant| merge(left.clone(), variant));
+        return Ok(json!({"oneOf":merged.collect::<Result<Vec<_>>>()?}));
     }
-    let Value::Object(mut left) = left else {
+    let mut parts = |name: &str| (left[name].take(), right[name].take());
+    let (
+        (Value::Object(mut properties), Value::Object(others)),
+        (Value::Array(mut required), Value::Array(needed)),
+    ) = (parts("properties"), parts("required"))
+    else {
         return Err(invalid("flatten requires object fields"));
     };
-    let Value::Object(mut right) = right else {
-        return Err(invalid("flatten requires object fields"));
-    };
-    let Some(Value::Object(mut properties)) = left.remove("properties") else {
-        return Err(invalid("flatten requires object fields"));
-    };
-    let Some(Value::Object(other_properties)) = right.remove("properties") else {
-        return Err(invalid("flatten requires object fields"));
-    };
-    for (name, value) in other_properties {
+    for (name, value) in others {
         if properties.insert(name.clone(), value).is_some() {
             return Err(invalid(format!("duplicate flattened field {name}")));
         }
     }
-    let Some(Value::Array(mut required)) = left.remove("required") else {
-        return Err(invalid("object required fields are missing"));
-    };
-    let Some(Value::Array(other_required)) = right.remove("required") else {
-        return Err(invalid("object required fields are missing"));
-    };
-    required.extend(other_required);
+    required.extend(needed);
     Ok(
         json!({"type":"object", "properties":properties, "required":required, "additionalProperties":false}),
     )
