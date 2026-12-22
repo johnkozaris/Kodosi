@@ -1,125 +1,209 @@
+//! What belongs to one sign-in, how its token is renewed, and how it ends.
+
+use std::sync::{MutexGuard, PoisonError, RwLockReadGuard, RwLockWriteGuard};
+
 use super::*;
 use crate::protocol::AuthRestoringReason;
 
 const ENROLLMENT_CHECK_MS: u64 = 5 * 60 * 1000;
-#[cfg(not(test))]
-const DELETION_POLL: Duration = Duration::from_secs(3);
-#[cfg(test)]
-const DELETION_POLL: Duration = Duration::from_millis(50);
-pub(crate) const DELETION_LIFE: Duration = Duration::from_mins(15);
+const RENEW_BEFORE_MS: u64 = 60_000;
 
-enum Deletion {
-    Waiting,
-    Done,
-    GaveUp,
+/// What belongs to one sign-in. A sign-out ends it and puts a new one in its place, so what still
+/// runs for it writes into an object that nobody reads.
+pub(crate) struct Account {
+    /// The runtime knows the sign-in by this number.
+    pub(crate) number: u64,
+    /// Ends with the sign-in, and when Kodosi stops.
+    pub(crate) lifetime: CancellationToken,
+    pub(super) projects: Mutex<projects::ProjectCache>,
+    /// Whoever renews the tokens holds them until they are saved.
+    pub(super) tokens: Mutex<Option<KeptTokens>>,
+    state: std::sync::Mutex<AccountState>,
+}
+
+/// Held for a moment only, and no other lock is taken under it.
+pub(super) struct AccountState {
+    /// The server said whether this device is approved.
+    pub(super) settled: bool,
+    pub(super) saved: SavedSignIn,
+    enrollment_checked: u64,
+    /// The server knows the open connections by the token before.
+    renewed: bool,
+    pub(super) link: Option<enrollment::PendingLink>,
+    pub(super) offer: Option<enrollment::PendingOffer>,
+    pub(super) deletion: Option<tokio::time::Instant>,
+    /// The connection of this device to the server.
+    pub(super) notices: Option<CancellationToken>,
+    views: CancellationToken,
+    pub(super) changed_friends: BTreeSet<String>,
+    #[cfg(feature = "host")]
+    pub(super) friend_misses: BTreeMap<String, tokio::time::Instant>,
+    pub(super) identities: BTreeMap<String, device_identity::KeptIdentity>,
+    pub(super) sessions: BTreeMap<Uuid, SessionDto>,
+    #[cfg(feature = "host")]
+    pub(super) publications: BTreeMap<Uuid, Arc<terminal_connections::Publication>>,
+}
+
+/// The sign-in that this device saved.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SavedSignIn {
+    /// It is in use, or there is none.
+    Settled,
+    Waits(Option<AuthRestoringReason>),
+}
+
+pub(super) struct KeptTokens {
+    tokens: Tokens,
+    saved: bool,
+    failed: bool,
+}
+
+impl KeptTokens {
+    pub(super) const fn saved(tokens: Tokens) -> Self {
+        Self {
+            tokens,
+            saved: true,
+            failed: false,
+        }
+    }
+}
+
+/// The account is there before its person is known.
+pub(super) struct SignedIn {
+    account: Arc<Account>,
+    credentials: Option<Credentials>,
+}
+
+impl SignedIn {
+    pub(super) fn at_start(stops: &CancellationToken) -> Self {
+        Self {
+            account: Account::new(1, stops, SavedSignIn::Waits(None)),
+            credentials: None,
+        }
+    }
+}
+
+impl Account {
+    fn new(number: u64, stops: &CancellationToken, saved: SavedSignIn) -> Arc<Self> {
+        let lifetime = stops.child_token();
+        Arc::new(Self {
+            number,
+            projects: Mutex::default(),
+            tokens: Mutex::new(None),
+            state: std::sync::Mutex::new(AccountState {
+                settled: false,
+                saved,
+                enrollment_checked: 0,
+                renewed: false,
+                link: None,
+                offer: None,
+                deletion: None,
+                notices: None,
+                views: lifetime.child_token(),
+                changed_friends: BTreeSet::new(),
+                #[cfg(feature = "host")]
+                friend_misses: BTreeMap::new(),
+                identities: BTreeMap::new(),
+                sessions: BTreeMap::new(),
+                #[cfg(feature = "host")]
+                publications: BTreeMap::new(),
+            }),
+            lifetime,
+        })
+    }
+
+    pub(super) fn state(&self) -> MutexGuard<'_, AccountState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        (!self.lifetime.is_cancelled()).ok_or(Error::Stale)
+    }
+
+    /// The lifetime of a view of another computer. It ends when this device loses its approval.
+    pub(crate) fn view(&self) -> CancellationToken {
+        self.state().views.child_token()
+    }
+
+    /// Ends the views, and has each shared session look at its viewers again.
+    pub(super) fn suspend_transports(&self) {
+        let mut state = self.state();
+        #[cfg(feature = "host")]
+        for publication in state.publications.values() {
+            publication.invalidate();
+        }
+        std::mem::replace(&mut state.views, self.lifetime.child_token()).cancel();
+    }
 }
 
 impl BackendClient {
-    pub(super) async fn restore_saved(&self, generation: u64) -> Result<()> {
-        terminal_connections::check_generation(self, generation)?;
-        if self.identity().is_some() || !self.inner.restore_pending.load(Ordering::Acquire) {
-            return Ok(());
-        }
-        let cancel = self
-            .inner
-            .signing_in
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .cancel
-            .clone();
-        let saved = match self
-            .inner
-            .secrets
-            .run(cancel.clone(), |store| store.load("tokens"))
-            .await
-        {
-            Ok(saved) => saved,
-            Err(error) => {
-                if !matches!(error, Error::Busy | Error::Stale | Error::Closed) {
-                    self.announce_restoring(generation, AuthRestoringReason::Unreadable);
-                }
-                return Err(error);
-            }
-        };
-        if let Some(saved) = saved {
-            let restored = async {
-                let mut tokens: Tokens = serde_json::from_str(&saved).map_err(|_| {
-                    tracing::warn!("the saved sign-in is damaged; a new sign-in replaces it");
-                    Error::SignedOut
-                })?;
-                if tokens.expires_at <= identity::now_ms() + 60_000 {
-                    tokens = self.oidc()?.refresh(&tokens).await?;
-                }
-                self.finish_login(tokens, generation, &cancel).await
-            }
-            .await;
-            if let Err(error) = &restored {
-                self.restoring(generation, error);
-            }
-            restored?;
-            self.stop_restoring();
-        } else {
-            self.stop_restoring();
-            self.emit_for(
-                generation,
-                None,
-                json!({"type":"auth.required","reason":"signedOut"}),
-            );
-        }
-        self.inner.restore_pending.store(false, Ordering::Release);
+    fn signed_in(&self) -> RwLockReadGuard<'_, SignedIn> {
+        self.inner
+            .signed_in
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn signed_in_to_change(&self) -> RwLockWriteGuard<'_, SignedIn> {
+        self.inner
+            .signed_in
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn account(&self) -> Arc<Account> {
+        Arc::clone(&self.signed_in().account)
+    }
+
+    pub(crate) fn generation(&self) -> u64 {
+        self.signed_in().account.number
+    }
+
+    /// Fails when another sign-in took the place of this one.
+    pub(super) fn still(&self, account: &Arc<Account>) -> Result<()> {
+        (Arc::ptr_eq(&self.signed_in().account, account) && !self.inner.shutdown.is_cancelled())
+            .ok_or(Error::Stale)
+    }
+
+    pub(crate) fn identity(&self) -> Option<Identity> {
+        let now = self.signed_in();
+        let credentials = now.credentials.as_ref()?;
+        let settled = now.account.state().settled;
+        settled.then(|| credentials.identity())
+    }
+
+    /// The person who signed in, also while their sign-out runs.
+    pub(super) fn person(&self) -> Option<Credentials> {
+        self.signed_in().credentials.clone()
+    }
+
+    pub(crate) fn credentials(&self) -> Result<Credentials> {
+        let credentials = self.person().ok_or(Error::SignedOut)?;
+        credentials.account.check()?;
+        Ok(credentials)
+    }
+
+    /// Names the person of the sign-in.
+    pub(super) fn sign_in(&self, credentials: Credentials) -> Result<()> {
+        let mut now = self.signed_in_to_change();
+        credentials.account.check()?;
+        Arc::ptr_eq(&now.account, &credentials.account).ok_or(Error::Stale)?;
+        now.credentials = Some(credentials);
         Ok(())
     }
 
-    fn restoring(&self, generation: u64, error: &Error) {
-        let reason = match error {
-            Error::UpdateRequired => AuthRestoringReason::UpdateRequired,
-            Error::Dns | Error::Unreachable | Error::Timeout | Error::Dropped => {
-                AuthRestoringReason::Offline
-            }
-            Error::SignedOut
-            | Error::AccountDeleted
-            | Error::AccountBanned
-            | Error::Stale
-            | Error::Closed => return,
-            _ => AuthRestoringReason::Unavailable,
-        };
-        self.announce_restoring(generation, reason);
-    }
-
-    fn announce_restoring(&self, generation: u64, reason: AuthRestoringReason) {
-        if reason == AuthRestoringReason::UpdateRequired {
-            self.update_required();
-        }
-        let Ok(mut restoring) = self.inner.restoring.lock() else {
-            return;
-        };
-        if restoring.replace(reason) != Some(reason) {
-            drop(restoring);
-            self.emit_for(generation, None, self.restoring_notice(reason));
-        }
-    }
-
-    fn restoring_notice(&self, reason: AuthRestoringReason) -> Value {
-        let mut event = json!({"type":"auth.restoring","reason":reason});
-        self.credential_fields(&mut event);
-        event
-    }
-
-    pub(crate) fn restoring_event(&self) -> Option<Value> {
-        if !self.inner.restore_pending.load(Ordering::Acquire) {
-            return None;
-        }
-        let reason = *self.inner.restoring.lock().ok()?;
-        Some(reason.map_or_else(
-            || json!({"type":"auth.finalizing"}),
-            |reason| self.restoring_notice(reason),
-        ))
-    }
-
-    fn stop_restoring(&self) {
-        if let Ok(mut restoring) = self.inner.restoring.lock() {
-            *restoring = None;
-        }
+    pub(super) fn update_credentials<T>(
+        &self,
+        account: &Arc<Account>,
+        apply: impl FnOnce(&mut Credentials) -> T,
+    ) -> Result<T> {
+        let mut now = self.signed_in_to_change();
+        account.check()?;
+        now.credentials
+            .as_mut()
+            .filter(|current| Arc::ptr_eq(&current.account, account))
+            .map(apply)
+            .ok_or(Error::Stale)
     }
 
     pub(super) fn oidc(&self) -> Result<Oidc> {
@@ -132,174 +216,62 @@ impl BackendClient {
         .with_cache(Arc::clone(&self.inner.oidc_discovery)))
     }
 
-    pub(super) async fn finish_login(
-        &self,
-        tokens: Tokens,
-        expected_generation: u64,
-        cancel: &CancellationToken,
-    ) -> Result<()> {
-        let profile: Value = self
+    /// Renews the token shortly before it ends. Others who need it wait for the same renewal.
+    pub(super) async fn renew_token(&self) -> Result<()> {
+        let account = self.credentials()?.account;
+        let mut kept = account.tokens.lock().await;
+        account.check()?;
+        let Some(kept) = kept.as_mut() else {
+            return Ok(());
+        };
+        if kept.tokens.expires_at <= identity::now_ms() + RENEW_BEFORE_MS {
+            let tokens = self.oidc()?.refresh(&kept.tokens).await?;
+            let token = Zeroizing::new(tokens.access_token.clone());
+            self.update_credentials(&account, |current| current.token = token)?;
+            account.state().renewed = true;
+            (kept.tokens, kept.saved) = (tokens, false);
+        }
+        if kept.saved {
+            return Ok(());
+        }
+        let text = Zeroizing::new(serde_json::to_string(&kept.tokens)?);
+        let saving = self
             .inner
-            .http
-            .bearer(Method::GET, "api/me", &tokens.access_token, Value::Null)
-            .await?;
-        let user = wire::text(&profile, "id")?.to_owned();
-        if self.generation() != expected_generation || self.inner.shutdown.is_cancelled() {
-            return Err(Error::Stale);
-        }
-        let secrets = &self.inner.secrets;
-        let key_user = user.clone();
-        let keys = Arc::new(
-            secrets
-                .run(cancel.clone(), move |store| {
-                    DeviceKeys::load_or_create(store, &key_user)
-                })
-                .await?,
-        );
-        let saved = Zeroizing::new(serde_json::to_string(&tokens)?);
-        secrets
-            .run(cancel.clone(), move |store| store.store("tokens", &saved))
-            .await?;
-        let mut state = self.inner.state.lock().await;
-        if cancel.is_cancelled() || self.generation() != expected_generation {
-            return Err(Error::Stale);
-        }
-        *self.inner.credentials.write().map_err(|_| Error::Closed)? = Some(Credentials {
-            http: Arc::clone(&self.inner.http),
-            user_id: user.clone(),
-            display_name: profile
-                .get("displayName")
-                .and_then(Value::as_str)
-                .unwrap_or("You")
-                .to_owned(),
-            token: Zeroizing::new(tokens.access_token.clone()),
-            keys,
-            enrolled: false,
-            notice: None,
-            generation: expected_generation,
-            cancel: state.account_cancel.clone(),
-        });
-        state.tokens = Some(tokens);
-        state.unsaved_tokens = false;
-        drop(state);
-        self.ensure_enrolled().await?;
-        if self.generation() != expected_generation {
-            return Err(Error::Stale);
-        }
-        let enrolled = self.identity().is_some_and(|identity| identity.enrolled);
-        self.emit_for(
-            expected_generation,
-            Some(user.clone()),
-            self.ready_event(&user, enrolled),
-        );
-        for event in self.device_events().await? {
-            self.emit_for(expected_generation, Some(user.clone()), event);
-        }
-        if self.identity().is_some_and(|identity| identity.enrolled) {
-            self.emit_for(expected_generation, Some(user), self.session_event().await?);
+            .secrets
+            .run(account.lifetime.clone(), move |store| {
+                store.store("tokens", &text)
+            })
+            .await;
+        account.check()?;
+        match saving {
+            Ok(()) => (kept.saved, kept.failed) = (true, false),
+            Err(error @ (Error::Stale | Error::Closed)) => return Err(error),
+            Err(error) => {
+                if !std::mem::replace(&mut kept.failed, true) {
+                    tracing::warn!(%error, "the renewed sign-in was not saved; it is used and saved later");
+                }
+            }
         }
         Ok(())
     }
 
-    pub(super) async fn renew_token(&self) -> Result<()> {
-        drop(self.credentials()?);
-        let fresh = {
-            let state = self.inner.state.lock().await;
-            match state.tokens.as_ref() {
-                None => return Ok(()),
-                Some(tokens) => {
-                    tokens.expires_at > identity::now_ms() + 60_000 && !state.unsaved_tokens
-                }
-            }
-        };
-        if fresh {
-            return Ok(());
-        }
-        let _refresh = self.inner.token_refresh.lock().await;
-        let (credentials, previous) = {
-            let state = self.inner.state.lock().await;
-            (self.credentials()?, state.tokens.clone())
-        };
-        let Some(previous) = previous else {
-            return Ok(());
-        };
-        if previous.expires_at > identity::now_ms() + 60_000 {
-            return self.save_tokens(&credentials).await;
-        }
-        let tokens = self.oidc()?.refresh(&previous).await?;
-        self.keep_renewed(&credentials, tokens).await?;
-        self.save_tokens(&credentials).await
-    }
-
-    pub(super) async fn keep_renewed(
-        &self,
-        credentials: &Credentials,
-        tokens: Tokens,
-    ) -> Result<()> {
-        let mut state = self.inner.state.lock().await;
-        self.update_credentials(credentials, |current| {
-            current.token = Zeroizing::new(tokens.access_token.clone());
-            state.tokens = Some(tokens);
-            state.unsaved_tokens = true;
-            self.inner.renew_connections.store(true, Ordering::Release);
-        })
-    }
-
-    async fn save_tokens(&self, credentials: &Credentials) -> Result<()> {
-        let (saved, expires_at) = {
-            let state = self.inner.state.lock().await;
-            self.check_credentials(credentials)?;
-            match state.tokens.as_ref() {
-                Some(tokens) if state.unsaved_tokens => (
-                    Zeroizing::new(serde_json::to_string(tokens)?),
-                    tokens.expires_at,
-                ),
-                _ => return Ok(()),
-            }
-        };
-        let result = self
-            .inner
-            .secrets
-            .run(credentials.cancel.clone(), move |store| {
-                store.store("tokens", &saved)
-            })
-            .await;
-        let mut state = self.inner.state.lock().await;
-        self.check_credentials(credentials)?;
-        match result {
-            Ok(()) => {
-                if state
-                    .tokens
-                    .as_ref()
-                    .is_some_and(|tokens| tokens.expires_at == expires_at)
-                {
-                    state.unsaved_tokens = false;
-                }
-                state.token_save_failing = false;
-                Ok(())
-            }
-            Err(error @ (Error::Stale | Error::Closed)) => Err(error),
-            Err(error) => {
-                let first = !std::mem::replace(&mut state.token_save_failing, true);
-                if first {
-                    tracing::warn!(%error, "the renewed sign-in was not saved; it is used and saved later");
-                }
-                Ok(())
-            }
-        }
-    }
-
     pub(super) async fn refresh(&self) -> Result<()> {
-        if !self.inner.identity_settled.load(Ordering::Acquire) {
-            self.inner.restore_pending.store(true, Ordering::Release);
-            return self.restore_saved(self.generation()).await;
+        let account = self.account();
+        if !account.state().settled {
+            {
+                let mut state = account.state();
+                if state.saved == SavedSignIn::Settled {
+                    state.saved = SavedSignIn::Waits(None);
+                }
+            }
+            return self.restore_saved(&account).await;
         }
         let credentials = self.credentials()?;
-        if self.inner.state.lock().await.tokens.is_none() {
+        if account.tokens.lock().await.is_none() {
             return Ok(());
         }
         self.renew_token().await?;
-        if self.inner.renew_connections.load(Ordering::Acquire) {
+        if account.state().renewed {
             let renewed = self.credentials()?;
             if renewed.enrolled {
                 renewed
@@ -307,99 +279,45 @@ impl BackendClient {
                     .tell(Method::POST, "api/me/connections/renew", Value::Null)
                     .await?;
             }
-            self.inner.renew_connections.store(false, Ordering::Release);
+            account.state().renewed = false;
         }
         let now = identity::now_ms();
-        if now.saturating_sub(self.inner.enrollment_checked.load(Ordering::Acquire))
-            >= ENROLLMENT_CHECK_MS
-        {
+        if now.saturating_sub(account.state().enrollment_checked) >= ENROLLMENT_CHECK_MS {
             if let Err(error) = self.ensure_enrolled().await {
                 if !error.unanswered() {
-                    self.suspend_transports().await;
+                    account.suspend_transports();
                 }
                 return Err(error);
             }
-            self.inner.enrollment_checked.store(now, Ordering::Release);
+            account.state().enrollment_checked = now;
             if self.credentials()?.enrolled != credentials.enrolled {
                 for event in self.enrollment_events().await? {
                     self.emit_as(&credentials, event);
                 }
             }
         }
-        self.check_credentials(&credentials)?;
+        account.check()?;
         self.reconcile_device_removals().await?;
         #[cfg(feature = "host")]
         self.reconcile_shares().await?;
         Ok(())
     }
 
-    pub(super) async fn suspend_transports(&self) {
-        #[cfg(feature = "host")]
-        for publication in self.inner.publications.lock().await.values() {
-            publication.invalidate();
-        }
-        for cancel in self.inner.connections.lock().await.drain(..) {
-            cancel.cancel();
-        }
-    }
-
-    #[cfg(feature = "host")]
-    async fn end_publications(&self) -> BTreeMap<Uuid, Arc<terminal_connections::Publication>> {
-        let publications = std::mem::take(&mut *self.inner.publications.lock().await);
-        for publication in publications.values() {
-            publication.cancel.cancel();
-            publication.invalidate();
-        }
-        publications
-    }
-
-    pub(super) async fn cancel_transports(&self) {
-        let notification = self.inner.notifications.lock().await.take();
-        if let Some(cancel) = notification {
-            cancel.cancel();
-        }
-        for cancel in self.inner.connections.lock().await.drain(..) {
-            cancel.cancel();
-        }
-    }
-
-    async fn retire_account(&self, erase_tokens: bool) -> Result<()> {
-        self.inner.identity_settled.store(false, Ordering::Release);
+    /// Ends the sign-in. Its saved tokens stay when Kodosi only stops.
+    async fn retire(&self, erase_tokens: bool) -> Result<()> {
         #[cfg(feature = "host")]
         self.inner.owner.send_replace(None);
-        self.inner.restore_pending.store(false, Ordering::Release);
-        let mut state = self.inner.state.lock().await;
-        self.inner.generation.fetch_add(1, Ordering::AcqRel);
-        let cleanup = self
-            .inner
-            .credentials
-            .write()
-            .map_err(|_| Error::Closed)?
-            .take();
-        #[cfg(feature = "phone")]
-        drop(cleanup);
-        self.inner.renew_connections.store(false, Ordering::Release);
-        state.account_cancel.cancel();
-        state.account_cancel = CancellationToken::new();
-        self.inner
-            .signing_in
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .page = None;
-        self.stop_restoring();
-        state.tokens = None;
-        state.unsaved_tokens = false;
-        state.token_save_failing = false;
-        state.link = None;
-        state.offer = None;
-        state.deletion = None;
-        state.changed_friends.clear();
-        #[cfg(feature = "host")]
-        state.friend_misses.clear();
-        drop(state);
-        if let Ok(mut kept) = self.inner.sessions.lock() {
-            kept.clear();
-        }
+        let ended = {
+            let mut now = self.signed_in_to_change();
+            now.account.lifetime.cancel();
+            let number = now.account.number + 1;
+            let next = SignedIn {
+                account: Account::new(number, &self.inner.shutdown, SavedSignIn::Settled),
+                credentials: None,
+            };
+            std::mem::replace(&mut *now, next)
+        };
+        self.signing_in().page = None;
         let result = if erase_tokens {
             let secrets = &self.inner.secrets;
             let deletion = secrets.run(CancellationToken::new(), |store| store.delete("tokens"));
@@ -414,37 +332,27 @@ impl BackendClient {
             Ok(())
         };
         #[cfg(feature = "host")]
-        let publications = self.end_publications().await;
-        self.cancel_transports().await;
-        #[cfg(feature = "host")]
-        if let Some(mut credentials) = cleanup {
-            credentials.cancel = CancellationToken::new();
-            self.delete_publications(&credentials, publications).await;
+        if let Some(credentials) = ended.credentials {
+            Self::delete_publications(&credentials).await;
         }
+        #[cfg(feature = "phone")]
+        drop(ended);
         result
     }
 
     #[cfg(feature = "host")]
-    pub(super) async fn delete_publications(
-        &self,
-        credentials: &Credentials,
-        publications: BTreeMap<Uuid, Arc<terminal_connections::Publication>>,
-    ) {
+    async fn delete_publications(credentials: &Credentials) {
         use futures_util::{StreamExt as _, stream};
+        let publications = std::mem::take(&mut credentials.account.state().publications);
         let pending = stream::iter(publications.into_values())
             .map(|publication| async move {
                 let info = publication.sharing.read().await.local.clone();
-                credentials
-                    .device()
-                    .tell(
-                        Method::DELETE,
-                        &format!(
-                            "api/sessions/{}?incarnationId={}",
-                            info.session_id, info.incarnation_id
-                        ),
-                        Value::Null,
-                    )
-                    .await
+                let path = format!(
+                    "api/sessions/{}?incarnationId={}",
+                    info.session_id, info.incarnation_id
+                );
+                let leaving = credentials.leaving();
+                leaving.tell(Method::DELETE, &path, Value::Null).await
             })
             .buffer_unordered(8)
             .for_each(|result| async move {
@@ -461,17 +369,11 @@ impl BackendClient {
     }
 
     pub(super) async fn logout(&self) -> Result<()> {
-        self.retire_account(true).await
+        self.retire(true).await
     }
 
     pub(super) async fn forget_deleted_account(&self) -> Result<()> {
-        let user = self
-            .inner
-            .credentials
-            .read()
-            .map_err(|_| Error::Closed)?
-            .as_ref()
-            .map(|credentials| credentials.user_id.clone());
+        let user = self.person().map(|credentials| credentials.user_id);
         self.logout().await?;
         if let Ok(mut deleted) = self.inner.deleted.lock() {
             deleted.clone_from(&user);
@@ -487,102 +389,45 @@ impl BackendClient {
         Ok(())
     }
 
-    pub(super) fn deletion_page(&self, page: &str) -> Result<String> {
-        let issuer = self.inner.config.issuer.trim_end_matches('/');
-        if page.len() > 4096
-            || page.chars().any(char::is_control)
-            || !page.starts_with(&format!("{issuer}/protocol/openid-connect/auth?"))
-        {
-            return Err(invalid(
-                "The server named an account deletion page outside the sign-in service.",
-            ));
-        }
-        Ok(page.to_owned())
-    }
-
-    pub(super) async fn watch_deletion(&self, credentials: Credentials, request: String) {
-        let started = tokio::time::Instant::now();
-        self.inner.state.lock().await.deletion = Some(started);
-        let this = self.clone();
-        tokio::spawn(async move {
-            let outcome = loop {
-                tokio::select! {
-                    () = this.inner.shutdown.cancelled() => return,
-                    () = credentials.cancel.cancelled() => break Err(text!("The account changed before you confirmed the deletion.")),
-                    () = tokio::time::sleep(DELETION_POLL) => {}
-                }
-                let _operation = this.inner.operations.write().await;
-                if this.inner.state.lock().await.deletion != Some(started) {
-                    break Err(text!("The account deletion was cancelled."));
-                }
-                match this.read_deletion(started).await {
-                    Ok(Deletion::Waiting) => {}
-                    Ok(Deletion::Done) => break Ok(()),
-                    Ok(Deletion::GaveUp) => {
-                        break Err(text!("Kodosi stopped waiting for the confirmation."));
-                    }
-                    Err(error) if error.user_facing() => {
-                        tracing::warn!(%error, "the account deletion was not read; it will be tried again");
-                    }
-                    Err(_) => break Err(text!("Kodosi could not confirm the account deletion.")),
-                }
-            };
-            let answer = match outcome {
-                Ok(()) => {
-                    json!({"type":"auth.result","requestId":request,"operation":"auth.deleteAccount"})
-                }
-                Err(message) => {
-                    json!({"type":"auth.error","requestId":request,"operation":"auth.deleteAccount","message":message})
-                }
-            };
-            this.emit_for(
-                this.generation(),
-                this.identity().map(|identity| identity.user_id),
-                answer,
-            );
-        });
-    }
-
-    pub(super) async fn deletion_confirmed(&self) -> bool {
-        if self.inner.state.lock().await.deletion.is_none() {
-            return false;
-        }
-        let Ok(credentials) = self.credentials() else {
-            return false;
-        };
-        matches!(
-            credentials.person().get::<Value>("api/me").await,
-            Err(Error::AccountDeleted)
-        )
-    }
-
-    async fn read_deletion(&self, started: tokio::time::Instant) -> Result<Deletion> {
-        if started.elapsed() >= DELETION_LIFE {
-            self.inner.state.lock().await.deletion = None;
-            return Ok(Deletion::GaveUp);
-        }
-        let current = self.credentials()?;
-        match current.person().get::<Value>("api/me").await {
-            Ok(_) => Ok(Deletion::Waiting),
-            Err(Error::AccountDeleted) => {
-                self.sign_in_kept(Err(Error::AccountDeleted)).await?;
-                Ok(Deletion::Done)
-            }
-            Err(error) => Err(error),
-        }
-    }
-
     pub(crate) async fn shutdown(&self) {
         self.inner.shutdown.cancel();
-        if let Ok(credentials) = self.inner.credentials.read()
-            && let Some(credentials) = credentials.as_ref()
-        {
-            credentials.cancel.cancel();
-        }
-        if let Ok(signing_in) = self.inner.signing_in.lock() {
-            signing_in.cancel.cancel();
-        }
         let _operation = self.inner.operations.write().await;
-        let _outcome = self.retire_account(false).await;
+        let _outcome = self.retire(false).await;
+    }
+
+    /// Signs this person in without a server.
+    #[cfg(test)]
+    pub(crate) fn sign_in_as(&self, user: &str, keys: impl Into<Arc<DeviceKeys>>) -> Credentials {
+        let credentials = Credentials {
+            http: Arc::clone(&self.inner.http),
+            account: self.account(),
+            user_id: user.to_owned(),
+            display_name: "You".to_owned(),
+            token: Zeroizing::new("token".to_owned()),
+            keys: keys.into(),
+            enrolled: true,
+            notice: None,
+        };
+        self.sign_in(credentials.clone()).expect("a sign-in");
+        credentials
+    }
+
+    #[cfg(test)]
+    pub(crate) fn assume_identity(&self, identity: Identity) {
+        let mut keys = DeviceKeys::generate().expect("device keys");
+        keys.device_id = identity.device_id;
+        let account = self.sign_in_as(&identity.user_id, keys).account;
+        account.state().settled = true;
+        self.update_credentials(&account, |current| {
+            current.display_name = identity.display_name;
+            current.enrolled = identity.enrolled;
+        })
+        .expect("a sign-in");
+    }
+
+    /// Forgets the person without a sign-out.
+    #[cfg(all(test, feature = "host"))]
+    pub(crate) fn assume_nobody(&self) {
+        self.signed_in_to_change().credentials = None;
     }
 }

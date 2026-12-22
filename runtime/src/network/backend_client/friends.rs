@@ -1,8 +1,9 @@
 use serde::Deserialize;
 
 use super::{
-    BTreeSet, BackendClient, Credentials, Error, IdentityBundle, Method, NetworkEvent, Result,
-    Value, VerifiedIdentity, invalid, json, path_segment, untrusted, wire,
+    BTreeSet, BackendClient, Command, Credentials, Done, Error, IdentityBundle, Method,
+    NetworkEvent, Result, Value, VerifiedIdentity, invalid, json, path_segment, unsupported,
+    untrusted, wire,
 };
 use crate::hex::hex;
 use crate::identity::{
@@ -29,12 +30,13 @@ struct StoredLists {
 
 impl BackendClient {
     async fn kept_friends(&self, credentials: &Credentials) -> Result<Option<FriendList>> {
-        self.inner
-            .state
-            .lock()
-            .await
-            .friend_lists
-            .get(&credentials.user_id)
+        let kept = self.inner.kept.lock().await;
+        kept.friend_lists.get(&credentials.user_id)
+    }
+
+    async fn keep_friends(&self, credentials: &Credentials, list: SignedFriendList) -> Result<()> {
+        let mut kept = self.inner.kept.lock().await;
+        kept.friend_lists.put(&credentials.user_id, list)
     }
 
     async fn stored_friends(
@@ -73,7 +75,7 @@ impl BackendClient {
 
     async fn follow_friends(&self, credentials: &Credentials) -> Result<(FriendList, Head)> {
         let user = &credentials.user_id;
-        let kept = self.inner.state.lock().await.friend_lists.signed(user);
+        let kept = self.inner.kept.lock().await.friend_lists.signed(user);
         let kept_head = kept
             .as_ref()
             .map(|kept| FriendList::read(kept, user))
@@ -126,12 +128,7 @@ impl BackendClient {
         match chain.end()? {
             Newest::Signed(list, head, signed) => {
                 if kept_head.is_none_or(|(_, kept)| kept != head) {
-                    self.inner
-                        .state
-                        .lock()
-                        .await
-                        .friend_lists
-                        .put(user, signed)?;
+                    self.keep_friends(credentials, signed).await?;
                 }
                 Ok((list, head))
             }
@@ -156,12 +153,7 @@ impl BackendClient {
         )?;
         credentials.device().tell(Method::PUT, "api/me/friend-list", json!({"expectedRevision":expected,"revision":head.revision,"body":signed.body,"signature":signed.signature}))
             .await?;
-        self.inner
-            .state
-            .lock()
-            .await
-            .friend_lists
-            .put(&credentials.user_id, signed)?;
+        self.keep_friends(credentials, signed).await?;
         Ok((list, head))
     }
 
@@ -196,7 +188,7 @@ impl BackendClient {
     }
 
     pub(super) async fn relist_friends(&self, credentials: &Credentials) -> Result<()> {
-        let (friends, requests) = self.friend_directory(credentials).await?;
+        let (friends, requests) = friend_directory(credentials).await?;
         let people = friends
             .iter()
             .chain(requests["outgoing"].as_array().into_iter().flatten())
@@ -260,7 +252,7 @@ impl BackendClient {
         credentials: &Credentials,
         user_id: &str,
     ) -> Result<IdentityBundle> {
-        self.forget_identity(user_id);
+        credentials.account.state().identities.remove(user_id);
         self.tagged_friend_bundle(credentials, user_id, None)
             .await?
             .map(|(bundle, _)| bundle)
@@ -280,7 +272,7 @@ impl BackendClient {
                 known,
             )
             .await?;
-        self.check_credentials(credentials)?;
+        credentials.check()?;
         if fresh
             .as_ref()
             .is_some_and(|(bundle, _)| bundle.user_id != user_id)
@@ -297,17 +289,11 @@ impl BackendClient {
         credentials: &Credentials,
         user_id: &str,
     ) -> Result<Option<Root>> {
-        let changed = self
-            .inner
-            .state
-            .lock()
-            .await
-            .changed_friends
-            .contains(user_id);
+        let trusted = !credentials.account.identity_changed(user_id);
         Ok(self
             .kept_friends(credentials)
             .await?
-            .filter(|_| !changed)
+            .filter(|_| trusted)
             .and_then(|list| list.friends.get(user_id).and_then(Friend::root)))
     }
 
@@ -317,8 +303,9 @@ impl BackendClient {
         user_id: &str,
     ) -> Result<VerifiedIdentity> {
         let recorded = self.recorded_root(credentials, user_id).await?;
-        let kept = self
-            .kept_identity(credentials, user_id)
+        let kept = credentials
+            .account
+            .kept_identity(user_id)
             .filter(|kept| recorded == Some(kept.identity.root));
         let fresh = self
             .tagged_friend_bundle(
@@ -329,7 +316,9 @@ impl BackendClient {
             .await?;
         let (bundle, tag) = match (fresh, kept) {
             (None, Some(kept)) => {
-                self.keep_identity(credentials, user_id, &kept.identity, kept.tag);
+                credentials
+                    .account
+                    .keep_identity(user_id, &kept.identity, kept.tag);
                 return self.without_blocked_devices(user_id, kept.identity).await;
             }
             (None, None) => return Err(invalid("The server sent no device identity.")),
@@ -337,14 +326,10 @@ impl BackendClient {
         };
         let root = self.friend_root(credentials, user_id, &bundle).await?;
         if bundle.root()? != root {
-            self.forget_identity(user_id);
-            let newly = self
-                .inner
-                .state
-                .lock()
-                .await
-                .changed_friends
-                .insert(user_id.to_owned());
+            let mut state = credentials.account.state();
+            state.identities.remove(user_id);
+            let newly = state.changed_friends.insert(user_id.to_owned());
+            drop(state);
             if newly {
                 self.inner.friends_changed.notify_one();
             }
@@ -353,7 +338,7 @@ impl BackendClient {
             )));
         }
         let verified = self.verify_bundle(&bundle, Some(root)).await?;
-        self.keep_identity(credentials, user_id, &verified, tag);
+        credentials.account.keep_identity(user_id, &verified, tag);
         self.without_blocked_devices(user_id, verified).await
     }
 
@@ -415,8 +400,7 @@ impl BackendClient {
             Some(list) if users.iter().all(|user| list.friends.contains_key(user)) => list,
             _ => self.sync_friends(credentials).await?.0,
         };
-        let changed = self.inner.state.lock().await.changed_friends.clone();
-        shareable(&list, &changed, users)
+        shareable(&list, &credentials.account.state().changed_friends, users)
     }
 
     #[cfg(feature = "host")]
@@ -430,24 +414,12 @@ impl BackendClient {
         {
             return true;
         }
-        if !self.fetches_for(user).await {
+        if !credentials.account.fetches_for(user) {
             return false;
         }
         self.sync_friends(credentials)
             .await
             .is_ok_and(|(list, _)| list.friends.contains_key(user))
-    }
-
-    #[cfg(feature = "host")]
-    async fn fetches_for(&self, user: &str) -> bool {
-        let now = tokio::time::Instant::now();
-        let misses = &mut self.inner.state.lock().await.friend_misses;
-        misses.retain(|_, fetched| now.duration_since(*fetched) < MISS_WAIT);
-        if misses.contains_key(user) || misses.len() >= MOST_MISSES {
-            return false;
-        }
-        misses.insert(user.to_owned(), now);
-        true
     }
 
     #[cfg(all(test, feature = "host"))]
@@ -471,19 +443,13 @@ impl BackendClient {
                 credentials.keys.signing_key(),
             )
             .unwrap();
-        self.inner
-            .state
-            .lock()
-            .await
-            .friend_lists
-            .put(&credentials.user_id, signed)
-            .unwrap();
+        self.keep_friends(&credentials, signed).await.unwrap();
     }
 
     pub(crate) async fn signed_friends(&self) -> Result<(FriendList, BTreeSet<String>)> {
         let credentials = self.credentials()?;
         let (list, _) = self.sync_friends(&credentials).await?;
-        let changed = self.inner.state.lock().await.changed_friends.clone();
+        let changed = credentials.account.state().changed_friends.clone();
         Ok((list, changed))
     }
 
@@ -499,7 +465,7 @@ impl BackendClient {
         {
             tracing::warn!(%error, "the friends were not listed again after starting fresh");
         }
-        let (friends, requests) = self.friend_directory(&credentials).await?;
+        let (friends, requests) = friend_directory(&credentials).await?;
         let blocked: Value = credentials.device().get("api/friends/blocked").await?;
         let (list, _) = self.sync_friends(&credentials).await?;
         let unfixed = {
@@ -517,7 +483,7 @@ impl BackendClient {
         for user in &unfixed {
             match self.friend_identity(&credentials, user).await {
                 Ok(_) => {
-                    self.inner.state.lock().await.changed_friends.remove(user);
+                    credentials.account.state().changed_friends.remove(user);
                 }
                 Err(error) => tracing::warn!(%error, "the identity of a friend is not fixed yet"),
             }
@@ -526,7 +492,6 @@ impl BackendClient {
             .kept_friends(&credentials)
             .await?
             .unwrap_or_else(|| FriendList::new(&credentials.user_id));
-        let mut state = self.inner.state.lock().await;
         let replaced = {
             let pins = self.inner.pins.lock().map_err(|_| Error::Closed)?;
             friends
@@ -540,13 +505,17 @@ impl BackendClient {
                 })
                 .collect::<Vec<_>>()
         };
-        state.changed_friends.extend(replaced);
+        let changed_friends = {
+            let changed = &mut credentials.account.state().changed_friends;
+            changed.extend(replaced);
+            changed.clone()
+        };
         let friends = friends
             .iter()
             .map(|friend| {
                 let user = wire::text(friend, "userId")?;
                 let record = list.friends.get(user);
-                let changed = record.is_none() || state.changed_friends.contains(user);
+                let changed = record.is_none() || changed_friends.contains(user);
                 Ok(json!({
                     "userId": user,
                     "handle": record.map_or(wire::text(friend, "handle")?, |record| record.handle.as_str()),
@@ -557,16 +526,9 @@ impl BackendClient {
                 }))
             })
             .collect::<Result<Vec<_>>>()?;
-        drop(state);
         Ok(
             json!({"type":"friends.snapshot","friends":friends,"incoming":requests["incoming"],"outgoing":requests["outgoing"],"blocked":blocked}),
         )
-    }
-
-    async fn friend_directory(&self, credentials: &Credentials) -> Result<(Vec<Value>, Value)> {
-        let friends = credentials.device().get("api/friends").await?;
-        let requests = credentials.device().get("api/friends/requests").await?;
-        Ok((friends, requests))
     }
 
     async fn parting_user(
@@ -593,11 +555,11 @@ impl BackendClient {
     async fn friend_user(&self, credentials: &Credentials, handle: &str) -> Result<String> {
         self.known_user(credentials, handle)
             .await?
-            .ok_or_else(|| Error::Text(text!("This person is not in your friends or requests.")))
+            .ok_or_else(not_a_friend)
     }
 
     async fn known_user(&self, credentials: &Credentials, handle: &str) -> Result<Option<String>> {
-        let (friends, requests) = self.friend_directory(credentials).await?;
+        let (friends, requests) = friend_directory(credentials).await?;
         let listed = |people: Option<&Vec<Value>>| {
             people.into_iter().flatten().find_map(|person| {
                 person
@@ -613,37 +575,6 @@ impl BackendClient {
             .or_else(|| listed(requests["incoming"].as_array())))
     }
 
-    async fn friend_request(
-        &self,
-        credentials: &Credentials,
-        action: &str,
-        handle: &str,
-    ) -> Result<()> {
-        let (method, path) = match action {
-            "remove" => (
-                Method::DELETE,
-                format!("api/friends/{}", path_segment(handle)?),
-            ),
-            "block" => (
-                Method::PUT,
-                format!("api/friends/blocked/{}", path_segment(handle)?),
-            ),
-            "unblock" => (
-                Method::DELETE,
-                format!("api/friends/blocked/{}", path_segment(handle)?),
-            ),
-            action => (
-                Method::POST,
-                format!("api/friends/requests/{}/{action}", path_segment(handle)?),
-            ),
-        };
-        credentials
-            .device()
-            .tell(method, &path, Value::Null)
-            .await?;
-        Ok(())
-    }
-
     pub(crate) async fn check_friend_request(&self, handle: &str) -> Result<String> {
         let credentials = self.credentials()?;
         let person: Value = credentials
@@ -657,152 +588,164 @@ impl BackendClient {
         Ok(wire::id(&person, "userId")?.to_string())
     }
 
-    pub(super) async fn friend_command(
-        &self,
-        operation: &str,
-        args: &Value,
-    ) -> Result<Vec<NetworkEvent>> {
+    /// An invite for others that names this person's identity.
+    pub(super) async fn friend_invite(&self) -> Result<Value> {
         let credentials = self.credentials()?;
-        if operation == "friends.invite" {
-            if !credentials.enrolled {
-                return Err(Error::EnrollmentRequired);
-            }
-            let profile: Value = credentials.person().get("api/me").await?;
-            let own = self
-                .fetch_identity_with(&credentials, &credentials.user_id)
-                .await?;
-            let text = invite(wire::text(&profile, "handle")?, &own.root);
-            return Ok(vec![
-                json!({"type":"friends.result","requestId":args["requestId"],"operation":operation,"qr":qr_code::rows(&text),"text":text}).into(),
-            ]);
+        if !credentials.enrolled {
+            return Err(Error::EnrollmentRequired);
         }
-        let typed = wire::text(args, "username")?;
-        if operation == "friends.report" {
-            let body = json!({"username":typed,"note":args.get("note").and_then(Value::as_str).unwrap_or_default()});
-            credentials
-                .device()
-                .tell(Method::POST, "api/friends/reports", body)
-                .await?;
-            return Ok(Vec::new());
-        }
-        let mut befriended = None;
-        match operation {
-            "friends.befriend" => {
-                let user = wire::id(args, "userId")?.to_string();
-                befriended = Some(self.befriend(&credentials, typed, &user).await?);
+        let profile: Value = credentials.person().get("api/me").await?;
+        let own = self
+            .fetch_identity_with(&credentials, &credentials.user_id)
+            .await?;
+        let text = invite(wire::text(&profile, "handle")?, &own.root);
+        Ok(json!({"qr":qr_code::rows(&text),"text":text}))
+    }
+
+    pub(super) async fn report_friend(&self, username: &str, note: &str) -> Result<()> {
+        let report = json!({"username":username,"note":note});
+        self.credentials()?
+            .device()
+            .tell(Method::POST, "api/friends/reports", report)
+            .await
+    }
+
+    /// Changes something between this person and another one, whom the app named by user name.
+    /// `person` is the account that the owner agreed to befriend.
+    pub(super) async fn change_friend(
+        &self,
+        command: &Command,
+        person: Option<&str>,
+    ) -> Result<Done> {
+        let credentials = self.credentials()?;
+        let mut answer = Value::Null;
+        match command {
+            Command::Befriend { username, .. } => {
+                let user = person.ok_or_else(unsupported)?;
+                let befriended = self.befriend(&credentials, username, user).await?;
+                answer = json!({ "befriended": befriended });
             }
-            "friends.request.accept" => {
-                let user = self.friend_user(&credentials, typed).await?;
-                self.keep_friend(&credentials, &user, typed, None).await?;
-                self.friend_request(&credentials, "accept", typed).await?;
+            Command::AcceptFriend { username, .. } => {
+                let user = self.friend_user(&credentials, username).await?;
+                self.keep_friend(&credentials, &user, username, None)
+                    .await?;
+                friend_request(&credentials, "accept", username).await?;
             }
-            "friends.request.reject" => self.friend_request(&credentials, "reject", typed).await?,
-            "friends.block" => {
-                if let Some(other) = self.parting_user(&credentials, typed).await? {
-                    #[cfg(feature = "host")]
-                    self.exclude_friend(&other).await;
-                    self.end_projects_with(&credentials, &other).await?;
+            Command::RejectFriend { username, .. } => {
+                friend_request(&credentials, "reject", username).await?;
+            }
+            Command::CancelFriend { username, .. } => {
+                friend_request(&credentials, "cancel", username).await?;
+                self.drop_friend(&credentials, username).await?;
+            }
+            Command::RemoveFriend { username, .. } => {
+                let other = self.parting_user(&credentials, username).await?;
+                let other = other.ok_or_else(not_a_friend)?;
+                self.part(&credentials, &other).await?;
+                let path = format!("api/friends/{}", path_segment(username)?);
+                let device = credentials.device();
+                device.tell(Method::DELETE, &path, Value::Null).await?;
+                self.drop_friend(&credentials, username).await?;
+            }
+            Command::BlockFriend { username, .. } => {
+                if let Some(other) = self.parting_user(&credentials, username).await? {
+                    self.part(&credentials, &other).await?;
                 }
-                self.friend_request(&credentials, "block", typed).await?;
-                self.change_friends(&credentials, |list| {
-                    let user = list.by_handle(typed).map(|(user, _)| user.clone());
-                    user.is_some_and(|user| list.friends.remove(&user).is_some())
-                })
-                .await?;
+                block(&credentials, Method::PUT, username).await?;
+                self.drop_friend(&credentials, username).await?;
             }
-            "friends.unblock" => self.friend_request(&credentials, "unblock", typed).await?,
-            "friends.request.cancel" | "friends.remove" => {
-                if operation == "friends.remove" {
-                    let other = self
-                        .parting_user(&credentials, typed)
-                        .await?
-                        .ok_or_else(|| {
-                            Error::Text(text!("This person is not in your friends or requests."))
-                        })?;
-                    #[cfg(feature = "host")]
-                    self.exclude_friend(&other).await;
-                    self.end_projects_with(&credentials, &other).await?;
-                }
-                let action = operation.rsplit('.').next().unwrap_or_default();
-                self.friend_request(&credentials, action, typed).await?;
-                self.change_friends(&credentials, |list| {
-                    let user = list.by_handle(typed).map(|(user, _)| user.clone());
-                    user.is_some_and(|user| list.friends.remove(&user).is_some())
-                })
-                .await?;
+            Command::UnblockFriend { username, .. } => {
+                block(&credentials, Method::DELETE, username).await?;
             }
-            "friends.identity.trust" => {
-                let (user, record) = self
-                    .sync_friends(&credentials)
-                    .await?
-                    .0
-                    .trustable(typed)
-                    .map(|(user, record)| (user.clone(), record.clone()))
-                    .ok_or_else(|| {
-                        Error::Trust(text!(
-                            "Ask this friend for a new invite, and verify their identity with it."
-                        ))
-                    })?;
-                let bundle = self.friend_bundle(&credentials, &user).await?;
-                let root = bundle.root()?;
-                self.change_friends(&credentials, |list| {
-                    let next = Friend {
-                        handle: record.handle.clone(),
-                        root: Some(hex(&root)),
-                        verified: false,
-                    };
-                    list.friends
-                        .insert(user.clone(), next.clone())
-                        .is_none_or(|before| before.root != next.root)
-                })
-                .await?;
-                self.verify_bundle(&bundle, Some(root)).await?;
-                self.inner.state.lock().await.changed_friends.remove(&user);
+            Command::TrustFriend { username, .. } => {
+                let (list, _) = self.sync_friends(&credentials).await?;
+                let (user, record) = list.trustable(username).ok_or_else(|| {
+                    Error::Trust(text!(
+                        "Ask this friend for a new invite, and verify their identity with it."
+                    ))
+                })?;
+                let bundle = self.friend_bundle(&credentials, user).await?;
+                self.fix_friend(&credentials, user, &bundle, &record.handle, false)
+                    .await?;
             }
-            "friends.verify" => {
-                let (handle, root) = parse_invite(wire::text(args, "invite")?)
+            Command::VerifyFriend {
+                username, invite, ..
+            } => {
+                let (handle, root) = parse_invite(invite)
                     .ok_or_else(|| Error::Text(text!("This text is not a Kodosi invite.")))?;
-                if !handle.eq_ignore_ascii_case(typed) {
+                if !handle.eq_ignore_ascii_case(username) {
                     return Err(Error::Trust(text!("This invite is for another person.")));
                 }
-                let user = self.friend_user(&credentials, typed).await?;
+                let user = self.friend_user(&credentials, username).await?;
                 let bundle = self.friend_bundle(&credentials, &user).await?;
                 if bundle.root()? != root {
                     return Err(Error::Trust(text!(
                         "This invite is not for the identity that this friend has now. Ask them for a new invite."
                     )));
                 }
-                self.change_friends(&credentials, |list| {
-                    let friend = Friend {
-                        handle: handle.clone(),
-                        root: Some(hex(&root)),
-                        verified: true,
-                    };
-                    list.friends.insert(user.clone(), friend.clone()) != Some(friend)
-                })
-                .await?;
-                self.verify_bundle(&bundle, Some(root)).await?;
-                self.inner.state.lock().await.changed_friends.remove(&user);
+                self.fix_friend(&credentials, &user, &bundle, &handle, true)
+                    .await?;
             }
-            _ => return Err(invalid("Unsupported friend command.")),
+            _ => return Err(unsupported()),
         }
-        let event = self.friend_event().await?;
+        let event = NetworkEvent::from(self.friend_event().await?);
         #[cfg(feature = "host")]
         if matches!(
-            operation,
-            "friends.remove" | "friends.block" | "friends.identity.trust" | "friends.verify"
+            command,
+            Command::RemoveFriend { .. }
+                | Command::BlockFriend { .. }
+                | Command::TrustFriend { .. }
+                | Command::VerifyFriend { .. }
         ) {
-            self.review_access().await?;
+            credentials.account.review_access();
         }
-        let mut events = vec![event.into()];
-        if let Some(befriended) = befriended {
-            events.push(
-                json!({"type":"friends.result","requestId":args["requestId"],
-                "operation":operation,"befriended":befriended})
-                .into(),
-            );
-        }
-        Ok(events)
+        Ok(Done {
+            events: vec![event],
+            answer: Some(answer),
+        })
+    }
+
+    /// Ends what this person shares with another one: the sessions of this computer, and the
+    /// projects that one of them owns.
+    async fn part(&self, credentials: &Credentials, other: &str) -> Result<()> {
+        #[cfg(feature = "host")]
+        self.exclude_friend(&credentials.account, other).await;
+        self.end_projects_with(credentials, other).await
+    }
+
+    async fn drop_friend(&self, credentials: &Credentials, handle: &str) -> Result<()> {
+        self.change_friends(credentials, |list| {
+            let user = list.by_handle(handle).map(|(user, _)| user.clone());
+            user.is_some_and(|user| list.friends.remove(&user).is_some())
+        })
+        .await
+        .map(drop)
+    }
+
+    /// Trusts the identity that a friend has now, on every device of this person.
+    async fn fix_friend(
+        &self,
+        credentials: &Credentials,
+        user: &str,
+        bundle: &IdentityBundle,
+        handle: &str,
+        verified: bool,
+    ) -> Result<()> {
+        let root = bundle.root()?;
+        let friend = Friend {
+            handle: handle.to_owned(),
+            root: Some(hex(&root)),
+            verified,
+        };
+        self.change_friends(credentials, |list| {
+            let before = list.friends.insert(user.to_owned(), friend.clone());
+            // Trust without an invite does not take back that this identity was verified.
+            before.is_none_or(|before| before.root != friend.root || (verified && before != friend))
+        })
+        .await?;
+        self.verify_bundle(bundle, Some(root)).await?;
+        credentials.account.state().changed_friends.remove(user);
+        Ok(())
     }
 
     async fn befriend(
@@ -826,7 +769,7 @@ impl BackendClient {
                 "This invite is for another identity than the one that Kodosi has for this friend."
             )));
         }
-        let (_, requests) = self.friend_directory(credentials).await?;
+        let (_, requests) = friend_directory(credentials).await?;
         let asked = requests["incoming"]
             .as_array()
             .into_iter()
@@ -836,12 +779,16 @@ impl BackendClient {
             .transpose()?;
         if let Some(asked) = asked {
             self.keep_friend(credentials, user, asked, root).await?;
-            self.friend_request(credentials, "accept", asked).await?;
+            friend_request(credentials, "accept", asked).await?;
             return Ok(Befriended::Accepted);
         }
         credentials
             .device()
-            .tell(Method::POST, "api/friends/requests", json!({"userId":user}))
+            .tell(
+                Method::POST,
+                "api/friends/requests",
+                json!({ "userId": user }),
+            )
             .await?;
         self.keep_friend(credentials, user, &handle, root).await?;
         Ok(Befriended::Requested)
@@ -868,6 +815,43 @@ impl BackendClient {
         })
         .await
         .map(drop)
+    }
+}
+
+/// The friends of this person, and the requests between them and others.
+async fn friend_directory(credentials: &Credentials) -> Result<(Vec<Value>, Value)> {
+    let device = credentials.device();
+    let friends = device.get("api/friends").await?;
+    Ok((friends, device.get("api/friends/requests").await?))
+}
+
+async fn friend_request(credentials: &Credentials, action: &str, handle: &str) -> Result<()> {
+    let path = format!("api/friends/requests/{}/{action}", path_segment(handle)?);
+    let device = credentials.device();
+    device.tell(Method::POST, &path, Value::Null).await
+}
+
+async fn block(credentials: &Credentials, method: Method, handle: &str) -> Result<()> {
+    let path = format!("api/friends/blocked/{}", path_segment(handle)?);
+    credentials.device().tell(method, &path, Value::Null).await
+}
+
+fn not_a_friend() -> Error {
+    Error::Text(text!("This person is not in your friends or requests."))
+}
+
+#[cfg(feature = "host")]
+impl super::Account {
+    /// Whether a person whom this device does not know as a friend is worth another look.
+    fn fetches_for(&self, user: &str) -> bool {
+        let now = tokio::time::Instant::now();
+        let misses = &mut self.state().friend_misses;
+        misses.retain(|_, fetched| now.duration_since(*fetched) < MISS_WAIT);
+        if misses.contains_key(user) || misses.len() >= MOST_MISSES {
+            return false;
+        }
+        misses.insert(user.to_owned(), now);
+        true
     }
 }
 

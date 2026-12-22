@@ -259,32 +259,38 @@ pub(crate) fn stagger(delay: Duration) -> Duration {
     delay.mul_f64(0.5 + f64::from(u32::from_le_bytes(random)) / f64::from(u32::MAX) / 2.0)
 }
 
+/// Waits longer after each failure, up to a limit.
 pub(crate) struct Backoff {
+    first: Duration,
+    longest: Duration,
     delay: Duration,
 }
 
 impl Backoff {
-    #[cfg(not(test))]
-    const FIRST: Duration = Duration::from_secs(2);
-    #[cfg(test)]
-    const FIRST: Duration = Duration::from_millis(20);
-    #[cfg(not(test))]
-    const LONGEST: Duration = Duration::from_mins(1);
-    #[cfg(test)]
-    const LONGEST: Duration = Duration::from_millis(200);
+    pub(crate) const fn between(first: Duration, longest: Duration) -> Self {
+        Self {
+            first,
+            longest,
+            delay: first,
+        }
+    }
 
     pub(crate) const fn new() -> Self {
-        Self { delay: Self::FIRST }
+        if cfg!(test) {
+            Self::between(Duration::from_millis(20), Duration::from_millis(200))
+        } else {
+            Self::between(Duration::from_secs(2), Duration::from_mins(1))
+        }
     }
 
     pub(crate) fn wait(&mut self) -> Duration {
         let delay = self.delay;
-        self.delay = (self.delay * 2).min(Self::LONGEST);
+        self.delay = (self.delay * 2).min(self.longest);
         stagger(delay)
     }
 
     pub(crate) const fn worked(&mut self) {
-        self.delay = Self::FIRST;
+        self.delay = self.first;
     }
 }
 
@@ -381,7 +387,8 @@ pub(crate) struct BackendReply {
     pub generation: u64,
     pub user_id: Option<String>,
     pub events: Vec<NetworkEvent>,
-    pub answered_later: bool,
+    /// What the answer says besides that the command worked. Without it an event answers later.
+    pub answer: Option<Value>,
 }
 
 #[cfg(feature = "host")]

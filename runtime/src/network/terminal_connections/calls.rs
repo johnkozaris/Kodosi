@@ -94,14 +94,15 @@ async fn run_line(
     mut asks: mpsc::Receiver<Ask>,
 ) {
     let mut waiting = BTreeMap::new();
-    let result = tokio::select! {
-        () = credentials.cancel.cancelled() => Err(Error::Stale),
-        () = network.inner.shutdown.cancelled() => Err(Error::Closed),
-        result = async {
-            let channel = connect(&network, &credentials, &device).await?;
-            exchange(channel, &mut asks, &mut waiting).await
-        } => result,
+    let calling = async {
+        let channel = connect(&network, &credentials, &device).await?;
+        exchange(channel, &mut asks, &mut waiting).await
     };
+    let lifetime = &credentials.account.lifetime;
+    let result = lifetime
+        .run_until_cancelled(calling)
+        .await
+        .unwrap_or(Err(Error::Stale));
     asks.close();
     let error = match result {
         Ok(()) => return,
@@ -300,7 +301,7 @@ async fn serve(
     let mut first = true;
     loop {
         tokio::select! {
-            () = credentials.cancel.cancelled() => return Err(Error::Stale),
+            () = credentials.account.lifetime.cancelled() => return Err(Error::Stale),
             frame = channel.receive(), if answers.len() < WAITING_ASKS => match frame? {
                 Some((Frame::Request(request), _)) => {
                     first = false;

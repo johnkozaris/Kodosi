@@ -32,11 +32,6 @@ pub(crate) struct PendingOffer {
     refused: BTreeSet<String>,
 }
 
-pub(super) struct ShownCode {
-    pub(super) code: String,
-    pub(super) link: String,
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LinkRequest {
@@ -93,6 +88,24 @@ pub(super) fn request_with_secret<'a>(
     Ok(None)
 }
 
+impl PendingOffer {
+    fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.secret, &other.secret)
+    }
+}
+
+impl Account {
+    /// The offer with this secret, for as long as it stands.
+    fn offer(&self, secret: &Arc<LinkSecret>) -> Option<PendingOffer> {
+        let offer = self.state().offer.clone()?;
+        Arc::ptr_eq(&offer.secret, secret).then_some(offer)
+    }
+
+    fn end_offer(&self, offer: &PendingOffer) {
+        self.state().offer.take_if(|current| current.is(offer));
+    }
+}
+
 fn another_account() -> Error {
     Error::Text(text!(
         "This code is from another account. Sign in to the same account on both devices."
@@ -102,10 +115,7 @@ fn another_account() -> Error {
 impl BackendClient {
     pub(super) async fn enrollment_events(&self) -> Result<Vec<NetworkEvent>> {
         let credentials = self.credentials()?;
-        let mut events = vec![
-            self.ready_event(&credentials.user_id, credentials.enrolled)
-                .into(),
-        ];
+        let mut events = vec![self.ready_event(&credentials.identity()).into()];
         events.extend(self.device_events().await?);
         Ok(events)
     }
@@ -183,7 +193,7 @@ impl BackendClient {
         {
             return Ok(credentials);
         }
-        self.inner.state.lock().await.link = None;
+        credentials.account.state().link = None;
         self.replace_local_keys(credentials).await
     }
 
@@ -193,20 +203,17 @@ impl BackendClient {
         let keys = Arc::new(
             self.inner
                 .secrets
-                .run(credentials.cancel.clone(), move |store| {
+                .run(credentials.account.lifetime.clone(), move |store| {
                     DeviceKeys::replace_revoked(store, &user, &previous)
                 })
                 .await?,
         );
-        self.check_credentials(&credentials)?;
-        self.inner
-            .state
-            .lock()
-            .await
-            .friend_lists
-            .forget(&credentials.user_id)?;
+        credentials.check()?;
+        let mut kept = self.inner.kept.lock().await;
+        kept.friend_lists.forget(&credentials.user_id)?;
+        drop(kept);
         self.forget_relist()?;
-        self.update_credentials(&credentials, |current| {
+        self.update_credentials(&credentials.account, |current| {
             current.keys = keys;
             current.enrolled = false;
             current.clone()
@@ -230,7 +237,7 @@ impl BackendClient {
         if reset.is_some_and(|reset| !reset.ready) {
             return self.device_events().await;
         }
-        self.inner.state.lock().await.link = None;
+        credentials.account.state().link = None;
         self.inner
             .pins
             .lock()
@@ -238,7 +245,7 @@ impl BackendClient {
             .forget(&credentials.user_id)?;
         self.enroll_fresh(&credentials).await?;
         self.ensure_enrolled().await?;
-        if !self.identity().is_some_and(|identity| identity.enrolled) {
+        if !self.credentials()?.enrolled {
             return Err(Error::Text(text!(
                 "Kodosi could not trust this device after the reset."
             )));
@@ -277,7 +284,7 @@ impl BackendClient {
         Ok(())
     }
 
-    pub(super) async fn start_link(&self, scanned: Option<&str>) -> Result<Option<ShownCode>> {
+    pub(super) async fn start_link(&self, scanned: Option<&str>) -> Result<Done> {
         let credentials = self.reapproval_credentials().await?;
         if credentials.enrolled {
             return Err(Error::Text(text!("This device is already approved.")));
@@ -299,12 +306,12 @@ impl BackendClient {
                 )));
             }
         };
-        let shown = match &secret {
-            LinkSecret::Typed(code) => Some(ShownCode {
-                code: code.clone(),
-                link: secret.link(&credentials.user_id),
-            }),
-            LinkSecret::Scanned(_) => None,
+        let (shown, pace) = match &secret {
+            LinkSecret::Typed(code) => {
+                let link = secret.link(&credentials.user_id);
+                (json!({"qr":qr_code::rows(&link),"code":code}), LINK_POLL)
+            }
+            LinkSecret::Scanned(_) => (Value::Null, LINK_POLL / 2),
         };
         let label = host_label();
         let mut nonce = [0; NONCE_LEN];
@@ -326,15 +333,54 @@ impl BackendClient {
         })
         .await
         .map_err(|_| Error::Closed)??;
-        let link:Value=credentials.person().ask(Method::POST, "api/devices/link/init", json!({"deviceId":credentials.keys.device_id,"deviceLabel":label,"signingPublicKey":BASE64.encode(credentials.keys.signing_public()),"nonce":BASE64.encode(nonce),"proof":BASE64.encode(proof)})).await?;
-        self.inner.state.lock().await.link = Some(PendingLink {
-            device_code: wire::text(&link, "deviceCode")?.to_owned(),
+        let request = json!({
+            "deviceId":credentials.keys.device_id, "deviceLabel":label, "nonce":BASE64.encode(nonce),
+            "signingPublicKey":BASE64.encode(credentials.keys.signing_public()), "proof":BASE64.encode(proof),
+        });
+        let link: Value = credentials
+            .person()
+            .ask(Method::POST, "api/devices/link/init", request)
+            .await?;
+        let device_code = wire::text(&link, "deviceCode")?.to_owned();
+        credentials.account.state().link = Some(PendingLink {
+            device_code: device_code.clone(),
             request_id: wire::text(&link, "requestId")?.to_owned(),
             key: Arc::new(key),
             started: Instant::now(),
             accepted: false,
         });
-        Ok(shown)
+        let account = Arc::clone(&credentials.account);
+        self.watch(&credentials.account, pace, move |network| {
+            let link = account.state().link.clone();
+            let link = link.filter(|link| link.device_code == device_code);
+            async move { Some(network.poll_link(link?).await) }
+        });
+        Ok(Done::with(shown))
+    }
+
+    /// Looks again and again, while no command runs, until there is nothing left to look for.
+    fn watch<F>(&self, account: &Account, pace: Duration, look: impl Fn(Self) -> F + Send + 'static)
+    where
+        F: Future<Output = Option<Result<()>>> + Send,
+    {
+        let network = self.clone();
+        let lifetime = account.lifetime.clone();
+        tokio::spawn(async move {
+            while lifetime
+                .run_until_cancelled(tokio::time::sleep(pace))
+                .await
+                .is_some()
+            {
+                let _operation = network.inner.operations.write().await;
+                match look(network.clone()).await {
+                    None => break,
+                    Some(Err(error)) if error.user_facing() => {
+                        tracing::warn!(%error, "a device approval was not read; it will be tried again");
+                    }
+                    Some(_) => {}
+                }
+            }
+        });
     }
 
     async fn link_requests(&self, credentials: &Credentials) -> Result<Vec<LinkRequest>> {
@@ -343,59 +389,23 @@ impl BackendClient {
 
     pub(super) async fn cancel_link(&self) -> Result<()> {
         let credentials = self.credentials()?;
-        let link = self.inner.state.lock().await.link.clone();
+        let link = credentials.account.state().link.clone();
         if let Some(link) = link {
+            let request = path_segment(&link.request_id)?;
+            let path = format!("api/devices/link/requests/{request}");
             credentials
                 .person()
-                .tell(
-                    Method::DELETE,
-                    &format!(
-                        "api/devices/link/requests/{}",
-                        path_segment(&link.request_id)?
-                    ),
-                    Value::Null,
-                )
+                .tell(Method::DELETE, &path, Value::Null)
                 .await?;
-            self.inner.state.lock().await.link = None;
+            credentials.account.state().link = None;
         }
         Ok(())
     }
 
-    pub(super) async fn watch_link(&self, scanned: bool) {
-        let Some(watched) = self.inner.state.lock().await.link.clone() else {
-            return;
-        };
-        let pace = if scanned { LINK_POLL / 2 } else { LINK_POLL };
-        let this = self.clone();
-        tokio::spawn(async move {
-            while this
-                .inner
-                .shutdown
-                .run_until_cancelled(tokio::time::sleep(pace))
-                .await
-                .is_some()
-            {
-                let _operation = this.inner.operations.write().await;
-                let current = this.inner.state.lock().await.link.clone();
-                if current.is_none_or(|link| link.device_code != watched.device_code) {
-                    break;
-                }
-                if let Err(error) = this.poll_link().await
-                    && error.user_facing()
-                {
-                    tracing::warn!(%error, "the device approval was not read; it will be tried again");
-                }
-            }
-        });
-    }
-
-    pub(super) async fn poll_link(&self) -> Result<()> {
+    async fn poll_link(&self, link: PendingLink) -> Result<()> {
         let credentials = self.credentials()?;
-        let link = self.inner.state.lock().await.link.clone();
-        let Some(link) = link else {
-            return Ok(());
-        };
         let resolved = |outcome: &str| {
+            credentials.account.state().link = None;
             self.emit_as(
                 &credentials,
                 json!({"type":"devices.link.selfResolved","outcome":outcome}),
@@ -403,7 +413,6 @@ impl BackendClient {
         };
         if !link.accepted {
             if link.started.elapsed() >= LINK_LIFE {
-                self.inner.state.lock().await.link = None;
                 resolved("expired");
                 return Ok(());
             }
@@ -418,50 +427,38 @@ impl BackendClient {
             match wire::text(&result, "state")? {
                 "pending" => return Ok(()),
                 "approved" => {
-                    let accepted = self.accept_approval(&credentials, &link, &result).await;
-                    if matches!(accepted, Err(ref error) if error.unanswered()) {
-                        return accepted;
-                    }
-                    let mut state = self.inner.state.lock().await;
-                    if let Err(error) = accepted {
-                        state.link = None;
-                        drop(state);
-                        resolved("cancelled");
+                    if let Err(error) = self.accept_approval(&credentials, &link, &result).await {
+                        if !error.unanswered() {
+                            resolved("cancelled");
+                        }
                         return Err(error);
                     }
-                    if let Some(current) = state
-                        .link
-                        .as_mut()
-                        .filter(|current| current.request_id == link.request_id)
-                    {
-                        current.accepted = true;
+                    if let Some(link) = &mut credentials.account.state().link {
+                        link.accepted = true;
                     }
                 }
                 state @ ("expired" | "cancelled") => {
-                    self.inner.state.lock().await.link = None;
                     resolved(state);
                     return Ok(());
                 }
                 _ => return Err(invalid("Unsupported device approval result.")),
             }
         }
-        match self.ensure_enrolled().await {
+        let settled = match self.ensure_enrolled().await {
             Err(error) if error.unanswered() => return Err(error),
-            settled => {
-                self.inner.state.lock().await.link = None;
-                let current = settled.and_then(|()| {
-                    self.identity()
-                        .is_some_and(|identity| identity.enrolled)
-                        .ok_or_else(|| invalid("Device approval has not become current."))
-                });
-                if let Err(error) = current {
-                    resolved("cancelled");
-                    return Err(error);
-                }
-            }
+            settled => settled.and_then(|()| {
+                self.credentials()?
+                    .enrolled
+                    .ok_or_else(|| invalid("Device approval has not become current."))
+            }),
+        };
+        if let Err(error) = settled {
+            resolved("cancelled");
+            return Err(error);
         }
         resolved("approved");
-        self.emit_as(&credentials, self.ready_event(&credentials.user_id, true));
+        let ready = self.ready_event(&self.credentials()?.identity());
+        self.emit_as(&credentials, ready);
         for event in self.device_events().await? {
             self.emit_as(&credentials, event);
         }
@@ -541,73 +538,36 @@ impl BackendClient {
         self.approve(&credentials, pending).await
     }
 
-    pub(super) async fn offer_link(&self) -> Result<String> {
+    /// The link that adds a device which scans it. It stays the same until it ends.
+    pub(super) fn offer_link(&self) -> Result<String> {
         let credentials = self.credentials()?;
         if !credentials.enrolled {
             return Err(Error::EnrollmentRequired);
         }
-        let secret = {
-            let mut state = self.inner.state.lock().await;
-            if let Some(shown) = &state.offer {
-                return Ok(shown.secret.link(&credentials.user_id));
-            }
-            let secret = Arc::new(LinkSecret::scanned()?);
-            state.offer = Some(PendingOffer {
-                secret: Arc::clone(&secret),
-                started: tokio::time::Instant::now(),
-                refused: BTreeSet::new(),
-            });
-            secret
-        };
-        let link = secret.link(&credentials.user_id);
-        self.watch_offer(secret);
-        Ok(link)
-    }
-
-    pub(super) async fn cancel_offer(&self) {
-        self.inner.state.lock().await.offer = None;
-    }
-
-    async fn end_offer(&self, offer: &PendingOffer) {
-        let mut state = self.inner.state.lock().await;
-        if state
-            .offer
-            .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(&current.secret, &offer.secret))
-        {
-            state.offer = None;
+        let account = Arc::clone(&credentials.account);
+        let mut state = account.state();
+        if let Some(shown) = &state.offer {
+            return Ok(shown.secret.link(&credentials.user_id));
         }
-    }
-
-    fn watch_offer(&self, watched: Arc<LinkSecret>) {
-        let this = self.clone();
-        tokio::spawn(async move {
-            while this
-                .inner
-                .shutdown
-                .run_until_cancelled(tokio::time::sleep(LINK_POLL))
-                .await
-                .is_some()
-            {
-                let _operation = this.inner.operations.write().await;
-                let current = this.inner.state.lock().await.offer.clone();
-                let Some(current) = current.filter(|offer| Arc::ptr_eq(&offer.secret, &watched))
-                else {
-                    break;
-                };
-                if let Err(error) = this.poll_offer(&current).await
-                    && error.user_facing()
-                {
-                    tracing::warn!(%error, "the devices that ask for approval were not read; they will be read again");
-                }
-            }
+        let secret = Arc::new(LinkSecret::scanned()?);
+        let link = secret.link(&credentials.user_id);
+        state.offer = Some(PendingOffer {
+            secret: Arc::clone(&secret),
+            started: tokio::time::Instant::now(),
+            refused: BTreeSet::new(),
         });
+        drop(state);
+        self.watch(&credentials.account, LINK_POLL, move |network| {
+            let offer = account.offer(&secret);
+            async move { Some(network.poll_offer(&offer?).await) }
+        });
+        Ok(link)
     }
 
     pub(super) async fn poll_offer(&self, offer: &PendingOffer) -> Result<()> {
         let credentials = self.credentials()?;
         let events = if offer.started.elapsed() >= LINK_LIFE {
-            self.end_offer(offer).await;
+            credentials.account.end_offer(offer);
             vec![json!({"type":"devices.link.offerResolved","outcome":"expired"}).into()]
         } else if self
             .link_requests(&credentials)
@@ -625,8 +585,10 @@ impl BackendClient {
         Ok(())
     }
 
+    /// Approves the device that scanned the code which this device shows.
     async fn settle_offer(&self, credentials: &Credentials) {
-        let Some(offer) = self.inner.state.lock().await.offer.clone() else {
+        let account = &credentials.account;
+        let Some(offer) = account.state().offer.clone() else {
             return;
         };
         let asked = self.link_requests(credentials).await.and_then(|requests| {
@@ -639,16 +601,10 @@ impl BackendClient {
         let pending = match asked {
             Ok((_, Some(pending))) => pending,
             Ok((requests, None)) => {
-                if let Some(current) = self
-                    .inner
-                    .state
-                    .lock()
-                    .await
-                    .offer
-                    .as_mut()
-                    .filter(|current| Arc::ptr_eq(&current.secret, &offer.secret))
-                {
-                    current.refused = requests.into_iter().map(|request| request.proof).collect();
+                let refused = requests.into_iter().map(|request| request.proof).collect();
+                let current = &mut account.state().offer;
+                if let Some(current) = current.as_mut().filter(|current| current.is(&offer)) {
+                    current.refused = refused;
                 }
                 return;
             }
@@ -657,17 +613,20 @@ impl BackendClient {
                 return;
             }
         };
-        let outcome = match self.approve(credentials, pending).await {
+        let mut outcome = json!({"type":"devices.link.offerResolved"});
+        match self.approve(credentials, pending).await {
             Ok(label) => {
-                json!({"type":"devices.link.offerResolved","outcome":"approved","deviceLabel":label})
+                outcome["outcome"] = json!("approved");
+                outcome["deviceLabel"] = json!(label);
             }
             Err(error) if error.unanswered() || !error.user_facing() => return,
             Err(error) => {
-                json!({"type":"devices.link.offerResolved","outcome":"cancelled","message":error.text()})
+                outcome["outcome"] = json!("cancelled");
+                outcome["message"] = json!(error.text());
             }
-        };
-        self.end_offer(&offer).await;
-        self.emit_as(&credentials, outcome);
+        }
+        account.end_offer(&offer);
+        self.emit_as(credentials, outcome);
     }
 
     async fn approve(&self, credentials: &Credentials, pending: LinkedDevice) -> Result<String> {
@@ -700,7 +659,7 @@ impl BackendClient {
             tracing::warn!(%error, "the devices were not read after an approval; they will be read again");
         }
         #[cfg(feature = "host")]
-        self.review_access().await?;
+        credentials.account.review_access();
         Ok(pending.label)
     }
 
@@ -711,7 +670,7 @@ impl BackendClient {
         }
         let pending = self
             .inner
-            .state
+            .kept
             .lock()
             .await
             .blocked_devices
@@ -750,11 +709,11 @@ impl BackendClient {
         )?;
         self.block_device(&credentials.user_id, id).await?;
         #[cfg(feature = "host")]
-        self.review_access().await?;
+        credentials.account.review_access();
         self.send_list(&credentials, list).await?;
         self.fetch_identity(&credentials.user_id).await?;
         #[cfg(feature = "host")]
-        self.review_access().await?;
+        credentials.account.review_access();
         Ok(())
     }
 }

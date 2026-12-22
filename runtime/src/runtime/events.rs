@@ -206,10 +206,10 @@ impl Runtime {
         self.emit(value);
     }
 
-    pub(super) fn finish(&self, command: &Command) {
+    pub(super) fn finish(&self, command: &Command, fields: Value) {
         self.lane.ended(command.request_id());
         if self.answers().contains_key(command.request_id()) {
-            self.result(command);
+            self.result_with(command, fields);
         }
     }
 

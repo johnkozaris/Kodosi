@@ -74,29 +74,18 @@ impl ProjectCache {
             .map(|(hidden, _)| *hidden)
     }
 
-    pub(super) fn alone(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-        hidden: Hidden,
-    ) -> Result<&CachedProject> {
-        self.current(credentials)?;
+    /// A project that nobody else is in.
+    pub(super) fn alone(&self, project: Uuid, hidden: Hidden) -> Result<&CachedProject> {
         let cached = self.projects.get(&project).ok_or(Error::Stale)?;
-        let state = &cached
-            .states
-            .last_key_value()
-            .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?
-            .1
-            .state;
-        (state.owner_user_id == credentials.user_id
-            && state.members.keys().eq([&credentials.user_id]))
-        .then_some(cached)
-        .ok_or_else(|| {
-            invalid(format!(
-                "The server offered {} a project that is not yours alone.",
-                hidden.whose()
-            ))
-        })
+        let state = &cached.newest()?.state;
+        (state.owner_user_id == self.user && state.members.keys().eq([&self.user]))
+            .then_some(cached)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "The server offered {} a project that is not yours alone.",
+                    hidden.whose()
+                ))
+            })
     }
 }
 
@@ -104,9 +93,8 @@ impl CachedProject {
     // Only a verified fresh start after account recovery makes old history
     // permanently unavailable. A missing current key must not advance the cursor.
     pub(super) fn history_lost(&self, epoch: u64) -> bool {
-        self.states
-            .last_key_value()
-            .is_some_and(|(_, latest)| self.keys.contains_key(&latest.state.epoch))
+        self.newest()
+            .is_ok_and(|latest| self.keys.contains_key(&latest.state.epoch))
             && self
                 .states
                 .values()
@@ -166,15 +154,12 @@ impl BackendClient {
     }
 
     async fn hidden_project(&self, credentials: &Credentials, hidden: Hidden) -> Result<Uuid> {
+        // A listing alone must not keep a device retrying an unverified project.
+        if let Ok(cache) = credentials.projects().await
+            && let Some(project) = cache.hidden.get(&hidden)
+            && cache.projects.contains_key(project)
         {
-            let cache = self.inner.projects.lock().await;
-            // A listing alone must not keep a device retrying an unverified project.
-            if cache.current(credentials).is_ok()
-                && let Some(project) = cache.hidden.get(&hidden)
-                && cache.projects.contains_key(project)
-            {
-                return Ok(*project);
-            }
+            return Ok(*project);
         }
         self.register_project_key(credentials).await?;
         let project = if let Some(project) = self.pinned_hidden(credentials, hidden)? {
@@ -184,8 +169,7 @@ impl BackendClient {
         } else {
             self.make_hidden(credentials, hidden).await?
         };
-        let mut cache = self.inner.projects.lock().await;
-        cache.current(credentials)?;
+        let mut cache = credentials.projects().await?;
         cache.hidden.insert(hidden, project);
         drop(cache);
         Ok(project)
@@ -198,13 +182,9 @@ impl BackendClient {
     ) -> Result<Uuid> {
         let project = self.hidden_project(credentials, hidden).await?;
         let owned = async {
-            self.refresh_project_keys(credentials, project, false, &mut Lookups::default())
+            self.refresh_project_keys(credentials, project, None)
                 .await?;
-            self.inner
-                .projects
-                .lock()
-                .await
-                .alone(credentials, project, hidden)?;
+            credentials.projects().await?.alone(project, hidden)?;
             self.pin_hidden(credentials, hidden, Some(project))
         }
         .await;
@@ -280,7 +260,7 @@ impl BackendClient {
             .tell(Method::POST, "api/projects", project)
             .await;
         match created {
-            Ok(_) => Ok(id),
+            Ok(()) => Ok(id),
             Err(Error::Backend { status: 409, .. }) => self
                 .listed_hidden(credentials, hidden)
                 .await?
@@ -304,7 +284,7 @@ impl BackendClient {
                 ..
             } | Error::Backend { status: 404, .. })
         ) {
-            self.forget_hidden_project(credentials, project).await?;
+            credentials.projects().await?.forget_hidden(project);
             if self.pinned_hidden(credentials, hidden).ok().flatten() == Some(project)
                 && let Err(error) = self.pin_hidden(credentials, hidden, None)
             {
@@ -353,8 +333,7 @@ impl BackendClient {
                     != Some(speech_id)
             });
         }
-        let mut cache = self.inner.projects.lock().await;
-        if cache.current(credentials).is_ok() {
+        if let Ok(mut cache) = credentials.projects().await {
             cache.hidden.extend(found);
         }
     }
@@ -365,18 +344,14 @@ impl BackendClient {
         project: Uuid,
         hidden: Hidden,
         wanted: Option<u64>,
-        force: bool,
-        lookups: &mut Lookups,
+        again: Option<&mut Lookups>,
     ) -> Result<Option<NetworkEvent>> {
-        match self
-            .refresh_project_keys(credentials, project, force, lookups)
-            .await
-        {
+        match self.refresh_project_keys(credentials, project, again).await {
             Ok(()) => Ok(Some(hidden.changed(wanted))),
             Err(Error::Backend {
                 status: 403 | 404, ..
             }) => {
-                self.forget_hidden_project(credentials, project).await?;
+                credentials.projects().await?.forget_hidden(project);
                 Ok(None)
             }
             Err(error) => Err(error),

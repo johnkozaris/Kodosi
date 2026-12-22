@@ -1,44 +1,95 @@
 //! The sessions of the server as this device lists and changes them.
 
 use super::*;
+use crate::network::RemoteSession;
 
 impl BackendClient {
-    pub(super) async fn current_session(
-        &self,
-        credentials: &Credentials,
-        args: &Value,
-    ) -> Result<SessionDto> {
-        let id = wire::id(args, "sessionId")?;
-        let current = self.read_session(credentials, id).await?;
-        if current.incarnation_id != wire::id(args, "expectedRuntimeIncarnationId")? {
+    /// Changes a session that the person saw. Its answer can say more than that it worked.
+    pub(super) async fn change_session(&self, command: &Command) -> Result<Done> {
+        let credentials = self.credentials()?;
+        let (id, run) = (command.session_id(), command.incarnation_id());
+        let current = self
+            .read_session(&credentials, named(id.unwrap_or_default())?)
+            .await?;
+        let id = current.id;
+        if current.incarnation_id != named(run.unwrap_or_default())? {
             return Err(Error::Stale);
         }
-        Ok(current)
+        let mut answer = Value::Null;
+        let mut body = json!({"incarnationId":current.incarnation_id,"expectedRevision":current.authorization_revision});
+        let (method, path) = match command {
+            Command::LeaveSession { .. } => (Method::DELETE, "/members/me"),
+            Command::HideSession { .. } => {
+                body = json!({"incarnationId":current.incarnation_id});
+                (Method::PUT, "/hidden")
+            }
+            Command::CloseSession { .. } => {
+                if !current.host_online {
+                    let text = format!(
+                        "{} is offline. The session closes when it is back.",
+                        current.host_name
+                    );
+                    answer = json!({ "text": text });
+                }
+                body = Self::close_request(&credentials, &current)?;
+                (Method::PUT, "/close-request")
+            }
+            Command::RenameSession { name, .. } => {
+                body["name"] = json!(name);
+                (Method::PATCH, "")
+            }
+            Command::AttachSession {
+                project_id,
+                expected_project_id,
+                expected_user_ids,
+                ..
+            } => {
+                let project = project_id.as_deref().map(named).transpose()?;
+                let place = expected_project_id.as_deref().map(named).transpose()?;
+                let shown = (current.project_id, current.shared_with.clone());
+                #[cfg(feature = "host")]
+                let shown = self
+                    .kept_sharing(&credentials, &current)
+                    .await?
+                    .unwrap_or(shown);
+                let same = crate::protocol::same_participants(&shown.1, expected_user_ids);
+                if shown.0 != place || !same {
+                    return Err(Error::Text(crate::runtime::sharing_changed()));
+                }
+                body["projectId"] = json!(project);
+                body["choice"] = self.project_choice(&credentials, &current, project).await?;
+                (Method::PUT, "/project")
+            }
+            _ => return Err(unsupported()),
+        };
+        credentials
+            .device()
+            .tell(method, &format!("api/sessions/{id}{path}"), body)
+            .await?;
+        Ok(Done {
+            events: vec![self.session_event().await?],
+            answer: Some(answer),
+        })
     }
 
     pub(crate) async fn mark(&self, marked: Marked, unread: bool) -> Result<()> {
-        let credentials = self.credentials()?;
         let path = match marked {
             Marked::Session(id) => format!("api/sessions/{id}/unread"),
             Marked::Project(id) => format!("api/projects/{id}/unread"),
         };
         let method = if unread { Method::PUT } else { Method::DELETE };
-        credentials
+        self.credentials()?
             .device()
             .tell(method, &path, Value::Null)
-            .await?;
-        Ok(())
+            .await
     }
 
-    pub(crate) async fn listed_terminals(&self) -> Result<Vec<crate::network::RemoteSession>> {
+    pub(crate) async fn listed_terminals(&self) -> Result<Vec<RemoteSession>> {
         let credentials = self.credentials()?;
-        if !credentials.enrolled {
-            return Err(Error::EnrollmentRequired);
-        }
         let sessions: Vec<SessionDto> = credentials.device().get("api/sessions").await?;
         Ok(sessions
             .into_iter()
-            .map(crate::network::RemoteSession::from)
+            .map(RemoteSession::from)
             .filter(|terminal| terminal.owner_user_id == credentials.user_id)
             .collect())
     }
@@ -49,67 +100,46 @@ impl BackendClient {
             return Ok(NetworkEvent::Sessions(Vec::new()));
         }
         let sessions: Vec<SessionDto> = credentials.device().get("api/sessions").await?;
-        if let Ok(mut kept) = self.inner.sessions.lock() {
-            *kept = sessions.iter().map(|dto| (dto.id, dto.clone())).collect();
-        }
+        credentials.account.state().sessions =
+            sessions.iter().map(|dto| (dto.id, dto.clone())).collect();
         #[cfg(feature = "host")]
-        {
-            let owned = {
-                let publications = self.inner.publications.lock().await;
-                sessions
-                    .iter()
-                    .filter_map(|dto| Some((Arc::clone(publications.get(&dto.id)?), dto)))
-                    .collect::<Vec<_>>()
+        for dto in &sessions {
+            let Some(publication) = credentials.account.publication(dto.id) else {
+                continue;
             };
-            for (publication, dto) in owned {
-                // A quit and relaunch can leave the old incarnation in the list.
-                if let Err(error) = self
-                    .observe_publication(&publication, &credentials, dto)
-                    .await
-                    && !matches!(error, Error::Stale)
-                {
-                    return Err(error);
-                }
+            // A quit and relaunch can leave the old incarnation in the list.
+            if let Err(error) = self
+                .observe_publication(&publication, &credentials, dto)
+                .await
+                && !matches!(error, Error::Stale)
+            {
+                return Err(error);
             }
         }
-        let sessions = sessions
-            .into_iter()
-            .map(crate::network::RemoteSession::from);
+        let sessions = sessions.into_iter().map(RemoteSession::from);
         Ok(NetworkEvent::Sessions(sessions.collect()))
     }
 
     pub(crate) async fn end_hosted(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
-        let generation = self.generation();
-        let _operation = self.inner.operations.read().await;
-        terminal_connections::check_generation(self, generation)?;
+        let _operation = self.settled().await?;
         self.delete_session(id, incarnation).await
     }
 
     pub(super) async fn delete_session(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
-        let credentials = self.credentials()?;
-        credentials
+        let path = format!("api/sessions/{id}?incarnationId={incarnation}");
+        self.credentials()?
             .device()
-            .tell(
-                Method::DELETE,
-                &format!("api/sessions/{id}?incarnationId={incarnation}"),
-                Value::Null,
-            )
-            .await?;
-        Ok(())
+            .tell(Method::DELETE, &path, Value::Null)
+            .await
     }
 
+    /// The session, and whether it comes from the last list instead of from the server.
     pub(crate) async fn known_session(
         &self,
         credentials: &Credentials,
         id: Uuid,
     ) -> Result<(SessionDto, bool)> {
-        let kept = self
-            .inner
-            .sessions
-            .lock()
-            .map_err(|_| Error::Closed)?
-            .get(&id)
-            .cloned();
+        let kept = credentials.account.state().sessions.get(&id).cloned();
         match kept {
             Some(dto) => Ok((dto, true)),
             None => Ok((self.fetch_session(credentials, id).await?, false)),
@@ -121,15 +151,10 @@ impl BackendClient {
         credentials: &Credentials,
         id: Uuid,
     ) -> Result<SessionDto> {
-        let dto: SessionDto = credentials
-            .device()
-            .get(&format!("api/sessions/{id}"))
-            .await?;
-        self.check_credentials(credentials)?;
-        if dto.id != id {
-            return Err(Error::Stale);
-        }
-        Ok(dto)
+        let path = format!("api/sessions/{id}");
+        let dto: SessionDto = credentials.device().get(&path).await?;
+        credentials.check()?;
+        (dto.id == id).then_some(dto).ok_or(Error::Stale)
     }
 
     pub(crate) async fn fetch_session(
@@ -138,13 +163,8 @@ impl BackendClient {
         id: Uuid,
     ) -> Result<SessionDto> {
         let dto = self.read_session(credentials, id).await?;
-        if let Ok(mut kept) = self.inner.sessions.lock() {
-            kept.insert(id, dto.clone());
-        }
+        let sessions = &mut credentials.account.state().sessions;
+        sessions.insert(id, dto.clone());
         Ok(dto)
     }
-}
-
-pub(super) fn session_result(operation: &str, args: &Value) -> Value {
-    json!({"type":"session.result","requestId":args["requestId"],"sessionId":args["sessionId"],"operation":operation})
 }

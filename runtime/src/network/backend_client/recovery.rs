@@ -115,7 +115,7 @@ impl BackendClient {
             )));
         }
         self.ensure_enrolled().await?;
-        if !self.identity().is_some_and(|identity| identity.enrolled) {
+        if !self.credentials()?.enrolled {
             return Err(Error::Text(text!(
                 "The recovery key could not approve this device."
             )));
@@ -137,12 +137,12 @@ impl BackendClient {
         let keys = Arc::new(
             self.inner
                 .secrets
-                .run(credentials.cancel.clone(), move |store| {
+                .run(credentials.account.lifetime.clone(), move |store| {
                     DeviceKeys::set_recovery(store, &user, &device, recovery)
                 })
                 .await?,
         );
-        self.update_credentials(credentials, |current| {
+        self.update_credentials(&credentials.account, |current| {
             if current.keys.device_id == keys.device_id {
                 current.keys = Arc::clone(&keys);
             }

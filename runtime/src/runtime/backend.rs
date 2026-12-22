@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Runtime, Scope};
@@ -158,18 +158,8 @@ impl Runtime {
         let asked = command.clone();
         let work = async move {
             let result = if network.generation() == generation {
-                match serde_json::to_value(&command) {
-                    Ok(mut args) => {
-                        if let Some(account) = account {
-                            args["userId"] = json!(account);
-                        }
-                        network
-                            .execute(command.operation(), args)
-                            .await
-                            .map_err(Error::from)
-                    }
-                    Err(error) => Err(Error::from(error)),
-                }
+                let done = network.execute(&command, account.as_deref()).await;
+                done.map_err(Error::from)
             } else {
                 Err(Error::Stale)
             };
@@ -207,21 +197,21 @@ impl Runtime {
             self.publications.administering.remove(&id);
         }
         match result {
-            Ok(reply)
+            Ok(mut reply)
                 if reply.generation == self.network.generation()
                     && reply.user_id
                         == self.network.identity().map(|identity| identity.user_id) =>
             {
                 self.apply_metadata(command);
-                let later = reply.answered_later;
+                let answer = reply.answer.take();
                 self.network_reply(reply);
                 if matches!(command, Command::RefreshDevices { .. })
                     && let Some(hosts) = self.cached_events.get("devices.hosts").cloned()
                 {
                     self.emit(hosts);
                 }
-                if !later {
-                    self.finish(command);
+                if let Some(fields) = answer {
+                    self.finish(command, fields);
                 }
             }
             Ok(_) => self.error(command, &Error::Stale),

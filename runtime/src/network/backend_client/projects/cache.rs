@@ -1,5 +1,7 @@
 //! What this device holds of each project.
 
+use tokio::sync::MutexGuard;
+
 use super::*;
 
 impl ContentPage {
@@ -15,8 +17,17 @@ impl ContentPage {
 }
 
 impl CachedProject {
+    pub(super) fn newest(&self) -> Result<&VerifiedState> {
+        let newest = self.states.last_key_value();
+        newest.map(|(_, state)| state).ok_or_else(no_keys)
+    }
+
+    pub(super) fn version(&self) -> u64 {
+        self.newest().map_or(0, |state| state.state.version)
+    }
+
     pub(super) fn key_maker_left(&self) -> bool {
-        let Some((_, current)) = self.states.last_key_value() else {
+        let Ok(current) = self.newest() else {
             return false;
         };
         self.states
@@ -26,51 +37,48 @@ impl CachedProject {
     }
 }
 
+impl Credentials {
+    /// What this device holds of the projects. A device that got new keys starts again.
+    pub(super) async fn projects(&self) -> Result<MutexGuard<'_, ProjectCache>> {
+        let cache = self.account.projects.lock().await;
+        (cache.device == self.keys.device_id)
+            .then_some(cache)
+            .ok_or(Error::Stale)
+    }
+}
+
 impl ProjectCache {
     pub(super) fn for_device(credentials: &Credentials) -> Self {
         Self {
-            generation: credentials.generation,
-            registered: Some(credentials.keys.device_id.clone()),
+            user: credentials.user_id.clone(),
+            device: credentials.keys.device_id.clone(),
             ..Self::default()
         }
     }
 
-    pub(super) fn current(&self, credentials: &Credentials) -> Result<()> {
-        (self.generation == credentials.generation
-            && self.registered.as_ref() == Some(&credentials.keys.device_id))
-        .ok_or(Error::Stale)
-    }
-
-    pub(super) fn sequence(&self, credentials: &Credentials, project: Uuid) -> Result<Option<u64>> {
-        self.current(credentials)?;
-        Ok(self.contents.get(&project).map(|content| content.sequence))
+    pub(super) fn sequence(&self, project: Uuid) -> Option<u64> {
+        self.contents.get(&project).map(|content| content.sequence)
     }
 
     pub(super) fn decrypt(
         &self,
-        credentials: &Credentials,
         project: Uuid,
         content: &mut Content,
         items: &[Item],
     ) -> Result<()> {
-        self.current(credentials)?;
-        let cached = self
-            .projects
-            .get(&project)
-            .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?;
+        let cached = self.projects.get(&project).ok_or_else(no_keys)?;
         items
             .iter()
-            .try_for_each(|item| content.take(cached, project, item, &credentials.user_id))
+            .try_for_each(|item| content.take(cached, project, item, &self.user))
     }
 
     pub(super) fn install_pages(
         &mut self,
-        credentials: &Credentials,
         project: Uuid,
         replacing: Option<u64>,
         pages: [(bool, Vec<ContentPage>); 3],
     ) -> Result<bool> {
-        if self.sequence(credentials, project)? != replacing {
+        if self.sequence(project) != replacing {
             return Ok(false);
         }
         let mut content = Content::default();
@@ -80,7 +88,7 @@ impl ProjectCache {
                 first = Some(first.map_or(page.sequence, |seen: u64| seen.min(page.sequence)));
                 content.history_trimmed |= page.history_trimmed;
                 content.clear(page.cleared_position);
-                self.decrypt(credentials, project, &mut content, &page.items)?;
+                self.decrypt(project, &mut content, &page.items)?;
                 if is_message {
                     content.has_older = page.has_more;
                 }
@@ -93,20 +101,15 @@ impl ProjectCache {
 
     pub(super) fn merge(
         &mut self,
-        credentials: &Credentials,
         project: Uuid,
         page: &ContentPage,
         sequence: u64,
     ) -> Result<bool> {
-        self.current(credentials)?;
-        let cached = self
-            .projects
-            .get(&project)
-            .ok_or_else(|| Error::Text(text!("Project keys are missing.")))?;
+        let cached = self.projects.get(&project).ok_or_else(no_keys)?;
         let content = self.contents.get_mut(&project).ok_or(Error::Stale)?;
         let cleared = content.clear(page.cleared_position);
         for item in &page.items {
-            content.take(cached, project, item, &credentials.user_id)?;
+            content.take(cached, project, item, &self.user)?;
         }
         content.sequence = content.sequence.max(sequence);
         content.history_trimmed |= page.history_trimmed;
@@ -114,51 +117,41 @@ impl ProjectCache {
         Ok(cleared)
     }
 
-    pub(super) fn absorb(&mut self, credentials: &Credentials, project: Uuid, item: &Item) {
-        if self.current(credentials).is_ok()
-            && let (Some(cached), Some(content)) =
-                (self.projects.get(&project), self.contents.get_mut(&project))
+    pub(super) fn absorb(&mut self, project: Uuid, item: &Item) {
+        if let (Some(cached), Some(content)) =
+            (self.projects.get(&project), self.contents.get_mut(&project))
             && item.sequence == content.sequence + 1
-            && content
-                .take(cached, project, item, &credentials.user_id)
-                .is_ok()
+            && content.take(cached, project, item, &self.user).is_ok()
         {
             content.sequence = item.sequence;
         }
     }
 
-    pub(super) fn show(&mut self, credentials: &Credentials, project: Uuid) -> Result<Snapshot> {
-        self.current(credentials)?;
-        Ok(self
-            .contents
-            .get_mut(&project)
-            .ok_or_else(|| Error::Text(text!("The project is not loaded.")))?
-            .show(project))
+    pub(super) fn show(&mut self, project: Uuid) -> Result<Snapshot> {
+        let content = self.contents.get_mut(&project).ok_or_else(not_loaded)?;
+        Ok(content.show(project))
     }
 
-    pub(super) fn view(&self, credentials: &Credentials, project: Uuid) -> Result<Snapshot> {
-        self.current(credentials)?;
-        let content = self
-            .contents
-            .get(&project)
-            .ok_or_else(|| Error::Text(text!("The project is not loaded.")))?;
+    pub(super) fn view(&self, project: Uuid) -> Result<Snapshot> {
+        let content = self.contents.get(&project).ok_or_else(not_loaded)?;
         Ok(content.view(project, Vec::new(), Vec::new(), content.has_older))
     }
 
-    pub(super) fn message(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-        id: &str,
-    ) -> Result<Option<projects::Message>> {
-        self.current(credentials)?;
-        Ok(self.contents.get(&project).and_then(|content| {
-            content
-                .messages
-                .values()
-                .find(|message| message.id == id)
-                .cloned()
-        }))
+    pub(super) fn message(&self, project: Uuid, id: &str) -> Option<&projects::Message> {
+        let mut messages = self.contents.get(&project)?.messages.values();
+        messages.find(|message| message.id == id)
+    }
+
+    pub(super) fn forget(&mut self, project: Uuid) {
+        self.projects.remove(&project);
+        self.contents.remove(&project);
+        self.hidden
+            .retain(|kind, kept| *kind == Hidden::Speech || *kept != project);
+    }
+
+    pub(super) fn forget_hidden(&mut self, project: Uuid) {
+        self.forget(project);
+        self.hidden.retain(|_, kept| *kept != project);
     }
 
     pub(super) fn remember_older(&mut self, project: Uuid, older: &Content) {
@@ -175,22 +168,21 @@ impl ProjectCache {
             .is_some_and(CachedProject::key_maker_left)
     }
 
-    pub(super) fn writing_key(
-        &self,
-        credentials: &Credentials,
-        project: Uuid,
-    ) -> Result<(u64, u64, Secret)> {
-        self.current(credentials)?;
+    pub(super) fn writing_key(&self, project: Uuid) -> Result<(u64, u64, Secret)> {
         self.projects
             .get(&project)
             .filter(|cached| !cached.key_maker_left())
             .and_then(|cached| {
-                let (_, state) = cached.states.last_key_value()?;
-                let key = cached.keys.get(&state.state.epoch)?.clone();
-                Some((state.state.version, state.state.epoch, key))
+                let state = &cached.newest().ok()?.state;
+                let key = cached.keys.get(&state.epoch)?.clone();
+                Some((state.version, state.epoch, key))
             })
             .ok_or(Error::ProjectKeysPending)
     }
+}
+
+fn not_loaded() -> Error {
+    Error::Text(text!("The project is not loaded."))
 }
 
 impl Content {

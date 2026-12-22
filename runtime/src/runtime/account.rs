@@ -67,9 +67,9 @@ impl Runtime {
             return event.clone();
         }
         match self.network.identity() {
-            Some(identity) if self.scope.user.as_ref() == Some(&identity.user_id) => self
-                .network
-                .ready_event(&identity.user_id, identity.enrolled),
+            Some(identity) if self.scope.user.as_ref() == Some(&identity.user_id) => {
+                self.network.ready_event(&identity)
+            }
             None if !self.initializing => self
                 .network
                 .restoring_event()

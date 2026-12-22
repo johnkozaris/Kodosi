@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     canvas::PIPE_QUEUE,
-    network::{CheckpointCut, HostFile, TerminalStatus},
+    network::{Backoff, CheckpointCut, HostFile, TerminalStatus},
     terminal::{MOST_FILE_BYTES, SentFile, SessionView, TerminalMetadata},
     text::Text,
 };
@@ -125,7 +125,6 @@ impl Seat {
         if before != current
             || publication.pending_revocations.try_lock().is_err()
             || publication.cancel.is_cancelled()
-            || credentials.cancel.is_cancelled()
         {
             return Err(refuse(
                 "busy",
@@ -174,13 +173,47 @@ impl Shared {
     }
 }
 
-pub(super) async fn run(
+/// Lets others reach a shared session for as long as it runs.
+pub(super) async fn stay_reachable(
+    network: &BackendClient,
+    publication: &Arc<Publication>,
+    mut output: PublicationOutput,
+) {
+    let mut backoff = Backoff::between(Duration::from_secs(1), Duration::from_secs(15));
+    let enrolled = || network.credentials().is_ok_and(|current| current.enrolled);
+    while !publication.requests.is_closed() {
+        if !enrolled() {
+            tokio::select! {
+                () = publication.requests.closed() => {}
+                () = publication.refresh.notified() => backoff.worked(),
+            }
+            continue;
+        }
+        drop(publication.pending_revocations.lock().await);
+        let started = tokio::time::Instant::now();
+        let result = run(network, publication, &mut output).await;
+        if matches!(result, Err(Error::EnrollmentRequired)) || !enrolled() {
+            backoff.worked();
+            continue;
+        }
+        if let Err(error) = result {
+            tracing::warn!(%error, "remote access interrupted; reconnecting");
+        }
+        if started.elapsed() >= STABLE_CONNECTION {
+            backoff.worked();
+        }
+        tokio::select! {
+            () = publication.requests.closed() => {}
+            () = tokio::time::sleep(backoff.wait()) => {}
+        }
+    }
+}
+
+async fn run(
     network: &BackendClient,
     publication: &Arc<Publication>,
     output: &mut PublicationOutput,
-    generation: u64,
 ) -> Result<()> {
-    check_generation(network, generation)?;
     let credentials = network.credentials()?;
     if !credentials.enrolled {
         return Err(Error::EnrollmentRequired);
@@ -188,7 +221,6 @@ pub(super) async fn run(
     let current = current_publication(network, publication, &credentials).await?;
     close_when_asked(network, publication, &credentials).await?;
     let mut hosted = network.inner.link.host(current.id, current.incarnation_id);
-    check_generation(network, generation)?;
     drop(
         publication
             .requests
@@ -198,7 +230,7 @@ pub(super) async fn run(
             .await,
     );
     let viewers = Viewers::default();
-    let stop = credentials.cancel.child_token();
+    let stop = publication.cancel.child_token();
     let _stop = stop.drop_guard_ref();
     let mut tasks = JoinSet::new();
     let mut trust = tokio::time::interval(TRUST_CHECK);
@@ -211,11 +243,8 @@ pub(super) async fn run(
     };
     let result = async {
         loop {
-            check_generation(network, generation)?;
             tokio::select! {
                 biased;
-                () = publication.cancel.cancelled() => return Ok(()),
-                () = network.inner.shutdown.cancelled() => return Ok(()),
                 () = publication.refresh.notified() => review(network, publication, &network.credentials()?, &viewers).await?,
                 _ = trust.tick() => review(network, publication, &network.credentials()?, &viewers).await?,
                 Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
@@ -274,7 +303,7 @@ async fn current_publication(
     credentials: &Credentials,
 ) -> Result<SessionDto> {
     let _operation = network.inner.operations.read().await;
-    network.check_credentials(credentials)?;
+    credentials.check()?;
     let info = publication.sharing.read().await.local.clone();
     match network.read_session(credentials, info.session_id).await {
         Ok(dto) => {
@@ -284,7 +313,6 @@ async fn current_publication(
             Ok(publication.sharing.read().await.reported.clone())
         }
         Err(Error::Backend { status: 404, .. }) => {
-            network.check_credentials(credentials)?;
             if publication.cancel.is_cancelled() {
                 return Err(Error::Stale);
             }

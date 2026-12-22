@@ -87,6 +87,7 @@ pub(super) struct Sharing {
 pub(crate) struct Publication {
     pub(super) drained: CancellationToken,
     pub(super) sharing: RwLock<Sharing>,
+    /// Ends when the session does, or the sign-in that shares it.
     pub cancel: CancellationToken,
     pub refresh: Notify,
     // Serialize writes per session. A retry may only remove access, never replay a grant.
@@ -104,13 +105,14 @@ impl Publication {
         output: PublicationOutput,
         status: PublishedStatus,
         dto: SessionDto,
+        cancel: CancellationToken,
     ) -> Self {
         Self {
             sharing: RwLock::new(Sharing {
                 local: info,
                 reported: dto,
             }),
-            cancel: CancellationToken::new(),
+            cancel,
             refresh: Notify::new(),
             drained: CancellationToken::new(),
             pending_revocations: Mutex::new(false),
@@ -218,75 +220,16 @@ async fn carry_pipe(
 }
 
 #[cfg(feature = "host")]
-pub(crate) fn spawn_host(
-    network: BackendClient,
-    publication: Arc<Publication>,
-    credentials: Credentials,
-) {
+pub(crate) fn spawn_host(network: BackendClient, publication: Arc<Publication>) {
     tokio::spawn(async move {
         let _completion = publication.drained.drop_guard_ref();
-        let generation = credentials.generation;
-        let Some(mut output) = publication.output.lock().await.take() else {
+        let Some(output) = publication.output.lock().await.take() else {
             return;
         };
-        let mut delay = 1;
-        loop {
-            if publication.cancel.is_cancelled()
-                || publication.requests.is_closed()
-                || network.generation() != generation
-                || network.inner.shutdown.is_cancelled()
-            {
-                break;
-            }
-            if !network.credentials().is_ok_and(|current| current.enrolled) {
-                tokio::select! {
-                    biased;
-                    () = publication.cancel.cancelled() => break,
-                    () = publication.requests.closed() => break,
-                    () = credentials.cancel.cancelled() => break,
-                    () = network.inner.shutdown.cancelled() => break,
-                    () = publication.refresh.notified() => {}
-                }
-                delay = 1;
-                continue;
-            }
-            tokio::select! {
-                () = publication.cancel.cancelled() => break,
-                () = credentials.cancel.cancelled() => break,
-                _ = publication.pending_revocations.lock() => {}
-            }
-            let started = tokio::time::Instant::now();
-            let result = tokio::select! {
-                biased;
-                ()=publication.cancel.cancelled()=>break,
-                ()=credentials.cancel.cancelled()=>break,
-                ()=network.inner.shutdown.cancelled()=>break,
-                result=host::run(&network,&publication,&mut output,generation)=>result,
-            };
-            if publication.cancel.is_cancelled() {
-                break;
-            }
-            if matches!(result, Err(Error::EnrollmentRequired))
-                || !network.credentials().is_ok_and(|current| current.enrolled)
-            {
-                delay = 1;
-                continue;
-            }
-            if let Err(error) = result {
-                tracing::warn!(%error, "remote access interrupted; reconnecting");
-            }
-            if started.elapsed() >= STABLE_CONNECTION {
-                delay = 1;
-            }
-            tokio::select! {
-                ()=publication.cancel.cancelled()=>break,
-                ()=publication.requests.closed()=>break,
-                ()=credentials.cancel.cancelled()=>break,
-                ()=network.inner.shutdown.cancelled()=>break,
-                ()=tokio::time::sleep(super::stagger(Duration::from_secs(delay)))=>{}
-            }
-            delay = (delay * 2).min(15);
-        }
+        publication
+            .cancel
+            .run_until_cancelled(host::stay_reachable(&network, &publication, output))
+            .await;
     });
 }
 
@@ -307,7 +250,7 @@ pub(crate) async fn run_link(
 }
 
 async fn socket(network: &BackendClient, credentials: &Credentials) -> Result<Socket> {
-    network.check_credentials(credentials)?;
+    credentials.check()?;
     credentials.http.compatible().await?;
     let device_session = credentials.device_session().await?;
     if let Some(admitted) = admitted(network, credentials, &device_session).await? {
@@ -438,9 +381,4 @@ async fn read_json(socket: &mut Socket) -> Result<Value> {
         Message::Text(text) => serde_json::from_str(&text).map_err(Into::into),
         _ => Err(invalid("Expected a connection handshake message.")),
     }
-}
-
-pub(crate) fn check_generation(network: &BackendClient, generation: u64) -> Result<()> {
-    (network.generation() == generation && !network.inner.shutdown.is_cancelled())
-        .ok_or(Error::Stale)
 }

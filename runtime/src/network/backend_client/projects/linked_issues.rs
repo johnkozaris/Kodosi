@@ -1,220 +1,141 @@
-//! The tasks of a project that follow issues of GitHub and GitLab.
+//! The tasks of a project that follow issues of GitHub and Gitea. Only a computer has their tokens.
 
-use super::*;
+use futures_util::stream::{self, StreamExt as _};
 
-#[cfg(feature = "host")]
-fn repo_origin(repository: &projects::Repository) -> Option<String> {
-    reqwest::Url::parse(&repository.url)
-        .ok()
-        .map(|url| url.origin().ascii_serialization())
-}
+use super::{actions::apply_linked_issue, *};
+use crate::projects::{Issue, Repository, Task, providers};
+
+const CHECK: Duration = Duration::from_secs(30);
 
 impl BackendClient {
-    #[cfg(feature = "host")]
-    pub(super) async fn spawn_linked_issues_sync(
+    /// Reads the linked issues beside the work that shows the project, and writes what changed.
+    pub(super) async fn sync_linked_issues(
         &self,
         credentials: &Credentials,
         project: Uuid,
-        snapshot: &Snapshot,
+        seen: &Snapshot,
     ) {
-        let linked_tasks: Vec<(projects::Task, projects::Repository)> = snapshot
+        let linked: Vec<(Task, Repository)> = seen
             .tasks
             .iter()
             .filter_map(|task| {
-                let linked = task.issue.as_ref()?;
-                let repository = snapshot
-                    .repositories
-                    .iter()
-                    .find(|repo| repo.id == linked.repository_id)?
-                    .clone();
-                Some((task.clone(), repository))
+                let issue = task.issue.as_ref()?;
+                let mut repositories = seen.repositories.iter();
+                let repository = repositories.find(|repo| repo.id == issue.repository_id)?;
+                Some((task.clone(), repository.clone()))
             })
             .collect();
-        if linked_tasks.is_empty() {
+        if linked.is_empty() || !credentials.checks_issues(project).await {
             return;
-        }
-        {
-            let mut cache = self.inner.projects.lock().await;
-            let Some(cached) = cache.projects.get_mut(&project) else {
-                return;
-            };
-            if cached
-                .issues_checked
-                .is_some_and(|checked| checked.elapsed() < Duration::from_secs(30))
-            {
-                return;
-            }
-            cached.issues_checked = Some(tokio::time::Instant::now());
         }
         let this = self.clone();
         let credentials = credentials.clone();
         tokio::spawn(async move {
-            let cancel = credentials.cancel.clone();
-            let _ = cancel
-                .run_until_cancelled(async move {
-                    let updates = this.fetch_linked_issue_updates(linked_tasks).await;
-                    if updates.is_empty() {
-                        return;
-                    }
-                    let _operation = this.inner.operations.read().await;
-                    if this.check_credentials(&credentials).is_err() {
-                        return;
-                    }
-                    let Ok(Some(written)) = this
-                        .write_linked_issue_updates(&credentials, project, updates)
-                        .await
-                    else {
-                        return;
-                    };
-                    if this
-                        .sync_project(&credentials, project, Some(written))
-                        .await
-                        .is_ok()
-                        && let Ok(view) = this.show_project(&credentials, project).await
-                    {
-                        this.emit_as(
-                            &credentials,
-                            json!({"type":"project.snapshot","content":view}),
-                        );
-                    }
-                })
-                .await;
+            let syncing = async {
+                let updates = this.linked_issue_updates(linked).await;
+                if updates.is_empty() {
+                    return Ok(());
+                }
+                let _operation = this.settled().await?;
+                credentials.check()?;
+                let written = this
+                    .write_linked_issues(&credentials, project, updates)
+                    .await?;
+                if written.is_some() {
+                    this.sync_project(&credentials, project, written).await?;
+                    let shown = content::project_shown(&credentials, project).await?;
+                    this.emit_as(&credentials, shown);
+                }
+                Ok::<_, Error>(())
+            };
+            let lifetime = &credentials.account.lifetime;
+            if let Some(Err(error)) = lifetime.run_until_cancelled(syncing).await {
+                tracing::debug!(%error, "linked issue refresh will retry");
+            }
         });
     }
 
-    #[cfg(feature = "phone")]
-    pub(super) async fn spawn_linked_issues_sync(&self, _: &Credentials, _: Uuid, _: &Snapshot) {}
-
-    #[cfg(feature = "host")]
-    async fn fetch_linked_issue_updates(
+    async fn linked_issue_updates(
         &self,
-        linked_tasks: Vec<(projects::Task, projects::Repository)>,
-    ) -> Vec<(projects::Task, projects::Repository, projects::Issue)> {
-        use futures_util::stream::{self, StreamExt as _};
-
-        let mut tokens: BTreeMap<(String, String), Option<Arc<Zeroizing<String>>>> =
-            BTreeMap::new();
-        for (_, repository) in &linked_tasks {
-            let Some(origin) = repo_origin(repository) else {
-                continue;
-            };
-            let key = (repository.provider.clone(), origin);
-            if !tokens.contains_key(&key) {
-                let auth = projects::providers::token_for(repository)
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(Arc::new);
-                tokens.insert(key, auth);
+        linked: Vec<(Task, Repository)>,
+    ) -> Vec<(Task, Repository, Issue)> {
+        let mut tokens = BTreeMap::new();
+        for (_, repository) in &linked {
+            let service = service(repository);
+            if service.1.is_some() && !tokens.contains_key(&service) {
+                let token = providers::token_for(repository).await.ok().flatten();
+                tokens.insert(service, token);
             }
         }
-        let client = self.inner.http.client.clone();
-        let fetched: Vec<_> = stream::iter(linked_tasks.into_iter().map(|(task, repository)| {
-            let auth = repo_origin(&repository)
-                .and_then(|origin| tokens.get(&(repository.provider.clone(), origin)))
-                .cloned()
-                .flatten();
-            let client = client.clone();
-            async move {
-                let number = task.issue.as_ref().map(|linked| linked.number);
-                let latest = match projects::providers::issues_with_token(
-                    &client,
-                    &repository,
-                    number,
-                    auth.as_deref().map(|value| value.as_str()),
-                )
-                .await
-                {
-                    Ok(mut issues) if !issues.is_empty() => Some(issues.remove(0)),
-                    Ok(_) => None,
+        let (client, tokens) = (&self.inner.http.client, &tokens);
+        stream::iter(linked)
+            .map(|(task, repository)| async move {
+                let token = tokens.get(&service(&repository)).and_then(Option::as_ref);
+                let number = task.issue.as_ref().map(|issue| issue.number);
+                let token = token.map(|token| token.as_str());
+                let latest = providers::issues_with_token(client, &repository, number, token).await;
+                match latest {
+                    Ok(issues) => Some((task, repository, issues.into_iter().next()?)),
                     Err(error) => {
                         tracing::debug!(%error, "linked issue refresh will retry");
                         None
                     }
-                };
-                (task, repository, latest)
-            }
-        }))
-        .buffer_unordered(4)
-        .collect()
-        .await;
-        fetched
-            .into_iter()
-            .filter_map(|(task, repository, latest)| {
-                let latest = latest?;
-                (task.issue.as_ref() != Some(&latest)).then_some((task, repository, latest))
+                }
             })
+            .buffer_unordered(4)
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .flatten()
+            .filter(|(task, _, latest)| task.issue.as_ref() != Some(latest))
             .collect()
     }
 
-    #[cfg(feature = "host")]
-    async fn write_linked_issue_updates(
+    async fn write_linked_issues(
         &self,
         credentials: &Credentials,
         project: Uuid,
-        updates: Vec<(projects::Task, projects::Repository, projects::Issue)>,
+        updates: Vec<(Task, Repository, Issue)>,
     ) -> Result<Option<u64>> {
         let mut written = None;
         for (mut task, repository, latest) in updates {
-            Self::apply_linked_issue(&mut task, &repository, latest);
-            let id = Uuid::parse_str(&task.id).map_err(|_| invalid("Invalid task identity."))?;
+            apply_linked_issue(&mut task, &repository, latest);
+            let (id, version) = (named(&task.id)?, task.version);
             match self
-                .project_write(
-                    credentials,
-                    project,
-                    id,
-                    "task",
-                    task.version,
-                    &Payload::Task { task: task.clone() },
-                )
+                .project_write(credentials, project, id, version, &Payload::Task { task })
                 .await
             {
-                Ok(sequence) => {
-                    written = written.max(Some(sequence));
-                }
+                Ok(sequence) => written = written.max(Some(sequence)),
                 Err(Error::Backend { status: 409, .. }) => {}
                 Err(error) => return Err(error),
             }
         }
         Ok(written)
     }
+}
 
-    pub(super) fn apply_linked_issue(
-        task: &mut projects::Task,
-        repository: &projects::Repository,
-        issue: projects::Issue,
-    ) {
-        task.title.clone_from(&issue.title);
-        task.description.clone_from(&issue.body);
-        task.closed = issue.closed;
-        task.assigned_name = (!issue.assignees.is_empty()).then(|| issue.assignees.join(", "));
-        task.assigned_to = issue
-            .assignees
-            .first()
-            .map(|login| format!("{}:{}:{login}", repository.provider, repository.host));
-        task.issue = Some(issue);
-    }
+/// Who gets the token of a repository: its provider at its own address.
+fn service(repository: &Repository) -> (String, Option<String>) {
+    let address = reqwest::Url::parse(&repository.url).ok();
+    let origin = address.map(|url| url.origin().ascii_serialization());
+    (repository.provider.clone(), origin)
+}
 
-    pub(super) async fn update_linked_issue(
-        &self,
-        repositories: &[projects::Repository],
-        task: &mut projects::Task,
-        change: projects::TaskChange,
-    ) -> Result<()> {
-        if let Some(issue) = &task.issue {
-            let repository = repositories
-                .iter()
-                .find(|repo| repo.id == issue.repository_id)
-                .ok_or_else(|| Error::Text(text!("The task's repository is unavailable.")))?;
-            let updated = projects::providers::update_issue(
-                &self.inner.http.client,
-                repository,
-                issue.number,
-                change,
-            )
-            .await?;
-            Self::apply_linked_issue(task, repository, updated);
+impl Credentials {
+    /// Whether it is time to look at the linked issues of a project. Then the next look waits.
+    async fn checks_issues(&self, project: Uuid) -> bool {
+        let Ok(mut cache) = self.projects().await else {
+            return false;
+        };
+        let Some(cached) = cache.projects.get_mut(&project) else {
+            return false;
+        };
+        let due = cached
+            .issues_checked
+            .is_none_or(|checked| checked.elapsed() >= CHECK);
+        if due {
+            cached.issues_checked = Some(tokio::time::Instant::now());
         }
-        Ok(())
+        due
     }
 }

@@ -17,6 +17,8 @@ use super::{BackendClient, BackendConfig};
 use super::{HostRequest, LocalPublication, terminal_connections::Publication, wire::SessionDto};
 #[cfg(feature = "host")]
 use tokio::sync::{broadcast, mpsc, watch};
+#[cfg(feature = "host")]
+use tokio_util::sync::CancellationToken;
 
 pub(crate) struct Request {
     pub(crate) line: String,
@@ -164,7 +166,8 @@ pub(crate) fn publication(
     let (requests, host) = mpsc::channel(1);
     let (_, output) = broadcast::channel(1);
     let status = watch::Sender::default().subscribe();
-    let publication = Publication::new(local, requests, output, status, reported);
+    let ends = CancellationToken::new();
+    let publication = Publication::new(local, requests, output, status, reported, ends);
     (publication, host)
 }
 

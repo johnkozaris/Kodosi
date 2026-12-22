@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeSet,
-    sync::{Arc, Mutex, MutexGuard, atomic::Ordering},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 use serde_json::{Value, json};
@@ -266,11 +266,9 @@ impl NotesServer {
             .await
             .unwrap();
         let credentials = network.sign_in_as(&identity.user_id, Arc::clone(&self.kept.keys));
-        *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
-        network
-            .inner
-            .identity_settled
-            .store(true, Ordering::Release);
+        let account = &credentials.account;
+        *account.projects.lock().await = ProjectCache::for_device(&credentials);
+        account.state().settled = true;
     }
 
     pub(crate) fn user(&self) -> Uuid {
@@ -400,7 +398,7 @@ async fn speech_is_not_a_note_and_removed_keys_cannot_be_replayed() {
     let credentials = second.credentials().unwrap();
     let project = server.kept.state().project.unwrap();
     second
-        .refresh_project(&credentials, project, None, true, &mut Lookups::default())
+        .refresh_project(&credentials, project, None, Some(&mut Lookups::default()))
         .await
         .unwrap();
     assert_eq!(
@@ -453,11 +451,11 @@ async fn speech_read_verifies_signatures_after_recovery_and_survives_epoch_rotat
     drop(second.project_list().await.unwrap());
     let credentials = second.credentials().unwrap();
     second
-        .refresh_project(&credentials, project, None, true, &mut Lookups::default())
+        .refresh_project(&credentials, project, None, Some(&mut Lookups::default()))
         .await
         .unwrap();
     {
-        let mut cache = second.inner.projects.lock().await;
+        let mut cache = credentials.projects().await.unwrap();
         let cached = cache.projects.get_mut(&project).unwrap();
         let first_state = cached.states.get(&1).unwrap().clone();
         let mut recovered = first_state.state.clone();
@@ -547,8 +545,7 @@ async fn the_notes_project_is_made_once_and_no_app_lists_it() {
             &credentials,
             made.project,
             Some(7),
-            true,
-            &mut Lookups::default(),
+            Some(&mut Lookups::default()),
         )
         .await
         .unwrap();
@@ -556,14 +553,10 @@ async fn the_notes_project_is_made_once_and_no_app_lists_it() {
         changed,
         Some(crate::network::NetworkEvent::Notes(Some(7)))
     ));
-    let refreshed = first.projects_to_refresh(BTreeSet::new(), None).await;
+    let refreshed = BackendClient::projects_to_refresh(&credentials, BTreeSet::new(), None).await;
     assert!(refreshed.contains(&made.project));
-    assert!(
-        first
-            .show_project(&credentials, made.project)
-            .await
-            .is_err()
-    );
+    let shown = credentials.projects().await.unwrap().show(made.project);
+    assert!(shown.is_err());
 }
 
 #[tokio::test]

@@ -1,8 +1,7 @@
+use std::sync::atomic::AtomicU64;
+
 use super::super::tests::{fixture, signed_in_at};
-use super::{
-    members::{Parting, parting},
-    *,
-};
+use super::*;
 #[cfg(feature = "host")]
 use crate::dosi::{DosiFile, WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use crate::{
@@ -74,36 +73,6 @@ fn received_content_requires_the_signed_identity_metadata_and_matching_project_k
     (changed.body, changed.signature) =
         project_crypto::sign(project_crypto::CONTENT_DOMAIN, &keys, &content).unwrap();
     assert!(BackendClient::project_payload(&cached, project, &changed).is_err());
-}
-
-#[test]
-fn friends_who_part_end_only_the_projects_that_one_of_them_owns() {
-    let (mine, theirs, others, invited) = (
-        Uuid::now_v7(),
-        Uuid::now_v7(),
-        Uuid::now_v7(),
-        Uuid::now_v7(),
-    );
-    let invitation = |id: Uuid, inviter: &str| {
-        json!({"id": id, "projectId": Uuid::now_v7(), "projectName": "Next", "inviterUserId": inviter,
-            "inviterName": inviter, "createdAt": "now"})
-    };
-    let list = json!({
-        "projects": [
-            {"id": mine, "name": "Mine", "ownerUserId": "me"},
-            {"id": theirs, "name": "Theirs", "ownerUserId": "ex"},
-            {"id": others, "name": "Others", "ownerUserId": "someone"},
-        ],
-        "invitations": [invitation(invited, "ex"), invitation(Uuid::now_v7(), "someone")],
-    });
-    assert_eq!(
-        parting(&list, "me", "ex").unwrap(),
-        Parting {
-            own: vec![mine],
-            leave: vec![theirs],
-            reject: vec![invited],
-        }
-    );
 }
 
 #[tokio::test]
@@ -188,7 +157,7 @@ async fn a_key_made_by_someone_who_left_is_replaced_before_anyone_writes_with_it
         known([(first.clone(), &first_key), (left, key)])
     };
     let (_root, network) = fixture();
-    let credentials = network.sign_in_as(&owner, Arc::clone(&alice));
+    let credentials = device(&network, &owner, Arc::clone(&alice), []).await;
     let lookups = || Lookups {
         bundles: BTreeMap::from([(owner.clone(), alice_identity.clone())]),
         keys: BTreeMap::from([(owner.clone(), vec![recipient_key(&alice, &owner)])]),
@@ -211,7 +180,7 @@ async fn a_key_made_by_someone_who_left_is_replaced_before_anyone_writes_with_it
         projects: BTreeMap::from([(project, left.clone())]),
         ..ProjectCache::for_device(&credentials)
     };
-    assert!(cache.writing_key(&credentials, project).is_err());
+    assert!(cache.writing_key(project).is_err());
     let body = network
         .next_project_state(&credentials, project, &left, None, None, &mut lookups())
         .await
@@ -235,7 +204,7 @@ async fn a_key_made_by_someone_who_left_is_replaced_before_anyone_writes_with_it
     assert!(!left.key_maker_left());
     cache.projects.insert(project, left);
     assert_eq!(
-        cache.writing_key(&credentials, project).unwrap().2.as_ref(),
+        cache.writing_key(project).unwrap().2.as_ref(),
         new_key.as_ref()
     );
 }
@@ -261,12 +230,9 @@ async fn a_device_keeps_the_project_state_that_it_signed_when_the_server_withhol
 
     let (storage, network) = fixture();
     std::fs::create_dir_all(storage.path().join("network")).unwrap();
-    let credentials = network.sign_in_as(&owner, Arc::clone(&alice));
     let withheld = known([(first, &key)]);
-    *network.inner.projects.lock().await = ProjectCache {
-        projects: BTreeMap::from([(project, withheld.clone())]),
-        ..ProjectCache::for_device(&credentials)
-    };
+    let projects = [(project, withheld.clone())];
+    let credentials = device(&network, &owner, Arc::clone(&alice), projects).await;
 
     network
         .apply_own_state(
@@ -276,13 +242,13 @@ async fn a_device_keeps_the_project_state_that_it_signed_when_the_server_withhol
         )
         .await
         .unwrap();
-    let kept = network.inner.projects.lock().await.projects[&project]
+    let kept = credentials.projects().await.unwrap().projects[&project]
         .states
         .last_key_value()
         .map(|(version, state)| (*version, state.state.members.contains_key(&member)));
     assert_eq!(kept, Some((2, false)));
     let restarted = BackendClient::new(network.inner.config.clone()).unwrap();
-    *restarted.inner.projects.lock().await = ProjectCache::for_device(&credentials);
+    *credentials.account.projects.lock().await = ProjectCache::for_device(&credentials);
     assert!(
         restarted
             .remember_project(&credentials, project, withheld)
@@ -311,8 +277,7 @@ async fn a_check_that_read_an_older_project_history_takes_the_newer_one_that_con
     let fork = continued(&keys, &first, 2001);
     let (storage, network) = fixture();
     std::fs::create_dir_all(storage.path().join("network")).unwrap();
-    let credentials = network.sign_in_as(&user, keys);
-    *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
+    let credentials = device(&network, &user, keys, []).await;
     network
         .remember_project(&credentials, project, third)
         .await
@@ -328,6 +293,21 @@ async fn a_check_that_read_an_older_project_history_takes_the_newer_one_that_con
             .await
             .is_err()
     );
+}
+
+/// A device of this person that knows these projects.
+async fn device<const N: usize>(
+    network: &BackendClient,
+    user: &str,
+    keys: impl Into<Arc<DeviceKeys>>,
+    projects: [(Uuid, CachedProject); N],
+) -> Credentials {
+    let credentials = network.sign_in_as(user, keys);
+    *credentials.account.projects.lock().await = ProjectCache {
+        projects: projects.into(),
+        ..ProjectCache::for_device(&credentials)
+    };
+    credentials
 }
 
 fn message(text: &str) -> Payload {
@@ -367,17 +347,7 @@ impl FakeProject {
     }
 
     fn add(&self, id: Uuid, version: u64, payload: &Payload) -> u64 {
-        let kind = match payload {
-            Payload::Message { .. } | Payload::DeletedMessage { .. } | Payload::Dosi { .. } => {
-                "message"
-            }
-            Payload::Task { .. }
-            | Payload::DosiInstructions { .. }
-            | Payload::DosiMemory { .. }
-            | Payload::Speech { .. }
-            | Payload::Note { .. } => "task",
-            Payload::Repository { .. } => "repository",
-        };
+        let kind = payload.kind();
         let mut content = project_crypto::Content {
             project_id: self.project,
             id,
@@ -522,11 +492,8 @@ async fn fake_project() -> (
     })
     .await;
     let (storage, network) = client(&address);
-    let credentials = network.sign_in_as(&fake.user, Arc::clone(&fake.keys));
-    *network.inner.projects.lock().await = ProjectCache {
-        projects: BTreeMap::from([(project, cached)]),
-        ..ProjectCache::for_device(&credentials)
-    };
+    let keys = Arc::clone(&fake.keys);
+    let credentials = device(&network, &fake.user, keys, [(project, cached)]).await;
     (storage, network, credentials, fake)
 }
 
@@ -549,7 +516,7 @@ async fn a_project_adds_what_is_new_and_starts_again_when_the_server_lost_someth
                 .await
                 .unwrap()
         );
-        network.show_project(&credentials, project).await.unwrap()
+        credentials.projects().await.unwrap().show(project).unwrap()
     };
     let id = Uuid::now_v7();
     let mut task: projects::Task = serde_json::from_value(json!({
@@ -580,7 +547,7 @@ async fn a_project_adds_what_is_new_and_starts_again_when_the_server_lost_someth
             .await
             .unwrap()
     );
-    let retained = network.project_view(&credentials, project).await.unwrap();
+    let retained = credentials.projects().await.unwrap().view(project).unwrap();
     assert_eq!(
         (retained.sequence, retained.tasks[0].closed),
         (latest, true),
@@ -592,17 +559,16 @@ async fn a_project_adds_what_is_new_and_starts_again_when_the_server_lost_someth
 
 #[tokio::test]
 async fn a_cold_project_does_not_show_messages_cleared_between_its_pages() {
-    let (_root, network, credentials, fake) = fake_project().await;
+    let (_root, _network, credentials, fake) = fake_project().await;
     let erased = fake.add(Uuid::now_v7(), 1, &message("before the clear"));
     fake.add(Uuid::now_v7(), 1, &message("kept"));
     let page = |query| serde_json::from_value(fake.page(query)).unwrap();
     let messages = page("kind=message&before=100");
     fake.cleared.store(erased, Ordering::Relaxed);
-    let mut cache = network.inner.projects.lock().await;
+    let mut cache = credentials.projects().await.unwrap();
     assert!(
         cache
             .install_pages(
-                &credentials,
                 fake.project,
                 None,
                 [
@@ -613,7 +579,7 @@ async fn a_cold_project_does_not_show_messages_cleared_between_its_pages() {
             )
             .unwrap()
     );
-    let view = cache.show(&credentials, fake.project).unwrap();
+    let view = cache.show(fake.project).unwrap();
     assert_eq!(view.cleared_position, erased);
     assert_eq!(texts(&view), ["kept"]);
 }
@@ -631,7 +597,7 @@ async fn a_post_keeps_its_own_item_and_reads_only_what_others_wrote_in_between()
     let post = async |text: &str| {
         let id = Uuid::now_v7();
         let sequence = network
-            .project_write(&credentials, project, id, "message", 0, &message(text))
+            .project_write(&credentials, project, id, 0, &message(text))
             .await
             .unwrap();
         network
@@ -642,16 +608,15 @@ async fn a_post_keeps_its_own_item_and_reads_only_what_others_wrote_in_between()
     assert!(!post("mine").await);
     fake.add(Uuid::now_v7(), 1, &message("theirs"));
     assert!(post("again").await);
-    let shown = network.show_project(&credentials, project).await.unwrap();
+    let shown = credentials.projects().await.unwrap().show(project).unwrap();
     assert_eq!(texts(&shown), ["before", "mine", "theirs", "again"]);
 }
 
 async fn act(network: &BackendClient, project: Uuid, action: Value) -> Snapshot {
-    let events = network
-        .act_in_project(&json!({"projectId":project,"requestId":Uuid::now_v7(),"action":action}))
-        .await
-        .unwrap();
-    serde_json::from_value(events[0]["content"].clone()).unwrap()
+    let action = serde_json::from_value(action).unwrap();
+    let request = Uuid::now_v7().to_string();
+    let done = network.act_in_project(project, &request, action).await;
+    serde_json::from_value(done.unwrap().events[0]["content"].clone()).unwrap()
 }
 
 fn kept(snapshot: &Snapshot) -> Vec<(u64, &str, bool, Option<&str>)> {
@@ -680,13 +645,18 @@ async fn reading_older_messages_also_delivers_new_posts_consumed_by_the_sync() {
     let before = first.messages[0].position;
     assert_eq!(before, 2);
     let newest = fake.add(Uuid::now_v7(), 1, &message("just arrived"));
-    let read = || json!({"projectId":project, "requestId":Uuid::now_v7(), "action":{"type":"read","before":before}});
-    let events = network.act_in_project(&read()).await.unwrap();
-    assert_eq!(events[0]["type"], "project.snapshot");
-    let live: Snapshot = serde_json::from_value(events[0]["content"].clone()).unwrap();
+    let read = async || {
+        let request = Uuid::now_v7().to_string();
+        let older = Action::Read {
+            before: Some(before),
+        };
+        let done = network.act_in_project(project, &request, older).await;
+        done.unwrap()
+    };
+    let done = read().await;
+    let live: Snapshot = serde_json::from_value(done.events[0]["content"].clone()).unwrap();
     assert_eq!(live.messages.last().unwrap().text, "just arrived");
-    assert_eq!(events[1]["type"], "project.result");
-    let page: Snapshot = serde_json::from_value(events[1]["content"].clone()).unwrap();
+    let page: Snapshot = serde_json::from_value(done.answer.unwrap()["content"].clone()).unwrap();
     assert_eq!(kept(&page), [(1, "earlier", false, None)]);
     assert!(
         !network
@@ -694,9 +664,7 @@ async fn reading_older_messages_also_delivers_new_posts_consumed_by_the_sync() {
             .await
             .unwrap()
     );
-    let unchanged = network.act_in_project(&read()).await.unwrap();
-    assert_eq!(unchanged.len(), 1);
-    assert_eq!(unchanged[0]["type"], "project.result");
+    assert!(read().await.events.is_empty());
 
     // A reply already in flight can contain the message as it was before deletion.
     let old = fake.items.lock().unwrap().clone();
@@ -738,7 +706,7 @@ async fn a_deleted_message_keeps_its_place_and_loses_its_text_on_every_device() 
         .sync_project(&credentials, project, None)
         .await
         .unwrap();
-    network.show_project(&credentials, project).await.unwrap();
+    credentials.projects().await.unwrap().show(project).unwrap();
 
     let delete = json!({"type":"deleteMessage","messageId":mine});
     let deleted = act(&network, project, delete).await;
@@ -758,7 +726,7 @@ async fn a_deleted_message_keeps_its_place_and_loses_its_text_on_every_device() 
             .await
             .unwrap()
     );
-    let shown = network.show_project(&credentials, project).await.unwrap();
+    let shown = credentials.projects().await.unwrap().show(project).unwrap();
     assert_eq!(
         kept(&shown),
         [
@@ -910,7 +878,7 @@ async fn dosi_project() -> (
     Arc<FakeProject>,
 ) {
     let (root, network, credentials, fake) = fake_project().await;
-    let mut cache = network.inner.projects.lock().await;
+    let mut cache = credentials.projects().await.unwrap();
     cache.hidden.insert(Hidden::Dosi, fake.project);
     drop(cache);
     (root, network, credentials, fake)
@@ -1011,11 +979,10 @@ async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
     let (_root, network, credentials, fake) = dosi_project().await;
     let user = credentials.user_id.parse().unwrap();
     let write = workspace_write(DosiFile::Instructions, Some("New"), "Before");
-    let key = network
-        .inner
-        .projects
-        .lock()
+    let key = credentials
+        .projects()
         .await
+        .unwrap()
         .projects
         .get_mut(&fake.project)
         .unwrap()
@@ -1035,7 +1002,7 @@ async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
     let item: Item = serde_json::from_value(fake.items.lock().unwrap()[0].clone()).unwrap();
     // A key can go missing between a successful initial check and page arrival.
     assert!(matches!(
-        network.inner.projects.lock().await.projects[&fake.project].synced_payload(
+        credentials.projects().await.unwrap().projects[&fake.project].synced_payload(
             fake.project,
             &item,
             crate::protocol::PROJECT_ITEM_BYTES,
@@ -1047,11 +1014,10 @@ async fn a_dosi_edit_waits_for_project_keys_but_not_for_an_invalid_signature() {
             .iter()
             .all(|request| request.starts_with("GET "))
     );
-    network
-        .inner
-        .projects
-        .lock()
+    credentials
+        .projects()
         .await
+        .unwrap()
         .projects
         .get_mut(&fake.project)
         .unwrap()
@@ -1153,7 +1119,7 @@ async fn dosi_keeps_its_records_and_instructions_in_its_own_project() {
     let mut listed = json!({"dosi": Uuid::now_v7()});
     network.learn_hidden(&credentials, &mut listed).await;
     assert_eq!(
-        network.inner.projects.lock().await.hidden[&Hidden::Dosi],
+        credentials.projects().await.unwrap().hidden[&Hidden::Dosi],
         fake.project
     );
 }
@@ -1165,11 +1131,11 @@ async fn dosi_uses_no_project_that_someone_else_can_read() {
     let user = credentials.user_id.parse().unwrap();
     let project = fake.project;
     let (_, friend) = person();
-    let first = network.inner.projects.lock().await.projects[&project].states[&1].clone();
+    let first = credentials.projects().await.unwrap().projects[&project].states[&1].clone();
     let mut shared = after(&first);
     shared.members.insert(friend.user_id.clone(), friend);
     let second = judged(&shared, &fake.keys, Some(&first)).unwrap();
-    let mut cache = network.inner.projects.lock().await;
+    let mut cache = credentials.projects().await.unwrap();
     let cached = cache.projects.get_mut(&project).unwrap();
     cached.states.insert(2, second);
     drop(cache);
@@ -1197,7 +1163,7 @@ async fn a_project_that_this_device_cannot_read_stops_a_parting_only_when_the_ot
     let server = Script::start().await;
     let (_root, network, user) = signed_in_at(&server.address).await;
     let credentials = network.credentials().unwrap();
-    *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
+    *credentials.account.projects.lock().await = ProjectCache::for_device(&credentials);
     let (without, with) = (Uuid::now_v7(), Uuid::now_v7());
     let other = Uuid::now_v7().to_string();
     let missing = (404, json!({"error": "Project keys are missing."}));
@@ -1205,7 +1171,8 @@ async fn a_project_that_this_device_cannot_read_stops_a_parting_only_when_the_ot
     server.answers([
         (
             200,
-            json!({"projects": [own(without), own(with)], "invitations": []}),
+            json!({"projects": [own(without), {"id": Uuid::now_v7(), "ownerUserId": "someone"}, own(with)],
+                "invitations": [{"id": Uuid::now_v7(), "projectId": Uuid::now_v7(), "inviterUserId": "someone"}]}),
         ),
         missing.clone(),
         (200, json!({"members": [{"userId": user}]})),
@@ -1251,7 +1218,7 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
     let mut revoked = lookups(person.only_b(), vec![new]);
 
     let (_root, network) = fixture();
-    let credentials = network.sign_in_as(&user, person.b);
+    let credentials = device(&network, &user, person.b, []).await;
     assert!(
         network
             .recover_owner_project_state(&credentials, &cached, &mut both)
@@ -1261,11 +1228,9 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
         "must not reset epoch while an active recipient still holds epoch 1"
     );
 
-    let mac = Credentials {
-        keys: Arc::new(person.a),
-        ..credentials.clone()
-    };
-    let shared = network
+    let (_mac_root, mac_network) = fixture();
+    let mac = device(&mac_network, &user, person.a, []).await;
+    let shared = mac_network
         .next_project_state(&mac, project, &computer, None, None, &mut both)
         .await
         .unwrap()
@@ -1287,18 +1252,16 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
     let key = project_crypto::unwrap(&recovered.state, &user, &credentials.keys).unwrap();
     cached.keys.insert(2, key.clone());
     cached.states.insert(2, recovered);
-    *network.inner.projects.lock().await = ProjectCache::for_device(&credentials);
     let kept = network
         .remember_project(&credentials, project, cached)
         .await
         .unwrap();
     assert!(!kept.keys.contains_key(&1));
-    let (_, epoch, writable) = network
-        .inner
-        .projects
-        .lock()
+    let (_, epoch, writable) = credentials
+        .projects()
         .await
-        .writing_key(&credentials, project)
+        .unwrap()
+        .writing_key(project)
         .unwrap();
     assert_eq!((epoch, writable.as_ref()), (2, key.as_ref()));
 
@@ -1314,7 +1277,7 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
         );
         let mut known: Item = serde_json::from_value(old.items.lock().unwrap()[0].clone()).unwrap();
         let write = workspace_write(DosiFile::Instructions, Some("New"), "");
-        let cache = network.inner.projects.lock().await;
+        let cache = credentials.projects().await.unwrap();
         assert!(
             cache.projects[&project]
                 .synced_payload(project, &known, crate::protocol::PROJECT_ITEM_BYTES)
@@ -1323,15 +1286,11 @@ async fn owner_recovers_solo_project_only_when_every_prior_recipient_is_revoked(
         );
         assert!(
             cache
-                .check_dosi_write(&credentials, project, &known, &write)
+                .check_dosi_write(project, &known, &write)
                 .unwrap()
                 .is_none()
         );
         known.signature.clear();
-        assert!(
-            cache
-                .check_dosi_write(&credentials, project, &known, &write)
-                .is_err()
-        );
+        assert!(cache.check_dosi_write(project, &known, &write).is_err());
     }
 }

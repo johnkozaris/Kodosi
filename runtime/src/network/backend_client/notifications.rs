@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 use super::{
-    BackendClient, CancellationToken, Credentials, Duration, Error, Result, invalid,
+    BackendClient, Credentials, Duration, Error, Result, invalid,
     projects::Lookups,
     terminal_connections,
     wire::{Change, Elsewhere, Notice, TerminalNotice},
@@ -164,88 +164,79 @@ impl BackendClient {
             return Ok(());
         }
         self.register_project_key(&credentials).await?;
-        let mut current = self.inner.notifications.lock().await;
-        if current
-            .as_ref()
-            .is_some_and(|cancel| !cancel.is_cancelled())
+        let cancel = credentials.account.lifetime.child_token();
         {
-            return Ok(());
+            let notices = &mut credentials.account.state().notices;
+            if notices.as_ref().is_some_and(|other| !other.is_cancelled()) {
+                return Ok(());
+            }
+            *notices = Some(cancel.clone());
         }
-        let cancel = credentials.cancel.child_token();
-        *current = Some(cancel.clone());
-        drop(current);
         let network = self.clone();
         tokio::spawn(async move {
-            let mut retry = Retry::default();
-            let mut failure = crate::diagnostics::Repeats::new();
-            loop {
-                if cancel.is_cancelled()
-                    || network.check_credentials(&credentials).is_err()
-                    || !network.credentials().is_ok_and(|current| current.enrolled)
-                {
-                    break;
-                }
-                if network.inner.link.in_background() {
-                    network.inner.link.stop_wanting();
-                    tokio::select! {
-                        biased;
-                        ()=cancel.cancelled()=>break,
-                        ()=network.inner.shutdown.cancelled()=>break,
-                        ()=network.inner.link.until_background(false)=>{},
-                    }
-                    retry = Retry::default();
-                    continue;
-                }
-                network.inner.link.start_wanting();
-                let started = crate::network::Moment::now();
-                let result = tokio::select! {
-                    biased;
-                    ()=cancel.cancelled()=>break,
-                    ()=network.inner.shutdown.cancelled()=>break,
-                    ()=network.inner.link.until_background(true)=>continue,
-                    result=network.notification_connection(&credentials,&cancel)=>result,
-                };
-                if started.monotonic.elapsed() >= terminal_connections::STABLE_CONNECTION
-                    || started.slept_until(crate::network::Moment::now())
-                {
-                    retry = Retry::default();
-                    failure.worked();
-                }
-                if matches!(result, Err(Error::AccountBanned)) {
-                    let _operation = network.inner.operations.write().await;
-                    if let Err(error) = network.sign_in_kept(result).await {
-                        tracing::warn!(%error, "the banned account was not signed out");
-                    }
-                    break;
-                }
-                if let Err(error) = result
-                    && failure.new_failure(&error)
-                {
-                    tracing::warn!(%error, "notification stream interrupted");
-                }
-                let ended = tokio::select! {
-                    ()=cancel.cancelled()=>break,
-                    ()=network.inner.shutdown.cancelled()=>break,
-                    ()=network.inner.link.until_background(true)=>continue,
-                    ended=network.inner.link.wait_to_reconnect(crate::network::stagger(Duration::from_secs(retry.delay)), retry.hurries())=>ended,
-                };
-                retry.waited(ended);
-            }
+            let ended = cancel
+                .run_until_cancelled(network.stay_connected(&credentials))
+                .await;
             network.inner.link.stop_wanting();
             cancel.cancel();
+            if ended.is_some_and(|ended| matches!(ended, Err(Error::AccountBanned))) {
+                let _operation = network.inner.operations.write().await;
+                if network.still(&credentials.account).is_ok()
+                    && let Err(error) = network.sign_in_kept(Err(Error::AccountBanned)).await
+                {
+                    tracing::warn!(%error, "the banned account was not signed out");
+                }
+            }
         });
         Ok(())
     }
 
-    pub(super) async fn notification_connection(
-        &self,
-        admitted: &Credentials,
-        cancel: &CancellationToken,
-    ) -> Result<()> {
-        self.check_credentials(admitted)?;
+    /// Keeps the connection of this device to the server, unless the app is in the background.
+    async fn stay_connected(&self, admitted: &Credentials) -> Result<()> {
+        let link = &self.inner.link;
+        let mut retry = Retry::default();
+        let mut failure = crate::diagnostics::Repeats::new();
+        while self.credentials().is_ok_and(|current| current.enrolled) {
+            if link.in_background() {
+                link.stop_wanting();
+                link.until_background(false).await;
+                retry = Retry::default();
+                continue;
+            }
+            link.start_wanting();
+            let started = crate::network::Moment::now();
+            let result = tokio::select! {
+                biased;
+                () = link.until_background(true) => continue,
+                result = self.notification_connection(admitted) => result,
+            };
+            if started.monotonic.elapsed() >= terminal_connections::STABLE_CONNECTION
+                || started.slept_until(crate::network::Moment::now())
+            {
+                retry = Retry::default();
+                failure.worked();
+            }
+            if matches!(result, Err(Error::AccountBanned)) {
+                return result;
+            }
+            if let Err(error) = result
+                && failure.new_failure(&error)
+            {
+                tracing::warn!(%error, "notification stream interrupted");
+            }
+            let delay = crate::network::stagger(Duration::from_secs(retry.delay));
+            tokio::select! {
+                () = link.until_background(true) => {}
+                ended = link.wait_to_reconnect(delay, retry.hurries()) => retry.waited(ended),
+            }
+        }
+        Ok(())
+    }
+
+    async fn notification_connection(&self, admitted: &Credentials) -> Result<()> {
         self.renew_token().await?;
         let credentials = self.credentials()?;
-        self.check_credentials(admitted)?;
+        admitted.check()?;
         let (sender, mut notices) = tokio::sync::mpsc::unbounded_channel::<Notice>();
         let refresh = async {
             let mut waiting = Waiting::default();
@@ -288,8 +279,6 @@ impl BackendClient {
         };
         let result = tokio::select! {
             biased;
-            () = cancel.cancelled() => Ok(()),
-            () = self.inner.shutdown.cancelled() => Ok(()),
             result = terminal_connections::run_link(self, &credentials, &sender) => result,
             result = refresh => result,
         };
@@ -312,7 +301,7 @@ impl BackendClient {
         waiting: &mut Waiting,
     ) -> Result<()> {
         waiting.told_at_once(self, admitted);
-        self.check_credentials(admitted)?;
+        admitted.check()?;
         let emit = |event: NetworkEvent| self.emit_as(admitted, event);
         let mut again = None;
         for surface in ["sessions", "devices", "friends"] {
@@ -321,7 +310,7 @@ impl BackendClient {
             }
             let refreshed = {
                 let _operation = self.inner.operations.read().await;
-                self.check_credentials(admitted)?;
+                admitted.check()?;
                 match surface {
                     "sessions" => self.session_event().await.map(|event| vec![event]),
                     "friends" => self.friend_event().await.map(|event| vec![event.into()]),
@@ -346,7 +335,7 @@ impl BackendClient {
             waiting.surfaces.remove(surface);
         }
         for notice in std::mem::take(&mut waiting.terminals).into_values() {
-            self.keep_status(&notice);
+            Self::keep_status(admitted, &notice);
             emit(NetworkEvent::Terminal(notice));
         }
         if let Some(scope) = waiting.projects.take() {
@@ -363,16 +352,10 @@ impl BackendClient {
         for (project, wanted) in projects {
             let refreshed = {
                 let _operation = self.inner.operations.read().await;
-                self.check_credentials(admitted)?;
+                admitted.check()?;
                 let credentials = self.credentials()?;
-                self.refresh_project(
-                    &credentials,
-                    project,
-                    wanted,
-                    false,
-                    &mut Lookups::default(),
-                )
-                .await
+                self.refresh_project(&credentials, project, wanted, None)
+                    .await
             };
             match refreshed {
                 Err(error) if retried(&error) => {
@@ -384,7 +367,7 @@ impl BackendClient {
             }
             pending.remove(&project);
         }
-        self.check_credentials(admitted)?;
+        admitted.check()?;
         if !self.credentials()?.enrolled {
             return Err(Error::EnrollmentRequired);
         }
@@ -411,7 +394,7 @@ impl BackendClient {
     ) -> Result<()> {
         let listed = {
             let _operation = self.inner.operations.read().await;
-            self.check_credentials(admitted)?;
+            admitted.check()?;
             self.project_list().await.and_then(|catalog| {
                 let listed = Self::listed_projects(&catalog)?;
                 Ok((catalog, listed))
@@ -433,14 +416,14 @@ impl BackendClient {
             Scope::All => None,
             Scope::Projects(projects) => Some(projects),
         };
-        let mut pending = self.projects_to_refresh(listed, scope.as_ref()).await;
+        let mut pending = Self::projects_to_refresh(admitted, listed, scope.as_ref()).await;
         let mut lookups = Lookups::default();
         for project in pending.clone() {
             let refreshed = {
                 let _operation = self.inner.operations.read().await;
-                self.check_credentials(admitted)?;
+                admitted.check()?;
                 let credentials = self.credentials()?;
-                self.refresh_project(&credentials, project, None, true, &mut lookups)
+                self.refresh_project(&credentials, project, None, Some(&mut lookups))
                     .await
             };
             match refreshed {
@@ -457,7 +440,7 @@ impl BackendClient {
         if whole {
             if complete {
                 let _operation = self.inner.operations.read().await;
-                self.check_credentials(admitted)?;
+                admitted.check()?;
                 let credentials = self.credentials()?;
                 self.drop_recovery_project_key(&credentials).await;
             }
@@ -473,11 +456,11 @@ impl BackendClient {
         self.emit_as(admitted, NetworkEvent::Hosts(hosts));
     }
 
-    fn keep_status(&self, notice: &TerminalNotice) {
-        if let Ok(mut kept) = self.inner.sessions.lock()
-            && let Some(dto) = kept
-                .get_mut(&notice.session)
-                .filter(|dto| dto.incarnation_id == notice.incarnation)
+    fn keep_status(admitted: &Credentials, notice: &TerminalNotice) {
+        let sessions = &mut admitted.account.state().sessions;
+        if let Some(dto) = sessions
+            .get_mut(&notice.session)
+            .filter(|dto| dto.incarnation_id == notice.incarnation)
         {
             dto.host_online = notice.online;
             dto.status.clone_from(&notice.status);

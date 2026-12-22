@@ -137,6 +137,7 @@ pub(super) async fn connect(
     if !credentials.enrolled {
         return Err(Error::EnrollmentRequired);
     }
+    let cancellation = credentials.account.view();
     let opened = async {
         let (mut dto, kept) = network.known_session(&credentials, id).await?;
         let (channel, public, paths, pipe) = match open(&network, &credentials, &dto).await {
@@ -151,22 +152,14 @@ pub(super) async fn connect(
             }
             opened => opened?,
         };
-        Ok((dto, channel, public, paths, pipe))
+        Ok::<_, Error>((dto, channel, public, paths, pipe))
     };
-    let (dto, channel, public, paths, pipe) = tokio::select! {
-        biased;
-        () = credentials.cancel.cancelled() => Err(Error::Stale),
-        opened = opened => opened,
-    }?;
+    let (dto, channel, public, paths, pipe) = cancellation
+        .run_until_cancelled(opened)
+        .await
+        .ok_or(Error::Stale)??;
     let (updates_tx, updates) = mpsc::channel(128 + 1);
     let (commands, commands_rx) = mpsc::channel(128);
-    network.check_credentials(&credentials)?;
-    let cancellation = credentials.cancel.child_token();
-    {
-        let mut connections = network.inner.connections.lock().await;
-        connections.retain(|token| !token.is_cancelled());
-        connections.push(cancellation.clone());
-    }
     let session = dto.clone().into();
     let cancel = cancellation.clone();
     let peers = network.peers(&credentials).ok();
@@ -187,11 +180,10 @@ pub(super) async fn connect(
         !dto.dosi,
     )?;
     tokio::spawn(async move {
-        let result = tokio::select! {
-            () = cancel.cancelled() => Ok(()),
-            () = network.inner.shutdown.cancelled() => Ok(()),
-            result = viewer.run(&network, &credentials, &dto, &public) => result,
-        };
+        let result = cancel
+            .run_until_cancelled(viewer.run(&network, &credentials, &dto, &public))
+            .await
+            .unwrap_or(Ok(()));
         viewer.finish(&result, &cancel).await;
     });
     Ok(RemoteConnection {
@@ -272,7 +264,7 @@ async fn host_trusted(
     public: &[u8],
 ) -> Result<()> {
     let current_credentials = network.credentials()?;
-    network.check_credentials(credentials)?;
+    credentials.check()?;
     let current: SessionDto = current_credentials
         .device()
         .get(&format!("api/sessions/{}", dto.id))
@@ -440,14 +432,12 @@ impl<T: Transport> Viewer<T> {
         dto: &SessionDto,
         public: &[u8],
     ) -> Result<()> {
-        let generation = credentials.generation;
         let timer = tokio::time::sleep_until(tokio::time::Instant::now());
         tokio::pin!(timer);
         let mut trust = tokio::time::interval(TRUST_CHECK);
         trust.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         trust.tick().await;
         loop {
-            check_generation(network, generation)?;
             if self.step(timer.as_mut(), &mut trust).await? {
                 match host_trusted(network, credentials, dto, public).await {
                     Err(error) if error.unanswered() => {
