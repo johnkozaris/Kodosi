@@ -291,7 +291,7 @@ std::expected<QString, GhosttyTerminalKernel::Failure> readGrapheme(
 struct CapturedView {
     GhosttyTerminalScrollbar scrollbar {};
     QVector<TerminalImagePlacement> images;
-    std::optional<std::chrono::steady_clock::time_point> imageAnimationDue;
+    std::optional<std::chrono::steady_clock::time_point> refreshAt;
     bool mouseTracking = false;
     bool mouseShiftCapture = false;
     std::optional<Qt::CursorShape> programPointer;
@@ -483,7 +483,7 @@ FrameResult buildFrame(
         .viewportRows = view.scrollbar.len,
     };
     frame->images = view.images;
-    frame->imageAnimationDue = view.imageAnimationDue;
+    frame->refreshAt = view.refreshAt;
     frame->mouseTracking = view.mouseTracking;
     frame->mouseShiftCapture = view.mouseShiftCapture;
     frame->programPointer = view.programPointer;
@@ -679,14 +679,15 @@ FrameResult extractFrame(
     TerminalImages& images,
     const std::uint64_t nextSequence,
     const std::uint64_t viewportRevision,
-    const std::uint64_t displayRevision)
+    const std::uint64_t displayRevision,
+    std::optional<std::chrono::steady_clock::time_point> holdUntil = {})
 {
-    const auto imageAnimationDue = advanceImageAnimations(terminal);
+    const auto refreshAt = holdUntil ? holdUntil : advanceImageAnimations(terminal);
     auto view = captureView(terminal, renderState, images);
     if (!view) {
         return std::unexpected(view.error());
     }
-    view->imageAnimationDue = imageAnimationDue;
+    view->refreshAt = refreshAt;
     return buildFrame(renderState, *view, nextSequence, viewportRevision, displayRevision);
 }
 
@@ -893,64 +894,66 @@ public:
         }
         auto& impl = *static_cast<Impl*>(userdata);
         if (!held) {
-            impl.renderHeldSince.reset();
+            impl.holdUntil.reset();
             return;
         }
-        impl.renderHeldSince = std::chrono::steady_clock::now();
-        impl.heldView = captureView(terminal, impl.renderState.get(), impl.images);
+        // The program may never write again. The held frame must wake the view on its own.
+        impl.holdUntil = std::chrono::steady_clock::now() + renderHoldLimit;
+        auto view = captureView(terminal, impl.renderState.get(), impl.images);
+        if (view)
+            view->refreshAt = impl.holdUntil;
+        impl.heldView = std::move(view);
+    }
+
+    FrameResult present(FrameResult frame)
+    {
+        if (!frame) {
+            failed = true;
+            return frame;
+        }
+        outputPending = false;
+        outputHeldView.reset();
+        currentFrame = *frame;
+        return frame;
     }
 
     FrameResult captureFrame()
     {
-        auto frame = extractFrame(
-            terminal.get(),
-            renderState.get(),
-            images,
-            nextSequence,
-            viewportRevision,
-            displayRevision);
-        if (frame) {
-            outputPending = false;
-            outputHeldView.reset();
-        }
-        return frame;
+        return present(extractFrame(terminal.get(), renderState.get(), images, nextSequence,
+            viewportRevision, displayRevision, holdUntil));
+    }
+
+    FrameResult repaint()
+    {
+        ++displayRevision;
+        return captureFrame();
     }
 
     FrameResult outputFrame()
     {
-        if (!renderHeldSince || !outputHeldView) {
+        if (!holdUntil || !outputHeldView)
             return captureFrame();
-        }
-        if (!*outputHeldView) {
-            return std::unexpected(outputHeldView->error());
-        }
-        auto frame = buildFrame(
-            renderState.get(),
-            **outputHeldView,
-            nextSequence,
-            viewportRevision,
-            displayRevision);
-        if (frame) {
-            outputPending = false;
-            outputHeldView.reset();
-        }
-        return frame;
+        if (!*outputHeldView)
+            return present(std::unexpected(outputHeldView->error()));
+        return present(buildFrame(renderState.get(), **outputHeldView, nextSequence,
+            viewportRevision, displayRevision));
     }
 
-    std::optional<Failure> refuseViewportMove(const TerminalSubscription& candidate) const
+    std::optional<Failure> refuseSubscription(const TerminalSubscription& candidate, QStringView action) const
     {
-        if (!admitted || failed) {
-            return Failure {
-                Failure::Code::MissingCheckpoint,
-                QStringLiteral("Terminal scrolling requires an admitted checkpoint."),
-            };
-        }
-        if (candidate != subscription) {
-            return Failure {
-                Failure::Code::StaleSubscription,
-                QStringLiteral("Terminal scrolling belongs to a stale subscription."),
-            };
-        }
+        if (!admitted || failed)
+            return Failure { Failure::Code::MissingCheckpoint,
+                QStringLiteral("%1 requires an admitted checkpoint.").arg(action) };
+        if (candidate != subscription)
+            return Failure { Failure::Code::StaleSubscription,
+                QStringLiteral("%1 belongs to a stale subscription.").arg(action) };
+        return std::nullopt;
+    }
+
+    std::optional<Failure> refuseRefresh(const TerminalSubscription& candidate, QStringView action = u"Terminal refresh") const
+    {
+        if (auto refusal = refuseSubscription(candidate, action))
+            return refusal;
         if (viewportRevision == std::numeric_limits<std::uint64_t>::max()
             || displayRevision == std::numeric_limits<std::uint64_t>::max()) {
             return Failure {
@@ -991,31 +994,23 @@ public:
             return std::unexpected(ghosttyFailure(QStringLiteral("selection refresh"), result));
         }
         ++viewportRevision;
-        ++displayRevision;
-        auto nextFrame = captureFrame();
-        if (!nextFrame) {
-            failed = true;
-            return nextFrame;
-        }
-        currentFrame = *nextFrame;
-        return currentFrame;
+        return repaint();
     }
 
-    GhosttyResult releaseExpiredRenderHold()
+    std::optional<Failure> releaseExpiredRenderHold()
     {
-        if (!renderHeldSince
-            || std::chrono::steady_clock::now() - *renderHeldSince < renderHoldLimit) {
-            return GHOSTTY_SUCCESS;
-        }
-        renderHeldSince.reset();
+        if (!holdUntil || std::chrono::steady_clock::now() < *holdUntil)
+            return std::nullopt;
+        holdUntil.reset();
         const GhosttyTerminalModeConfig synchronizedOutput {
             .mode = GHOSTTY_MODE_SYNCHRONIZED_OUTPUT,
             .value = false,
         };
-        return ghostty_terminal_set(
-            terminal.get(),
-            GHOSTTY_TERMINAL_OPT_MODE,
-            &synchronizedOutput);
+        const auto result = ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_MODE, &synchronizedOutput);
+        if (result == GHOSTTY_SUCCESS)
+            return std::nullopt;
+        failed = true;
+        return ghosttyFailure(QStringLiteral("render hold release"), result);
     }
 
     void forgetSelection()
@@ -1097,18 +1092,8 @@ public:
         const std::uint64_t revision,
         const TerminalSelectionPointer& pointer) const
     {
-        if (!admitted || failed) {
-            return Failure {
-                Failure::Code::MissingCheckpoint,
-                QStringLiteral("Terminal selection requires an admitted checkpoint."),
-            };
-        }
-        if (candidate != subscription) {
-            return Failure {
-                Failure::Code::StaleSubscription,
-                QStringLiteral("Terminal selection belongs to a stale subscription."),
-            };
-        }
+        if (auto refusal = refuseSubscription(candidate, u"Terminal selection"))
+            return refusal;
         const auto* frame = currentFrame.get();
         if (frame == nullptr || viewportRevision != revision) {
             return Failure {
@@ -1143,14 +1128,7 @@ public:
         if (result != GHOSTTY_SUCCESS) {
             return std::unexpected(ghosttyFailure(QStringLiteral("selection install"), result));
         }
-        ++displayRevision;
-        auto nextFrame = captureFrame();
-        if (!nextFrame) {
-            failed = true;
-            return nextFrame;
-        }
-        currentFrame = *nextFrame;
-        return currentFrame;
+        return repaint();
     }
 
     GhosttyResult refreshSelection()
@@ -1208,7 +1186,7 @@ public:
     std::uint64_t displayRevision = 0;
     Frame currentFrame;
     bool outputPending = false;
-    std::optional<std::chrono::steady_clock::time_point> renderHeldSince;
+    std::optional<std::chrono::steady_clock::time_point> holdUntil;
     std::optional<ViewCapture> heldView;
     std::optional<ViewCapture> outputHeldView;
     TerminalKernelSettings settings;
@@ -1373,7 +1351,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
     m_impl->displayRevision = displayRevision;
     m_impl->currentFrame = *candidateFrame;
     m_impl->outputPending = false;
-    m_impl->renderHeldSince.reset();
+    m_impl->holdUntil.reset();
     m_impl->heldView.reset();
     m_impl->outputHeldView.reset();
     m_impl->clipboard.clear();
@@ -1385,30 +1363,13 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(
 std::expected<bool, GhosttyTerminalKernel::Failure> GhosttyTerminalKernel::writeData(const TerminalData& data)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Raw terminal data requires an admitted checkpoint."),
-        });
-    }
-    if (data.subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Raw terminal data belongs to a stale subscription."),
-        });
-    }
+    if (auto refusal = m_impl->refuseRefresh(data.subscription, u"Raw terminal data"))
+        return std::unexpected(std::move(*refusal));
     if (data.sequence != m_impl->nextSequence
         || m_impl->nextSequence == std::numeric_limits<std::uint64_t>::max()) {
         return std::unexpected(Failure {
             Failure::Code::SequenceMismatch,
             QStringLiteral("Raw terminal data is not the next contiguous frame."),
-        });
-    }
-    if (m_impl->viewportRevision == std::numeric_limits<std::uint64_t>::max()
-        || m_impl->displayRevision == std::numeric_limits<std::uint64_t>::max()) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal display revision is exhausted."),
         });
     }
 
@@ -1431,15 +1392,12 @@ std::expected<bool, GhosttyTerminalKernel::Failure> GhosttyTerminalKernel::write
         return std::unexpected(
             ghosttyFailure(QStringLiteral("selection refresh"), selectionResult));
     }
-    const auto holdResult = m_impl->releaseExpiredRenderHold();
-    if (holdResult != GHOSTTY_SUCCESS) {
-        m_impl->failed = true;
-        return std::unexpected(ghosttyFailure(QStringLiteral("render hold release"), holdResult));
-    }
+    if (auto failure = m_impl->releaseExpiredRenderHold())
+        return std::unexpected(std::move(*failure));
     auto heldView = std::exchange(m_impl->heldView, std::nullopt);
 
     ++m_impl->nextSequence;
-    if (m_impl->renderHeldSince && !heldView) {
+    if (m_impl->holdUntil && !heldView) {
         return false;
     }
     ++m_impl->viewportRevision;
@@ -1461,13 +1419,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::latestFrame()
     if (m_impl->failed || !m_impl->outputPending) {
         return m_impl->currentFrame;
     }
-    auto nextFrame = m_impl->outputFrame();
-    if (!nextFrame) {
-        m_impl->failed = true;
-        return nextFrame;
-    }
-    m_impl->currentFrame = *nextFrame;
-    return m_impl->currentFrame;
+    return m_impl->outputFrame();
 }
 
 TerminalClipboardOperations GhosttyTerminalKernel::takeClipboardOperations()
@@ -1480,13 +1432,14 @@ void appendClipboardOperation(
     TerminalClipboardOperations& operations,
     TerminalClipboardOperation operation)
 {
-    if (operation.write && !operations.empty() && operations.back().write
-        && operations.back().selection == operation.selection) {
-        operations.back() = std::move(operation);
-        return;
-    }
-    if (!operation.write
-        && std::ranges::count_if(operations, [](const auto& queued) { return !queued.write; })
+    if (operation.write) {
+        // Keep the last write to each clipboard in order. A read observes the preceding writes.
+        const auto previous = std::find_if(operations.rbegin(), operations.rend(), [&](const auto& queued) {
+            return !queued.write || queued.selection == operation.selection;
+        });
+        if (previous != operations.rend() && previous->write)
+            operations.erase(std::prev(previous.base()));
+    } else if (std::ranges::count_if(operations, [](const auto& queued) { return !queued.write; })
             >= static_cast<std::ptrdiff_t>(maximumClipboardReads)) {
         return;
     }
@@ -1502,29 +1455,12 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::applyResize(
     const std::uint32_t cellHeight)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Terminal resize requires an admitted checkpoint."),
-        });
-    }
-    if (subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Terminal resize belongs to a stale subscription."),
-        });
-    }
+    if (auto refusal = m_impl->refuseRefresh(subscription, u"Terminal resize"))
+        return std::unexpected(std::move(*refusal));
     if (rows == 0 || columns == 0 || atSequence != m_impl->nextSequence) {
         return std::unexpected(Failure {
             Failure::Code::SequenceMismatch,
             QStringLiteral("Terminal resize does not match the current sequence boundary."),
-        });
-    }
-    if (m_impl->viewportRevision == std::numeric_limits<std::uint64_t>::max()
-        || m_impl->displayRevision == std::numeric_limits<std::uint64_t>::max()) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal display revision is exhausted."),
         });
     }
 
@@ -1545,14 +1481,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::applyResize(
             ghosttyFailure(QStringLiteral("selection refresh"), selectionResult));
     }
     ++m_impl->viewportRevision;
-    ++m_impl->displayRevision;
-    auto nextFrame = m_impl->captureFrame();
-    if (!nextFrame) {
-        m_impl->failed = true;
-        return nextFrame;
-    }
-    m_impl->currentFrame = *nextFrame;
-    return m_impl->currentFrame;
+    return m_impl->repaint();
 }
 
 std::expected<QByteArray, GhosttyTerminalKernel::Failure>
@@ -1561,18 +1490,8 @@ GhosttyTerminalKernel::encodeKey(
     TerminalKeyEvent keyEvent)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Terminal key encoding requires an admitted checkpoint."),
-        });
-    }
-    if (subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Terminal key input belongs to a stale subscription."),
-        });
-    }
+    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal key input"))
+        return std::unexpected(std::move(*refusal));
     const auto rawKey = ghosttyKey(keyEvent.key, keyEvent.unshiftedCodepoint);
     if (!rawKey) {
         return std::unexpected(Failure {
@@ -1624,18 +1543,8 @@ GhosttyTerminalKernel::encodePaste(
     QByteArray text)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Terminal paste requires an admitted checkpoint."),
-        });
-    }
-    if (subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Terminal paste belongs to a stale subscription."),
-        });
-    }
+    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal paste"))
+        return std::unexpected(std::move(*refusal));
     if (text.isEmpty()) {
         return QByteArray {};
     }
@@ -1668,18 +1577,8 @@ GhosttyTerminalKernel::encodeMouse(
     TerminalMouseEvent mouseEvent)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Terminal mouse input requires an admitted checkpoint."),
-        });
-    }
-    if (subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Terminal mouse input belongs to a stale subscription."),
-        });
-    }
+    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal mouse input"))
+        return std::unexpected(std::move(*refusal));
     if (m_impl->mouseEncoder == nullptr
         || mouseEvent.screenWidth == 0 || mouseEvent.screenHeight == 0
         || mouseEvent.cellWidth == 0 || mouseEvent.cellHeight == 0) {
@@ -1757,7 +1656,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::scrollViewport(
     const int rows)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseViewportMove(subscription)) {
+    if (auto refused = m_impl->refuseRefresh(subscription)) {
         return std::unexpected(std::move(*refused));
     }
     return m_impl->moveViewport({
@@ -1770,7 +1669,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::scrollViewportToBottom(
     const TerminalSubscription& subscription)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseViewportMove(subscription)) {
+    if (auto refused = m_impl->refuseRefresh(subscription)) {
         return std::unexpected(std::move(*refused));
     }
     return m_impl->moveViewport({
@@ -1783,7 +1682,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::scrollViewportToTop(
     const TerminalSubscription& subscription)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseViewportMove(subscription)) {
+    if (auto refused = m_impl->refuseRefresh(subscription)) {
         return std::unexpected(std::move(*refused));
     }
     return m_impl->moveViewport({
@@ -1797,7 +1696,7 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::jumpToPrompt(
     const int prompts)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (auto refused = m_impl->refuseViewportMove(subscription)) {
+    if (auto refused = m_impl->refuseRefresh(subscription)) {
         return std::unexpected(std::move(*refused));
     }
     return m_impl->moveViewport({
@@ -1814,18 +1713,8 @@ GhosttyTerminalKernel::linkAt(
     const std::uint16_t row)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Terminal link lookup requires an admitted checkpoint."),
-        });
-    }
-    if (subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Terminal link lookup belongs to a stale subscription."),
-        });
-    }
+    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal link lookup"))
+        return std::unexpected(std::move(*refusal));
     const auto* frame = m_impl->currentFrame.get();
     if (frame == nullptr || m_impl->viewportRevision != viewportRevision) {
         return std::unexpected(Failure {
@@ -1989,18 +1878,8 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::clearSelection(
     const TerminalSubscription& subscription)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Terminal selection requires an admitted checkpoint."),
-        });
-    }
-    if (subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Terminal selection belongs to a stale subscription."),
-        });
-    }
+    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal selection"))
+        return std::unexpected(std::move(*refusal));
     if (m_impl->displayRevision == std::numeric_limits<std::uint64_t>::max()) {
         return std::unexpected(Failure {
             Failure::Code::ResourceLimit,
@@ -2016,67 +1895,31 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::clearSelection(
     }
     m_impl->forgetSelection();
     m_impl->pressing = false;
-    ++m_impl->displayRevision;
-    auto nextFrame = m_impl->captureFrame();
-    if (!nextFrame) {
-        m_impl->failed = true;
-        return nextFrame;
-    }
-    m_impl->currentFrame = *nextFrame;
-    return m_impl->currentFrame;
+    return m_impl->repaint();
 }
 
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::advanceImageAnimations(
+GhosttyTerminalKernel::Result GhosttyTerminalKernel::refreshFrame(
     const TerminalSubscription& subscription)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Terminal images require an admitted checkpoint."),
-        });
+    if (auto refused = m_impl->refuseRefresh(subscription))
+        return std::unexpected(std::move(*refused));
+    if (m_impl->holdUntil) {
+        if (auto failure = m_impl->releaseExpiredRenderHold())
+            return std::unexpected(std::move(*failure));
+        if (m_impl->holdUntil)
+            return m_impl->currentFrame;
+        ++m_impl->viewportRevision;
     }
-    if (subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Terminal images belong to a stale subscription."),
-        });
-    }
-    if (m_impl->renderHeldSince) {
-        return m_impl->currentFrame;
-    }
-    if (m_impl->displayRevision == std::numeric_limits<std::uint64_t>::max()) {
-        return std::unexpected(Failure {
-            Failure::Code::ResourceLimit,
-            QStringLiteral("Terminal display revision is exhausted."),
-        });
-    }
-    ++m_impl->displayRevision;
-    auto nextFrame = m_impl->captureFrame();
-    if (!nextFrame) {
-        m_impl->failed = true;
-        return nextFrame;
-    }
-    m_impl->currentFrame = *nextFrame;
-    return m_impl->currentFrame;
+    return m_impl->repaint();
 }
 
 std::expected<QString, GhosttyTerminalKernel::Failure>
 GhosttyTerminalKernel::selectedText(const TerminalSubscription& subscription)
 {
     std::scoped_lock lock(m_impl->mutex);
-    if (!m_impl->admitted || m_impl->failed) {
-        return std::unexpected(Failure {
-            Failure::Code::MissingCheckpoint,
-            QStringLiteral("Terminal selection requires an admitted checkpoint."),
-        });
-    }
-    if (subscription != m_impl->subscription) {
-        return std::unexpected(Failure {
-            Failure::Code::StaleSubscription,
-            QStringLiteral("Terminal selection belongs to a stale subscription."),
-        });
-    }
+    if (auto refusal = m_impl->refuseSubscription(subscription, u"Terminal selection"))
+        return std::unexpected(std::move(*refusal));
     GhosttySelection selection {};
     auto result = ghostty_terminal_get(
         m_impl->terminal.get(),
@@ -2163,15 +2006,8 @@ GhosttyTerminalKernel::ConfigureResult GhosttyTerminalKernel::configure(
             }
             ++m_impl->viewportRevision;
         }
-        ++m_impl->displayRevision;
-        auto nextFrame = m_impl->captureFrame();
-        if (!nextFrame) {
-            m_impl->failed = true;
-            return std::unexpected(std::move(nextFrame.error()));
-        }
         m_impl->settings = settings;
-        m_impl->currentFrame = *nextFrame;
-        return std::optional<Frame> {m_impl->currentFrame};
+        return m_impl->repaint();
     }
     m_impl->settings = settings;
     return std::optional<Frame> {};

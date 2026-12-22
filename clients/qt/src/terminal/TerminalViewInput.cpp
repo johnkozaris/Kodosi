@@ -718,10 +718,15 @@ bool TerminalView::sendMouseEvent(
             QStringLiteral("Terminal mouse geometry is unavailable."));
         return true;
     }
-    const auto point = gridPoint(position);
+    auto point = gridPoint(position);
     const auto grid = gridSize();
-    if (point.x() < 0 || point.y() < 0 || point.x() >= grid.width() || point.y() >= grid.height())
+    if (action == TerminalMouseAction::Release) {
+        // A drag can finish beyond the grid. The program still owns the button it pressed.
+        point.setX(std::clamp(point.x(), 0.0, std::max(0.0, grid.width() - 1)));
+        point.setY(std::clamp(point.y(), 0.0, std::max(0.0, grid.height() - 1)));
+    } else if (point.x() < 0 || point.y() < 0 || point.x() >= grid.width() || point.y() >= grid.height()) {
         return false;
+    }
     auto encoded = m_registry->encodeMouse(
         surfaceIdentity(),
         {
@@ -759,6 +764,14 @@ void TerminalView::sendText(const QString& text)
     (void)enqueueInput(text.toUtf8());
 }
 
+auto TerminalView::clipboardTarget()
+{
+    // An external clipboard can pump events while it supplies a format.
+    return [view = QPointer(this), generation = m_inputGeneration] {
+        return view && generation == view->m_inputGeneration ? view.data() : nullptr;
+    };
+}
+
 void TerminalView::pasteClipboard(const QClipboard::Mode mode)
 {
     if (!interactionAvailable() || !m_canSendInput || m_registry == nullptr || m_runtime == nullptr
@@ -769,25 +782,30 @@ void TerminalView::pasteClipboard(const QClipboard::Mode mode)
     if (clipboard == nullptr) {
         return;
     }
-    const auto* mime = clipboard->mimeData(mode);
-    if (auto files = mime != nullptr ? localFiles(*mime) : QStringList(); !files.isEmpty()) {
+    const auto current = clipboardTarget();
+    const QPointer<const QMimeData> mime(clipboard->mimeData(mode));
+    if (!current() || !mime)
+        return;
+    auto files = localFiles(*mime);
+    if (!current() || !mime)
+        return;
+    if (!files.isEmpty()) {
         emit filesPasted(std::move(files));
         return;
     }
-    auto text = clipboard->text(mode).toUtf8();
+    const auto text = mime->text();
+    if (!current() || !mime)
+        return;
     if (text.isEmpty()) {
-        if (mime != nullptr) {
-            pastePicture(*mime);
-        }
+        pastePicture(*mime);
         return;
     }
-    if (text.size() > maximumQueuedInputBytes
-        || m_queuedInputBytes > maximumQueuedInputBytes - text.size()
-        || m_inputQueue.size() >= maximumQueuedInputFrames) {
-        emit operationError(tr("The terminal input queue is full, so Kodosi did not take the input."));
+    if (!roomForInput(text.size()))
         return;
-    }
-    auto encoded = m_registry->encodePaste(surfaceIdentity(), std::move(text));
+    auto bytes = text.toUtf8();
+    if (!roomForInput(bytes.size()))
+        return;
+    auto encoded = m_registry->encodePaste(surfaceIdentity(), std::move(bytes));
     if (!encoded) {
         emit operationError(encoded.error().message);
         return;
@@ -797,18 +815,17 @@ void TerminalView::pasteClipboard(const QClipboard::Mode mode)
 
 void TerminalView::pastePicture(const QMimeData& mime)
 {
-    const auto generation = m_inputGeneration;
+    const auto target = clipboardTarget();
     auto source = pictureIn(mime);
-    if (!source) {
+    if (!source || !target()) {
         return;
     }
-    QThreadPool::globalInstance()->start([view = QPointer(this), generation, source = std::move(source), file = agentPictureFile()] {
+    QThreadPool::globalInstance()->start([target, source = std::move(source), file = agentPictureFile()] {
         const auto picture = source();
         const auto ready = picture != nullptr && readyPicture(*picture, file).has_value();
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [view, generation, ready, file] {
-            // Detaching, hiding or losing input authority retires pending pastes along with queued keys.
-            const auto current = view && generation == view->m_inputGeneration
-                && view->interactionAvailable() && view->terminalReady() && view->m_canSendInput;
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [target, ready, file] {
+            auto* view = target();
+            const auto current = view && view->interactionAvailable() && view->terminalReady() && view->m_canSendInput;
             if (!current || !ready) {
                 removePictureFiles({ file });
                 if (current)
@@ -864,7 +881,10 @@ void TerminalView::applyClipboard(const TerminalClipboardOperations& operations)
     if (clipboard == nullptr) {
         return;
     }
+    const auto current = clipboardTarget();
     for (const auto& operation : operations) {
+        if (!current())
+            return;
         const auto mode = operation.selection && clipboard->supportsSelection()
             ? QClipboard::Selection
             : QClipboard::Clipboard;
@@ -932,18 +952,22 @@ bool TerminalView::sendKey(QKeyEvent* event, const TerminalKeyAction action)
     return true;
 }
 
+bool TerminalView::roomForInput(qsizetype bytes)
+{
+    if (bytes <= maximumQueuedInputBytes - m_queuedInputBytes && m_inputQueue.size() < maximumQueuedInputFrames)
+        return true;
+    emit operationError(tr("The terminal input queue is full, so Kodosi did not take the input."));
+    return false;
+}
+
 bool TerminalView::enqueueInput(QByteArray bytes)
 {
     if (!interactionAvailable() || !m_canSendInput || bytes.isEmpty() || m_registry == nullptr
         || m_runtime == nullptr || !terminalReady()) {
         return false;
     }
-    if (bytes.size() > maximumQueuedInputBytes
-        || m_queuedInputBytes > maximumQueuedInputBytes - bytes.size()
-        || m_inputQueue.size() >= maximumQueuedInputFrames) {
-        emit operationError(tr("The terminal input queue is full, so Kodosi did not take the input."));
+    if (!roomForInput(bytes.size()))
         return false;
-    }
     auto bottom = m_registry->scrollViewportToBottom(surfaceIdentity());
     if (!bottom) {
         emit operationError(bottom.error().message);
@@ -1256,17 +1280,24 @@ void TerminalView::answerClipboardRead(const bool allowed)
     if (!read) {
         return;
     }
-    QByteArray text;
+    const auto current = clipboardTarget();
     auto* clipboard = QGuiApplication::clipboard();
-    if (allowed && clipboard != nullptr) {
+    if (allowed && clipboard) {
         const auto mode = read->selection && clipboard->supportsSelection()
-            ? QClipboard::Selection
-            : QClipboard::Clipboard;
-        text = clipboard->text(mode).toUtf8().toBase64();
+            ? QClipboard::Selection : QClipboard::Clipboard;
+        const auto text = clipboard->text(mode);
+        if (!current())
+            return;
+        if (!text.isEmpty() && roomForInput(text.size())) {
+            const auto bytes = text.toUtf8();
+            const auto encodedSize = ((bytes.size() + 2) / 3) * 4;
+            if (roomForInput(read->answerPrefix.size() + encodedSize + read->answerTerminator.size())
+                && enqueueInput(read->answerPrefix + bytes.toBase64() + read->answerTerminator))
+                return;
+        }
     }
-    if (!enqueueInput(read->answerPrefix + text + read->answerTerminator)) {
+    if (current())
         (void)enqueueInput(read->answerPrefix + read->answerTerminator);
-    }
 }
 
 bool TerminalView::copySelection(const QClipboard::Mode mode)

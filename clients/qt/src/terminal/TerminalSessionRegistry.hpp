@@ -107,7 +107,7 @@ public:
     void releaseSelection(const TerminalSurfaceIdentity& identity);
     [[nodiscard]] GhosttyTerminalKernel::Result clearSelection(
         const TerminalSurfaceIdentity& identity);
-    [[nodiscard]] GhosttyTerminalKernel::Result advanceImageAnimations(
+    [[nodiscard]] GhosttyTerminalKernel::Result refreshFrame(
         const TerminalSurfaceIdentity& identity);
     [[nodiscard]] std::expected<QString, GhosttyTerminalKernel::Failure> selectedText(
         const TerminalSurfaceIdentity& identity);

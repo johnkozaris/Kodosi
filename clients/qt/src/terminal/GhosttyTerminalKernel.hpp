@@ -226,7 +226,7 @@ public:
         const TerminalSelectionDrag& drag);
     void releaseSelection(const TerminalSubscription& subscription);
     [[nodiscard]] Result clearSelection(const TerminalSubscription& subscription);
-    [[nodiscard]] Result advanceImageAnimations(const TerminalSubscription& subscription);
+    [[nodiscard]] Result refreshFrame(const TerminalSubscription& subscription);
     [[nodiscard]] std::expected<QString, Failure> selectedText(
         const TerminalSubscription& subscription);
     [[nodiscard]] ConfigureResult configure(TerminalKernelSettings settings);

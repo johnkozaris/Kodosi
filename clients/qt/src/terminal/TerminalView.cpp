@@ -31,7 +31,7 @@ namespace kodosi {
 namespace {
 
 constexpr std::chrono::seconds historyCompressionIdle {2};
-constexpr std::chrono::milliseconds imageAnimationFrameMinimum {8};
+constexpr std::chrono::milliseconds minimumFrameInterval {8};
 constexpr char32_t powerlineRightSeparator = 0xE0B0;
 constexpr char32_t powerlineLeftCap = 0xE0B6;
 constexpr char32_t nerdFontLinux = 0xF31B;
@@ -241,11 +241,12 @@ TerminalView::TerminalView(QQuickItem* parent)
             m_historyCompressionTimer.start(0);
         }
     });
-    m_imageAnimationTimer.setObjectName(QStringLiteral("terminal.imageAnimationTimer"));
-    m_imageAnimationTimer.setSingleShot(true);
-    connect(&m_imageAnimationTimer, &QTimer::timeout, this, [this] {
+    m_refreshTimer.setObjectName(QStringLiteral("terminal.refreshTimer"));
+    m_refreshTimer.setSingleShot(true);
+    m_refreshTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_refreshTimer, &QTimer::timeout, this, [this] {
         if (m_registry != nullptr) {
-            (void)m_registry->advanceImageAnimations(surfaceIdentity());
+            (void)m_registry->refreshFrame(surfaceIdentity());
         }
     });
     m_cursorBlinkTimer.setObjectName(QStringLiteral("terminal.cursorBlinkTimer"));
@@ -712,14 +713,13 @@ void TerminalView::detach()
     const auto epoch = m_attachmentEpoch.fetch_add(1, std::memory_order_acq_rel) + 1;
     m_frameMailbox.reset(epoch);
     m_historyCompressionTimer.stop();
-    m_imageAnimationTimer.stop();
+    m_refreshTimer.stop();
     {
         std::scoped_lock lock(m_guiEventMutex);
         m_guiEvents.clear();
         m_guiDrainQueued = false;
         m_guiOverflow = false;
     }
-    m_clipboardRead.reset();
     auto* registry = std::exchange(m_registry, nullptr);
     auto* runtime = std::exchange(m_runtime, nullptr);
     bool disconnectSubscription = false;
@@ -836,6 +836,7 @@ bool TerminalView::interactionAvailable() const
 void TerminalView::clearPendingInput()
 {
     ++m_inputGeneration;
+    m_clipboardRead.reset();
     m_inputQueue.clear();
     m_queuedInputBytes = 0;
     m_inputRetryQueued = false;
@@ -1000,13 +1001,13 @@ void TerminalView::presentFrame(GhosttyTerminalKernel::Frame frame)
     const bool readyChanged = terminalReady() != (frame != nullptr);
     m_frame = std::move(frame);
     m_historyCompressionTimer.start(historyCompressionIdle);
-    if (m_frame && m_frame->imageAnimationDue) {
-        m_imageAnimationTimer.start(std::max(
-            imageAnimationFrameMinimum,
+    if (m_frame && m_frame->refreshAt) {
+        m_refreshTimer.start(std::max(
+            minimumFrameInterval,
             std::chrono::ceil<std::chrono::milliseconds>(
-                *m_frame->imageAnimationDue - std::chrono::steady_clock::now())));
+                *m_frame->refreshAt - std::chrono::steady_clock::now())));
     } else {
-        m_imageAnimationTimer.stop();
+        m_refreshTimer.stop();
     }
     m_pressedLink.reset();
     showTerminalPointer();

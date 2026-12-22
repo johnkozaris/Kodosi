@@ -606,7 +606,7 @@ GhosttyTerminalKernel::Result TerminalSessionRegistry::clearSelection(
     return result;
 }
 
-GhosttyTerminalKernel::Result TerminalSessionRegistry::advanceImageAnimations(
+GhosttyTerminalKernel::Result TerminalSessionRegistry::refreshFrame(
     const TerminalSurfaceIdentity& identity)
 {
     auto entry = m_impl->exact(identity);
@@ -616,7 +616,7 @@ GhosttyTerminalKernel::Result TerminalSessionRegistry::advanceImageAnimations(
             QStringLiteral("Terminal images belong to an unregistered surface."),
         });
     }
-    auto result = entry->kernel.advanceImageAnimations(identity.subscription);
+    auto result = entry->kernel.refreshFrame(identity.subscription);
     publishFrame(entry, result);
     return result;
 }

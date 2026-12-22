@@ -77,7 +77,7 @@ struct TerminalFrame {
     QVector<TerminalCell> cells;
     QVector<bool> wrappedRows;
     QVector<TerminalImagePlacement> images;
-    std::optional<std::chrono::steady_clock::time_point> imageAnimationDue;
+    std::optional<std::chrono::steady_clock::time_point> refreshAt;
     bool mouseTracking = false;
     bool mouseShiftCapture = false;
     std::optional<Qt::CursorShape> programPointer;

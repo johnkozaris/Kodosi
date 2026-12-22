@@ -213,7 +213,7 @@ private:
     TerminalRasterizer::Palette m_palette = TerminalRasterizer::palette(TerminalLook::Dark);
     QTimer m_cursorBlinkTimer;
     QTimer m_historyCompressionTimer;
-    QTimer m_imageAnimationTimer;
+    QTimer m_refreshTimer;
     QMetaObject::Connection m_windowVisibilityConnection;
     bool m_cursorPhaseVisible = true;
     GhosttyTerminalKernel::Frame m_frame;
@@ -291,9 +291,11 @@ private:
     void presentFailure(GhosttyTerminalKernel::Failure failure);
     [[nodiscard]] TerminalSurfaceIdentity surfaceIdentity() const;
     void sendText(const QString& text);
+    [[nodiscard]] auto clipboardTarget();
     void pasteClipboard(QClipboard::Mode mode = QClipboard::Clipboard);
     void applyClipboard(const TerminalClipboardOperations& operations);
     [[nodiscard]] bool sendKey(QKeyEvent* event, TerminalKeyAction action);
+    [[nodiscard]] bool roomForInput(qsizetype bytes);
     [[nodiscard]] bool enqueueInput(QByteArray bytes);
     static constexpr int inputBackoffMilliseconds[] {4, 8, 16, 32, 64};
     void drainInputQueue();

@@ -598,7 +598,13 @@ Item {
                     const point = terminal.mapToItem(root, x, y);
                     context.popup(point.x, point.y);
                 }
-                onClipboardReadRequested: clipboardRead.open()
+                onClipboardReadRequested: {
+                    if (clipboardRead.visible)
+                        terminal.answerClipboardRead(false)
+                    else
+                        clipboardRead.open()
+                }
+                onTerminalReadyChanged: if (!terminal.terminalReady) clipboardRead.close()
                 onLinkQuestionRequested: (link, target) => linkReview.ask(link, target)
                 onLinkRefused: (target, reason) => linkReview.refuse(target, reason)
                 onOperationError: message => root.terminalOperationError = message
