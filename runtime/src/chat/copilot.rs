@@ -3,15 +3,16 @@ use std::collections::{HashMap, VecDeque};
 use serde_json::{Value, json};
 
 use super::{
-    AskAlways, AskBody, ChatAnswer, ChatAsk, ChatBody, ChatCommand, ChatContext, ChatControl,
-    ChatCredits, ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatStep, ChatTask,
-    ChatTool, MOST_OUTPUT, MOST_STEPS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail,
-    ToolKind, ToolState, TurnEnd,
+    AskAlways, AskBody, ChatAnswer, ChatBody, ChatCommand, ChatContext, ChatControl, ChatCredits,
+    ChatFacts, ChatGiven, ChatMode, ChatNote, ChatNow, ChatPerson, ChatStep, ChatTask, ChatTool,
+    MOST_OUTPUT, MOST_STEPS, MOST_TARGET, MOST_TEXT, PlanChoice, TaskState, ToolDetail, ToolKind,
+    ToolState, TurnEnd,
     agent::{
         Agent, Places, Route, Stop, answer, is_command, list, mcp, mcp_text, native_command,
         person, pictured, plan_command, reasoning, remember, retract, show_state, sources,
         stop_open, text, words, writing,
     },
+    asked::Asked,
     diff,
     form::Form,
     pictures,
@@ -41,7 +42,7 @@ pub(super) struct Copilot {
     picture_rows: HashMap<String, String>,
     thoughts: HashMap<String, String>,
     helpers: HashMap<String, Helper>,
-    asked: HashMap<String, Asked>,
+    asked: Asked<Ask>,
     named: VecDeque<(String, String)>,
     handed: Option<Handed>,
     sent: u64,
@@ -71,44 +72,37 @@ struct Helper {
     calls: Vec<(String, ChatTool)>,
 }
 
-struct Asked {
+struct Ask {
     call: String,
-    item: Option<String>,
     kind: AskKind,
     request: Option<String>,
 }
 
-impl Asked {
-    fn settle(self, chat: &mut Chat, decision: &Value, rejected: bool) {
-        let Some(item) = self.item else { return };
-        let refused = rejected
+impl Ask {
+    fn outcome(&self, decision: &Value) -> (ToolState, Vec<String>) {
+        if text(decision, "kind") == "reject"
             || decision.get("approved").and_then(Value::as_bool) == Some(false)
-            || matches!(text(decision, "action"), "decline" | "cancel");
+            || matches!(text(decision, "action"), "decline" | "cancel")
+        {
+            return (ToolState::Denied, Vec::new());
+        }
         let given = match &self.kind {
-            AskKind::Form(form) if !refused => form.labels(&decision["content"]),
+            AskKind::Form(form) => form.labels(&decision["content"]),
             _ => Vec::new(),
         };
-        chat.change_tool(&item, |tool| {
-            if tool.state == ToolState::Asking {
-                tool.state = if refused {
-                    ToolState::Denied
-                } else {
-                    ToolState::Running
-                };
-            }
-            if let Some(ToolDetail::Question { answers, .. }) = &mut tool.detail
-                && !given.is_empty()
-            {
-                *answers = given;
-            }
-        });
+        (ToolState::Running, given)
     }
 }
 
 enum AskKind {
-    Permission { commands: Vec<String> },
+    Permission {
+        commands: Vec<String>,
+        by_helper: bool,
+    },
     Form(Form),
-    Plan { actions: Vec<(PlanChoice, String)> },
+    Plan {
+        actions: Vec<(PlanChoice, String)>,
+    },
 }
 
 struct Handed {
@@ -827,29 +821,17 @@ impl Copilot {
         }
     }
 
-    fn helper_call(&self, call: &str) -> Option<(&Helper, &ChatTool)> {
-        self.helpers.values().find_map(|helper| {
-            helper
-                .calls
-                .iter()
-                .find(|(key, _)| key == call)
-                .map(|(_, tool)| (helper, tool))
-        })
-    }
-
     fn close_finished(&mut self, chat: &mut Chat, completed: Option<&str>) -> Vec<String> {
-        let ended = chat.close_asks(|open| {
-            self.asked.get(&open.id).is_some_and(|ask| {
-                completed == Some(ask.call.as_str())
-                    || (ask.item.is_none()
-                        && matches!(ask.kind, AskKind::Permission { .. })
-                        && self.helper_call(&ask.call).is_none())
-            })
-        });
-        for id in &ended {
-            self.asked.remove(id);
-        }
-        ended
+        self.asked.close(chat, |ask| {
+            completed == Some(ask.call.as_str())
+                || (matches!(
+                    ask.kind,
+                    AskKind::Permission {
+                        by_helper: true,
+                        ..
+                    }
+                ) && helper_call(&self.helpers, &ask.call).is_none())
+        })
     }
 
     fn waiting(&self, chat: &Chat, name: &str) -> Option<(String, String)> {
@@ -872,7 +854,10 @@ impl Copilot {
             .iter()
             .find(|(_, shown)| *shown == item)
             .map(|(call, _)| call.clone())?;
-        (!self.asked.values().any(|asked| asked.call == call)).then(|| (call, item.clone()))
+        self.asked
+            .find(|ask| ask.call == call)
+            .is_none()
+            .then(|| (call, item.clone()))
     }
 
     fn ask(&mut self, chat: &mut Chat, event: &Value) {
@@ -888,7 +873,7 @@ impl Copilot {
                 return;
             };
             (Some(item), tool, String::new())
-        } else if let Some((helper, pending)) = self.helper_call(call) {
+        } else if let Some((helper, pending)) = helper_call(&self.helpers, call) {
             let task = chat
                 .tool(&helper.item)
                 .map_or_default(|task| task.target.clone());
@@ -918,28 +903,18 @@ impl Copilot {
             // Copilot handles requests the extension leaves unanswered.
             return;
         };
-        if let Some(item) = &item {
-            chat.change_tool(item, |tool| {
-                tool.state = ToolState::Asking;
-                if given.is_some() {
-                    tool.detail = given;
-                }
-            });
+        if let (Some(item), Some(_)) = (&item, &given) {
+            chat.change_tool(item, |tool| tool.detail = given);
         }
-        chat.ask(ChatAsk {
-            id: ask.to_owned(),
-            item: item.clone(),
-            body,
-        });
-        self.asked.insert(
-            ask.to_owned(),
-            Asked {
-                call: call.to_owned(),
-                item,
-                kind: AskKind::Permission { commands },
-                request: None,
+        let about = Ask {
+            call: call.to_owned(),
+            kind: AskKind::Permission {
+                commands,
+                by_helper: item.is_none(),
             },
-        );
+            request: None,
+        };
+        self.asked.open(chat, ask, item, body, about);
     }
 
     fn form(&mut self, chat: &mut Chat, event: &Value) {
@@ -950,38 +925,21 @@ impl Copilot {
         if !chat.can_ask(ask) {
             return;
         }
-        let (call, item) = self
-            .waiting(chat, "ask_user")
-            .map_or((String::new(), None), |(call, item)| (call, Some(item)));
-        if let Some(item) = &item {
-            chat.change_tool(item, |tool| {
-                tool.state = ToolState::Asking;
-                tool.detail = Some(ToolDetail::Question {
-                    questions: questions.clone(),
-                    answers: Vec::new(),
-                });
-            });
-        }
+        let (call, item) = self.waiting(chat, "ask_user").unzip();
+        let call = call.unwrap_or_default();
         let request = self
             .named
             .iter()
             .position(|(named, _)| *named == call)
             .and_then(|index| self.named.remove(index))
             .map(|(_, request)| request);
-        chat.ask(ChatAsk {
-            id: ask.to_owned(),
-            item: item.clone(),
-            body: AskBody::Question { questions },
-        });
-        self.asked.insert(
-            ask.to_owned(),
-            Asked {
-                call,
-                item,
-                kind: AskKind::Form(form),
-                request,
-            },
-        );
+        let about = Ask {
+            call,
+            kind: AskKind::Form(form),
+            request,
+        };
+        self.asked
+            .open(chat, ask, item, AskBody::Question { questions }, about);
     }
 
     fn named(&mut self, call: &str, request: &str) {
@@ -1009,41 +967,23 @@ impl Copilot {
         if !chat.can_ask(ask) || shown.trim().is_empty() {
             return;
         }
-        let shown = start_of(shown, MOST_TEXT).to_owned();
         let recommended = text(plan, "recommendedAction");
         let mut actions = list(plan, "actions")
             .filter_map(Value::as_str)
             .filter_map(|action| Some((plan_choice(action)?, action.to_owned())))
             .collect::<Vec<_>>();
         actions.sort_by_key(|(_, action)| *action != recommended);
-        let (call, item) = self
-            .waiting(chat, "exit_plan_mode")
-            .map_or((String::new(), None), |(call, item)| (call, Some(item)));
-        if let Some(item) = &item {
-            chat.change_tool(item, |tool| {
-                tool.state = ToolState::Asking;
-                tool.detail = Some(ToolDetail::Plan {
-                    text: shown.clone(),
-                });
-            });
-        }
-        chat.ask(ChatAsk {
-            id: ask.to_owned(),
-            item: item.clone(),
-            body: AskBody::Plan {
-                text: shown,
-                choices: actions.iter().map(|(choice, _)| *choice).collect(),
-            },
-        });
-        self.asked.insert(
-            ask.to_owned(),
-            Asked {
-                call,
-                item,
-                kind: AskKind::Plan { actions },
-                request: words(plan, "requestId"),
-            },
-        );
+        let (call, item) = self.waiting(chat, "exit_plan_mode").unzip();
+        let body = AskBody::Plan {
+            text: start_of(shown, MOST_TEXT).to_owned(),
+            choices: actions.iter().map(|(choice, _)| *choice).collect(),
+        };
+        let about = Ask {
+            call: call.unwrap_or_default(),
+            kind: AskKind::Plan { actions },
+            request: words(plan, "requestId"),
+        };
+        self.asked.open(chat, ask, item, body, about);
     }
 
     fn decided(&mut self, chat: &mut Chat, data: &Value) -> Vec<String> {
@@ -1063,35 +1003,20 @@ impl Copilot {
                 }
             });
         }
-        let Some(ask) = self
-            .asked
-            .iter()
-            .find(|(_, asked)| {
-                asked.call == call && matches!(asked.kind, AskKind::Permission { .. })
-            })
-            .map(|(ask, _)| ask.clone())
-        else {
-            return Vec::new();
-        };
-        self.asked.remove(&ask);
-        chat.close_asks(|open| open.id == ask)
+        self.asked.close(chat, |ask| {
+            ask.call == call && matches!(ask.kind, AskKind::Permission { .. })
+        })
     }
 
     fn settled(&mut self, chat: &mut Chat, data: &Value) -> Vec<String> {
         let request = text(data, "requestId");
-        let Some(ask) = self
+        let Some(id) = self
             .asked
-            .iter()
-            .find(|(_, asked)| asked.request.as_deref() == Some(request))
-            .map(|(ask, _)| ask.clone())
+            .find(|ask| ask.request.as_deref() == Some(request))
         else {
             return Vec::new();
         };
-        let Some(asked) = self.asked.remove(&ask) else {
-            return Vec::new();
-        };
-        asked.settle(chat, data, false);
-        chat.close_asks(|open| open.id == ask)
+        self.asked.settle(chat, &id, |ask| ask.outcome(data))
     }
 
     fn end_turn(&mut self, chat: &mut Chat, at: u64, assistant_idle: bool) -> Vec<String> {
@@ -1132,15 +1057,8 @@ impl Copilot {
             },
         );
         self.named.clear();
-        let closed = chat.close_asks(|ask| {
-            self.asked
-                .get(&ask.id)
-                .is_none_or(|pending| self.helper_call(&pending.call).is_none())
-        });
-        for id in &closed {
-            self.asked.remove(id);
-        }
-        closed
+        self.asked
+            .close(chat, |ask| helper_call(&self.helpers, &ask.call).is_none())
     }
 
     fn retire_handed(&mut self, chat: &mut Chat) {
@@ -1337,9 +1255,8 @@ impl Agent for Copilot {
         chat.take_back_all();
         self.helpers.clear();
         stop_open(chat);
-        self.asked.clear();
         self.named.clear();
-        let closed = chat.close_asks(|_| true);
+        let closed = self.asked.close(chat, |_| true);
         self.show(chat);
         closed
     }
@@ -1389,7 +1306,7 @@ impl Agent for Copilot {
         }
         Some(match (&asked.kind, answer) {
             (AskKind::Permission { .. }, ChatAnswer::Allow) => json!({"kind": "approve-once"}),
-            (AskKind::Permission { commands }, ChatAnswer::Always) if !commands.is_empty() => {
+            (AskKind::Permission { commands, .. }, ChatAnswer::Always) if !commands.is_empty() => {
                 json!({
                     "kind": "approve-for-session",
                     "approval": {"kind": "commands", "commandIdentifiers": commands},
@@ -1418,14 +1335,15 @@ impl Agent for Copilot {
 
     fn answered(&mut self, chat: &mut Chat, ask: &str, decision: &Value) -> bool {
         let said = self.said.take();
-        let Some(asked) = self.asked.remove(ask) else {
+        let closed = self
+            .asked
+            .settle(chat, ask, |asked| asked.outcome(decision));
+        if closed.is_empty() {
             return true;
-        };
-        chat.close_asks(|open| open.id == ask);
+        }
         if let Some((words, by)) = said {
             chat.push(crate::identity::now_ms(), person(&words, by));
         }
-        asked.settle(chat, decision, text(decision, "kind") == "reject");
         self.show(chat);
         true
     }
@@ -1546,6 +1464,19 @@ impl Agent for Copilot {
         }
         Some(json!({"do": "change", "n": self.sent, "text": line}))
     }
+}
+
+fn helper_call<'a>(
+    helpers: &'a HashMap<String, Helper>,
+    call: &str,
+) -> Option<(&'a Helper, &'a ChatTool)> {
+    helpers.values().find_map(|helper| {
+        helper
+            .calls
+            .iter()
+            .find(|(key, _)| key == call)
+            .map(|(_, tool)| (helper, tool))
+    })
 }
 
 pub(crate) fn tool_succeeded(data: &Value) -> bool {

@@ -16,6 +16,10 @@ impl<T> Asked<T> {
         self.0.get(id)
     }
 
+    pub(super) fn values_mut(&mut self) -> impl Iterator<Item = &mut T> {
+        self.0.values_mut()
+    }
+
     pub(super) fn find(&self, is: impl Fn(&T) -> bool) -> Option<String> {
         let (id, _) = self.0.iter().find(|(_, about)| is(about))?;
         Some(id.clone())
