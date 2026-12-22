@@ -6,7 +6,7 @@ private struct DosiRow: Identifiable, Equatable {
     enum Kind: Equatable {
         case divider(String)
         case item(DosiItem)
-        case work([DosiItem])
+        case work([DosiItem], DosiRowPlan.Work)
         case file(DosiItem, name: String, steps: [DosiItem])
         case footer(text: String, itemId: String)
     }
@@ -19,7 +19,7 @@ private struct DosiRow: Identifiable, Equatable {
         switch kind {
         case .divider, .footer: nil
         case let .item(item): item.computer
-        case let .work(items): items.first?.computer
+        case let .work(items, _): items.first?.computer
         case let .file(item, _, _): item.computer
         }
     }
@@ -30,7 +30,7 @@ private struct DosiRow: Identifiable, Equatable {
             return []
         case let .item(item):
             return Self.itemMatches(item, query: query, in: dosi) ? [ChatFindHit(row: id, target: item.id)] : []
-        case let .work(items):
+        case let .work(items, _):
             return items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? ChatFindHit(row: id, target: $0.id) : nil }
         case let .file(_, name, items):
             let matched = items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? ChatFindHit(row: id, target: $0.id) : nil }
@@ -73,7 +73,8 @@ private struct DosiRow: Identifiable, Equatable {
             case .item:
                 result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
             case .work:
-                result.append(DosiRow(id: "work.\(item.id)", kind: .work(line.items.map { items[$0] }), startsTurn: starts))
+                guard let work = line.work else { continue }
+                result.append(DosiRow(id: "work.\(item.id)", kind: .work(line.items.map { items[$0] }, work), startsTurn: starts))
             case .file:
                 let kind = Kind.file(item, name: line.fileName ?? "", steps: line.items.map { items[$0] })
                 result.append(DosiRow(id: item.id, kind: kind, startsTurn: starts))
@@ -193,7 +194,7 @@ public struct DosiThread: View {
                                             switch row.kind {
                                             case .divider, .footer: false
                                             case let .item(item): item.id == anchor
-                                            case let .work(run): run.contains { $0.id == anchor }
+                                            case let .work(run, _): run.contains { $0.id == anchor }
                                             case let .file(first, _, steps): first.id == anchor || steps.contains { $0.id == anchor }
                                             }
                                         }?.id
@@ -361,9 +362,9 @@ private struct DosiRowView: View, Equatable {
                     DosiItemContent(item: item, deferFooter: deferFooter, find: find, hold: hold)
                 }
             }
-        case let .work(items):
+        case let .work(items, work):
             DosiTurnRow(turn: items[0].turn, starts: row.startsTurn, live: live) {
-                DosiWork(items: items, hold: hold)
+                DosiWork(items: items, work: work, hold: hold)
             }
         case let .file(item, name, steps):
             DosiTurnRow(turn: item.turn, starts: row.startsTurn, live: live) {

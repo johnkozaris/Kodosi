@@ -277,6 +277,17 @@ pub enum DosiAction {
 pub struct DosiTarget {
     pub kind: DosiTargetKind,
     pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<CanvasTarget>,
+}
+
+/// The display text can be shortened. The item key and the writer's device cannot.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CanvasTarget {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]

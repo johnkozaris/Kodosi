@@ -2,7 +2,6 @@ package com.kodosi.mobile.canvas
 
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.string
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -49,39 +48,6 @@ data class Canvas(
     )?.decodeToString()?.ifEmpty { null }
 
     fun availableFile(key: String): CanvasItem? = items.firstOrNull { it.key == key && it.available }
-
-    fun shownFileTarget(value: String, workingDir: String? = null): CanvasItem? {
-        items.firstOrNull { it.key == value }?.let { return it.takeIf { file -> file.available } }
-        if (value.isBlank()) return null
-        if ('/' in value || '\\' in value) {
-            val dir = workingDir?.trimEnd('/', '\\')?.takeIf(String::isNotBlank) ?: return null
-            val cleaned = value.removePrefix("./").removePrefix(".\\")
-            if (cleaned.startsWith('/') || cleaned.startsWith('\\') || ".." in cleaned.split('/', '\\')) return null
-            val sep = if ('\\' in dir && '/' !in dir) '\\' else '/'
-            val full = "$dir$sep${cleaned.replace(if (sep == '/') '\\' else '/', sep)}"
-            return items.firstOrNull { it.key == full }?.takeIf { it.available }
-        }
-        return items.singleOrNull {
-            it.name == value || it.key.substringAfterLast('/').substringAfterLast('\\') == value
-        }
-            ?.takeIf { it.available }
-    }
-
-    fun shownSection(step: JsonObject): String? {
-        val target = (step["target"] as? JsonObject)?.takeIf { step.string("action") == "show" } ?: return null
-        val value = target.string("value")?.takeIf(String::isNotBlank) ?: return null
-        return when (target.string("kind")) {
-            "url" -> "browser".takeIf { browser != null }
-
-            "tool" -> when (value) {
-                "browser" -> value.takeIf { browser != null }
-                "screen", "window" -> "screen".takeIf { screen != null }
-                else -> null
-            }
-
-            else -> null
-        }
-    }
 }
 
 /** What the runtime's canvas view says to draw for one session. */

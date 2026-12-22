@@ -4,15 +4,21 @@ import KodosiKit
 /// The runtime needs only item metadata and the identity of a file this device can open.
 private struct Entry: Encodable {
     let turn: String
+    let at: Int64
     let computer: String?
     let kind: String
     var live: Bool?
     var empty: Bool?
     var answered: Bool?
+    var seconds: Int?
+    var status: String?
+    var action: String?
+    var target: [String]?
     var file: [String]?
 
     @MainActor init(_ item: DosiItem, store: DosiStore, name: inout String?) {
         turn = item.turn
+        at = item.at
         computer = item.computer
         switch item.body {
         case .person: kind = "person"
@@ -24,15 +30,18 @@ private struct Entry: Encodable {
             kind = "text"
             live = writing
             empty = words.isEmpty
-        case let .reasoning(words, writing, _):
+        case let .reasoning(words, writing, duration):
             kind = "reasoning"
+            seconds = duration
             live = writing
             empty = words.isEmpty
         case let .tool(tool):
             kind = "tool"
+            status = tool.status.rawValue
+            action = tool.action.rawValue
+            target = tool.target.map { [$0.kind.rawValue, $0.value] }
             if tool.action == .show, tool.target?.kind == .file,
-               let owner = store.canvas(showing: tool, on: item.computer),
-               case let .item(shown)? = owner.canvas?.shown(by: tool, in: owner.workingDir)
+               case let (owner, .item(shown))? = store.canvas(showing: tool, on: item.computer)
             {
                 file = [owner.id, shown.key]
                 name = shown.name
@@ -46,7 +55,17 @@ public struct DosiRowPlan: Decodable, Sendable {
         case item, work, file, footer
     }
 
+    public struct Work: Decodable, Equatable, Sendable {
+        public let failed: Int
+        public let running: Bool
+        public let seconds: Int
+        public let marks: [Int]
+        public let touched: [Int]
+        public let edits: [Int]
+    }
+
     public let kind: Kind
+    public let work: Work?
     public let start: Int?
     public let items: [Int]
     public private(set) var fileName: String?

@@ -25,20 +25,13 @@ struct DosiHome: View {
             sessions: { model.sessions.entries.filter { !$0.hidden } },
             projects: { model.projects.entries },
             open: open,
-            show: show,
+            show: { session, item in
+                model.sessions.canvas.open(item, in: session)
+                openCanvas = session.id
+            },
             send: { model.sendToDosi($0) },
             canSend: { model.dosiConnected && model.dosiComputer != nil },
         )
-    }
-
-    private func show(_ tool: DosiTool, on computer: String?) {
-        guard let canvas = model.dosi.canvas(showing: tool, on: computer) else { return }
-        if let shown = canvas.canvas?.shown(by: tool, in: canvas.workingDir) {
-            model.sessions.canvas.open(shown, in: canvas)
-        } else {
-            model.sessions.canvas.open(canvas)
-        }
-        openCanvas = canvas.id
     }
 
     private func open(_ target: DosiTarget) {

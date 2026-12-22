@@ -56,35 +56,10 @@ public struct Canvas: Decodable, Equatable, Sendable {
         return held
     }
 
-    public func shown(by tool: DosiTool, in folder: String? = nil) -> CanvasShown? {
-        guard tool.action == .show, let target = tool.target else { return nil }
-        switch target.kind {
-        case .file:
-            guard tool.status == .done, !target.value.isEmpty else { return nil }
-            let files = items.filter { !$0.missing && $0.key != CanvasShown.browserKey && $0.key != CanvasShown.screenKey }
-            if let exact = files.first(where: { $0.key == target.value }) {
-                return .item(exact)
-            }
-            if let folder, !folder.isEmpty {
-                let normalized = target.value.replacingOccurrences(of: "\\", with: "/")
-                let trimmed = normalized.hasPrefix("./") ? String(normalized.dropFirst(2)) : normalized
-                let segments = trimmed.split(separator: "/")
-                if !trimmed.isEmpty, !trimmed.hasPrefix("/"), !segments.contains(".."), !segments.contains(".") {
-                    let base = folder.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                    let prefix = folder.hasPrefix("/") ? "/\(base)" : base
-                    let candidate = "\(prefix)/\(trimmed)"
-                    if let joined = files.first(where: { $0.key.replacingOccurrences(of: "\\", with: "/") == candidate }) {
-                        return .item(joined)
-                    }
-                }
-            }
-            let named = files.filter { $0.name == target.value }
-            return named.count == 1 ? .item(named[0]) : nil
-        case .url: return browser.map(CanvasShown.browser)
-        case .tool where target.value == CanvasShown.browserKey: return browser.map(CanvasShown.browser)
-        case .tool: return screen == nil ? nil : .screen
-        default: return nil
-        }
+    public func shown(by tool: DosiTool) -> CanvasShown? {
+        guard tool.action == .show, let destination = tool.target?.canvas, let shown = shown(destination.key) else { return nil }
+        if case let .item(file) = shown, tool.status != .done || file.missing { return nil }
+        return shown
     }
 
     public func opened(by link: String) -> CanvasShown? {

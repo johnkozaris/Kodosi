@@ -16,7 +16,6 @@ import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.objects
 import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.runtime.strings
 import com.kodosi.mobile.runtime.value
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.DosiMood
@@ -38,42 +37,6 @@ data class DosiItem(
     val computer: String? = null,
     val at: Long = 0L
 )
-
-data class DosiCanvasTarget(val session: String, val key: String, val fileName: String)
-
-data class DosiRow(
-    val key: String,
-    val items: List<DosiItem>,
-    val kind: Kind = Kind.ITEM,
-    val startsTurn: Boolean = false,
-    val shown: DosiCanvasTarget? = null,
-    val footerText: String? = null,
-    val footerItemId: String? = null
-) {
-    enum class Kind { ITEM, WORK, FILE, FOOTER }
-
-    fun matchTargets(query: String): List<String> {
-        if (kind == Kind.FOOTER) return emptyList()
-        val matched = items.mapNotNull { item ->
-            if (itemMatches(item, query)) item.id else null
-        }
-        if (matched.isNotEmpty()) return matched
-        if (shown?.fileName?.contains(query, ignoreCase = true) == true) return listOf(key)
-        return emptyList()
-    }
-
-    companion object {
-        private fun itemMatches(item: DosiItem, query: String): Boolean {
-            val body = item.body
-            val target = (body["target"] as? JsonObject)?.string("value")
-            return (
-                listOfNotNull(body.string("text"), body.string("output"), body.string("question"), target) +
-                    body.strings("options") + body.strings("answer") +
-                    body.objects("attachments").mapNotNull { it.string("name") }
-                ).any { it.contains(query, ignoreCase = true) }
-        }
-    }
-}
 
 @Serializable
 data class DosiSnapshot(
@@ -174,30 +137,6 @@ fun DosiState.canvas(account: AccountState, talking: DosiComputer? = null): Runt
     (talking ?: computer(account))?.let { chosen ->
         canvases.firstOrNull { it.hostDeviceId == chosen.device && it.isOwner && it.ownerUserId == account.userId }
     }
-
-val DosiItem.showsOnCanvas: Boolean
-    get() = body.string("action") == "show" &&
-        (body["target"] as? JsonObject)?.string("kind") in setOf("file", "url", "tool")
-
-fun DosiState.canvasShowing(item: DosiItem): DosiCanvasTarget? {
-    val target = item.body["target"] as? JsonObject ?: return null
-    if (item.body.string("kind") != "tool" || item.body.string("action") != "show" || target.string("kind") != "file" ||
-        item.body.string("status") != "done"
-    ) {
-        return null
-    }
-    val computer = item.computer?.takeIf(String::isNotBlank) ?: return null
-    val session = canvases.singleOrNull { it.dosi && it.isOwner && it.hostName == computer } ?: return null
-    val file = session.canvas?.shownFileTarget(target.string("value").orEmpty(), session.workingDir) ?: return null
-    return DosiCanvasTarget(session.id, file.key, file.name)
-}
-
-fun DosiState.sectionShowing(item: DosiItem, account: AccountState): RuntimeSession? {
-    val kind = (item.body["target"] as? JsonObject)?.string("kind")
-    if (!item.showsOnCanvas || (kind != "url" && kind != "tool")) return null
-    val owners = canvases.filter { it.dosi && it.isOwner && it.hostName == item.computer }
-    return owners.firstOrNull { it.canvas?.shownSection(item.body) != null } ?: owners.firstOrNull() ?: canvas(account)
-}
 
 private val DosiItem.growingWords: String?
     get() = body.string("text")?.takeIf { body.flag("live") && body.string("kind") in setOf("text", "reasoning") }

@@ -15,12 +15,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -132,6 +134,22 @@ internal fun Modifier.stepMatch(target: String?): Modifier {
 internal data class ChatFindHit(val entryIndex: Int, val targetId: String, val matchesLabel: Boolean = false) {
     fun matches(query: String, writings: (String) -> ChatWriting?): Boolean =
         matchesLabel || writings(targetId)?.text?.contains(query, ignoreCase = true) != false
+}
+
+// Rebuild the candidates only when the query or the rows change. Streaming
+// text can then enter or leave the result without rescanning old messages.
+@Composable
+internal fun <T> rememberFindHits(
+    rows: List<T>,
+    needle: String,
+    writings: (String) -> ChatWriting?,
+    candidates: (Int, T) -> List<ChatFindHit>
+): List<ChatFindHit> {
+    val hits by remember(rows, needle, writings) {
+        val possible = if (needle.isEmpty()) emptyList() else rows.flatMapIndexed(candidates)
+        derivedStateOf(structuralEqualityPolicy()) { possible.filter { it.matches(needle, writings) } }
+    }
+    return hits
 }
 
 internal fun ChatRow.findCandidates(index: Int, query: String): List<ChatFindHit> {

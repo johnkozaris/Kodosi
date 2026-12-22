@@ -6,12 +6,7 @@ use uuid::Uuid;
 
 use super::{DosiBody, DosiItem, DosiPage};
 #[cfg(feature = "host")]
-use super::{
-    DosiTone, DosiToolStatus, DosiVoice,
-    adapters::Event,
-    expression::Cues,
-    receipt::{self, Shown},
-};
+use super::{DosiTone, DosiToolStatus, DosiVoice, expression::Cues, receipt::Shown};
 
 pub(super) const MAX_ITEMS: usize = 1000;
 pub(super) const MAX_TEXT_BYTES: usize = 256 * 1024;
@@ -71,8 +66,6 @@ pub(super) struct Conversation {
     blocks: HashMap<String, Block>,
     #[cfg(feature = "host")]
     tools: HashMap<String, String>,
-    #[cfg(feature = "host")]
-    hidden: HashSet<String>,
 }
 
 pub(super) fn now() -> i64 {
@@ -136,12 +129,6 @@ pub(super) fn append_clipped(current: &mut String, text: &str, bytes: usize) -> 
     true
 }
 
-#[cfg(feature = "host")]
-pub(super) enum Applied {
-    Live(String),
-    Item(DosiItem),
-}
-
 impl Conversation {
     pub(super) fn begun(id: String) -> Self {
         let started_at = time_of(&id).unwrap_or_else(now);
@@ -167,8 +154,6 @@ impl Conversation {
             blocks: HashMap::new(),
             #[cfg(feature = "host")]
             tools: HashMap::new(),
-            #[cfg(feature = "host")]
-            hidden: HashSet::new(),
         }
     }
 
@@ -306,7 +291,6 @@ impl Conversation {
         self.voice = voice;
         self.blocks.clear();
         self.tools.clear();
-        self.hidden.clear();
         person.map(|(text, attachments)| {
             self.push(DosiBody::Person {
                 text: text.to_owned(),
@@ -505,31 +489,7 @@ impl Conversation {
     }
 
     #[cfg(feature = "host")]
-    pub(super) fn apply(&mut self, event: Event) -> Option<Applied> {
-        match event {
-            Event::TextDelta { block, text } => self.stream(&block, text, false).map(Applied::Live),
-            Event::ReasoningDelta { block, text } => {
-                self.stream(&block, text, true).map(Applied::Live)
-            }
-            Event::TextDone { block, text } => self.text_done(&block, text).map(Applied::Item),
-            Event::ReasoningDone { block, text } => {
-                self.reasoning_done(&block, &text).map(Applied::Item)
-            }
-            Event::ToolStart { id, name, input } => {
-                self.tool_start(id, &name, &input).map(Applied::Item)
-            }
-            Event::ToolEnd { id, failed, output } => {
-                self.tool_end(&id, failed, &output).map(Applied::Item)
-            }
-            Event::Conversation(_)
-            | Event::SessionMissing
-            | Event::TurnEnd { .. }
-            | Event::Reply(_) => None,
-        }
-    }
-
-    #[cfg(feature = "host")]
-    fn stream(&mut self, block: &str, more: String, reasoning: bool) -> Option<String> {
+    pub(super) fn stream(&mut self, block: &str, more: String, reasoning: bool) -> Option<String> {
         if more.is_empty() {
             return None;
         }
@@ -571,7 +531,7 @@ impl Conversation {
     }
 
     #[cfg(feature = "host")]
-    fn text_done(&mut self, block: &str, more: String) -> Option<DosiItem> {
+    pub(super) fn text_done(&mut self, block: &str, more: String) -> Option<DosiItem> {
         if more.trim().is_empty() && !self.blocks.contains_key(block) {
             return None;
         }
@@ -627,7 +587,7 @@ impl Conversation {
     }
 
     #[cfg(feature = "host")]
-    fn reasoning_done(&mut self, block: &str, text: &str) -> Option<DosiItem> {
+    pub(super) fn reasoning_done(&mut self, block: &str, text: &str) -> Option<DosiItem> {
         let (item, writing) = self.block(block, || DosiBody::Reasoning {
             text: String::new(),
             live: false,
@@ -650,14 +610,9 @@ impl Conversation {
     }
 
     #[cfg(feature = "host")]
-    fn tool_start(
-        &mut self,
-        id: String,
-        name: &str,
-        input: &serde_json::Value,
-    ) -> Option<DosiItem> {
-        let Shown::Receipt(receipt) = receipt::of(name, input) else {
-            self.hidden.insert(id);
+    pub(super) fn tool_start(&mut self, id: String, shown: Shown) -> Option<DosiItem> {
+        let Shown::Receipt(receipt) = shown else {
+            self.tools.remove(&id);
             return None;
         };
         let item = self.push(DosiBody::Tool {
@@ -672,11 +627,8 @@ impl Conversation {
     }
 
     #[cfg(feature = "host")]
-    fn tool_end(&mut self, id: &str, failed: bool, output: &str) -> Option<DosiItem> {
-        if self.hidden.contains(id) {
-            return None;
-        }
-        let item_id = self.tools.get(id)?.clone();
+    pub(super) fn tool_end(&mut self, id: &str, failed: bool, output: &str) -> Option<DosiItem> {
+        let item_id = self.tools.remove(id)?;
         let item = self.find(&item_id)?;
         if let DosiBody::Tool {
             status,

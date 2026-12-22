@@ -144,7 +144,6 @@ public:
     Q_INVOKABLE void loadEarlier();
     Q_INVOKABLE void open(const QString& place, const QString& value);
     Q_INVOKABLE void show(const QString& itemId, const QString& sessionId, const QString& key);
-    Q_INVOKABLE void showSection(const QString& place, const QString& value, const QString& computer);
     Q_INVOKABLE void ask(const QString& words);
     Q_INVOKABLE static QString moodLabel(const QString& name);
     QVariantList buildRows(const QDateTime& now) const;
@@ -160,13 +159,13 @@ signals:
 private:
     friend class Workspace;
     friend class DosiFile;
+
     struct Submission {
         quint64 version;
         QString words;
         QStringList pictures;
         ~Submission();
     };
-
     struct Pending {
         QString operation;
         QString value;
@@ -220,8 +219,8 @@ private:
     QJsonObject context() const;
     QVariantMap confirmedCanvas(const QVariantMap& item) const;
     QVariantMap present(const QVariantMap& item) const;
-    QVariantMap workRow(const QVariantList& trail, bool starts) const;
-    QVariantMap row(const QVariantMap& item, bool starts) const;
+    QVariantMap workRow(const QJsonArray& indices, const QJsonObject& work, bool starts) const;
+    QVariantMap row(const QVariantMap& item, bool starts, const QVariantMap& file) const;
     void reset();
     qint64 attachmentBytes() const;
     void finishSend(bool accepted);

@@ -196,6 +196,18 @@ pub(super) struct Chat {
 }
 
 impl DosiItem {
+    fn canvas_origin(&mut self, device: Option<&str>) {
+        if let DosiBody::Tool {
+            action: super::DosiAction::Show,
+            target: Some(target),
+            ..
+        } = &mut self.body
+            && let Some(canvas) = &mut target.canvas
+        {
+            canvas.device = device.map(str::to_owned);
+        }
+    }
+
     pub(super) fn failure(turn: &str, reason: &crate::text::Text) -> Self {
         Self {
             id: Uuid::now_v7().to_string(),
@@ -569,6 +581,9 @@ impl Chat {
             .retain(|entry| records.is_none_or(|records| records.item(&entry.item.id).is_none()));
         for entry in &mut live.items {
             entry.item.computer = Some(remote.computer.clone());
+            entry
+                .item
+                .canvas_origin(Some(remote.device.as_deref().unwrap_or_default()));
         }
         let Some(changed) = live::take(&mut remote.unfinished, live) else {
             return false;
@@ -1544,7 +1559,7 @@ impl Chat {
 
     fn record_item(
         &mut self,
-        item: DosiItem,
+        mut item: DosiItem,
         seen: Seen,
         writer: &str,
         out: &mut Output,
@@ -1588,6 +1603,7 @@ impl Chat {
             }
             return Some(answered);
         }
+        item.canvas_origin((!seen.mine).then_some(writer));
         self.upsert(item, seen, Delivery::Sent, out);
         None
     }

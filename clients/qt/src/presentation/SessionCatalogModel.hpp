@@ -98,6 +98,7 @@ public:
     [[nodiscard]] QVariantList sessions() const;
     [[nodiscard]] QVariantList listedSessions() const;
     [[nodiscard]] QVariantList dosiCanvases() const;
+    [[nodiscard]] const Session* dosiCanvas(const QString& device) const;
     [[nodiscard]] QStringList canvasOwners() const;
     [[nodiscard]] QStringList attention() const { return m_attention; }
     [[nodiscard]] QStringList unseen() const { return m_unseen; }

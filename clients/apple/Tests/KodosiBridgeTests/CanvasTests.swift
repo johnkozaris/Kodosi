@@ -64,7 +64,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
     }
     let canvas = try #require(try canvasTerminal(canvas: ["items": .array(files)]).canvas)
     func tool(_ value: String, _ status: DosiTool.Status) -> DosiTool {
-        DosiTool(action: .show, target: DosiTarget(kind: .file, value: value), text: nil, status: status, output: nil)
+        DosiTool(action: .show, target: DosiTarget(kind: .file, value: "notes.md", canvas: .init(key: value, device: nil)), text: nil, status: status, output: nil)
     }
     #expect(canvas.shown(by: tool("notes.md", .done)) == nil)
     #expect(canvas.shown(by: tool("/two/notes.md", .done))?.key == "/two/notes.md")
@@ -78,7 +78,7 @@ private let canvasNotes = CanvasItem(key: "notes.txt", name: "notes.txt", kind: 
         "revision": .uint(1), "bytes": .uint(120), "changed": .uint(1),
     ])
     let canvas = try #require(try canvasTerminal(canvas: ["items": .array([file])]).canvas)
-    let tool = DosiTool(action: .show, target: DosiTarget(kind: .file, value: key), text: nil, status: .done, output: nil)
+    let tool = DosiTool(action: .show, target: DosiTarget(kind: .file, value: key, canvas: .init(key: key, device: nil)), text: nil, status: .done, output: nil)
     #expect(canvas.shown(by: tool)?.key == key)
     #expect(canvas.shown(key)?.key == key)
     #expect(canvas.items.first?.filePath == "/saved/page.html")
