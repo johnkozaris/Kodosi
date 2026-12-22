@@ -565,7 +565,17 @@ private fun LauncherOptions(
             enabled = enabled,
             onOpen = picker.onOpen
         ) {
-            val change = pick.copy(model = it.ifBlank { null }, effort = null, context = null)
+            val chosen = it.ifBlank { null }
+            val change = pick.copy(
+                model = chosen,
+                effort = pick.effort?.takeIf { effort -> effort in catalog.levels(chosen) },
+                context = pick.context?.takeIf { context ->
+                    catalog.contexts(chosen).any { offered ->
+                        offered.id ==
+                            context
+                    }
+                }
+            )
             scope.launch { model.runAction { launcher.choose(change) } }
         }
     }
