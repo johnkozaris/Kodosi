@@ -1041,7 +1041,9 @@
                       ]
                     }
                   },
-                  "required": [],
+                  "required": [
+                    "draftKey"
+                  ],
                   "type": "object"
                 },
                 "helpers": {
@@ -6035,7 +6037,9 @@
                                 ]
                               }
                             },
-                            "required": [],
+                            "required": [
+                              "draftKey"
+                            ],
                             "type": "object"
                           }
                         },
@@ -6448,6 +6452,53 @@
           },
           "required": [
             "picture"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "draft": {
+              "additionalProperties": false,
+              "properties": {
+                "draft": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "literal": {
+                      "type": "boolean"
+                    },
+                    "quote": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "type": "object"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "draft"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "draft"
           ],
           "type": "object"
         }
@@ -12747,56 +12798,6 @@
           "requestId",
           "pipe",
           "name"
-        ],
-        "type": "object"
-      },
-      {
-        "additionalProperties": false,
-        "properties": {
-          "accountEpoch": {
-            "format": "u64",
-            "type": "integer"
-          },
-          "accountUserId": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "computer": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "key": {
-            "type": "string"
-          },
-          "requestId": {
-            "type": "string"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "type": {
-            "const": "chat.draft"
-          }
-        },
-        "required": [
-          "accountUserId",
-          "accountEpoch",
-          "type",
-          "requestId",
-          "sessionId",
-          "key"
         ],
         "type": "object"
       },

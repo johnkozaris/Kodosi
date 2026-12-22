@@ -822,12 +822,6 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         small: bool,
     },
-    #[serde(rename = "chat.draft", rename_all = "camelCase")]
-    ReadDraft {
-        request_id: String,
-        session_id: String,
-        key: String,
-    },
     #[serde(rename = "chat.saveDraft", rename_all = "camelCase")]
     SaveDraft {
         request_id: String,
@@ -2942,10 +2936,7 @@ fn validated_command<'de, D: Deserializer<'de>>(
 
 impl Command {
     pub(crate) fn is_draft(&self) -> bool {
-        matches!(
-            self,
-            Self::ReadDraft { .. } | Self::SaveDraft { .. } | Self::AppendDraft { .. }
-        )
+        matches!(self, Self::SaveDraft { .. } | Self::AppendDraft { .. })
     }
 
     pub(crate) fn desktop_owner_only(&self) -> bool {
@@ -3047,7 +3038,6 @@ impl Command {
             Self::DocumentClose { .. } => "document.close",
             Self::ChatSend { .. } => "chat.send",
             Self::ChatPicture { .. } => "chat.picture",
-            Self::ReadDraft { .. } => "chat.draft",
             Self::SaveDraft { .. } => "chat.saveDraft",
             Self::AppendDraft { .. } => "chat.appendDraft",
             Self::NotesSend { .. } => "notes.send",
@@ -3277,7 +3267,6 @@ impl Command {
             | Self::DocumentClose { request_id, .. }
             | Self::ChatSend { request_id, .. }
             | Self::ChatPicture { request_id, .. }
-            | Self::ReadDraft { request_id, .. }
             | Self::SaveDraft { request_id, .. }
             | Self::AppendDraft { request_id, .. }
             | Self::NotesSend { request_id, .. }
@@ -3657,10 +3646,7 @@ impl Command {
                     ));
                 }
             }
-            Self::ReadDraft {
-                session_id, key, ..
-            }
-            | Self::SaveDraft {
+            Self::SaveDraft {
                 session_id, key, ..
             }
             | Self::AppendDraft {

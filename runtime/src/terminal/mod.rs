@@ -211,6 +211,11 @@ pub(crate) enum SessionChange {
         attempt: Option<Uuid>,
         part: PicturePart,
     },
+    ChatNamed {
+        pipe: Uuid,
+        key: String,
+        reply: tokio::sync::oneshot::Sender<crate::protocol::ChatDraft>,
+    },
     RemoteRoute {
         id: Uuid,
         incarnation: Uuid,

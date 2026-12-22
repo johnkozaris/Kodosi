@@ -124,6 +124,12 @@ pub enum ChatFrame {
         total: u64,
         data: String,
     },
+    /// The unsent message that this device keeps for the conversation that the next frame names. It never comes from
+    /// the session's host.
+    Draft {
+        key: String,
+        draft: crate::protocol::ChatDraft,
+    },
 }
 
 pub const SMALL_PICTURE_SIDE: u32 = 640;
@@ -808,7 +814,8 @@ pub struct ChatPerson {
 pub struct ChatFacts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Written also without a value, because a conversation without a key ends the one before it.
+    #[serde(default)]
     pub draft_key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,

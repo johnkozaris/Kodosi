@@ -4,9 +4,10 @@ public enum ChatFrame: Decodable, Sendable {
     case snapshot(ChatSnapshot)
     case update(ChatUpdate)
     case answerRejected(String)
+    case draft(ChatDraft)
 
     private enum Key: String, CodingKey {
-        case snapshot, update, answerRejected
+        case snapshot, update, answerRejected, draft
     }
 
     public init(from decoder: any Decoder) throws {
@@ -17,10 +18,24 @@ public enum ChatFrame: Decodable, Sendable {
             self = .update(update)
         } else if let id = try fields.decodeIfPresent(String.self, forKey: .answerRejected) {
             self = .answerRejected(id)
+        } else if let draft = try fields.decodeIfPresent(ChatDraft.self, forKey: .draft) {
+            self = .draft(draft)
         } else {
             throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Unknown chat frame"))
         }
     }
+}
+
+/// The unsent message that this device keeps for the conversation that the next frame names.
+public struct ChatDraft: Decodable, Sendable {
+    struct Message: Decodable {
+        let text: String
+        let literal: Bool?
+        let quote: String?
+    }
+
+    let key: String
+    let draft: Message
 }
 
 public struct ChatSnapshot: Decodable, Equatable, Sendable {

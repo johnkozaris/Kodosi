@@ -136,6 +136,9 @@ impl Antigravity {
         chat.change_facts(|facts| {
             *facts = super::ChatFacts {
                 agent: Some(Self::NAME.to_owned()),
+                draft_key: resume
+                    .as_deref()
+                    .and_then(|id| super::draft_key(Self::NAME, id)),
                 folder,
                 ..super::ChatFacts::default()
             };

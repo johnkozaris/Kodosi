@@ -16,8 +16,6 @@ import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.flag
-import com.kodosi.mobile.runtime.string
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -176,9 +174,7 @@ class SessionChat internal constructor(
     private var pendingRestore: SavedMessage? = null
     private var restored = false
     private var draftKey: String? = null
-    private var readingDraft: Job? = null
-    private var draftFallback: String? = null
-    private var draftReadFailed = false
+    private var stored: StoredDraft? = null
     private var savedText = ""
     private var expectedFiles by mutableStateOf(emptyList<String>())
     private var literalText by mutableStateOf<String?>(null)
@@ -202,14 +198,8 @@ class SessionChat internal constructor(
         if (literalText != null && text.trim() != literalText) literalText = null
         if (text != savedText) {
             pendingRestore = null
-            readingDraft?.cancel()
-            val held = draftFallback
-            draftFallback = null
-            draftReadFailed = false
             savedText = text
             draftKey?.let { store.saveDraft(session, it, text, literalDraft) }
-            // The message changed before its stored draft came. The words that waited for it join now.
-            held?.let(::appendWords)
         }
         val previous = attempt ?: return
         if (!sending.value && text.trim() != previous.words) {
@@ -239,8 +229,6 @@ class SessionChat internal constructor(
         // A provider can publish the conversation key after the first snapshot.
         if (saved.draftKey != null && chat.facts.draftKey == null) return
         val matches = saved.draftKey?.let { it == chat.facts.draftKey } ?: (saved.destination == chat.destination)
-        // A stored draft may already contain edits made after Android saved this screen.
-        if (matches && readingDraft?.isActive == true) return
         pendingRestore = null
         if (!matches || messageBegun || draft.text.toString() != savedText) return
         val retry = saved.attempt
@@ -248,7 +236,6 @@ class SessionChat internal constructor(
             if (draft.text.isEmpty()) {
                 draft.setTextAndPlaceCursorAtEnd(retry.words)
                 literalText = retry.words.takeIf { retry.literal }
-                if (draftReadFailed) savedText = retry.words
             } else if (savedText.trim() != retry.words || literalDraft != retry.literal) {
                 return
             }
@@ -271,7 +258,7 @@ class SessionChat internal constructor(
                 input.setTextAndPlaceCursorAtEnd(joinedWords(input.text.toString(), words))
             }
 
-            else -> recoverWords(words)
+            else -> appendWords(words)
         }
     }
 
@@ -340,77 +327,34 @@ class SessionChat internal constructor(
         draft.clearText()
     }
 
-    private fun followDraft(key: String?, snapshot: Boolean) {
-        if (key == draftKey) {
-            if (snapshot && key != null && draftReadFailed && draft.text.isEmpty() && !messageBegun) readDraft(key)
-            return
-        }
-        readingDraft?.cancel()
-        draftReadFailed = false
-        val previous = draftKey
-        if (previous != null) {
-            // The text observer may not have run before the conversation changed.
-            val text = draft.text.toString()
-            if (text != savedText) store.saveDraft(session, previous, text, literalDraft)
-            draftFallback?.let { store.appendDraft(session, previous, it) }
-            draftFallback = null
-            draftKey = null
+    private fun followDraft(key: String?) {
+        if (key == draftKey) return
+        // The text observer may not have run before the conversation changed.
+        draftChanged(draft.text.toString())
+        if (draftKey != null) {
             clearDraft()
             replaceAttachments()
         }
-        if (key == null) return
         draftKey = key
-        if (draft.text.isNotEmpty()) {
-            store.saveDraft(session, key, draft.text.toString(), literalDraft)
-            return
+        val kept = stored?.takeIf { it.key == key }?.draft
+        stored = null
+        if (key == null) return
+        savedText = kept?.text.orEmpty()
+        if (savedText.isNotEmpty()) {
+            // What was begun before the chat knew its conversation joins the unsent message of that conversation.
+            val begun = draft.text.toString()
+            draft.setTextAndPlaceCursorAtEnd(savedText)
+            literalText = savedText.trim().takeIf { kept?.literal == true }
+            appendWords(begun)
         }
-        readDraft(key)
+        draftChanged(draft.text.toString())
     }
 
-    private fun readDraft(key: String) {
-        draftReadFailed = false
-        readingDraft = scope.launch {
-            val value = try {
-                store.draft(session, key)
-            } catch (_: RuntimeFailure) {
-                draftReadFailed = true
-                null
-            }
-            val fallback = draftFallback
-            draftFallback = null
-            readingDraft = null
-            val saved = value?.string("text")
-            // The stored draft is shown when nothing was begun here, and also when words are about to be saved over it.
-            if (saved != null && draftKey == key && draft.text.isEmpty() && (!messageBegun || fallback != null)) {
-                savedText = saved
-                literalText = saved.trim().takeIf { value.flag("literal") }
-                draft.setTextAndPlaceCursorAtEnd(saved)
-            }
-            if (fallback != null) recoverWords(fallback)
-            if (!awaitsSnapshot && view.value.linked) view.value.chat?.let(::restoreMessage)
-        }
-    }
-
-    private fun acknowledgeDraft(key: String?, submitted: String, literal: Boolean) {
+    /** A message of an earlier conversation arrived. That conversation can be open again, with the message in the box. */
+    private fun forget(key: String?, submitted: String, literal: Boolean) {
         if (key == null) return
         store.acknowledgeDraft(session, key, submitted, literal)
-        if (key != draftKey) return
-        if (readingDraft?.isActive == true) {
-            readingDraft?.cancel()
-            readDraft(key)
-        } else if (draft.text.toString() == submitted && literalDraft == literal) {
-            clearDraft()
-        }
-    }
-
-    private fun recoverWords(words: String) {
-        if (readingDraft?.isActive == true) {
-            draftFallback = joinedWords(draftFallback.orEmpty(), words)
-        } else {
-            appendWords(words)
-            // Do not let the text observer overwrite a draft we couldn't read.
-            if (draftReadFailed) savedText = draft.text.toString()
-        }
+        if (key == draftKey && draft.text.toString() == submitted && literalDraft == literal) clearDraft()
     }
 
     suspend fun watch() {
@@ -587,7 +531,7 @@ class SessionChat internal constructor(
                 )
                 val currentText = draft.text
                 if (batch !== attachments || !sameDraft(target)) {
-                    acknowledgeDraft(target.draftKey, typed, submittedLiteral)
+                    forget(target.draftKey, typed, submittedLiteral)
                 } else if (typed.isNotEmpty() && currentText.startsWith(typed)) {
                     val space = currentText.getOrNull(typed.length) == ' ' &&
                         currentText.getOrNull(typed.length + 1)?.isWhitespace() != true
@@ -708,19 +652,16 @@ class SessionChat internal constructor(
     internal fun receive(bytes: ByteArray) {
         val frame = try {
             val read = RuntimeJson.decodeFromString(ChatFrame.serializer(), bytes.decodeToString())
-            require(
-                if (read.answerRejected == null) {
-                    (read.snapshot == null) != (read.update == null)
-                } else {
-                    read.snapshot == null && read.update == null
-                }
-            ) { "Expected one chat frame" }
+            require(listOfNotNull(read.snapshot, read.update, read.answerRejected, read.draft).size == 1) {
+                "Expected one chat frame"
+            }
             read
         } catch (failure: IllegalArgumentException) {
             unreadable(failure.message.orEmpty())
             if (!awaitsSnapshot) renew()
             return
         }
+        frame.draft?.let { stored = it }
         frame.answerRejected?.let { id ->
             if (awaitsSnapshot) return
             val current = view.value
@@ -737,7 +678,7 @@ class SessionChat internal constructor(
         frame.snapshot?.let { snapshot ->
             awaitsSnapshot = false
             revision = snapshot.revision
-            follow(snapshot, snapshot = true)
+            follow(snapshot)
             updateQuestions(ChatView(chat = snapshot, linked = true), snapshot = true)
             openings.update { it + 1 }
         }
@@ -799,21 +740,19 @@ class SessionChat internal constructor(
         return items?.let { chat.copy(items = it) } ?: chat
     }
 
-    private fun follow(chat: ChatSnapshot, snapshot: Boolean = false) {
+    private fun follow(chat: ChatSnapshot) {
         val previous = view.value
         if (previous.destination != chat.destination) {
             // A reset closes the old questions, even if it reopens the same saved conversation.
             if (draftKey != null) {
-                previous.replies.forEach { it.unsent?.let(::recoverWords) }
+                previous.replies.forEach { it.unsent?.let(::appendWords) }
             } else if (previous.destination != null) {
-                // Until a provider supplies a key, a retry belongs only to its original destination.
-                val awaitingReply = sendingDraft === attachments && chat.facts.draftKey == null
-                if (!awaitingReply && attempt?.words == draft.text.toString()) clearDraft()
+                // Until a provider supplies a key, attached files belong only to their original destination.
                 replaceAttachments()
             }
             writings.clear()
         }
-        followDraft(chat.facts.draftKey, snapshot)
+        followDraft(chat.facts.draftKey)
         restoreMessage(chat)
         val live = HashMap<String, String>()
         for (item in chat.items) {
@@ -847,7 +786,7 @@ class SessionChat internal constructor(
         }
         // Words under a question that closed were never sent. They become the message.
         previous?.replies?.forEach { reply ->
-            if (replies.none { it.ask == reply.ask }) reply.unsent?.let(::recoverWords)
+            if (replies.none { it.ask == reply.ask }) reply.unsent?.let(::appendWords)
         }
         view.value = next.copy(replies = replies, destination = next.chat?.destination)
     }

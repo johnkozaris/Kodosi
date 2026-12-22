@@ -2,6 +2,7 @@ use std::{path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use super::{Runtime, account, continues, saver::Saver};
 use crate::{
@@ -58,6 +59,14 @@ impl Runtime {
             host: entry.host_device_id.clone().filter(|_| remote),
             conversation: conversation.to_owned(),
         })
+    }
+
+    pub(super) fn unsent_message(&self, pipe: Uuid, conversation: &str) -> ChatDraft {
+        self.pipes
+            .get(&pipe)
+            .and_then(|kept| self.draft_key(&kept.session.to_string(), conversation).ok())
+            .and_then(|key| self.drafts.get(&key).cloned())
+            .unwrap_or_default()
     }
 }
 

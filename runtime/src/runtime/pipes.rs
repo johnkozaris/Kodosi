@@ -9,7 +9,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Completion, Runtime, Scope};
+use super::{Completion, Runtime, Scope, sharing::Origin};
 use crate::{
     Command, Error, Result,
     canvas::PipeEnds,
@@ -39,7 +39,7 @@ impl Unanswered {
 }
 
 pub(super) struct Kept {
-    session: Uuid,
+    pub(super) session: Uuid,
     key: String,
     consumer: Uuid,
     lifetime: CancellationToken,
@@ -189,6 +189,12 @@ impl Runtime {
             Delivery {
                 pipe,
                 chat: key == crate::chat::CHAT_PIPE,
+                gets_drafts: key == crate::chat::CHAT_PIPE
+                    && self
+                        .consumers
+                        .get(&consumer)
+                        .is_some_and(|joined| joined.origin == Origin::App),
+                conversation: None,
                 carrier,
                 scope: self.scope.clone(),
                 news: heard,
@@ -981,6 +987,9 @@ impl Video {
 struct Delivery {
     pipe: Uuid,
     chat: bool,
+    /// Only the app may see what a person has not sent.
+    gets_drafts: bool,
+    conversation: Option<String>,
     carrier: Carrier,
     scope: Scope,
     news: mpsc::UnboundedReceiver<News>,
@@ -1163,6 +1172,43 @@ impl Delivery {
                 .await
                 .is_ok();
         }
+        // Only this device writes into its message box.
+        if self.chat && frame.starts_with(br#"{"draft":"#) {
+            return true;
+        }
+        self.tell_draft(&frame).await && self.deliver(&frame).await
+    }
+
+    /// The unsent message of a conversation goes out before the first frame that names the conversation. The app never
+    /// has to wait for it, so nothing written meanwhile can replace it.
+    async fn tell_draft(&mut self, frame: &[u8]) -> bool {
+        let Some(named) = named_conversation(frame).filter(|_| self.gets_drafts) else {
+            return true;
+        };
+        if named == self.conversation.as_deref() {
+            return true;
+        }
+        self.conversation = named.map(str::to_owned);
+        let Some(key) = self.conversation.clone() else {
+            return true;
+        };
+        let (reply, draft) = oneshot::channel();
+        let named = SessionChange::ChatNamed {
+            pipe: self.pipe,
+            key: key.clone(),
+            reply,
+        };
+        if self.ended.send(named).await.is_err() {
+            return false;
+        }
+        let draft = draft.await.unwrap_or_default();
+        match serde_json::to_vec(&crate::chat::ChatFrame::Draft { key, draft }) {
+            Ok(frame) => self.deliver(&frame).await,
+            Err(_) => true,
+        }
+    }
+
+    async fn deliver(&mut self, frame: &[u8]) -> bool {
         let parts = frame.len().div_ceil(crate::canvas::PART_BYTES);
         for (index, part) in frame.chunks(crate::canvas::PART_BYTES).enumerate() {
             let sent = self
@@ -1213,6 +1259,18 @@ impl Delivery {
     async fn send(&self, value: Value) -> bool {
         self.carrier.send(&self.scope, value).await
     }
+}
+
+/// The conversation that a chat frame names, if it names one. JSON escapes the quotes inside a text, so only the field
+/// itself can match.
+fn named_conversation(frame: &[u8]) -> Option<Option<&str>> {
+    const FIELD: &[u8] = br#""draftKey":"#;
+    let at = frame.windows(FIELD.len()).position(|part| part == FIELD)?;
+    let Some(value) = frame[at + FIELD.len()..].strip_prefix(b"\"") else {
+        return Some(None);
+    };
+    let end = value.iter().position(|byte| *byte == b'"')?;
+    Some(std::str::from_utf8(&value[..end]).ok())
 }
 
 async fn next_frame(frames: &mut Option<(Uuid, mpsc::Receiver<Vec<u8>>)>) -> Option<Vec<u8>> {

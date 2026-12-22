@@ -213,8 +213,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         .onChange(of: takesKeys) { _, allowed in
             if !allowed { focused.wrappedValue = false }
         }
-        .onChange(of: chat.draftRestored) { _, restored in
-            if restored, chat.question == nil { selection = TextSelection(insertionPoint: chat.draft.endIndex) }
+        .onChange(of: chat.draftsRestored) {
+            if chat.question == nil { selection = TextSelection(insertionPoint: chat.draft.endIndex) }
         }
         .onChange(of: focused.wrappedValue) { _, active in
             guard active, continues else { return }

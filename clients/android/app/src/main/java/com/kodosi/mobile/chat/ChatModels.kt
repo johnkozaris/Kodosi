@@ -11,8 +11,16 @@ import kotlinx.serialization.json.JsonClassDiscriminator
 internal data class ChatFrame(
     val snapshot: ChatSnapshot? = null,
     val update: ChatUpdate? = null,
-    val answerRejected: String? = null
+    val answerRejected: String? = null,
+    val draft: StoredDraft? = null
 )
+
+/** The unsent message that this phone keeps for the conversation that the next frame names. */
+@Serializable
+internal data class StoredDraft(val key: String, val draft: Message) {
+    @Serializable
+    internal data class Message(val text: String, val literal: Boolean = false)
+}
 
 @Serializable
 data class ChatSnapshot(

@@ -429,12 +429,6 @@ void SessionChat::changeDraft(const QString& draft, bool literal, bool save)
 
 void SessionChat::saveDraft()
 {
-    if (const auto held = std::exchange(m_readingDraft, {}).fallback; !held.isEmpty()) {
-        // The message changed before its stored draft came. The words that waited for it join now, and that
-        // change saves both.
-        recoverReply(held);
-        return;
-    }
     const QJsonObject draft { { QStringLiteral("text"), m_draft }, { QStringLiteral("literal"), m_literalDraft } };
     storeDraft(m_draftKey, QStringLiteral("chat.saveDraft"), { { QStringLiteral("draft"), draft } });
 }
@@ -450,7 +444,7 @@ void SessionChat::storeDraft(const QString& key, const QString& operation, QJson
     (void)m_documents->commands().send(QJsonDocument(fields).toJson(QJsonDocument::Compact));
 }
 
-void SessionChat::followDraft(bool snapshot)
+void SessionChat::followDraft()
 {
     const auto key = text(m_chat->facts, "draftKey");
     const bool reset = m_destination != m_chat->destination;
@@ -465,67 +459,27 @@ void SessionChat::followDraft(bool snapshot)
         if (!m_draftKey.isEmpty()) {
             for (const auto& reply : replies) {
                 if (reply.unsent())
-                    recoverReply(reply.words);
+                    write(reply.words);
             }
         }
     }
-    if (key == m_draftKey) {
-        if (snapshot && m_documents && m_readingDraft.failed && m_draft.isEmpty() && !sendingCurrentDraft() && !attached())
-            readDraft();
+    if (key == m_draftKey)
         return;
+    const auto stored = std::exchange(m_storedDraft, {});
+    const auto kept = text(stored, "key") == key ? stored.value(QStringLiteral("draft")).toObject() : QJsonObject {};
+    const auto keptText = text(kept, "text");
+    const bool keptLiteral = kept.value(QStringLiteral("literal")).toBool();
+    auto next = keptText;
+    bool literal = keptLiteral;
+    if (m_draftKey.isEmpty() && !m_draft.isEmpty()) {
+        // What was begun before the chat knew its conversation joins the unsent message of that conversation.
+        next = joined(keptText, m_draft);
+        literal = keptText.isEmpty() ? m_literalDraft : next.trimmed().startsWith(u'/');
     }
-    if (!m_readingDraft.fallback.isEmpty())
-        storeDraft(m_draftKey, QStringLiteral("chat.appendDraft"), { { QStringLiteral("text"), m_readingDraft.fallback } });
-    m_readingDraft = {};
-    if (!m_draftKey.isEmpty()) {
-        m_draftKey.clear();
-        changeDraft({}, false, false);
-    }
-    if (key.isEmpty() || !m_documents)
-        return;
     m_draftKey = key;
-    if (!m_draft.isEmpty()) {
+    changeDraft(next, literal, false);
+    if (next != keptText || literal != keptLiteral)
         saveDraft();
-        return;
-    }
-    readDraft();
-}
-
-void SessionChat::readDraft()
-{
-    m_readingDraft.failed = false;
-    m_readingDraft.request = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
-    const QJsonObject command { { QStringLiteral("type"), QStringLiteral("chat.draft") },
-        { QStringLiteral("requestId"), m_readingDraft.request }, { QStringLiteral("sessionId"), m_sessionId },
-        { QStringLiteral("key"), m_draftKey } };
-    if (!m_documents->commands().send(QJsonDocument(command).toJson(QJsonDocument::Compact)))
-        finishDraft({});
-}
-
-void SessionChat::finishDraft(const QJsonObject& event)
-{
-    const auto pending = std::exchange(m_readingDraft, {});
-    const bool begun = sendingCurrentDraft() || attached();
-    // The stored draft is shown when nothing was begun here, and also when words are about to be saved over it.
-    if (m_draft.isEmpty() && (!begun || !pending.fallback.isEmpty())) {
-        m_readingDraft.failed = event.value(QStringLiteral("type")) != QStringLiteral("chat.result");
-        const auto draft = event.value(QStringLiteral("draft")).toObject();
-        if (!m_readingDraft.failed && !draft.isEmpty())
-            changeDraft(text(draft, "text"), draft.value(QStringLiteral("literal")).toBool(), false);
-    }
-    if (!pending.fallback.isEmpty())
-        recoverReply(pending.fallback);
-}
-
-void SessionChat::recoverReply(const QString& words)
-{
-    if (!m_readingDraft.request.isEmpty()) {
-        m_readingDraft.fallback = joined(m_readingDraft.fallback, words);
-        return;
-    }
-    // A draft that could not be read is not overwritten, so these words are kept without saving.
-    const auto next = joined(m_draft, words);
-    changeDraft(next, next.trimmed().startsWith(u'/'), !m_readingDraft.failed);
 }
 
 void SessionChat::write(const QString& words, bool replace)
@@ -681,10 +635,6 @@ void SessionChat::finishAlone(const bool sent)
 
 bool SessionChat::answered(const QJsonObject& event)
 {
-    if (!m_readingDraft.request.isEmpty() && event.value(QStringLiteral("requestId")).toString() == m_readingDraft.request) {
-        finishDraft(event);
-        return true;
-    }
     if (m_alone && !m_alone->request.isEmpty() && event.value(QStringLiteral("requestId")).toString() == m_alone->request) {
         finishAlone(event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result"));
         return true;
@@ -698,12 +648,9 @@ bool SessionChat::answered(const QJsonObject& event)
             const QJsonObject expected { { QStringLiteral("text"), sent.draft }, { QStringLiteral("literal"), sent.literal } };
             storeDraft(sent.draftKey, QStringLiteral("chat.saveDraft"),
                 { { QStringLiteral("expected"), expected }, { QStringLiteral("draft"), QJsonObject { { QStringLiteral("text"), QString() } } } });
-            if (sent.draftKey == m_draftKey) {
-                if (!m_readingDraft.request.isEmpty())
-                    readDraft();
-                else if (sent.draft == m_draft && sent.literal == m_literalDraft)
-                    changeDraft({}, false, false);
-            }
+            // That conversation can be open again, with the message in the box.
+            if (sent.draftKey == m_draftKey && sent.draft == m_draft && sent.literal == m_literalDraft)
+                changeDraft({}, false, false);
         }
         removePictureFiles(sent.pictures);
     } else if (accepted) {
@@ -730,8 +677,6 @@ bool SessionChat::answered(const QJsonObject& event)
 
 void SessionChat::abandonSend(const QString& reason)
 {
-    if (!m_readingDraft.request.isEmpty())
-        finishDraft({});
     finishAlone(false);
     if (!sending())
         return;
@@ -1001,7 +946,7 @@ void SessionChat::reconcileReplies(bool snapshot)
     // Words under a question that closed were never sent. They become the message.
     for (const auto& reply : previous) {
         if (reply.unsent() && !m_chat->asks.contains(reply.question))
-            recoverReply(reply.words);
+            write(reply.words);
     }
     for (const auto& value : std::as_const(m_chat->asks)) {
         const auto ask = value.toObject();
@@ -1273,6 +1218,10 @@ void SessionChat::receive(const QByteArray& frame)
         refreshQuestion();
         return;
     }
+    if (value.contains(QStringLiteral("draft"))) {
+        m_storedDraft = value.value(QStringLiteral("draft")).toObject();
+        return;
+    }
     if (value.contains(QStringLiteral("snapshot"))) {
         auto chat = snapshotFrom(value.value(QStringLiteral("snapshot")).toObject());
         if (!chat) {
@@ -1281,7 +1230,7 @@ void SessionChat::receive(const QByteArray& frame)
         }
         m_awaitsSnapshot = false;
         m_chat = std::move(chat);
-        followDraft(true);
+        followDraft();
         reconcileReplies(true);
         m_failure.clear();
         m_linked = true;

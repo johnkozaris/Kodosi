@@ -2,7 +2,6 @@ package com.kodosi.mobile.chat
 
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.runtime.snapshots.Snapshot
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
@@ -39,92 +38,51 @@ class ChatFrameTest {
         return RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
     }
 
+    /** Shows a conversation the way the runtime does: its unsent message comes first. */
+    private fun SessionChat.show(destination: String, key: String?, draft: String? = null, asking: Boolean = false) {
+        if (draft != null) receive("""{"draft":{"key":"$key","draft":{$draft}}}""".encodeToByteArray())
+        val named = key?.let { """"$it"""" }
+        val ask = if (asking) """{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}""" else ""
+        receive(
+            """{"snapshot":{"destination":"$destination","revision":1,"state":"idle",
+                "facts":{"draftKey":$named},"items":[],"asks":[$ask]}}""".encodeToByteArray()
+        )
+    }
+
     @Test
-    fun aClosingQuestionCannotOverwriteASavedMessageThatIsStillLoading() = runTest {
+    fun wordsFromBeforeTheChatWasOpenNeverReplaceItsUnsentMessage() = runTest {
         val sent = SentCommands()
         val chat = testChatStore(sent.sink, backgroundScope).chat("session")
-        fun show(asking: Boolean, key: String? = "ab") {
-            val ask = if (asking) """{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}""" else ""
-            val facts = key?.let { """"draftKey":"${it.repeat(32)}"""" }.orEmpty()
-            chat.receive(
-                """{"snapshot":{"destination":"same","revision":1,"state":"idle",
-                    "facts":{$facts},"items":[],"asks":[$ask]}}""".encodeToByteArray()
-            )
-            testScheduler.runCurrent()
-        }
-        val saved = """"draft":{"text":"/plan\n  later","literal":true}"""
-        show(true, key = null)
-        chat.field().setTextAndPlaceCursorAtEnd("Unfinished answer")
-        show(false)
-        assertEquals(listOf("chat.draft"), sent.types)
-        sent.reply("chat.draft", saved)
-        testScheduler.runCurrent()
-        show(true)
+        val first = "ab".repeat(32)
+        val second = "cd".repeat(32)
+        fun saved() = sent.last("chat.saveDraft").let { it.string("key") to (it["draft"] as JsonObject).string("text") }
         chat.write("from Notes")
-        assertTrue(chat.field().text.isEmpty())
-        show(false)
-        assertEquals("/plan\n  later Unfinished answer from Notes", chat.field().text.toString())
+        assertTrue(sent.types.isEmpty())
+        chat.show("one", first, """"text":"/plan\n  later","literal":true""")
+        assertEquals("/plan\n  later from Notes", chat.draft.text.toString())
         assertTrue(chat.literalDraft)
-        show(true, key = "cd")
-        chat.field().setTextAndPlaceCursorAtEnd("Keep these words")
-        show(false, key = "cd")
-        sent.reply("chat.draft")
-        testScheduler.runCurrent()
-        assertEquals("Keep these words", chat.field().text.toString())
-        show(false, key = "ef")
-        chat.draft.setTextAndPlaceCursorAtEnd("Newer")
-        sent.reply("chat.draft", saved)
-        testScheduler.runCurrent()
-        assertEquals("Newer", chat.draft.text.toString())
-        assertTrue(!chat.literalDraft)
-        show(true, key = "ad")
-        chat.field().setTextAndPlaceCursorAtEnd("/check first")
-        show(false, key = "ad")
-        val before = sent.types
-        val read = sent.last("chat.draft").string("requestId")
-        sent.sink.receive(answer("chat.error", read, "chat.draft", """"message":"Unavailable""""))
-        testScheduler.runCurrent()
-        assertEquals("/check first", chat.draft.text.toString())
-        assertTrue(chat.literalDraft)
-        assertEquals(before, sent.types)
+        assertEquals(first to "/plan\n  later from Notes", saved())
 
-        show(false, key = "fa")
-        val missing = sent.last("chat.draft").string("requestId")
-        sent.sink.receive(answer("chat.error", missing, "chat.draft", """"message":"Unavailable""""))
-        testScheduler.runCurrent()
-        show(false, key = "fa")
-        sent.reply("chat.draft", saved)
-        testScheduler.runCurrent()
-        assertEquals("/plan\n  later", chat.draft.text.toString())
-
-        // Words that wait for the stored draft are kept when a message is typed before it comes.
-        show(true, key = "ba")
+        // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
+        chat.show("one", first, asking = true)
         chat.field().setTextAndPlaceCursorAtEnd("Unfinished answer")
-        show(false, key = "ba")
-        chat.draft.setTextAndPlaceCursorAtEnd("Typed first")
-        // Nothing draws in this test, so the typed text is announced by hand.
-        Snapshot.sendApplyNotifications()
-        testScheduler.runCurrent()
-        assertEquals("Typed first Unfinished answer", chat.draft.text.toString())
-        sent.reply("chat.draft", saved)
-        testScheduler.runCurrent()
-        assertEquals("Typed first Unfinished answer", chat.draft.text.toString())
+        chat.show("rebuilt", first)
+        assertEquals("/plan\n  later from Notes Unfinished answer", chat.draft.text.toString())
 
-        val reset = """{"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}}"""
-        show(true, key = "bc")
-        chat.field().setTextAndPlaceCursorAtEnd("Still editing")
-        chat.receive(reset.encodeToByteArray())
-        sent.reply("chat.draft", saved)
-        testScheduler.runCurrent()
-        assertEquals("/plan\n  later Still editing", chat.field().text.toString())
-        show(true, key = "de")
-        chat.field().setTextAndPlaceCursorAtEnd("Only in the previous conversation")
-        chat.receive(reset.encodeToByteArray())
-        show(false, key = "ef")
-        val append = sent.last("chat.appendDraft")
-        assertEquals("de".repeat(32), append.string("key"))
-        assertEquals("Only in the previous conversation", append.string("text"))
-        assertTrue(chat.field().text.isEmpty() && "document.send" !in sent.types)
+        // A new conversation without a key starts empty and keeps what is written until its key comes.
+        chat.show("new", null)
+        assertEquals(first to "/plan\n  later from Notes Unfinished answer", saved())
+        assertTrue(chat.draft.text.isEmpty())
+        chat.draft.setTextAndPlaceCursorAtEnd("/compact")
+        chat.show("new", second, """"text":""""")
+        assertEquals("/compact", chat.draft.text.toString())
+        assertTrue(!chat.literalDraft)
+        assertEquals(second to "/compact", saved())
+
+        val before = sent.types
+        chat.show("one", first, """"text":"Stored"""")
+        assertEquals("Stored", chat.draft.text.toString())
+        assertEquals(before, sent.types)
     }
 
     @Test
@@ -133,26 +91,15 @@ class ChatFrameTest {
         val chat = openChat(sent)
         val first = "ab".repeat(32)
         val second = "cd".repeat(32)
-        fun show(destination: String, key: String) {
-            chat.receive(
-                """{"snapshot":{"destination":"$destination","revision":1,"state":"idle",
-                    "facts":{"draftKey":"$key"},"items":[]}}""".encodeToByteArray()
-            )
-            testScheduler.runCurrent()
-        }
-        show("one", first)
+        chat.show("one", first, """"text":"Write"""")
         val target = checkNotNull(chat.view.value.target)
-        show("reconnected", first)
+        chat.show("reconnected", first)
         assertTrue(!chat.submit(target))
         chat.keep("more", target)
-        assertTrue("chat.saveDraft" !in sent.types)
-        show("resumed", first)
-        sent.reply("chat.draft", """"draft":{"text":"Write"}""")
-        testScheduler.runCurrent()
         assertEquals("Write more", chat.draft.text.toString())
 
         val resumed = checkNotNull(chat.view.value.target)
-        show("two", second)
+        chat.show("two", second)
         chat.draft.setTextAndPlaceCursorAtEnd("Different conversation")
         chat.keep("Last words", resumed)
         val append = sent.last("chat.appendDraft")
@@ -357,19 +304,9 @@ class ChatFrameTest {
     fun aRestoredAttemptWaitsForItsConversationAndCannotReplaceAnotherStoredDraft() = runTest {
         val first = "ab".repeat(32)
         val second = "cd".repeat(32)
-        fun SessionChat.show(destination: String, key: String?) {
-            val facts = key?.let { """"draftKey":"$it"""" }.orEmpty()
-            receive(
-                """{"snapshot":{"destination":"$destination","revision":1,"state":"idle",
-                    "facts":{$facts},"items":[]}}""".encodeToByteArray()
-            )
-            testScheduler.runCurrent()
-        }
         val before = SentCommands()
         val original = openChat(before)
         original.show("one", first)
-        before.reply("chat.draft")
-        testScheduler.runCurrent()
         original.write("/private")
         assertTrue(original.submit(original.view.value.target))
         val id = before.last("chat.send").string("messageId")
@@ -381,14 +318,11 @@ class ChatFrameTest {
             val chat = openChat(sent)
             chat.restore(old)
             assertTrue(chat.draft.text.isEmpty() && chat.missingFiles.isEmpty())
-            chat.show("one", second)
-            assertEquals(second, sent.last("chat.draft").string("key"))
-            sent.reply("chat.draft", """"draft":{"text":"Keep this"}""")
-            testScheduler.runCurrent()
+            chat.show("one", second, """"text":"Keep this"""")
             assertEquals("Keep this", chat.draft.text.toString())
             assertTrue(chat.missingFiles.isEmpty())
             assertNull(chat.savedMessage())
-            assertEquals(listOf("document.open", "chat.draft"), sent.types)
+            assertEquals(listOf("document.open"), sent.types)
         }
 
         val sent = SentCommands()
@@ -401,15 +335,11 @@ class ChatFrameTest {
             """{"update":{"revision":2,"changes":[{"change":"facts","facts":{"draftKey":"$first"}}]}}"""
                 .encodeToByteArray()
         )
-        testScheduler.runCurrent()
-        sent.reply("chat.draft")
-        testScheduler.runCurrent()
         assertEquals("/private", resumed.draft.text.toString())
         assertTrue(resumed.submit(resumed.view.value.target))
         assertEquals(id, sent.last("chat.send").string("messageId"))
         assertTrue(sent.last("chat.send").flag("literal"))
-        resumed.show("another", second)
-        sent.reply("chat.draft", """"draft":{"text":"A newer draft"}""")
+        resumed.show("another", second, """"text":"A newer draft"""")
         sent.reply("chat.send")
         testScheduler.runCurrent()
         assertEquals("A newer draft", resumed.draft.text.toString())
@@ -417,10 +347,8 @@ class ChatFrameTest {
 
         val later = SentCommands()
         val edited = openChat(later)
-        edited.show("one", first)
+        edited.show("one", first, """"text":"After saving the screen"""")
         edited.restore(saved)
-        later.reply("chat.draft", """"draft":{"text":"After saving the screen"}""")
-        testScheduler.runCurrent()
         assertEquals("After saving the screen", edited.draft.text.toString())
         assertNull(edited.savedMessage())
 
@@ -429,11 +357,8 @@ class ChatFrameTest {
         reset.restore(saved.copy(draftKey = null))
         reset.show("one", null)
         assertEquals("/private", reset.draft.text.toString())
-        reset.show("two", second)
-        assertEquals(listOf("document.open", "chat.draft"), delayed.types)
-        delayed.reply("chat.draft", """"draft":{"text":"Other conversation"}""")
-        testScheduler.runCurrent()
-        assertEquals("Other conversation", reset.draft.text.toString())
+        reset.show("two", second, """"text":"Other conversation"""")
+        assertEquals(joinedWords("Other conversation", "/private"), reset.draft.text.toString())
         assertNull(reset.savedMessage())
     }
 

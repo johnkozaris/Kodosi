@@ -267,6 +267,11 @@ impl Codex {
         chat.change_facts(|facts| {
             *facts = ChatFacts {
                 agent: Some(Self::NAME.to_owned()),
+                // Codex usually still has the same thread open. Another one brings its own key.
+                draft_key: self
+                    .previous_thread
+                    .as_deref()
+                    .and_then(|id| super::draft_key(Self::NAME, id)),
                 ..ChatFacts::default()
             };
         });

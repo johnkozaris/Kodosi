@@ -521,7 +521,7 @@ mod tests {
             }
             if matches!(
                 object["type"].as_str(),
-                Some("chat.draft" | "chat.saveDraft" | "chat.appendDraft")
+                Some("chat.saveDraft" | "chat.appendDraft")
             ) {
                 object["key"] = json!("ab".repeat(32));
             }

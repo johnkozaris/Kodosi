@@ -198,16 +198,6 @@ impl Runtime {
             Command::DocumentClose { .. } => self.close_document(command)?,
             Command::ChatSend { .. } => self.send_to_chat(command)?,
             Command::ChatPicture { .. } => self.fetch_picture(command)?,
-            Command::ReadDraft {
-                session_id, key, ..
-            } => {
-                let key = self.draft_key(session_id, key)?;
-                let mut response = super::answer(command, Ok(()));
-                if let Some(draft) = self.drafts.get(&key) {
-                    response["draft"] = json!(draft);
-                }
-                self.emit(response);
-            }
             Command::SaveDraft {
                 session_id,
                 key,

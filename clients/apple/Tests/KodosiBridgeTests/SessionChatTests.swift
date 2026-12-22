@@ -40,110 +40,64 @@ final class SessionChatTests {
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
-    @Test func `a closing question cannot overwrite a saved message that is still loading`() throws {
-        func show(asking: Bool, key: String? = "ab") {
-            let ask = asking ? #"{"id":"a","body":{"kind":"plan","text":"Review","choices":["go"]}}"# : ""
-            let facts = key.map { #""draftKey":"\#(String(repeating: $0, count: 32))""# } ?? ""
-            chat.receive(Data("""
-            {"snapshot":{"destination":"same","revision":1,"state":"idle","facts":{\(facts)},"items":[],"asks":[\(ask)]}}
-            """.utf8))
+    /// Shows a conversation the way the runtime does: its unsent message comes first.
+    private func show(_ destination: String, key: String?, draft: [String: Any]? = nil, asking: Bool = false) throws {
+        if let key, let draft {
+            try chat.receive(JSONSerialization.data(withJSONObject: ["draft": ["key": key, "draft": draft] as [String: Any]]))
         }
-        func restore(_ text: String?) throws {
-            let read = try #require(log.take("chat.draft"))
-            var fields: [String: Any] = try ["requestId": #require(read["requestId"]), "operation": "chat.draft"]
-            if let text { fields["draft"] = ["text": text, "literal": true, "quote": "original"] as [String: Any] }
-            #expect(try commands.receive(documentEvent("chat.result", fields)) == .caller)
-        }
-        show(asking: true, key: nil)
-        chat.draft = "Unfinished answer"
-        chat.receive(Data("""
-        {"update":{"revision":2,"changes":[{"change":"asks","asks":[]},{"change":"facts","facts":{"draftKey":"\(String(repeating: "ab", count: 32))"}}]}}
-        """.utf8))
-        #expect(log.take("chat.saveDraft") == nil)
-        try restore("/plan\n  later")
-        show(asking: true)
-        #expect(chat.draft.isEmpty && !chat.unsent)
+        let ask: [String: Any] = ["id": "a", "body": ["kind": "plan", "text": "Review", "choices": ["go"]] as [String: Any]]
+        let snapshot: [String: Any] = [
+            "destination": destination, "revision": 1, "state": "idle", "facts": ["draftKey": key as Any? ?? NSNull()], "items": [],
+            "asks": asking ? [ask] : [],
+        ]
+        try chat.receive(JSONSerialization.data(withJSONObject: ["snapshot": snapshot]))
+    }
+
+    private func saved() throws -> (key: String, text: String)? {
+        guard let command = log.take("chat.saveDraft") else { return nil }
+        let draft = try #require(command["draft"] as? [String: Any])
+        return try (#require(command["key"] as? String), #require(draft["text"] as? String))
+    }
+
+    @Test func `words from before the chat was open never replace its unsent message`() throws {
+        let first = String(repeating: "ab", count: 32)
+        let second = String(repeating: "cd", count: 32)
         chat.write("from Notes")
-        #expect(chat.draft.isEmpty)
-        show(asking: false)
-        #expect(chat.draft == "/plan\n  later Unfinished answer from Notes" && chat.literalDraft && chat.quote == "original")
-        show(asking: true, key: "cd")
-        chat.draft = "Keep these words"
-        show(asking: false, key: "cd")
-        try restore(nil)
-        #expect(chat.draft == "Keep these words")
-        show(asking: false, key: "ef")
-        chat.draft = "Newer"
-        try restore("Older")
-        #expect(chat.draft == "Newer" && !chat.literalDraft && chat.quote == nil)
-        show(asking: true, key: "ad")
-        chat.draft = "/check first"
-        show(asking: false, key: "ad")
-        let read = try #require(log.take("chat.draft"))
-        let failed = try documentEvent("chat.error", ["requestId": #require(read["requestId"]), "operation": "chat.draft", "message": "Unavailable"])
-        #expect(commands.receive(failed) == .caller)
-        #expect(chat.draft == "/check first" && chat.literalDraft)
-        show(asking: true, key: "ad")
-        chat.draft = "before proceeding"
-        show(asking: false, key: "ad")
-        #expect(chat.draft == "/check first before proceeding")
-        while let saved = log.take("chat.saveDraft") {
-            #expect(saved["key"] as? String != String(repeating: "ad", count: 32))
-        }
+        #expect(try saved() == nil)
+        try show("one", key: first, draft: ["text": "/plan\n  later", "literal": true, "quote": "original"])
+        #expect(chat.draft == "/plan\n  later from Notes" && chat.literalDraft && chat.quote == "original")
+        let joined = try #require(try saved())
+        #expect(joined.key == first && joined.text == "/plan\n  later from Notes")
 
-        show(asking: false, key: "fa")
-        let missing = try #require(log.take("chat.draft"))
-        let unavailable = try documentEvent("chat.error", ["requestId": #require(missing["requestId"]), "operation": "chat.draft", "message": "Unavailable"])
-        #expect(commands.receive(unavailable) == .caller)
-        show(asking: false, key: "fa")
-        try restore("Before reconnect")
-        #expect(chat.draft == "Before reconnect")
-
-        // Words that wait for the stored draft are kept when a message is typed before it comes.
-        show(asking: true, key: "ba")
+        // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
+        try show("one", key: first, asking: true)
         chat.draft = "Unfinished answer"
-        show(asking: false, key: "ba")
-        chat.draft = "Typed first"
-        #expect(chat.draft == "Typed first Unfinished answer")
-        try restore("Older")
-        #expect(chat.draft == "Typed first Unfinished answer")
-        // A stored draft that they would be saved over is kept before them.
-        show(asking: true, key: "bc")
-        chat.draft = "Second answer"
-        try #require(chat.attachments.add(ChatDraftPicture(data: Data([1]), thumbnail: nil)))
-        show(asking: false, key: "bc")
-        try restore("Stored")
-        #expect(chat.draft == "Stored Second answer")
+        try show("rebuilt", key: first)
+        #expect(chat.draft == "/plan\n  later from Notes Unfinished answer")
+        #expect(try saved()?.key == first)
 
-        // A provider can rebuild the same conversation with a fresh destination.
-        show(asking: true, key: "bc")
-        chat.draft = "Still editing"
-        chat.receive(Data(#"{"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}}"#.utf8))
-        #expect(chat.draft == "Stored Second answer Still editing" && chat.quote == "original")
-        show(asking: true, key: "de")
-        chat.draft = "Only in the previous conversation"
-        chat.receive(Data(#"{"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}}"#.utf8))
-        show(asking: false, key: "ef")
-        let append = try #require(log.take("chat.appendDraft"))
-        #expect(append["key"] as? String == String(repeating: "de", count: 32))
-        #expect(append["text"] as? String == "Only in the previous conversation")
-        #expect(chat.draft.isEmpty && log.take("document.send") == nil)
+        // A new conversation without a key starts empty and keeps what is written until its key comes.
+        try show("new", key: nil)
+        #expect(chat.draft.isEmpty && chat.quote == nil)
+        chat.draft = "/compact"
+        try show("new", key: second, draft: ["text": ""])
+        #expect(chat.draft == "/compact" && !chat.literalDraft)
+        #expect(try saved()?.key == second)
+
+        try show("one", key: first, draft: ["text": "Stored"])
+        #expect(chat.draft == "Stored")
+        #expect(try saved() == nil && log.take("chat.send") == nil)
     }
 
     @Test func `an attachment belongs to the original conversation, including a late picker result`() throws {
-        func show(_ destination: String, key: String) {
-            chat.receive(Data("""
-            {"snapshot":{"destination":"\(destination)","revision":1,"state":"idle","facts":{"draftKey":"\(key)"},"items":[]}}
-            """.utf8))
-        }
         let first = String(repeating: "fa", count: 32)
-        show("initial", key: first)
+        try show("initial", key: first)
         let selected = chat.attachments
         let photo = ChatDraftPicture(data: Data([1]), thumbnail: nil)
         try #require(selected.add(photo))
-        show("renewed", key: first)
+        try show("renewed", key: first)
         #expect(chat.attachments.pictures == [photo])
-        show("other", key: String(repeating: "ba", count: 32))
+        try show("other", key: String(repeating: "ba", count: 32))
         #expect(!selected.add(photo))
         #expect(chat.attachments.isEmpty && !chat.sendable)
         #expect(log.take("chat.send") == nil)
@@ -152,27 +106,14 @@ final class SessionChatTests {
     @Test func `late dictation follows the original draft but never sends to a replacement destination`() throws {
         let first = String(repeating: "ab", count: 32)
         let second = String(repeating: "cd", count: 32)
-        func show(_ destination: String, key: String) {
-            chat.receive(Data("""
-            {"snapshot":{"destination":"\(destination)","revision":1,"state":"idle","facts":{"draftKey":"\(key)"},"items":[]}}
-            """.utf8))
-        }
-
-        show("one", key: first)
+        try show("one", key: first, draft: ["text": "Write"])
         let target = try #require(chat.replyTarget)
-        let read = try #require(log.take("chat.draft"))
-        show("reconnected", key: first)
+        try show("reconnected", key: first)
         chat.keepDictation("more", for: target)
-        #expect(log.take("chat.saveDraft") == nil)
-        show("resumed", key: first)
-        let answer = try documentEvent("chat.result", [
-            "requestId": #require(read["requestId"]), "operation": "chat.draft", "draft": ["text": "Write"],
-        ])
-        #expect(commands.receive(answer) == .caller)
         #expect(chat.draft == "Write more")
 
         let resumed = try #require(chat.replyTarget)
-        show("two", key: second)
+        try show("two", key: second)
         chat.draft = "Different conversation"
         chat.keepDictation("Last words", for: resumed)
         let append = try #require(log.take("chat.appendDraft"))
@@ -225,34 +166,21 @@ final class SessionChatTests {
     func `a late receipt never consumes the replacement editor or revives an accepted draft`(edit: Bool) async throws {
         try await open()
         let key = String(repeating: "ab", count: 32)
-        func show(_ destination: String, _ key: String) throws -> Any {
-            chat.receive(Data("""
-            {"snapshot":{"destination":"\(destination)","revision":1,"state":"idle","facts":{"draftKey":"\(key)"},"items":[]}}
-            """.utf8))
-            return try #require(log.take("chat.draft")?["requestId"])
-        }
-
-        _ = try show(UUIDv7.generate(), key)
+        try show(UUIDv7.generate(), key: key)
         chat.draft = "plan"
-        _ = log.take("chat.saveDraft")
         try #require(chat.submit())
         let sent = try await log.next("chat.send")
-        let other = try show(UUIDv7.generate(), String(repeating: "cd", count: 32))
-        let saved = try documentEvent("chat.result", ["requestId": other, "operation": "chat.draft", "draft": ["text": "Other"]])
-        #expect(commands.receive(saved) == .caller)
+        try show(UUIDv7.generate(), key: String(repeating: "cd", count: 32), draft: ["text": "Other"])
         #expect(chat.draft == "Other")
-        let pending = try show(UUIDv7.generate(), key)
-        if edit {
-            chat.draft = "planet"
-            _ = log.take("chat.saveDraft")
-        }
+        try show(UUIDv7.generate(), key: key, draft: ["text": "plan"])
+        #expect(chat.draft == "plan")
+        if edit { chat.draft = "planet" }
+        while log.take("chat.saveDraft") != nil {}
         let accepted = try documentEvent("chat.result", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
         #expect(commands.receive(accepted) == .caller)
         let clear = try await log.next("chat.saveDraft")
         #expect(clear["key"] as? String == key)
         #expect((clear["expected"] as? [String: Any])?["text"] as? String == "plan")
-        let outdated = try documentEvent("chat.result", ["requestId": pending, "operation": "chat.draft", "draft": ["text": "plan"]])
-        #expect(commands.receive(outdated) == .caller)
         #expect(chat.draft == (edit ? "planet" : ""))
     }
 

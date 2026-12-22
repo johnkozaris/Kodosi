@@ -136,11 +136,16 @@ struct OpenChat {
             { QStringLiteral("sequence"), sequence++ }, { QStringLiteral("more"), false },
             { QStringLiteral("data"), QString::fromLatin1(QJsonDocument(value).toJson(QJsonDocument::Compact).toBase64()) } });
     }
-    void conversation(QChar key, int destination)
+    /// Shows a conversation the way the runtime does: its unsent message comes first.
+    void conversation(QChar key, int destination, const QString& draft = {}, bool literal = false, const QJsonArray& asks = {})
     {
-        auto body = QJsonDocument::fromJson(snapshot(1, QStringLiteral("idle"), {})).object().value(QStringLiteral("snapshot")).toObject();
+        const auto name = key.isNull() ? QJsonValue() : QJsonValue(QString(64, key));
+        if (!draft.isEmpty())
+            frame({ { QStringLiteral("draft"), QJsonObject { { QStringLiteral("key"), name },
+                                                   { QStringLiteral("draft"), QJsonObject { { QStringLiteral("text"), draft }, { QStringLiteral("literal"), literal } } } } } });
+        auto body = QJsonDocument::fromJson(snapshot(1, QStringLiteral("idle"), {}, asks)).object().value(QStringLiteral("snapshot")).toObject();
         body.insert(QStringLiteral("destination"), test::id(destination));
-        body.insert(QStringLiteral("facts"), QJsonObject { { QStringLiteral("draftKey"), QString(64, key) } });
+        body.insert(QStringLiteral("facts"), QJsonObject { { QStringLiteral("draftKey"), name } });
         frame({ { QStringLiteral("snapshot"), body } });
     }
     void plan(const QString& words)
@@ -335,89 +340,46 @@ private slots:
         QCOMPARE(chat->draft(), QStringLiteral("Unsent"));
     }
 
-    void aClosingQuestionCannotOverwriteASavedMessageThatIsStillLoading()
+    void wordsFromBeforeTheChatWasOpenNeverReplaceItsUnsentMessage()
     {
         OpenChat open;
-        const auto show = [&open](bool asking, QChar key = u'a') {
-            const QJsonObject plan { { QStringLiteral("kind"), QStringLiteral("plan") }, { QStringLiteral("text"), QStringLiteral("Review") },
-                { QStringLiteral("choices"), QJsonArray { QStringLiteral("go") } } };
-            const QJsonObject ask { { QStringLiteral("id"), QStringLiteral("a") }, { QStringLiteral("body"), plan } };
-            auto frame = QJsonDocument::fromJson(snapshot(1, QStringLiteral("idle"), {}, asking ? QJsonArray { ask } : QJsonArray {}))
-                             .object().value(QStringLiteral("snapshot")).toObject();
-            frame.insert(QStringLiteral("facts"), QJsonObject { { QStringLiteral("draftKey"), QString(64, key) } });
-            open.frame({ { QStringLiteral("snapshot"), frame } });
+        const auto saved = [&open] {
+            const auto last = open.commands.of(QStringLiteral("chat.saveDraft")).last();
+            return QPair(last.value(QStringLiteral("key")).toString(),
+                last.value(QStringLiteral("draft")).toObject().value(QStringLiteral("text")).toString());
         };
-        const auto restore = [&open](const QString& text) {
-            const auto request = open.commands.of(QStringLiteral("chat.draft")).last();
-            open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.result") },
-                { QStringLiteral("requestId"), request.value(QStringLiteral("requestId")) },
-                { QStringLiteral("draft"), text.isEmpty() ? QJsonObject {} : QJsonObject { { QStringLiteral("text"), text }, { QStringLiteral("literal"), true } } } });
-        };
-        show(true);
-        open.chat->setDraft(QStringLiteral("Unfinished answer"));
-        show(false);
-        QVERIFY(open.commands.of(QStringLiteral("chat.saveDraft")).isEmpty());
-        QCOMPARE(open.commands.of(QStringLiteral("chat.draft")).size(), 1);
-        restore(QStringLiteral("/plan"));
-        show(true);
+        const QString first(64, u'a');
+        const QString second(64, u'b');
         open.chat->write(QStringLiteral("from Notes"));
-        QVERIFY(open.chat->draft().isEmpty());
-        show(false);
-        QCOMPARE(open.chat->draft(), QStringLiteral("/plan Unfinished answer from Notes"));
+        QVERIFY(open.commands.of(QStringLiteral("chat.saveDraft")).isEmpty());
+        open.conversation(u'a', 1, QStringLiteral("/plan\n  later"), true);
+        QCOMPARE(open.chat->draft(), QStringLiteral("/plan\n  later from Notes"));
         QVERIFY(open.chat->literalDraft());
-        show(true, u'b');
-        open.chat->setDraft(QStringLiteral("Keep these words"));
-        show(false, u'b');
-        restore({});
-        QCOMPARE(open.chat->draft(), QStringLiteral("Keep these words"));
-        show(false, u'c');
-        open.chat->setDraft(QStringLiteral("Newer"));
-        restore(QStringLiteral("Older"));
-        QCOMPARE(open.chat->draft(), QStringLiteral("Newer"));
-        QVERIFY(!open.chat->literalDraft());
-        show(true, u'd');
-        open.chat->setDraft(QStringLiteral("/check first"));
-        show(false, u'd');
-        const auto saves = open.commands.of(QStringLiteral("chat.saveDraft")).size();
-        const auto read = open.commands.of(QStringLiteral("chat.draft")).last();
-        open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.error") },
-            { QStringLiteral("requestId"), read.value(QStringLiteral("requestId")) } });
-        QCOMPARE(open.chat->draft(), QStringLiteral("/check first"));
-        QVERIFY(open.chat->literalDraft());
-        QCOMPARE(open.commands.of(QStringLiteral("chat.saveDraft")).size(), saves);
+        QCOMPARE(saved(), QPair(first, QStringLiteral("/plan\n  later from Notes")));
 
-        show(false, u'f');
-        const auto missing = open.commands.of(QStringLiteral("chat.draft")).last();
-        open.chats.apply({ { QStringLiteral("type"), QStringLiteral("chat.error") },
-            { QStringLiteral("requestId"), missing.value(QStringLiteral("requestId")) } });
-        show(false, u'f');
-        restore(QStringLiteral("Before reconnect"));
-        QCOMPARE(open.chat->draft(), QStringLiteral("Before reconnect"));
-
-        // Words that wait for the stored draft are kept when a message is typed before it comes.
-        show(true, u'e');
+        // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
+        const QJsonObject plan { { QStringLiteral("kind"), QStringLiteral("plan") }, { QStringLiteral("text"), QStringLiteral("Review") },
+            { QStringLiteral("choices"), QJsonArray { QStringLiteral("go") } } };
+        open.conversation(u'a', 1, {}, false, { QJsonObject { { QStringLiteral("id"), QStringLiteral("a") }, { QStringLiteral("body"), plan } } });
         open.chat->setDraft(QStringLiteral("Unfinished answer"));
-        show(false, u'e');
-        open.chat->setDraft(QStringLiteral("Typed first"));
-        QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
-        restore(QStringLiteral("Older"));
-        QCOMPARE(open.chat->draft(), QStringLiteral("Typed first Unfinished answer"));
+        open.conversation(u'a', 2);
+        QCOMPARE(open.chat->draft(), QStringLiteral("/plan\n  later from Notes Unfinished answer"));
+        QCOMPARE(saved().first, first);
 
-        const auto reset = QJsonDocument::fromJson(R"({"update":{"revision":2,"changes":[{"change":"reset","destination":"again"}]}})").object();
-        show(true, u'f');
-        open.chat->setDraft(QStringLiteral("Still editing"));
-        open.frame(reset);
-        restore(QStringLiteral("/plan"));
-        QCOMPARE(open.chat->draft(), QStringLiteral("/plan Still editing"));
-        show(true, u'a');
-        open.chat->setDraft(QStringLiteral("Only in the previous conversation"));
-        open.frame(reset);
-        show(false, u'b');
-        const auto appended = open.commands.of(QStringLiteral("chat.appendDraft"));
-        QCOMPARE(appended.size(), 1);
-        QCOMPARE(appended.first().value(QStringLiteral("key")).toString(), QString(64, u'a'));
-        QCOMPARE(appended.first().value(QStringLiteral("text")).toString(), QStringLiteral("Only in the previous conversation"));
-        QVERIFY(open.chat->draft().isEmpty() && open.commands.of(QStringLiteral("document.send")).isEmpty());
+        // A new conversation without a key starts empty and keeps what is written until its key comes.
+        open.conversation({}, 3);
+        QVERIFY(open.chat->draft().isEmpty());
+        open.chat->setDraft(QStringLiteral("/compact"));
+        open.conversation(u'b', 3);
+        QCOMPARE(open.chat->draft(), QStringLiteral("/compact"));
+        QVERIFY(!open.chat->literalDraft());
+        QCOMPARE(saved(), QPair(second, QStringLiteral("/compact")));
+
+        const auto saves = open.commands.of(QStringLiteral("chat.saveDraft")).size();
+        open.conversation(u'a', 1, QStringLiteral("Stored"));
+        QCOMPARE(open.chat->draft(), QStringLiteral("Stored"));
+        QCOMPARE(open.commands.of(QStringLiteral("chat.saveDraft")).size(), saves);
+        QVERIFY(open.commands.of(QStringLiteral("chat.send")).isEmpty());
     }
 
     void switchingConversationsDropsTheOldReadingPositionButKeepsTheDraft()

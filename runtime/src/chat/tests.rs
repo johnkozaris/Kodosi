@@ -769,6 +769,13 @@ fn reconnecting_only_keeps_messages_for_the_same_conversation() {
             play.agent.lost(&mut play.chat);
             play.agent.relinked(&mut play.chat);
             play.take(&hello(resume));
+            if resume == "first" {
+                assert_eq!(
+                    play.chat.facts().draft_key.as_ref(),
+                    Some(&key),
+                    "{name}: a device drops attached files when the key changes"
+                );
+            }
             if name == "codex" {
                 open_thread(&mut play, resume);
             } else if name == "antigravity" {
@@ -5897,7 +5904,7 @@ async fn answered_and_waiting(
                     .map(|queued| queued.text)
                     .collect();
             }
-            ChatFrame::Picture { .. } | ChatFrame::AnswerRejected(_) => {}
+            ChatFrame::Picture { .. } | ChatFrame::AnswerRejected(_) | ChatFrame::Draft { .. } => {}
         }
     }
     (heard, queued)

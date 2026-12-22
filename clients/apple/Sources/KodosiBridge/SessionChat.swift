@@ -74,11 +74,6 @@ public final class SessionChat {
         }
     }
 
-    private enum DraftRead {
-        case pending(UUID, fallback: String?)
-        case failed
-    }
-
     public private(set) var destination = ""
     public private(set) var loaded = false
     public private(set) var state = ChatState.away
@@ -95,8 +90,9 @@ public final class SessionChat {
     public private(set) var failure: String?
     private var replies: [Reply] = []
     @ObservationIgnored private var draftKey: String?
-    @ObservationIgnored private var readingDraft: DraftRead?
-    public private(set) var draftRestored = false
+    @ObservationIgnored private var stored: (key: String, message: Message)?
+    /// Counts the unsent messages that came back into the message box.
+    public private(set) var draftsRestored = 0
     private var message = Message()
 
     private var reply: Reply? {
@@ -355,7 +351,7 @@ public final class SessionChat {
                                            files: sentFiles.map(\.url), literal: literal)
                 attachments.sent(sentPictures, sentFiles)
                 guard attachments === self.attachments, sameDraft(as: target) else {
-                    acknowledge(submitted, for: target.draftKey)
+                    forget(submitted, of: target.draftKey)
                     return
                 }
                 draftMessage = nil
@@ -429,14 +425,10 @@ public final class SessionChat {
         if target.question != nil, target == replyTarget {
             draft = TalkWords.joined(draft, words)
         } else if sameDraft(as: target) {
-            recoverWords(words)
+            write(words, focus: false)
         } else if let key = target.draftKey {
-            appendDraft(words, to: key)
+            store?.draftCommands(for: self)?.send("chat.appendDraft", ["sessionId": .string(session), "key": .string(key), "text": .string(words)])
         }
-    }
-
-    private func appendDraft(_ words: String, to key: String) {
-        store?.draftCommands(for: self)?.send("chat.appendDraft", ["sessionId": .string(session), "key": .string(key), "text": .string(words)])
     }
 
     private func editMessage(_ value: Message) {
@@ -447,15 +439,6 @@ public final class SessionChat {
     }
 
     private func saveDraft() {
-        let waiting = readingDraft
-        readingDraft = nil
-        draftRestored = false
-        if case let .pending(_, held?) = waiting {
-            // The message changed before its stored draft came. The words that waited for it join now, and
-            // that change saves both.
-            write(held, focus: false)
-            return
-        }
         if let draftKey { save(message, for: draftKey) }
     }
 
@@ -466,17 +449,11 @@ public final class SessionChat {
         commands.send("chat.saveDraft", fields)
     }
 
-    private func acknowledge(_ submitted: Message, for key: String?) {
+    /// A message of an earlier conversation arrived. That conversation can be open again, with the message in the box.
+    private func forget(_ submitted: Message, of key: String?) {
         guard let key else { return }
         save(Message(), for: key, expected: submitted)
-        // The conversation may already be open again in a new editor.
-        guard key == draftKey else { return }
-        if case let .pending(_, fallback) = readingDraft {
-            readDraft(key, fallback: fallback)
-        } else if draftRestored, message == submitted {
-            message = Message()
-            draftRestored = false
-        }
+        if key == draftKey, message == submitted { message = Message() }
     }
 
     private func replaceAttachments() {
@@ -485,63 +462,22 @@ public final class SessionChat {
         draftMessage = nil
     }
 
-    private var messageBegun: Bool {
-        sendingAttachments === attachments || quote != nil || !attachments.isEmpty
-    }
-
-    private func followDraft(_ key: String?, snapshot: Bool = false) {
-        if key == draftKey {
-            guard snapshot, case .failed = readingDraft, message.text.isEmpty, !messageBegun else { return }
-        } else if let previous = draftKey {
-            if case let .pending(_, held?) = readingDraft { appendDraft(held, to: previous) }
-            readingDraft = nil
-            draftKey = nil
-            replaceAttachments()
-            draftRestored = false
-            message = Message()
-        }
-        guard let key else { return }
+    private func followDraft(_ key: String?) {
+        guard key != draftKey else { return }
+        // What was begun before the chat knew its conversation joins the unsent message of that conversation.
+        let begun = draftKey == nil ? message : Message()
+        if draftKey != nil { replaceAttachments() }
         draftKey = key
-        guard message.text.isEmpty, quote == nil else {
-            saveDraft()
-            return
+        let kept = stored?.key == key ? stored?.message ?? Message() : Message()
+        stored = nil
+        var next = kept.text.isEmpty ? begun : begun.text.isEmpty ? kept : kept.appending(begun.text)
+        next.quote = begun.quote ?? kept.quote
+        if message != next {
+            message = next
+            draftMessage = nil
         }
-        readDraft(key)
-    }
-
-    private func readDraft(_ key: String, fallback: String? = nil) {
-        guard let commands = store?.draftCommands(for: self) else { return }
-        let read = UUID()
-        readingDraft = .pending(read, fallback: fallback)
-        commands.request("chat.draft", ["sessionId": .string(session), "key": .string(key)]) { [weak self] result in
-            guard let self, case let .pending(id, fallback) = readingDraft, id == read else { return }
-            readingDraft = nil
-            // The stored draft is shown when nothing was begun here, and also when words are about to be saved over it.
-            if draftKey == key, message.text.isEmpty, !messageBegun || fallback != nil, store?.draftCommands(for: self) != nil {
-                if case let .success(event) = result, case let .object(value) = event.payload["draft"], let text = value["text"]?.stringValue {
-                    restoreDraft(Message(text: text, literal: value["literal"] == .bool(true), quote: quote ?? value["quote"]?.stringValue))
-                } else if case .failure = result {
-                    readingDraft = .failed
-                }
-            }
-            if let fallback { recoverWords(fallback) }
-        }
-    }
-
-    private func restoreDraft(_ value: Message) {
-        message = value
-        draftMessage = nil
-        draftRestored = true
-    }
-
-    private func recoverWords(_ words: String) {
-        switch readingDraft {
-        case let .pending(id, fallback): readingDraft = .pending(id, fallback: TalkWords.joined(fallback ?? "", words))
-        case .failed:
-            // Keep the words locally without overwriting a draft we couldn't read.
-            restoreDraft(message.appending(words))
-        case nil: write(words, focus: false)
-        }
+        if next != kept { saveDraft() }
+        if !kept.text.isEmpty { draftsRestored += 1 }
     }
 
     public func picture(_ picture: ChatPicture, small: Bool, filling pixels: CGSize? = nil) async -> CGImage? {
@@ -660,6 +596,8 @@ public final class SessionChat {
             show(snapshot)
             linked = true
             failure = nil
+        case let .draft(draft):
+            stored = (draft.key, Message(text: draft.draft.text, literal: draft.draft.literal == true, quote: draft.draft.quote))
         case let .answerRejected(id):
             guard !awaitsSnapshot, let reply = replies.first(where: { $0.ask.id == id }), reply.state == .sent else { return }
             reply.state = .unconfirmed
@@ -706,7 +644,7 @@ public final class SessionChat {
 
     private func updateQuestions(_ next: [ChatAsk], snapshot: Bool = false) {
         for reply in replies where !next.contains(reply.ask) {
-            if let words = reply.unsent { recoverWords(words) }
+            if let words = reply.unsent { write(words, focus: false) }
         }
         replies = next.map { ask in
             guard let kept = replies.first(where: { $0.ask == ask }) else { return Reply(ask) }
@@ -717,7 +655,7 @@ public final class SessionChat {
 
     private func show(_ snapshot: ChatSnapshot) {
         changeDestination(snapshot.destination)
-        followDraft(snapshot.facts.draftKey, snapshot: true)
+        followDraft(snapshot.facts.draftKey)
         updateQuestions(snapshot.asks, snapshot: true)
         revision = snapshot.revision
         put(\.loaded, true)

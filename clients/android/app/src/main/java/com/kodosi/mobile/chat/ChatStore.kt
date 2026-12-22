@@ -14,7 +14,6 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.serialization.json.JsonObject
 
 /** The chats of the sessions this device lists. A session has one chat, kept while the session is listed. */
 class ChatStore(
@@ -54,9 +53,6 @@ class ChatStore(
     internal fun releaseIdleHistory() {
         chats.values.forEach(SessionChat::releaseIdleHistory)
     }
-
-    internal suspend fun draft(session: String, key: String): JsonObject? =
-        commands.request("chat.draft", fields("sessionId" to session, "key" to key))["draft"] as? JsonObject
 
     internal fun saveDraft(session: String, key: String, text: String, literal: Boolean) {
         commands.send(

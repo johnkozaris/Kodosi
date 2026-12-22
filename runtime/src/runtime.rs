@@ -4546,6 +4546,9 @@ impl Runtime {
                 attempt,
                 part,
             } => self.picture_arrived(pipe, attempt, part),
+            SessionChange::ChatNamed { pipe, key, reply } => {
+                drop(reply.send(self.unsent_message(pipe, &key)));
+            }
             SessionChange::RemoteRoute {
                 id,
                 incarnation,

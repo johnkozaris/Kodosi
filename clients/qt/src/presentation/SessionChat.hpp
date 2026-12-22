@@ -216,11 +216,6 @@ private:
 
         [[nodiscard]] bool unsent() const { return words != submitted && !words.trimmed().isEmpty(); }
     };
-    struct DraftRead {
-        QString request;
-        QString fallback;
-        bool failed = false;
-    };
     struct Sent {
         quint64 draftVersion = 0;
         QString request;
@@ -243,10 +238,7 @@ private:
     [[nodiscard]] bool grows(const QJsonArray& changes) const;
     void flushText();
     void changeDraft(const QString& draft, bool literal, bool save = true);
-    void followDraft(bool snapshot = false);
-    void readDraft();
-    void finishDraft(const QJsonObject& event);
-    void recoverReply(const QString& words);
+    void followDraft();
     void saveDraft();
     bool sendingCurrentDraft() const { return sending() && m_sent.draftVersion == m_draftVersion; }
     void storeDraft(const QString& key, const QString& operation, QJsonObject fields);
@@ -296,7 +288,8 @@ private:
     qsizetype m_current = 0;
     quint64 m_draftVersion = 0;
     QString m_draftKey;
-    DraftRead m_readingDraft;
+    /// The unsent message that this computer keeps for the conversation that the next frame names.
+    QJsonObject m_storedDraft;
     QString m_draft;
     bool m_literalDraft = false;
     QString m_message;

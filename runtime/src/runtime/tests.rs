@@ -902,7 +902,11 @@ fn as_client(runtime: &Runtime, command: Command) -> CommandEnvelope {
 }
 
 fn open_pipe(runtime: &mut Runtime, session: Uuid, key: &str) -> OpenDocument {
-    let (consumer, lifetime) = (Uuid::now_v7(), CancellationToken::new());
+    open_pipe_as(runtime, session, key, Origin::App)
+}
+
+fn open_pipe_as(runtime: &mut Runtime, session: Uuid, key: &str, origin: Origin) -> OpenDocument {
+    let (consumer, lifetime) = joined(runtime, origin);
     let (own, events) = mpsc::channel(64);
     runtime.direct.insert(consumer, own);
     let pipe = Uuid::now_v7();
@@ -916,7 +920,7 @@ fn open_pipe(runtime: &mut Runtime, session: Uuid, key: &str) -> OpenDocument {
         &as_client(runtime, open),
         consumer,
         lifetime.clone(),
-        Origin::App,
+        origin,
     );
     OpenDocument {
         pipe,
@@ -2480,83 +2484,106 @@ fn heard_by(events: &mut broadcast::Receiver<Event>) -> Vec<(Option<Uuid>, Value
         .collect()
 }
 
+async fn chat_frame(chat: &mut OpenDocument) -> Value {
+    use base64::Engine as _;
+    let event = serde_json::to_value(heard(chat).await).unwrap();
+    assert_eq!(event["type"], "document.frame");
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(event["data"].as_str().unwrap())
+        .unwrap();
+    serde_json::from_slice(&data).unwrap()
+}
+
 #[tokio::test]
-async fn only_the_app_that_asks_for_its_chat_draft_can_read_it() {
-    let (mut runtime, _root) = registry_fixture();
-    let id = Uuid::now_v7();
-    let session_id = id.to_string();
-    runtime.remotes.insert(id, session(&session_id, json!({})));
-    let key = crate::hex::sha256_hex(b"conversation");
-    let mut events = runtime.events.subscribe();
-    let (app, lifetime) = joined(&mut runtime, Origin::App);
-    let save = |text: &str| Command::SaveDraft {
-        request_id: Uuid::now_v7().to_string(),
-        session_id: session_id.clone(),
-        key: key.clone(),
-        expected: None,
-        draft: crate::protocol::ChatDraft {
+async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
+    for origin in [Origin::App, Origin::Command, Origin::Device] {
+        let (mut runtime, _root) = registry_fixture();
+        let mut changes = changes_of(&mut runtime);
+        let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
+        let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
+        let mut chat = open_pipe_as(&mut runtime, remote.id, crate::chat::CHAT_PIPE, origin);
+        attempt_finished(&mut runtime).await;
+        let frames = pipe_opened(&mut requests).await;
+        assert_eq!(heard(&mut chat).await.event.kind(), "document.opened");
+
+        let session_id = remote.id.to_string();
+        let [first, second] = [&b"first"[..], b"second"].map(crate::hex::sha256_hex);
+        let save = |key: &str, text: &str| Command::SaveDraft {
+            request_id: Uuid::now_v7().to_string(),
+            session_id: session_id.clone(),
+            key: key.to_owned(),
+            expected: None,
+            draft: crate::protocol::ChatDraft {
+                text: text.to_owned(),
+                literal: true,
+                quote: Some("Original".into()),
+            },
+        };
+        let append = |text: &str| Command::AppendDraft {
+            request_id: Uuid::now_v7().to_string(),
+            session_id: session_id.clone(),
+            key: first.clone(),
             text: text.to_owned(),
-            literal: true,
-            quote: Some("Original".into()),
-        },
-    };
-    let append = |text: &str| Command::AppendDraft {
-        request_id: Uuid::now_v7().to_string(),
-        session_id: session_id.clone(),
-        key: key.clone(),
-        text: text.to_owned(),
-    };
-    let read = || Command::ReadDraft {
-        request_id: Uuid::now_v7().to_string(),
-        session_id: session_id.clone(),
-        key: key.clone(),
-    };
-    runtime.command(
-        &as_client(&runtime, save("/review\n  later")),
-        app,
-        lifetime.clone(),
-        Origin::App,
-    );
-    runtime.command(
-        &as_client(&runtime, append("Last words")),
-        app,
-        lifetime.clone(),
-        Origin::App,
-    );
-    assert!(heard_by(&mut events).is_empty());
-    for origin in [Origin::Command, Origin::Device] {
-        let (other, live) = joined(&mut runtime, origin);
-        runtime.command(
-            &as_client(&runtime, save("changed")),
-            other,
-            live.clone(),
-            origin,
-        );
-        runtime.command(
-            &as_client(&runtime, append("from outside")),
-            other,
-            live.clone(),
-            origin,
-        );
-        runtime.command(&as_client(&runtime, read()), other, live, origin);
-        let heard = heard_by(&mut events);
-        assert_eq!(heard.len(), 1);
-        assert_eq!(heard[0].1["type"], "chat.error");
-        assert!(heard[0].1.get("draft").is_none());
+        };
+        let (app, live) = joined(&mut runtime, Origin::App);
+        for command in [save(&first, "/review\n  later"), append("Last words")] {
+            runtime.command(
+                &as_client(&runtime, command),
+                app,
+                live.clone(),
+                Origin::App,
+            );
+        }
+        if origin != Origin::App {
+            for command in [save(&first, "changed"), append("from outside")] {
+                let (consumer, lifetime) = (chat.consumer, chat.lifetime.clone());
+                runtime.command(&as_client(&runtime, command), consumer, lifetime, origin);
+            }
+            while let Ok(event) = chat.events.try_recv() {
+                assert_eq!(event.event.kind(), "chat.error");
+            }
+        }
+
+        let names = |key: Option<&str>| json!({"update":{"revision":1,"changes":[{"kind":"facts","facts":{"draftKey":key}}]}});
+        // The words of a conversation, and the session's computer, cannot ask for a draft or write one.
+        let says = json!({"update":{"text":names(Some(&second)).to_string()}});
+        let fakes = json!({"draft":{"key":first,"draft":{"text":"from the host"}}});
+        for (frame, draft) in [
+            (
+                names(Some(&first)),
+                Some((&first, "/review\n  later\nLast words")),
+            ),
+            (names(Some(&first)), None),
+            (says, None),
+            (names(None), None),
+            (
+                names(Some(&first)),
+                Some((&first, "/review\n  later\nLast words")),
+            ),
+            (names(Some(&second)), Some((&second, ""))),
+        ] {
+            for sent in [&fakes, &frame] {
+                frames
+                    .send(serde_json::to_vec(sent).unwrap())
+                    .await
+                    .unwrap();
+            }
+            if let Some((key, text)) = draft.filter(|_| origin == Origin::App) {
+                let named = changes.recv().await.unwrap();
+                assert!(matches!(named, SessionChange::ChatNamed { .. }));
+                runtime.change(named);
+                let told = chat_frame(&mut chat).await;
+                assert_eq!(told["draft"]["key"], **key);
+                assert_eq!(told["draft"]["draft"]["text"], text);
+                assert_eq!(
+                    told["draft"]["draft"]["quote"].is_string(),
+                    !text.is_empty()
+                );
+            }
+            assert_eq!(chat_frame(&mut chat).await, frame);
+        }
+        assert!(changes.try_recv().is_err());
     }
-    runtime.command(
-        &as_client(&runtime, read()),
-        app,
-        lifetime.clone(),
-        Origin::App,
-    );
-    let heard = heard_by(&mut events);
-    assert_eq!(heard.len(), 1);
-    assert_eq!(heard[0].0, Some(app));
-    assert_eq!(
-        heard[0].1["draft"],
-        json!({"text":"/review\n  later\nLast words","literal":true,"quote":"Original"})
-    );
 }
 
 #[cfg(feature = "host")]
