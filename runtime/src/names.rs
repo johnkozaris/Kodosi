@@ -1,5 +1,9 @@
-use std::collections::{HashSet, VecDeque};
-use std::ops::Range;
+//! Names that Kodosi makes up, and the names that a text mentions.
+
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+};
 
 const ADJECTIVES: [&str; 55] = [
     "Amber", "Arctic", "Azure", "Brass", "Bronze", "Cedar", "Cobalt", "Copper", "Coral", "Crimson",
@@ -90,25 +94,14 @@ pub(crate) fn mentions<'a>(
     MentionNames::indexed(names).find(text)
 }
 
-const ROOT: usize = 0;
-
-#[derive(Clone, Copy)]
-enum Target {
-    Unique(usize),
-    Ambiguous,
-}
-
-pub(crate) struct MentionNames {
-    nodes: Vec<End>,
-}
+/// The names that a text can mention, as a tree of their letters. The first node is its root.
+pub(crate) struct MentionNames(Vec<Node>);
 
 #[derive(Default)]
-struct End {
-    next: Vec<([char; 3], usize)>,
-    fail: usize,
-    shorter: Option<usize>,
-    signs: usize,
-    name: Option<Target>,
+struct Node {
+    next: HashMap<[char; 3], usize>,
+    /// The place of the name that ends here, or no place when several names are the same.
+    name: Option<Option<usize>>,
 }
 
 impl MentionNames {
@@ -118,116 +111,57 @@ impl MentionNames {
     }
 
     fn indexed<'a>(names: impl Iterator<Item = (usize, &'a str)>) -> Self {
-        let mut nodes = vec![End::default()];
+        let mut nodes = vec![Node::default()];
         for (place, name) in names {
-            let mut at = ROOT;
-            for sign in name.chars().rev() {
-                let sign = lower(sign);
-                at = match nodes[at]
-                    .next
-                    .binary_search_by_key(&sign, |(next, _)| *next)
-                {
-                    Ok(found) => nodes[at].next[found].1,
-                    Err(slot) => {
-                        let added = nodes.len();
-                        let signs = nodes[at].signs + 1;
-                        nodes.push(End {
-                            signs,
-                            ..End::default()
-                        });
-                        nodes[at].next.insert(slot, (sign, added));
-                        added
-                    }
-                };
+            let mut at = 0;
+            for letter in name.chars() {
+                let added = nodes.len();
+                at = *nodes[at].next.entry(lower(letter)).or_insert(added);
+                if at == added {
+                    nodes.push(Node::default());
+                }
             }
-            if at != ROOT {
-                nodes[at].name = Some(match nodes[at].name {
-                    None => Target::Unique(place),
-                    Some(Target::Unique(known)) if known == place => Target::Unique(place),
-                    Some(_) => Target::Ambiguous,
-                });
+            let known = nodes[at].name.replace(Some(place));
+            if known.is_some_and(|known| known != Some(place)) {
+                nodes[at].name = Some(None);
             }
         }
-        let mut waiting: VecDeque<usize> = nodes[ROOT].next.iter().map(|(_, next)| *next).collect();
-        while let Some(at) = waiting.pop_front() {
-            let fail = nodes[at].fail;
-            nodes[at].shorter = nodes[fail].name.map(|_| fail).or(nodes[fail].shorter);
-            for index in 0..nodes[at].next.len() {
-                let (sign, next) = nodes[at].next[index];
-                let mut back = fail;
-                nodes[next].fail = loop {
-                    if let Some(found) = step(&nodes, back, sign) {
-                        break found;
-                    }
-                    if back == ROOT {
-                        break ROOT;
-                    }
-                    back = nodes[back].fail;
-                };
-                waiting.push_back(next);
-            }
-        }
-        Self { nodes }
+        Self(nodes)
     }
 
     pub(crate) fn find(&self, text: &str) -> Vec<(Range<usize>, usize)> {
         let mut found = Vec::new();
-        let signs: Vec<char> = text.chars().collect();
-        let words: Vec<bool> = signs.iter().copied().map(in_a_word).collect();
-        let starts_mention =
-            |at: usize| at > 0 && signs[at - 1] == '@' && (at < 2 || !words[at - 2]);
-        if !(1..signs.len()).any(starts_mention) {
-            return found;
-        }
-        let bounds: Vec<usize> = text
-            .char_indices()
-            .map(|(at, _)| at)
-            .chain([text.len()])
-            .collect();
-        let mut node = ROOT;
-        for at in (0..signs.len()).rev() {
-            node = self.after(node, lower(signs[at]));
-            if !starts_mention(at) {
-                continue;
+        let mut after_word = false;
+        for (at, letter) in text.char_indices() {
+            if letter == '@'
+                && !after_word
+                && let Some((length, Some(place))) = self.longest(&text[at + 1..])
+            {
+                found.push((at..at + 1 + length, place));
             }
-            let mut here = self.nodes[node]
-                .name
-                .map(|_| node)
-                .or(self.nodes[node].shorter);
-            while let Some(place) = here {
-                let end = &self.nodes[place];
-                let after = at + end.signs;
-                if after == signs.len() || !words[after] {
-                    if let Some(Target::Unique(index)) = end.name {
-                        found.push((bounds[at - 1]..bounds[after], index));
-                    }
-                    break;
-                }
-                here = end.shorter;
-            }
+            after_word = in_a_word(letter);
         }
-        found.reverse();
         found
     }
 
-    fn after(&self, mut at: usize, sign: [char; 3]) -> usize {
-        loop {
-            if let Some(next) = step(&self.nodes, at, sign) {
-                return next;
+    /// The longest name that these words start with and that ends where one of them ends.
+    fn longest(&self, words: &str) -> Option<(usize, Option<usize>)> {
+        let mut found = None;
+        let mut node = &self.0[0];
+        let mut letters = words.char_indices().peekable();
+        while let Some((_, letter)) = letters.next()
+            && let Some(next) = node.next.get(&lower(letter))
+        {
+            node = &self.0[*next];
+            let after = letters.peek();
+            if let Some(name) = node.name
+                && after.is_none_or(|(_, letter)| !in_a_word(*letter))
+            {
+                found = Some((after.map_or(words.len(), |(at, _)| *at), name));
             }
-            if at == ROOT {
-                return ROOT;
-            }
-            at = self.nodes[at].fail;
         }
+        found
     }
-}
-
-fn step(nodes: &[End], at: usize, sign: [char; 3]) -> Option<usize> {
-    let next = &nodes[at].next;
-    next.binary_search_by_key(&sign, |(next, _)| *next)
-        .ok()
-        .map(|found| next[found].1)
 }
 
 fn lower(sign: char) -> [char; 3] {

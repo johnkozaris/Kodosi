@@ -56,7 +56,7 @@ pub(super) async fn end_left_servers(folder: &Path) {
             continue;
         }
         if let Ok(stream) = kodosi_os::ipc::connect_file(&socket).await
-            && let Some(server) = stream.peer_pid()
+            && let Some(server) = kodosi_os::ipc::peer_pid(&stream)
         {
             drop(stream);
             tracing::info!(server, "a server of Codex that an earlier host left ends");
@@ -123,7 +123,7 @@ async fn session(
     pictures: Option<Arc<Cache>>,
     stop: &CancellationToken,
 ) {
-    let Some(start) = first.peer_pid().and_then(kodosi_pty::process_start) else {
+    let Some(start) = kodosi_os::ipc::peer_pid(&first).and_then(kodosi_pty::process_start) else {
         return;
     };
     let server = tokio::select! {
