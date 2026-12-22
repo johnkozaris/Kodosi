@@ -11,7 +11,9 @@ use uuid::Uuid;
 use super::{
     device_cert::{DeviceCertificate, verify_certificate},
     signed_device_list::{SignedDeviceList, verify_signed_device_list},
-    wire_codec::MAX_DEVICE_CERTIFICATE_BODY_LEN,
+    wire_codec::{
+        MAX_DEVICE_CERTIFICATE_BODY_LEN, MAX_SIGNED_DEVICE_LIST_BODY_LEN, ML_DSA_65_SIGNATURE_LEN,
+    },
 };
 use crate::network::{Error, Result, invalid, untrusted};
 use kodosi_os::fs::write_private;
@@ -252,8 +254,8 @@ impl Pins {
         {
             return Err(invalid("Identity bundle is incomplete."));
         }
-        let list_body = decode(&bundle.device_list.body, 527_432)?;
-        let list_signature = decode(&bundle.device_list.signature, 3309)?;
+        let list_body = decode(&bundle.device_list.body, MAX_SIGNED_DEVICE_LIST_BODY_LEN)?;
+        let list_signature = decode(&bundle.device_list.signature, ML_DSA_65_SIGNATURE_LEN)?;
         let list = SignedDeviceList::parse_body(&list_body)?;
         if list.user_id != bundle.user_id {
             return Err(invalid("Device list belongs to another account."));
@@ -286,7 +288,10 @@ impl Pins {
                 ));
             }
             if list.generation > pin.generation {
-                let previous = SignedDeviceList::parse_body(&decode(&pin.list_body, 527_432)?)?;
+                let previous = SignedDeviceList::parse_body(&decode(
+                    &pin.list_body,
+                    MAX_SIGNED_DEVICE_LIST_BODY_LEN,
+                )?)?;
                 if list.issued_at_ms <= previous.issued_at_ms {
                     return Err(untrusted("Device list issuance did not advance."));
                 }
@@ -437,7 +442,10 @@ impl Pins {
             }
             verify_certificate(
                 body,
-                &decode(&certificates[device_id].certificate_signature, 3309)?,
+                &decode(
+                    &certificates[device_id].certificate_signature,
+                    ML_DSA_65_SIGNATURE_LEN,
+                )?,
                 &signer.sig_public_key,
             )?;
             validate_bootstrap_chain(device_id, &bodies)?;

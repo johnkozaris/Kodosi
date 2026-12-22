@@ -1,8 +1,8 @@
 use aws_lc_rs::signature::PqdsaKeyPair;
 
 use super::wire_codec::{
-    LpReader, LpWriter, MAX_SIGNED_DEVICE_LIST_BODY_LEN, ML_DSA_65_SIGNATURE_LEN, decode_expiry,
-    encode_expiry, validate_canonical_device_id, validate_canonical_user_id, validate_timestamps,
+    LpReader, LpWriter, MAX_SIGNED_DEVICE_LIST_BODY_LEN, decode_expiry, encode_expiry,
+    validate_canonical_device_id, validate_canonical_user_id, validate_timestamps,
 };
 use crate::network::{Error, Result, crypto};
 const DEVICE_LIST_V1: &[u8] = b"kodosi-device-list-v1";
@@ -269,18 +269,7 @@ pub(crate) fn verify_signed_device_list(
 fn sign_list(list: &SignedDeviceList, signer: &PqdsaKeyPair) -> Result<SignedDeviceListEnvelope> {
     let body_bytes = list.serialize_body()?;
     SignedDeviceList::parse_body(&body_bytes)?;
-    let mut payload = Vec::with_capacity(DEVICE_LIST_V1.len() + body_bytes.len());
-    payload.extend_from_slice(DEVICE_LIST_V1);
-    payload.extend_from_slice(&body_bytes);
-
-    let mut signature = vec![0u8; ML_DSA_65_SIGNATURE_LEN];
-    let sig_len = signer
-        .sign(&payload, &mut signature)
-        .map_err(|_| Error::Invalid {
-            reason: "device list signing failed".to_owned(),
-        })?;
-    signature.truncate(sig_len);
-
+    let signature = crypto::sign(signer, &[DEVICE_LIST_V1, &body_bytes].concat())?;
     Ok(SignedDeviceListEnvelope {
         body_bytes,
         signature,

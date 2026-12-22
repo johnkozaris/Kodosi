@@ -8,7 +8,10 @@ use std::{
 };
 
 use super::{link, route, wire::Frame};
-use crate::network::{Error, Result, invalid, untrusted};
+use crate::{
+    identity::ML_DSA_65_PUBLIC_KEY_LEN,
+    network::{Error, Result, invalid, untrusted},
+};
 use bytes::Bytes;
 use rustls::{
     ClientConfig, ClientConnection, Connection, DigitallySignedStruct, HandshakeKind,
@@ -43,7 +46,6 @@ const MESSAGE_BYTES: usize = 64 * 1024 - link::PIPE_ID - route::DATA_HEADER;
 const MAX_RECEIVED_BYTES: usize = 128 * 1024;
 const KEY_FRAMES: u64 = 1 << 24;
 const KEY_AGE: Duration = Duration::from_hours(1);
-const DEVICE_KEY_BYTES: usize = 1952;
 const RESUMABLE_HOSTS: usize = 256;
 #[cfg(any(feature = "host", test))]
 const RESUMABLE_VIEWS: usize = 1024;
@@ -195,10 +197,10 @@ pub(super) fn device_key(presented: Option<&CertificateDer<'_>>) -> Result<Vec<u
     let info = presented
         .ok_or_else(|| Error::Trust(text!("The other device did not prove its key.")))?
         .as_ref();
-    if info.len() <= DEVICE_KEY_BYTES {
+    if info.len() <= ML_DSA_65_PUBLIC_KEY_LEN {
         return Err(untrusted("The other device key is not valid."));
     }
-    Ok(info[info.len() - DEVICE_KEY_BYTES..].to_vec())
+    Ok(info[info.len() - ML_DSA_65_PUBLIC_KEY_LEN..].to_vec())
 }
 
 impl<T: Transport> Channel<T> {

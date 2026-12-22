@@ -6,9 +6,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::{Result, invalid};
-use crate::identity::LpWriter;
-
-const SIGNATURE_BYTES: usize = 3309;
+use crate::identity::{LpWriter, ML_DSA_65_SIGNATURE_LEN};
 
 pub(crate) fn signed_fields(domain: &[u8], fields: &[&[u8]]) -> Result<Vec<u8>> {
     let mut writer = LpWriter::new("signed field");
@@ -67,7 +65,7 @@ pub(crate) fn open(
 }
 
 pub(crate) fn sign(key: &PqdsaKeyPair, preimage: &[u8]) -> Result<Vec<u8>> {
-    let mut signature = vec![0; SIGNATURE_BYTES];
+    let mut signature = vec![0; ML_DSA_65_SIGNATURE_LEN];
     let len = key
         .sign(preimage, &mut signature)
         .map_err(|_| invalid("Device signature failed."))?;

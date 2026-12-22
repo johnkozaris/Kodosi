@@ -2,8 +2,8 @@ use aws_lc_rs::signature::{KeyPair, PqdsaKeyPair};
 
 use super::wire_codec::{
     DEVICE_LABEL_MAX_UTF16_CODE_UNITS, LpReader, LpWriter, MAX_DEVICE_CERTIFICATE_BODY_LEN,
-    ML_DSA_65_PUBLIC_KEY_LEN, ML_DSA_65_SIGNATURE_LEN, decode_expiry, encode_expiry,
-    validate_canonical_device_id, validate_canonical_user_id, validate_timestamps,
+    ML_DSA_65_PUBLIC_KEY_LEN, decode_expiry, encode_expiry, validate_canonical_device_id,
+    validate_canonical_user_id, validate_timestamps,
 };
 use crate::network::{Error, Result, crypto};
 const DEVICE_CERT_V3: &[u8] = b"kodosi-device-cert-v3";
@@ -169,18 +169,7 @@ fn sign_certificate(
     signer: &PqdsaKeyPair,
 ) -> Result<SignedDeviceCertificate> {
     let body_bytes = cert.serialize_body()?;
-    let mut payload = Vec::with_capacity(DEVICE_CERT_V3.len() + body_bytes.len());
-    payload.extend_from_slice(DEVICE_CERT_V3);
-    payload.extend_from_slice(&body_bytes);
-
-    let mut signature = vec![0u8; ML_DSA_65_SIGNATURE_LEN];
-    let sig_len = signer
-        .sign(&payload, &mut signature)
-        .map_err(|_| Error::Invalid {
-            reason: "device certificate signing failed".to_owned(),
-        })?;
-    signature.truncate(sig_len);
-
+    let signature = crypto::sign(signer, &[DEVICE_CERT_V3, &body_bytes].concat())?;
     Ok(SignedDeviceCertificate {
         body_bytes,
         signature,
