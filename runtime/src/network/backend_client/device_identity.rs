@@ -44,22 +44,23 @@ impl BackendClient {
             "signedDeviceList":BASE64.encode(list.body_bytes),"signedDeviceListSignature":BASE64.encode(list.signature),
         });
         self.prove_possession(credentials, &mut body).await?;
-        let _response: Value = self
-            .inner
-            .http
-            .bearer(
-                Method::POST,
-                "api/me/devices",
-                &credentials.token,
-                Some(body),
-            )
+        credentials
+            .person()
+            .tell(Method::POST, "api/me/devices", body)
             .await?;
-        let bundle = self
-            .inner
-            .http
-            .bearer(Method::GET, "api/me/identity", &credentials.token, None)
-            .await?;
-        Ok((bundle, root))
+        Ok((self.own_bundle(credentials).await?, root))
+    }
+
+    /// What the server says about this account's devices. Nothing is checked yet except whose they are.
+    pub(super) async fn own_bundle(&self, credentials: &Credentials) -> Result<IdentityBundle> {
+        let bundle: IdentityBundle = credentials.person().get("api/me/identity").await?;
+        self.check_credentials(credentials)?;
+        if bundle.user_id != credentials.user_id {
+            return Err(untrusted(
+                "The server sent the trusted devices of another account.",
+            ));
+        }
+        Ok(bundle)
     }
 
     pub(super) async fn enroll_fresh(&self, credentials: &Credentials) -> Result<()> {
@@ -77,15 +78,9 @@ impl BackendClient {
         credentials: &Credentials,
         body: &mut Value,
     ) -> Result<()> {
-        let challenge: Value = self
-            .inner
-            .http
-            .bearer(
-                Method::POST,
-                "api/me/devices/challenge",
-                &credentials.token,
-                None,
-            )
+        let challenge: Value = credentials
+            .person()
+            .ask(Method::POST, "api/me/devices/challenge", Value::Null)
             .await?;
         let signature = crypto::sign_pop_challenge(
             credentials.keys.signing_key(),
@@ -187,12 +182,7 @@ impl BackendClient {
         &self,
         credentials: Credentials,
     ) -> Result<(Option<VerifiedIdentity>, bool)> {
-        let result = self
-            .inner
-            .http
-            .bearer::<IdentityBundle>(Method::GET, "api/me/identity", &credentials.token, None)
-            .await;
-        let (bundle, created) = match result {
+        let (bundle, created) = match self.own_bundle(&credentials).await {
             Ok(bundle) => (bundle, None),
             Err(Error::Backend { status: 404, .. }) => {
                 let (bundle, root) = self.bootstrap_identity(&credentials).await?;
@@ -200,12 +190,6 @@ impl BackendClient {
             }
             Err(error) => return Err(error),
         };
-        self.check_credentials(&credentials)?;
-        if bundle.user_id != credentials.user_id {
-            return Err(untrusted(
-                "The server sent the trusted devices of another account.",
-            ));
-        }
         let now = identity::now_ms();
         let (credentials, replaced) = self.adopt_replaced_identity(credentials, &bundle).await?;
         let pins = Arc::clone(&self.inner.pins);
@@ -276,11 +260,7 @@ impl BackendClient {
 
     pub(super) async fn send_list(&self, credentials: &Credentials, list: Value) -> Result<()> {
         let path = "api/me/identity/device-list";
-        let _response: Value = self
-            .inner
-            .http
-            .device(Method::POST, path, credentials, Some(list))
-            .await?;
+        credentials.device().tell(Method::POST, path, list).await?;
         Ok(())
     }
 
@@ -316,13 +296,10 @@ impl BackendClient {
             return self.friend_identity(credentials, user_id).await;
         }
         let kept = self.kept_identity(credentials, user_id);
-        let fresh: Option<(IdentityBundle, String)> = self
-            .inner
-            .http
-            .tagged(
+        let fresh: Option<(IdentityBundle, String)> = credentials
+            .person()
+            .changed(
                 "api/me/identity",
-                credentials,
-                false,
                 kept.as_ref().map(|kept| kept.tag.as_str()),
             )
             .await?;

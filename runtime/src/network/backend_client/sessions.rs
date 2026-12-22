@@ -23,10 +23,9 @@ impl BackendClient {
             Marked::Project(id) => format!("api/projects/{id}/unread"),
         };
         let method = if unread { Method::PUT } else { Method::DELETE };
-        let _response: Value = self
-            .inner
-            .http
-            .device(method, &path, &credentials, None)
+        credentials
+            .device()
+            .tell(method, &path, Value::Null)
             .await?;
         Ok(())
     }
@@ -36,11 +35,7 @@ impl BackendClient {
         if !credentials.enrolled {
             return Err(Error::EnrollmentRequired);
         }
-        let sessions: Vec<SessionDto> = self
-            .inner
-            .http
-            .device(Method::GET, "api/sessions", &credentials, None)
-            .await?;
+        let sessions: Vec<SessionDto> = credentials.device().get("api/sessions").await?;
         Ok(sessions
             .into_iter()
             .map(crate::network::RemoteSession::from)
@@ -53,11 +48,7 @@ impl BackendClient {
         if !credentials.enrolled {
             return Ok(NetworkEvent::Sessions(Vec::new()));
         }
-        let sessions: Vec<SessionDto> = self
-            .inner
-            .http
-            .device(Method::GET, "api/sessions", &credentials, None)
-            .await?;
+        let sessions: Vec<SessionDto> = credentials.device().get("api/sessions").await?;
         if let Ok(mut kept) = self.inner.sessions.lock() {
             *kept = sessions.iter().map(|dto| (dto.id, dto.clone())).collect();
         }
@@ -96,14 +87,12 @@ impl BackendClient {
 
     pub(super) async fn delete_session(&self, id: Uuid, incarnation: Uuid) -> Result<()> {
         let credentials = self.credentials()?;
-        let _response: Value = self
-            .inner
-            .http
-            .device(
+        credentials
+            .device()
+            .tell(
                 Method::DELETE,
                 &format!("api/sessions/{id}?incarnationId={incarnation}"),
-                &credentials,
-                None,
+                Value::Null,
             )
             .await?;
         Ok(())
@@ -132,15 +121,9 @@ impl BackendClient {
         credentials: &Credentials,
         id: Uuid,
     ) -> Result<SessionDto> {
-        let dto: SessionDto = self
-            .inner
-            .http
-            .device(
-                Method::GET,
-                &format!("api/sessions/{id}"),
-                credentials,
-                None,
-            )
+        let dto: SessionDto = credentials
+            .device()
+            .get(&format!("api/sessions/{id}"))
             .await?;
         self.check_credentials(credentials)?;
         if dto.id != id {

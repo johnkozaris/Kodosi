@@ -462,45 +462,46 @@ async fn a_phone_gives_its_push_token_and_takes_it_back_before_it_signs_out() {
 }
 
 #[tokio::test]
-async fn a_device_refuses_a_friend_list_that_does_not_continue_its_own() {
+async fn a_device_refuses_a_friend_list_that_does_not_continue_its_own_or_that_a_friend_signed() {
     let server = Script::start().await;
     let (_root, network, credentials, bundle, [first, kept]) =
         friends_kept_at(&server.address).await;
-    let (mut other, head) = FriendList::read(&first, &credentials.user_id).unwrap();
-    other.friends.insert(
-        Uuid::now_v7().to_string(),
-        Friend {
-            handle: "mallory".into(),
-            root: None,
-            verified: false,
-        },
-    );
-    let (fork, _) = other
-        .sign(
-            &head,
-            &credentials.keys.device_id,
-            credentials.keys.signing_key(),
-        )
+    let (friend_keys, friend) = crate::projects::crypto_tests::person();
+    network
+        .verify_bundle(&friend, Some(friend.root().unwrap()))
+        .await
         .unwrap();
-    server.answers([
-        (200, json!({"revision": 2, "lists": [fork]})),
-        (200, serde_json::to_value(&bundle).unwrap()),
-    ]);
-    assert!(matches!(
-        network.sync_friends(&credentials).await,
-        Err(Error::Trust(_))
-    ));
-    assert!(!server.asked().iter().any(|line| line.starts_with("PUT")));
-    assert_eq!(
-        network
-            .inner
-            .state
-            .lock()
-            .await
-            .friend_lists
-            .signed(&credentials.user_id),
-        Some(kept)
-    );
+    let changed = |on: &SignedFriendList, by: &DeviceKeys| {
+        let (mut list, head) = FriendList::read(on, &credentials.user_id).unwrap();
+        list.friends.insert(
+            Uuid::now_v7().to_string(),
+            Friend {
+                handle: "mallory".into(),
+                root: None,
+                verified: false,
+            },
+        );
+        let signed = list.sign(&head, &by.device_id, by.signing_key());
+        signed.unwrap().0
+    };
+    let fork = changed(&first, &credentials.keys);
+    let forged = changed(&kept, &friend_keys);
+    for (revision, list, named_as_own) in [(2, fork, &bundle), (3, forged, &friend)] {
+        server.answers([
+            (200, json!({"revision": revision, "lists": [list]})),
+            (200, serde_json::to_value(named_as_own).unwrap()),
+        ]);
+        assert!(matches!(
+            network.sync_friends(&credentials).await,
+            Err(Error::Trust(_))
+        ));
+        assert!(!server.asked().iter().any(|line| line.starts_with("PUT")));
+        let state = network.inner.state.lock().await;
+        assert_eq!(
+            state.friend_lists.signed(&credentials.user_id).as_ref(),
+            Some(&kept)
+        );
+    }
 }
 
 #[tokio::test]

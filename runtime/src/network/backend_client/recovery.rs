@@ -55,15 +55,9 @@ impl BackendClient {
             "publicKey": BASE64.encode(project_keys.public()),
             "signature": BASE64.encode(crypto::sign(key.signing_key(), &proof)?),
         });
-        let _response: Value = self
-            .inner
-            .http
-            .device(
-                Method::POST,
-                "api/me/recovery-key",
-                &credentials,
-                Some(body),
-            )
+        credentials
+            .device()
+            .tell(Method::POST, "api/me/recovery-key", body)
             .await?;
         Ok(text.as_str().to_owned())
     }
@@ -82,17 +76,7 @@ impl BackendClient {
         {
             credentials = self.replace_local_keys(credentials).await?;
         }
-        let bundle: IdentityBundle = self
-            .inner
-            .http
-            .bearer(Method::GET, "api/me/identity", &credentials.token, None)
-            .await?;
-        self.check_credentials(&credentials)?;
-        if bundle.user_id != credentials.user_id {
-            return Err(untrusted(
-                "The server sent the trusted devices of another account.",
-            ));
-        }
+        let bundle = self.own_bundle(&credentials).await?;
         let identity_root = bundle.root()?;
         let key = RecoveryKey::derive(typed, &credentials.user_id, &identity_root)?;
         let known = Pins::without_time(&bundle, &identity_root)?;
@@ -106,11 +90,7 @@ impl BackendClient {
             )));
         }
         if !known.devices.contains_key(&credentials.keys.device_id) {
-            let saved: SavedProjectKey = self
-                .inner
-                .http
-                .bearer(Method::GET, "api/me/recovery-key", &credentials.token, None)
-                .await?;
+            let saved: SavedProjectKey = credentials.person().get("api/me/recovery-key").await?;
             if saved.device_id != key.device_id {
                 return Err(Error::Trust(text!(
                     "This is not the recovery key of this account."
@@ -127,11 +107,7 @@ impl BackendClient {
             self.approve_with_recovery_key(&credentials, &key, &known)
                 .await?;
         }
-        let current: IdentityBundle = self
-            .inner
-            .http
-            .bearer(Method::GET, "api/me/identity", &credentials.token, None)
-            .await?;
+        let current = self.own_bundle(&credentials).await?;
         let verified = self.verify_bundle(&current, Some(identity_root)).await?;
         if !device_identity::device_enrolled(&verified, &credentials) {
             return Err(Error::Trust(text!(
@@ -191,15 +167,9 @@ impl BackendClient {
             key.signing_key(),
         )?;
         self.prove_possession(credentials, &mut body).await?;
-        let _response: Value = self
-            .inner
-            .http
-            .bearer(
-                Method::POST,
-                "api/me/devices/recover",
-                &credentials.token,
-                Some(body),
-            )
+        credentials
+            .person()
+            .tell(Method::POST, "api/me/devices/recover", body)
             .await?;
         Ok(())
     }
