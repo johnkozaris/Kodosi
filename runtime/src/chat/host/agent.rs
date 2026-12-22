@@ -3,15 +3,15 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 
 use super::{
-    ChatAnswer, ChatBody, ChatCommand, ChatFacts, ChatNote, ChatNow, ChatOption, ChatPerson,
-    ChatPicture, ChatQuestion, ChatSource, ChatState, MOST_CALLS, MOST_OPTIONS, MOST_OUTPUT,
-    MOST_TARGET, MOST_TEXT, ToolDetail,
+    ChatAnswer, ChatBody, ChatCommand, ChatFacts, ChatNote, ChatOption, ChatPerson, ChatPicture,
+    ChatQuestion, ChatSource, MOST_CALLS, MOST_OPTIONS, MOST_OUTPUT, MOST_TARGET, MOST_TEXT,
+    ToolDetail,
     antigravity::Antigravity,
     claude::Claude,
     codex::Codex,
     copilot::Copilot,
     mention::Message,
-    state::{Chat, ends_of, start_of},
+    state::{Chat, Doing, ends_of, start_of},
 };
 use crate::terminal::{MOST_MESSAGE_FILES, TerminalFace};
 
@@ -22,24 +22,27 @@ pub(super) enum Route {
     Terminal,
 }
 
+/// The translation of an agent's words into its chat, and of what people do there into words for it.
 pub(super) trait Agent: Send {
     fn name(&self) -> &'static str;
 
-    fn apply(&mut self, chat: &mut Chat, event: &Value) -> Vec<String>;
+    /// Takes what the link of the agent reports.
+    fn apply(&mut self, chat: &mut Chat, event: &Value);
 
-    fn lost(&mut self, chat: &mut Chat) -> Vec<String>;
+    /// The agent is gone, for now or for good.
+    fn lost(&mut self, chat: &mut Chat);
 
+    /// The link is heard again.
     fn back(&mut self, _chat: &mut Chat) {}
 
-    fn relinked(&mut self, _chat: &mut Chat) {}
+    /// Another link reports for the agent from here on.
+    fn relinked(&mut self) {}
 
-    fn is_linked(&self) -> bool;
+    fn does(&self) -> Doing;
 
     fn can_show_chat(&self) -> bool {
-        self.is_linked()
+        true
     }
-
-    fn retry(&mut self);
 
     fn route(&self, text: &str, literal: bool) -> Result<Route, crate::text::Text> {
         Ok(if !literal && is_command(text) {
@@ -49,24 +52,16 @@ pub(super) trait Agent: Send {
         })
     }
 
-    fn has(&self, queued: &str) -> bool;
-
-    fn decision(
-        &mut self,
-        chat: &mut Chat,
-        ask: &str,
-        answer: &ChatAnswer,
-        by: Option<&ChatPerson>,
-    ) -> Option<Value>;
-
-    fn answered(&mut self, chat: &mut Chat, ask: &str, decision: &Value) -> bool;
-
+    /// What goes to the agent now.
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value>;
 
-    fn stop(&mut self, chat: &mut Chat) -> Stop;
+    /// Stops the turn. Gives the command for it, unless the answer to a question does it.
+    fn stop(&mut self, chat: &mut Chat) -> Option<Value>;
 
-    fn change(&mut self, _line: &str) -> Option<Value> {
-        None
+    /// What goes to the agent for a line that changes how it works. Nothing when only its terminal
+    /// takes that line.
+    fn change(&mut self, _line: &str) -> Vec<Value> {
+        Vec::new()
     }
 
     fn settings(&mut self, _chat: &mut Chat) -> Option<Value> {
@@ -92,12 +87,6 @@ pub(super) trait Agent: Send {
     fn plan(&self) -> Option<std::sync::Arc<crate::agents::GroupedPlan>> {
         None
     }
-}
-
-pub(super) enum Stop {
-    Decisions(Vec<(String, Value)>),
-    Command(Value),
-    Nothing,
 }
 
 pub(super) fn named(name: &str) -> Option<Box<dyn Agent>> {
@@ -137,7 +126,11 @@ pub(super) fn ask_name(request: &Value) -> Option<String> {
 }
 
 pub(super) fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    value.get(key).and_then(Value::as_str).unwrap_or_default()
+    value[key].as_str().unwrap_or_default()
+}
+
+pub(super) fn number(value: &Value, key: &str) -> u64 {
+    value[key].as_u64().unwrap_or_default()
 }
 
 pub(super) fn words(value: &Value, key: &str) -> Option<String> {
@@ -147,11 +140,7 @@ pub(super) fn words(value: &Value, key: &str) -> Option<String> {
 }
 
 pub(super) fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> + use<'a> {
-    value
-        .get(key)
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+    value[key].as_array().into_iter().flatten()
 }
 
 pub(super) fn person(said: &str, by: Option<ChatPerson>) -> ChatBody {
@@ -191,12 +180,11 @@ pub(super) fn reasoning(words: &str, live: bool) -> ChatBody {
 }
 
 pub(super) fn failed_note(error: &str, text: &str) -> ChatBody {
-    ChatBody::Note {
-        note: ChatNote::Failed {
-            error: start_of(error, MOST_TARGET).to_owned(),
-            text: start_of(text, MOST_TARGET).to_owned(),
-        },
-    }
+    let note = ChatNote::Failed {
+        error: start_of(error, MOST_TARGET).to_owned(),
+        text: start_of(text, MOST_TARGET).to_owned(),
+    };
+    note.into()
 }
 
 pub(super) fn native_command(name: &str) -> ChatCommand {
@@ -339,19 +327,6 @@ pub(super) fn mcp(server: &str, tool: &str, arguments: &Value) -> ToolDetail {
     }
 }
 
-pub(super) fn show_state(chat: &mut Chat, linked: bool, working: bool, now: Option<ChatNow>) {
-    let (state, now) = if !linked {
-        (ChatState::Away, None)
-    } else if !chat.asks().is_empty() {
-        (ChatState::Asking, None)
-    } else if working {
-        (ChatState::Working, now)
-    } else {
-        (ChatState::Idle, None)
-    };
-    chat.set_state(state, now);
-}
-
 pub(super) fn remember(items: &mut HashMap<String, String>, chat: &Chat, call: &str, item: String) {
     if items.len() >= MOST_CALLS {
         let shown = chat
@@ -381,11 +356,8 @@ pub(super) fn retract(items: &mut HashMap<String, String>, chat: &mut Chat, id: 
 }
 
 pub(super) fn writing(chat: &Chat) -> bool {
-    chat.items()
-        .iter()
-        .rev()
-        .take_while(|item| !matches!(item.body, ChatBody::Turn { .. }))
-        .any(|item| matches!(item.body, ChatBody::Text { live: true, .. }))
+    let mut items = chat.this_turn();
+    items.any(|item| matches!(item.body, ChatBody::Text { live: true, .. }))
 }
 
 pub(super) fn question(question: &Value, multiple: bool) -> ChatQuestion {
@@ -402,10 +374,6 @@ pub(super) fn question(question: &Value, multiple: bool) -> ChatQuestion {
         multiple,
         optional: false,
     }
-}
-
-pub(super) fn stop_open(chat: &mut Chat) {
-    chat.finish_open(false, |_, _| true);
 }
 
 const SEPARATORS: [char; 2] = ['/', '\\'];

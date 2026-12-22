@@ -2,7 +2,8 @@
 mod acp;
 mod agent;
 mod antigravity;
-mod asked;
+mod asks;
+mod calls;
 mod claude;
 mod codex;
 mod codex_link;
@@ -14,6 +15,7 @@ mod link;
 mod mention;
 mod message;
 mod pictures;
+mod queue;
 pub(crate) mod relay;
 mod room;
 mod rows;

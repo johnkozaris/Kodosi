@@ -14,7 +14,7 @@ pub(super) fn described(update: &Value) -> ChatTool {
         (_, "fetch") => ToolKind::Web,
         _ => ToolKind::Other,
     };
-    let input = update.get("rawInput").unwrap_or(&Value::Null);
+    let input = &update["rawInput"];
     let name = words(update, "name").unwrap_or_else(|| text(update, "kind").to_owned());
     ChatTool {
         detail: match kind {
@@ -37,9 +37,9 @@ pub(super) fn described(update: &Value) -> ChatTool {
 }
 
 pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
-    let input = update.get("rawInput").unwrap_or(&Value::Null);
-    let output = update.get("rawOutput").unwrap_or(&Value::Null);
-    let exited = output.get("exit_code").and_then(Value::as_i64);
+    let input = &update["rawInput"];
+    let output = &update["rawOutput"];
+    let exited = output["exit_code"].as_i64();
     tool.state = match text(update, "status") {
         "pending" => ToolState::Preparing,
         "in_progress" => ToolState::Running,
@@ -72,9 +72,8 @@ pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
             tool.picture_target = names;
         }
     }
-    let printed = output
-        .get("output")
-        .and_then(Value::as_str)
+    let printed = output["output"]
+        .as_str()
         .map(str::to_owned)
         .or_else(|| {
             let texts = list(update, "content")
@@ -87,7 +86,7 @@ pub(super) fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
     let change = list(update, "content")
         .filter(|content| text(content, "type") == "diff")
         .map(|content| {
-            let old = content.get("oldText").and_then(Value::as_str);
+            let old = content["oldText"].as_str();
             let new = text(content, "newText");
             (
                 text(content, "path").to_owned(),
@@ -151,7 +150,7 @@ pub(super) fn content_text(update: &Value) -> Option<&str> {
 }
 
 pub(super) fn pictures_of(update: &Value) -> (Option<Vec<ChatPicture>>, Vec<ChatPicture>) {
-    let Some(content) = update.get("content").and_then(Value::as_array) else {
+    let Some(content) = update["content"].as_array() else {
         return (None, Vec::new());
     };
     let (for_person, looked_at): (Vec<_>, Vec<_>) = content

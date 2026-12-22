@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
     pin::Pin,
     process::Stdio,
@@ -490,7 +489,6 @@ pub(super) async fn report<S>(
         return;
     };
     reports.pictures = pictures;
-    let mut calls = Calls::default();
     let mut commands = room.next(reports.link.clone()).await;
     let mut decisions = JoinSet::new();
     'link: loop {
@@ -500,7 +498,7 @@ pub(super) async fn report<S>(
                 let Some(Ok(message)) = message else {
                     break;
                 };
-                let Some((event, request)) = calls.heard(&message) else {
+                let Some((event, request)) = heard(&message) else {
                     continue;
                 };
                 if !reports.tell(event).await {
@@ -518,7 +516,7 @@ pub(super) async fn report<S>(
                     break;
                 };
                 for command in given {
-                    if say(&mut server, &calls.make(command)).await.is_err() {
+                    if say(&mut server, &call(command)).await.is_err() {
                         break 'link;
                     }
                 }
@@ -575,50 +573,36 @@ where
     reports.tell(greeting).await.then_some((server, reports))
 }
 
-#[derive(Default)]
-struct Calls {
-    made: u64,
-    tags: HashMap<u64, String>,
+/// A call of the chat as the server takes it.
+fn call(mut command: Value) -> Value {
+    let mut call = json!({"method": command["m"], "id": command["n"]});
+    if !command["p"].is_null() {
+        call["params"] = command["p"].take();
+    }
+    call
 }
 
-impl Calls {
-    fn make(&mut self, mut command: Value) -> Value {
-        self.made += 1;
-        self.tags.insert(
-            self.made,
-            command["tag"].as_str().unwrap_or_default().to_owned(),
-        );
-        let mut call = json!({"method": command["m"], "id": self.made});
-        if !command["p"].is_null() {
-            call["params"] = command["p"].take();
-        }
-        call
+/// What the server says as the chat takes it, and the name of a request that waits for an answer.
+fn heard(message: &Message) -> Option<(Value, Option<Value>)> {
+    let Message::Text(text) = message else {
+        return None;
+    };
+    let mut message = serde_json::from_str::<Value>(text.as_str()).ok()?;
+    let mut part = |name: &str| message.get_mut(name).map(Value::take);
+    let id = part("id");
+    let Some(method) = part("method") else {
+        let (result, error) = (part("result"), part("error"));
+        return Some((
+            json!({"k": "reply", "n": id?, "r": result, "e": error}),
+            None,
+        ));
+    };
+    let mut event = json!({"k": "note", "m": method, "p": part("params")});
+    if let Some(id) = &id {
+        event["k"] = "request".into();
+        event["id"] = id.clone();
     }
-
-    fn heard(&mut self, message: &Message) -> Option<(Value, Option<Value>)> {
-        let Message::Text(text) = message else {
-            return None;
-        };
-        let Value::Object(mut message) = serde_json::from_str(text.as_str()).ok()? else {
-            return None;
-        };
-        let id = message.remove("id");
-        if let Some(method) = message.remove("method") {
-            let mut event = json!({"k": "note"});
-            if let Some(id) = &id {
-                event["k"] = "request".into();
-                event["id"] = id.clone();
-            }
-            event["m"] = method;
-            event["p"] = message.remove("params").unwrap_or_default();
-            return Some((event, id));
-        }
-        let tag = self.tags.remove(&id?.as_u64()?)?;
-        let mut answer = json!({"k": "reply", "tag": tag});
-        answer["r"] = message.remove("result").unwrap_or_default();
-        answer["e"] = message.remove("error").unwrap_or_default();
-        Some((answer, None))
-    }
+    Some((event, id))
 }
 
 async fn say<S>(server: &mut WebSocketStream<S>, message: &Value) -> Result<(), ()>

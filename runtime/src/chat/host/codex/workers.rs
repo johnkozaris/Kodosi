@@ -72,12 +72,7 @@ impl Codex {
                 detail: Some(delegation(String::new(), vec![shown])),
                 ..ChatTool::new("subAgentActivity", ToolKind::Agent, ToolState::Done)
             };
-            let row = chat.push(
-                at,
-                ChatBody::Tool {
-                    tool: Box::new(tool),
-                },
-            );
+            let row = chat.push(at, tool);
             remember(&mut self.items, chat, text(item, "id"), row);
         } else {
             refresh_children(chat, &[shown]);
@@ -157,11 +152,7 @@ impl Codex {
                 "interrupted" | "shutdown" => child.update(ToolState::Stopped),
                 _ => {}
             }
-            if let Some(message) = reported
-                .get("message")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
+            if let Some(message) = reported["message"].as_str().filter(|s| !s.is_empty()) {
                 start_of(message, MOST_TARGET * 2).clone_into(&mut child.text);
             }
             if let Some(shown) = child.shown(id) {
@@ -191,9 +182,8 @@ pub(super) fn refresh_children(chat: &mut Chat, latest: &[ChatChild]) {
         return;
     }
     chat.change_children(|child| {
-        latest
-            .iter()
-            .find(|new| new.id == child.id && *new != child)
-            .cloned()
+        if let Some(new) = latest.iter().find(|new| new.id == child.id) {
+            child.clone_from(new);
+        }
     });
 }
