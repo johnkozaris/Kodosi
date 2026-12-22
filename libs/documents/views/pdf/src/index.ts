@@ -133,6 +133,16 @@ function sizeOf(page: Page): [number, number] {
   return page.rotation % 180 === 0 ? [page.width, page.height] : [page.height, page.width];
 }
 
+function wordsOf(changes: readonly Change[]): string {
+  return changes
+    .flatMap((change) => {
+      if (change.kind === "group") return wordsOf(change.changes) || [];
+      if (change.kind === "note") return change.note?.text || [];
+      return change.kind === "field" ? change.value || [] : [];
+    })
+    .join("\n");
+}
+
 function cover(element: HTMLElement, viewport: pdfjs.PageViewport, box: Rect): void {
   const [left, top, right, bottom] = box;
   element.style.left = `${(left / viewport.width) * 100}%`;
@@ -325,20 +335,20 @@ class PdfEditor implements Editor, Pictures {
   }
 
   load(raw: unknown, person: Person, sent: Sent): void {
-    const dropped = this.outbox.loaded(sent);
     const snapshot = raw as Snapshot;
-    if (this.snapshot && this.snapshot.asset !== snapshot.asset) this.discardPending();
-    if (dropped) this.status.kept("");
+    const waiting = this.outbox.unanswered();
+    const dropped = this.outbox.loaded(sent);
+    const rest = this.outbox.unanswered();
+    const lost = dropped ? waiting.filter((change) => !rest.includes(change)) : [];
+    if (this.snapshot && this.snapshot.asset !== snapshot.asset) {
+      lost.push(...rest);
+      this.outbox.clear();
+    }
+    if (lost.length > 0) this.status.kept(wordsOf(lost));
     this.snapshot = snapshot;
     this.canEdit = person.canEdit;
     this.showBar();
     this.reload();
-  }
-
-  private discardPending(): void {
-    if (!this.outbox.unanswered().length) return;
-    this.outbox.clear();
-    this.status.kept("");
   }
 
   private reload(): void {
@@ -907,6 +917,12 @@ class PdfEditor implements Editor, Pictures {
       const holder = id ? this.holders.get(id) : undefined;
       if (id && holder?.annotations) this.drawPeople(id, holder);
     }
+  }
+
+  // A form field counts once it is left, as in a browser.
+  async leave(): Promise<void> {
+    const field = document.activeElement;
+    if (field instanceof HTMLElement && this.pagesRoot.contains(field)) field.blur();
   }
 
   closed(): void {
