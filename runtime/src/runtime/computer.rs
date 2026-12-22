@@ -259,7 +259,7 @@ impl Runtime {
         self.stop_locals().await;
         self.here.links.shutdown().await;
         self.stop_dosi_canvas().await;
-        self.here.launcher.release_all_quiet().await;
+        self.here.launcher.quiet.release_all().await;
         let config = &self.here.config;
         if config.manages_home()
             && let Err(error) = crate::agents::unmount_antigravity_plugin(

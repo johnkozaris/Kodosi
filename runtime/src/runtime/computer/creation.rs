@@ -106,7 +106,7 @@ async fn start_line(
                 .replacen("kodosi acp", &format!("kodosi acp --prompt {prompt}"), 1)
         }
         _ => {
-            let flag = agent.agent.prompt_flag().map(str::to_owned);
+            let flag = agent.agent.known().prompt_flag.map(str::to_owned);
             [Some(launch.line), quoted.as_ref().and(flag), quoted]
                 .into_iter()
                 .flatten()
@@ -310,7 +310,7 @@ async fn create_session(
     if let Some(start) = start {
         let held_quiet = start.quiet_settings.or(quiet_settings);
         if let Some(settings) = held_quiet.clone() {
-            launcher.hold_quiet(id, settings).await;
+            launcher.quiet.hold(id, settings).await;
         }
         if let Some(home) = start.copilot_home {
             allow_copilot_link(home, started.directory.clone()).await;
@@ -318,7 +318,7 @@ async fn create_session(
         let terminal = started.terminal.as_ref().ok_or(Error::Stopped)?;
         if let Err(error) = terminal.start(start.line) {
             if let Some(settings) = held_quiet {
-                launcher.release_quiet_hold(id, settings).await;
+                launcher.quiet.release_hold(id, &settings);
             }
             return Err(error);
         }
@@ -471,7 +471,7 @@ impl Runtime {
             if let Some(message) = self.here.restore.failed(id) {
                 self.tell_apps(&json!({"type":"session.notice","message":message}));
             }
-            self.here.launcher.release_quiet(id);
+            self.here.launcher.quiet.release(id);
         }
     }
 

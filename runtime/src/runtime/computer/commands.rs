@@ -232,7 +232,7 @@ impl Runtime {
                     }
                 };
                 let held = match quiet_settings.clone() {
-                    Some(settings) => launcher.hold_quiet(id, settings).await,
+                    Some(settings) => launcher.quiet.hold(id, settings).await,
                     None => false,
                 };
                 let ran = terminal.run(line).await;
@@ -241,7 +241,7 @@ impl Runtime {
                         terminal.chat.opens_in(opens).await;
                     }
                 } else if held && let Some(settings) = quiet_settings {
-                    launcher.release_quiet_hold(id, settings).await;
+                    launcher.quiet.release_hold(id, &settings);
                 }
                 ran
             }

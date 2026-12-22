@@ -72,7 +72,7 @@ pub(crate) fn is_agent_name(name: &str) -> bool {
     Agent::named(name).is_some()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCatalog {
     pub agents: Vec<AgentInfo>,
@@ -203,7 +203,7 @@ pub struct AgentAccount {
     pub folder: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentModels {
     pub models: Vec<AgentModel>,

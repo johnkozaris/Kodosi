@@ -472,7 +472,7 @@ impl Runtime {
         for (id, local) in &mut self.here.local {
             let Some(program) = local.entry.program.clone().filter(|program| {
                 crate::agents::Agent::named(program)
-                    .is_some_and(|agent| agent.home().is_some() || agent.runs_in_chat())
+                    .is_some_and(|agent| agent.known().home.is_some() || agent.runs_in_chat())
             }) else {
                 continue;
             };
@@ -542,7 +542,7 @@ impl Runtime {
                 let quiet_settings = line.as_ref().and_then(|_| {
                     if local.entry.program.as_deref() == Some(crate::agents::Agent::Copilot.name())
                     {
-                        self.here.launcher.quiet_settings_of(id)
+                        self.here.launcher.quiet.held_by(id)
                     } else {
                         local.conversation.quiet_settings(now)
                     }

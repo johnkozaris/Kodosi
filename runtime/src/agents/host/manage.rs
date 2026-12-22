@@ -1,51 +1,64 @@
+//! Installs the agents of this computer and brings them up to date.
+
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, Instant, SystemTime},
+};
+
+use futures_util::future::join_all;
+use tokio::time::timeout;
+
+use super::{
+    Agent, AgentTask, AgentTaskKind, AgentTaskStatus, AgentTasksReply, AgentUpdateInfo,
+    AgentUpdatesReply, Launcher,
+    shell::{self, Facts, quiet_command},
+};
+
 mod commands;
 mod failure;
 mod setup;
 mod versions;
 
-use commands::{InstallRoute, detect_route, install_spec, update_spec};
-use failure::{Failure, failure, failure_text, installed_not_on_path_note, read_tail};
-pub(super) use versions::major_of;
-use versions::{CopilotSource, Newest, UpdateSource, is_newer, parse_version, read_newest};
-
-use std::{
-    cmp::Ordering,
-    collections::HashMap,
-    ffi::OsString,
-    path::{Path, PathBuf},
-    process::Stdio,
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
-    time::{Duration, Instant, SystemTime},
+use commands::{CommandSpec, Route};
+use failure::{Failure, failure, failure_text, not_on_path, read_tail};
+pub(super) use versions::{
+    Current, is_higher, major_of, newest_release, package_version, page, version_in,
 };
-
-use futures_util::future::join_all;
-use reqwest::{Client, redirect::Policy};
-use semver::Version;
-use tokio::{
-    io::AsyncReadExt as _,
-    sync::{Mutex as AsyncMutex, watch},
-};
-
-use super::{
-    Agent, AgentTask, AgentTaskKind, AgentTaskStatus, AgentTasksReply, AgentUpdateInfo,
-    AgentUpdatesReply, Launcher, accounts, models, shell::Facts,
-};
-use crate::text::{Text, without_escapes};
 
 const NEWEST_LIFE: Duration = Duration::from_mins(30);
 const PROBE_RETRY: Duration = Duration::from_mins(1);
 const TASK_TIMEOUT: Duration = Duration::from_mins(5);
 const TASK_WAIT: Duration = Duration::from_secs(12);
-const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 
-struct Answer {
-    by: Program,
-    at: Instant,
-    text: Option<String>,
+/// The installs and updates since the host started, the last one of each agent.
+#[derive(Default)]
+pub(super) struct Tasks {
+    revision: u64,
+    tasks: HashMap<Agent, AgentTask>,
 }
 
-#[derive(PartialEq, Eq)]
-struct Program {
+impl Tasks {
+    fn runs(&self, agent: Agent) -> bool {
+        let task = self.tasks.get(&agent);
+        task.is_some_and(|task| task.status == AgentTaskStatus::Running)
+    }
+
+    fn reply(&self) -> AgentTasksReply {
+        let tasks = Agent::ALL
+            .into_iter()
+            .filter_map(|agent| self.tasks.get(&agent));
+        AgentTasksReply {
+            revision: self.revision,
+            tasks: tasks.cloned().collect(),
+        }
+    }
+}
+
+/// The file of a program. Another one, or another state of it, can give other answers.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Program {
     file: PathBuf,
     changed: Option<SystemTime>,
     bytes: u64,
@@ -54,444 +67,280 @@ struct Program {
 
 impl Program {
     fn of(found: &Path, home: &Path, agent: Agent) -> Self {
-        let file = std::fs::canonicalize(found).unwrap_or_else(|_| found.to_owned());
+        let file = kodosi_os::fs::canonicalize(found).unwrap_or_else(|_| found.to_owned());
         let facts = std::fs::metadata(&file).ok();
+        let packages = (agent == Agent::Copilot).then(|| home.join(".copilot/pkg"));
+        let packages = packages.and_then(|folder| std::fs::metadata(folder).ok());
         Self {
             changed: facts.as_ref().and_then(|facts| facts.modified().ok()),
-            bytes: facts.as_ref().map_or(0, std::fs::Metadata::len),
-            package_changed: (agent == Agent::Copilot)
-                .then(|| {
-                    std::fs::metadata(home.join(".copilot").join("pkg"))
-                        .ok()?
-                        .modified()
-                        .ok()
-                })
-                .flatten(),
+            bytes: facts.map_or(0, |facts| facts.len()),
+            package_changed: packages.and_then(|facts| facts.modified().ok()),
             file,
         }
     }
 }
 
-#[derive(Default)]
-struct TaskStore {
-    revision: u64,
-    tasks: HashMap<Agent, AgentTask>,
-}
-
-struct Completed {
-    command: String,
-    previous: Option<String>,
-}
-
-type Slot<T> = Arc<AsyncMutex<Option<T>>>;
-
-#[derive(Default)]
-pub(super) struct AgentManager {
-    tasks: watch::Sender<TaskStore>,
-    answers: Mutex<HashMap<(Agent, &'static str), Slot<Answer>>>,
-    newest: Mutex<HashMap<Agent, Slot<Newest>>>,
-    web: OnceLock<Option<Client>>,
-}
-
-impl AgentManager {
-    fn answers(&self) -> MutexGuard<'_, HashMap<(Agent, &'static str), Slot<Answer>>> {
-        self.answers.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn latest_for(&self, agent: Agent) -> Slot<Newest> {
-        self.newest
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(agent)
-            .or_default()
-            .clone()
-    }
-
-    fn web(&self) -> Option<&Client> {
-        self.web
-            .get_or_init(|| {
-                Client::builder()
-                    .timeout(HTTP_TIMEOUT)
-                    .connect_timeout(Duration::from_secs(5))
-                    .redirect(Policy::limited(5))
-                    .user_agent(format!("Kodosi/{}", crate::PRODUCT_VERSION))
-                    .build()
-                    .ok()
-            })
-            .as_ref()
-    }
-
-    fn set_task(&self, task: AgentTask) -> bool {
-        self.tasks.send_if_modified(|store| {
-            if task.status == AgentTaskStatus::Running
-                && store
-                    .tasks
-                    .get(&task.agent)
-                    .is_some_and(|previous| previous.status == AgentTaskStatus::Running)
-            {
-                return false;
-            }
-            store.tasks.insert(task.agent, task);
-            store.revision += 1;
-            true
-        })
-    }
-
-    fn snapshot(&self) -> AgentTasksReply {
-        let store = self.tasks.borrow();
-        AgentTasksReply {
-            revision: store.revision,
-            tasks: Agent::ALL
-                .into_iter()
-                .filter_map(|agent| store.tasks.get(&agent).cloned())
-                .collect(),
-        }
-    }
-
-    pub(super) fn works(&self) -> bool {
-        self.tasks
-            .borrow()
-            .tasks
-            .values()
-            .any(|task| task.status == AgentTaskStatus::Running)
-    }
-
-    pub(super) async fn wait_tasks(&self, after: Option<u64>) -> AgentTasksReply {
-        let mut rx = self.tasks.subscribe();
-        let current = rx.borrow_and_update().revision;
-        if after == Some(current) {
-            drop(tokio::time::timeout(TASK_WAIT, rx.changed()).await);
-        }
-        self.snapshot()
-    }
-
+impl Launcher {
+    /// What an agent prints for one argument, such as its version. It is asked again when its
+    /// program changed. Copilot's program starts another one, so its answer never lasts.
     pub(super) async fn answer(
         &self,
-        home: &Path,
         facts: &Facts,
         agent: Agent,
         argument: &'static str,
     ) -> Option<String> {
-        let slot = self.answers().entry((agent, argument)).or_default().clone();
-        let mut current = slot.lock().await;
         let found = facts.executable(agent.program())?;
-        let by = Program::of(&found, home, agent);
-        if let Some(answer) = current.as_ref()
-            && answer.by == by
-            && ((agent != Agent::Copilot && answer.text.is_some())
-                || answer.at.elapsed() < PROBE_RETRY)
-        {
-            return answer.text.clone();
-        }
-        let text = models::run(facts, Some(&found), &[argument])
-            .await
-            .filter(|text| !text.trim().is_empty());
-        *current = Some(Answer {
-            by,
-            at: Instant::now(),
-            text: text.clone(),
-        });
+        let by = Program::of(&found, &self.home, agent);
+        let reading = async {
+            let text = facts.run(&found, &[argument]).await;
+            (by.clone(), text.filter(|text| !text.trim().is_empty()))
+        };
+        let lasts = |text: &Option<String>| agent != Agent::Copilot && text.is_some();
+        let kept = self.answers.of((agent, argument));
+        let (_, text) = kept
+            .get(
+                |at, (program, text)| *program == by && (lasts(text) || at.elapsed() < PROBE_RETRY),
+                reading,
+            )
+            .await;
         text
     }
 
-    pub(super) async fn installed_version(
-        &self,
-        home: &Path,
-        facts: &Facts,
-        agent: Agent,
-    ) -> Option<String> {
-        self.answer(home, facts, agent, "--version")
-            .await
-            .and_then(|text| parse_version(agent, &text))
+    pub(super) async fn installed_version(&self, facts: &Facts, agent: Agent) -> Option<String> {
+        let text = self.answer(facts, agent, "--version").await?;
+        (agent.known().version_in)(&text)
     }
 
-    async fn newest(
-        &self,
-        home: &Path,
-        agent: Agent,
-        installed: Option<&str>,
-        program: Option<&Path>,
-        asked: bool,
-    ) -> Option<String> {
-        let requested = Instant::now();
-        let slot = self.latest_for(agent);
-        let mut current = slot.lock().await;
-        let source = UpdateSource::for_program(agent, program, home, installed);
-        if let Some(newest) = current.as_ref()
-            && (!asked || newest.at >= requested)
-            && newest.applies(source)
-            && newest.installed.as_deref() == installed
-        {
-            return newest.version.clone();
+    async fn current(&self, facts: &Facts, agent: Agent) -> Current {
+        let program = facts.executable(agent.program());
+        Current {
+            version: self.installed_version(facts, agent).await,
+            route: program.map_or(Route::Native, |program| Route::of(&program)),
+            channel: versions::channel(&self.home, agent),
         }
-        let version = read_newest(self.web()?, source, installed).await;
-        *current = Some(Newest {
-            at: Instant::now(),
-            source,
-            installed: installed.map(str::to_owned),
-            version: version.clone(),
-        });
+    }
+
+    async fn newest(&self, agent: Agent, now: &Current, asked: bool) -> Option<String> {
+        let since = Instant::now();
+        let reading = async {
+            let version = versions::newest(agent, now).await;
+            (now.clone(), version)
+        };
+        let kept = self.newest.of(agent);
+        let (_, version) = kept
+            .get(
+                |at, (before, _)| {
+                    before == now
+                        && if asked {
+                            at >= since
+                        } else {
+                            at.elapsed() < NEWEST_LIFE
+                        }
+                },
+                reading,
+            )
+            .await;
         version
     }
 
-    pub(super) async fn check_updates(
-        &self,
-        home: &Path,
-        shell: &Path,
-        asked: bool,
-    ) -> AgentUpdatesReply {
+    pub async fn agent_updates(&self, asked: bool) -> AgentUpdatesReply {
         let revision = self.tasks.borrow().revision;
         if asked {
-            self.answers().clear();
+            self.answers.keep_only(|_| false);
         }
-        let facts = &super::shell::facts(shell, asked).await;
+        let facts = &shell::facts(&self.shell, asked).await;
         let checked = join_all(Agent::ALL.into_iter().map(|agent| async move {
-            let program = facts.executable(agent.program());
-            let installed = program.is_some() || facts.defines(agent.program());
-            let installed_version = self.installed_version(home, facts, agent).await;
-            let latest_version = if installed {
-                self.newest(
-                    home,
-                    agent,
-                    installed_version.as_deref(),
-                    program.as_deref(),
-                    asked,
-                )
-                .await
+            let now = self.current(facts, agent).await;
+            let latest_version = if facts.has(agent.program()) {
+                self.newest(agent, &now, asked).await
             } else {
                 None
             };
-            let update = AgentUpdateInfo {
+            let versions = now.version.as_deref().zip(latest_version.as_deref());
+            AgentUpdateInfo {
                 agent,
-                update_available: matches!(
-                    (&installed_version, &latest_version),
-                    (Some(installed), Some(newest)) if is_newer(agent, installed, newest)
-                ),
-                installed_version,
+                update_available: versions
+                    .is_some_and(|(now, newest)| (agent.known().is_newer)(now, newest)),
+                can_update: facts.executable(agent.program()).is_some(),
+                installed_version: now.version,
                 latest_version,
-                can_update: program.is_some(),
-            };
-            (installed, update)
+            }
         }))
         .await;
         self.forget_resolved(revision, &checked);
-        AgentUpdatesReply {
-            agents: checked.into_iter().map(|(_, update)| update).collect(),
-        }
+        AgentUpdatesReply { agents: checked }
     }
 
-    fn forget_resolved(&self, revision: u64, checked: &[(bool, AgentUpdateInfo)]) {
+    /// Takes a failure off the list once the agent is there and up to date by another way.
+    fn forget_resolved(&self, revision: u64, checked: &[AgentUpdateInfo]) {
         self.tasks.send_if_modified(|store| {
-            // A check started before the latest task cannot clear its failure.
-            if store.revision != revision {
-                return false;
-            }
             let listed = store.tasks.len();
-            for (installed, update) in checked {
-                let resolved = store.tasks.get(&update.agent).is_some_and(|task| {
-                    task.status == AgentTaskStatus::Failed
-                        && match task.kind {
-                            AgentTaskKind::Install => {
-                                *installed && update.installed_version.is_some()
-                            }
-                            AgentTaskKind::Update => {
-                                update.installed_version.is_some()
-                                    && update.latest_version.is_some()
-                                    && !update.update_available
-                            }
-                        }
+            // A check that started before the latest task cannot clear its failure.
+            if store.revision == revision {
+                store.tasks.retain(|agent, task| {
+                    let now = checked.iter().find(|update| update.agent == *agent);
+                    let resolved = now.is_some_and(|now| {
+                        let up_to_date = now.latest_version.is_some() && !now.update_available;
+                        now.installed_version.is_some()
+                            && (task.kind == AgentTaskKind::Install || up_to_date)
+                    });
+                    task.status != AgentTaskStatus::Failed || !resolved
                 });
-                if resolved {
-                    store.tasks.remove(&update.agent);
-                }
             }
-            if store.tasks.len() == listed {
-                return false;
-            }
-            store.revision += 1;
-            true
+            let changed = store.tasks.len() != listed;
+            store.revision += u64::from(changed);
+            changed
         });
     }
 
-    pub(super) fn start_task(
-        launcher: &Arc<Launcher>,
-        agent: Agent,
-        kind: AgentTaskKind,
-    ) -> AgentTasksReply {
-        let start = launcher.manager.set_task(AgentTask {
-            agent,
-            kind,
-            status: AgentTaskStatus::Running,
-            message: None,
-            command: None,
-        });
-        let reply = launcher.manager.snapshot();
-        if !start {
-            return reply;
+    pub fn installs(&self) -> bool {
+        let store = self.tasks.borrow();
+        Agent::ALL.into_iter().any(|agent| store.runs(agent))
+    }
+
+    pub async fn agent_tasks(&self, after: Option<u64>) -> AgentTasksReply {
+        let mut tasks = self.tasks.subscribe();
+        if after == Some(tasks.borrow_and_update().revision) {
+            drop(timeout(TASK_WAIT, tasks.changed()).await);
         }
-        let launcher = Arc::clone(launcher);
-        tokio::spawn(async move {
-            let manager = &launcher.manager;
-            let (shell, home) = launcher.provider_paths();
-            let outcome = match manager.run(home, shell, agent, kind).await {
-                Ok(completed) => manager.settle(&launcher, agent, kind, completed).await,
-                Err(failure) => Err(failure),
-            };
-            manager.finish(agent, kind, outcome.err());
-        });
-        reply
+        self.tasks.borrow().reply()
     }
 
-    async fn settle(
-        &self,
-        launcher: &Launcher,
-        agent: Agent,
-        kind: AgentTaskKind,
-        completed: Completed,
-    ) -> Result<(), Failure> {
-        self.answers().retain(|(of, _), _| *of != agent);
-        launcher.after_install(agent).await;
-        let (shell, home) = launcher.provider_paths();
-        let facts = super::shell::facts(shell, false).await;
-        let version = self.answer(home, &facts, agent, "--version").await;
-        let installed = match (version, completed.previous) {
-            (None, _) => false,
-            (Some(_), None) => true,
-            (Some(version), Some(previous)) => {
-                let now = parse_version(agent, &version);
-                if now.as_ref() == Some(&previous) {
-                    let program = facts.executable(agent.program());
-                    let source =
-                        UpdateSource::for_program(agent, program.as_deref(), home, Some(&previous));
-                    self.latest_for(agent)
-                        .lock()
-                        .await
-                        .as_ref()
-                        .is_some_and(|release| release.applies(source) && release.version == now)
-                } else {
-                    now.is_some_and(|now| is_newer(agent, &previous, &now))
+    /// Installs or updates an agent beside the caller, unless Kodosi is at it already.
+    pub fn change_agent(self: &Arc<Self>, agent: Agent, kind: AgentTaskKind) -> AgentTasksReply {
+        let note = move |launcher: &Self, status, failure: Option<Failure>| {
+            launcher.tasks.send_if_modified(|store| {
+                let starts = status == AgentTaskStatus::Running;
+                if starts && store.runs(agent) {
+                    return false;
                 }
+                let (message, command) = failure.map_or((None, None), |failure| {
+                    (Some(failure.message), failure.typed)
+                });
+                let task = AgentTask {
+                    agent,
+                    kind,
+                    status,
+                    message,
+                    command,
+                };
+                store.tasks.insert(agent, task);
+                store.revision += 1;
+                true
+            })
+        };
+        if note(self, AgentTaskStatus::Running, None) {
+            let launcher = Arc::clone(self);
+            tokio::spawn(async move {
+                match launcher.carry_out(agent, kind).await {
+                    Ok(()) => note(&launcher, AgentTaskStatus::Done, None),
+                    Err(failure) => note(&launcher, AgentTaskStatus::Failed, Some(failure)),
+                };
+            });
+        }
+        self.tasks.borrow().reply()
+    }
+
+    async fn carry_out(&self, agent: Agent, kind: AgentTaskKind) -> Result<(), Failure> {
+        let facts = shell::facts(&self.shell, true).await;
+        let now = match kind {
+            AgentTaskKind::Install => None,
+            AgentTaskKind::Update => Some(self.current(&facts, agent).await),
+        };
+        let spec = match &now {
+            None => commands::install(agent, &self.home, &facts).await?,
+            Some(now) => commands::update(agent, &self.home, &facts, now).await?,
+        };
+        self.run(agent, kind, &facts, &spec).await?;
+
+        self.answers.keep_only(|(of, _)| *of != agent);
+        self.models.keep_only(|of| *of != agent);
+        self.catalog.get(|_, _| false, self.discover()).await;
+        let facts = shell::facts(&self.shell, false).await;
+        let runs = self.answer(&facts, agent, "--version").await;
+        let version = runs.as_deref().and_then(agent.known().version_in);
+        let worked = match now {
+            None => runs.is_some(),
+            Some(before) if before.version.is_none() => runs.is_some(),
+            // It stayed at the newest version that there is.
+            Some(before) if version == before.version => {
+                let newest = self.newest.of(agent).last();
+                newest.is_some_and(|(at, (of, newest))| {
+                    of == before && newest == version && at.elapsed() < NEWEST_LIFE
+                })
+            }
+            Some(before) => {
+                let versions = before.version.zip(version);
+                versions.is_some_and(|(before, now)| (agent.known().is_newer)(&before, &now))
             }
         };
-        if installed {
+        if worked {
             return Ok(());
         }
-        let message =
-            if kind == AgentTaskKind::Install && facts.executable(agent.program()).is_none() {
-                installed_not_on_path_note(agent, home)
+        let gone = facts.executable(agent.program()).is_none();
+        Err(Failure {
+            message: if kind == AgentTaskKind::Install && gone {
+                not_on_path(agent, &self.home)
             } else {
                 failure_text(agent, kind)
-            };
-        Err(Failure {
-            message,
-            typed: Some(completed.command),
+            },
+            typed: Some(spec.typed),
         })
-    }
-
-    fn finish(&self, agent: Agent, kind: AgentTaskKind, failure: Option<Failure>) {
-        let (status, message, command) = match failure {
-            Some(failure) => (
-                AgentTaskStatus::Failed,
-                Some(failure.message),
-                failure.typed,
-            ),
-            None => (AgentTaskStatus::Done, None, None),
-        };
-        self.set_task(AgentTask {
-            agent,
-            kind,
-            status,
-            message,
-            command,
-        });
     }
 
     async fn run(
         &self,
-        home: &Path,
-        shell: &Path,
         agent: Agent,
         kind: AgentTaskKind,
-    ) -> Result<Completed, Failure> {
-        let facts = super::shell::facts(shell, true).await;
-        let (mut spec, previous) = match kind {
-            AgentTaskKind::Install => (install_spec(agent, home, &facts)?, None),
-            AgentTaskKind::Update => {
-                let program = facts.executable(agent.program()).ok_or_else(|| {
-                    text!(
-                        "{agent} is not installed on this computer.",
-                        agent = agent.label()
-                    )
-                })?;
-                let installed = self.installed_version(home, &facts, agent).await;
-                let spec = update_spec(agent, home, &facts, &program, installed.as_deref())?;
-                (spec, installed)
-            }
-        };
-        spec.prepare(&facts, agent).await?;
-        let mut command = tokio::process::Command::new(&spec.program);
+        facts: &Facts,
+        spec: &CommandSpec,
+    ) -> Result<(), Failure> {
+        let mut command = quiet_command(&spec.program, facts.path.as_deref());
         command
             .args(&spec.args)
-            .current_dir(home)
-            .env("NO_COLOR", "1")
-            .env("TERM", "dumb")
+            .current_dir(&self.home)
             .env("NONINTERACTIVE", "1")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        if let Some(path) = &facts.path {
-            command.env("PATH", path);
-        }
-        for (key, value) in &spec.env {
-            command.env(key, value);
-        }
+            .envs(spec.env.iter().map(|(name, value)| (name, value)))
+            .stderr(std::process::Stdio::piped());
         let mut helper = kodosi_os::process::spawn_helper(&mut command).map_err(|error| {
             tracing::warn!(%error, agent = agent.name(), ?kind, "failed to spawn agent task");
             failure_text(agent, kind)
         })?;
-        let stdout = helper.child.stdout.take();
-        let stderr = helper.child.stderr.take();
-        let ended = tokio::time::timeout(TASK_TIMEOUT, async {
+        let (stdout, stderr) = (helper.child.stdout.take(), helper.child.stderr.take());
+        let ended = timeout(TASK_TIMEOUT, async {
             let (out, err) = tokio::join!(read_tail(stdout), read_tail(stderr));
             (out, err, helper.wait().await)
-        })
-        .await;
-        let Ok((out, err, status)) = ended else {
+        });
+        let Ok((out, err, status)) = ended.await else {
             tracing::warn!(agent = agent.name(), ?kind, "agent task timed out");
+            let agent = agent.label();
             return Err(Failure {
                 message: match kind {
                     AgentTaskKind::Install => {
-                        text!("Installing {agent} took too long.", agent = agent.label())
+                        text!("Installing {agent} took too long.", agent = agent)
                     }
                     AgentTaskKind::Update => {
-                        text!("Updating {agent} took too long.", agent = agent.label())
+                        text!("Updating {agent} took too long.", agent = agent)
                     }
                 },
-                typed: Some(spec.typed),
+                typed: Some(spec.typed.clone()),
             });
         };
-        match status {
-            Ok(status) if status.success() => Ok(Completed {
-                command: spec.typed,
-                previous,
-            }),
-            Ok(status) => {
-                let err = String::from_utf8_lossy(&err);
-                let out = String::from_utf8_lossy(&out);
-                tracing::warn!(
-                    agent = agent.name(),
-                    ?kind,
-                    code = ?status.code(),
-                    stderr = %err.trim(),
-                    stdout = %out.trim(),
-                    "agent task failed"
-                );
-                Err(failure(agent, kind, &err, &out, spec.typed))
-            }
-            Err(error) => {
-                tracing::warn!(%error, agent = agent.name(), ?kind, "agent task wait failed");
-                Err(failure_text(agent, kind).into())
-            }
+        let status = status.map_err(|error| {
+            tracing::warn!(%error, agent = agent.name(), ?kind, "agent task wait failed");
+            failure_text(agent, kind)
+        })?;
+        if status.success() {
+            return Ok(());
         }
+        tracing::warn!(
+            agent = agent.name(),
+            ?kind,
+            code = ?status.code(),
+            stderr = %err.trim(),
+            stdout = %out.trim(),
+            "agent task failed"
+        );
+        Err(failure(agent, kind, &err, &out, spec.typed.clone()))
     }
 }

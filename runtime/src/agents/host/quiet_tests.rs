@@ -32,7 +32,7 @@ impl Account {
         account
     }
 
-    fn quiet(&self) -> QuietSettings {
+    fn quiet(&self) -> Arc<QuietSettings> {
         QuietSettings::load(self.root.path())
     }
 
@@ -49,12 +49,17 @@ impl Account {
     }
 }
 
-#[test]
-fn a_quiet_copilot_leaves_its_settings_as_they_were() {
+async fn let_go(quiet: &Arc<QuietSettings>, terminal: Uuid) {
+    let leaves = |_: &Path, terminals: &mut BTreeSet<Uuid>| terminals.remove(&terminal);
+    quiet.let_go(leaves).await;
+}
+
+#[tokio::test]
+async fn a_quiet_copilot_leaves_its_settings_as_they_were() {
     let account = Account::new(SETTINGS_OF_COPILOT);
     let quiet = account.quiet();
     let terminal = Uuid::now_v7();
-    quiet.hold(terminal, &account.settings);
+    quiet.hold(terminal, account.settings.clone()).await;
     assert_eq!(
         account.value(),
         json!({
@@ -67,39 +72,39 @@ fn a_quiet_copilot_leaves_its_settings_as_they_were() {
             "showToolDurations": false,
         })
     );
-    quiet.release(terminal);
+    let_go(&quiet, terminal).await;
     assert_eq!(account.text(), SETTINGS_OF_COPILOT);
 
     std::fs::remove_file(&account.settings).unwrap();
-    quiet.hold(terminal, &account.settings);
+    quiet.hold(terminal, account.settings.clone()).await;
     assert_eq!(account.value()["banner"], "never");
-    quiet.release(terminal);
+    let_go(&quiet, terminal).await;
     assert!(!account.settings.exists());
 }
 
-#[test]
-fn the_last_copilot_restores_only_what_nobody_changed_in_any_order_and_after_a_restart() {
+#[tokio::test]
+async fn the_last_copilot_restores_only_what_nobody_changed_in_any_order_and_after_a_restart() {
     let ids @ [a, b, c] = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
     for [first, second, last] in [[a, b, c], [b, c, a], [c, b, a]] {
         for restart in [false, true] {
             let account = Account::new(SETTINGS_OF_COPILOT);
             let quiet = account.quiet();
             for id in ids {
-                quiet.hold(id, &account.settings);
+                quiet.hold(id, account.settings.clone()).await;
             }
             let mut edited = account.value();
             edited["banner"] = json!("once");
             edited["footer"]["showQuota"] = json!(true);
             account.write(&edited.to_string());
             for id in [first, second] {
-                quiet.release(id);
+                let_go(&quiet, id).await;
                 assert_eq!(account.value(), edited);
             }
             if restart {
                 drop(quiet);
                 drop(account.quiet());
             } else {
-                quiet.release(last);
+                let_go(&quiet, last).await;
             }
             let mut expected: Value = serde_json::from_str(SETTINGS_OF_COPILOT).unwrap();
             expected["banner"] = json!("once");
@@ -109,8 +114,24 @@ fn the_last_copilot_restores_only_what_nobody_changed_in_any_order_and_after_a_r
     }
 }
 
-#[test]
-fn settings_that_kodosi_could_not_put_back_stay_untouched() {
+#[tokio::test]
+async fn a_copilot_that_starts_while_the_last_one_lets_go_stays_quiet() {
+    let account = Account::new(SETTINGS_OF_COPILOT);
+    let quiet = account.quiet();
+    let terminal = Uuid::now_v7();
+    quiet.hold(terminal, account.settings.clone()).await;
+    let busy = lock(&quiet.writing);
+    let released = quiet.let_go(|_, terminals| terminals.remove(&terminal));
+    let held = quiet.hold(terminal, account.settings.clone());
+    let ((), joined, ()) = tokio::join!(released, held, async { drop(busy) });
+    assert!(joined);
+    assert_eq!(account.value()["banner"], "never");
+    let_go(&quiet, terminal).await;
+    assert_eq!(account.text(), SETTINGS_OF_COPILOT);
+}
+
+#[tokio::test]
+async fn settings_that_kodosi_could_not_put_back_stay_untouched() {
     let large = json!({"note": "a".repeat(MOST_BYTES - 48), "banner": "always"}).to_string();
     for settings in [
         "{\n  // Ctrl+T shows it\n  \"showReasoning\": true\n}\n",
@@ -119,35 +140,35 @@ fn settings_that_kodosi_could_not_put_back_stay_untouched() {
         let account = Account::new(settings);
         let quiet = account.quiet();
         let terminal = Uuid::now_v7();
-        quiet.hold(terminal, &account.settings);
+        quiet.hold(terminal, account.settings.clone()).await;
         assert!(account.text() == settings);
-        quiet.release(terminal);
+        let_go(&quiet, terminal).await;
         assert!(account.text() == settings);
     }
     let account = Account::new(SETTINGS_OF_COPILOT);
     let quiet = account.quiet();
     std::fs::create_dir(account.root.path().join(FILE)).unwrap();
-    quiet.hold(Uuid::now_v7(), &account.settings);
+    quiet.hold(Uuid::now_v7(), account.settings.clone()).await;
     assert_eq!(account.text(), SETTINGS_OF_COPILOT);
 }
 
-#[test]
-fn a_file_that_was_too_large_when_copilot_ended_is_restored_at_the_next_start() {
+#[tokio::test]
+async fn a_file_that_was_too_large_when_copilot_ended_is_restored_at_the_next_start() {
     let account = Account::new(SETTINGS_OF_COPILOT);
     let quiet = account.quiet();
     let terminal = Uuid::now_v7();
-    quiet.hold(terminal, &account.settings);
+    quiet.hold(terminal, account.settings.clone()).await;
     let applied = account.text();
     account.write(&format!("{applied}{}", " ".repeat(MOST_BYTES)));
-    quiet.release(terminal);
+    let_go(&quiet, terminal).await;
     account.write(&applied);
     drop(account.quiet());
     assert_eq!(account.text(), SETTINGS_OF_COPILOT);
 }
 
 #[cfg(unix)]
-#[test]
-fn a_quiet_copilot_leaves_its_folder_its_link_and_the_mode_of_its_settings() {
+#[tokio::test]
+async fn a_quiet_copilot_leaves_its_folder_its_link_and_the_mode_of_its_settings() {
     use std::os::unix::fs::{PermissionsExt as _, symlink};
 
     let account = Account::new(SETTINGS_OF_COPILOT);
@@ -165,14 +186,14 @@ fn a_quiet_copilot_leaves_its_folder_its_link_and_the_mode_of_its_settings() {
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
     let quiet = account.quiet();
     let terminal = Uuid::now_v7();
-    quiet.hold(terminal, &settings);
+    quiet.hold(terminal, settings.clone()).await;
     assert_ne!(
         std::fs::read_to_string(&settings).unwrap(),
         SETTINGS_OF_COPILOT
     );
     assert_eq!((mode(&real), mode(&settings)), (0o755, 0o644));
     assert!(linked.symlink_metadata().unwrap().is_symlink());
-    quiet.release(terminal);
+    let_go(&quiet, terminal).await;
     assert_eq!(
         std::fs::read_to_string(&settings).unwrap(),
         SETTINGS_OF_COPILOT

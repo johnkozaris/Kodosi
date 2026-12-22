@@ -74,7 +74,7 @@ impl Runners for Installed {
     fn installed(&self) -> Answer<Option<Vec<DosiAgent>>> {
         let launcher = Arc::clone(&self.launcher);
         Box::pin(async move {
-            let catalog = launcher.catalog().await.ok()?;
+            let catalog = launcher.catalog().await;
             Some(installed(&catalog))
         })
     }
@@ -689,10 +689,10 @@ async fn prepare(
             .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))?;
         info.account_named(account).cloned()
     };
-    let catalog = launcher.known_catalog(false).await?;
+    let catalog = launcher.known_catalog(false).await;
     let account = match find(&catalog) {
         Ok(account) => account,
-        Err(_) => find(&launcher.known_catalog(true).await?)?,
+        Err(_) => find(&launcher.known_catalog(true).await)?,
     };
     agents::runner(shell, home, agent, &account)
         .await

@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::{Runtime, creation::shell};
 use crate::{
     Command, Error, Result,
-    agents::{Agent, AgentSettings, Launcher},
+    agents::{Agent, AgentSettings, AgentTaskKind, Launcher},
     protocol::{SessionEntry, SessionStatus},
     provider,
     text::Text,
@@ -164,16 +164,12 @@ async fn provider_reply(
 ) -> Result<Value> {
     let root = |provider| provider::state_root(home, provider).map_err(Error::Invalid);
     let result = match command {
-        Command::InspectAgents { .. } => {
-            serde_json::to_value(launcher.catalog().await.map_err(Error::Invalid)?)?
-        }
+        Command::InspectAgents { .. } => serde_json::to_value(launcher.catalog().await)?,
         Command::ChooseAgent { .. } => {
             launcher.saved().await;
             serde_json::to_value(launcher.choice())?
         }
-        Command::InspectUsage { .. } => {
-            serde_json::to_value(launcher.usage(shown).await.map_err(Error::Invalid)?)?
-        }
+        Command::InspectUsage { .. } => serde_json::to_value(launcher.usage(shown).await)?,
         Command::InspectAgentModels { agent, ask, .. } => {
             serde_json::to_value(launcher.models(*agent, *ask).await)?
         }
@@ -181,9 +177,11 @@ async fn provider_reply(
             serde_json::to_value(launcher.agent_updates(*force).await)?
         }
         Command::InstallAgent { agent, .. } => {
-            serde_json::to_value(launcher.install_agent(*agent))?
+            serde_json::to_value(launcher.change_agent(*agent, AgentTaskKind::Install))?
         }
-        Command::UpdateAgent { agent, .. } => serde_json::to_value(launcher.update_agent(*agent))?,
+        Command::UpdateAgent { agent, .. } => {
+            serde_json::to_value(launcher.change_agent(*agent, AgentTaskKind::Update))?
+        }
         Command::InspectAgentTasks { after, .. } => {
             serde_json::to_value(launcher.agent_tasks(*after).await)?
         }
