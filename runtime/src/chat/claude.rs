@@ -922,20 +922,16 @@ impl Claude {
                     offer = Some(suggestion.clone());
                     Some(shown)
                 });
-                (
-                    AskKind::Permission,
-                    AskBody::Permission {
-                        tool: Box::new(ChatTool {
-                            state: ToolState::Asking,
-                            ..asking
-                        }),
-                        always,
-                        helper: self
-                            .helpers
-                            .get(text(event, "agent"))
-                            .map_or_default(|helper| helper.task.clone()),
-                    },
-                )
+                let helper = self
+                    .helpers
+                    .get(text(event, "agent"))
+                    .map_or_default(|helper| helper.task.clone());
+                let command = (asking.kind == ToolKind::Command).then(|| text(&input, "command"));
+                let Some(body) = AskBody::permission(asking, command, always, helper) else {
+                    // The hook falls back to Claude's own prompt.
+                    return;
+                };
+                (AskKind::Permission, body)
             }
         };
         if let Some(item) = &item {

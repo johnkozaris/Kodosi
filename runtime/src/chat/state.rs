@@ -166,6 +166,51 @@ impl ChatTool {
     }
 }
 
+impl AskBody {
+    // Permission cards show a command once, in the scrollable detail. A tool's
+    // short display target is never the action a person is asked to approve.
+    pub(super) fn permission(
+        mut tool: ChatTool,
+        command: Option<&str>,
+        always: Option<super::AskAlways>,
+        helper: String,
+    ) -> Option<Self> {
+        if command.is_some()
+            || tool.kind == ToolKind::Command
+            || matches!(tool.detail, Some(ToolDetail::Command { .. }))
+        {
+            let command = match command {
+                Some(command) => command,
+                // A request can refer to an earlier tool call without repeating
+                // the command. A preview near the byte limit may have been cut.
+                None => match &tool.detail {
+                    Some(ToolDetail::Command { command, .. })
+                        if command.len() <= MOST_OUTPUT - 4 =>
+                    {
+                        command
+                    }
+                    _ => return None,
+                },
+            };
+            if command.trim().is_empty() || command.len() > MOST_OUTPUT {
+                return None;
+            }
+            tool.target.clear();
+            tool.detail = Some(ToolDetail::Command {
+                command: command.to_owned(),
+                output: String::new(),
+                background: false,
+            });
+        }
+        tool.state = ToolState::Asking;
+        Some(Self::Permission {
+            tool: Box::new(tool),
+            always,
+            helper,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Chat {
     destination: String,

@@ -138,25 +138,13 @@ Item {
                     color: root.look.inkFaint
                 }
                 PlainLabel {
-                    id: title
-
-                    readonly property bool whole: (root.ask.whole || "").length > 0
-
                     Layout.fillWidth: true
-                    text: whole ? root.ask.title || ""
-                        : titleLetters.elidedText(root.ask.title || "", Qt.ElideMiddle, 3 * (width - titleLetters.maximumCharacterWidth))
+                    text: root.ask.title || ""
                     color: root.look.ink
                     font.family: "monospace"
                     font.pixelSize: KodosiTheme.fontFootnote
-                    wrapMode: whole ? Text.NoWrap : Text.WrapAnywhere
-                    maximumLineCount: whole ? 1 : 3
-                    elide: Text.ElideMiddle
+                    wrapMode: Text.WrapAnywhere
 
-                    FontMetrics {
-                        id: titleLetters
-
-                        font: title.font
-                    }
                     ToolTip.visible: titleHover.hovered
                     ToolTip.text: root.ask.name || ""
                     ToolTip.delay: Tip.delay
@@ -186,8 +174,8 @@ Item {
             }
             CodeWell {
                 Layout.fillWidth: true
-                visible: (root.ask.whole || "").length > 0
-                code: root.ask.whole || ""
+                visible: (root.ask.command || "").length > 0
+                code: root.ask.command || ""
                 most: permissionCard.commandRoom
                 look: root.look
             }
@@ -198,13 +186,11 @@ Item {
                 more: (root.ask.lines || []).length > permissionCard.lineRoom
                 look: root.look
             }
-            Item {
+            Flow {
                 id: keys
 
-                readonly property bool together: allow.implicitWidth + deny.implicitWidth + always.implicitWidth + 18 <= width
-
                 Layout.fillWidth: true
-                implicitHeight: together || !always.visible ? allow.implicitHeight : allow.implicitHeight * 2 + 6
+                spacing: 6
 
                 AnswerKey {
                     id: allow
@@ -216,9 +202,6 @@ Item {
                     objectName: "chat.ask.allow"
                 }
                 AnswerKey {
-                    id: deny
-
-                    x: allow.width + 6
                     terminalLook: root.look
                     payload: ({ kind: "deny" })
                     text: qsTr("Deny")
@@ -227,82 +210,27 @@ Item {
                 AnswerKey {
                     id: always
 
-                    readonly property string label: root.ask.sessionOnly ? qsTr("Allow %1 for this session") : qsTr("Always %1")
-                    readonly property var words: label.split("%1")
-
-                    x: keys.together ? keys.width - width : 0
-                    y: keys.together ? 0 : allow.height + 6
                     width: Math.min(implicitWidth, keys.width)
-                    implicitWidth: offerBox.implicitWidth + leftPadding + rightPadding
+                    implicitWidth: offer.implicitWidth + leftPadding + rightPadding
+                    implicitHeight: Math.max(allow.implicitHeight, offer.implicitHeight + 8)
                     visible: (root.ask.always || "").length > 0
                     terminalLook: root.look
                     payload: ({ kind: "always" })
-                    text: label.arg(root.ask.always || "")
+                    text: root.ask.sessionOnly ? qsTr("Allow %1 for this session").arg(root.ask.always || "")
+                        : qsTr("Always %1").arg(root.ask.always || "")
                     objectName: "chat.ask.always"
-                    ToolTip.visible: hovered
-                    ToolTip.text: text
-                    ToolTip.delay: Tip.delay
 
-                    contentItem: Item {
-                        id: offerBox
+                    contentItem: PlainLabel {
+                        id: offer
 
-                        readonly property real gap: /\s$/.test(always.words[0]) || /^\s/.test(always.words[1] || "") ? space.advanceWidth : 0
-
-                        implicitWidth: lead.implicitWidth + offerWhole.advanceWidth + tail.implicitWidth
-                            + (lead.visible ? gap : 0) + (tail.visible ? gap : 0) + 2
-                        implicitHeight: lead.implicitHeight
-
-                        Row {
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: offerBox.gap
-
-                            Text {
-                                id: lead
-
-                                visible: text.length > 0
-                                text: always.words[0].trim()
-                                color: always.foreground
-                                font.family: KodosiTheme.fontFamily
-                                font.pixelSize: KodosiTheme.fontFootnote
-                                font.weight: Font.DemiBold
-                            }
-                            Text {
-                                id: offer
-
-                                anchors.baseline: lead.baseline
-                                width: Math.max(0, Math.min(offerWhole.advanceWidth + 2, offerBox.width - offerBox.implicitWidth
-                                    + offerWhole.advanceWidth + 2))
-                                text: root.ask.always || ""
-                                textFormat: Text.PlainText
-                                elide: Text.ElideMiddle
-                                color: root.ask.alwaysCode ? root.look.inkMuted : always.foreground
-                                font: root.ask.alwaysCode ? Qt.font({ family: "monospace", pixelSize: KodosiTheme.fontFootnote })
-                                    : Qt.font({ family: KodosiTheme.fontFamily, pixelSize: KodosiTheme.fontFootnote, weight: Font.DemiBold })
-                            }
-                            Text {
-                                id: tail
-
-                                anchors.baseline: lead.baseline
-                                visible: text.length > 0
-                                text: always.words.length > 1 ? always.words[1].trim() : ""
-                                color: always.foreground
-                                font.family: KodosiTheme.fontFamily
-                                font.pixelSize: KodosiTheme.fontFootnote
-                                font.weight: Font.DemiBold
-                            }
-                        }
-                        TextMetrics {
-                            id: offerWhole
-
-                            font: offer.font
-                            text: offer.text
-                        }
-                        TextMetrics {
-                            id: space
-
-                            font: lead.font
-                            text: " "
-                        }
+                        text: always.text
+                        color: always.foreground
+                        font.family: root.ask.alwaysCode ? "monospace" : KodosiTheme.fontFamily
+                        font.pixelSize: KodosiTheme.fontFootnote
+                        font.weight: Font.DemiBold
+                        wrapMode: Text.Wrap
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
                     }
                 }
             }

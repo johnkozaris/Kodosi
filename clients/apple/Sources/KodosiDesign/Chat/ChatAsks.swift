@@ -56,8 +56,10 @@ private struct AnswerKey: View {
     var wide = false
 
     var body: some View {
-        Button { chat.answer(ask, answer) } label: { label.truncationMode(.middle).frame(maxWidth: wide ? .infinity : nil) }
-            .buttonStyle(.kodosi(kind, size: .small))
+        Button { chat.answer(ask, answer) } label: {
+            label.lineLimit(nil).fixedSize(horizontal: false, vertical: true).frame(maxWidth: wide ? .infinity : nil)
+        }
+        .buttonStyle(.kodosi(kind, size: .small))
     }
 }
 
@@ -69,13 +71,6 @@ private struct ChatPermission: View {
     let tool: ChatTool
     let always: AskAlways?
     let helper: String
-
-    private var whole: String? {
-        if case let .command(command, _, _)? = tool.detail, command != tool.target || command.count > 96 {
-            return command
-        }
-        return nil
-    }
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -92,7 +87,7 @@ private struct ChatPermission: View {
                     StepSymbol(kind: tool.kind)
                     Text(verbatim: tool.target.isEmpty ? tool.name : tool.target)
                         .appTextStyle(.mono).foregroundStyle(theme.colors.ink)
-                        .lineLimit(whole == nil ? 3 : 1).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                         .help(tool.name)
                 }
@@ -101,8 +96,8 @@ private struct ChatPermission: View {
                 Label { Text(verbatim: helper) } icon: { Image(icon: .agents) }
                     .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint).lineLimit(1)
             }
-            if let whole {
-                CodeTile(text: whole, most: command)
+            if case let .command(text, _, _)? = tool.detail {
+                CodeTile(text: text, most: command)
             } else if case let .change(files)? = tool.detail {
                 let lines = files.flatMap(\.lines)
                 if !lines.isEmpty { ChangeLines(lines: lines, most: most) }

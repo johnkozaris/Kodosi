@@ -34,7 +34,6 @@
 
 namespace kodosi {
 namespace {
-constexpr qsizetype longCommand = 96;
 constexpr qsizetype mostChangeLines = 40;
 constexpr qsizetype mostAskLines = 14;
 constexpr int thumbnailPixels = 144;
@@ -1581,7 +1580,6 @@ QVariantMap SessionChat::shapedAsk(const QJsonObject& ask)
         const auto target = text(tool, "target");
         const auto detail = tool.value(QStringLiteral("detail")).toObject();
         const auto command = detailKind(tool) == QStringLiteral("command") ? text(detail, "command") : QString {};
-        const bool whole = !command.isEmpty() && (command != target || command.size() > longCommand);
         const auto permission = values.value(QStringLiteral("always")).toObject();
         const auto [always, code] = offer(permission);
         QVariantList lines;
@@ -1593,7 +1591,7 @@ QVariantMap SessionChat::shapedAsk(const QJsonObject& ask)
         shaped.insert({ { QStringLiteral("icon"), ChatWords::icon(text(tool, "kind")) },
             { QStringLiteral("name"), text(tool, "name") },
             { QStringLiteral("title"), target.isEmpty() ? text(tool, "name") : target },
-            { QStringLiteral("whole"), whole ? command : QString {} },
+            { QStringLiteral("command"), command },
             { QStringLiteral("lines"), lines },
             { QStringLiteral("always"), always }, { QStringLiteral("alwaysCode"), code },
             { QStringLiteral("sessionOnly"), permission.value(QStringLiteral("session")).toBool() },

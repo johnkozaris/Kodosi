@@ -903,6 +903,56 @@ fn claude_waits_for_the_new_session_before_dispatching_work_after_resume() {
 }
 
 #[test]
+fn command_approvals_keep_every_line_of_the_requested_action() {
+    let (before, _) = split_at(antigravity!("allow"), "\"k\":\"request\"");
+    let mut request = events(antigravity!("allow"))
+        .into_iter()
+        .find(|e| e["k"] == "request")
+        .unwrap();
+    for command in [
+        "pwd\ndate\nls\nprintf final".to_owned(),
+        format!("printf '{}終'\nprintf final", "x".repeat(MOST_TARGET)),
+    ] {
+        let mut acp = Play::antigravity(&before, &[]);
+        request["p"]["toolCall"]["rawInput"]["CommandLine"] = json!(command);
+        acp.take(&request);
+        let mut copilot = Play::copilot("", &[]);
+        copilot.take(&json!({"k":"event","type":"tool.execution_start","data":{
+            "toolCallId":"a","toolName":"bash","arguments":{"command":"ls"}
+        }}));
+        copilot.take(&json!({"k":"ask","ask":"once","request":{
+            "kind":"shell","toolCallId":"a","fullCommandText":command
+        }}));
+        for play in [acp, copilot] {
+            let AskBody::Permission { tool, .. } = &play.view.asks[0].body else {
+                panic!("expected a permission")
+            };
+            assert!(
+                matches!(&tool.detail, Some(ToolDetail::Command { command: shown, .. }) if shown == &command)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_clipped_command_cannot_be_approved_in_chat() {
+    let command = format!("{}💬", "x".repeat(MOST_OUTPUT - 1));
+    let mut claude = Play::default();
+    claude.take(&json!({"k":"ask","ask":"a","tool":"Bash","input":{"command":command}}));
+    assert!(claude.view.asks.is_empty());
+
+    let (before, _) = split_at(antigravity!("allow"), "\"k\":\"request\"");
+    let mut acp = Play::antigravity(&before, &[]);
+    let mut request = events(antigravity!("allow"))
+        .into_iter()
+        .find(|e| e["k"] == "request")
+        .unwrap();
+    request["p"]["toolCall"]["rawInput"]["CommandLine"] = json!(command);
+    acp.take(&request);
+    assert!(acp.view.asks.is_empty());
+}
+
+#[test]
 fn codex_uses_the_requested_command_and_the_offered_permission_duration() {
     let amendment =
         json!({"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["cargo","check"]}});
@@ -937,7 +987,9 @@ fn codex_uses_the_requested_command_and_the_offered_permission_duration() {
         let AskBody::Permission { tool, always, .. } = &play.view.asks[0].body else {
             panic!("a permission");
         };
-        assert_eq!(tool.target, "cargo check --all");
+        assert!(
+            matches!(&tool.detail, Some(ToolDetail::Command { command, .. }) if command == "cargo check --all")
+        );
         let label = if session {
             "cargo check --all"
         } else {
@@ -5065,9 +5117,10 @@ fn a_person_allows_a_command_and_a_file_of_antigravity_in_the_chat() {
         panic!("a permission");
     };
     assert_eq!(
-        (tool.name.as_str(), tool.target.as_str(), tool.state),
-        ("run_command", "ls", ToolState::Asking)
+        (tool.name.as_str(), tool.state),
+        ("run_command", ToolState::Asking)
     );
+    assert!(matches!(&tool.detail, Some(ToolDetail::Command { command, .. }) if command == "ls"));
     assert_eq!(*always, None, "the agent offers to allow only this call");
 
     play.more(&after, &[ChatAnswer::Allow, ChatAnswer::Allow]);

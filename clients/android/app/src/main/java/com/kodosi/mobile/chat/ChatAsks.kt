@@ -92,20 +92,13 @@ internal fun ChatAskCard(
 
             is AskBody.Permission -> {
                 val tool = body.tool
-                val whole = whole(tool)
                 ChatAskLayout(
                     header = {
                         AskHeader(agent, ChatWords.symbol(tool.kind), cue = ask.id, helper = body.helper) {
-                            Text(
-                                tool.target.ifEmpty { tool.name },
-                                style = ChatType.mono,
-                                color = colors.ink,
-                                maxLines = if (whole == null) 3 else 1,
-                                overflow = if (whole == null) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis
-                            )
+                            Text(tool.target.ifEmpty { tool.name }, style = ChatType.mono, color = colors.ink)
                         }
                     },
-                    body = { PermissionBody(tool, whole) },
+                    body = { PermissionBody(tool.detail) },
                     keys = { PermissionKeys(chat, view, ask, body.always) }
                 )
             }
@@ -133,9 +126,6 @@ internal fun ChatAskCard(
 
 private val BodyMin = 72.dp
 private val BodyMost = 320.dp
-
-private fun whole(tool: ChatTool): String? =
-    (tool.detail as? ChatToolDetail.Command)?.command?.takeIf { it != tool.target || it.length > 96 }
 
 @Composable
 private fun AskHeader(
@@ -169,16 +159,19 @@ private fun AskHeader(
 }
 
 @Composable
-private fun PermissionBody(tool: ChatTool, whole: String?) {
-    val change = tool.detail as? ChatToolDetail.Change
+private fun PermissionBody(detail: ChatToolDetail?) {
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        if (whole != null) {
-            CodeWell(Modifier.fillMaxWidth()) {
-                SelectionContainer { Text(whole, style = ChatType.mono, color = KodosiTheme.colors.ink) }
+        when (detail) {
+            is ChatToolDetail.Command -> CodeWell(Modifier.fillMaxWidth()) {
+                SelectionContainer { Text(detail.command, style = ChatType.mono, color = KodosiTheme.colors.ink) }
             }
-        } else if (change != null) {
-            val lines = remember(change) { change.files.flatMap { it.lines } }
-            if (lines.isNotEmpty()) ChangeLines(lines)
+
+            is ChatToolDetail.Change -> {
+                val lines = remember(detail) { detail.files.flatMap { it.lines } }
+                if (lines.isNotEmpty()) ChangeLines(lines)
+            }
+
+            else -> Unit
         }
     }
 }
@@ -299,7 +292,7 @@ private fun AnswerKey(
         kind = kind,
         enabled = view.canWrite && view.question == ask
     ) {
-        Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        Text(label, textAlign = TextAlign.Center)
     }
 }
 

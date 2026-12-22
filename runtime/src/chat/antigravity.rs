@@ -763,7 +763,6 @@ impl Antigravity {
         let places = Places::of(chat);
         chat.change_tool(&item, |tool| {
             news(tool, call, &places);
-            tool.state = ToolState::Asking;
         });
         let Some(tool) = chat.tool(&item).cloned() else {
             return;
@@ -772,14 +771,17 @@ impl Antigravity {
             .iter()
             .find(|option| text(option, "kind") == "allow_always")
             .and_then(|_| AskAlways::rule(tool.target.clone(), false));
+        let Some(body) = AskBody::permission(tool, command_line(call), always, String::new())
+        else {
+            // ACP cancels a request when the link has no decision for it.
+            chat.change_tool(&item, |tool| tool.state = ToolState::Denied);
+            return;
+        };
+        chat.change_tool(&item, |tool| tool.state = ToolState::Asking);
         chat.ask(ChatAsk {
             id: ask.clone(),
             item: Some(item.clone()),
-            body: AskBody::Permission {
-                tool: Box::new(tool),
-                always,
-                helper: String::new(),
-            },
+            body,
         });
         self.asked.insert(
             ask,
@@ -1387,6 +1389,12 @@ fn pictures_of(update: &Value) -> (Option<Vec<ChatPicture>>, Vec<ChatPicture>) {
     (Some(pictures(looked_at)), pictures(for_person))
 }
 
+fn command_line(update: &Value) -> Option<&str> {
+    update["rawInput"]["CommandLine"]
+        .as_str()
+        .or_else(|| update["args"]["CommandLine"].as_str())
+}
+
 fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
     let input = update.get("rawInput").unwrap_or(&Value::Null);
     let output = update.get("rawOutput").unwrap_or(&Value::Null);
@@ -1400,12 +1408,12 @@ fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
         "failed" => ToolState::Failed,
         _ => tool.state,
     };
-    let command = words(input, "CommandLine");
+    let command = command_line(update);
     let place = list(update, "locations")
         .find_map(|location| words(location, "path"))
         .map(|path| places.file(&path));
     let subject = command
-        .clone()
+        .map(|command| start_of(command, MOST_TARGET).to_owned())
         .or(place)
         .or_else(|| words(input, "query"))
         .or_else(|| words(input, "Role"))
@@ -1453,7 +1461,7 @@ fn news(tool: &mut ChatTool, update: &Value, places: &Places) {
             ..
         }) => {
             if let Some(command) = command {
-                start_of(&command, MOST_OUTPUT).clone_into(shown);
+                start_of(command, MOST_OUTPUT).clone_into(shown);
             }
             if let Some(printed) = printed {
                 *output = ends_of(&printed, MOST_OUTPUT);

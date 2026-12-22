@@ -856,52 +856,53 @@ impl Copilot {
             return;
         }
         let given = change(text(request, "diff"), text(request, "fileName"));
-        let (item, tool, helper) = if let Some(item) = self.items.get(call).cloned() {
-            chat.change_tool(&item, |tool| {
-                tool.state = ToolState::Asking;
-                if given.is_some() {
-                    tool.detail.clone_from(&given);
-                }
-            });
+        let (item, mut tool, helper) = if let Some(item) = self.items.get(call).cloned() {
             let Some(tool) = chat.tool(&item).cloned() else {
                 return;
             };
             (Some(item), tool, String::new())
         } else if let Some((helper, pending)) = self.helper_call(call) {
-            let mut tool = pending.clone();
-            tool.state = ToolState::Asking;
-            if given.is_some() {
-                tool.detail = given;
-            }
             let task = chat
                 .tool(&helper.item)
                 .map_or_default(|task| task.target.clone());
-            (None, tool, task)
+            (None, pending.clone(), task)
         } else {
             return;
         };
-        let mut commands =
-            if text(request, "kind") == "shell" && request["canOfferSessionApproval"] == true {
-                list(request, "commands")
-                    .map(|command| text(command, "identifier"))
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
-            } else {
-                Vec::new()
-            };
+        if given.is_some() {
+            tool.detail.clone_from(&given);
+        }
+        let shell = text(request, "kind") == "shell";
+        let mut commands = if shell && request["canOfferSessionApproval"] == true {
+            list(request, "commands")
+                .map(|command| text(command, "identifier"))
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let always = AskAlways::rule(commands.join(", "), true);
         if always.is_none() {
             commands.clear();
         }
+        let command = request["fullCommandText"].as_str().filter(|_| shell);
+        let Some(body) = AskBody::permission(tool, command, always, helper) else {
+            // Copilot handles requests the extension leaves unanswered.
+            return;
+        };
+        if let Some(item) = &item {
+            chat.change_tool(item, |tool| {
+                tool.state = ToolState::Asking;
+                if given.is_some() {
+                    tool.detail = given;
+                }
+            });
+        }
         chat.ask(ChatAsk {
             id: ask.to_owned(),
             item: item.clone(),
-            body: AskBody::Permission {
-                tool: Box::new(tool),
-                always,
-                helper,
-            },
+            body,
         });
         self.asked.insert(
             ask.to_owned(),

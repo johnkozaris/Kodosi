@@ -1626,7 +1626,6 @@ impl Codex {
         if kind == AskKind::Command
             && (!params["additionalPermissions"].is_null()
                 || !params["networkApprovalContext"].is_null()
-                || text(params, "command").len() > MOST_OUTPUT
                 || offered.is_some_and(|options| {
                     !options.iter().any(|value| value == "accept")
                         || !options.iter().any(|value| value == "cancel")
@@ -1634,21 +1633,12 @@ impl Codex {
         {
             return self.terminal_question(chat, ask);
         }
-        chat.change_tool(&item, |tool| tool.state = ToolState::Asking);
-        let Some(mut tool) = chat.tool(&item).cloned() else {
+        let Some(tool) = chat.tool(&item).cloned() else {
             return self.terminal_question(chat, ask);
         };
-        if kind == AskKind::Command && !text(params, "command").is_empty() {
-            let command = text(params, "command");
-            tool.target = start_of(command, MOST_TARGET).to_owned();
-            tool.detail = Some(ToolDetail::Command {
-                command: start_of(command, MOST_OUTPUT).to_owned(),
-                output: String::new(),
-                background: false,
-            });
-        }
+        let command = text(params, "command");
         let (always, offer) = match kind {
-            AskKind::Command => command_offer(offered.unwrap_or_default(), &tool.target),
+            AskKind::Command => command_offer(offered.unwrap_or_default(), command),
             AskKind::Change => {
                 let target = params["grantRoot"].as_str().unwrap_or(&tool.target);
                 AskAlways::rule(target.to_owned(), true)
@@ -1657,14 +1647,19 @@ impl Codex {
             AskKind::Question | AskKind::Plan => None,
         }
         .unzip();
+        let Some(body) = AskBody::permission(
+            tool,
+            (kind == AskKind::Command).then_some(command),
+            always,
+            String::new(),
+        ) else {
+            return self.terminal_question(chat, ask);
+        };
+        chat.change_tool(&item, |tool| tool.state = ToolState::Asking);
         chat.ask(ChatAsk {
             id: ask.clone(),
             item: Some(item.clone()),
-            body: AskBody::Permission {
-                tool: Box::new(tool),
-                always,
-                helper: String::new(),
-            },
+            body,
         });
         self.asked.insert(
             ask,
