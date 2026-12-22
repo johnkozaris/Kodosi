@@ -1,5 +1,6 @@
 mod client;
 mod cursor;
+mod devtools;
 mod engine;
 mod filters;
 #[cfg(target_os = "macos")]
@@ -13,8 +14,6 @@ mod mac;
 mod options;
 mod renderer;
 mod sound;
-
-use std::os::raw::c_int;
 
 use cef::{args::Args, *};
 
@@ -42,16 +41,19 @@ fn no_core_files() {
 pub extern "C" fn RunWinMain(
     _instance: *mut std::ffi::c_void,
     _command_line: *mut u16,
-    _show: c_int,
+    _show: std::ffi::c_int,
     sandbox: *mut std::ffi::c_void,
     _version: *mut std::ffi::c_void,
-) -> c_int {
+) -> std::ffi::c_int {
     start(sandbox.cast())
 }
 
 fn start(sandbox: *mut u8) -> i32 {
     #[cfg(target_os = "linux")]
     no_core_files();
+    // Chromium starts its other processes with a type, and gives them these descriptors for its own use.
+    let browser = !std::env::args().any(|argument| argument.starts_with("--type="));
+    let pipe = browser.then(devtools::open);
     #[cfg(target_os = "macos")]
     let Some(_framework) = mac::load_framework(false) else {
         return NO_FRAMEWORK;
@@ -96,7 +98,6 @@ fn start(sandbox: *mut u8) -> i32 {
         root_cache_path: CefString::from(profile.as_str()),
         cache_path: CefString::from(profile.as_str()),
         persist_session_cookies: 1,
-        remote_debugging_port: c_int::from(options.debug_port),
         log_file: CefString::from(log.to_string_lossy().as_ref()),
         log_severity: LogSeverity::WARNING,
         background_color: engine::OPAQUE_WHITE,
@@ -120,6 +121,10 @@ fn start(sandbox: *mut u8) -> i32 {
     {
         return NO_START;
     }
+    let Some(Ok(pipe)) = pipe else {
+        return NO_START;
+    };
+    devtools::connect(address.clone(), pipe);
     engine::start(link::connect(address));
     run_message_loop();
     shutdown();

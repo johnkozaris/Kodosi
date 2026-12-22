@@ -5,6 +5,7 @@ struct BrowserPartsLayer: View {
     @Environment(\.theme) private var theme
     @Environment(MyNotes.self) private var notes: MyNotes?
     let feed: BrowserFeed
+    let answering: FocusState<Bool>.Binding
     let ask: CanvasAsk?
     @State private var size = CGSize.zero
     @State private var listSize = CGSize.zero
@@ -21,7 +22,7 @@ struct BrowserPartsLayer: View {
                 }
             #endif
             if let dialog = feed.window.dialog {
-                BrowserPrompt(dialog: dialog, feed: feed)
+                BrowserPrompt(dialog: dialog, feed: feed, answering: answering)
                     .id(dialog.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -108,12 +109,18 @@ private struct BrowserPrompt: View {
     @Environment(\.theme) private var theme
     let dialog: BrowserWindow.Dialog
     let feed: BrowserFeed
+    let answering: FocusState<Bool>.Binding
     @State private var typed: String
 
-    init(dialog: BrowserWindow.Dialog, feed: BrowserFeed) {
+    init(dialog: BrowserWindow.Dialog, feed: BrowserFeed, answering: FocusState<Bool>.Binding) {
         self.dialog = dialog
         self.feed = feed
+        self.answering = answering
         _typed = State(initialValue: dialog.text)
+    }
+
+    private func reply(_ accept: Bool) {
+        feed.send(.dialog(id: dialog.id, accept: accept, text: accept && dialog.kind == .prompt ? typed : nil))
     }
 
     var body: some View {
@@ -130,19 +137,17 @@ private struct BrowserPrompt: View {
             if dialog.kind == .prompt {
                 TextField(String(localized: "Answer", bundle: .module), text: $typed)
                     .textFieldStyle(.plain).appTextStyle(.body).padding(.horizontal, 10).frame(height: 30).wellCapsule()
+                    .focused(answering)
+                    .onSubmit { reply(true) }
             }
             HStack(spacing: 8) {
                 Spacer()
                 if dialog.kind != .alert {
-                    Button { feed.send(.dialog(id: dialog.id, accept: false, text: nil)) } label: { Text("Cancel", bundle: .module) }
+                    Button { reply(false) } label: { Text("Cancel", bundle: .module) }
                         .buttonStyle(.kodosi(.secondary))
                 }
-                Button {
-                    feed.send(.dialog(id: dialog.id, accept: true, text: dialog.kind == .prompt ? typed : nil))
-                } label: {
-                    Text("OK", bundle: .module)
-                }
-                .buttonStyle(.kodosi(.primary))
+                Button { reply(true) } label: { Text("OK", bundle: .module) }
+                    .buttonStyle(.kodosi(.primary))
             }
         }
         .padding(16).frame(maxWidth: 340)

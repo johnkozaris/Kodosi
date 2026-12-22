@@ -841,7 +841,6 @@ dependencies = [
  "cef",
  "cef-dll-sys",
  "futures-util",
- "getrandom 0.4.4",
  "libc",
  "objc2",
  "objc2-app-kit",

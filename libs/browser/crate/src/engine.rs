@@ -13,8 +13,6 @@ use std::{
 use serde_json::{Value, json};
 use stream::{Codec, EncoderCommand, FrameKind, Size};
 use tokio::{
-    io::{AsyncBufReadExt as _, BufReader},
-    net::TcpListener,
     process::{Child, Command},
     sync::{OwnedRwLockReadGuard, RwLock, mpsc, oneshot, watch},
 };
@@ -139,7 +137,6 @@ pub(crate) struct OpenedPage {
 pub(crate) struct Engine {
     pub(crate) process: Option<u32>,
     devtools: Devtools,
-    address: String,
     encodable: Vec<Codec>,
     commands: mpsc::Sender<ToEngine>,
     users: Arc<RwLock<()>>,
@@ -167,16 +164,18 @@ impl Engine {
         let socket = Socket::open().await?;
         let link = folder.join(LINK_FILE);
         socket.write_address(&link).await?;
-        let port = free_port().await?;
         let mut process = launch(
             program,
-            &arguments(&folder, &link, port, system_keychain, privacy),
+            &arguments(&folder, &link, system_keychain, privacy),
         )?;
-        let address = wait_for_address(port, &mut process).await?;
+        let (link, devtools) = tokio::select! {
+            connected = socket.connected() => connected?,
+            status = process.wait() => return Err(Error::Engine(ended(status?))),
+        };
         let (kept, released) = oneshot::channel();
         let process_id = process.id();
         keep(process, released);
-        let (devtools, events) = Devtools::connect(&address).await?;
+        let (devtools, events) = Devtools::over(devtools);
         let downloads = folder.join("downloads");
         tokio::fs::create_dir_all(&downloads).await?;
         devtools
@@ -192,11 +191,7 @@ impl Engine {
             .await?;
         let (commands, waiting) = mpsc::channel(COMMANDS);
         let (reports_in, mut reports) = mpsc::channel(COMMANDS);
-        tokio::spawn(async move {
-            if let Err(problem) = socket.accept(waiting, reports_in).await {
-                tracing::warn!(%problem, "the browser's link is gone");
-            }
-        });
+        tokio::spawn(Socket::carry(link, waiting, reports_in));
         let Some(Report::Said(FromEngine::Encodes { codecs: encodable })) =
             tokio::time::timeout(START_LIMIT, reports.recv())
                 .await
@@ -209,7 +204,6 @@ impl Engine {
         let engine = Arc::new(Self {
             process: process_id,
             devtools,
-            address,
             encodable,
             commands,
             users: Arc::default(),
@@ -254,7 +248,6 @@ impl Engine {
             Arc::new(Self {
                 process: Some(42),
                 devtools,
-                address: String::new(),
                 encodable: vec![Codec::H264, Codec::Hevc],
                 commands,
                 users: Arc::default(),
@@ -341,10 +334,6 @@ impl Engine {
 
     pub(crate) fn session_of(&self, target: &str) -> Option<String> {
         self.routes().session_of_target.get(target).cloned()
-    }
-
-    pub(crate) fn address(&self) -> &str {
-        &self.address
     }
 
     pub(crate) fn placed(&self) -> watch::Receiver<()> {
@@ -580,6 +569,10 @@ impl Engine {
         ) else {
             return;
         };
+        // The session of an agent is a second one of the whole browser.
+        if params["targetInfo"]["type"] == "browser" {
+            return;
+        }
         {
             let mut routes = self.routes();
             if let Some(previous) = routes
@@ -884,17 +877,10 @@ fn deliver(sender: mpsc::Sender<Event>, event: Event) {
     }
 }
 
-fn arguments(
-    profile: &Path,
-    link: &Path,
-    port: u16,
-    system_keychain: bool,
-    privacy: &Privacy,
-) -> Vec<String> {
+fn arguments(profile: &Path, link: &Path, system_keychain: bool, privacy: &Privacy) -> Vec<String> {
     let mut arguments = vec![
         format!("--kodosi-profile={}", profile.display()),
         format!("--kodosi-link={}", link.display()),
-        format!("--kodosi-debug-port={port}"),
         format!("--disable-features={}", features_off(privacy).join(",")),
         "--disable-blink-features=WebAuth".to_owned(),
     ];
@@ -917,46 +903,6 @@ fn features_off(privacy: &Privacy) -> Vec<&'static str> {
         features.push("AutofillServerCommunication");
     }
     features
-}
-
-async fn free_port() -> Result<u16, Error> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
-    Ok(listener.local_addr()?.port())
-}
-
-async fn wait_for_address(port: u16, process: &mut Child) -> Result<String, Error> {
-    let output = process
-        .stderr
-        .take()
-        .ok_or_else(|| Error::Engine("the program has no error output".to_owned()))?;
-    let mut output = BufReader::new(output);
-    let address = tokio::time::timeout(START_LIMIT, async {
-        let mut line = Vec::new();
-        while output.read_until(b'\n', &mut line).await? > 0 {
-            if let Some(address) = debug_address(&String::from_utf8_lossy(&line), port) {
-                return Ok(address);
-            }
-            line.clear();
-        }
-        Err(Error::Engine(ended(process.wait().await?)))
-    })
-    .await
-    .map_err(|_| Error::Engine("the debug port did not answer".to_owned()))??;
-    tokio::spawn(async move { tokio::io::copy(&mut output, &mut tokio::io::sink()).await });
-    Ok(address)
-}
-
-/// A port probe could reach a process that bound the port first, so the address comes from stderr.
-fn debug_address(line: &str, port: u16) -> Option<String> {
-    let address = line.trim().strip_prefix("DevTools listening on ")?;
-    let browser = ["127.0.0.1", "[::1]"]
-        .into_iter()
-        .find_map(|host| address.strip_prefix(&format!("ws://{host}:{port}/devtools/browser/")))?;
-    (!browser.is_empty()
-        && browser
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'))
-    .then(|| address.to_owned())
 }
 
 fn ended(status: std::process::ExitStatus) -> String {
@@ -993,7 +939,7 @@ fn launch(engine: &Path, arguments: &[String]) -> Result<Child, Error> {
         .args(arguments)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
         .map_err(|error| Error::Engine(error.to_string()))
@@ -1186,43 +1132,11 @@ mod tests {
     }
 
     #[test]
-    fn only_the_engine_line_for_its_own_port_gives_the_debug_address() {
-        for host in ["127.0.0.1", "[::1]"] {
-            for port in [1_u16, 80, 34387, u16::MAX] {
-                let address = format!(
-                    "ws://{host}:{port}/devtools/browser/e81b9d87-9ad6-4c2b-8509-7f09dc467d48"
-                );
-                let line = format!("DevTools listening on {address}\n");
-                assert_eq!(debug_address(&line, port).as_ref(), Some(&address));
-                for bit in 0..u16::BITS {
-                    assert_eq!(debug_address(&line, port ^ (1 << bit)), None);
-                }
-                for extra in ["/page", "?x=1", "#fragment", "@peer", " more"] {
-                    assert_eq!(
-                        debug_address(&format!("{}{extra}", line.trim_end()), port),
-                        None
-                    );
-                }
-            }
-        }
-        for other in [
-            "DevTools listening on ws://10.0.0.1:34387/devtools/browser/e81b9d87",
-            "DevTools listening on ws://127.0.0.1:34387/devtools/page/e81b9d87",
-            "DevTools listening on ws://127.0.0.1:34387/devtools/browser/e81b9d87?x=1",
-            "DevTools listening on ws://127.0.0.1:34387/devtools/browser/",
-            "[WARNING] ws://127.0.0.1:34387/devtools/browser/e81b9d87",
-        ] {
-            assert_eq!(debug_address(other, 34387), None, "{other}");
-        }
-    }
-
-    #[test]
     fn a_profile_that_is_thrown_away_keeps_its_key_out_of_the_system_keychain() {
         for system_keychain in [true, false] {
             let options = arguments(
                 Path::new("/p"),
                 Path::new("/p/link.json"),
-                9000,
                 system_keychain,
                 &Privacy::default(),
             );

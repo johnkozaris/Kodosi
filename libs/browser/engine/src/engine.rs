@@ -1,6 +1,6 @@
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, HashMap},
     os::raw::c_int,
     rc::Rc,
     sync::{
@@ -23,6 +23,7 @@ use crate::layer::Layer;
 use crate::{client, filters, link::Link, renderer};
 
 const REPORT_INTERVAL: Duration = Duration::from_millis(50);
+const CLOSE_LIMIT_MS: i64 = 2000;
 const QUIT_LIMIT_MS: i64 = 3000;
 const SETTLE_LIMIT_MS: i64 = 1000;
 const STARTUP_MS: i64 = 750;
@@ -65,6 +66,13 @@ wrap_app! {
             // keeps it off the host's speakers, including unobserved tabs.
             command_line.append_switch(Some(&"disable-audio-output".into()));
             command_line.append_switch(Some(&"hide-crash-restore-bubble".into()));
+            for (switch, value) in crate::devtools::switches() {
+                match value {
+                    Some(value) => command_line
+                        .append_switch_with_value(Some(&switch.into()), Some(&value.into())),
+                    None => command_line.append_switch(Some(&switch.into())),
+                }
+            }
             if cfg!(target_os = "linux") {
                 command_line.append_switch_with_value(
                     Some(&"ozone-platform".into()),
@@ -490,7 +498,6 @@ struct PendingDialog {
 }
 
 struct Window {
-    dialogs: VecDeque<PendingDialog>,
     shared: Rc<Shared>,
     focus: Focus,
     closing: bool,
@@ -508,6 +515,8 @@ struct Tab {
     loading: bool,
     shape: String,
     icon: String,
+    dialog: Option<PendingDialog>,
+    closing: bool,
     observer: Option<Registration>,
 }
 
@@ -561,6 +570,7 @@ pub(crate) struct Engine {
     frame_handles: HashMap<(i64, String), i64>,
     next_frame: i64,
     next_message: c_int,
+    dialogs: u64,
     reports: Reports,
     quitting: bool,
     page_context: Option<RequestContext>,
@@ -578,6 +588,7 @@ impl Engine {
             frame_handles: HashMap::new(),
             next_frame: 1,
             next_message: 1,
+            dialogs: 0,
             reports: Reports::default(),
             quitting: false,
             page_context: None,
@@ -659,12 +670,7 @@ impl Engine {
                     .map(|window| window.shared.sound.selection()),
                 loading: tab.loading,
                 blocked: filters::blocked(*id),
-                dialog: self
-                    .windows
-                    .get(&tab.window)
-                    .and_then(|window| window.dialogs.front())
-                    .filter(|pending| pending.dialog.tab == *id)
-                    .map(|pending| pending.dialog.clone()),
+                dialog: tab.dialog.as_ref().map(|pending| pending.dialog.clone()),
             })
             .collect();
         if !self.link.tabs(tabs) {
@@ -736,6 +742,8 @@ impl Engine {
                         loading: true,
                         shape: String::new(),
                         icon: String::new(),
+                        dialog: None,
+                        closing: false,
                         observer: None,
                     },
                 );
@@ -814,9 +822,6 @@ impl Engine {
         let mut changed = false;
         let mut show = None;
         if let Some(window) = self.windows.get_mut(&tab.window) {
-            window
-                .dialogs
-                .retain(|pending| pending.dialog.tab != browser);
             if window.focus.active == Some(browser) {
                 window.focus.active = next;
                 window.shared.sound.retire();
@@ -936,6 +941,11 @@ impl Engine {
         }
     }
 
+    /// A person closes this tab, and its page has not asked to stay.
+    fn closing(&self, tab: i64) -> bool {
+        self.tabs.get(&tab).is_some_and(|tab| tab.closing)
+    }
+
     fn reloads(&mut self, browser: i64, now: Instant) -> bool {
         let Some(tab) = self.tabs.get_mut(&browser) else {
             return false;
@@ -947,45 +957,35 @@ impl Engine {
         again
     }
 
-    pub(crate) fn dialog_opened(&mut self, dialog: Dialog, callback: JsdialogCallback) -> bool {
-        let Some(window) = self
-            .tabs
-            .get(&dialog.tab)
-            .and_then(|tab| self.windows.get_mut(&tab.window))
-        else {
+    pub(crate) fn dialog_opened(
+        &mut self,
+        tab: i64,
+        mut dialog: Dialog,
+        callback: JsdialogCallback,
+    ) -> bool {
+        let windows = &self.windows;
+        let Some(asking) = self.tabs.get_mut(&tab).filter(|tab| {
+            tab.dialog.is_none()
+                && windows
+                    .get(&tab.window)
+                    .is_some_and(|window| !window.closing)
+        }) else {
             return false;
         };
-        if window.closing
-            || window
-                .dialogs
-                .iter()
-                .any(|pending| pending.dialog.tab == dialog.tab)
-        {
-            return false;
+        self.dialogs += 1;
+        dialog.id = self.dialogs.to_string();
+        asking.dialog = Some(PendingDialog { dialog, callback });
+        if std::mem::take(&mut asking.closing) {
+            post(ToEngine::Activate { tab });
         }
-        // A later tab cannot displace the question someone is already answering.
-        window.dialogs.push_back(PendingDialog { dialog, callback });
-        if window.dialogs.len() == 1 {
-            self.report_soon();
-        }
+        self.report_soon();
         true
     }
 
     pub(crate) fn take_dialog(&mut self, tab: i64, id: Option<&str>) -> Option<JsdialogCallback> {
-        let window = self.windows.get_mut(&self.tabs.get(&tab)?.window)?;
-        let index = window
-            .dialogs
-            .iter()
-            .position(|pending| pending.dialog.tab == tab)?;
-        if let Some(id) = id
-            && (index != 0 || window.dialogs[index].dialog.id != id)
-        {
-            return None;
-        }
-        let pending = window.dialogs.remove(index)?;
-        if index == 0 {
-            self.report_soon();
-        }
+        let asked = &mut self.tabs.get_mut(&tab)?.dialog;
+        let pending = asked.take_if(|pending| id.is_none_or(|id| pending.dialog.id == id))?;
+        self.report_soon();
         Some(pending.callback)
     }
 
@@ -1119,7 +1119,7 @@ fn run(command: ToEngine) {
             address,
             ask,
         } => new_tab(window, &address, ask),
-        ToEngine::CloseTab { tab } => close(with(|engine| engine.browser_of(tab)).flatten()),
+        ToEngine::CloseTab { tab } => close_tab(tab),
         ToEngine::Dialog {
             tab,
             id,
@@ -1167,7 +1167,6 @@ fn open_window(window: i64, address: &str, size: Size) {
         engine.windows.insert(
             window,
             Window {
-                dialogs: VecDeque::new(),
                 shared: shared.clone(),
                 focus: Focus::default(),
                 closing: false,
@@ -1507,6 +1506,43 @@ pub(crate) fn browser_settings() -> BrowserSettings {
     }
 }
 
+/// A page with unsaved changes can ask to stay. Chromium waits for its answer without end while the host is
+/// attached to it, so a frozen page loses its process.
+fn close_tab(tab: i64) {
+    let known = with(|engine| {
+        engine.tabs.get_mut(&tab)?.closing = true;
+        Some(())
+    });
+    if known.flatten().is_some() {
+        call_page(tab, "Page.close");
+        let mut task = CloseTaskBuilder::new(tab);
+        post_delayed_task(ThreadId::UI, Some(&mut task), CLOSE_LIMIT_MS);
+    }
+}
+
+wrap_task! {
+    struct CloseTaskBuilder {
+        tab: i64,
+    }
+
+    impl Task {
+        fn execute(&self) {
+            if with(|engine| engine.closing(self.tab)).unwrap_or(false) {
+                call_page(self.tab, "Page.crash");
+            }
+        }
+    }
+}
+
+fn call_page(tab: i64, method: &str) {
+    let call = with(|engine| Some((engine.browser_of(tab)?, engine.message_id())));
+    if let Some((browser, message)) = call.flatten()
+        && let Some(host) = browser.host()
+    {
+        host.execute_dev_tools_method(message, Some(&method.into()), None);
+    }
+}
+
 fn close(browser: Option<Browser>) {
     if let Some(host) = browser.and_then(|browser| browser.host()) {
         host.close_browser(1);
@@ -1536,7 +1572,9 @@ pub(crate) fn after_created(browser: &mut Browser, origin: Origin) {
 
 pub(crate) fn page_process_ended(browser: &Browser) {
     let id = i64::from(browser.identifier());
-    if with(|engine| engine.reloads(id, Instant::now())).unwrap_or(false) {
+    if with(|engine| engine.closing(id)).unwrap_or(false) {
+        close(Some(browser.clone()));
+    } else if with(|engine| engine.reloads(id, Instant::now())).unwrap_or(false) {
         browser.reload();
     }
 }

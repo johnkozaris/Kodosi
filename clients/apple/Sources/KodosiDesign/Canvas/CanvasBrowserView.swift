@@ -36,7 +36,10 @@ public struct CanvasBrowserView: View {
     #if os(macOS)
         @State private var pointedTab: String?
     #endif
+    /// Grows when a field above the page gives the keyboard to it.
+    @State private var keyRequest = 0
     @FocusState private var editing: Bool
+    @FocusState private var answering: Bool
 
     public init(browser: CanvasBrowser, feed: BrowserFeed, session: RuntimeSession, typing: Bool = false, ask: CanvasAsk? = nil) {
         self.browser = browser
@@ -92,9 +95,9 @@ public struct CanvasBrowserView: View {
                 if onScreen || pictured {
                     BrowserPicture(feed: feed, shows: pictured && !blank, resting: showing == .resting)
                 }
-                if onScreen, pictured, browser.state == .awake, feed.window.dialog == nil {
-                    BrowserInputArea(feed: feed, typing: typing, ask: ask)
-                        .allowsHitTesting(showing == .live)
+                if onScreen, pictured, browser.state == .awake {
+                    BrowserInputArea(feed: feed, typing: typing, keyRequest: keyRequest, ask: ask)
+                        .allowsHitTesting(showing == .live && feed.window.dialog == nil)
                 }
                 if onScreen, showing == .live {
                     BrowserPointersLayer(feed: feed)
@@ -134,7 +137,7 @@ public struct CanvasBrowserView: View {
                 }
                 CopiedNotice(copies: copies)
                 if onScreen, showing == .live || feed.window.dialog != nil {
-                    BrowserPartsLayer(feed: feed, ask: ask)
+                    BrowserPartsLayer(feed: feed, answering: $answering, ask: ask)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -207,6 +210,11 @@ public struct CanvasBrowserView: View {
             submitted = nil
         }
         .onChange(of: activeTab?.address) { submitted = nil }
+        .onChange(of: feed.window.dialog?.id) {
+            if answering {
+                keyRequest += 1
+            }
+        }
         .onChange(of: editing) { _, active in
             draft = active ? address : nil
         }
@@ -608,6 +616,7 @@ public struct CanvasBrowserView: View {
         }
         guard !target.isEmpty else { return }
         editing = false
+        keyRequest += 1
         submitted = target
         draft = nil
         feed.send(.open(target))

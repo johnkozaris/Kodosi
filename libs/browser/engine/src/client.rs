@@ -581,7 +581,7 @@ fn take_dialog(
     text: Option<&CefString>,
     callback: Option<&mut JsdialogCallback>,
 ) -> bool {
-    let (Some(browser), Some(callback), Ok(id)) = (browser, callback, getrandom::u64()) else {
+    let (Some(browser), Some(callback)) = (browser, callback) else {
         return false;
     };
     let address = match origin {
@@ -602,14 +602,14 @@ fn take_dialog(
         text
     };
     let dialog = Dialog {
-        id: format!("{id:016x}"),
-        tab: i64::from(browser.identifier()),
+        id: String::new(),
         origin,
         kind,
         message: words(message),
         text: words(text),
     };
-    engine::with(|engine| engine.dialog_opened(dialog, callback.clone())).unwrap_or(false)
+    let tab = i64::from(browser.identifier());
+    engine::with(|engine| engine.dialog_opened(tab, dialog, callback.clone())).unwrap_or(false)
 }
 
 wrap_jsdialog_handler! {

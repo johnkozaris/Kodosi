@@ -1117,9 +1117,14 @@ Item {
 
                 // One delegate owns the question, its answer and the pending button press.
                 readonly property string current: root.parts.dialog?.id ?? ""
-                onCurrentChanged: model = current ? [root.parts.dialog] : []
+                onCurrentChanged: {
+                    // The card takes the keyboard from the page. It gives it back.
+                    if (itemAt(0)?.activeFocus)
+                        surface.forceActiveFocus();
+                    model = current ? [root.parts.dialog] : [];
+                }
 
-                delegate: Rectangle {
+                delegate: FocusScope {
                     id: pageDialog
 
                     required property var modelData
@@ -1136,8 +1141,6 @@ Item {
                     anchors.centerIn: parent
                     width: Math.max(0, Math.min(340, parent.width - 32))
                     height: Math.min(column.implicitHeight + 28, Math.max(0, parent.height - 16))
-                    radius: KodosiTheme.radiusMd
-                    color: KodosiTheme.lifted
                     Accessible.role: Accessible.Dialog
                     Accessible.name: modelData.origin
                     Accessible.description: modelData.message
@@ -1147,6 +1150,11 @@ Item {
                             scroll.forceActiveFocus();
                     }
 
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: KodosiTheme.radiusMd
+                        color: KodosiTheme.lifted
+                    }
                     ColumnLayout {
                         id: column
 

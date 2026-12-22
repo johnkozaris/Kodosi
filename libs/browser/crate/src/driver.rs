@@ -15,7 +15,7 @@ use tokio::{
     sync::watch,
     task::{AbortHandle, JoinSet},
 };
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{Message, handshake::server::Request};
 
 use crate::{engine::Engine, link::ToEngine, socket};
 
@@ -119,17 +119,17 @@ async fn accept(tcp: &TcpListener) -> TcpStream {
 
 async fn serve(stream: TcpStream, engine: Arc<Engine>, window: i64, authorization: String) {
     let admission = socket::Admission {
-        path: PATH.to_owned(),
-        authorization: Some(authorization),
+        admits: |request: &Request| {
+            request.uri().path() == PATH && socket::authorized(request, &authorization)
+        },
     };
     let Ok(driver) = tokio_tungstenite::accept_hdr_async(stream, admission).await else {
         return;
     };
-    let Ok((browser, _)) = tokio_tungstenite::connect_async(engine.address()).await else {
+    let Ok(mut browser) = engine.devtools().session().await else {
         return;
     };
     let (mut to_driver, mut from_driver) = driver.split();
-    let (mut to_browser, mut from_browser) = browser.split();
     let mut placed = engine.placed();
     let mut opening = JoinSet::new();
     let mut view = View::new(window);
@@ -147,7 +147,7 @@ async fn serve(stream: TcpStream, engine: Arc<Engine>, window: i64, authorizatio
                 };
                 match view.ask(&text, place) {
                     Ask::Pass => {
-                        if to_browser.send(Message::Text(text)).await.is_err() {
+                        if !browser.send(&text).await {
                             break;
                         }
                     }
@@ -155,7 +155,7 @@ async fn serve(stream: TcpStream, engine: Arc<Engine>, window: i64, authorizatio
                         if let Some(tab) = engine.tab_of(&target) {
                             engine.command(ToEngine::Activate { tab });
                         }
-                        if to_browser.send(Message::Text(text)).await.is_err() {
+                        if !browser.send(&text).await {
                             break;
                         }
                     }
@@ -181,18 +181,12 @@ async fn serve(stream: TcpStream, engine: Arc<Engine>, window: i64, authorizatio
                     }
                 }
             }
-            message = from_browser.next() => {
-                let Some(Ok(message)) = message else { break };
-                let Message::Text(text) = message else {
-                    if message.is_close() {
-                        break;
-                    }
-                    continue;
-                };
+            text = browser.next() => {
+                let Some(text) = text else { break };
                 let now = Instant::now();
                 out.extend(view.release(place, now).into_iter().map(Message::text));
                 match view.tell(&text, place, || engine.active_target(window), now) {
-                    Tell::Pass => out.push(Message::Text(text)),
+                    Tell::Pass => out.push(Message::text(text)),
                     Tell::Changed(changed) => out.push(Message::text(changed)),
                     Tell::Drop => {}
                 }

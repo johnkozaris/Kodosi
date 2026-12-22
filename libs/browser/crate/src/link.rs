@@ -10,6 +10,9 @@ pub const MOST_ICON: usize = 12 * 1024;
 
 pub const VERSION: u32 = 10;
 
+/// One answer of DevTools can hold a whole picture, a document or the tree of a page.
+pub const MOST_DEVTOOLS: usize = 256 * 1024 * 1024;
+
 const FRAME_HEADER: usize = 8 + 1 + 1 + 8;
 const KEY: u8 = 1;
 const ANCHOR: u8 = 2;
@@ -27,6 +30,10 @@ pub struct Address {
 impl Address {
     pub fn path(&self) -> String {
         format!("/{}/{VERSION}", self.token)
+    }
+
+    pub fn devtools_path(&self) -> String {
+        format!("{}/devtools", self.path())
     }
 }
 

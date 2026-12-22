@@ -334,10 +334,14 @@ abstract class VideoFeed(
         if (generation != writer) return
         val kind = value.string("kind")
         val action = value.string("action")
-        val releasing =
-            kind == "cancelInput" || (kind == "mouse" && action == "release") || (kind == "key" && action == "up")
         // The picture can stop in the middle of a drag. The button must still come up.
-        if (!takesInput && !releasing) return
+        val needsPicture = when (kind) {
+            "mouse" -> action != "release"
+            "key" -> action != "up"
+            "text" -> true
+            else -> false
+        }
+        if (needsPicture && !takesInput) return
         inputAt = System.nanoTime()
         pipes.wake(this)
         post(

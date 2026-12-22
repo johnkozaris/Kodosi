@@ -5,6 +5,7 @@ struct BrowserInputArea {
     @Environment(MyNotes.self) private var notes: MyNotes?
     let feed: BrowserFeed
     let typing: Bool
+    let keyRequest: Int
     let ask: CanvasAsk?
 }
 
@@ -23,6 +24,7 @@ struct BrowserInputArea {
             }
             view.ask = ask
             view.notes = notes
+            view.keyRequest = keyRequest
             view.show(shape: feed.window.shape)
             view.show(menu: feed.window.menu)
         }
@@ -36,6 +38,16 @@ struct BrowserInputArea {
     final class BrowserInputView: StreamInputView<BrowserFeed> {
         var ask: CanvasAsk?
         var notes: MyNotes?
+        var keyRequest = 0 {
+            didSet {
+                guard keyRequest != oldValue, window != nil else { return }
+                Task { [weak self] in
+                    await Task.yield()
+                    self?.window?.makeFirstResponder(self)
+                }
+            }
+        }
+
         private var shape = ""
         private var pageMenu: BrowserWindow.Menu?
         private var shownMenu: NSMenu?

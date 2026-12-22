@@ -1423,7 +1423,8 @@ impl Live {
         let selection = after.and_then(|tab| tab.selection);
         let switched = self.active != active || self.state.selection != selection;
         let changed_address = before.map(|tab| &tab.address) != after.map(|tab| &tab.address);
-        let dialog = tabs.iter().find_map(|tab| tab.dialog.as_ref());
+        // Chromium stops only the page that asks. Its question waits until someone looks at that page.
+        let dialog = after.and_then(|tab| tab.dialog.as_ref());
         let foreground = dialog != self.state.dialog.as_ref()
             || switched
             || changed_address
@@ -2031,9 +2032,9 @@ impl Live {
                 self.dispatch(viewer::Input::Text { text });
             }
             Act::Dialog { id, accept, text } => {
-                if let Some(dialog) = &self.state.dialog
+                if let Some(tab) = self.active
                     && self.engine.try_command(ToEngine::Dialog {
-                        tab: dialog.tab,
+                        tab,
                         id: Some(id),
                         accept,
                         text,
@@ -3225,6 +3226,42 @@ mod tests {
             .map(|text| serde_json::from_str::<serde_json::Value>(&text).unwrap())
             .filter(|message| message["method"].as_str().unwrap().starts_with("Input."))
             .collect()
+    }
+
+    #[tokio::test]
+    async fn a_question_stays_with_its_page() {
+        let mut live = live();
+        let (engine, _commands, mut messages) = Engine::idle_with_queues();
+        let (front, back) = (attached(&engine, 1), attached(&engine, 2));
+        live.engine = engine;
+        let asking = |tab: &EngineTab, id: &str| EngineTab {
+            dialog: Some(crate::message::Dialog {
+                id: id.to_owned(),
+                origin: "https://site.example".to_owned(),
+                kind: crate::message::DialogKind::Confirm,
+                message: "Delete?".to_owned(),
+                text: String::new(),
+            }),
+            ..tab.clone()
+        };
+        let read = |live: &Live| live.state.dialog.as_ref().map(|dialog| dialog.id.clone());
+        live.tabs(vec![front.clone(), asking(&back, "back")], Some(1));
+        let _phone = watching(&mut live, "phone").await;
+        press(&mut live, "phone").await;
+        assert!(!sent_input(&mut messages).is_empty());
+        assert!(read(&live).is_none());
+
+        live.tabs(
+            vec![asking(&front, "front"), asking(&back, "back")],
+            Some(1),
+        );
+        sent_input(&mut messages);
+        press(&mut live, "phone").await;
+        assert!(sent_input(&mut messages).is_empty());
+        assert_eq!(read(&live).as_deref(), Some("front"));
+
+        live.tabs(vec![front, asking(&back, "back")], Some(2));
+        assert_eq!(read(&live).as_deref(), Some("back"));
     }
 
     #[tokio::test]

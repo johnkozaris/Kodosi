@@ -7,27 +7,22 @@ use shared_browser::link::Address;
 pub(crate) struct Options {
     pub profile: PathBuf,
     pub link: PathBuf,
-    pub debug_port: u16,
 }
 
 impl Options {
     pub(crate) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut profile = None;
         let mut link = None;
-        let mut debug_port = None;
         for argument in arguments {
             if let Some(value) = argument.strip_prefix("--kodosi-profile=") {
                 profile = Some(PathBuf::from(value));
             } else if let Some(value) = argument.strip_prefix("--kodosi-link=") {
                 link = Some(PathBuf::from(value));
-            } else if let Some(value) = argument.strip_prefix("--kodosi-debug-port=") {
-                debug_port = value.parse().ok();
             }
         }
         Ok(Self {
             profile: profile.ok_or("no --kodosi-profile")?,
             link: link.ok_or("no --kodosi-link")?,
-            debug_port: debug_port.ok_or("no --kodosi-debug-port")?,
         })
     }
 
@@ -52,7 +47,6 @@ mod tests {
         let options = Options {
             profile: folder.clone(),
             link: file.clone(),
-            debug_port: 1,
         };
         assert_eq!(
             options.take_address().unwrap(),
