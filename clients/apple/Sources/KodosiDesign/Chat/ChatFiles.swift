@@ -223,7 +223,7 @@ public struct ChatAttachKey: View {
                 guard !items.isEmpty else { return }
                 picked = []
                 for item in items {
-                    attachments.attach { try await item.loadTransferable(type: Data.self) }
+                    attachments.attach { try await item.loadTransferable(type: FileCopy.Photo.self)?.data }
                 }
             }
         #else
@@ -280,13 +280,13 @@ private struct ChatFileDropping: ViewModifier {
                 return true
             }
             guard board.availableType(from: [.string]) == nil else { return false }
-            let pictures = (board.pasteboardItems ?? []).compactMap { item in
-                Self.pictureTypes.lazy.compactMap { item.data(forType: $0) }.first
+            var took = false
+            for item in board.pasteboardItems ?? [] {
+                guard let type = item.availableType(from: Self.pictureTypes) else { continue }
+                attach { item.data(forType: type) }
+                took = true
             }
-            for picture in pictures {
-                attach { picture }
-            }
-            return !pictures.isEmpty
+            return took
         }
     }
 #endif

@@ -65,22 +65,18 @@ pub(super) struct Wanted {
 struct Shared {
     wanted: Mutex<Wanted>,
     fresh: AtomicBool,
-    stopping: AtomicBool,
 }
 
 impl Shared {
     fn wanted(&self) -> Wanted {
         *self.wanted.lock().unwrap_or_else(PoisonError::into_inner)
     }
-
-    fn stopping(&self) -> bool {
-        self.stopping.load(Ordering::Relaxed)
-    }
 }
 
 pub(super) struct Capture {
     pub(super) source: Source,
     pub(super) window: Option<WindowId>,
+    pub(super) frames: Arc<Frames>,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
@@ -98,10 +94,10 @@ impl Capture {
         let shared = Arc::new(Shared {
             wanted: Mutex::new(wanted),
             fresh: AtomicBool::new(false),
-            stopping: AtomicBool::new(false),
         });
         let (ready, started) = oneshot::channel();
         let taking = Arc::clone(&shared);
+        let output = Arc::clone(&frames);
         let thread = std::thread::Builder::new()
             .name("kodosi-screen-capture".to_owned())
             .spawn(move || {
@@ -111,9 +107,9 @@ impl Capture {
                     Ok(taking) => {
                         drop(ready.send(Ok(())));
                         taking.run(
-                            &frames,
+                            &output,
                             &events,
-                            Pointing::new(say, frames.generation, hand),
+                            Pointing::new(say, output.generation, hand),
                         );
                     }
                     Err(problem) => drop(ready.send(Err(problem))),
@@ -126,6 +122,7 @@ impl Capture {
         Ok(Self {
             source,
             window: wanted.window,
+            frames,
             shared,
             thread: Some(thread),
         })
@@ -151,7 +148,7 @@ impl Capture {
     }
 
     pub(super) async fn stop(mut self) {
-        self.shared.stopping.store(true, Ordering::Relaxed);
+        self.frames.revoke();
         if let Some(thread) = self.thread.take() {
             drop(tokio::task::spawn_blocking(move || thread.join()).await);
         }
@@ -160,7 +157,7 @@ impl Capture {
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        self.shared.stopping.store(true, Ordering::Relaxed);
+        self.frames.revoke();
     }
 }
 
@@ -538,7 +535,7 @@ impl Taking {
             pointing.learn(&self.screen.x);
         }
         let failed = loop {
-            if self.shared.stopping() {
+            if frames.stopped() {
                 break None;
             }
             if !frames.showing() {

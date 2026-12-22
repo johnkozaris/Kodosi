@@ -1,8 +1,37 @@
 use std::{
     collections::VecDeque,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
     time::{Duration, Instant},
 };
+
+use stream::viewer::Input;
+
+use crate::common::Frames;
+
+// The desktop connection can outlive a capture. Queue the original capture with
+// each event, without keeping the old encoder alive while the worker is busy.
+pub(super) struct Pending {
+    pub(super) input: Input,
+    pub(super) origin: (f64, f64),
+    capture: Weak<Frames>,
+}
+
+impl Pending {
+    pub(super) fn new(input: Input, origin: (f64, f64), frames: &Arc<Frames>) -> Self {
+        Self {
+            input,
+            origin,
+            capture: Arc::downgrade(frames),
+        }
+    }
+
+    pub(super) fn current(&self, hand: &Hand) -> bool {
+        self.capture
+            .upgrade()
+            .is_some_and(|frames| frames.showing())
+            && (self.input.releases() || !hand.busy())
+    }
+}
 
 const FIRST: Duration = Duration::from_secs(1);
 const SHOWING: Duration = Duration::from_secs(1);

@@ -146,6 +146,12 @@ public struct DosiTarget: Decodable, Equatable, Hashable, Sendable {
 
     public let kind: Kind
     public let value: String
+    public let canvas: Destination?
+
+    public struct Destination: Decodable, Equatable, Hashable, Sendable {
+        public let key: String
+        public let device: String?
+    }
 }
 
 public struct DosiQuestion: Decodable, Equatable, Sendable {

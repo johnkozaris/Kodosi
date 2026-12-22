@@ -838,26 +838,88 @@ async fn removing_a_computer_offline_keeps_its_failures_and_delivers_other_reque
 }
 
 #[tokio::test]
-async fn a_new_conversation_supersedes_undispatched_requests() {
+async fn an_acknowledged_request_to_a_removed_computer_stops_waiting_without_replay() {
+    let server = Arc::new(Mutex::new(Server::default()));
+    let user = Uuid::now_v7();
+    let studio = Rig::shared(&server, user, "Studio");
+    let mut phone = Phone::new(&server, user);
+    let target = studio.computer("Studio");
+    phone.ask("Keep my words", target.clone());
+    let original = phone.items()[0].clone();
+    assert_eq!(phone.waiting(), ["Studio"]);
+    server.lock().unwrap().devices.remove(&target.device);
+    phone.nudge();
+    for _ in 0..2 {
+        assert!(phone.waiting().is_empty());
+        let items = phone.items();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0], original);
+        assert!(failed(&items[1]) && items[1].turn == original.turn);
+        phone.restart();
+        phone.act(Viewer::retry_now);
+    }
+    assert_eq!(server.lock().unwrap().records.len(), 2);
+}
+
+#[tokio::test]
+async fn a_local_message_queued_before_remote_renewal_is_recoverable_but_never_sent() {
     let server = Arc::new(Mutex::new(Server::default()));
     let user = Uuid::now_v7();
     let mut studio = Rig::shared(&server, user, "Studio");
     let mut phone = Phone::new(&server, user);
-    let pending = phone.submit("old request", &studio, None);
+    studio.send("First turn");
+    studio.send("Review my queued text");
+    assert_eq!(studio.snapshot()["queued"].as_array().unwrap().len(), 1);
+    phone.nudge();
     phone.act_result(Viewer::renew).unwrap();
-    phone.apply(pending);
-    phone.ask("new request", studio.computer("Studio"));
-    let log = server.lock().unwrap().read(phone.device, 0);
-    assert_eq!(
-        log.entries
-            .iter()
-            .filter(|e| matches!(&e.record, DosiRecord::Ask { .. }))
-            .count(),
-        1
-    );
+    let sent = server.lock().unwrap().records.len();
     studio.nudge();
-    studio.idle().await;
-    assert_eq!(people(&studio.items()), ["new request"]);
+    assert!(!studio.engine.works());
+    for _ in 0..2 {
+        assert_eq!(studio.snapshot()["queued"], json!([]));
+        assert_eq!(people(&studio.items()), ["Review my queued text"]);
+        assert!(studio.items().iter().any(failed));
+        assert!(studio.engine.search("queued text").is_empty());
+        assert_eq!(server.lock().unwrap().records.len(), sent);
+        studio.restart("Studio");
+    }
+}
+
+#[tokio::test]
+async fn a_new_conversation_supersedes_undispatched_requests() {
+    for remote in [false, true] {
+        let server = Arc::new(Mutex::new(Server::default()));
+        let user = Uuid::now_v7();
+        let mut studio = Rig::shared(&server, user, "Studio");
+        let mut phone = Phone::new(&server, user);
+        let pending = phone.submit("old request", &studio, None);
+        if remote {
+            let mut other = Phone::new(&server, user);
+            other.act_result(Viewer::renew).unwrap();
+            other.act_result(Viewer::renew).unwrap();
+            phone.nudge();
+        } else {
+            phone.act_result(Viewer::renew).unwrap();
+        }
+        phone.apply(pending);
+        phone.restart();
+        assert_eq!(people(&phone.items()), ["old request"]);
+        assert!(phone.items().iter().any(failed));
+        assert!(phone.waiting().is_empty());
+        phone.ask("new request", studio.computer("Studio"));
+        let log = server.lock().unwrap().read(phone.device, 0);
+        assert_eq!(
+            log.entries
+                .iter()
+                .filter(|e| matches!(&e.record, DosiRecord::Ask { .. }))
+                .count(),
+            1
+        );
+        studio.nudge();
+        studio.idle().await;
+        assert_eq!(people(&studio.items()), ["new request"]);
+        assert!(!studio.file("input").contains("old request"));
+    }
 }
 
 #[tokio::test]
@@ -1104,6 +1166,16 @@ async fn a_change_during_initial_sync_releases_a_queued_message_once() {
     assert!(rig.snapshot()["syncProblem"].is_object());
     assert_eq!(rig.snapshot()["queued"][0]["text"], "hi");
 
+    // The first successful sync may include several historical conversations.
+    let other = Server::device(&server);
+    for _ in 0..2 {
+        server.lock().unwrap().records.push((
+            other,
+            DosiRecord::Begin {
+                conversation: Uuid::now_v7().to_string(),
+            },
+        ));
+    }
     let mut changed = Output::default();
     rig.engine.nudge(Some(1), &mut changed);
     assert_eq!(changed.sync, Some(0));

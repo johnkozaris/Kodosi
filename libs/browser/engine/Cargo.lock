@@ -834,13 +834,14 @@ dependencies = [
 
 [[package]]
 name = "kodosi-browser"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "adblock",
  "base64",
  "cef",
  "cef-dll-sys",
  "futures-util",
+ "getrandom 0.4.4",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -854,6 +855,7 @@ dependencies = [
  "stream-encode",
  "tokio",
  "tokio-tungstenite",
+ "url",
  "windows-sys 0.101.0",
 ]
 

@@ -36,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +44,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -209,22 +207,11 @@ internal fun ChatThread(
     val following = rememberEndFollowing(list, entries.size)
     val query = rememberTextFieldState()
     val needle = if (finding) query.text.trim().toString() else ""
-    val writings = LocalChatWritings.current
-    val matches by remember(entries, needle, writings) {
-        val candidates = if (needle.isEmpty()) {
-            emptyList()
-        } else {
-            entries.flatMapIndexed { index, entry ->
-                val row = when (entry) {
-                    is ThreadEntry.Agent -> entry.row
-                    is ThreadEntry.Person -> entry.row
-                    else -> null
-                }
-                row?.findCandidates(index, needle).orEmpty()
-            }
-        }
-        derivedStateOf(structuralEqualityPolicy()) {
-            candidates.filter { it.matches(needle, writings) }
+    val matches = rememberFindHits(entries, needle, LocalChatWritings.current) { index, entry ->
+        when (entry) {
+            is ThreadEntry.Agent -> entry.row.findCandidates(index, needle)
+            is ThreadEntry.Person -> entry.row.findCandidates(index, needle)
+            else -> emptyList()
         }
     }
     val search = if (finding) rememberChatFind(needle, matches) else null

@@ -15,7 +15,7 @@ class DosiCanvasTest {
         val second = first.copy(key = "/two/report.md")
         val owner = RuntimeSession(
             id = "private", incarnationId = "current", kind = RuntimeSession.Kind.REMOTE, name = "Dosi",
-            hostName = "Studio", isOwner = true, status = RuntimeSession.Status.RUNNING,
+            hostDeviceId = "desktop", hostName = "Studio", isOwner = true, status = RuntimeSession.Status.RUNNING,
             connectionState = RuntimeSession.Connection.CONNECTED, isWorking = false, dosi = true,
             canvas = Canvas(listOf(first, second))
         )
@@ -26,7 +26,11 @@ class DosiCanvasTest {
                 "kind" to "tool",
                 "status" to status,
                 "action" to "show",
-                "target" to fields("kind" to "file", "value" to path)
+                "target" to fields(
+                    "kind" to "file",
+                    "value" to "report.md",
+                    "canvas" to fields("key" to path, "device" to "desktop")
+                )
             ),
             "Studio"
         )
@@ -37,7 +41,7 @@ class DosiCanvasTest {
         assertNull(state.canvasShowing(receipt("ambiguous", "Report")))
         assertNull(state.canvasShowing(receipt("same-basename", "report.md")))
         val unique = state.copy(canvases = listOf(owner.copy(canvas = Canvas(listOf(first)))))
-        assertEquals(target, unique.canvasShowing(receipt("unique-basename", "report.md")))
+        assertNull(unique.canvasShowing(receipt("wrong-directory", "report.md")))
         val nested =
             CanvasItem(
                 "/work/dosi/notes/overnight.html",
@@ -50,12 +54,13 @@ class DosiCanvasTest {
         val withFolder = owner.copy(workingDir = "/work/dosi", canvas = Canvas(listOf(nested)))
         assertEquals(
             DosiCanvasTarget("private", nested.key, "overnight.html"),
-            state.copy(canvases = listOf(withFolder)).canvasShowing(receipt("relative-subdir", "notes/overnight.html"))
+            state.copy(canvases = listOf(withFolder)).canvasShowing(receipt("nested", nested.key))
         )
         assertNull(state.copy(canvases = listOf(withFolder)).canvasShowing(receipt("traversal", "../overnight.html")))
         assertNull(state.canvasShowing(receipt("wrong-directory", "/three/report.md")))
         assertNull(state.canvasShowing(receipt("failed", first.key, "failed")))
-        assertNull(state.canvasShowing(shown.copy(computer = "Laptop")))
+        assertEquals(target, state.canvasShowing(shown.copy(computer = "Renamed")))
+        assertNull(state.copy(canvases = listOf(owner.copy(hostDeviceId = "other"))).canvasShowing(shown))
         assertNull(state.copy(canvases = listOf(owner.copy(isOwner = false))).canvasShowing(shown))
         assertNull(state.copy(canvases = listOf(owner.copy(dosi = false))).canvasShowing(shown))
         val missing = owner.copy(canvas = Canvas(listOf(first.copy(missing = true))))

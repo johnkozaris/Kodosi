@@ -47,7 +47,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kodosi.mobile.AgentPictures
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
@@ -89,7 +88,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -315,19 +313,16 @@ private fun buildTargetsJson(
 
 private suspend fun prepareInk(context: Context, ink: String, side: Int): DraftPicture? {
     if (ink.length > 4 * 1024 * 1024 || !ink.startsWith("iVBORw0KGgo")) return null
-    val source = AgentPictures.file(context)
     return try {
-        withContext(Dispatchers.IO) {
-            SentFiles.keep(context)
-            source.writeBytes(Base64.decode(ink, Base64.NO_WRAP))
+        SentFiles.stage(context) { folder ->
+            val file = folder.resolve("ink.png")
+            file.writeBytes(Base64.decode(ink, Base64.NO_WRAP))
+            checkNotNull(ChatAttachments.picture(context, file, side))
         }
-        ChatAttachments.picture(context, source, side, "ink.png")
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
         null
-    } finally {
-        withContext(NonCancellable + Dispatchers.IO) { source.delete() }
     }
 }
 

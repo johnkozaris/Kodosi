@@ -1,7 +1,6 @@
 import CoreGraphics
 import Foundation
 import ImageIO
-import UniformTypeIdentifiers
 
 public struct ChatDraftPicture: Identifiable, Equatable, Sendable {
     public let id = UUID()
@@ -20,12 +19,5 @@ public struct ChatDraftPicture: Identifiable, Equatable, Sendable {
               let shown = CGImageSourceCreateWithData(ready as CFData, nil)
         else { return nil }
         return ChatDraftPicture(data: ready, thumbnail: AgentPicture.upright(shown, side: thumbnailPixels))
-    }
-
-    @concurrent
-    static func ready(file: URL) async -> ChatDraftPicture? {
-        let type = (try? file.resolvingSymlinksInPath().resourceValues(forKeys: [.contentTypeKey]))?.contentType
-        guard type?.conforms(to: .image) == true else { return nil }
-        return await ready(try? Data(contentsOf: file))
     }
 }

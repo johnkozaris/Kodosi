@@ -196,6 +196,18 @@ pub(super) struct Chat {
 }
 
 impl DosiItem {
+    fn canvas_origin(&mut self, device: Option<&str>) {
+        if let DosiBody::Tool {
+            action: super::DosiAction::Show,
+            target: Some(target),
+            ..
+        } = &mut self.body
+            && let Some(canvas) = &mut target.canvas
+        {
+            canvas.device = device.map(str::to_owned);
+        }
+    }
+
     pub(super) fn failure(turn: &str, reason: &crate::text::Text) -> Self {
         Self {
             id: Uuid::now_v7().to_string(),
@@ -296,9 +308,7 @@ impl Chat {
         self.last = None;
         let mut out = Output::default();
         self.hold(|chat| {
-            for entry in log.entries {
-                chat.record(entry, true, &mut out);
-            }
+            chat.replay(log.entries, true, &mut out, &mut Vec::new());
             chat.restore_requests(&mut out);
         });
         if log.reset
@@ -320,7 +330,14 @@ impl Chat {
             let current = self.conversation.get_or_insert_with(|| {
                 Conversation::new(failed.conversation.clone(), failed.item.at)
             });
-            if current.id == failed.conversation {
+            if current.id == failed.conversation && current.item(&failed.notice.id).is_none() {
+                if let Some(ask) = self
+                    .asks
+                    .iter_mut()
+                    .find(|ask| ask.turn == failed.item.turn)
+                {
+                    ask.state = Asked::Failed;
+                }
                 current.show_failure(failed.item.clone(), failed.notice.clone());
             }
         }
@@ -413,13 +430,16 @@ impl Chat {
         }
     }
 
-    fn raise_floor(&mut self, conversation: &str) {
-        if self.marks.raise(conversation) {
+    fn raise_floor(&mut self, mut conversation: Conversation) -> Conversation {
+        if self.marks.raise(&conversation.id) {
             if let Log::Shared(shared) = &mut self.log {
-                shared.outbox.discard_before(conversation);
+                for failed in shared.outbox.supersede(&conversation.id) {
+                    conversation.show_failure(failed.item, failed.notice);
+                }
             }
             self.marked();
         }
+        conversation
     }
 
     fn current_device(&self, device: &str) -> bool {
@@ -508,18 +528,17 @@ impl Chat {
     }
 
     fn begin(&mut self, out: &mut Output) -> &mut Conversation {
-        let id = self.fresh_id();
-        self.raise_floor(&id);
         self.remote = None;
         self.asks.clear();
+        let current = self.raise_floor(Conversation::begun(self.fresh_id()));
         self.append(
             DosiRecord::Begin {
-                conversation: id.clone(),
+                conversation: current.id.clone(),
             },
             out,
         );
         out.snapshot = true;
-        self.conversation.insert(Conversation::begun(id))
+        self.conversation.insert(current)
     }
 
     pub(super) fn remote(&self) -> Option<&Remote> {
@@ -562,6 +581,9 @@ impl Chat {
             .retain(|entry| records.is_none_or(|records| records.item(&entry.item.id).is_none()));
         for entry in &mut live.items {
             entry.item.computer = Some(remote.computer.clone());
+            entry
+                .item
+                .canvas_origin(Some(remote.device.as_deref().unwrap_or_default()));
         }
         let Some(changed) = live::take(&mut remote.unfinished, live) else {
             return false;
@@ -688,8 +710,7 @@ impl Chat {
         };
         let write = if self.conversation.is_none() {
             let write = shared.begin_with(id.clone(), request)?;
-            self.raise_floor(&id);
-            self.conversation = Some(Conversation::begun(id));
+            self.conversation = Some(self.raise_floor(Conversation::begun(id)));
             write
         } else {
             shared.push(request)?
@@ -1035,6 +1056,51 @@ impl Chat {
         }
     }
 
+    fn show_failure(
+        conversation: &mut Conversation,
+        item: DosiItem,
+        voice: Option<DosiVoice>,
+        reason: &crate::text::Text,
+        out: &mut Output,
+    ) -> Option<Failed> {
+        let notice = DosiItem::failure(&item.turn, reason);
+        conversation.show_failure(item.clone(), notice.clone());
+        out.item(&notice);
+        out.snapshot = true;
+        voice.is_none().then(|| Failed {
+            conversation: conversation.id.clone(),
+            item,
+            notice,
+        })
+    }
+
+    #[cfg(feature = "host")]
+    pub(super) fn fail_queued(
+        &mut self,
+        queued: impl Iterator<Item = super::DosiQueued>,
+        out: &mut Output,
+    ) {
+        let reason = text!("This message was not sent to the new conversation.");
+        let failures = queued
+            .filter_map(|message| {
+                let item = DosiItem {
+                    at: conversation::time_of(&message.id).unwrap_or_else(conversation::now),
+                    id: message.id.clone(),
+                    turn: message.id,
+                    body: DosiBody::Person {
+                        text: message.text,
+                        attachments: message.attachments,
+                    },
+                    computer: None,
+                };
+                Self::show_failure(self.current(out), item, message.voice, &reason, out)
+            })
+            .collect();
+        if let Log::Shared(shared) = &mut self.log {
+            shared.outbox.fail(&[], failures);
+        }
+    }
+
     fn fail_requests(&mut self, turns: &[String], reason: crate::text::Text, out: &mut Output) {
         let mut failures = Vec::new();
         for turn in turns {
@@ -1049,21 +1115,20 @@ impl Chat {
             let Some(conversation) = self.conversation.as_mut() else {
                 continue;
             };
-            let notice = DosiItem::failure(turn, &reason);
             if let Some(item) = conversation.item(&ask.item).cloned() {
-                if ask.voice.is_none() {
-                    failures.push(Failed {
-                        conversation: conversation.id.clone(),
-                        item: item.clone(),
-                        notice: notice.clone(),
-                    });
-                }
-                conversation.show_failure(item, notice.clone());
+                failures.extend(Self::show_failure(
+                    conversation,
+                    item,
+                    ask.voice,
+                    &reason,
+                    out,
+                ));
             } else {
+                let notice = DosiItem::failure(turn, &reason);
                 conversation.place(notice.clone());
+                out.item(&notice);
+                out.snapshot = true;
             }
-            out.item(&notice);
-            out.snapshot = true;
         }
         if let Log::Shared(shared) = &mut self.log {
             shared.outbox.fail(turns, failures);
@@ -1114,6 +1179,7 @@ impl Chat {
             });
         }
         let restoring = shared.synced().is_none();
+        let previous = self.conversation.as_ref().map(|current| current.id.clone());
         let known = shared.synced().unwrap_or_default();
         let replacing = shared.replacing;
         let devices = std::mem::take(&mut log.devices);
@@ -1172,8 +1238,16 @@ impl Chat {
             if unremembered {
                 heard.push(Heard::Unremembered);
             }
-            for entry in log.entries {
-                heard.extend(chat.record(entry, restoring, out));
+            chat.replay(log.entries, restoring, out, &mut heard);
+            // A first sync can replay several earlier conversations. Only a
+            // switch away from one already on screen retires local work.
+            if previous.is_some_and(|id| {
+                chat.conversation
+                    .as_ref()
+                    .is_none_or(|current| current.id != id)
+            }) {
+                heard.retain(|event| !matches!(event, Heard::Answered(_) | Heard::Stopped(_)));
+                heard.push(Heard::ConversationReplaced);
             }
             heard
         });
@@ -1288,18 +1362,13 @@ impl Chat {
         let Some(devices) = &self.devices else {
             return;
         };
-        let Log::Shared(shared) = &self.log else {
-            return;
-        };
-        let removed = shared
-            .outbox
-            .requests()
-            .filter_map(|record| match record {
-                DosiRecord::Ask { computer, item, .. } if !devices.contains(&computer.device) => {
-                    Some(item.turn.clone())
-                }
-                _ => None,
-            })
+        // A server receipt retires the outbox entry before the chosen
+        // computer opens the turn. The ask still owns that waiting period.
+        let removed = self
+            .asks
+            .iter()
+            .filter(|ask| ask.state == Asked::Waiting && !devices.contains(&ask.computer.device))
+            .map(|ask| ask.turn.clone())
             .collect::<Vec<_>>();
         let strangers = self
             .asks
@@ -1325,13 +1394,34 @@ impl Chat {
         }
     }
 
-    fn record(&mut self, entry: DosiEntry, restoring: bool, out: &mut Output) -> Vec<Heard> {
+    fn replay(
+        &mut self,
+        entries: Vec<DosiEntry>,
+        restoring: bool,
+        out: &mut Output,
+        heard: &mut Vec<Heard>,
+    ) {
+        for entry in entries {
+            self.record(entry, restoring, out, heard);
+        }
+        // Retire outgoing requests only against the final conversation in this batch.
+        if let Some(current) = self.conversation.take() {
+            self.conversation = Some(self.raise_floor(current));
+        }
+    }
+
+    fn record(
+        &mut self,
+        entry: DosiEntry,
+        restoring: bool,
+        out: &mut Output,
+        heard: &mut Vec<Heard>,
+    ) {
         let seen = Seen {
             sequence: entry.sequence,
             mine: entry.mine,
             restoring,
         };
-        let mut heard = Vec::new();
         match entry.record {
             DosiRecord::Begin { conversation } => {
                 let newer = self
@@ -1339,7 +1429,7 @@ impl Chat {
                     .as_ref()
                     .is_none_or(|current| current.id < conversation);
                 if newer && !self.marks.below(&conversation) {
-                    self.adopt(conversation.clone(), out, &mut heard);
+                    self.adopt(conversation.clone(), out);
                 }
                 if let Some(current) = self
                     .conversation
@@ -1356,7 +1446,7 @@ impl Chat {
                 computer,
                 at,
             } => {
-                if self.belongs(&conversation, out, &mut heard) {
+                if self.belongs(&conversation, out) {
                     let writer = DosiComputer {
                         device: entry.device,
                         name: computer,
@@ -1374,7 +1464,7 @@ impl Chat {
                 }
             }
             DosiRecord::Item { conversation, item } => {
-                if self.belongs(&conversation, out, &mut heard)
+                if self.belongs(&conversation, out)
                     && let Some(answered) = self.record_item(item, seen, &entry.device, out)
                 {
                     heard.push(Heard::Answered(answered));
@@ -1387,7 +1477,13 @@ impl Chat {
                 voice,
                 item,
             } => {
-                if seen.mine
+                if !self.belongs(&conversation, out) {
+                    return;
+                }
+                if seen.mine && self.devices.is_none() {
+                    // A replay of our cached receipt cannot resolve a later failure.
+                    self.retract(&item.turn);
+                } else if seen.mine
                     && let Log::Shared(shared) = &mut self.log
                     && shared.outbox.confirmed(&item.turn)
                 {
@@ -1397,13 +1493,15 @@ impl Chat {
                         current.clear_failure(&item.turn);
                     }
                 }
-                if self.belongs(&conversation, out, &mut heard) {
-                    let from = entry.device;
-                    self.record_ask((computer, from), (context, voice), item, Some(seen), out);
-                }
+                self.record_ask(
+                    (computer, entry.device),
+                    (context, voice),
+                    item,
+                    Some(seen),
+                    out,
+                );
             }
         }
-        heard
     }
 
     fn record_turn(
@@ -1461,7 +1559,7 @@ impl Chat {
 
     fn record_item(
         &mut self,
-        item: DosiItem,
+        mut item: DosiItem,
         seen: Seen,
         writer: &str,
         out: &mut Output,
@@ -1505,6 +1603,7 @@ impl Chat {
             }
             return Some(answered);
         }
+        item.canvas_origin((!seen.mine).then_some(writer));
         self.upsert(item, seen, Delivery::Sent, out);
         None
     }
@@ -1568,21 +1667,19 @@ impl Chat {
         }
     }
 
-    fn belongs(&mut self, conversation: &str, out: &mut Output, heard: &mut Vec<Heard>) -> bool {
+    fn belongs(&mut self, conversation: &str, out: &mut Output) -> bool {
         match &self.conversation {
             Some(current) if current.id == conversation => true,
             Some(current) if current.confirmed || current.id.as_str() > conversation => false,
             _ if self.marks.below(conversation) => false,
             _ => {
-                self.adopt(conversation.to_owned(), out, heard);
+                self.adopt(conversation.to_owned(), out);
                 true
             }
         }
     }
 
-    fn adopt(&mut self, id: String, out: &mut Output, heard: &mut Vec<Heard>) {
-        self.raise_floor(&id);
-        heard.push(Heard::ConversationReplaced);
+    fn adopt(&mut self, id: String, out: &mut Output) {
         self.remote = None;
         self.asks.clear();
         let started = conversation::time_of(&id).unwrap_or_else(conversation::now);

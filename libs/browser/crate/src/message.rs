@@ -118,6 +118,9 @@ pub enum DialogKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Dialog {
+    pub id: String,
+    pub tab: i64,
+    pub origin: String,
     pub kind: DialogKind,
     pub message: String,
     pub text: String,

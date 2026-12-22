@@ -8,7 +8,7 @@ pub const AS_ROOT: i32 = 73;
 
 pub const MOST_ICON: usize = 12 * 1024;
 
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 const FRAME_HEADER: usize = 8 + 1 + 1 + 8;
 const KEY: u8 = 1;
@@ -83,6 +83,8 @@ pub enum ToEngine {
     },
     Dialog {
         tab: i64,
+        // Viewers answer the displayed prompt. CDP addresses a tab's current prompt.
+        id: Option<String>,
         accept: bool,
         text: Option<String>,
     },
@@ -144,6 +146,8 @@ pub struct EngineTab {
     pub selection: Option<u32>,
     pub loading: bool,
     pub blocked: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dialog: Option<Dialog>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,13 +206,6 @@ pub enum FromEngine {
     TabOpened {
         ask: i64,
         target: String,
-    },
-    Dialog {
-        tab: i64,
-        dialog: Dialog,
-    },
-    DialogClosed {
-        tab: i64,
     },
 }
 

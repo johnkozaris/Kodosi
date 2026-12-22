@@ -596,7 +596,9 @@ private slots:
         const auto report = [&](const char* id, const char* file, const char* computer = "") {
             const auto body = QJsonObject { { QStringLiteral("kind"), QStringLiteral("tool") },
                 { QStringLiteral("action"), QStringLiteral("show") }, { QStringLiteral("status"), QStringLiteral("done") },
-                { QStringLiteral("target"), QJsonObject { { QStringLiteral("kind"), QStringLiteral("file") }, { QStringLiteral("value"), QString::fromUtf8(file) } } } };
+                { QStringLiteral("target"), QJsonObject { { QStringLiteral("kind"), QStringLiteral("file") },
+                    { QStringLiteral("value"), QStringLiteral("Report") },
+                    { QStringLiteral("canvas"), QJsonObject { { QStringLiteral("key"), QString::fromUtf8(file) } } } } } };
             const auto entry = QJsonObject { { QStringLiteral("id"), QString::fromUtf8(id) }, { QStringLiteral("at"), 1000 },
                 { QStringLiteral("turn"), QStringLiteral("turn") }, { QStringLiteral("computer"), QString::fromUtf8(computer) }, { QStringLiteral("body"), body } };
             f.workspace.apply({ { QStringLiteral("type"), QStringLiteral("dosi.item") }, { QStringLiteral("item"), entry } }, 0);
@@ -622,7 +624,7 @@ private slots:
             {"key":"/work/dosi/notes/overnight.html","name":"overnight.html","kind":"page","revision":1,"bytes":3,"changed":3}
         ]})").object());
         publish();
-        report("rel", "notes/overnight.html");
+        report("rel", "/work/dosi/notes/overnight.html");
         report("escape", "../overnight.html");
         rows = receipts();
         QCOMPARE(rows.size(), 1);
@@ -668,7 +670,7 @@ private slots:
         const auto ink = QString::fromLatin1(kodosi::pngBytes(line).toBase64());
         QVERIFY(dosi.addInk(ink));
         dosi.ask(QStringLiteral("Sketch"));
-        QVERIFY(!dosi.sendingFiles());
+        QVERIFY(!dosi.sending());
         dosi.send(QStringLiteral("Only these words"));
         const auto separate = f.commands.values.last();
         QCOMPARE(separate.value(QStringLiteral("type")).toString(), QStringLiteral("dosi.send"));

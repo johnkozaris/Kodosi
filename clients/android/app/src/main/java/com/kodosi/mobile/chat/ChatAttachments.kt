@@ -35,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -80,24 +79,17 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-sealed class DraftAttachment(val file: File, val bytes: Long, val name: String = file.name) {
-    abstract suspend fun discard()
+sealed class DraftAttachment(val file: File) {
+    val name: String = file.name
+    val bytes: Long = file.length()
+    suspend fun discard() = SentFiles.discard(file)
 }
 
-class DraftPicture(file: File, bytes: Long, val thumbnail: Painter, name: String) : DraftAttachment(file, bytes, name) {
-    override suspend fun discard() {
-        withContext(NonCancellable + Dispatchers.IO) { file.delete() }
-    }
-}
+class DraftPicture internal constructor(file: File, val thumbnail: Painter) : DraftAttachment(file)
 
-class DraftFile(file: File, bytes: Long) : DraftAttachment(file, bytes) {
-    override suspend fun discard() = SentFiles.discard(file)
-}
+class DraftFile internal constructor(file: File) : DraftAttachment(file)
 
 internal object ChatAttachments {
     val MOST: Int by lazy { NativeRuntime.messageFiles() }
@@ -105,35 +97,18 @@ internal object ChatAttachments {
 
     suspend fun ready(context: Context, uri: Uri, side: Int, tooMany: String): DraftAttachment {
         if (!SentFiles.hasReadGrant(context, uri)) throw RuntimeFailure(context.getString(R.string.file_unreadable))
-        // A provider can change its answer between opens or understate its size. Decode only our bounded copy.
-        val source = SentFiles.copy(context, uri, SentFiles.MOST_BYTES, tooMany)
-        var kept = false
-        try {
-            if (AgentPictures.decodes(source)) return picture(context, source, side)
-            val bytes = withContext(Dispatchers.IO) { source.length() }
-            return DraftFile(source, bytes).also { kept = true }
-        } finally {
-            if (!kept) withContext(NonCancellable) { SentFiles.discard(source) }
-        }
+        return SentFiles.copy(context, uri, tooMany) { file -> picture(context, file, side) ?: DraftFile(file) }
     }
 
     fun fits(attached: List<DraftAttachment>, added: DraftAttachment): Boolean =
         attached.size < MOST && attached.sumOf { it.bytes } + added.bytes <= MOST_BYTES
 
-    suspend fun picture(context: Context, source: File, side: Int, name: String = source.name): DraftPicture {
-        val file = AgentPictures.file(context)
-        var made = false
-        try {
-            AgentPictures.ready(context, Uri.fromFile(source), file)
-            return withContext(Dispatchers.IO) {
-                try {
-                    DraftPicture(file, file.length(), BitmapPainter(thumbnail(file, side).asImageBitmap()), name)
-                } catch (_: IOException) {
-                    AgentPictures.unreadable(context)
-                }
-            }.also { made = true }
-        } finally {
-            if (!made) withContext(NonCancellable + Dispatchers.IO) { file.delete() }
+    fun picture(context: Context, file: File, side: Int): DraftPicture? {
+        if (!AgentPictures.prepare(context, file)) return null
+        return try {
+            DraftPicture(file, BitmapPainter(thumbnail(file, side).asImageBitmap()))
+        } catch (_: IOException) {
+            AgentPictures.unreadable(context)
         }
     }
 
@@ -174,10 +149,7 @@ internal class DockAttachments(
 }
 
 @Composable
-internal fun rememberDockAttachments(
-    draft: DraftAttachments,
-    scope: CoroutineScope = rememberCoroutineScope()
-): DockAttachments {
+internal fun rememberDockAttachments(draft: DraftAttachments, scope: CoroutineScope): DockAttachments = key(draft) {
     val context = LocalContext.current.applicationContext
     val side = with(LocalDensity.current) { DraftThumbnailSide.roundToPx() }
     val take: (List<Uri>) -> Unit = { given ->
@@ -188,7 +160,7 @@ internal fun rememberDockAttachments(
         take
     )
     val files = rememberLauncherForActivityResult(remember { ActivityResultContracts.OpenMultipleDocuments() }, take)
-    return DockAttachments(
+    DockAttachments(
         draft,
         take,
         pickPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },

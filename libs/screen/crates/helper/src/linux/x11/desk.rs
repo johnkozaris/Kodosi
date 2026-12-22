@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     os::fd::{AsFd as _, OwnedFd},
-    sync::{Arc, mpsc as orders},
+    sync::Arc,
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -30,8 +30,12 @@ use xkeysym::Keysym;
 
 use super::{Monitor, Server, keys, problem, session::Event, window};
 use crate::{
-    common::{is_modifier, single, typed},
-    linux::{away::Presence, clipboard::PRIVATE, hand::Hand},
+    common::{MESSAGES, is_modifier, single, typed},
+    linux::{
+        away::Presence,
+        clipboard::PRIVATE,
+        hand::{Hand, Pending},
+    },
 };
 
 const ALT: u8 = 1;
@@ -76,7 +80,7 @@ const LEVELS: [Level; 4] = [
 ];
 
 enum Order {
-    Play(Input, (f64, f64)),
+    Play(Pending),
     Fence(Option<WindowId>, Option<u64>, oneshot::Sender<bool>),
     WindowInput(u64, Input, oneshot::Sender<()>),
     LetGo,
@@ -86,7 +90,7 @@ enum Order {
 }
 
 pub(super) struct Desk {
-    orders: orders::Sender<Order>,
+    orders: mpsc::Sender<Order>,
     wake: Arc<OwnedFd>,
     thread: Option<JoinHandle<()>>,
     takes_input: bool,
@@ -102,7 +106,7 @@ impl Desk {
         let wake = rustix::event::eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)
             .map_err(|error| error.to_string())?;
         let wake = Arc::new(wake);
-        let (orders, taken) = orders::channel();
+        let (orders, mut taken) = mpsc::channel(MESSAGES);
         let (ready, opened) = oneshot::channel();
         let woken = Arc::clone(&wake);
         let thread = std::thread::Builder::new()
@@ -111,7 +115,7 @@ impl Desk {
                 move || match Desked::open(server, events.clone(), hand, presence) {
                     Ok(mut desked) => {
                         drop(ready.send(Ok(desked.takes_input)));
-                        desked.run(&taken, &woken);
+                        desked.run(&mut taken, &woken);
                         desked.end();
                         drop(events.send(Event::Changed));
                     }
@@ -140,44 +144,44 @@ impl Desk {
             .is_some_and(|thread| !thread.is_finished())
     }
 
-    pub(super) fn play(&self, input: Input, origin: (f64, f64)) {
-        self.order(Order::Play(input, origin));
+    pub(super) async fn play(&self, pending: Pending) {
+        self.order(Order::Play(pending)).await;
     }
 
-    pub(super) fn let_go(&self) {
-        self.order(Order::LetGo);
+    pub(super) async fn let_go(&self) {
+        self.order(Order::LetGo).await;
     }
 
-    pub(super) fn copies(&self, wanted: Option<u64>) {
-        self.order(Order::Copies(wanted));
+    pub(super) async fn copies(&self, wanted: Option<u64>) {
+        self.order(Order::Copies(wanted)).await;
     }
 
     pub(super) async fn put(&self, text: String) -> bool {
         let (reply, put) = oneshot::channel();
-        self.order(Order::Put(text, reply));
+        self.order(Order::Put(text, reply)).await;
         put.await.unwrap_or(false)
     }
 
     pub(super) async fn sources(&self) -> (Vec<Monitor>, Vec<Source>) {
         let (reply, listed) = oneshot::channel();
-        self.order(Order::Sources(reply));
+        self.order(Order::Sources(reply)).await;
         listed.await.unwrap_or_default()
     }
 
     pub(super) async fn fence(&self, target: Option<WindowId>, writer: Option<u64>) -> bool {
         let (reply, done) = oneshot::channel();
-        self.order(Order::Fence(target, writer, reply));
+        self.order(Order::Fence(target, writer, reply)).await;
         done.await.unwrap_or(false)
     }
 
     pub(super) async fn window_input(&self, serial: u64, input: Input) {
         let (reply, done) = oneshot::channel();
-        self.order(Order::WindowInput(serial, input, reply));
+        self.order(Order::WindowInput(serial, input, reply)).await;
         drop(done.await);
     }
 
-    fn order(&self, order: Order) {
-        if self.orders.send(order).is_ok() {
+    async fn order(&self, order: Order) {
+        if self.orders.send(order).await.is_ok() {
             wake(&self.wake);
         }
     }
@@ -185,7 +189,7 @@ impl Desk {
 
 impl Drop for Desk {
     fn drop(&mut self) {
-        drop(std::mem::replace(&mut self.orders, orders::channel().0));
+        drop(std::mem::replace(&mut self.orders, mpsc::channel(1).0));
         wake(&self.wake);
         if let Some(thread) = self.thread.take() {
             drop(thread.join());
@@ -470,7 +474,7 @@ impl Desked {
         Some(read)
     }
 
-    fn run(&mut self, taken: &orders::Receiver<Order>, wake: &OwnedFd) {
+    fn run(&mut self, taken: &mut mpsc::Receiver<Order>, wake: &OwnedFd) {
         while let Some(mut busy) = self.read_events() {
             loop {
                 match taken.try_recv() {
@@ -478,8 +482,8 @@ impl Desked {
                         busy = true;
                         self.order(order);
                     }
-                    Err(orders::TryRecvError::Empty) => break,
-                    Err(orders::TryRecvError::Disconnected) => return,
+                    Err(mpsc::error::TryRecvError::Empty) => break,
+                    Err(mpsc::error::TryRecvError::Disconnected) => return,
                 }
             }
             if self.x.flush().is_err() {
@@ -524,13 +528,14 @@ impl Desked {
             return;
         }
         match order {
-            Order::Play(input, origin) => {
-                if self.directed.is_none() {
-                    let at = match &input {
+            Order::Play(pending) => {
+                if self.directed.is_none() && pending.current(&self.hand) {
+                    let origin = pending.origin;
+                    let at = match &pending.input {
                         Input::Mouse { x, y, .. } => Some(pixel(origin.0 + x, origin.1 + y)),
                         _ => None,
                     };
-                    self.play(&input, at);
+                    self.play(&pending.input, at, Some(&pending));
                 }
             }
             Order::Fence(target, writer, reply) => {
@@ -634,7 +639,7 @@ impl Desked {
             return None;
         }
         self.directed.as_mut()?.bounds = bounds;
-        self.play(input, at);
+        self.play(input, at, None);
         Some(())
     }
 
@@ -841,7 +846,7 @@ impl Desked {
         monitors.into_iter().map(|(_, monitor)| monitor).collect()
     }
 
-    fn play(&mut self, input: &Input, at: Option<(i16, i16)>) {
+    fn play(&mut self, input: &Input, at: Option<(i16, i16)>, pending: Option<&Pending>) {
         match input {
             Input::Mouse {
                 action,
@@ -880,7 +885,7 @@ impl Desked {
                 text.as_deref(),
                 *modifiers,
             ),
-            Input::Text { text } => self.type_text(text),
+            Input::Text { text } => self.type_text(text, pending),
         }
     }
 
@@ -957,7 +962,7 @@ impl Desked {
         }
         let shortcut = modifiers & (CONTROL | META) != 0 && !is_modifier(code);
         if let Some(text) = text.filter(|text| !shortcut && typed(text)) {
-            self.type_text(text);
+            self.type_text(text, None);
             return;
         }
         let by_letter = shortcut
@@ -1013,9 +1018,12 @@ impl Desked {
         );
     }
 
-    fn type_text(&mut self, text: &str) {
+    fn type_text(&mut self, text: &str, pending: Option<&Pending>) {
         let mut characters = text.chars().peekable();
         while let Some(character) = characters.next() {
+            if pending.is_some_and(|p| !p.current(&self.hand)) {
+                break;
+            }
             let keysym = match character {
                 '\r' if characters.peek() == Some(&'\n') => continue,
                 '\n' | '\r' => Keysym::Return,

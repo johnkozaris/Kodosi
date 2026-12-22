@@ -5,9 +5,10 @@ use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID, CGEventTapLocation,
     CGEventType, CGMouseButton, CGScrollEventUnit,
 };
+use screen::link::WindowId;
 use stream::viewer::{Input, KeyAction, MouseAction, MouseButton};
 
-use super::{hand, keys, layout};
+use super::{hand, keys, layout, sources};
 use crate::common::{is_modifier, single};
 
 const TEXT_CHUNK: usize = 20;
@@ -17,14 +18,16 @@ const META: u8 = 4;
 const SHIFT: u8 = 8;
 
 pub(super) struct Hands {
+    pub(super) window: Option<WindowId>,
     source: Option<CFRetained<CGEventSource>>,
     held: MouseButton,
     keys: HashMap<String, u16>,
 }
 
 impl Hands {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(window: Option<WindowId>) -> Self {
         Self {
+            window,
             source: CGEventSource::new(CGEventSourceStateID::HIDSystemState),
             held: MouseButton::None,
             keys: HashMap::new(),
@@ -99,7 +102,7 @@ impl Hands {
             );
         }
         CGEvent::set_flags(Some(&event), flags);
-        post(&event);
+        post(&event, None);
     }
 
     fn scroll(&self, at: CGPoint, delta_x: f64, delta_y: f64, flags: CGEventFlags) {
@@ -120,10 +123,18 @@ impl Hands {
         );
         CGEvent::set_location(Some(&event), at);
         CGEvent::set_flags(Some(&event), flags);
-        post(&event);
+        post(&event, None);
+    }
+
+    fn focused(&self) -> bool {
+        self.window
+            .is_none_or(|window| !hand::busy() && sources::focused(window.id))
     }
 
     fn key(&mut self, down: bool, character: &str, code: &str, text: Option<&str>, modifiers: u8) {
+        if down && !self.focused() {
+            return;
+        }
         let shortcut = modifiers & (CONTROL | META) != 0 && !is_modifier(code);
         let key = if down {
             let key = shortcut
@@ -135,7 +146,7 @@ impl Hands {
             }
             key
         } else {
-            self.keys.remove(code).or_else(|| keys::virtual_key(code))
+            self.keys.remove(code)
         };
         let typed = text.filter(|text| !text.is_empty() && !shortcut);
         if key.is_none() && typed.is_none() {
@@ -153,7 +164,7 @@ impl Hands {
             set_text(&event, &units);
         }
         CGEvent::set_flags(Some(&event), flags(modifiers));
-        post(&event);
+        post(&event, self.window);
     }
 
     pub(super) fn let_go(&mut self) {
@@ -173,14 +184,14 @@ impl Hands {
                 CGEvent::set_type(Some(&event), CGEventType::FlagsChanged);
             }
             CGEvent::set_flags(Some(&event), CGEventFlags::empty());
-            post(&event);
+            post(&event, self.window);
         }
     }
 
     fn text(&self, text: &str) {
         let units: Vec<u16> = text.encode_utf16().collect();
         let mut rest = &units[..];
-        while !rest.is_empty() {
+        while !rest.is_empty() && self.focused() {
             let mut end = rest.len().min(TEXT_CHUNK);
             if rest
                 .get(end)
@@ -196,7 +207,7 @@ impl Hands {
                     return;
                 };
                 set_text(&event, chunk);
-                post(&event);
+                post(&event, self.window);
             }
         }
     }
@@ -208,9 +219,17 @@ fn set_text(event: &CGEvent, units: &[u16]) {
     unsafe { CGEvent::keyboard_set_unicode_string(Some(event), length, units.as_ptr()) };
 }
 
-fn post(event: &CGEvent) {
+fn post(event: &CGEvent, window: Option<WindowId>) {
     CGEvent::set_integer_value_field(Some(event), CGEventField::EventSourceUserData, hand::MARK);
-    CGEvent::post(CGEventTapLocation::HIDEventTap, Some(event));
+    // Focus can change after the AX check. Keep key-up and every text
+    // fragment in the application that owns the capture.
+    if let Some(window) = window {
+        if let Ok(pid) = i32::try_from(window.pid) {
+            CGEvent::post_to_pid(pid, Some(event));
+        }
+    } else {
+        CGEvent::post(CGEventTapLocation::HIDEventTap, Some(event));
+    }
 }
 
 fn flags(modifiers: u8) -> CGEventFlags {

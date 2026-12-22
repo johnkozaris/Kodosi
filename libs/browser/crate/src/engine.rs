@@ -786,8 +786,6 @@ impl Engine {
             ),
             FromEngine::Copied { tab, text } => to_tab(tab, Event::Copied(text)),
             FromEngine::Icon { tab, png } => to_tab(tab, Event::Icon { tab, png }),
-            FromEngine::Dialog { tab, dialog } => to_tab(tab, Event::Dialog { tab, dialog }),
-            FromEngine::DialogClosed { tab } => to_tab(tab, Event::DialogClosed { tab }),
             FromEngine::Tabs { tabs, .. } => {
                 {
                     let mut routes = self.routes();
@@ -1083,6 +1081,7 @@ mod tests {
                 address: String::new(),
                 selection: Some(1),
                 loading: false,
+                dialog: None,
                 blocked: 0,
             }];
             engine.report(Report::Said(FromEngine::Tabs { tabs }));

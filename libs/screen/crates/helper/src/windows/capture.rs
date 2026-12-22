@@ -42,6 +42,7 @@ use windows::{
 };
 
 use super::{
+    input::Hands,
     pointer::Pointing,
     session::Event,
     sources::{self, Screen},
@@ -64,21 +65,19 @@ pub(super) struct Wanted {
 struct Shared {
     wanted: Mutex<Wanted>,
     changed: AtomicBool,
-    stopping: AtomicBool,
 }
 
 impl Shared {
     fn wanted(&self) -> Wanted {
         *self.wanted.lock().unwrap_or_else(PoisonError::into_inner)
     }
-
-    fn stopping(&self) -> bool {
-        self.stopping.load(Ordering::Relaxed)
-    }
 }
 
 pub(super) struct Capture {
     pub(super) source: Source,
+    pub(super) frames: Arc<Frames>,
+    pub(super) hands: Hands,
+    pub(super) window: Option<WindowId>,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
@@ -95,16 +94,16 @@ impl Capture {
         let shared = Arc::new(Shared {
             wanted: Mutex::new(wanted),
             changed: AtomicBool::new(false),
-            stopping: AtomicBool::new(false),
         });
         let (ready, started) = oneshot::channel();
         let taking = Arc::clone(&shared);
+        let output = Arc::clone(&frames);
         let thread = std::thread::Builder::new()
             .name("kodosi-screen-capture".to_owned())
             .spawn(
                 move || match Duplicated::device(&screen.device, target.is_none()) {
                     Ok(duplicated) => {
-                        let mut capture = Taking::new(duplicated, taking, frames, say, events);
+                        let mut capture = Taking::new(duplicated, taking, output, say, events);
                         if let Some(target) = target {
                             drop(ready.send(Ok(())));
                             if let Err(problem) = capture.window(target, screen.scale) {
@@ -127,6 +126,9 @@ impl Capture {
             .unwrap_or_else(|_| Err("the capture did not start".to_owned()))?;
         Ok(Self {
             source: wanted.source,
+            window: target,
+            hands: Hands::default(),
+            frames,
             shared,
             thread: Some(thread),
         })
@@ -142,7 +144,8 @@ impl Capture {
     }
 
     pub(super) async fn stop(mut self) {
-        self.shared.stopping.store(true, Ordering::Relaxed);
+        self.frames.revoke();
+        self.hands.let_go();
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
             drop(tokio::task::spawn_blocking(move || thread.join()).await);
@@ -152,7 +155,7 @@ impl Capture {
 
 impl Drop for Capture {
     fn drop(&mut self) {
-        self.shared.stopping.store(true, Ordering::Relaxed);
+        self.frames.revoke();
     }
 }
 
@@ -428,7 +431,7 @@ impl Taking {
         }
         session.StartCapture()?;
         self.duplicated.scale = scale;
-        while !self.shared.stopping() {
+        while !self.frames.stopped() {
             if closed.load(Ordering::Acquire) || sources::handle(target) != Some(handle) {
                 return Err(E_FAIL.into());
             }
@@ -474,7 +477,7 @@ impl Taking {
 
     fn run(mut self) {
         let mut lost_at = None;
-        while !self.shared.stopping() {
+        while !self.frames.stopped() {
             if let Some(away) = super::power::session_away() {
                 drop(self.events.send(Event::Away(away)));
                 break;
@@ -731,7 +734,7 @@ impl Taking {
         }
         let since = *lost_at.get_or_insert_with(Instant::now);
         let mut told = false;
-        while !self.shared.stopping() {
+        while !self.frames.stopped() {
             match self.duplicate_again() {
                 Ok(()) => {
                     self.desktop = None;

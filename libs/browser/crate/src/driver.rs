@@ -160,11 +160,15 @@ async fn serve(stream: TcpStream, engine: Arc<Engine>, window: i64, authorizatio
                         }
                     }
                     Ask::Answer(answer) => out.push(Message::text(answer)),
-                    Ask::Dialog { target, accept, text, answer } => {
-                        if let Some(tab) = engine.tab_of(&target) {
-                            engine.command(ToEngine::Dialog { tab, accept, text });
-                        }
-                        out.push(Message::text(answer));
+                    Ask::Dialog { target, accept, text, id, session } => {
+                        let sent = engine.tab_of(&target).is_some_and(|tab|
+                            engine.try_command(ToEngine::Dialog { tab, id: None, accept, text }));
+                        let reply = if sent {
+                            answer_in(id, &session, &json!({}))
+                        } else {
+                            failure(id, Some(&session), "The tab could not take the dialog answer.")
+                        };
+                        out.push(Message::text(reply));
                     }
                     Ask::Open { id, address } => {
                         if opening.len() == MOST_OPENING {
@@ -222,7 +226,8 @@ enum Ask {
         target: String,
         accept: bool,
         text: Option<String>,
-        answer: String,
+        id: u64,
+        session: String,
     },
     Open {
         id: u64,
@@ -324,7 +329,8 @@ impl View {
                         target: target.clone(),
                         accept: command.params["accept"].as_bool().unwrap_or_default(),
                         text: command.params["promptText"].as_str().map(str::to_owned),
-                        answer: answer_in(id, session, &json!({})),
+                        id,
+                        session: session.to_owned(),
                     };
                 }
                 _ => {}
@@ -696,7 +702,8 @@ mod tests {
                 target: "A".to_owned(),
                 accept: true,
                 text: Some("yes".to_owned()),
-                answer: answer_in(16, "S", &json!({})),
+                id: 16,
+                session: "S".to_owned(),
             }
         );
         let child = json!({"sessionId": "S", "method": "Target.attachedToTarget", "params": {"sessionId": "C", "targetInfo": {"targetId": "F", "type": "iframe"}}});

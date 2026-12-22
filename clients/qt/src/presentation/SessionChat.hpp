@@ -93,7 +93,7 @@ public:
     [[nodiscard]] QVariantList peers() const { return m_peers; }
     [[nodiscard]] QString draft() const;
     [[nodiscard]] quint64 draftVersion() const { return m_draftVersion; }
-    [[nodiscard]] bool literalDraft() const { return m_literalDraft; }
+    [[nodiscard]] bool literalDraft() const { return m_draft.literal; }
     void setDraft(const QString& draft);
     Q_INVOKABLE void write(const QString& words, bool replace = false);
     [[nodiscard]] QVariantList pictures() const;
@@ -216,12 +216,21 @@ private:
 
         [[nodiscard]] bool unsent() const { return words != submitted && !words.trimmed().isEmpty(); }
     };
+    /// Literal words never run a command, although they start with a slash.
+    struct Draft {
+        QString text;
+        bool literal = false;
+
+        bool operator==(const Draft&) const = default;
+        [[nodiscard]] static Draft inserted(const QString& words);
+        [[nodiscard]] static Draft stored(const QJsonObject& value);
+        [[nodiscard]] QJsonObject json() const;
+    };
     struct Sent {
         quint64 draftVersion = 0;
         QString request;
-        QString draft;
+        Draft draft;
         QString draftKey;
-        bool literal = false;
         QStringList pictures;
         QStringList files;
     };
@@ -237,11 +246,11 @@ private:
     [[nodiscard]] static bool apply(Snapshot& chat, const QJsonObject& change);
     [[nodiscard]] bool grows(const QJsonArray& changes) const;
     void flushText();
-    void changeDraft(const QString& draft, bool literal, bool save = true);
+    void changeDraft(Draft draft, bool save = true);
     void followDraft();
     void saveDraft();
-    bool sendingCurrentDraft() const { return sending() && m_sent.draftVersion == m_draftVersion; }
     void storeDraft(const QString& key, const QString& operation, QJsonObject fields);
+    void finishSend(bool accepted, const QString& reason, bool refused);
     [[nodiscard]] bool addFilesOf(const QMimeData& mime);
     void clearAttachments();
     void prepare(Waiting waiting);
@@ -290,8 +299,7 @@ private:
     QString m_draftKey;
     /// The unsent message that this computer keeps for the conversation that the next frame names.
     QJsonObject m_storedDraft;
-    QString m_draft;
-    bool m_literalDraft = false;
+    Draft m_draft;
     QString m_message;
     QList<Picture> m_pictures;
     QList<Waiting> m_waiting;

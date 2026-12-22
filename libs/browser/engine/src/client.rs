@@ -575,21 +575,41 @@ wrap_request_handler! {
 
 fn take_dialog(
     browser: Option<&mut Browser>,
+    origin: Option<&CefString>,
     kind: DialogKind,
     message: Option<&CefString>,
     text: Option<&CefString>,
     callback: Option<&mut JsdialogCallback>,
 ) -> bool {
-    let (Some(tab), Some(callback)) = (id_of(browser), callback) else {
+    let (Some(browser), Some(callback), Ok(id)) = (browser, callback, getrandom::u64()) else {
         return false;
     };
-    let words = |text: Option<&CefString>| text.map_or_default(CefString::to_string);
+    let address = match origin {
+        Some(url) => url.to_string(),
+        None if kind == DialogKind::Beforeunload => browser
+            .main_frame()
+            .map_or_default(|frame| CefString::from(&frame.url()).to_string()),
+        None => String::new(),
+    };
+    let origin = url::Url::parse(&address)
+        .ok()
+        .map(|url| url.origin())
+        .filter(url::Origin::is_tuple)
+        .map_or_default(|origin| origin.ascii_serialization());
+    let words = |value: Option<&CefString>| {
+        let mut text = value.map_or_default(CefString::to_string);
+        text.truncate(text.floor_char_boundary(16 * 1024));
+        text
+    };
     let dialog = Dialog {
+        id: format!("{id:016x}"),
+        tab: i64::from(browser.identifier()),
+        origin,
         kind,
         message: words(message),
         text: words(text),
     };
-    engine::with(|engine| engine.dialog_opened(tab, dialog, callback.clone())).unwrap_or(false)
+    engine::with(|engine| engine.dialog_opened(dialog, callback.clone())).unwrap_or(false)
 }
 
 wrap_jsdialog_handler! {
@@ -599,7 +619,7 @@ wrap_jsdialog_handler! {
         fn on_jsdialog(
             &self,
             browser: Option<&mut Browser>,
-            _origin_url: Option<&CefString>,
+            origin_url: Option<&CefString>,
             dialog_type: JsdialogType,
             message_text: Option<&CefString>,
             default_prompt_text: Option<&CefString>,
@@ -611,7 +631,7 @@ wrap_jsdialog_handler! {
                 JsdialogType::PROMPT => DialogKind::Prompt,
                 _ => DialogKind::Alert,
             };
-            if take_dialog(browser, kind, message_text, default_prompt_text, callback) {
+            if take_dialog(browser, origin_url, kind, message_text, default_prompt_text, callback) {
                 return 1;
             }
             if let Some(suppress) = suppress_message {
@@ -628,7 +648,7 @@ wrap_jsdialog_handler! {
             callback: Option<&mut JsdialogCallback>,
         ) -> c_int {
             let mut callback = callback.cloned();
-            if !take_dialog(browser, DialogKind::Beforeunload, message_text, None, callback.as_mut())
+            if !take_dialog(browser, None, DialogKind::Beforeunload, message_text, None, callback.as_mut())
                 && let Some(callback) = callback
             {
                 callback.cont(1, None);
@@ -638,13 +658,13 @@ wrap_jsdialog_handler! {
 
         fn on_reset_dialog_state(&self, browser: Option<&mut Browser>) {
             if let Some(tab) = id_of(browser) {
-                engine::with(|engine| engine.take_dialog(tab));
+                engine::with(|engine| engine.take_dialog(tab, None));
             }
         }
 
         fn on_dialog_closed(&self, browser: Option<&mut Browser>) {
             if let Some(tab) = id_of(browser) {
-                engine::with(|engine| engine.take_dialog(tab));
+                engine::with(|engine| engine.take_dialog(tab, None));
             }
         }
     }

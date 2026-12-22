@@ -57,7 +57,6 @@ import com.kodosi.mobile.chat.ChatType
 import com.kodosi.mobile.chat.ChatWords
 import com.kodosi.mobile.chat.TrailChip
 import com.kodosi.mobile.projects.Project
-import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.strings
 import com.kodosi.mobile.sessions.RuntimeSession
@@ -77,16 +76,6 @@ import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.snappy
-import kotlinx.serialization.json.JsonObject
-
-private data class DosiTargetRef(val kind: String, val value: String)
-
-private fun DosiItem.targetRef(): DosiTargetRef? {
-    val t = body["target"] as? JsonObject ?: return null
-    val kind = t.string("kind") ?: return null
-    val value = t.string("value").orEmpty()
-    return DosiTargetRef(kind, value)
-}
 
 @Composable
 private fun DosiItem.toolReceipt(): String {
@@ -291,6 +280,7 @@ private fun List<Project>.matchProject(ref: String): Project? = firstOrNull { it
 @Composable
 internal fun DosiWork(
     model: AppModel,
+    work: DosiWorkPlan,
     rowKey: String,
     items: List<DosiItem>,
     findTarget: String?,
@@ -321,39 +311,18 @@ internal fun DosiWork(
             it.body.string("kind") == "question" && it.body["answer"]?.toString()?.takeIf { a -> a != "null" } != null
         }
     }
-    val fileEdits = remember(tools) {
-        tools.filter { it.body.string("action") in setOf("edit", "write") && it.targetRef()?.kind == "file" }
-    }
+    val fileEdits = remember(items, work) { work.edits.map(items::get) }
     val railItems = remember(items) {
         items.filter { it.body.string("kind") in setOf("tool", "text", "question") }
     }
-    val touched = remember(tools) {
-        val seen = LinkedHashSet<DosiTargetRef>()
-        tools.forEach { item ->
-            val ref = item.targetRef()
-            if (ref != null && ref.kind in setOf("terminal", "project") && ref.value.isNotBlank()) {
-                seen += ref
-            }
-        }
-        seen.toList()
-    }
+    val touched = remember(items, work) { work.touched.mapNotNull { items[it].targetRef() } }
+    val marks = remember(items, work) { work.marks.mapNotNull { items[it].targetRef() } }
     val needsCatalog = touched.isNotEmpty() || openStage
     val sessions = if (needsCatalog) model.sessions.state.collectAsStateWithLifecycle().value.sessions else emptyList()
     val projects = if (needsCatalog) model.projects.state.collectAsStateWithLifecycle().value.projects else emptyList()
-    val running = remember(tools) { tools.any { it.body.string("status") == "running" } }
-    val failedCount = remember(tools) { tools.count { it.body.string("status") == "failed" } }
-    val seconds = remember(items) {
-        val reported = items.sumOf {
-            if (it.body.string("kind") == "reasoning") (it.body.number("seconds") ?: 0L) else 0L
-        }
-        if (reported > 0L) {
-            reported
-        } else {
-            val first = items.firstOrNull()?.at ?: 0L
-            val last = items.lastOrNull()?.at ?: 0L
-            if (first > 0L && last > first) ((last - first) / 1000L).takeIf { it >= 1L } ?: 0L else 0L
-        }
-    }
+    val running = work.running
+    val failedCount = work.failed
+    val seconds = work.seconds
 
     LaunchedEffect(findTarget) {
         val target = findTarget ?: return@LaunchedEffect
@@ -391,9 +360,9 @@ internal fun DosiWork(
                 Modifier.size(9.dp).graphicsLayer { rotationZ = chevronTurn },
                 tint = colors.inkFaint
             )
-            if (touched.isNotEmpty()) {
+            if (marks.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-                    touched.take(4).forEach { ref ->
+                    marks.forEach { ref ->
                         DosiMiniMark(ref, sessions, projects, size = 15)
                     }
                 }

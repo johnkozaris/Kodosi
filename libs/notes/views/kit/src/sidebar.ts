@@ -15,6 +15,7 @@ import {
   weekdayLetters,
 } from "./dates";
 import { arrange, button, composingKey, icon, iconButton, label, make, moveFocus } from "./dom";
+import { appendHighlighted } from "./inline";
 import { extractPreview } from "./lines";
 
 export type RailMode = "notes" | "calendar";
@@ -143,29 +144,7 @@ function sortName(sort: SortMode): string {
   }
 }
 
-function appendMarked(parent: HTMLElement, text: string, query: string): void {
-  if (!query) {
-    parent.textContent = text;
-    return;
-  }
-  const lower = text.toLowerCase();
-  const needle = query.toLowerCase();
-  let at = 0;
-  parent.replaceChildren();
-  while (at < text.length) {
-    const found = lower.indexOf(needle, at);
-    if (found < 0) {
-      parent.append(document.createTextNode(text.slice(at)));
-      break;
-    }
-    if (found > at) parent.append(document.createTextNode(text.slice(at, found)));
-    const mark = document.createElement("mark");
-    mark.className = "match";
-    mark.textContent = text.slice(found, found + needle.length);
-    parent.append(mark);
-    at = found + needle.length;
-  }
-}
+type DaySummary = Pick<DayEntry, "title" | "preview" | "openTasks" | "hasInk">;
 
 export class Sidebar {
   readonly root = make("aside", "sidebar");
@@ -750,14 +729,24 @@ export class Sidebar {
 
   private drawNoteList(items: readonly NoteItem[], data: SidebarData): void {
     const q = this.filter.query.trim();
-    const matchingDays = q
-      ? data.days.filter((d) => {
-          const leaf = `day:${d.day}`;
-          if (this.remoteMatches?.has(leaf)) return true;
-          return `${d.day} ${d.title} ${d.preview}`.toLowerCase().includes(q.toLowerCase());
-        })
-      : [];
-    if (!items.length && !matchingDays.length) {
+    const matchingDays = new Map<string, DaySummary | undefined>();
+    if (q) {
+      const needle = q.toLowerCase();
+      for (const entry of data.days) {
+        const { day, title, preview } = entry;
+        if (
+          this.remoteMatches?.has(`day:${day}`) ||
+          `${day} ${title} ${preview}`.toLowerCase().includes(needle)
+        )
+          matchingDays.set(day, entry);
+      }
+      // The opening book includes only the day summaries that fit in its first frame.
+      for (const leaf of this.remoteMatches ?? []) {
+        if (leaf.startsWith("day:") && !matchingDays.has(leaf.slice(4)))
+          matchingDays.set(leaf.slice(4), undefined);
+      }
+    }
+    if (!items.length && !matchingDays.size) {
       const empty = make("div", "list-empty");
       empty.append(
         make(
@@ -810,24 +799,9 @@ export class Sidebar {
         children.push(this.renderNoteRow(item, data, q));
       }
     }
-    if (matchingDays.length) {
+    if (matchingDays.size) {
       children.push(make("div", "group-label", say("Calendar")));
-      for (const d of matchingDays) {
-        const h = formatDayHeading(d.day);
-        const row = make("div", "note-row cal-entry-row");
-        const main = button("note-row-main cal-entry-main");
-        main.addEventListener("click", () => this.hooks.picked(`day:${d.day}`));
-        const topLine = make("div", "note-row-top");
-        topLine.append(
-          make("span", "cal-entry-date", `${h.weekdayShort} ${h.number}`),
-          make("span", "note-row-title", d.title || h.month),
-        );
-        const subLine = make("div", "note-row-sub");
-        subLine.append(make("span", "note-row-snippet", d.preview || h.month));
-        main.append(topLine, subLine);
-        row.append(main);
-        children.push(row);
-      }
+      for (const [day, info] of matchingDays) children.push(this.dayRow(day, info, data));
     }
     const focused = document.activeElement;
     arrange(this.list, children);
@@ -894,7 +868,7 @@ export class Sidebar {
 
     const topLine = make("div", "note-row-top");
     const titleEl = make("span", "note-row-title");
-    appendMarked(titleEl, item.title, query);
+    appendHighlighted(titleEl, item.title, query);
     topLine.append(titleEl);
 
     const badges = make("span", "note-row-signs");
@@ -916,7 +890,7 @@ export class Sidebar {
       subLine.append(make("span", "note-row-cat", item.category));
     }
     const snippetEl = make("span", "note-row-snippet");
-    appendMarked(
+    appendHighlighted(
       snippetEl,
       item.summary || (item.hasInk ? say("Drawing") : say("No additional text")),
       query,
@@ -925,6 +899,34 @@ export class Sidebar {
 
     row.main.replaceChildren(topLine, subLine);
     return row.root;
+  }
+
+  private dayRow(day: string, info: DaySummary | undefined, data: SidebarData): HTMLElement {
+    const leaf = `day:${day}`;
+    const h = formatDayHeading(day);
+    const row = make("div", "note-row cal-entry-row");
+    row.classList.toggle("selected", leaf === data.activeLeaf);
+    const main = button("note-row-main cal-entry-main");
+    main.addEventListener("click", () => this.hooks.picked(leaf));
+    row.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      this.hooks.contextMenu(leaf, event.clientX, event.clientY);
+    });
+    const top = make("div", "note-row-top");
+    const tag = day === data.today ? say("Today") : `${h.weekdayShort} ${h.number}`;
+    top.append(
+      make("span", "cal-entry-date", tag),
+      make("span", "note-row-title", info?.title || (info?.hasInk ? say("Drawing") : h.month)),
+    );
+    if (info?.openTasks) top.append(make("span", "row-task-count", String(info.openTasks)));
+    main.append(top);
+    if (info) {
+      const sub = make("div", "note-row-sub");
+      sub.append(make("span", "note-row-snippet", info.preview || h.month));
+      main.append(sub);
+    }
+    row.append(main);
+    return row;
   }
 
   private drawCalendarPane(data: SidebarData): void {
@@ -952,33 +954,19 @@ export class Sidebar {
     }
     this.todayBanner.replaceChildren(leaf, meta, right);
 
-    const writtenDays = new Map<
-      string,
-      Pick<DayEntry, "title" | "preview" | "openTasks" | "hasInk">
-    >();
-    for (const d of data.days) writtenDays.set(d.day, d);
-    if (todayBody.text.trim() || todayBody.hasInk || todayBody.hasFiles) {
-      writtenDays.set(data.today, {
-        title: todayPreview.title,
-        preview: todayPreview.summary,
-        openTasks: todayTasks,
-        hasInk: todayBody.hasInk,
-      });
-    } else {
-      writtenDays.delete(data.today);
-    }
-    if (selectedDay !== data.today) {
-      const selLive = data.bodyOf(`day:${selectedDay}`);
-      if (selLive.text.trim() || selLive.hasInk || selLive.hasFiles) {
-        const p = extractPreview(selLive.text);
-        writtenDays.set(selectedDay, {
-          title: p.title,
-          preview: p.summary,
-          openTasks: selLive.openTasks ?? p.openTasks,
-          hasInk: selLive.hasInk,
+    const writtenDays = new Map<string, DaySummary>(data.days.map((entry) => [entry.day, entry]));
+    for (const day of new Set([data.today, selectedDay])) {
+      const body = day === data.today ? todayBody : data.bodyOf(`day:${day}`);
+      if (body.text.trim() || body.hasInk || body.hasFiles) {
+        const preview = day === data.today ? todayPreview : extractPreview(body.text);
+        writtenDays.set(day, {
+          title: preview.title,
+          preview: preview.summary,
+          openTasks: body.openTasks ?? preview.openTasks,
+          hasInk: body.hasInk,
         });
       } else {
-        writtenDays.delete(selectedDay);
+        writtenDays.delete(day);
       }
     }
 
@@ -1039,34 +1027,7 @@ export class Sidebar {
           inMonth.length ? say("Daily entries") : say("Recent daily entries"),
         ),
       );
-      for (const [day, info] of shown) {
-        const selected = day === selectedDay;
-        const h = formatDayHeading(day);
-        const row = make("div", "note-row cal-entry-row");
-        row.classList.toggle("selected", selected);
-        const main = button("note-row-main cal-entry-main");
-        main.addEventListener("click", () => this.hooks.picked(`day:${day}`));
-        row.addEventListener("contextmenu", (event) => {
-          event.preventDefault();
-          this.hooks.contextMenu(`day:${day}`, event.clientX, event.clientY);
-        });
-
-        const topLine = make("div", "note-row-top");
-        const dayTag = day === data.today ? say("Today") : `${h.weekdayShort} ${h.number}`;
-        topLine.append(
-          make("span", "cal-entry-date", dayTag),
-          make("span", "note-row-title", info.title || (info.hasInk ? say("Drawing") : h.month)),
-        );
-        if (info.openTasks > 0) {
-          topLine.append(make("span", "row-task-count", String(info.openTasks)));
-        }
-
-        const subLine = make("div", "note-row-sub");
-        subLine.append(make("span", "note-row-snippet", info.preview || h.month));
-        main.append(topLine, subLine);
-        row.append(main);
-        rows.push(row);
-      }
+      for (const [day, info] of shown) rows.push(this.dayRow(day, info, data));
     } else {
       const empty = make("div", "list-empty");
       empty.append(make("p", "list-empty-title", say("Pick any day on the calendar to write.")));

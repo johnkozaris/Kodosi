@@ -33,13 +33,16 @@ import {
 import { renderInline } from "./inline";
 import { Chosen, loop } from "./lasso";
 import {
+  BLANK,
   type Change,
   cut,
   ended,
   indentLine,
   insert,
+  insertBlock,
   isListKind,
   isNonEditableBlock,
+  isTextLine,
   joinBack,
   joinForward,
   type Line,
@@ -120,7 +123,6 @@ interface Lassoed {
 const MOST_UNDO = 200;
 const MOST_IMAGE_HEIGHT = WIDE * 4;
 const TYPING_PAUSE = 800;
-const BLANK: Line = { kind: "text", text: "" };
 const INLINE_SYNTAX = /(\*\*|~~|`|\*[^*\s]|https?:\/\/|\[[^\]]+\]\(http)/;
 
 function alike(one: Page, other: Page): boolean {
@@ -165,10 +167,6 @@ function isBlockElement(node: unknown): boolean {
   if (!(node instanceof HTMLElement)) return false;
   const k = node.dataset.kind;
   return k === "ink" || k === "file" || k === "hr" || k === "code" || k === "table-block";
-}
-
-function isTextLine(line: Line): boolean {
-  return !isNonEditableBlock(line) && line.kind !== "code" && line.kind !== "table";
 }
 
 function tidy(element: HTMLElement): boolean {
@@ -475,32 +473,23 @@ export class Editor {
     if (!this.editable) return;
     const sel = this.selected();
     const index = sel?.to.line ?? this.current() ?? Math.max(0, this.page.lines.length - 1);
-    let lines = [...this.page.lines];
-    if (stripSlash) {
-      const target = lines[index];
-      if (target && target.kind === "text" && target.text.startsWith("/")) {
-        lines[index] = { kind: "text", text: "" };
-      }
+    const target = this.lines[index];
+    const lines =
+      stripSlash && target?.kind === "text" && target.text.startsWith("/")
+        ? this.lines.with(index, BLANK)
+        : this.lines;
+
+    if (action === "file") {
+      if (lines !== this.lines) this.apply({ lines, caret: { line: index, at: 0 } });
+      return;
     }
 
     if (action === "table") {
-      const tableLines: Line[] = defaultTableLines().map((t) => ({ kind: "table", text: t }));
-      const cur = lines[index];
-      if (cur && cur.kind === "text" && cur.text.trim() === "") {
-        lines.splice(index, 1, ...tableLines, BLANK);
-      } else {
-        lines.splice(index + 1, 0, ...tableLines, BLANK);
-      }
-      this.apply(
-        { lines, caret: { line: Math.min(index + tableLines.length, lines.length - 1), at: 0 } },
-        false,
-      );
-      requestAnimationFrame(() => {
-        const firstCell = this.root.querySelector<HTMLElement>(
-          ".md-table th[data-r='-1'][data-c='0']",
-        );
-        firstCell?.focus();
-      });
+      const rows = defaultTableLines().map((text): Line => ({ kind: "table", text }));
+      const change = insertBlock(lines, index, ...rows);
+      this.apply(change, false);
+      const table = this.lineAt(change.caret.line - 1);
+      requestAnimationFrame(() => table?.querySelector("th")?.focus());
       return;
     }
 
@@ -518,18 +507,15 @@ export class Editor {
       if (cur && isTextLine(cur)) {
         const at = stripSlash ? 0 : (sel?.to.at ?? cur.text.length);
         const text = cur.text.slice(0, at) + stamp + cur.text.slice(at);
-        lines[index] = { ...cur, text };
-        this.apply({ lines, caret: { line: index, at: at + stamp.length } });
+        this.apply({
+          lines: lines.with(index, { ...cur, text }),
+          caret: { line: index, at: at + stamp.length },
+        });
       }
       return;
     }
 
-    if (action === "file") return;
-
-    const updated = setLineKind(lines, index, action);
-    const caretLine = action === "hr" ? Math.min(index + 1, updated.length - 1) : index;
-    const caretAt = action === "hr" ? 0 : (updated[caretLine]?.text.length ?? 0);
-    this.apply({ lines: updated, caret: { line: caretLine, at: caretAt } }, action !== "code");
+    this.apply(setLineKind(lines, index, action), action !== "code");
     if (action === "code") {
       requestAnimationFrame(() => {
         const codeEl = this.lineAt(index)?.querySelector<HTMLElement>(".code-body");
@@ -538,24 +524,10 @@ export class Editor {
     }
   }
 
-  clearSlash(): void {
-    if (!this.editable) return;
-    const sel = this.selected();
-    const index = sel?.to.line ?? this.current();
-    if (index === undefined) return;
-    const target = this.page.lines[index];
-    if (target && target.kind === "text" && target.text.startsWith("/")) {
-      const next = this.page.lines.map((l, i) =>
-        i === index ? { kind: "text" as const, text: "" } : l,
-      );
-      this.apply({ lines: next, caret: { line: index, at: 0 } });
-    }
-  }
-
   insertSketch(sketch?: Sketch): void {
     if (!this.editable) return;
     const index = this.current() ?? Math.max(0, this.page.lines.length - 1);
-    this.insertDrawingAt(index, [...this.page.lines], sketch);
+    this.insertDrawingAt(index, this.lines, sketch);
   }
 
   artworkTarget(): string | undefined {
@@ -623,14 +595,11 @@ export class Editor {
     this.page = canonicalPage(lines, inks, files);
   }
 
-  private insertDrawingAt(index: number, baseLines: Line[], sketch?: Sketch): void {
+  private insertDrawingAt(index: number, base: readonly Line[], sketch?: Sketch): void {
     const id = crypto.randomUUID().slice(0, 8);
-    const cur = baseLines[index];
-    const insertAt = cur && cur.kind === "text" && cur.text.trim() === "" ? index : index + 1;
-    const deleteCount = cur && cur.kind === "text" && cur.text.trim() === "" ? 1 : 0;
-    baseLines.splice(insertAt, deleteCount, { kind: "ink", text: id }, BLANK);
+    const { lines, caret } = insertBlock(base, index, { kind: "ink", text: id });
     this.remember();
-    this.replaceLines(baseLines, {
+    this.replaceLines(lines, {
       ...this.page.inks,
       [id]: {
         height: sketch?.height ?? NEW_DRAWING,
@@ -639,7 +608,7 @@ export class Editor {
       },
     });
     this.render();
-    this.lineAt(insertAt)?.scrollIntoView({ block: "nearest" });
+    this.lineAt(caret.line - 1)?.scrollIntoView({ block: "nearest" });
     this.hooks.changed();
   }
 
@@ -649,18 +618,19 @@ export class Editor {
       ? this.page.lines.findIndex((line) => line.kind === "ink" && line.text === surface)
       : (this.current() ?? Math.max(0, this.page.lines.length - 1));
     if (index < 0) return;
-    const lines = [...this.page.lines];
-    const cur = lines[index];
+    const file: Line = { kind: "file", text: id };
     const drawing = surface && this.page.inks[surface];
-    const replaceSketch = drawing && !drawing.strokes.length && !drawing.sketch;
-    const replace = replaceSketch || (cur?.kind === "text" && !cur.text.trim());
-    const insertAt = replace ? index : index + 1;
-    lines.splice(insertAt, replace ? 1 : 0, { kind: "file", text: id });
-    if (!replaceSketch) lines.splice(insertAt + 1, 0, BLANK);
+    const change =
+      drawing && !drawing.strokes.length && !drawing.sketch
+        ? {
+            lines: this.lines.with(index, file),
+            caret: { line: Math.min(index + 1, this.lines.length - 1), at: 0 },
+          }
+        : insertBlock(this.lines, index, file);
     this.remember();
-    this.replaceLines(lines, this.page.inks, { ...this.page.files, [id]: meta });
+    this.replaceLines(change.lines, this.page.inks, { ...this.page.files, [id]: meta });
     this.render();
-    this.put({ line: Math.min(insertAt + 1, lines.length - 1), at: 0 });
+    this.put(change.caret);
     this.hooks.changed();
   }
 
@@ -842,12 +812,12 @@ export class Editor {
   }
 
   focusEnd(): void {
-    const last = this.page.lines.findLastIndex((line) => isTextLine(line));
+    const last = this.page.lines.findLastIndex(isTextLine);
     if (last >= 0) this.put({ line: last, at: this.page.lines[last]?.text.length ?? 0 });
   }
 
   focusStart(): void {
-    const first = this.page.lines.findIndex((line) => isTextLine(line));
+    const first = this.page.lines.findIndex(isTextLine);
     if (first >= 0) this.put({ line: first, at: 0 });
   }
 
@@ -1008,52 +978,37 @@ export class Editor {
         }
         const end = i;
         const widget = renderTableBlock(rawTable, this.canType, {
-          onChange: (updated) => {
-            const curStart = this.elements.indexOf(widget);
-            if (curStart < 0) return;
-            const curLines = [...this.page.lines];
-            let curEnd = curStart;
-            while (curEnd < curLines.length && curLines[curEnd]?.kind === "table") curEnd += 1;
-            const span = curEnd - curStart;
-            const replacement: Line[] = updated.map((t) => ({ kind: "table", text: t }));
-            if (replacement.length !== span) this.remember();
-            curLines.splice(curStart, span, ...replacement);
-            this.replaceLines(curLines);
-            const mapped = new Array(replacement.length).fill(widget) as HTMLElement[];
-            this.elements.splice(curStart, span, ...mapped);
-            if (replacement.length !== span) this.layoutWriting();
+          onChange: (updated, structure) => {
+            const start = this.elements.indexOf(widget);
+            if (start < 0) return;
+            const span = this.elements.lastIndexOf(widget) + 1 - start;
+            const replacement = updated.map((text): Line => ({ kind: "table", text }));
+            if (structure || replacement.length !== span) this.remember();
+            this.replaceLines(this.lines.toSpliced(start, span, ...replacement));
+            if (replacement.length !== span) {
+              this.elements.splice(start, span, ...replacement.map(() => widget));
+              this.layoutWriting();
+            }
             this.hooks.changed();
           },
           onRemove: () => {
-            const curStart = this.elements.indexOf(widget);
-            if (curStart < 0) return;
-            let curEnd = curStart;
-            while (curEnd < this.page.lines.length && this.page.lines[curEnd]?.kind === "table") {
-              curEnd += 1;
-            }
-            const nextLines = [...this.page.lines];
-            nextLines.splice(curStart, curEnd - curStart);
+            const start = this.elements.indexOf(widget);
+            if (start < 0) return;
             this.apply({
-              lines: nextLines.length ? nextLines : [BLANK],
-              caret: { line: Math.max(0, curStart - 1), at: 0 },
+              lines: this.lines.toSpliced(start, this.elements.lastIndexOf(widget) + 1 - start),
+              caret: { line: Math.max(0, start - 1), at: 0 },
             });
           },
           onExit: (dir) => {
-            const curStart = this.elements.indexOf(widget);
-            if (curStart < 0) return;
+            const start = this.elements.indexOf(widget);
+            if (start < 0) return;
             if (dir < 0) {
-              const target = Math.max(0, curStart - 1);
-              this.put({ line: target, at: this.page.lines[target]?.text.length ?? 0 });
+              const target = Math.max(0, start - 1);
+              this.put({ line: target, at: this.lines[target]?.text.length ?? 0 });
             } else {
-              let curEnd = curStart;
-              while (curEnd < this.page.lines.length && this.page.lines[curEnd]?.kind === "table") {
-                curEnd += 1;
-              }
-              if (curEnd < this.page.lines.length) {
-                this.put({ line: curEnd, at: 0 });
-              } else {
-                this.apply({ lines: [...this.page.lines, BLANK], caret: { line: curEnd, at: 0 } });
-              }
+              const caret = { line: this.elements.lastIndexOf(widget) + 1, at: 0 };
+              if (caret.line < this.lines.length) this.put(caret);
+              else this.apply({ lines: [...this.lines, BLANK], caret });
             }
           },
         });
@@ -1706,9 +1661,10 @@ export class Editor {
     const joined = joinBack(lines, line);
     if (joined) {
       this.apply(joined);
-    } else if (lines[line - 1]?.kind === "hr") {
-      this.apply({ lines: lines.toSpliced(line - 1, 1), caret: { line: line - 1, at: 0 } });
-    } else if (isNonEditableBlock(lines[line - 1]) && this.armed === line - 1) {
+    } else if (
+      lines[line - 1]?.kind === "hr" ||
+      (isNonEditableBlock(lines[line - 1]) && this.armed === line - 1)
+    ) {
       this.apply({ lines: lines.toSpliced(line - 1, 1), caret: { line: line - 1, at: 0 } });
     } else if (isNonEditableBlock(lines[line - 1])) {
       this.armed = line - 1;

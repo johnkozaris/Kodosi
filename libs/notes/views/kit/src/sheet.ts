@@ -180,7 +180,7 @@ export class Sheet {
     this.sidebarCollapsed = this.overlaySidebar;
 
     this.book = new Book(post, {
-      listed: () => this.listed(),
+      listed: (replaced) => this.listed(replaced),
       changed: (leaf) => this.changed(leaf),
       arrived: (monday) => {
         if (this.isDayLeaf() && mondayOf(this.activeDay()) === monday) this.showLeaf();
@@ -884,24 +884,19 @@ export class Sheet {
     this.drawSidebar();
   }
 
-  private listed(): void {
+  private listed(replaced = false): void {
     this.late = false;
-    this.rest();
-    if (!this.openedOnce) {
+    if (replaced) {
+      this.contextMenu.hide(false);
+      this.openPicker?.hidePopover();
+      this.quiet();
+    } else this.rest();
+    if (!this.openedOnce || (!this.isDayLeaf() && !this.activePage())) {
       this.openedOnce = true;
       const first = this.book.pages[0];
       if (first) {
         this.activeLeaf = `page:${first.id}`;
         this.lastNoteLeaf = this.activeLeaf;
-        this.mode = "notes";
-      } else {
-        this.activeLeaf = `day:${this.today}`;
-        this.mode = "calendar";
-      }
-    } else if (!this.isDayLeaf() && !this.activePage()) {
-      const first = this.book.pages[0];
-      if (first) {
-        this.activeLeaf = `page:${first.id}`;
         this.mode = "notes";
       } else {
         this.activeLeaf = `day:${this.today}`;
@@ -1229,13 +1224,12 @@ export class Sheet {
     if (!page) return;
     const leaf = `page:${page.id}`;
     const loaded = await this.book.ensureLoaded(leaf);
-    const current = this.book.pages.find((p) => p.id === id);
-    if (!current || this.shell.inert) return;
+    const at = this.book.pages.indexOf(page);
+    if (at < 0 || this.shell.inert) return;
     if (!loaded || !this.book.isLoaded(leaf)) {
       this.tell(say("Could not load the note. Try again."));
       return;
     }
-    const at = this.book.pages.indexOf(current);
     const body = this.book.body(leaf);
     const remaining = this.book.pages.filter((other) => other.id !== id);
     if (!this.book.list(remaining)) return;
@@ -1248,7 +1242,7 @@ export class Sheet {
       label: say("Undo"),
       run: () => {
         const restoredId = crypto.randomUUID();
-        const restored: PageEntry = { ...current, id: restoredId };
+        const restored: PageEntry = { ...page, id: restoredId };
         if (!this.book.list(this.book.pages.toSpliced(at, 0, restored))) return;
         this.book.edited(`page:${restoredId}`, body.text, body.ink, body.files);
         this.selectLeaf(`page:${restoredId}`, false);
@@ -1257,14 +1251,10 @@ export class Sheet {
   }
 
   private runBlockAction(action: InsertAction, stripSlash: boolean): void {
-    if (action === "file") {
-      if (stripSlash) this.editor.clearSlash();
-      void this.book.transfer(this.triggerFilePick());
-      return;
-    }
-    if (action === "ink") {
-      if (stripSlash) this.editor.applyBlock("ink", true);
-      this.setDrawMode(true);
+    if (action === "file" || action === "ink") {
+      if (stripSlash) this.editor.applyBlock(action, true);
+      if (action === "file") void this.book.transfer(this.triggerFilePick());
+      else this.setDrawMode(true);
       return;
     }
     if (this.editor.input === "handwriting") this.setFormatOpen(true);

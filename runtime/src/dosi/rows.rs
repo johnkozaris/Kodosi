@@ -1,8 +1,9 @@
-//! Shared ordering for Dosi's conversation. The viewer keeps the actual messages and
-//! resolves file identities against its local canvases. Only metadata crosses the bridge.
+//! Shared ordering and summaries for Dosi. Only metadata crosses the bridge.
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use super::{DosiAction, DosiTargetKind as Target, DosiToolStatus as Status};
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +29,12 @@ pub struct Item {
     #[serde(default)]
     answered: bool,
     file: Option<(String, String)>,
+    #[serde(default)]
+    at: i64,
+    seconds: Option<u32>,
+    status: Option<Status>,
+    action: Option<DosiAction>,
+    target: Option<(Target, String)>,
 }
 
 #[derive(Serialize, PartialEq, Eq)]
@@ -46,6 +53,82 @@ pub struct Row {
     /// The original turn's first item, for the local date divider and author.
     #[serde(skip_serializing_if = "Option::is_none")]
     start: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    work: Option<Box<Work>>,
+}
+
+/// All offsets refer to this row's items. A file card or a question can
+/// separate consecutive steps from their positions in the full conversation.
+#[derive(Default, Serialize)]
+struct Work {
+    failed: usize,
+    running: bool,
+    seconds: u32,
+    marks: Vec<usize>,
+    touched: Vec<usize>,
+    edits: Vec<usize>,
+}
+
+impl Work {
+    fn summarize(group: &[usize], items: &[Item]) -> Self {
+        let mut work = Self::default();
+        let mut seen = HashSet::new();
+        let entries = || group.iter().map(|&index| &items[index]);
+        let has_named = |kind| {
+            entries().any(|item| {
+                item.kind == Kind::Tool
+                    && matches!(&item.target, Some((k, name)) if *k == kind && !name.is_empty())
+            })
+        };
+        let has_terminal = has_named(Target::Terminal);
+        let has_project = has_named(Target::Project);
+        for (offset, item) in entries().enumerate() {
+            if let Some(seconds) = item.seconds.filter(|_| item.kind == Kind::Reasoning) {
+                work.seconds = work.seconds.saturating_add(seconds);
+            }
+            if item.kind != Kind::Tool {
+                continue;
+            }
+            work.failed += usize::from(item.status == Some(Status::Failed));
+            work.running |= item.status == Some(Status::Running);
+            let Some((kind, value)) = &item.target else {
+                continue;
+            };
+            if *kind == Target::File {
+                if item.status == Some(Status::Done)
+                    && matches!(item.action, Some(DosiAction::Write | DosiAction::Edit))
+                    && !value.is_empty()
+                    && seen.insert((kind, value))
+                {
+                    work.edits.push(offset);
+                }
+                continue;
+            }
+            let touched = matches!(kind, Target::Terminal | Target::Project) && !value.is_empty();
+            let mark = match kind {
+                Target::Terminals => !has_terminal,
+                Target::Projects => !has_project,
+                Target::Agent => !value.is_empty() || item.action == Some(DosiAction::Look),
+                _ => touched,
+            };
+            if !mark || !seen.insert((kind, value)) {
+                continue;
+            }
+            if work.marks.len() < 4 {
+                work.marks.push(offset);
+            }
+            if touched && work.touched.len() < 4 {
+                work.touched.push(offset);
+            }
+        }
+        if work.seconds == 0
+            && let (Some(first), Some(last)) = (entries().next(), entries().next_back())
+        {
+            let elapsed = last.at.saturating_sub(first.at);
+            work.seconds = u32::try_from(elapsed / 1000).unwrap_or_default();
+        }
+        work
+    }
 }
 
 #[derive(Default)]
@@ -61,6 +144,7 @@ impl Conversation {
             kind,
             items: vec![index],
             start: self.start.take(),
+            work: None,
         });
     }
 
@@ -159,6 +243,11 @@ pub fn plan(items: &[Item], busy: bool) -> Vec<Row> {
         }
         conversation.turn(start, &items[start..end], live_turn == Some(&first.turn));
         start = end;
+    }
+    for row in &mut conversation.rows {
+        if row.kind == Display::Work {
+            row.work = Some(Box::new(Work::summarize(&row.items, items)));
+        }
     }
     conversation.rows
 }

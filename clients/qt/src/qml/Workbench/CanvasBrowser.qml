@@ -732,6 +732,7 @@ Item {
             Layout.fillHeight: true
             color: root.pictured ? KodosiTheme.darkLook.terminal : KodosiTheme.sheet
             activeFocusOnTab: true
+            Keys.enabled: !prompts.current
             objectName: "canvas.browser.page"
             Accessible.id: objectName
             Accessible.role: Accessible.Graphic
@@ -800,7 +801,7 @@ Item {
             }
             MouseArea {
                 anchors.fill: parent
-                enabled: root.live
+                enabled: root.live && !prompts.current
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                 hoverEnabled: true
                 cursorShape: root.cursor(root.parts.shape || "")
@@ -1111,50 +1112,101 @@ Item {
                     }
                 }
             }
-            Rectangle {
-                id: pageDialog
+            Repeater {
+                id: prompts
 
-                readonly property var dialog: root.parts.dialog || null
+                // One delegate owns the question, its answer and the pending button press.
+                readonly property string current: root.parts.dialog?.id ?? ""
+                onCurrentChanged: model = current ? [root.parts.dialog] : []
 
-                anchors.centerIn: parent
-                visible: !!dialog
-                width: Math.min(340, parent.width - 32)
-                height: column.implicitHeight + 28
-                radius: KodosiTheme.radiusMd
-                color: KodosiTheme.lifted
+                delegate: Rectangle {
+                    id: pageDialog
 
-                ColumnLayout {
-                    id: column
+                    required property var modelData
 
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 10
-
-                    PlainLabel {
-                        Layout.fillWidth: true
-                        text: pageDialog.dialog ? pageDialog.dialog.message : ""
-                        wrapMode: Text.Wrap
+                    function reply(accept: bool): void {
+                        if (modelData.id !== prompts.current)
+                            return;
+                        const step = { kind: "dialog", id: modelData.id, accept: accept };
+                        if (accept && answer.visible)
+                            step.text = answer.text;
+                        video.step(step);
                     }
-                    KTextField {
-                        id: answer
 
-                        Layout.fillWidth: true
-                        visible: !!pageDialog.dialog && pageDialog.dialog.kind === "prompt"
-                        text: pageDialog.dialog ? pageDialog.dialog.text : ""
+                    anchors.centerIn: parent
+                    width: Math.max(0, Math.min(340, parent.width - 32))
+                    height: Math.min(column.implicitHeight + 28, Math.max(0, parent.height - 16))
+                    radius: KodosiTheme.radiusMd
+                    color: KodosiTheme.lifted
+                    Accessible.role: Accessible.Dialog
+                    Accessible.name: modelData.origin
+                    Accessible.description: modelData.message
+                    Keys.onEscapePressed: reply(modelData.kind === "alert")
+                    Component.onCompleted: {
+                        if (surface.activeFocus)
+                            scroll.forceActiveFocus();
                     }
-                    RowLayout {
-                        Layout.alignment: Qt.AlignRight
 
-                        KButton {
-                            visible: !!pageDialog.dialog && pageDialog.dialog.kind !== "alert"
-                            text: qsTr("Cancel")
-                            onClicked: video.step({ kind: "dialog", accept: false })
+                    ColumnLayout {
+                        id: column
+
+                        anchors.fill: parent
+                        anchors.margins: 14
+                        spacing: 10
+
+                        KScrollView {
+                            id: scroll
+
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.preferredHeight: words.implicitHeight
+                            contentWidth: availableWidth
+                            rightPadding: 9
+                            clip: true
+                            ScrollBar.vertical.active: contentHeight > availableHeight
+                            ScrollBar.vertical.minimumSize: Math.min(1, 16 / Math.max(1, height))
+
+                            Column {
+                                id: words
+
+                                width: scroll.availableWidth
+                                spacing: 6
+                                PlainLabel {
+                                    width: parent.width
+                                    text: pageDialog.modelData.origin
+                                    visible: text.length > 0
+                                    wrapMode: Text.WrapAnywhere
+                                    font.weight: Font.DemiBold
+                                }
+                                PlainLabel {
+                                    width: parent.width
+                                    text: pageDialog.modelData.message
+                                    wrapMode: Text.Wrap
+                                }
+                            }
                         }
-                        KButton {
-                            text: qsTr("OK")
-                            variant: KButton.Primary
-                            onClicked: video.step(answer.visible ? { kind: "dialog", accept: true, text: answer.text }
-                                : { kind: "dialog", accept: true })
+                        KTextField {
+                            id: answer
+
+                            Layout.fillWidth: true
+                            visible: pageDialog.modelData.kind === "prompt"
+                            text: pageDialog.modelData.text
+                            Accessible.name: pageDialog.modelData.message
+                            onAccepted: pageDialog.reply(true)
+                        }
+                        RowLayout {
+                            Layout.alignment: Qt.AlignRight
+
+                            KButton {
+                                visible: pageDialog.modelData.kind !== "alert"
+                                text: qsTr("Cancel")
+                                onClicked: pageDialog.reply(false)
+                            }
+                            KButton {
+                                text: qsTr("OK")
+                                variant: KButton.Primary
+                                onClicked: pageDialog.reply(true)
+                            }
                         }
                     }
                 }

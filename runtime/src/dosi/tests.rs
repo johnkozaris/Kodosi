@@ -377,10 +377,7 @@ fn soniox_cues_stay_out_of_live_text_history_and_search() {
     let visible = "Ναι! 好。「好！」";
     chat.begin("spoken".into(), None, Some(DosiVoice::Soniox));
     for ch in original.chars() {
-        chat.apply(Event::TextDelta {
-            block: "one".into(),
-            text: ch.to_string(),
-        });
+        chat.stream("one", ch.to_string(), false);
         let Some(item) = chat.items().next_back() else {
             continue;
         };
@@ -391,10 +388,7 @@ fn soniox_cues_stay_out_of_live_text_history_and_search() {
     }
     for live in [true, false] {
         if !live {
-            chat.apply(Event::TextDone {
-                block: "one".into(),
-                text: original.into(),
-            });
+            chat.text_done("one", original.into());
         }
         let body = &chat.items().next_back().unwrap().body;
         assert_eq!(
@@ -423,10 +417,7 @@ fn soniox_cues_stay_out_of_live_text_history_and_search() {
     ] {
         chat.begin(Uuid::now_v7().to_string(), None, voice);
         for ch in text.chars() {
-            chat.apply(Event::TextDelta {
-                block: "two".into(),
-                text: ch.to_string(),
-            });
+            chat.stream("two", ch.to_string(), false);
         }
         let settled = chat.settle(false);
         assert!(
@@ -440,19 +431,10 @@ fn a_cue_without_words_creates_no_live_or_saved_bubble() {
     use super::{DosiVoice, conversation::Conversation};
     let mut chat = Conversation::begun("chat".into());
     chat.begin("spoken".into(), None, Some(DosiVoice::Soniox));
-    chat.apply(Event::TextDelta {
-        block: "one".into(),
-        text: "[warm]".into(),
-    });
+    chat.stream("one", "[warm]".into(), false);
     assert!(chat.window().0.is_empty());
     assert!(chat.unfinished().unwrap().1.is_empty());
-    assert!(
-        chat.apply(Event::TextDone {
-            block: "one".into(),
-            text: "[warm]".into()
-        })
-        .is_none()
-    );
+    assert!(chat.text_done("one", "[warm]".into()).is_none());
     assert!(chat.settle(false).is_empty());
     assert!(chat.window().0.is_empty());
 }
@@ -468,10 +450,7 @@ fn a_large_live_reply_and_its_completion_fit_the_same_unicode_limit() {
     chat.begin("turn".into(), None, None);
     let start = "x".repeat(MAX_TEXT_BYTES - 1);
     for part in [&start[..], "🙂", "a"] {
-        chat.apply(Event::TextDelta {
-            block: "one".into(),
-            text: part.into(),
-        });
+        chat.stream("one", part.into(), false);
     }
     let draft = match &chat.items().last().unwrap().body {
         DosiBody::Text { text, .. } => text.clone(),
@@ -479,10 +458,7 @@ fn a_large_live_reply_and_its_completion_fit_the_same_unicode_limit() {
     };
     assert!(draft.len() <= MAX_TEXT_BYTES);
     assert!(draft.ends_with('…'));
-    chat.apply(Event::TextDone {
-        block: "one".into(),
-        text: format!("{start}🙂a"),
-    });
+    chat.text_done("one", format!("{start}🙂a"));
     assert!(matches!(&chat.items().last().unwrap().body,
         DosiBody::Text { text, live: false, .. } if text == &draft));
     let dir = tempfile::tempdir().unwrap();
@@ -673,20 +649,29 @@ fn copilot_jsonrpc_handles_setup_retries_streaming_tools_permissions_and_abort()
     );
     assert_eq!(missing, vec![Event::SessionMissing]);
 
-    let super::receipt::Shown::Receipt(view_receipt) =
-        super::receipt::of("view", &json!({"path": "SOUL.md"}))
-    else {
+    let super::receipt::Shown::Receipt(view_receipt) = super::receipt::of(
+        std::path::Path::new("."),
+        "view",
+        &json!({"path": "SOUL.md"}),
+    ) else {
         panic!("view receipt");
     };
     assert_eq!(view_receipt.action, super::DosiAction::Read);
     assert_eq!(view_receipt.target.unwrap().value, "SOUL.md");
-    let super::receipt::Shown::Receipt(show_receipt) =
-        super::receipt::of("bash", &json!({"command": "kodosi show report.html"}))
-    else {
+    let super::receipt::Shown::Receipt(show_receipt) = super::receipt::of(
+        std::path::Path::new("/work"),
+        "bash",
+        &json!({"command": "kodosi show report.html"}),
+    ) else {
         panic!("bash show receipt");
     };
     assert_eq!(show_receipt.action, super::DosiAction::Show);
-    assert_eq!(show_receipt.target.unwrap().value, "report.html");
+    assert_eq!(
+        show_receipt.target.unwrap().canvas.unwrap().key,
+        std::path::Path::new("/work")
+            .join("report.html")
+            .to_string_lossy()
+    );
 }
 
 #[test]
@@ -739,7 +724,8 @@ fn what_dosi_puts_on_its_canvas_shows_as_a_step_that_names_it() {
             "spec.docx",
         ),
     ] {
-        let Shown::Receipt(receipt) = command_receipt(command, None) else {
+        let Shown::Receipt(receipt) = command_receipt(std::path::Path::new(""), command, None)
+        else {
             panic!("{command} has no step");
         };
         let target = receipt.target.expect("target");
@@ -755,12 +741,15 @@ fn what_dosi_puts_on_its_canvas_shows_as_a_step_that_names_it() {
         ("kodosi browser batch 'type @e2 private'", "batch"),
         ("kodosi browser eval 'private()'", "eval"),
     ] {
-        let Shown::Receipt(receipt) = command_receipt(command, None) else {
+        let Shown::Receipt(receipt) = command_receipt(std::path::Path::new(""), command, None)
+        else {
             panic!("missing browser step");
         };
         assert_eq!(receipt.text.as_deref(), Some(summary));
     }
-    let Shown::Receipt(flag_only) = command_receipt("kodosi browser --json", None) else {
+    let Shown::Receipt(flag_only) =
+        command_receipt(std::path::Path::new(""), "kodosi browser --json", None)
+    else {
         panic!("missing flag-only browser step");
     };
     assert_eq!(flag_only.text, None);

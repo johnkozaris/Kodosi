@@ -70,7 +70,6 @@ import com.kodosi.mobile.canvas.WindowControls
 import com.kodosi.mobile.chat.CanvasResult
 import com.kodosi.mobile.chat.ChatFile
 import com.kodosi.mobile.chat.ChatFind
-import com.kodosi.mobile.chat.ChatFindHit
 import com.kodosi.mobile.chat.ChatMentionMatch
 import com.kodosi.mobile.chat.ChatPeer
 import com.kodosi.mobile.chat.ChatPeerList
@@ -91,6 +90,7 @@ import com.kodosi.mobile.chat.WorkingLabel
 import com.kodosi.mobile.chat.matchMark
 import com.kodosi.mobile.chat.rememberChatFind
 import com.kodosi.mobile.chat.rememberDockAttachments
+import com.kodosi.mobile.chat.rememberFindHits
 import com.kodosi.mobile.chat.rememberTalkStart
 import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.number
@@ -241,14 +241,8 @@ fun DosiScreen(
     var finding by rememberSaveable { mutableStateOf(false) }
     val query = rememberTextFieldState()
     val needle = if (finding) query.text.trim().toString() else ""
-    val matches = remember(needle, rows) {
-        if (needle.isEmpty()) {
-            emptyList()
-        } else {
-            rows.flatMapIndexed { index, row ->
-                row.matchTargets(needle).map { ChatFindHit(index, it) }
-            }
-        }
+    val matches = rememberFindHits(rows, needle, model.dosi::writing) { index, row ->
+        row.findCandidates(index, needle, model.dosi)
     }
     val search = if (finding) rememberChatFind(needle, matches) else null
     val matchHit = search?.hit
@@ -382,13 +376,7 @@ fun DosiScreen(
                             val open: (DosiItem) -> Unit = { item ->
                                 val place = (item.body["target"] as? JsonObject)
                                 if (item.showsOnCanvas) {
-                                    if (place?.string("kind") == "file") {
-                                        openConfirmed(item, state.canvasShowing(item))
-                                    } else {
-                                        state.sectionShowing(item, account)?.let {
-                                            canvas(it, it.canvas?.shownSection(item.body))
-                                        }
-                                    }
+                                    openConfirmed(item, state.canvasShowing(item))
                                 } else {
                                     place?.string("kind")?.let { kind ->
                                         place.string("value")?.let { target(kind, it) }
@@ -399,7 +387,7 @@ fun DosiScreen(
                                 when (row.kind) {
                                     DosiRow.Kind.FILE -> {
                                         val displayed = row.shown
-                                        if (displayed != null) {
+                                        if (displayed?.fileName != null) {
                                             val outputs = remember(row.items) {
                                                 row.items.mapNotNull {
                                                     it.body.string("output")?.takeIf(String::isNotBlank)
@@ -419,6 +407,7 @@ fun DosiScreen(
 
                                     DosiRow.Kind.WORK -> DosiWork(
                                         model = model,
+                                        work = requireNotNull(row.work),
                                         rowKey = row.key,
                                         items = row.items,
                                         findTarget = rowTarget,

@@ -112,7 +112,10 @@ final class AppDependencies {
         sessions: { [weak self] in self?.listedSessions ?? [] },
         projects: { [weak self] in self?.projects.entries ?? [] },
         open: { [weak self] in self?.open($0) },
-        show: { [weak self] in self?.show($0, on: $1) },
+        show: { [weak self] session, item in
+            self?.canvas.open(item, in: session)
+            self?.workbench.showDosiCanvas(on: session.hostDeviceId)
+        },
         send: { [weak self] in self?.sendToDosi($0) },
         canSend: { [weak self] in self?.canAskDosi == true },
         openSettings: { [weak self] in self?.workbench.showDosiSettings() },

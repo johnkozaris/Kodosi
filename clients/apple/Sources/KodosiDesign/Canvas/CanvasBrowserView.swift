@@ -92,7 +92,7 @@ public struct CanvasBrowserView: View {
                 if onScreen || pictured {
                     BrowserPicture(feed: feed, shows: pictured && !blank, resting: showing == .resting)
                 }
-                if onScreen, pictured, browser.state == .awake {
+                if onScreen, pictured, browser.state == .awake, feed.window.dialog == nil {
                     BrowserInputArea(feed: feed, typing: typing, ask: ask)
                         .allowsHitTesting(showing == .live)
                 }
@@ -100,7 +100,6 @@ public struct CanvasBrowserView: View {
                     BrowserPointersLayer(feed: feed)
                     AgentHighlightLayer(browser: browser, feed: feed)
                     AgentPointerLayer(browser: browser, feed: feed)
-                    BrowserPartsLayer(feed: feed, ask: ask)
                 }
                 if !showing.speaks, blank, activeTab?.loading == false, browser.state == .awake {
                     Image(icon: .browserA).font(.system(size: 34, weight: .light))
@@ -134,6 +133,9 @@ public struct CanvasBrowserView: View {
                         .transition(.opacity)
                 }
                 CopiedNotice(copies: copies)
+                if onScreen, showing == .live || feed.window.dialog != nil {
+                    BrowserPartsLayer(feed: feed, ask: ask)
+                }
             }
             .overlay(alignment: .topTrailing) {
                 if onScreen, showing == .live, let download = feed.download {

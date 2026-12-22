@@ -11,7 +11,7 @@ public final class DosiPlace {
     let sessions: () -> [RuntimeSession]
     let projects: () -> [ProjectEntry]
     let open: (DosiTarget) -> Void
-    let show: (DosiTool, String?) -> Void
+    let show: (RuntimeSession, CanvasShown) -> Void
     let send: (String) -> Void
     let canSend: () -> Bool
     let openSettings: (() -> Void)?
@@ -23,7 +23,7 @@ public final class DosiPlace {
         sessions: @escaping () -> [RuntimeSession],
         projects: @escaping () -> [ProjectEntry],
         open: @escaping (DosiTarget) -> Void,
-        show: @escaping (DosiTool, String?) -> Void,
+        show: @escaping (RuntimeSession, CanvasShown) -> Void,
         send: @escaping (String) -> Void,
         canSend: @escaping () -> Bool,
         openSettings: (() -> Void)? = nil,
@@ -43,7 +43,7 @@ public final class DosiPlace {
     func open(_ tool: DosiTool, of computer: String?) {
         guard let target = tool.target else { return }
         if tool.showsOnCanvas {
-            show(tool, computer)
+            if let (session, item) = dosi.canvas(showing: tool, on: computer) { show(session, item) }
         } else {
             open(target)
         }
@@ -52,7 +52,7 @@ public final class DosiPlace {
 
 extension DosiTool {
     var showsOnCanvas: Bool {
-        action == .show && [.file, .url, .tool].contains(target?.kind)
+        action == .show && target?.canvas != nil
     }
 }
 

@@ -56,35 +56,10 @@ public struct Canvas: Decodable, Equatable, Sendable {
         return held
     }
 
-    public func shown(by tool: DosiTool, in folder: String? = nil) -> CanvasShown? {
-        guard tool.action == .show, let target = tool.target else { return nil }
-        switch target.kind {
-        case .file:
-            guard tool.status == .done, !target.value.isEmpty else { return nil }
-            let files = items.filter { !$0.missing && $0.key != CanvasShown.browserKey && $0.key != CanvasShown.screenKey }
-            if let exact = files.first(where: { $0.key == target.value }) {
-                return .item(exact)
-            }
-            if let folder, !folder.isEmpty {
-                let normalized = target.value.replacingOccurrences(of: "\\", with: "/")
-                let trimmed = normalized.hasPrefix("./") ? String(normalized.dropFirst(2)) : normalized
-                let segments = trimmed.split(separator: "/")
-                if !trimmed.isEmpty, !trimmed.hasPrefix("/"), !segments.contains(".."), !segments.contains(".") {
-                    let base = folder.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                    let prefix = folder.hasPrefix("/") ? "/\(base)" : base
-                    let candidate = "\(prefix)/\(trimmed)"
-                    if let joined = files.first(where: { $0.key.replacingOccurrences(of: "\\", with: "/") == candidate }) {
-                        return .item(joined)
-                    }
-                }
-            }
-            let named = files.filter { $0.name == target.value }
-            return named.count == 1 ? .item(named[0]) : nil
-        case .url: return browser.map(CanvasShown.browser)
-        case .tool where target.value == CanvasShown.browserKey: return browser.map(CanvasShown.browser)
-        case .tool: return screen == nil ? nil : .screen
-        default: return nil
-        }
+    public func shown(by tool: DosiTool) -> CanvasShown? {
+        guard tool.action == .show, let destination = tool.target?.canvas, let shown = shown(destination.key) else { return nil }
+        if case let .item(file) = shown, tool.status != .done || file.missing { return nil }
+        return shown
     }
 
     public func opened(by link: String) -> CanvasShown? {
@@ -344,6 +319,8 @@ public struct BrowserWindow: Decodable, Equatable, Sendable {
     public enum DialogKind: String, Decodable, Sendable { case alert, confirm, prompt, beforeunload }
 
     public struct Dialog: Decodable, Equatable, Sendable {
+        public let id: String
+        public let origin: String
         public let kind: DialogKind
         public let message: String
         public let text: String
@@ -458,7 +435,7 @@ public enum BrowserInput: Encodable, Equatable, Sendable {
     case closeTab(String)
     case choose(menu: Int, choice: Int?)
     case paste(menu: Int, text: String)
-    case dialog(accept: Bool, text: String?)
+    case dialog(id: String, accept: Bool, text: String?)
     case files([String], chooser: String)
     case adblock(enabled: Bool, site: Bool)
 
@@ -498,7 +475,8 @@ public enum BrowserInput: Encodable, Equatable, Sendable {
             try container.encode("paste", forKey: .kind)
             try container.encode(menu, forKey: .menu)
             try container.encode(text, forKey: .text)
-        case let .dialog(accept, text):
+        case let .dialog(id, accept, text):
+            try container.encode(id, forKey: .id)
             try container.encode("dialog", forKey: .kind)
             try container.encode(accept, forKey: .accept)
             try container.encodeIfPresent(text, forKey: .text)

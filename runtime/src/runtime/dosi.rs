@@ -8,9 +8,10 @@ use super::{Completion, MAX_JOBS, Runtime};
 #[cfg(feature = "host")]
 use crate::dosi::WorkspaceWrite;
 use crate::{
-    Command, Error, EventBody, Result,
+    Command, Error, Event, EventBody, Result,
     dosi::{DosiComputer, DosiContext, DosiLive, DosiRecord, Failure, Message, Output},
     network,
+    protocol::{SessionEntry, SessionKind},
 };
 
 const FIRST_RETRY: Duration = Duration::from_secs(1);
@@ -53,6 +54,50 @@ pub(super) struct Watch {
 }
 
 impl Runtime {
+    pub(super) fn dosi_canvases(&self) -> Vec<&SessionEntry> {
+        let entries = self.remotes.values().filter(|entry| entry.dosi);
+        #[cfg(feature = "host")]
+        let entries = entries.chain(self.dosi_canvas.iter().map(|canvas| &canvas.entry));
+        let mut canvases = entries.collect::<Vec<_>>();
+        canvases.sort_by_cached_key(|entry| {
+            (
+                entry.kind == SessionKind::Remote,
+                entry.host_name.as_deref().map(str::to_lowercase),
+                entry.id.as_str(),
+            )
+        });
+        canvases
+    }
+
+    pub(super) fn dosi_canvases_event(&self, canvases: Vec<SessionEntry>) -> Event {
+        Event {
+            account_user_id: self.scope.user.clone(),
+            account_epoch: self.scope.epoch,
+            event: EventBody::DosiCanvases { canvases },
+            recipient: None,
+        }
+    }
+
+    pub(super) fn tell_dosi_canvases(&mut self) {
+        let current = self.dosi_canvases();
+        if self
+            .dosi_canvases_told
+            .as_ref()
+            .is_some_and(|last| current.iter().copied().eq(last))
+        {
+            return;
+        }
+        let canvases = current.into_iter().cloned().collect::<Vec<_>>();
+        self.dosi_canvases_told = Some(canvases.clone());
+        self.send_event(self.dosi_canvases_event(canvases));
+    }
+
+    pub(super) fn dosi_message(&mut self, message: Message) {
+        let mut out = Output::default();
+        self.dosi.handle(message, &mut out);
+        self.dosi_output(out);
+    }
+
     fn dosi_file_target(&self, device: Option<&str>) -> Result<(Uuid, FileTarget)> {
         #[cfg(feature = "host")]
         if device.is_none()

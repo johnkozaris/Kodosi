@@ -105,7 +105,7 @@ class BrowserFeed(pipes: VideoPipes, session: String, scope: CoroutineScope, dec
 
     override fun disconnected() {
         mute()
-        window.value = JsonObject(window.value - "selection")
+        window.value = JsonObject(window.value - setOf("selection", "menu", "dialog"))
         remote.replace(emptyMap())
         files.disconnected()
     }

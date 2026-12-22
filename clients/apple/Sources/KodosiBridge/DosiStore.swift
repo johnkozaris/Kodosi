@@ -99,6 +99,10 @@ public final class DosiStore {
         seenTurn = nil
         primed = false
         draft = ""
+        retireAttachments()
+    }
+
+    private func retireAttachments() {
         attachments.discard()
         attachments = DraftAttachments()
         sending = false
@@ -126,13 +130,17 @@ public final class DosiStore {
         device.flatMap { device in canvases.first { $0.hostDeviceId == device } }
     }
 
-    public func canvas(showing tool: DosiTool, on computer: String?) -> RuntimeSession? {
-        let there = canvases.filter { $0.isOwner && $0.otherComputer == computer }
-        let matches = there.filter { $0.canvas?.shown(by: tool, in: $0.workingDir) != nil }
-        if tool.target?.kind == .file {
-            return matches.count == 1 ? matches[0] : nil
+    public func canvas(showing tool: DosiTool, on computer: String?) -> (session: RuntimeSession, item: CanvasShown)? {
+        guard let destination = tool.target?.canvas else { return nil }
+        let owners = canvases.filter { session in
+            guard session.isDosi, session.isOwner else { return false }
+            if let device = destination.device {
+                return !device.isEmpty && session.kind == .remote && session.hostDeviceId == device
+            }
+            return computer == nil && session.kind == .local
         }
-        return matches.first ?? there.first
+        guard owners.count == 1, let session = owners.first, let item = session.canvas?.shown(by: tool) else { return nil }
+        return (session, item)
     }
 
     public func ask(about words: String) {
@@ -152,6 +160,7 @@ public final class DosiStore {
 
     private func apply(_ next: DosiSnapshot) {
         let replaced = next.conversation?.id != snapshot?.conversation?.id
+        if replaced, snapshot?.conversation != nil { retireAttachments() }
         let wasBusy = busy
         snapshot = next
         if wasBusy != busy { invalidateRows() }

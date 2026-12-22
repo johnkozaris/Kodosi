@@ -1622,7 +1622,7 @@ struct Runtime {
     meeting: Option<meeting::Active>,
     #[cfg(feature = "host")]
     dosi_shown: dosi_canvas::Kept,
-    dosi_canvases_told: Vec<SessionEntry>,
+    dosi_canvases_told: Option<Vec<SessionEntry>>,
     notes: crate::notes::Notebook,
     speech: speech::Speech,
     #[cfg(feature = "host")]
@@ -1887,7 +1887,7 @@ pub async fn start(config: Config) -> Result<RuntimeHandle> {
         meeting: None,
         #[cfg(feature = "host")]
         dosi_shown,
-        dosi_canvases_told: Vec::new(),
+        dosi_canvases_told: None,
         dosi_watch: dosi::Watch::default(),
         #[cfg(feature = "host")]
         dosi_live,
@@ -2268,50 +2268,9 @@ impl Runtime {
         self.call_started();
     }
 
-    fn dosi_canvases(&self) -> Vec<SessionEntry> {
-        let mut canvases = self
-            .remotes
-            .values()
-            .filter(|entry| entry.dosi)
-            .cloned()
-            .collect::<Vec<_>>();
-        #[cfg(feature = "host")]
-        canvases.extend(self.dosi_canvas.as_ref().map(|canvas| canvas.entry.clone()));
-        canvases.sort_by_cached_key(|entry| {
-            (
-                entry.kind == SessionKind::Remote,
-                entry.host_name.as_deref().map(str::to_lowercase),
-                entry.id.clone(),
-            )
-        });
-        canvases
-    }
-
-    fn dosi_canvases_event(&self, canvases: Vec<SessionEntry>) -> Event {
-        Event {
-            account_user_id: self.scope.user.clone(),
-            account_epoch: self.scope.epoch,
-            event: crate::protocol::EventBody::DosiCanvases { canvases },
-            recipient: None,
-        }
-    }
-
-    fn tell_dosi_canvases(&mut self) {
-        if self.dosi_canvases() != self.dosi_canvases_told {
-            self.retell_dosi_canvases();
-        }
-    }
-
-    fn retell_dosi_canvases(&mut self) {
-        self.dosi_canvases_told = self.dosi_canvases();
-        self.send_event(self.dosi_canvases_event(self.dosi_canvases_told.clone()));
-    }
-
     fn publish_asked_catalog(&mut self) {
         self.catalog().ask();
-        if !self.dosi_canvases().is_empty() {
-            self.retell_dosi_canvases();
-        }
+        self.dosi_canvases_told = None;
         self.publish_catalog();
     }
 
@@ -2446,7 +2405,7 @@ impl Runtime {
         if let Some(state) = self.talk.snapshot() {
             events.push(self.event(state)?);
         }
-        events.push(self.dosi_canvases_event(self.dosi_canvases()));
+        events.push(self.dosi_canvases_event(self.dosi_canvases().into_iter().cloned().collect()));
         events.push(self.event(self.power_event())?);
         events.push(self.event(self.notes_state())?);
         events.push(self.event(self.speech.state())?);
@@ -2844,12 +2803,6 @@ impl Runtime {
         self.wakes.saved().await;
         notes.await;
         self.network.shutdown().await;
-    }
-
-    fn dosi_message(&mut self, message: DosiMessage) {
-        let mut out = crate::dosi::Output::default();
-        self.dosi.handle(message, &mut out);
-        self.dosi_output(out);
     }
 
     #[cfg(feature = "host")]
@@ -3674,7 +3627,7 @@ impl Runtime {
         self.starting.clear();
         self.faces.forget_transitions();
         self.cached_events.clear();
-        self.retell_dosi_canvases();
+        self.dosi_canvases_told = None;
         #[cfg(feature = "host")]
         self.restart.retell();
         self.project_latest.clear();

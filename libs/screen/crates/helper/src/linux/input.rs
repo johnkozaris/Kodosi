@@ -17,12 +17,12 @@ use stream::viewer::{Input, KeyAction, MouseAction, MouseButton};
 use tokio::{io::Interest, sync::mpsc};
 
 use super::{
-    hand::Hand,
+    hand::{Hand, Pending},
     keymap::{Keymap, Stroke},
     keys,
     session::Event,
 };
-use crate::common::{is_modifier, single, typed};
+use crate::common::{MESSAGES, is_modifier, single, typed};
 
 const LEFT_BUTTON: u32 = 0x110;
 const RIGHT_BUTTON: u32 = 0x111;
@@ -31,7 +31,8 @@ const ALT: u8 = 1;
 const CONTROL: u8 = 2;
 const META: u8 = 4;
 const SHIFT: u8 = 8;
-const TEXT_PART: usize = 64;
+// ei_text.utf8 counts the terminating NUL in its 255-byte limit.
+const TEXT_BYTES: usize = 254;
 const MODIFIERS: [(u8, [u32; 2]); 4] = [
     (SHIFT, [keys::LEFT_SHIFT, keys::RIGHT_SHIFT]),
     (CONTROL, [keys::LEFT_CONTROL, keys::RIGHT_CONTROL]),
@@ -39,8 +40,13 @@ const MODIFIERS: [(u8, [u32; 2]); 4] = [
     (META, [keys::LEFT_META, keys::RIGHT_META]),
 ];
 
+enum Order {
+    Play(Pending),
+    LetGo,
+}
+
 pub(super) struct Hands {
-    orders: mpsc::UnboundedSender<(Input, (f64, f64))>,
+    orders: mpsc::Sender<Order>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -49,25 +55,20 @@ impl Hands {
         eis: OwnedFd,
         hand: Arc<Hand>,
         session: mpsc::UnboundedSender<Event>,
-        presence: super::away::Presence,
     ) -> Self {
-        let (orders, taken) = mpsc::unbounded_channel();
+        let (orders, taken) = mpsc::channel(MESSAGES);
         Self {
             orders,
-            task: tokio::task::spawn_local(run(eis, taken, hand, session, presence)),
+            task: tokio::task::spawn_local(run(eis, taken, hand, session)),
         }
     }
 
-    pub(super) fn play(&self, input: Input, origin: (f64, f64)) {
-        let Input::Text { text } = input else {
-            drop(self.orders.send((input, origin)));
-            return;
-        };
-        let mut characters = text.chars().peekable();
-        while characters.peek().is_some() {
-            let text = characters.by_ref().take(TEXT_PART).collect();
-            drop(self.orders.send((Input::Text { text }, origin)));
-        }
+    pub(super) async fn play(&self, pending: Pending) {
+        drop(self.orders.send(Order::Play(pending)).await);
+    }
+
+    pub(super) async fn let_go(&self) {
+        drop(self.orders.send(Order::LetGo).await);
     }
 }
 
@@ -79,10 +80,9 @@ impl Drop for Hands {
 
 async fn run(
     eis: OwnedFd,
-    mut taken: mpsc::UnboundedReceiver<(Input, (f64, f64))>,
+    mut taken: mpsc::Receiver<Order>,
     hand: Arc<Hand>,
     session: mpsc::UnboundedSender<Event>,
-    presence: super::away::Presence,
 ) {
     let Ok(context) = ei::Context::new(UnixStream::from(eis)) else {
         return;
@@ -108,8 +108,11 @@ async fn run(
                 _ => return,
             },
             order = taken.recv() => match order {
-                Some((input, origin)) if presence.away().is_none() => hands.play(&input, origin),
-                Some(_) => return,
+                Some(Order::Play(pending)) => {
+                    if !pending.current(&hands.hand) { continue; }
+                    if !hands.play(pending, &socket).await { return; }
+                }
+                Some(Order::LetGo) => hands.let_go(),
                 None => return,
             },
         }
@@ -141,6 +144,7 @@ struct Played {
     keymap: Option<Keymap>,
     at: Option<(f32, f32)>,
     held: HashMap<String, u32>,
+    pressed: MouseButton,
 }
 
 impl Played {
@@ -154,6 +158,7 @@ impl Played {
             keymap: None,
             at: None,
             held: HashMap::new(),
+            pressed: MouseButton::None,
         }
     }
 
@@ -204,8 +209,9 @@ impl Played {
         }
     }
 
-    fn play(&mut self, input: &Input, origin: (f64, f64)) {
-        match input {
+    async fn play(&mut self, pending: Pending, socket: &tokio::net::UnixStream) -> bool {
+        let origin = pending.origin;
+        match &pending.input {
             Input::Mouse {
                 action,
                 x,
@@ -219,9 +225,11 @@ impl Played {
                 self.point(origin.0 + x, origin.1 + y);
                 match action {
                     MouseAction::Press => {
+                        self.pressed = *button;
                         self.holding(*modifiers, |hands| hands.button(*button, true));
                     }
                     MouseAction::Release => {
+                        self.pressed = MouseButton::None;
                         self.holding(*modifiers, |hands| hands.button(*button, false));
                     }
                     MouseAction::Wheel => {
@@ -245,9 +253,29 @@ impl Played {
                 *modifiers,
             ),
             Input::Text { text } => {
-                self.type_text(text);
+                // A long insertion must not keep the session from processing Stop.
+                let mut parts = text_parts(text).peekable();
+                while let Some(part) = parts.next() {
+                    if !pending.current(&self.hand) {
+                        break;
+                    }
+                    self.type_text(part);
+                    if parts.peek().is_some() && !sent(&self.connection, socket).await {
+                        return false;
+                    }
+                }
             }
         }
+        true
+    }
+
+    fn let_go(&mut self) {
+        let button = std::mem::take(&mut self.pressed);
+        self.button(button, false);
+        for (_, key) in std::mem::take(&mut self.held) {
+            self.press(key, false);
+        }
+        self.at = None;
     }
 
     fn device(&self, capability: DeviceCapability) -> Option<&Device> {
@@ -387,24 +415,22 @@ impl Played {
     }
 
     fn type_text(&self, text: &str) -> bool {
-        let strokes: Vec<Option<Stroke>> = text
+        let strokes = text
             .chars()
-            .map(|character| self.keymap.as_ref()?.stroke(character))
-            .collect();
-        let writer = self.device(DeviceCapability::Text);
-        if strokes.iter().any(Option::is_none) {
-            let Some(writer) = writer else {
-                return false;
-            };
-            if let Some(text_input) = writer.interface::<ei::Text>() {
-                text_input.utf8(text);
-                self.frame(writer);
-                return true;
+            .map(|character| self.keymap.as_ref()?.stroke(character));
+        if let Some(strokes) = strokes.collect::<Option<Vec<_>>>() {
+            for stroke in strokes {
+                self.stroke(stroke);
             }
+        } else if let Some(writer) = self.device(DeviceCapability::Text)
+            && let Some(text_input) = writer.interface::<ei::Text>()
+        {
+            for part in text_parts(text) {
+                text_input.utf8(part);
+                self.frame(writer);
+            }
+        } else {
             return false;
-        }
-        for stroke in strokes.into_iter().flatten() {
-            self.stroke(stroke);
         }
         true
     }
@@ -474,6 +500,17 @@ fn holds(region: &reis::event::Region, x: f64, y: f64) -> bool {
     let (left, top) = (f64::from(region.x), f64::from(region.y));
     (left..left + f64::from(region.width)).contains(&x)
         && (top..top + f64::from(region.height)).contains(&y)
+}
+
+fn text_parts(mut text: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        if text.is_empty() {
+            return None;
+        }
+        let (part, rest) = text.split_at(text.floor_char_boundary(TEXT_BYTES));
+        text = rest;
+        Some(part)
+    })
 }
 
 fn now() -> u64 {

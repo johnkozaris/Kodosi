@@ -1,20 +1,24 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    process::Stdio,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Weak},
     time::Duration,
 };
 
 use serde_json::Value;
 use shared_browser::{Driver, Place, State, Viewer, Window, WindowEnd};
-use tokio::{sync::watch, time::Instant};
-use tokio_util::sync::CancellationToken;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 use uuid::Uuid;
 
 use super::{
-    BrowserAct, BrowserAction, BrowserDoing, BrowserDoingKind, BrowserHighlight, BrowserPoint,
-    BrowserState, BrowserTab, CanvasAnswer, CanvasBrowser, PipeEnds,
+    BrowserAct, BrowserAction, BrowserDoing, BrowserHighlight, BrowserPoint, BrowserState,
+    BrowserTab, CanvasAnswer, CanvasBrowser, PipeEnds,
+    browser_agent::{
+        AgentBrowser, BrowserCommand, History, QUICK_LIMIT, Run, box_arguments, refused,
+        refused_error,
+    },
+    cut,
     engine::BrowserHost,
     files::Stamp,
     pipe::{self, Viewed},
@@ -22,146 +26,16 @@ use super::{
 use crate::text::Text;
 
 const COMMAND_LIMIT: Duration = Duration::from_mins(2);
-const QUICK_LIMIT: Duration = Duration::from_secs(30);
 const HIGHLIGHT_WATCHED_LIMIT: Duration = Duration::from_secs(30);
 const HIGHLIGHT_MAX_LIMIT: Duration = Duration::from_secs(60);
 const RESIZE_DEBOUNCE: Duration = Duration::from_millis(150);
 const POINTER_LEAD: Duration = Duration::from_millis(280);
 const FRAME_OFFSET_JS: &str = "(()=>{let x=0,y=0,w=window;try{while(w&&w!==w.top){const f=w.frameElement;if(!f)return{x:0,y:0,crossOrigin:true};const r=f.getBoundingClientRect(),s=w.parent.getComputedStyle(f);x+=r.left+(parseFloat(s.borderLeftWidth)||0)+(parseFloat(s.paddingLeft)||0);y+=r.top+(parseFloat(s.borderTopWidth)||0)+(parseFloat(s.paddingTop)||0);w=w.parent}return{x,y,crossOrigin:false,page:w.location.href}}catch{return{x:0,y:0,crossOrigin:true}}})()";
-pub(super) const MOST_OUTPUT: usize = 1024 * 1024;
-const MOST_READ: usize = MOST_OUTPUT + 3;
 const FIRST_SIZE: (u32, u32) = (1280, 720);
 const MOST_KEPT_ADDRESS: usize = 4096;
-const DAEMON_IDLE_MS: &str = "60000";
 const FIRST_PAGE: &str = "about:blank";
 /// Renaming this orphans existing browser profiles and their sign-ins.
 pub(super) const KEPT_PROFILE: &str = "person";
-const NOT_HERE_FLAGS: &[&str] = &[
-    "--cdp",
-    "--cdp-headers",
-    "--capabilities",
-    "--max-sessions",
-    "--session",
-    "--session-name",
-    "--restore",
-    "--restore-save",
-    "--restore-check-url",
-    "--restore-check-text",
-    "--restore-check-fn",
-    "--profile",
-    "--executable-path",
-    "--engine",
-    "--config",
-    "--auto-connect",
-    "--namespace",
-    "--provider",
-    "-p",
-    "--headed",
-    "--debug",
-    "--idle-timeout",
-    "--action-policy",
-    "--confirm-actions",
-    "--confirm-interactive",
-    "--no-auto-dialog",
-];
-const NOT_HERE_COMMANDS: &[&str] = &[
-    "connect",
-    "install",
-    "upgrade",
-    "stream",
-    "dashboard",
-    "mcp",
-    "plugin",
-    "plugins",
-    "poppy",
-    "doctor",
-];
-const GLOBAL_VALUE_FLAGS: &[&str] = &[
-    "--headers",
-    "--timeout",
-    "--user-agent",
-    "--proxy",
-    "--proxy-bypass",
-    "--args",
-    "--color-scheme",
-    "--max-output",
-    "--allowed-domains",
-    "--download-path",
-    "--state",
-    "--viewport",
-    "--device",
-    "--geolocation",
-    "--timezone",
-    "--locale",
-    "--media",
-    "--extension",
-    "--channel",
-    "--storage-state",
-    "--auth-vault",
-    "--encryption-key",
-    "--init-script",
-    "--enable",
-    "--capture",
-    "--input-mode",
-    "--screenshot-dir",
-    "--screenshot-quality",
-    "--screenshot-format",
-    "--ca-cert",
-    "--model",
-];
-const ACTION_VALUE_FLAGS: &[&str] = &[
-    "--selector",
-    "-s",
-    "--depth",
-    "-d",
-    "--output",
-    "-o",
-    "--wait",
-    "--domain",
-    "--origin",
-    "--name",
-    "--button",
-    "--modifiers",
-];
-const MISSING_WORD: &str = "Missing arguments for:";
-const POWERSHELL_WORDS: &str = "PowerShell drops a word that starts with @ or #. Write a reference without the @ sign, for example e2, and a selector such as \"#name\" in quotes.";
-
-pub(super) struct Places {
-    binary: PathBuf,
-    sockets: PathBuf,
-    config: PathBuf,
-}
-
-impl Places {
-    pub(super) fn of(data_root: &Path, binary: PathBuf) -> Self {
-        Self {
-            binary,
-            sockets: sockets(data_root),
-            config: data_root.join("browser").join("agent-browser.json"),
-        }
-    }
-}
-
-pub(super) fn agent_browser() -> PathBuf {
-    let name = if cfg!(windows) {
-        "agent-browser.exe"
-    } else {
-        "agent-browser"
-    };
-    std::env::current_exe()
-        .ok()
-        .map(|program| kodosi_os::fs::canonicalize(&program).unwrap_or(program))
-        .and_then(|program| program.parent().map(|folder| folder.join(name)))
-        .unwrap_or_else(|| PathBuf::from(name))
-}
-
-pub(super) fn sockets(data_root: &Path) -> PathBuf {
-    #[cfg(unix)]
-    if let Ok(folder) = kodosi_os::ipc::private_dir(&crate::local_host::namespace(data_root)) {
-        return folder.join("browser");
-    }
-    data_root.join("browser").join("sockets")
-}
 
 pub(super) fn own_profile(data_root: &Path, id: Uuid) -> PathBuf {
     data_root
@@ -170,34 +44,24 @@ pub(super) fn own_profile(data_root: &Path, id: Uuid) -> PathBuf {
         .join(id.to_string())
 }
 
-pub(super) fn missing(agent_browser: &Path) -> Option<Text> {
-    (!agent_browser.is_file()).then(no_agent_browser)
-}
-
-fn no_agent_browser() -> Text {
-    text!("This Kodosi has no agent-browser for the shared browser.")
-}
-
-#[derive(Clone)]
 struct Highlighted {
-    at: u64,
     folder: PathBuf,
     target: String,
     page: Option<String>,
+    _expiry: AbortOnDropHandle<()>,
 }
 
-#[derive(Default)]
-struct Activity {
-    command_at: Option<Instant>,
-    introduced: bool,
+struct Display {
+    canvas: CanvasBrowser,
     address: Option<String>,
-    shown_downloads: HashSet<String>,
-    highlighted: Option<Highlighted>,
+    tracked: Option<Highlighted>,
 }
 
-pub(super) struct Run {
-    pub(super) code: i32,
-    pub(super) output: String,
+impl Display {
+    fn clear(&mut self) -> bool {
+        self.tracked = None;
+        self.canvas.highlight.take().is_some()
+    }
 }
 
 pub(super) struct Session {
@@ -205,10 +69,45 @@ pub(super) struct Session {
     pub(super) retiring: Option<CancellationToken>,
     pub(super) folder: watch::Receiver<PathBuf>,
     pub(super) shared: watch::Receiver<bool>,
-    pub(super) show: Box<dyn Fn(PathBuf) + Send + Sync>,
-    pub(super) last_tab_closed: Box<dyn Fn(Weak<Browser>) + Send + Sync>,
-    pub(super) restarted: Box<dyn Fn(Weak<Browser>) + Send + Sync>,
-    pub(super) focus: Box<dyn Fn() + Send + Sync>,
+}
+
+// State coalesces. Actions are ordered and retire with the browser that sent them.
+pub(super) enum Event {
+    Changed,
+    Downloaded(PathBuf),
+    LastTabClosed,
+    Restart,
+    Focus {
+        at: u64,
+        applied: oneshot::Sender<()>,
+    },
+}
+
+pub(super) struct Updates {
+    state: watch::Receiver<Display>,
+    events: mpsc::Receiver<Event>,
+}
+
+impl Updates {
+    pub(super) fn snapshot(&self) -> CanvasBrowser {
+        self.state.borrow().canvas.clone()
+    }
+
+    pub(super) fn highlights(&self, at: u64) -> bool {
+        self.state
+            .borrow()
+            .canvas
+            .highlight
+            .as_ref()
+            .is_some_and(|shown| shown.at == at)
+    }
+
+    pub(super) async fn next(&mut self) -> Event {
+        tokio::select! {
+            _ = self.state.changed() => Event::Changed,
+            Some(event) = self.events.recv() => event,
+        }
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -223,30 +122,30 @@ fn stopped() -> Text {
 
 pub(super) struct Browser {
     session: Session,
-    places: Places,
+    agent: AgentBrowser,
     host: Arc<BrowserHost>,
     stamp: Stamp,
-    state: watch::Sender<CanvasBrowser>,
-    commands: tokio::sync::Mutex<()>,
+    state: watch::Sender<Display>,
+    events: mpsc::Sender<Event>,
+    commands: tokio::sync::Mutex<History>,
     window: tokio::sync::Mutex<Option<Window>>,
-    activity: Mutex<Activity>,
     closed: CancellationToken,
 }
 
 impl Browser {
     pub(super) fn start(
         session: Session,
-        places: Places,
+        agent: AgentBrowser,
         host: Arc<BrowserHost>,
         stamp: Stamp,
-    ) -> Arc<Self> {
+    ) -> (Arc<Self>, Updates) {
         let (width, height) = FIRST_SIZE;
         let own_sign_ins = *session.shared.borrow();
-        Arc::new(Self {
-            session,
-            places,
-            host,
-            state: watch::Sender::new(CanvasBrowser {
+        let (events, receiver) = mpsc::channel(super::PIPE_QUEUE);
+        let (state, watch) = watch::channel(Display {
+            address: None,
+            tracked: None,
+            canvas: CanvasBrowser {
                 state: BrowserState::Asleep,
                 changed: stamp.next(),
                 tabs: Vec::new(),
@@ -258,29 +157,39 @@ impl Browser {
                 last: None,
                 problem: None,
                 own_sign_ins,
-            }),
+            },
+        });
+        let browser = Arc::new(Self {
+            session,
+            agent,
+            host,
+            state,
+            events,
             stamp,
-            commands: tokio::sync::Mutex::new(()),
+            commands: tokio::sync::Mutex::default(),
             window: tokio::sync::Mutex::new(None),
-            activity: Mutex::new(Activity::default()),
             closed: CancellationToken::new(),
-        })
-    }
-
-    pub(super) fn state(&self) -> watch::Receiver<CanvasBrowser> {
-        self.state.subscribe()
+        });
+        (
+            browser,
+            Updates {
+                state: watch,
+                events: receiver,
+            },
+        )
     }
 
     fn change(&self, change: impl FnOnce(&mut CanvasBrowser)) {
-        self.state.send_modify(change);
+        self.state
+            .send_modify(|display| change(&mut display.canvas));
     }
 
     pub(super) fn reopen_at(&self, address: Option<String>) {
-        self.activity(|activity| activity.address = address);
+        self.state.send_modify(|display| display.address = address);
     }
 
     pub(super) fn page(&self) -> Option<String> {
-        self.activity(|activity| activity.address.clone())
+        self.state.borrow().address.clone()
     }
 
     pub(super) async fn page_file(&self, path: PathBuf) -> Option<String> {
@@ -288,21 +197,12 @@ impl Browser {
         window.page_file(path).await
     }
 
-    fn activity<T>(&self, use_it: impl FnOnce(&mut Activity) -> T) -> T {
-        use_it(
-            &mut self
-                .activity
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
-    }
-
     async fn window(self: &Arc<Self>, intent: Open) -> Result<Window, Text> {
         let mut open = self.window.lock().await;
         if self.closed.is_cancelled() {
             return Err(text!("The session of this canvas closed."));
         }
-        let problem = self.state.borrow().problem.clone();
+        let problem = self.state.borrow().canvas.problem.clone();
         if intent == Open::Watch
             && let Some(problem) = problem.as_ref()
         {
@@ -326,45 +226,12 @@ impl Browser {
             state.state = BrowserState::Starting;
             state.problem = None;
         });
-        // A replacement uses the same window, profile and agent-browser socket names.
-        self.wait_for_previous().await;
-        if self.closed.is_cancelled() {
-            return Err(text!("The session of this canvas closed."));
-        }
-        let installation = self
-            .host
-            .browsers(|part| self.change(|state| state.getting = Some(part)));
-        let browsers = self
+        let window = self
             .closed
-            .run_until_cancelled(installation)
+            .run_until_cancelled(self.open_window())
             .await
             .ok_or_else(|| text!("The session of this canvas closed."))?
             .map_err(|problem| self.problem(problem))?;
-        self.change(|state| state.getting = None);
-        if self.closed.is_cancelled() {
-            return Err(text!("The session of this canvas closed."));
-        }
-        let shared = *self.session.shared.borrow();
-        let profile = if shared {
-            self.session.id.to_string()
-        } else {
-            KEPT_PROFILE.to_owned()
-        };
-        let place = Place {
-            profile,
-            window: self.session.id.to_string(),
-            address: self
-                .activity(|activity| activity.address.clone())
-                .unwrap_or_else(|| FIRST_PAGE.to_owned()),
-            folder: self.session.folder.borrow().clone(),
-            shared,
-        };
-        let window = self
-            .closed
-            .run_until_cancelled(browsers.open(place))
-            .await
-            .ok_or_else(|| text!("The session of this canvas closed."))?
-            .map_err(|problem| self.problem(Text::plain(problem.to_string())))?;
         *open = Some(window.clone());
         tokio::spawn(follow(
             Arc::downgrade(self),
@@ -374,8 +241,35 @@ impl Browser {
         Ok(window)
     }
 
+    async fn open_window(&self) -> Result<Window, Text> {
+        // A replacement uses the same window, profile and agent-browser socket names.
+        self.wait_for_previous().await;
+        let browsers = self
+            .host
+            .browsers(|part| self.change(|state| state.getting = Some(part)))
+            .await?;
+        self.change(|state| state.getting = None);
+        let shared = *self.session.shared.borrow();
+        let window = self.session.id.to_string();
+        let place = Place {
+            profile: if shared {
+                window.clone()
+            } else {
+                KEPT_PROFILE.to_owned()
+            },
+            window,
+            address: self.page().unwrap_or_else(|| FIRST_PAGE.to_owned()),
+            folder: self.session.folder.borrow().clone(),
+            shared,
+        };
+        browsers
+            .open(place)
+            .await
+            .map_err(|problem| Text::plain(problem.to_string()))
+    }
+
     fn show(&self, window: &State) -> bool {
-        let tabs: Vec<BrowserTab> = window
+        let tabs: Vec<_> = window
             .tabs
             .iter()
             .take(super::MOST_TABS)
@@ -386,87 +280,58 @@ impl Browser {
                 active: tab.active,
             })
             .collect();
-        if let Some(address) = kept_address(&window.tabs) {
-            self.activity(|activity| activity.address = Some(address.to_owned()));
-        }
-        let completed = self.activity(|activity| {
-            let shown = &mut activity.shown_downloads;
-            shown.retain(|id| window.downloads.iter().any(|entry| &entry.id == id));
-            window
-                .downloads
-                .iter()
-                .filter(|entry| entry.done && shown.insert(entry.id.clone()))
-                .map(|entry| PathBuf::from(&entry.path))
-                .collect::<Vec<_>>()
-        });
-        for path in completed {
-            (self.session.show)(path);
-        }
-        let page = page_url(&tabs);
-        let highlighted_here = self.activity(|activity| {
-            activity
-                .highlighted
-                .as_ref()
-                .and_then(|shown| shown.page.as_deref())
-                .is_some_and(|measured| Some(measured) == page)
-        });
-        let mut left_page = false;
         let mut remeasure = false;
-        self.change(|state| {
-            left_page = page_url(&state.tabs) != page_url(&tabs) && !highlighted_here;
-            let size_changed = state.width != window.width || state.height != window.height;
-            if !left_page && size_changed && state.highlight.is_some() {
-                remeasure = true;
+        self.state.send_if_modified(|display| {
+            let address =
+                kept_address(&window.tabs).filter(|url| Some(*url) != display.address.as_deref());
+            let state = &display.canvas;
+            let resized = (state.width, state.height) != (window.width, window.height);
+            if !resized
+                && state.tabs == tabs
+                && address.is_none()
+                && state.state == BrowserState::Awake
+                && state.problem.is_none()
+            {
+                return false;
             }
+            if let Some(address) = address {
+                display.address = Some(address.to_owned());
+            }
+            let page = page_url(&tabs);
+            if page_url(&state.tabs) != page
+                && !display
+                    .tracked
+                    .as_ref()
+                    .and_then(|item| item.page.as_deref())
+                    .is_some_and(|measured| Some(measured) == page)
+            {
+                display.clear();
+            }
+            let state = &mut display.canvas;
+            remeasure = resized && state.highlight.is_some();
             state.state = BrowserState::Awake;
             state.tabs = tabs;
             state.width = window.width;
             state.height = window.height;
             state.problem = None;
+            true
         });
-        if left_page {
-            self.clear_highlight();
-        }
         remeasure
     }
 
-    fn set_highlight(&self, next: Option<(BrowserHighlight, Highlighted)>) {
-        if let Some((highlight, tracked)) = next {
-            self.activity(|activity| activity.highlighted = Some(tracked));
-            self.change(|state| state.highlight = Some(highlight));
-        } else {
-            let had = self.activity(|activity| activity.highlighted.take().is_some());
-            if had || self.state.borrow().highlight.is_some() {
-                self.state
-                    .send_if_modified(|state| state.highlight.take().is_some());
-            }
-        }
-    }
-
     fn clear_highlight(&self) {
-        self.set_highlight(None);
+        self.state.send_if_modified(Display::clear);
     }
 
     fn clear_highlight_if(&self, at: u64) {
-        let cleared = self.activity(|activity| {
-            let same = activity
-                .highlighted
+        self.state.send_if_modified(|display| {
+            display
+                .canvas
+                .highlight
                 .as_ref()
-                .is_some_and(|item| item.at == at);
-            if same {
-                activity.highlighted = None;
-            }
-            same
+                .is_some_and(|shown| shown.at == at)
+                && display.clear()
         });
-        if cleared {
-            self.state.send_if_modified(|state| {
-                let same = state.highlight.as_ref().is_some_and(|shown| shown.at == at);
-                if same {
-                    state.highlight = None;
-                }
-                same
-            });
-        }
     }
 
     async fn element_box(&self, folder: &Path, driver: &Driver, target: &str) -> Result<Run, Text> {
@@ -480,11 +345,8 @@ impl Browser {
             .await
             .ok()
             .filter(|run| run.code == 0)?;
-        let (width, height) = {
-            let state = self.state.borrow();
-            (state.width, state.height)
-        };
-        middle(&run.output, width, height)
+        let state = &self.state.borrow().canvas;
+        middle(&run.output, state.width, state.height)
     }
 
     pub(super) async fn run(
@@ -497,33 +359,54 @@ impl Browser {
         if let Some(refused) = refused(&arguments) {
             return Err(refused_error(refused));
         }
-        let _one = self.commands.lock().await;
+        let mut history = self.commands.lock().await;
         let window = self.window(Open::Requested).await?;
-        let command = BrowserCommand::parse(&arguments);
+        tokio::select! {
+            biased;
+            () = self.closed.cancelled() => Err(text!("The session of this canvas closed.")),
+            _ = window.closed() => Err(stopped()),
+            result = self.run_in(&window, &mut history, folder, &arguments, session, agent) => result,
+        }
+    }
+
+    async fn run_in(
+        self: &Arc<Self>,
+        window: &Window,
+        history: &mut History,
+        folder: PathBuf,
+        arguments: &[String],
+        session: &str,
+        agent: Option<String>,
+    ) -> Result<CanvasAnswer, Text> {
+        let command = BrowserCommand::parse(arguments);
         let acting = command.acting();
         window.driven(acting).await;
-        let driver = window.driver().clone();
-        let used = self.activity(|activity| {
-            let used = window
-                .used_at()
-                .map(Instant::from_std)
-                .filter(|used| activity.command_at.is_none_or(|command| *used > command))
-                .map(|used| used.elapsed().as_secs());
-            activity.command_at = Some(Instant::now());
-            used
-        });
+        let driver = window.driver();
+        let used = history.since_use(window.used_at());
         let agent = agent.unwrap_or_else(|| "The agent".to_owned());
         if command.name == "highlight" {
-            return self
-                .run_highlight(&folder, &window, &arguments, session, agent, used)
-                .await;
+            let json = arguments
+                .iter()
+                .take_while(|word| *word != "--")
+                .any(|word| word == "--json");
+            let run = self
+                .run_highlight(folder, window, command, session, agent, json)
+                .await?;
+            return Ok(if json {
+                CanvasAnswer::Text {
+                    text: run.output,
+                    code: run.code,
+                }
+            } else {
+                history.format_answer(run, session, used)
+            });
         }
         if acting {
             self.clear_highlight();
         }
         if let Some((kind, target)) = command.doing {
             let point = match target.filter(|_| window.is_watched()) {
-                Some(target) => self.point(&folder, &driver, target).await,
+                Some(target) => self.point(&folder, driver, target).await,
                 None => None,
             };
             let doer = agent.clone();
@@ -539,7 +422,7 @@ impl Browser {
             }
         }
         let run = self
-            .agent_browser(&folder, &arguments, &driver, COMMAND_LIMIT)
+            .agent_browser(&folder, arguments, driver, COMMAND_LIMIT)
             .await;
         let action = acting.then(|| BrowserAction {
             agent,
@@ -547,101 +430,79 @@ impl Browser {
         });
         self.finish(action);
         let run = run.map_err(|problem| self.problem(problem))?;
-        Ok(self.format_answer(run.output, run.code, session, used))
+        Ok(history.format_answer(run, session, used))
     }
 
     async fn run_highlight(
         self: &Arc<Self>,
-        folder: &Path,
+        folder: PathBuf,
         window: &Window,
-        arguments: &[String],
+        command: BrowserCommand<'_>,
         session: &str,
         agent: String,
-        used: Option<u64>,
-    ) -> Result<CanvasAnswer, Text> {
-        let json = arguments.iter().any(|word| word == "--json");
-        let command = BrowserCommand::parse(arguments);
+        json: bool,
+    ) -> Result<Run, Text> {
+        let refused = |message: String| Run {
+            code: 1,
+            output: if json {
+                serde_json::json!({"success": false, "error":message}).to_string()
+            } else {
+                message
+            },
+        };
         let Some(target) = command.operand else {
-            return Ok(self.highlight_reply(
-                "Missing element to highlight.".to_owned(),
-                1,
-                json,
-                session,
-                used,
-            ));
+            return Ok(refused("Missing element to highlight.".into()));
         };
         let ((x, y, width, height), page) = match self
-            .measure_highlight(folder, window, target)
+            .measure_highlight(&folder, window, target)
             .await
             .map_err(|problem| self.problem(problem))?
         {
             Measured::Box(area, page) => (area, page),
-            Measured::Refused(message) => {
-                return Ok(self.highlight_reply(message, 1, json, session, used));
-            }
+            Measured::Refused(message) => return Ok(refused(message)),
         };
         let at = self.stamp.next();
-        let highlight = BrowserHighlight {
-            agent: cut(&agent, 64),
-            x,
-            y,
-            width,
-            height,
-            at,
-        };
-        let action = BrowserAction {
-            agent,
-            words: command.words(),
-        };
-        self.set_highlight(Some((
-            highlight,
-            Highlighted {
-                at,
-                folder: folder.to_path_buf(),
+        let expiry = self.clear_highlight_later(at, window.watched());
+        self.state.send_modify(|display| {
+            display.tracked = Some(Highlighted {
+                folder,
                 target: target.to_owned(),
                 page,
-            },
-        )));
-        self.change(|state| {
+                _expiry: expiry,
+            });
+            let state = &mut display.canvas;
+            state.highlight = Some(BrowserHighlight {
+                agent: cut(&agent, 64),
+                x,
+                y,
+                width,
+                height,
+                at,
+            });
             state.doing = None;
-            state.last = Some(action);
+            state.last = Some(BrowserAction {
+                agent,
+                words: command.words(),
+            });
             state.changed = at;
         });
-        (self.session.focus)();
-        self.clear_highlight_later(at, window.watched());
-        if json {
-            return Ok(CanvasAnswer::Text {
-                text: serde_json::json!({
-                    "success": true,
-                    "data": { "target": target, "x": x, "y": y, "width": width, "height": height }
-                })
-                .to_string(),
-                code: 0,
-            });
-        }
-        Ok(self.format_answer(
-            format!("Highlighted {target} on the browser of {session}."),
-            0,
-            session,
-            used,
-        ))
-    }
-
-    fn highlight_reply(
-        &self,
-        message: String,
-        code: i32,
-        json: bool,
-        session: &str,
-        used: Option<u64>,
-    ) -> CanvasAnswer {
-        if json {
-            return CanvasAnswer::Text {
-                text: serde_json::json!({ "success": false, "error": message }).to_string(),
-                code,
-            };
-        }
-        self.format_answer(message, code, session, used)
+        // A subsequent show command must not overtake this focus change.
+        let (applied, receive) = oneshot::channel();
+        self.events
+            .send(Event::Focus { at, applied })
+            .await
+            .map_err(|_| stopped())?;
+        receive.await.map_err(|_| stopped())?;
+        let output = if json {
+            serde_json::json!({
+                "success": true,
+                "data": { "target": target, "x": x, "y": y, "width": width, "height": height }
+            })
+            .to_string()
+        } else {
+            format!("Highlighted {target} on the browser of {session}.")
+        };
+        Ok(Run { code: 0, output })
     }
 
     async fn measure_highlight(
@@ -707,23 +568,20 @@ impl Browser {
 
     async fn remeasure_highlight(&self, window: &Window) {
         let _one = self.commands.lock().await;
-        let Some(active) = self.activity(|activity| activity.highlighted.clone()) else {
-            return;
+        let (folder, target, at) = {
+            let display = self.state.borrow();
+            let (Some(active), Some(shown)) = (&display.tracked, &display.canvas.highlight) else {
+                return;
+            };
+            (active.folder.clone(), active.target.clone(), shown.at)
         };
         if !window.is_open() {
             return;
         }
-        match self
-            .measure_highlight(&active.folder, window, &active.target)
-            .await
-        {
+        match self.measure_highlight(&folder, window, &target).await {
             Ok(Measured::Box((x, y, width, height), _)) => {
                 self.change(|state| {
-                    if let Some(shown) = state
-                        .highlight
-                        .as_mut()
-                        .filter(|shown| shown.at == active.at)
-                    {
+                    if let Some(shown) = state.highlight.as_mut().filter(|shown| shown.at == at) {
                         shown.x = x;
                         shown.y = y;
                         shown.width = width;
@@ -731,62 +589,32 @@ impl Browser {
                     }
                 });
             }
-            Ok(Measured::Refused(_)) | Err(_) => self.clear_highlight_if(active.at),
+            Ok(Measured::Refused(_)) | Err(_) => self.clear_highlight_if(at),
         }
     }
 
-    fn clear_highlight_later(self: &Arc<Self>, at: u64, mut watched: watch::Receiver<bool>) {
+    fn clear_highlight_later(
+        self: &Arc<Self>,
+        at: u64,
+        mut watched: watch::Receiver<bool>,
+    ) -> AbortOnDropHandle<()> {
         let weak = Arc::downgrade(self);
         let closed = self.closed.clone();
-        tokio::spawn(async move {
+        AbortOnDropHandle::new(tokio::spawn(async move {
             if highlight_wait(&closed, &mut watched).await
                 && let Some(browser) = weak.upgrade()
             {
                 browser.clear_highlight_if(at);
             }
-        });
-    }
-
-    fn format_answer(
-        &self,
-        mut text: String,
-        code: i32,
-        session: &str,
-        used: Option<u64>,
-    ) -> CanvasAnswer {
-        if cfg!(windows) && text.starts_with(MISSING_WORD) {
-            push_line(&mut text, POWERSHELL_WORDS);
-        }
-        let introduces = code == 0
-            && self.activity(|activity| !std::mem::replace(&mut activity.introduced, true));
-        if introduces {
-            push_line(
-                &mut text,
-                &format!(
-                    "The browser is on the canvas of {session}. The people in this session see it there and can use it too."
-                ),
-            );
-        }
-        if let Some(seconds) = used {
-            push_line(
-                &mut text,
-                &format!(
-                    "A person used the browser {seconds} s ago. Take a new snapshot before you use refs."
-                ),
-            );
-        }
-        CanvasAnswer::Text { text, code }
+        }))
     }
 
     fn finish(&self, action: Option<BrowserAction>) {
-        let changed = action.as_ref().map(|_| self.stamp.next());
         self.change(|state| {
             state.doing = None;
             if let Some(action) = action {
                 state.last = Some(action);
-            }
-            if let Some(changed) = changed {
-                state.changed = changed;
+                state.changed = self.stamp.next();
             }
         });
     }
@@ -815,35 +643,34 @@ impl Browser {
         } else {
             problem.clone()
         };
-        self.clear_highlight();
-        self.change(|state| {
-            state.state = BrowserState::Asleep;
-            state.getting = None;
-            state.doing = None;
-            state.problem = Some(shown);
-        });
+        self.suspend(BrowserState::Asleep, Some(shown));
         problem
     }
 
-    fn window_ended(self: &Arc<Self>, reason: WindowEnd) {
-        self.clear_highlight();
+    fn suspend(&self, state: BrowserState, problem: Option<Text>) {
+        self.state.send_modify(|display| {
+            display.clear();
+            let canvas = &mut display.canvas;
+            canvas.state = state;
+            canvas.getting = None;
+            canvas.doing = None;
+            canvas.problem = problem;
+        });
+    }
+
+    fn window_ended(&self, reason: WindowEnd) -> Option<Event> {
         match reason {
-            WindowEnd::LastTab => (self.session.last_tab_closed)(Arc::downgrade(self)),
+            WindowEnd::LastTab => Some(Event::LastTabClosed),
             WindowEnd::Restart => {
-                self.change(|state| {
-                    state.state = BrowserState::Starting;
-                    state.doing = None;
-                });
-                (self.session.restarted)(Arc::downgrade(self));
+                self.suspend(BrowserState::Starting, None);
+                Some(Event::Restart)
             }
-            WindowEnd::Disconnected => {
-                self.problem(stopped());
-            }
-            WindowEnd::Closed => {
-                self.change(|state| {
-                    state.state = BrowserState::Asleep;
-                    state.doing = None;
-                });
+            WindowEnd::Closed | WindowEnd::Disconnected => {
+                self.suspend(
+                    BrowserState::Asleep,
+                    (reason == WindowEnd::Disconnected).then(stopped),
+                );
+                None
             }
         }
     }
@@ -863,12 +690,7 @@ impl Browser {
             self.host.remove_window(KEPT_PROFILE, &session_id).await;
             self.host.remove_window(&session_id, &session_id).await;
         }
-        self.clear_highlight();
-        self.change(|state| {
-            state.state = BrowserState::Asleep;
-            state.doing = None;
-            state.problem = None;
-        });
+        self.suspend(BrowserState::Asleep, None);
     }
 
     async fn wait_for_previous(&self) {
@@ -887,7 +709,7 @@ impl Browser {
                 self.remove().await;
             } else {
                 self.end().await;
-                self.forget_pages().await;
+                self.agent.forget_pages().await;
             }
         });
         retired
@@ -904,22 +726,7 @@ impl Browser {
         if let Err(problem) = self.host.remove_profile(&self.session.id.to_string()).await {
             tracing::warn!(%problem, "the profile of a closed session stays");
         }
-        self.forget_pages().await;
-    }
-
-    async fn forget_pages(&self) {
-        let sockets = self.places.sockets.clone();
-        let named = format!("{}.", self.session.id.simple());
-        drop(
-            tokio::task::spawn_blocking(move || {
-                for file in std::fs::read_dir(sockets).into_iter().flatten().flatten() {
-                    if file.file_name().to_string_lossy().starts_with(&named) {
-                        drop(std::fs::remove_file(file.path()));
-                    }
-                }
-            })
-            .await,
-        );
+        self.agent.forget_pages().await;
     }
 
     async fn agent_browser(
@@ -929,34 +736,10 @@ impl Browser {
         driver: &Driver,
         limit: Duration,
     ) -> Result<Run, Text> {
-        if !self.places.binary.is_file() {
-            return Err(no_agent_browser());
-        }
-        prepare(&self.places).await?;
-        let mut command = agent_browser_command(&self.places.binary, &self.places.sockets);
-        // CDP credentials go in the environment, since other processes can read a command line.
-        command
-            .env(
-                "AGENT_BROWSER_CDP_HEADERS",
-                serde_json::json!({ "Authorization": driver.authorization() }).to_string(),
-            )
-            .arg("--cdp")
-            .arg(driver.address())
-            .arg("--session")
-            .arg(self.session.id.simple().to_string())
-            .arg("--config")
-            .arg(&self.places.config)
-            .args(arguments)
-            .current_dir(if folder.is_dir() {
-                folder
-            } else {
-                &self.places.sockets
-            });
-        tokio::select! {
-            biased;
-            () = self.closed.cancelled() => Err(text!("The session of this canvas closed.")),
-            run = finished(command, limit) => run,
-        }
+        self.closed
+            .run_until_cancelled(self.agent.run(folder, arguments, driver, limit))
+            .await
+            .ok_or_else(|| text!("The session of this canvas closed."))?
     }
 }
 
@@ -965,18 +748,7 @@ enum Measured {
     Refused(String),
 }
 
-struct Remeasure(tokio::task::JoinHandle<()>);
-
-impl Drop for Remeasure {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
-pub(super) async fn highlight_wait(
-    closed: &CancellationToken,
-    watched: &mut watch::Receiver<bool>,
-) -> bool {
+async fn highlight_wait(closed: &CancellationToken, watched: &mut watch::Receiver<bool>) -> bool {
     let max = tokio::time::sleep(HIGHLIGHT_MAX_LIMIT);
     tokio::pin!(max);
     let seen = tokio::select! {
@@ -1008,6 +780,7 @@ async fn follow(browser: Weak<Browser>, window: Window, closed: CancellationToke
     let mut used = window.used();
     used.borrow_and_update();
     let mut remeasure = None;
+    let mut downloads = HashSet::new();
     let ended = window.closed();
     tokio::pin!(ended);
     loop {
@@ -1029,167 +802,53 @@ async fn follow(browser: Weak<Browser>, window: Window, closed: CancellationToke
         {
             return;
         }
-        match update {
-            Update::State => {
-                if current.show(&state.borrow_and_update()) {
-                    let weak = Arc::downgrade(&current);
-                    let resized_window = window.clone();
-                    remeasure = Some(Remeasure(tokio::spawn(async move {
-                        tokio::time::sleep(RESIZE_DEBOUNCE).await;
-                        if let Some(browser) = weak.upgrade() {
-                            browser.remeasure_highlight(&resized_window).await;
-                        }
-                    })));
-                }
+        if matches!(update, Update::Used) {
+            drop(remeasure.take());
+            current.clear_highlight();
+            continue;
+        }
+        // The last tab can close in the same turn that a download finishes.
+        let ready = {
+            let snapshot = state.borrow_and_update();
+            if matches!(update, Update::State) && current.show(&snapshot) {
+                let weak = Arc::downgrade(&current);
+                let resized = window.clone();
+                remeasure = Some(AbortOnDropHandle::new(tokio::spawn(async move {
+                    tokio::time::sleep(RESIZE_DEBOUNCE).await;
+                    if let Some(browser) = weak.upgrade() {
+                        browser.remeasure_highlight(&resized).await;
+                    }
+                })));
             }
-            Update::Used => {
-                drop(remeasure.take());
-                current.clear_highlight();
-            }
-            Update::End(reason) => {
-                drop(remeasure);
-                current.window_ended(reason);
+            downloads.retain(|id| snapshot.downloads.iter().any(|entry| &entry.id == id));
+            snapshot
+                .downloads
+                .iter()
+                .filter(|entry| entry.done && downloads.insert(entry.id.clone()))
+                .map(|entry| PathBuf::from(&entry.path))
+                .collect::<Vec<_>>()
+        };
+        let end = match update {
+            Update::End(reason) => current.window_ended(reason),
+            _ => None,
+        };
+        drop(slot);
+        for event in ready.into_iter().map(Event::Downloaded).chain(end) {
+            if current.events.send(event).await.is_err() {
                 return;
             }
+        }
+        if matches!(update, Update::End(_)) {
+            return;
         }
     }
 }
 
-fn cut(text: &str, most: usize) -> String {
-    text[..text.floor_char_boundary(most)].to_owned()
-}
-
-pub(super) fn kept_address(tabs: &[shared_browser::Tab]) -> Option<&str> {
+fn kept_address(tabs: &[shared_browser::Tab]) -> Option<&str> {
     tabs.iter()
         .find(|tab| tab.active)
         .map(|tab| tab.address.as_str())
         .filter(|address| address.starts_with("http") && address.len() <= MOST_KEPT_ADDRESS)
-}
-
-fn refused_error(refused: &str) -> Text {
-    Text::plain(format!(
-        "Kodosi runs the browser of this session, so {refused} is not available here. Use the other commands."
-    ))
-}
-
-pub(super) fn box_arguments(target: &str) -> [String; 4] {
-    // get box treats -- as a selector. CSS whitespace keeps a literal selector from becoming a driver flag.
-    let selector = if target.starts_with('-') {
-        format!(" {target}")
-    } else {
-        target.to_owned()
-    };
-    ["--json".into(), "get".into(), "box".into(), selector]
-}
-
-fn matches_flag(word: &str, flag: &str) -> bool {
-    if word == flag {
-        return true;
-    }
-    if flag.starts_with("--") {
-        return word
-            .strip_prefix(flag)
-            .is_some_and(|rest| rest.starts_with('='));
-    }
-    if let Some(short) = flag.strip_prefix('-')
-        && short.len() == 1
-        && let Some(rest) = word.strip_prefix('-')
-        && !rest.starts_with('-')
-    {
-        if rest.starts_with(short) {
-            return true;
-        }
-        let attached_value = matches!(rest.as_bytes().first().copied(), Some(b's' | b'd' | b'o'));
-        if !attached_value
-            && let Some(group) = rest.split('=').next()
-            && group.bytes().all(|byte| byte.is_ascii_alphabetic())
-        {
-            return group.contains(short);
-        }
-    }
-    false
-}
-
-fn positional(arguments: &[String]) -> impl Iterator<Item = &str> {
-    let mut rest = arguments.iter().map(String::as_str).peekable();
-    let mut literal = false;
-    let mut command = false;
-    std::iter::from_fn(move || {
-        loop {
-            let word = rest.next()?;
-            if literal || !word.starts_with('-') || (command && word.parse::<i32>().is_ok()) {
-                command = true;
-                return Some(word);
-            }
-            if word == "--" {
-                literal = true;
-            } else if GLOBAL_VALUE_FLAGS.contains(&word)
-                || (command && ACTION_VALUE_FLAGS.contains(&word))
-            {
-                rest.next()?;
-            } else if matches!(rest.peek(), Some(&("true" | "false")))
-                && matches!(
-                    word,
-                    "--json"
-                        | "--observe"
-                        | "--smooth-scrolling"
-                        | "--webgpu"
-                        | "--no-webmcp"
-                        | "--ignore-https-errors"
-                        | "--allow-file-access"
-                        | "--hide-scrollbars"
-                        | "--no-auto-connect"
-                        | "--pin-tab"
-                        | "--no-pin-tab"
-                        | "--no-ca-cert"
-                        | "--use-system-ca"
-                        | "--annotate"
-                        | "--content-boundaries"
-                        | "--relaunch"
-                        | "-v"
-                        | "--verbose"
-                        | "-q"
-                        | "--quiet"
-                        | "--offline"
-                        | "--quick"
-                        | "--fix"
-                )
-            {
-                rest.next();
-            }
-        }
-    })
-}
-
-pub(super) fn refused(arguments: &[String]) -> Option<&str> {
-    let subcommand = positional(arguments).next();
-    let closing = matches!(subcommand, Some("close" | "quit" | "exit"));
-    for word in arguments.iter().take_while(|word| *word != "--") {
-        if let Some(flag) = NOT_HERE_FLAGS
-            .iter()
-            .copied()
-            .find(|flag| matches_flag(word, flag))
-        {
-            return Some(flag);
-        }
-        if closing
-            && (matches_flag(word, "--all")
-                || word == "-a"
-                || word.starts_with("-a=")
-                || (word.starts_with('-') && !word.starts_with("--") && word[1..].contains('a')))
-        {
-            return Some(word.as_str());
-        }
-    }
-    subcommand.filter(|command| NOT_HERE_COMMANDS.contains(command))
-}
-
-fn asked(arguments: &[String]) -> &str {
-    positional(arguments).next().unwrap_or_default()
-}
-
-pub(super) fn is_highlight(arguments: &[String]) -> bool {
-    asked(arguments) == "highlight"
 }
 
 fn page_url(list: &[BrowserTab]) -> Option<&str> {
@@ -1201,247 +860,7 @@ fn page(address: &str) -> &str {
     address.split('#').next().unwrap_or(address)
 }
 
-pub(crate) fn answers_alone(arguments: &[String]) -> bool {
-    if refused(arguments).is_some() {
-        return false;
-    }
-    arguments.is_empty()
-        || matches!(asked(arguments), "help" | "skills")
-        || arguments
-            .iter()
-            .take_while(|word| *word != "--")
-            .any(|word| matches!(word.as_str(), "--help" | "-h" | "--version" | "-V"))
-}
-
-pub(crate) async fn answer_alone(
-    data_root: &Path,
-    arguments: &[String],
-) -> Result<(String, i32), Text> {
-    if let Some(refused) = refused(arguments) {
-        return Err(refused_error(refused));
-    }
-    let asked = asked(arguments);
-    if asked == "skills" {
-        return Ok((crate::agents::CANVAS_SKILL.to_owned(), 0));
-    }
-    let binary = agent_browser();
-    if !binary.is_file() {
-        return Err(no_agent_browser());
-    }
-    let mut command = agent_browser_command(&binary, &sockets(data_root));
-    if asked == "help" {
-        command
-            .args(arguments.iter().filter(|word| *word != "help"))
-            .arg("--help");
-    } else {
-        command.args(arguments);
-    }
-    let run = finished(command, QUICK_LIMIT).await?;
-    if arguments
-        .iter()
-        .take_while(|word| *word != "--")
-        .any(|word| matches!(word.as_str(), "--version" | "-V"))
-    {
-        return Ok((run.output, run.code));
-    }
-    Ok((
-        format!("{}\n\n{}", help_in_kodosi(), run.output.trim_start()),
-        run.code,
-    ))
-}
-
-fn help_in_kodosi() -> String {
-    let all = NOT_HERE_FLAGS
-        .iter()
-        .chain(NOT_HERE_COMMANDS.iter())
-        .copied()
-        .collect::<Vec<_>>()
-        .join(", ");
-    format!(
-        "In Kodosi:\n\
-         - Write `kodosi browser` where this help writes `agent-browser`.\n\
-         - `kodosi browser skills` gives Kodosi's guide to this browser, as `kodosi skill canvas` does.\n\
-         - Kodosi runs the browser of this session, so these are not available here: {all}, close --all."
-    )
-}
-
-async fn read_most(
-    pipe: Option<impl tokio::io::AsyncRead + Unpin>,
-) -> std::io::Result<(Vec<u8>, bool)> {
-    use tokio::io::AsyncReadExt as _;
-
-    let mut kept = Vec::new();
-    let Some(mut pipe) = pipe else {
-        return Ok((kept, false));
-    };
-    (&mut pipe)
-        .take(MOST_READ as u64)
-        .read_to_end(&mut kept)
-        .await?;
-    let rest = tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await?;
-    Ok((kept, rest > 0))
-}
-
-pub(super) async fn finished(
-    mut command: tokio::process::Command,
-    limit: Duration,
-) -> Result<Run, Text> {
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| Text::plain(format!("agent-browser did not start: {error}")))?;
-    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
-    let (status, (output, output_cut), (errors, errors_cut)) = tokio::time::timeout(limit, async {
-        tokio::try_join!(child.wait(), read_most(stdout), read_most(stderr))
-    })
-    .await
-    .map_err(|_| {
-        Text::plain(format!(
-            "agent-browser did not answer in {} s.",
-            limit.as_secs()
-        ))
-    })?
-    .map_err(|error| Text::plain(format!("agent-browser failed: {error}")))?;
-    let mut text = String::from_utf8_lossy_owned(output);
-    let errors = String::from_utf8_lossy(&errors);
-    if !errors.trim().is_empty() {
-        push_line(&mut text, errors.trim_end());
-    }
-    if output_cut || errors_cut || text.len() > MOST_OUTPUT {
-        text.truncate(text.floor_char_boundary(MOST_OUTPUT));
-        text.push_str("\n…");
-    }
-    Ok(Run {
-        code: status.code().unwrap_or(1),
-        output: text.trim_end().to_owned(),
-    })
-}
-
-fn agent_browser_command(binary: &Path, sockets: &Path) -> tokio::process::Command {
-    let mut command = tokio::process::Command::new(binary);
-    for (variable, _) in std::env::vars_os() {
-        if variable.to_string_lossy().starts_with("AGENT_BROWSER_") {
-            command.env_remove(variable);
-        }
-    }
-    command
-        .env("AGENT_BROWSER_SOCKET_DIR", sockets)
-        .env("AGENT_BROWSER_IDLE_TIMEOUT_MS", DAEMON_IDLE_MS)
-        .env("AGENT_BROWSER_NO_VERSION_CHECK", "1")
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    kodosi_os::process::without_terminal(command.as_std_mut());
-    command
-}
-
-async fn prepare(places: &Places) -> Result<(), Text> {
-    let config = places.config.clone();
-    let sockets = places.sockets.clone();
-    tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-        kodosi_os::fs::create_private_dir(&sockets)?;
-        if let Some(folder) = config.parent() {
-            kodosi_os::fs::create_private_dir(folder)?;
-        }
-        if !config.is_file() {
-            kodosi_os::fs::write_private(&config, b"{}\n")?;
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|_| Text::plain("The browser folder could not be made."))?
-    .map_err(|error| Text::plain(format!("The browser folder could not be made: {error}")))
-}
-
-pub(crate) struct BrowserCommand<'a> {
-    name: &'a str,
-    operand: Option<&'a str>,
-    pub(super) doing: Option<(BrowserDoingKind, Option<&'a str>)>,
-}
-
-impl<'a> BrowserCommand<'a> {
-    pub(crate) fn parse(arguments: &'a [String]) -> Self {
-        use BrowserDoingKind::{Click, Open, Other, Read, Scroll, Type, Wait};
-
-        let mut rest = positional(arguments);
-        let name = rest.next().unwrap_or_default();
-        let operand = rest.next();
-        let doing = match name {
-            "open" | "goto" | "navigate" | "back" | "forward" | "reload" => Some((Open, None)),
-            "tab" if operand.is_none() => Some((Read, None)),
-            "tab" => Some((Open, None)),
-            "click" | "dblclick" | "check" | "uncheck" | "hover" | "focus" | "select" | "drag"
-            | "upload" | "tap" => Some((Click, operand)),
-            "fill" | "type" => Some((Type, operand)),
-            "press" | "key" | "keyboard" | "keydown" | "keyup" => Some((Type, None)),
-            "scrollintoview" => Some((Scroll, operand)),
-            "scroll" | "swipe" => Some((Scroll, None)),
-            "find" => {
-                let action = rest.nth(if operand == Some("nth") { 2 } else { 1 });
-                let kind = match action {
-                    Some("fill" | "type" | "press") => Type,
-                    None
-                    | Some(
-                        "click" | "dblclick" | "check" | "uncheck" | "hover" | "focus" | "select"
-                        | "clear" | "drag" | "upload" | "tap",
-                    ) => Click,
-                    _ => Read,
-                };
-                Some((kind, None))
-            }
-            "snapshot" | "get" | "is" | "screenshot" | "console" | "errors" | "pdf" => {
-                Some((Read, None))
-            }
-            "wait" => Some((Wait, None)),
-            "" | "session" | "close" => None,
-            _ => Some((Other, None)),
-        };
-        Self {
-            name,
-            operand,
-            doing,
-        }
-    }
-
-    fn acting(&self) -> bool {
-        self.doing.is_some_and(|(kind, _)| {
-            !matches!(kind, BrowserDoingKind::Read | BrowserDoingKind::Wait)
-        })
-    }
-
-    pub(crate) fn opened(&self) -> Option<String> {
-        if !matches!(self.name, "open" | "goto" | "navigate") {
-            return None;
-        }
-        let address = url::Url::parse(self.operand?).ok()?;
-        matches!(address.scheme(), "http" | "https").then(|| address.origin().ascii_serialization())
-    }
-
-    /// Only expose the site or a numbered element. Even a selector or a batch can contain secrets.
-    pub(crate) fn words(&self) -> String {
-        if let Some(site) = self.opened() {
-            return cut(&format!("{} {site}", self.name), 80);
-        }
-        if (self.name == "highlight"
-            || matches!(
-                self.doing,
-                Some((BrowserDoingKind::Click | BrowserDoingKind::Scroll, Some(_)))
-            ))
-            && let Some(target) = self.operand
-            && let Some(number) = target
-                .strip_prefix("@e")
-                .or_else(|| target.strip_prefix('e'))
-            && !number.is_empty()
-            && number.len() <= 10
-            && number.bytes().all(|n| n.is_ascii_digit())
-        {
-            return format!("{} {target}", self.name);
-        }
-        cut(self.name, 80)
-    }
-}
-
-pub(super) fn middle(output: &str, width: u32, height: u32) -> Option<BrowserPoint> {
+fn middle(output: &str, width: u32, height: u32) -> Option<BrowserPoint> {
     let (left, top, box_width, box_height) = raw_box(output)?;
     let x = left + box_width / 2.0;
     let y = top + box_height / 2.0;
@@ -1540,18 +959,6 @@ fn bounds(output: &str, dx: f64, dy: f64, width: u32, height: u32) -> Option<(u3
         clamped_width,
         clamped_height,
     ))
-}
-
-fn push_line(text: &mut String, line: &str) {
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(line);
-}
-
-pub(super) async fn close_left(data_root: &Path) {
-    let sockets = sockets(data_root);
-    drop(tokio::task::spawn_blocking(move || std::fs::remove_dir_all(sockets)).await);
 }
 
 pub(super) fn left_profiles(data_root: &Path, returning: &HashSet<Uuid>) -> Vec<PathBuf> {

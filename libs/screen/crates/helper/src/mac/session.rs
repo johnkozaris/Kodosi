@@ -4,7 +4,7 @@ use bytes::Bytes;
 use objc2_application_services::{
     AXIsProcessTrusted, AXIsProcessTrustedWithOptions, kAXTrustedCheckOptionPrompt,
 };
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CGPoint};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CGPoint, CGRect};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use screen::link::{self, Access, Away, FromHelper, Source, Sources, ToHelper, WindowId};
 use stream::viewer::{Input, MouseAction};
@@ -16,7 +16,6 @@ use super::{
     capture::{Capture, Wanted},
     clipboard::{self, Clipboard},
     hand,
-    input::Hands,
     power::{self, Power},
     raise,
     sources::{self, Content},
@@ -110,7 +109,6 @@ struct Session {
     content: Option<Content>,
     sources: Sources,
     capture: Option<Capture>,
-    hands: Hands,
     clipboard: Clipboard,
     bound: Option<WindowId>,
     writer: Option<u64>,
@@ -131,7 +129,6 @@ impl Session {
             content: None,
             sources: Sources::default(),
             capture: None,
-            hands: Hands::new(),
             clipboard: Clipboard::default(),
             bound: None,
             writer: None,
@@ -222,7 +219,7 @@ impl Session {
                 target,
                 writing,
             } => {
-                self.hands.let_go();
+                self.let_go();
                 self.writer = None;
                 let compatible = target.is_none() || self.bound.is_none() || self.bound == target;
                 self.bound = target;
@@ -239,7 +236,7 @@ impl Session {
                     && !hand::busy()
                     && let Some(target) = target
                     && sources::front_window() != Some(target.id)
-                    && raise::activate(target.id).await
+                    && raise::activate(target).await
                 {
                     tokio::time::sleep(RAISING).await;
                 }
@@ -252,7 +249,7 @@ impl Session {
             }
             ToHelper::WindowInput { serial, input } => {
                 if self.writer == Some(serial) {
-                    self.play_bound(&input).await;
+                    self.play(&input).await;
                 }
             }
             ToHelper::Notice { notice } => {
@@ -265,16 +262,17 @@ impl Session {
                 }
             }
             ToHelper::Paste { text } => {
+                let [down, up] = common::paste_keys();
                 if self.bound.is_none()
                     && self.watched
-                    && self.active().is_some()
-                    && self.access.input
+                    && let Some(bounds) = self.destination(&down).await
+                    && self.available()
                     && !hand::busy()
+                    && let Some(capture) = &mut self.capture
                     && self.clipboard.put(&text)
                 {
-                    for key in common::paste_keys() {
-                        self.play(&key).await;
-                    }
+                    capture.hands.play(&down, bounds);
+                    capture.hands.play(&up, bounds);
                 }
             }
             ToHelper::Ask => {
@@ -302,10 +300,9 @@ impl Session {
         wanted: Wanted,
         settings: Settings,
     ) -> Result<(), String> {
-        if let Some(earlier) = self
-            .capture
-            .take_if(|current| current.frames.generation != generation)
-        {
+        if let Some(earlier) = self.capture.take_if(|current| {
+            current.frames.generation != generation || current.source != wanted.source
+        }) {
             self.end_input();
             earlier.stop().await;
         }
@@ -326,7 +323,16 @@ impl Session {
             Event::Failed,
             permitted,
         );
-        self.capture = Some(Capture::start(content, wanted, frames).await?);
+        let window = match wanted.source {
+            Source::Display { .. } => None,
+            Source::Window { id } => Some(
+                self.sources
+                    .window(id)
+                    .ok_or("the window is gone")?
+                    .identity(),
+            ),
+        };
+        self.capture = Some(Capture::start(content, wanted, window, frames).await?);
         if !self.available() {
             self.stop().await;
             self.look().await;
@@ -352,7 +358,12 @@ impl Session {
             None,
             self.bound.is_some() && self.access.input && self.available(),
         );
-        self.hands.let_go();
+    }
+
+    fn let_go(&mut self) {
+        if let Some(capture) = &mut self.capture {
+            capture.hands.let_go();
+        }
     }
 
     async fn stop(&mut self) {
@@ -378,7 +389,7 @@ impl Session {
             Event::Physical(Physical::Stop) if self.bound.is_none() => {}
             Event::Stopped | Event::Physical(Physical::Stop) => {
                 self.writer = None;
-                self.hands.let_go();
+                self.let_go();
                 app::notice(None);
                 self.tell(FromHelper::Stopped).await;
                 self.stop().await;
@@ -463,77 +474,63 @@ impl Session {
     }
 
     fn bound_window(&self) -> Option<sources::Placed> {
-        let target = self.bound?;
-        sources::placed_window(target.id).filter(|w| {
-            target.native == u64::from(w.id) && u32::try_from(w.owner) == Ok(target.pid)
-        })
+        sources::current(self.bound?)
     }
 
     async fn interrupt(&mut self, reason: FromHelper) {
         self.writer = None;
-        self.hands.let_go();
+        self.let_go();
         self.tell(reason).await;
     }
 
-    async fn play_bound(&mut self, input: &Input) {
-        let hover = input.hover();
-        if hand::busy() && hover {
-            return;
+    async fn destination(&self, input: &Input) -> Option<CGRect> {
+        let capture = self.active()?;
+        let window = capture.hands.window;
+        if !self.access.input
+            || self.bound.is_some() && self.bound != window
+            || hand::busy() && !input.releases()
+        {
+            return None;
         }
-        let Some(target) = self.bound_window().filter(|target| {
-            self.access.input
-                && self
-                    .active()
-                    .is_some_and(|c| c.source == (Source::Window { id: target.id }))
-        }) else {
-            self.interrupt(FromHelper::Obstructed).await;
-            return;
+        let Some(window) = window else {
+            return sources::bounds(capture.source);
         };
+        let target = sources::current(window)?;
         let bounds = target.bounds;
-        let safe = match input {
-            Input::Mouse { x, y, .. } => {
-                let point = CGPoint::new(bounds.origin.x + x, bounds.origin.y + y);
-                sources::contains(bounds, point)
-                    && app::window_under(point).await == Some(target.id)
-            }
-            Input::Key { .. } | Input::Text { .. } => raise::focused(target).await,
+        let Input::Mouse { action, x, y, .. } = input else {
+            return raise::focused(target).await.then_some(bounds);
         };
-        if safe && self.available() && (!hand::busy() || input.releases()) {
-            self.hands.play(input, bounds);
-        } else if !hover {
-            self.interrupt(FromHelper::Obstructed).await;
+        let point = |bounds: CGRect| CGPoint::new(bounds.origin.x + x, bounds.origin.y + y);
+        if !sources::contains(bounds, point(bounds)) {
+            return None;
         }
+        if app::window_under(point(bounds)).await == Some(window.id) {
+            return Some(bounds);
+        }
+        // Only a deliberate click in an ordinary shared window may raise it.
+        if self.bound.is_some() || *action != MouseAction::Press || !raise::activate(window).await {
+            return None;
+        }
+        tokio::time::sleep(RAISING).await;
+        let bounds = sources::current(window)?.bounds;
+        (sources::contains(bounds, point(bounds))
+            && app::window_under(point(bounds)).await == Some(window.id))
+        .then_some(bounds)
     }
 
     async fn play(&mut self, input: &Input) {
-        let Some(source) = self.active().map(|capture| capture.source) else {
-            return;
-        };
-        if hand::busy() && !input.releases() {
-            return;
-        }
-        let Some(bounds) = sources::bounds(source).filter(|_| self.access.input) else {
-            return;
-        };
-        if let (
-            Source::Window { id },
-            Input::Mouse {
-                action: MouseAction::Press,
-                x,
-                y,
-                ..
-            },
-        ) = (source, input)
-            && sources::front_window_at(CGPoint::new(bounds.origin.x + x, bounds.origin.y + y))
-                != Some(id)
+        if let Some(bounds) = self.destination(input).await
+            && self.available()
+            && (!hand::busy() || input.releases())
+            && let Some(capture) = &mut self.capture
         {
-            if !raise::activate(id).await {
-                return;
+            capture.hands.play(input, bounds);
+        } else if !input.hover() {
+            if self.bound.is_some() {
+                self.interrupt(FromHelper::Obstructed).await;
+            } else {
+                self.let_go();
             }
-            tokio::time::sleep(RAISING).await;
-        }
-        if self.available() && (!hand::busy() || input.releases()) {
-            self.hands.play(input, bounds);
         }
     }
 
@@ -627,7 +624,7 @@ impl Session {
                 self.stop().await;
             } else {
                 if !access.input {
-                    self.hands.let_go();
+                    self.let_go();
                 }
                 self.follow();
             }

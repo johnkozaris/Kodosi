@@ -36,7 +36,7 @@ Column {
 
     function reveal(tool: var): void {
         if (tool.onCanvas)
-            Models.Dosi.showSection(tool.targetKind, tool.targetValue, root.row.computer || "")
+            Models.Dosi.show(tool.item, tool.canvasId, tool.key)
         else if (tool.targetKind === "url")
             Models.DesktopFiles.openWebUrl(tool.targetValue)
         else

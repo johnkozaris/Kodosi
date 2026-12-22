@@ -129,10 +129,10 @@ bool DesktopFileIntegration::requestPageFiles(const QString& sessionId, const QS
         [this, sessionId, chooser](const QList<QUrl>& files) { emit pageFilesPicked(sessionId, chooser, files); });
 }
 
-bool DesktopFileIntegration::requestDosiFiles()
+bool DesktopFileIntegration::requestDosiFiles(quint64 draftVersion)
 {
     return pickFiles(QCoreApplication::translate("DosiComposer", "Attach files"), true,
-        [this](const QList<QUrl>& files) { emit dosiFilesPicked(files); });
+        [this, draftVersion](const QList<QUrl>& files) { emit dosiFilesPicked(files, draftVersion); });
 }
 
 bool DesktopFileIntegration::requestNoteFiles(const bool markdown)

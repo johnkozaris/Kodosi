@@ -193,6 +193,20 @@ QVariantList SessionCatalogModel::dosiCanvases() const
     return result;
 }
 
+const SessionCatalogModel::Session* SessionCatalogModel::dosiCanvas(const QString& device) const
+{
+    const Session* match = nullptr;
+    for (const auto& session : m_dosiCanvases) {
+        const bool local = session.kind == QStringLiteral("local");
+        if (!session.dosi || !session.isOwner || (device.isEmpty() ? !local : local || session.hostDeviceId != device))
+            continue;
+        if (match)
+            return nullptr;
+        match = &session;
+    }
+    return match;
+}
+
 QStringList SessionCatalogModel::canvasOwners() const
 {
     QStringList ids;

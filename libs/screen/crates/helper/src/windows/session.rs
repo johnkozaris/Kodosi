@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use bytes::Bytes;
 use screen::link::{self, Access, Away, FromHelper, Source, Sources, ToHelper, WindowId};
@@ -11,7 +11,6 @@ use super::{
     capture::{Capture, Wanted},
     clipboard::{self, Clipboard},
     hand::{self, Listening, Press},
-    input::Hands,
     power::{self, Power},
     sources::{self, Screen},
 };
@@ -86,8 +85,6 @@ struct Session {
     bound: Option<WindowId>,
     writer: Option<u64>,
     capture: Option<Capture>,
-    frames: Option<Arc<Frames>>,
-    hands: Hands,
     pressed: mpsc::Sender<Press>,
     presses: mpsc::Receiver<Press>,
     listening: Option<Listening>,
@@ -111,8 +108,6 @@ impl Session {
             bound: None,
             writer: None,
             capture: None,
-            frames: None,
-            hands: Hands::new(),
             pressed,
             presses,
             listening: None,
@@ -214,8 +209,8 @@ impl Session {
             }
             ToHelper::Stop => self.stop().await,
             ToHelper::Encoder { command } => {
-                if let Some(frames) = &self.frames {
-                    frames.lock().encoder.command(&command);
+                if let Some(capture) = &self.capture {
+                    capture.frames.lock().encoder.command(&command);
                 }
             }
             ToHelper::Input { input } => {
@@ -228,7 +223,7 @@ impl Session {
                 target,
                 writing,
             } => {
-                self.hands.let_go();
+                self.let_go();
                 if self.bound.is_none() {
                     self.touched(None);
                 }
@@ -257,29 +252,8 @@ impl Session {
                 }
             }
             ToHelper::WindowInput { serial, input } => {
-                if let Some(target) = self.bound
-                    && self.writer == Some(serial)
-                {
-                    let screen =
-                        if self.capture.as_ref().is_some_and(|capture| {
-                            capture.source == (Source::Window { id: target.id })
-                        }) && self.available()
-                            && (!hand::busy() || input.releases())
-                        {
-                            reach(target, &input).await
-                        } else {
-                            None
-                        };
-                    if self.touched(None) {
-                        self.interrupt(FromHelper::Interrupted).await;
-                    } else if let Some(screen) = screen
-                        && self.available()
-                        && (!hand::busy() || input.releases())
-                    {
-                        self.hands.play(&input, &screen);
-                    } else if !input.hover() {
-                        self.interrupt(FromHelper::Obstructed).await;
-                    }
+                if self.bound.is_some() && self.writer == Some(serial) {
+                    self.play(&input).await;
                 }
             }
             ToHelper::Notice { notice } => {
@@ -326,14 +300,7 @@ impl Session {
         settings: Settings,
     ) -> Result<(), String> {
         let target = match wanted.source {
-            Source::Window { id } => Some(
-                self.sources
-                    .windows
-                    .iter()
-                    .find(|w| w.id == id)
-                    .ok_or("the window is gone")?
-                    .identity(),
-            ),
+            Source::Window { id } => Some(self.sources.window(id).ok_or("the window is gone")?),
             Source::Display { .. } => None,
         };
         let mut screen = self
@@ -342,26 +309,18 @@ impl Session {
             .find(|screen| target.is_some() || wanted.source == (Source::Display { id: screen.id }))
             .cloned()
             .ok_or("the display is gone")?;
-        if let Some(target) = target {
-            let window = self
-                .sources
-                .windows
-                .iter()
-                .find(|w| w.identity() == target)
-                .ok_or("the window is gone")?;
+        if let Some(window) = target {
             screen.scale = window.scale;
         }
-        if let (Some(capture), Some(frames)) = (&self.capture, &self.frames)
-            && frames.generation == generation
+        if let Some(capture) = &self.capture
+            && capture.frames.generation == generation
+            && capture.source == wanted.source
         {
-            frames.lock().encoder.configure(settings);
+            capture.frames.lock().encoder.configure(settings);
             capture.update(wanted);
             return Ok(());
         }
         if let Some(earlier) = self.capture.take() {
-            if let Some(frames) = self.frames.take() {
-                frames.revoke();
-            }
             earlier.stop().await;
         } else {
             self.clipboard.settle();
@@ -374,11 +333,10 @@ impl Session {
             Event::Failed,
             || power::session_away().is_none(),
         );
-        self.frames = Some(Arc::clone(&frames));
         self.capture = Some(
             Capture::start(
                 screen,
-                target,
+                target.map(|w| w.identity()),
                 wanted,
                 frames,
                 self.say.clone(),
@@ -398,10 +356,6 @@ impl Session {
     }
 
     async fn stop(&mut self) {
-        if let Some(frames) = self.frames.take() {
-            frames.revoke();
-        }
-        self.hands.let_go();
         if let Some(capture) = self.capture.take() {
             capture.stop().await;
         }
@@ -429,9 +383,9 @@ impl Session {
             }
             Event::Failed(generation, problem) => {
                 if self
-                    .frames
+                    .capture
                     .as_ref()
-                    .is_some_and(|frames| frames.generation == generation)
+                    .is_some_and(|capture| capture.frames.generation == generation)
                 {
                     self.fail(generation, problem).await;
                 }
@@ -465,10 +419,10 @@ impl Session {
         if self.bound.is_some() {
             return None;
         }
-        self.frames
+        self.capture
             .as_ref()
-            .filter(|_| self.watched && self.available() && self.capture.is_some())
-            .map(|frames| frames.generation)
+            .filter(|_| self.watched && self.available())
+            .map(|capture| capture.frames.generation)
     }
 
     fn copies(&mut self) {
@@ -491,40 +445,52 @@ impl Session {
         });
     }
 
+    fn let_go(&mut self) {
+        if let Some(capture) = &mut self.capture {
+            capture.hands.let_go();
+        }
+    }
+
     async fn interrupt(&mut self, reason: FromHelper) {
-        self.hands.let_go();
+        self.let_go();
         self.writer = None;
         self.tell(reason).await;
     }
 
     async fn play(&mut self, input: &Input) {
-        let Some(source) = self.capture.as_ref().map(|capture| capture.source) else {
-            return;
-        };
-        if !self.available() || hand::busy() && !input.releases() {
+        let ready = |session: &Self| session.available() && (!hand::busy() || input.releases());
+        let can_play = ready(self);
+        if can_play
+            && self.bound.is_none()
+            && let Some(capture) = &mut self.capture
+            && let Source::Display { id } = capture.source
+        {
+            if let Some(screen) = self.screens.iter().find(|screen| screen.id == id) {
+                capture.hands.play(input, screen);
+            }
             return;
         }
-        if let Source::Window { id } = source {
-            let windows = &self.sources.windows;
-            let target = windows.iter().find(|w| w.id == id).map(|w| w.identity());
-            let screen = match target {
-                Some(target) => reach(target, input).await,
-                None => None,
-            };
-            if let Some(screen) = screen
-                && self.available()
-                && (!hand::busy() || input.releases())
-            {
-                self.hands.play(input, &screen);
-            } else {
-                self.hands.let_go();
-            }
-        } else if let Some(screen) = self
-            .screens
-            .iter()
-            .find(|screen| Source::Display { id: screen.id } == source)
+        let target = self
+            .capture
+            .as_ref()
+            .filter(|_| can_play)
+            .and_then(|c| c.window)
+            .filter(|target| self.bound.is_none_or(|w| w == *target));
+        let screen = match target {
+            Some(target) => reach(target, input).await,
+            None => None,
+        };
+        if self.bound.is_some() && self.touched(None) {
+            self.interrupt(FromHelper::Interrupted).await;
+        } else if let Some(screen) = screen
+            && ready(self)
+            && let Some(capture) = &mut self.capture
         {
-            self.hands.play(input, screen);
+            capture.hands.play(input, &screen);
+        } else if self.bound.is_some() && !input.hover() {
+            self.interrupt(FromHelper::Obstructed).await;
+        } else if self.bound.is_none() && target.is_some() {
+            self.let_go();
         }
     }
 

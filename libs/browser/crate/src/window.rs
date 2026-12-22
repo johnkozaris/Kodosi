@@ -25,8 +25,8 @@ use crate::{
     input,
     link::{EncodedFrame, EngineTab, MOST_ICON, ToEngine},
     message::{
-        Act, Chooser, Dialog, Download, Input, Menu, MenuContext, MenuItem, Pointer, State, Tab,
-        ToViewer, ToWindow, Viewer,
+        Act, Chooser, Download, Input, Menu, MenuContext, MenuItem, Pointer, State, Tab, ToViewer,
+        ToWindow, Viewer,
     },
 };
 
@@ -48,7 +48,6 @@ const MOST_DOWNLOADS: usize = 16;
 const MOST_TEXT: usize = 1024 * 1024;
 const MOST_LINE: usize = 1024;
 const MOST_ADDRESS: usize = 8 * 1024;
-const MOST_MESSAGE: usize = 16 * 1024;
 const MOST_ITEMS: usize = 1000;
 static MENUS: AtomicU32 = AtomicU32::new(1);
 const COPY_SELECTION: u32 = 0;
@@ -112,13 +111,6 @@ pub(crate) enum Event {
         tab: i64,
         png: String,
     },
-    Dialog {
-        tab: i64,
-        dialog: Dialog,
-    },
-    DialogClosed {
-        tab: i64,
-    },
     Chooser {
         session: String,
         node: i64,
@@ -146,10 +138,7 @@ impl Event {
     pub(crate) const fn ordered(&self) -> bool {
         matches!(
             self,
-            Self::DownloadBegan { .. }
-                | Self::DownloadEnded { .. }
-                | Self::Dialog { .. }
-                | Self::DialogClosed { .. }
+            Self::DownloadBegan { .. } | Self::DownloadEnded { .. }
         )
     }
 
@@ -719,7 +708,6 @@ struct Live {
     icons: BTreeMap<String, String>,
     new_icons: BTreeMap<String, String>,
     open_menu: Option<OpenMenu>,
-    dialogs: Vec<(i64, Dialog)>,
     chooser: Option<Waiting>,
     downloads: HashMap<String, usize>,
     may_download: bool,
@@ -780,7 +768,6 @@ impl Live {
             icons: BTreeMap::new(),
             new_icons: BTreeMap::new(),
             open_menu: None,
-            dialogs: Vec::new(),
             chooser: None,
             downloads: HashMap::new(),
             may_download: true,
@@ -1121,7 +1108,7 @@ impl Live {
                 menu,
                 items,
             } => {
-                if self.active == Some(tab) && !self.switching() {
+                if self.active == Some(tab) && !self.switching() && self.state.dialog.is_none() {
                     self.open_list(tab, frame, menu, items);
                 }
             }
@@ -1130,23 +1117,12 @@ impl Live {
                 selection,
                 link,
             } => {
-                if self.active == Some(tab) && !self.switching() {
+                if self.active == Some(tab) && !self.switching() && self.state.dialog.is_none() {
                     self.context_menu(&selection, link);
                 }
             }
             Event::Copied(text) => self.copy(&text),
             Event::Icon { tab, png } => self.icon(tab, png),
-            Event::Dialog { tab, mut dialog } => {
-                dialog.message = cut(&dialog.message, MOST_MESSAGE);
-                dialog.text = cut(&dialog.text, MOST_MESSAGE);
-                self.dialogs.retain(|(other, _)| *other != tab);
-                self.dialogs.push((tab, dialog));
-                self.show_dialog();
-            }
-            Event::DialogClosed { tab } => {
-                self.dialogs.retain(|(other, _)| *other != tab);
-                self.show_dialog();
-            }
             Event::Chooser {
                 session,
                 node,
@@ -1447,7 +1423,9 @@ impl Live {
         let selection = after.and_then(|tab| tab.selection);
         let switched = self.active != active || self.state.selection != selection;
         let changed_address = before.map(|tab| &tab.address) != after.map(|tab| &tab.address);
-        let foreground = switched
+        let dialog = tabs.iter().find_map(|tab| tab.dialog.as_ref());
+        let foreground = dialog != self.state.dialog.as_ref()
+            || switched
             || changed_address
             || before
                 .zip(after)
@@ -1461,6 +1439,10 @@ impl Live {
         }
         self.active = active;
         self.state.selection = selection;
+        if dialog.is_some() && self.state.dialog.is_none() {
+            self.interrupt_input();
+        }
+        self.state.dialog = dialog.cloned();
         self.state.tabs = tabs
             .iter()
             .map(|tab| Tab {
@@ -1906,6 +1888,7 @@ impl Live {
     fn input(&mut self, viewer: &str, event: Input) {
         let switching = self.switching();
         let (acts, activity) = match &event {
+            Input::Device(_) if self.state.dialog.is_some() => return,
             Input::Device(input) => {
                 if let viewer::Input::Mouse { x, y, .. } = input {
                     self.point(viewer, *x, *y);
@@ -1946,6 +1929,11 @@ impl Live {
                     return;
                 }
                 (true, true)
+            }
+            Input::Browser(Act::Dialog { id, .. })
+                if self.state.dialog.as_ref().is_none_or(|d| d.id != *id) =>
+            {
+                return;
             }
             Input::Browser(Act::Back | Act::Forward) if switching => return,
             Input::Browser(Act::Files { .. } | Act::CancelInput) => (false, false),
@@ -2042,7 +2030,18 @@ impl Live {
                 self.close_menu(None);
                 self.dispatch(viewer::Input::Text { text });
             }
-            Act::Dialog { accept, text } => self.answer_dialog(accept, text),
+            Act::Dialog { id, accept, text } => {
+                if let Some(dialog) = &self.state.dialog
+                    && self.engine.try_command(ToEngine::Dialog {
+                        tab: dialog.tab,
+                        id: Some(id),
+                        accept,
+                        text,
+                    })
+                {
+                    self.may_download |= accept;
+                }
+            }
             Act::Files { chooser, paths } => self.give_files(viewer, &chooser, &paths),
             Act::Adblock { enabled, site } => self.set_adblock(site, enabled),
         }
@@ -2204,22 +2203,6 @@ impl Live {
                 });
             }
             None => {}
-        }
-    }
-
-    fn answer_dialog(&mut self, accept: bool, text: Option<String>) {
-        if let Some((tab, _)) = self.dialogs.pop() {
-            self.may_download |= accept;
-            self.engine.command(ToEngine::Dialog { tab, accept, text });
-        }
-        self.show_dialog();
-    }
-
-    fn show_dialog(&mut self) {
-        let shown = self.dialogs.last().map(|(_, dialog)| dialog.clone());
-        if shown != self.state.dialog {
-            self.state.dialog = shown;
-            self.dirty = true;
         }
     }
 
@@ -2613,6 +2596,7 @@ mod tests {
                 address: "about:blank".to_owned(),
                 selection: Some(1),
                 loading: false,
+                dialog: None,
                 blocked: 0,
             }],
             Some(1),
@@ -2857,6 +2841,7 @@ mod tests {
                 address: String::new(),
                 selection: Some(1),
                 loading: false,
+                dialog: None,
                 blocked: 0,
             }],
             active: Some(id),
@@ -4047,6 +4032,7 @@ mod tests {
                 address: "https://News.Example.com/story".to_owned(),
                 selection: Some(1),
                 loading: false,
+                dialog: None,
                 blocked: 14,
             }],
             active: Some(9),

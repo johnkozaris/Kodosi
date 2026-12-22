@@ -1,6 +1,6 @@
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, VecDeque},
     os::raw::c_int,
     rc::Rc,
     sync::{
@@ -484,7 +484,13 @@ fn tab_host(tab: i64) -> Option<BrowserHost> {
     with(|engine| engine.browser_of(tab)).flatten()?.host()
 }
 
+struct PendingDialog {
+    dialog: Dialog,
+    callback: JsdialogCallback,
+}
+
 struct Window {
+    dialogs: VecDeque<PendingDialog>,
     shared: Rc<Shared>,
     focus: Focus,
     closing: bool,
@@ -496,7 +502,6 @@ struct Tab {
     opener: Option<i64>,
     ask: Option<i64>,
     ended: Option<Instant>,
-    dialog: Option<JsdialogCallback>,
     target: Option<String>,
     title: String,
     address: String,
@@ -654,6 +659,12 @@ impl Engine {
                     .map(|window| window.shared.sound.selection()),
                 loading: tab.loading,
                 blocked: filters::blocked(*id),
+                dialog: self
+                    .windows
+                    .get(&tab.window)
+                    .and_then(|window| window.dialogs.front())
+                    .filter(|pending| pending.dialog.tab == *id)
+                    .map(|pending| pending.dialog.clone()),
             })
             .collect();
         if !self.link.tabs(tabs) {
@@ -719,7 +730,6 @@ impl Engine {
                         opener,
                         ask,
                         ended: None,
-                        dialog: None,
                         target: None,
                         title: String::new(),
                         address: String::new(),
@@ -786,9 +796,6 @@ impl Engine {
                 end: self.ended(),
             };
         };
-        if tab.dialog.is_some() {
-            self.link.send(&FromEngine::DialogClosed { tab: browser });
-        }
         self.frame_handles.retain(|(tab, _), _| *tab != browser);
         self.frames.retain(|_, (tab, _)| *tab != browser);
         let in_window = |id: &i64| {
@@ -807,6 +814,9 @@ impl Engine {
         let mut changed = false;
         let mut show = None;
         if let Some(window) = self.windows.get_mut(&tab.window) {
+            window
+                .dialogs
+                .retain(|pending| pending.dialog.tab != browser);
             if window.focus.active == Some(browser) {
                 window.focus.active = next;
                 window.shared.sound.retire();
@@ -937,30 +947,46 @@ impl Engine {
         again
     }
 
-    pub(crate) fn dialog_opened(
-        &mut self,
-        browser: i64,
-        dialog: Dialog,
-        callback: JsdialogCallback,
-    ) -> bool {
-        let Some(tab) = self.tabs.get_mut(&browser) else {
+    pub(crate) fn dialog_opened(&mut self, dialog: Dialog, callback: JsdialogCallback) -> bool {
+        let Some(window) = self
+            .tabs
+            .get(&dialog.tab)
+            .and_then(|tab| self.windows.get_mut(&tab.window))
+        else {
             return false;
         };
-        if tab.dialog.is_some() {
+        if window.closing
+            || window
+                .dialogs
+                .iter()
+                .any(|pending| pending.dialog.tab == dialog.tab)
+        {
             return false;
         }
-        tab.dialog = Some(callback);
-        self.link.send(&FromEngine::Dialog {
-            tab: browser,
-            dialog,
-        });
+        // A later tab cannot displace the question someone is already answering.
+        window.dialogs.push_back(PendingDialog { dialog, callback });
+        if window.dialogs.len() == 1 {
+            self.report_soon();
+        }
         true
     }
 
-    pub(crate) fn take_dialog(&mut self, browser: i64) -> Option<JsdialogCallback> {
-        let callback = self.tabs.get_mut(&browser)?.dialog.take()?;
-        self.link.send(&FromEngine::DialogClosed { tab: browser });
-        Some(callback)
+    pub(crate) fn take_dialog(&mut self, tab: i64, id: Option<&str>) -> Option<JsdialogCallback> {
+        let window = self.windows.get_mut(&self.tabs.get(&tab)?.window)?;
+        let index = window
+            .dialogs
+            .iter()
+            .position(|pending| pending.dialog.tab == tab)?;
+        if let Some(id) = id
+            && (index != 0 || window.dialogs[index].dialog.id != id)
+        {
+            return None;
+        }
+        let pending = window.dialogs.remove(index)?;
+        if index == 0 {
+            self.report_soon();
+        }
+        Some(pending.callback)
     }
 
     pub(crate) fn loading(&mut self, browser: i64, loading: bool) {
@@ -1094,7 +1120,12 @@ fn run(command: ToEngine) {
             ask,
         } => new_tab(window, &address, ask),
         ToEngine::CloseTab { tab } => close(with(|engine| engine.browser_of(tab)).flatten()),
-        ToEngine::Dialog { tab, accept, text } => answer_dialog(tab, accept, text.as_deref()),
+        ToEngine::Dialog {
+            tab,
+            id,
+            accept,
+            text,
+        } => answer_dialog(tab, id.as_deref(), accept, text.as_deref()),
         ToEngine::CloseWindow { window } => {
             for browser in with(|engine| engine.close_window(window)).unwrap_or_default() {
                 close(Some(browser));
@@ -1136,6 +1167,7 @@ fn open_window(window: i64, address: &str, size: Size) {
         engine.windows.insert(
             window,
             Window {
+                dialogs: VecDeque::new(),
                 shared: shared.clone(),
                 focus: Focus::default(),
                 closing: false,
@@ -1327,8 +1359,8 @@ fn new_tab(window: i64, address: &str, ask: Option<i64>) {
     }
 }
 
-fn answer_dialog(tab: i64, accept: bool, text: Option<&str>) {
-    if let Some(callback) = with(|engine| engine.take_dialog(tab)).flatten() {
+fn answer_dialog(tab: i64, id: Option<&str>, accept: bool, text: Option<&str>) {
+    if let Some(callback) = with(|engine| engine.take_dialog(tab, id)).flatten() {
         callback.cont(
             c_int::from(accept),
             Some(&CefString::from(text.unwrap_or_default())),

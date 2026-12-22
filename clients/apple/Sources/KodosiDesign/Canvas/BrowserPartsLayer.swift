@@ -6,7 +6,6 @@ struct BrowserPartsLayer: View {
     @Environment(MyNotes.self) private var notes: MyNotes?
     let feed: BrowserFeed
     let ask: CanvasAsk?
-    @State private var typed = ""
     @State private var size = CGSize.zero
     @State private var listSize = CGSize.zero
 
@@ -22,13 +21,14 @@ struct BrowserPartsLayer: View {
                 }
             #endif
             if let dialog = feed.window.dialog {
-                card(dialog).frame(maxWidth: .infinity, maxHeight: .infinity)
+                BrowserPrompt(dialog: dialog, feed: feed)
+                    .id(dialog.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .animation(theme.motion.snappy, value: feed.window.menu)
-        .animation(theme.motion.snappy, value: feed.window.dialog)
-        .onChange(of: feed.window.dialog) { _, dialog in typed = dialog?.text ?? "" }
+        .animation(theme.motion.snappy, value: feed.window.dialog?.id)
     }
 
     #if os(iOS)
@@ -102,11 +102,31 @@ struct BrowserPartsLayer: View {
                 .disabled(!enabled)
         }
     #endif
+}
 
-    private func card(_ dialog: BrowserWindow.Dialog) -> some View {
+private struct BrowserPrompt: View {
+    @Environment(\.theme) private var theme
+    let dialog: BrowserWindow.Dialog
+    let feed: BrowserFeed
+    @State private var typed: String
+
+    init(dialog: BrowserWindow.Dialog, feed: BrowserFeed) {
+        self.dialog = dialog
+        self.feed = feed
+        _typed = State(initialValue: dialog.text)
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: dialog.message).appTextStyle(.body).foregroundStyle(theme.colors.ink)
-                .lineLimit(8).fixedSize(horizontal: false, vertical: true)
+            if !dialog.origin.isEmpty {
+                Text(verbatim: dialog.origin).appTextStyle(.footnote).fontWeight(.semibold)
+                    .foregroundStyle(theme.colors.inkMuted).lineLimit(2).truncationMode(.middle)
+            }
+            SteadyScrollView {
+                Text(verbatim: dialog.message).appTextStyle(.body).foregroundStyle(theme.colors.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 180).fixedSize(horizontal: false, vertical: true)
             if dialog.kind == .prompt {
                 TextField(String(localized: "Answer", bundle: .module), text: $typed)
                     .textFieldStyle(.plain).appTextStyle(.body).padding(.horizontal, 10).frame(height: 30).wellCapsule()
@@ -114,18 +134,18 @@ struct BrowserPartsLayer: View {
             HStack(spacing: 8) {
                 Spacer()
                 if dialog.kind != .alert {
-                    Button { feed.send(.dialog(accept: false, text: nil)) } label: { Text("Cancel", bundle: .module) }
+                    Button { feed.send(.dialog(id: dialog.id, accept: false, text: nil)) } label: { Text("Cancel", bundle: .module) }
                         .buttonStyle(.kodosi(.secondary))
                 }
                 Button {
-                    feed.send(.dialog(accept: true, text: dialog.kind == .prompt ? typed : nil))
+                    feed.send(.dialog(id: dialog.id, accept: true, text: dialog.kind == .prompt ? typed : nil))
                 } label: {
                     Text("OK", bundle: .module)
                 }
                 .buttonStyle(.kodosi(.primary))
             }
         }
-        .padding(16).frame(width: 340)
+        .padding(16).frame(maxWidth: 340)
         .background(RaisedBackground(shape: RoundedRectangle(cornerRadius: Radius.md, style: .continuous), fill: theme.colors.lifted, elevation: .lifted))
         .transition(.scale(scale: 0.96).combined(with: .opacity))
         .accessibilityIdentifier("canvas.browser.dialog")

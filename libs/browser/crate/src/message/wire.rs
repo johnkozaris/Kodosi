@@ -86,6 +86,7 @@ pub(crate) enum Act {
         text: String,
     },
     Dialog {
+        id: String,
         accept: bool,
         #[serde(default)]
         text: Option<String>,

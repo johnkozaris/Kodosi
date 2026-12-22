@@ -13,6 +13,8 @@ mod attach;
 #[cfg(feature = "host")]
 mod browser;
 #[cfg(feature = "host")]
+mod browser_agent;
+#[cfg(feature = "host")]
 mod engine;
 #[cfg(feature = "host")]
 mod files;
@@ -37,13 +39,18 @@ pub(crate) use actor::{
     CanvasHandle, CanvasServices, SavedCanvas, Show, close_left, keep_profiles,
 };
 #[cfg(feature = "host")]
-pub(crate) use browser::{BrowserCommand, answer_alone, answers_alone};
+pub(crate) use browser_agent::{BrowserCommand, answer_alone, answers_alone};
 #[cfg(feature = "host")]
 pub(crate) use files::MOST_PAGE_SOURCE;
 #[cfg(feature = "host")]
 pub(crate) use place::Place;
 #[cfg(feature = "host")]
 pub(crate) use viewers::Viewers;
+
+#[cfg(feature = "host")]
+fn cut(text: &str, most: usize) -> String {
+    text[..text.floor_char_boundary(most)].to_owned()
+}
 
 pub const MOST_ITEMS: usize = 20;
 pub const MOST_FILE_BYTES: u64 = 32 * 1024 * 1024;
@@ -59,7 +66,7 @@ pub const MOST_ARGUMENTS: usize = 512;
 const MOST_TABS: usize = 10;
 const MOST_TITLE: usize = 512;
 const MOST_URL: usize = 512;
-const MOST_KEY: usize = 1024;
+pub(crate) const MOST_KEY: usize = 1024;
 const MOST_NAME: usize = 512;
 const MOST_PROBLEM: usize = 1024;
 const MOST_SIDE: u32 = 4096;

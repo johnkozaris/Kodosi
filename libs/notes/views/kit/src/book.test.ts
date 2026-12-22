@@ -372,6 +372,7 @@ test("removing a note cancels a pending read and ignores its late body", async (
   const leaf = "page:deferred";
   book.take({
     type: "pages",
+    epoch: "original",
     rev: 2,
     categories: [],
     pages: [
@@ -387,7 +388,9 @@ test("removing a note cancels a pending read and ignores its late body", async (
     ],
   });
   const read = book.ensureLoaded(leaf);
-  book.take({ type: "pages", rev: 3, categories: [], pages: [] });
+  book.take({ type: "pages", epoch: "retired", rev: 9, categories: [], pages: [] });
+  expect(book.pages.map((page) => page.id)).toEqual(["deferred"]);
+  book.take({ type: "pages", epoch: "original", rev: 3, categories: [], pages: [] });
   book.take({ type: "leaf", leaf, rev: 1, body: { text: "removed", ink: {}, files: {} } });
   expect(await read).toBe(false);
   expect(book.isLoaded(leaf)).toBe(false);

@@ -41,14 +41,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -178,7 +179,6 @@ fun BrowserScreen(
     val addressFocus = remember { FocusRequester() }
     var addressFocused by remember { mutableStateOf(false) }
     var view by remember(feed) { mutableStateOf<BrowserSurface?>(null) }
-    val dialogText = rememberTextFieldState()
     var explaining by remember { mutableStateOf(false) }
     var signInHelp by remember { mutableStateOf(false) }
     val feedTabs = window.objects("tabs")
@@ -203,7 +203,6 @@ fun BrowserScreen(
     val adblockPaused = adblockEnabled && adblock?.flag("paused") == true
     val activeFeedTab = feedTabs.firstOrNull { it.flag("active") }
     val blockedCount = activeFeedTab?.number("blocked")?.toInt() ?: 0
-    val dialog = window["dialog"] as? JsonObject
     val menu = window["menu"] as? JsonObject
     val selection by feed.files.state.collectAsStateWithLifecycle()
     val chooser = selection.dialog
@@ -239,7 +238,6 @@ fun BrowserScreen(
             model.preferences.browsed(it.string("title").orEmpty(), it.string("address").orEmpty())
         }
     }
-    SideEffect(dialog) { dialogText.setTextAndPlaceCursorAtEnd(dialog?.string("text").orEmpty()) }
     CopiesToClipboard(feed)
     LifecycleResumeEffect(feed, browser.problem) {
         feed.show(browser.problem == null)
@@ -571,33 +569,9 @@ fun BrowserScreen(
             }
         }
     }
-    if (dialog != null) {
-        KodosiDialog(
-            onDismissRequest = { feed.input(fields("kind" to "dialog", "accept" to false)) },
-            title = { Text(stringResource(R.string.browser_dialog)) },
-            text = {
-                Column {
-                    Text(dialog.string("message").orEmpty())
-                    if (dialog.string("kind") == "prompt") KodosiField(dialogText)
-                }
-            },
-            confirmButton = {
-                KodosiTextButton(onClick = {
-                    feed.input(
-                        fields(
-                            "kind" to "dialog",
-                            "accept" to true,
-                            "text" to dialogText.text.toString()
-                        )
-                    )
-                }) { Text(stringResource(R.string.ok)) }
-            },
-            dismissButton = {
-                KodosiTextButton(onClick = {
-                    feed.input(fields("kind" to "dialog", "accept" to false))
-                }) { Text(stringResource(R.string.cancel)) }
-            }
-        )
+    (window["dialog"] as? JsonObject)?.let { dialog ->
+        val id = dialog.string("id") ?: return@let
+        key(id) { BrowserPrompt(id, dialog, feed::input) }
     }
     if (signInHelp) {
         KodosiDialog(
@@ -786,6 +760,30 @@ internal class BrowserSurface(context: Context, private val feed: BrowserFeed) :
         keepStill()
         feed.detach(holder.surface)
     }
+}
+
+@Composable
+private fun BrowserPrompt(id: String, dialog: JsonObject, send: (JsonObject) -> Unit) {
+    val kind = dialog.string("kind")
+    val answer = remember { TextFieldState(dialog.string("text").orEmpty()) }
+    fun reply(accept: Boolean) {
+        val text = if (accept && kind == "prompt") answer.text.toString() else null
+        send(fields("kind" to "dialog", "id" to id, "accept" to accept, "text" to text))
+    }
+    KodosiDialog(
+        onDismissRequest = { reply(kind == "alert") },
+        title = { Text(dialog.string("origin").orEmpty().ifEmpty { stringResource(R.string.browser_dialog) }) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(dialog.string("message").orEmpty())
+                if (kind == "prompt") KodosiField(answer)
+            }
+        },
+        confirmButton = { KodosiTextButton(onClick = { reply(true) }) { Text(stringResource(R.string.ok)) } },
+        dismissButton = {
+            if (kind != "alert") KodosiTextButton(onClick = { reply(false) }) { Text(stringResource(R.string.cancel)) }
+        }
+    )
 }
 
 @Composable

@@ -348,10 +348,15 @@ impl Notes {
             } => self.edit_part(view, leaf, seq, epoch, index, total, part, &mut out)?,
             ToNotes::Pages {
                 view,
+                epoch,
                 base,
                 pages,
                 categories,
-            } => self.list(&view, base, pages, categories, &mut out)?,
+            } => {
+                if epoch == self.epoch {
+                    self.list(&view, base, pages, categories, &mut out)?;
+                }
+            }
             ToNotes::PutFile {
                 view,
                 id,
@@ -1017,46 +1022,39 @@ impl Notes {
             .map(|(_, _, body)| body.clone())
     }
 
-    fn turn_list(
+    // Local edits and incoming sync both arrive here after the list is durable.
+    // Only then can removed bodies and their attachments be retired.
+    fn publish_pages(
         &mut self,
         before: Vec<PageEntry>,
         before_cats: Vec<String>,
-        after: Vec<PageEntry>,
-        after_cats: Vec<String>,
-    ) -> u32 {
+        out: &mut Vec<ToView>,
+    ) -> io::Result<()> {
+        let pages = self.pages();
+        let removed = before
+            .iter()
+            .filter(|page| !pages.iter().any(|kept| kept.id == page.id))
+            .map(|page| format!("page:{}", page.id))
+            .collect::<Vec<_>>();
         let rev = self.rev(PAGES);
-        if !self.past_pages.iter().any(|(at, _, _)| *at == rev) {
-            self.past_pages.push_back((rev, before, before_cats));
-        }
-        self.revs.insert(PAGES.to_owned(), rev + 1);
-        self.past_pages.push_back((rev + 1, after, after_cats));
-        while self.past_pages.len() > MOST_PAST_LISTS {
+        if self.past_pages.len() == MOST_PAST_LISTS {
             self.past_pages.pop_front();
         }
-        rev + 1
-    }
+        self.past_pages.push_back((rev, before, before_cats));
+        self.revs.insert(PAGES.to_owned(), rev + 1);
+        out.push(ToView::Pages {
+            epoch: self.epoch.clone(),
+            rev: rev + 1,
+            pages,
+            categories: self.categories(),
+        });
 
-    fn list_at(&self, rev: u32) -> Option<(Vec<PageEntry>, Vec<String>)> {
-        if rev == self.rev(PAGES) {
-            return Some((self.pages(), self.categories()));
-        }
-        self.past_pages
-            .iter()
-            .find(|(at, _, _)| *at == rev)
-            .map(|(_, pages, cats)| (pages.clone(), cats.clone()))
-    }
-
-    fn forget(&mut self, before: &[PageEntry], after: &[PageEntry]) -> io::Result<()> {
-        let mut dropped_files = Vec::new();
-        for gone in before
-            .iter()
-            .filter(|page| !after.iter().any(|kept| kept.id == page.id))
-        {
-            let leaf = format!("page:{}", gone.id);
-            dropped_files.extend(self.current_body(&leaf)?.files.into_keys());
+        let mut files = Vec::new();
+        for leaf in removed {
+            files.extend(self.current_body(&leaf)?.files.into_keys());
             self.put(&leaf, Body::default())?;
         }
-        self.reclaim_files(&dropped_files)
+        self.reclaim_files(&files)
     }
 
     fn edit_base(&self, view: &str, leaf: &str, edit: &Edit) -> Option<Body> {
@@ -1674,102 +1672,72 @@ impl Notes {
         categories: Option<Vec<String>>,
         out: &mut Vec<ToView>,
     ) -> io::Result<()> {
+        let clean = |text: &str, limit| {
+            text.chars()
+                .filter(|ch| !ch.is_control())
+                .take(limit)
+                .collect()
+        };
         let mut seen = BTreeSet::new();
         pages.retain(|page| book::is_id(&page.id) && seen.insert(page.id.clone()));
         for page in &mut pages {
-            page.name = page
-                .name
-                .chars()
-                .filter(|character| !character.is_control())
-                .take(MOST_NAME_CHARS)
-                .collect();
-            page.category = page
-                .category
-                .trim()
-                .chars()
-                .filter(|character| !character.is_control())
-                .take(MOST_CATEGORY_CHARS)
-                .collect();
+            page.name = clean(&page.name, MOST_NAME_CHARS);
+            page.category = clean(page.category.trim(), MOST_CATEGORY_CHARS);
         }
         let now = self.pages();
         let now_cats = self.categories();
-        let (was, was_cats) = self
-            .views
-            .contains(view)
-            .then(|| self.list_at(base))
-            .flatten()
-            .unwrap_or_default();
-        let mut merged = merge::pages(&was, &pages, &now);
+        let (was, was_cats) = if !self.views.contains(view) {
+            (&[][..], &[][..])
+        } else if base == self.rev(PAGES) {
+            (now.as_slice(), now_cats.as_slice())
+        } else {
+            self.past_pages
+                .iter()
+                .find(|(rev, _, _)| *rev == base)
+                .map(|(_, pages, cats)| (pages.as_slice(), cats.as_slice()))
+                .unwrap_or_default()
+        };
+        let mut merged = merge::pages(was, &pages, &now);
         if merged.len() > MOST_PAGES.max(now.len()) {
             merged.clone_from(&now);
         }
         let cat_cap = now_cats.len().max(MOST_CATEGORIES);
-        let clean_cats = categories.map(|cats| {
-            let mut dedup = Vec::new();
-            for raw in cats {
-                let c: String = raw
-                    .trim()
-                    .chars()
-                    .filter(|ch| !ch.is_control())
-                    .take(MOST_CATEGORY_CHARS)
-                    .collect();
-                if !c.is_empty() && !dedup.contains(&c) && dedup.len() < cat_cap {
-                    dedup.push(c);
+        let mut merged_cats = if let Some(categories) = categories {
+            let mut mine = Vec::new();
+            for category in categories {
+                let name: String = clean(category.trim(), MOST_CATEGORY_CHARS);
+                if !name.is_empty() && !mine.contains(&name) {
+                    mine.push(name);
+                    if mine.len() == cat_cap {
+                        break;
+                    }
                 }
             }
-            dedup
-        });
-        let mut merged_cats = match clean_cats {
-            Some(mine_cats) => merge::categories(&was_cats, &mine_cats, &now_cats),
-            None => now_cats.clone(),
+            merge::categories(was_cats, &mine, &now_cats)
+        } else {
+            now_cats.clone()
         };
-        if merged_cats.len() > cat_cap {
-            merged_cats.truncate(cat_cap);
-        }
-        let candidate = Unit::Pages {
-            pages: merged.clone(),
-            categories: merged_cats.clone(),
-        };
-        if !candidate.fits_edit(
-            self.units.get(PAGES).map(|r| &r.local),
-            MOST_UNIT_BYTES,
-            || subsequence(&now, &merged) && subsequence(&now_cats, &merged_cats),
-        ) {
-            merged.clone_from(&now);
-            merged_cats.clone_from(&now_cats);
-        }
-        self.forget(&now, &merged)?;
-        self.set_pages(merged, merged_cats, out)
-    }
-
-    fn set_pages(
-        &mut self,
-        pages: Vec<PageEntry>,
-        categories: Vec<String>,
-        out: &mut Vec<ToView>,
-    ) -> io::Result<()> {
-        let before = self.pages();
-        let before_cats = self.categories();
-        if pages != before || categories != before_cats {
-            let next = self.units.get(PAGES).cloned().unwrap_or_else(|| {
-                Replica::new(Unit::Pages {
-                    pages: Vec::new(),
-                    categories: Vec::new(),
-                })
-            });
+        merged_cats.truncate(cat_cap);
+        if merged != now || merged_cats != now_cats {
             let local = Unit::Pages {
-                pages: pages.clone(),
-                categories: categories.clone(),
+                pages: merged,
+                categories: merged_cats,
             };
-            self.write_local(PAGES.to_owned(), next, local)?;
+            let current = self.units.get(PAGES);
+            if local.fits_edit(current.map(|r| &r.local), MOST_UNIT_BYTES, || {
+                matches!(&local, Unit::Pages { pages, categories }
+                    if subsequence(&now, pages) && subsequence(&now_cats, categories))
+            }) {
+                let next = current.cloned().unwrap_or_else(|| {
+                    Replica::new(Unit::Pages {
+                        pages: Vec::new(),
+                        categories: Vec::new(),
+                    })
+                });
+                self.write_local(PAGES.to_owned(), next, local)?;
+            }
         }
-        let rev = self.turn_list(before, before_cats, pages.clone(), categories.clone());
-        out.push(ToView::Pages {
-            rev,
-            pages,
-            categories,
-        });
-        Ok(())
+        self.publish_pages(now, now_cats, out)
     }
 
     fn carry(&mut self, today: &str, out: &mut Vec<ToView>) -> io::Result<()> {
@@ -1884,18 +1852,7 @@ impl Notes {
                 },
                 Unit::Pages { pages, categories },
             ) if before != pages || before_cats != categories => {
-                let rev = self.turn_list(
-                    before.clone(),
-                    before_cats.clone(),
-                    pages.clone(),
-                    categories.clone(),
-                );
-                out.push(ToView::Pages {
-                    rev,
-                    pages: pages.clone(),
-                    categories: categories.clone(),
-                });
-                self.forget(before, pages)?;
+                self.publish_pages(before.clone(), before_cats.clone(), out)?;
             }
             (Unit::Page { body: before }, Unit::Page { body }) if before != body => {
                 let rev = self.turn(unit, before.clone(), body.clone());
@@ -2052,6 +2009,7 @@ mod tests {
     fn list(notes: &mut Notes, view: &str, base: u32, ids: &[&str]) {
         let message = ToNotes::Pages {
             view: view.to_owned(),
+            epoch: notes.epoch.clone(),
             base,
             pages: ids
                 .iter()
@@ -2921,6 +2879,31 @@ mod tests {
             &fewer.iter().map(String::as_str).collect::<Vec<_>>(),
         );
         assert_eq!(synced.pages().len(), 139);
+    }
+
+    #[test]
+    fn a_failed_removal_and_its_late_retry_leave_the_note_intact() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut notes = Notes::open(folder.path()).unwrap();
+        open(&mut notes, "v", "2026-11-28");
+        list(&mut notes, "v", 1, &["ideas"]);
+        edit(&mut notes, "v", "page:ideas", 1, "words");
+        let mut notes = Notes::open(folder.path()).unwrap();
+        open(&mut notes, "v", "2026-11-28");
+        let remove = serde_json::json!({
+            "type": "pages", "view": "v", "epoch": notes.epoch, "base": notes.rev(PAGES), "pages": []
+        }).to_string();
+        let blocked = folder.path().join("pages.new");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(notes.frame(&remove).is_err());
+        assert_eq!(text(&notes, "page:ideas"), "words");
+        std::fs::remove_dir(blocked).unwrap();
+
+        let mut reopened = Notes::open(folder.path()).unwrap();
+        open(&mut reopened, "v", "2026-11-28");
+        assert!(!reopened.frame(&remove).unwrap().changed);
+        assert_eq!(reopened.pages()[0].id, "ideas");
+        assert_eq!(text(&reopened, "page:ideas"), "words");
     }
 
     #[test]

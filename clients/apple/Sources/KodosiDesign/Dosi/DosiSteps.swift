@@ -83,101 +83,45 @@ struct DosiWork: View {
     @State private var filesOpen = false
     @State private var attention: String?
 
-    private var tools: [(DosiItem, DosiTool)] {
-        items.compactMap { item in
-            if case let .tool(tool) = item.body {
-                return (item, tool)
+    private let work: DosiRowPlan.Work
+    private let marks: [DosiTool]
+    private let touched: [DosiTarget]
+    private let changed: [(DosiItem, DosiTool)]
+    private var tools: [(DosiItem, DosiTool)] = []
+    private var decisions: [(DosiItem, DosiQuestion)] = []
+    private var reasoningTexts: [String] = []
+    private var rail: [DosiItem] = []
+
+    init(items: [DosiItem], work: DosiRowPlan.Work, hold: @escaping () -> Void) {
+        self.items = items
+        self.work = work
+        self.hold = hold
+        // The offsets refer to this whole row, including reasoning and answers.
+        func selected(_ offsets: [Int]) -> [(DosiItem, DosiTool)] {
+            offsets.compactMap { index in
+                guard items.indices.contains(index), case let .tool(tool) = items[index].body else { return nil }
+                return (items[index], tool)
             }
-            return nil
         }
-    }
-
-    private var reasoningTexts: [String] {
-        items.compactMap { item in
-            if case let .reasoning(text, _, _) = item.body, !text.isEmpty {
-                return text
-            }
-            return nil
-        }
-    }
-
-    private var answeredQuestions: [(DosiItem, DosiQuestion)] {
-        items.compactMap { item in
-            if case let .question(q) = item.body, q.answer != nil {
-                return (item, q)
-            }
-            return nil
-        }
-    }
-
-    private var fileEdits: [(DosiItem, DosiTool)] {
-        tools.filter { [.edit, .write].contains($0.1.action) && $0.1.target?.kind == .file }
-    }
-
-    private var railItems: [DosiItem] {
-        items.filter { item in
+        marks = selected(work.marks).map(\.1)
+        touched = selected(work.touched).compactMap(\.1.target)
+        changed = selected(work.edits)
+        for item in items {
             switch item.body {
-            case .tool, .text, .question: true
-            default: false
-            }
-        }
-    }
-
-    private var touchedTargets: [DosiTarget] {
-        var seen: [DosiTarget] = []
-        for (_, tool) in tools {
-            guard let target = tool.target, [.terminal, .project].contains(target.kind),
-                  !seen.contains(target) else { continue }
-            seen.append(target)
-        }
-        return seen
-    }
-
-    private var marks: [DosiTool] {
-        let hasTerminal = tools.contains { $0.1.target?.kind == .terminal }
-        let hasProject = tools.contains { $0.1.target?.kind == .project }
-        var seen: [DosiTarget?] = []
-        var picked: [DosiTool] = []
-        for (_, tool) in tools where tool.target != nil {
-            guard let kind = tool.target?.kind, [.terminal, .terminals, .project, .projects, .agent].contains(kind) else { continue }
-            if kind == .terminals, hasTerminal {
+            case let .tool(tool): tools.append((item, tool))
+            case let .question(question): decisions.append((item, question))
+            case let .reasoning(text, _, _):
+                reasoningTexts.append(text)
                 continue
+            case .text: break
+            default: continue
             }
-            if kind == .projects, hasProject {
-                continue
-            }
-            guard !seen.contains(tool.target), picked.count < 4 else { continue }
-            seen.append(tool.target)
-            picked.append(tool)
+            rail.append(item)
         }
-        return picked
-    }
-
-    private var seconds: Int {
-        let reported = items.reduce(0) { sum, item in
-            if case let .reasoning(_, _, s) = item.body {
-                return sum + (s ?? 0)
-            }
-            return sum
-        }
-        if reported > 0 {
-            return reported
-        }
-        guard let first = items.first?.at, let last = items.last?.at, last > first else { return 0 }
-        let span = Int((last - first) / 1000)
-        return span >= 1 ? span : 0
     }
 
     var body: some View {
-        let tools = tools
-        let running = tools.contains { $0.1.status == .running }
-        let failedCount = tools.count(where: { $0.1.status == .failed })
-        let decisions = answeredQuestions
-        let changed = fileEdits
-        let touched = touchedTargets
-        let rail = railItems
-        let secs = seconds
-        let hasChips = failedCount > 0 || !reasoningTexts.isEmpty || !touched.isEmpty || !decisions.isEmpty || !changed.isEmpty
+        let hasChips = work.failed > 0 || !reasoningTexts.isEmpty || !touched.isEmpty || !decisions.isEmpty || !changed.isEmpty
         let showRail = !hasChips || railOpen
 
         VStack(alignment: .leading, spacing: 6) {
@@ -201,7 +145,7 @@ struct DosiWork: View {
                             }
                         }
                     }
-                    if running {
+                    if work.running {
                         Spinner(size: 10)
                         Text(DosiWords.summary(tools.map(\.1)))
                             .appTextStyle(.footnote)
@@ -213,17 +157,17 @@ struct DosiWork: View {
                             .foregroundStyle(theme.colors.inkMuted)
                             .lineLimit(1)
                     }
-                    if failedCount > 0 {
+                    if work.failed > 0 {
                         HStack(spacing: 4) {
                             Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
-                            Text("\(failedCount) failed", bundle: .module)
+                            Text("\(work.failed) failed", bundle: .module)
                                 .appTextStyle(.footnote)
                                 .foregroundStyle(theme.colors.caution)
                         }
                         .fixedSize()
                     }
-                    if !running, secs > 0 {
-                        Text(verbatim: "\(secs)s")
+                    if !work.running, work.seconds > 0 {
+                        Text(verbatim: "\(work.seconds)s")
                             .appTextStyle(.footnote)
                             .foregroundStyle(theme.colors.inkFaint)
                             .fixedSize()
@@ -241,14 +185,14 @@ struct DosiWork: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if hasChips {
                         FlowLayout(spacing: 5) {
-                            if failedCount > 0 {
+                            if work.failed > 0 {
                                 TrailChip(active: false, caution: true) {
                                     hold()
                                     attention = tools.first { $0.1.status == .failed }?.0.id
                                     railOpen = true
                                 } label: {
                                     Circle().fill(theme.colors.caution).frame(width: 6, height: 6)
-                                    Text("\(failedCount) failed", bundle: .module)
+                                    Text("\(work.failed) failed", bundle: .module)
                                 }
                             }
                             if !reasoningTexts.isEmpty {
@@ -409,11 +353,8 @@ struct DosiStepLine: View {
     @State private var open = false
 
     private func openable(_ tool: DosiTool) -> Bool {
-        if tool.showsOnCanvas, tool.target?.kind == .file {
-            return place.dosi.canvas(showing: tool, on: computer) != nil
-        }
         if tool.showsOnCanvas {
-            return true
+            return place.dosi.canvas(showing: tool, on: computer) != nil
         }
         switch tool.target?.kind {
         case .terminal, .project, .terminals, .url:

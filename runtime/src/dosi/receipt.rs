@@ -1,6 +1,9 @@
+use std::path::{Component, Path};
+
 use serde_json::Value;
 
-use super::{DosiAction, DosiTarget, DosiTargetKind};
+use super::{CanvasTarget, DosiAction, DosiTarget, DosiTargetKind};
+use crate::canvas::{BROWSER_PIPE, MOST_KEY, SCREEN_PIPE};
 
 const MAX_TEXT: usize = 400;
 
@@ -16,7 +19,7 @@ pub(super) enum Shown {
     Hidden,
 }
 
-pub(super) fn of(name: &str, input: &Value) -> Shown {
+pub(super) fn of(folder: &Path, name: &str, input: &Value) -> Shown {
     let field = |key: &str| input.get(key).and_then(Value::as_str).map(str::to_owned);
     let receipt = |action, kind, value: Option<String>, text: Option<String>| {
         Shown::Receipt(Receipt {
@@ -28,7 +31,7 @@ pub(super) fn of(name: &str, input: &Value) -> Shown {
     match name {
         "Bash" | "shell" | "bash" | "powershell" => field("command").map_or_else(
             || receipt(DosiAction::Run, DosiTargetKind::Command, None, None),
-            |command| command_receipt(&command, field("description")),
+            |command| command_receipt(folder, &command, field("description")),
         ),
         "Read" | "view" => receipt(
             DosiAction::Read,
@@ -131,6 +134,7 @@ fn target(kind: DosiTargetKind, value: &str) -> DosiTarget {
     DosiTarget {
         kind,
         value: short(value),
+        canvas: None,
     }
 }
 
@@ -142,7 +146,7 @@ fn short(text: &str) -> String {
     format!("{}…", &line[..line.floor_char_boundary(MAX_TEXT)])
 }
 
-pub(super) fn command_receipt(command: &str, description: Option<String>) -> Shown {
+pub(super) fn command_receipt(folder: &Path, command: &str, description: Option<String>) -> Shown {
     let words = words(command);
     let start = words.iter().position(|word| {
         word.rsplit(['/', '\\'])
@@ -151,7 +155,7 @@ pub(super) fn command_receipt(command: &str, description: Option<String>) -> Sho
     });
     if let Some(start) = start
         && words[..start].iter().all(|word| is_assignment(word))
-        && let Some(shown) = kodosi(&words[start + 1..])
+        && let Some(shown) = kodosi(folder, &words[start + 1..])
     {
         return shown;
     }
@@ -171,7 +175,7 @@ fn is_assignment(word: &str) -> bool {
     })
 }
 
-fn kodosi(words: &[String]) -> Option<Shown> {
+fn kodosi(folder: &Path, words: &[String]) -> Option<Shown> {
     let start = words.iter().position(|word| word != "--json")?;
     let (group, arguments) = words[start..].split_first()?;
     if group == "browser" {
@@ -186,7 +190,7 @@ fn kodosi(words: &[String]) -> Option<Shown> {
         "session" => session(rest),
         "project" => project(rest),
         "agent" => Some(simple(DosiAction::Look, DosiTargetKind::Agent, None, None)),
-        "show" => canvas(rest),
+        "show" => canvas(folder, rest),
         "doc" => document(rest),
         "dosi" => dosi(rest),
         _ => None,
@@ -207,20 +211,50 @@ fn dosi(words: &[&str]) -> Option<Shown> {
     }
 }
 
-fn canvas(words: &[&str]) -> Option<Shown> {
-    let shown = *words.first()?;
-    let (kind, value) = match shown {
-        "browser" | "screen" | "window" => (DosiTargetKind::Tool, shown),
-        address if crate::canvas::is_address(address) => (DosiTargetKind::Url, address),
-        path => (DosiTargetKind::File, path),
-    };
-    Some(simple(DosiAction::Show, kind, Some(value), None))
+fn show(kind: DosiTargetKind, value: &str, key: &str) -> Shown {
+    let mut target = target(kind, value);
+    target.canvas = Some(CanvasTarget {
+        key: key.to_owned(),
+        device: None,
+    });
+    Shown::Receipt(Receipt {
+        action: DosiAction::Show,
+        target: Some(target),
+        text: None,
+    })
+}
+
+fn canvas(folder: &Path, words: &[&str]) -> Option<Shown> {
+    let value = *words.first()?;
+    Some(match value {
+        "browser" => show(DosiTargetKind::Tool, value, BROWSER_PIPE),
+        "screen" | "window" => show(DosiTargetKind::Tool, value, SCREEN_PIPE),
+        address if crate::canvas::is_address(address) => {
+            show(DosiTargetKind::Url, value, BROWSER_PIPE)
+        }
+        path => {
+            // Resolve on the provider's host. A viewer can use different path separators.
+            let path = Path::new(path);
+            if path.components().any(|part| part == Component::ParentDir) {
+                return None;
+            }
+            let key = folder
+                .join(path)
+                .components()
+                .collect::<std::path::PathBuf>();
+            show(
+                DosiTargetKind::File,
+                value,
+                key.to_str().filter(|key| key.len() <= MOST_KEY)?,
+            )
+        }
+    })
 }
 
 fn browser(words: &[String]) -> Shown {
     let command = crate::canvas::BrowserCommand::parse(words);
     if let Some(site) = command.opened() {
-        return simple(DosiAction::Show, DosiTargetKind::Url, Some(&site), None);
+        return show(DosiTargetKind::Url, &site, BROWSER_PIPE);
     }
     let words = command.words();
     simple(
@@ -259,10 +293,7 @@ fn simple(
 ) -> Shown {
     Shown::Receipt(Receipt {
         action,
-        target: Some(DosiTarget {
-            kind,
-            value: value.map_or_default(short),
-        }),
+        target: Some(target(kind, value.unwrap_or_default())),
         text: text.map(|text| short(&text)),
     })
 }

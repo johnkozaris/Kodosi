@@ -12,9 +12,8 @@ use uuid::Uuid;
 
 use super::{
     AGENTS, DosiAgent, DosiBody, DosiComputer, DosiFound, DosiInstructions, DosiItem, DosiLive,
-    DosiLiveItem, DosiPage, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone,
-    DosiToolStatus, DosiVoice, MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES,
-    TOKEN_VARIABLE, WorkspaceEdit,
+    DosiLiveItem, DosiPage, DosiQueued, DosiRecord, DosiSnapshot, DosiState, DosiTone, DosiVoice,
+    MAX_INSTRUCTIONS_BYTES, MAX_MEMORY_BYTES, MAX_MEMORY_LINES, TOKEN_VARIABLE, WorkspaceEdit,
     adapters::{Adapter, Choice, Event},
     chat::{Account, Chat, Heard, Message, Output},
     check_memory, context, conversation, expression, folder, live, memory_lines,
@@ -1315,13 +1314,7 @@ impl Engine {
                         tracing::warn!(%error, "Dosi's memory was not queued");
                     }
                 }
-                Heard::ConversationReplaced => {
-                    if self.phase != Phase::Idle {
-                        self.end_process();
-                        self.phase = Phase::Idle;
-                        self.preparing = None;
-                    }
-                }
+                Heard::ConversationReplaced => self.replaced(out),
                 Heard::Stopped(turn) => {
                     let running = self
                         .chat
@@ -1457,7 +1450,7 @@ impl Engine {
     }
 
     fn event(&mut self, event: Event, out: &mut Output) {
-        match event {
+        let item = match event {
             Event::Conversation(id) => {
                 let Some(key) = self.process.as_ref().map(|running| running.key.clone()) else {
                     return;
@@ -1472,11 +1465,13 @@ impl Engine {
                     known.native_conversation_id = Some(id);
                     self.save();
                 }
+                return;
             }
             Event::SessionMissing => {
                 if let Some(running) = self.process.take() {
                     self.session_missing(running, out);
                 }
+                return;
             }
             Event::Reply(line) => {
                 if let Some(running) = &self.process
@@ -1484,45 +1479,50 @@ impl Engine {
                 {
                     self.finish(true, None, out);
                 }
+                return;
             }
-            Event::TurnEnd { failed, message } => self.finish(failed, message, out),
-            event => {
-                if self.phase == Phase::Idle {
-                    return;
+            Event::TurnEnd { failed, message } => return self.finish(failed, message, out),
+            _ if self.phase == Phase::Idle => return,
+            Event::TextDelta { block, text } => return self.stream(&block, text, false),
+            Event::ReasoningDelta { block, text } => return self.stream(&block, text, true),
+            Event::TextDone { block, text } => self
+                .chat
+                .conversation_mut()
+                .and_then(|chat| chat.text_done(&block, text)),
+            Event::ReasoningDone { block, text } => self
+                .chat
+                .conversation_mut()
+                .and_then(|chat| chat.reasoning_done(&block, &text)),
+            Event::ToolStart { id, name, input } => {
+                self.turn_ran_tool = true;
+                if let Some(chat) = self.chat.conversation_mut()
+                    && let Some(item) =
+                        chat.tool_start(id, super::receipt::of(&self.folder, &name, &input))
+                {
+                    out.item(&item);
                 }
-                if matches!(event, Event::ToolStart { .. }) {
-                    self.turn_ran_tool = true;
-                }
-                let Some(applied) = self
-                    .chat
-                    .conversation_mut()
-                    .and_then(|conversation| conversation.apply(event))
-                else {
-                    return;
-                };
-                let item = match applied {
-                    conversation::Applied::Live(id) => {
-                        self.mark(id);
-                        return;
-                    }
-                    conversation::Applied::Item(item) => item,
-                };
-                self.dirty.retain(|id| *id != item.id);
-                out.item(&item);
-                if !matches!(
-                    item.body,
-                    DosiBody::Tool {
-                        status: DosiToolStatus::Running,
-                        ..
-                    }
-                ) {
-                    self.chat.write(item, out);
-                }
+                return;
             }
+            Event::ToolEnd { id, failed, output } => self
+                .chat
+                .conversation_mut()
+                .and_then(|chat| chat.tool_end(&id, failed, &output)),
+        };
+        if let Some(item) = item {
+            self.dirty.retain(|id| *id != item.id);
+            out.item(&item);
+            self.chat.write(item, out);
         }
     }
 
-    fn mark(&mut self, id: String) {
+    fn stream(&mut self, block: &str, text: String, reasoning: bool) {
+        let Some(id) = self
+            .chat
+            .conversation_mut()
+            .and_then(|chat| chat.stream(block, text, reasoning))
+        else {
+            return;
+        };
         if self.dirty.contains(&id) {
             return;
         }
@@ -1836,9 +1836,14 @@ impl Engine {
 
     pub(crate) fn renew(&mut self, out: &mut Output) -> Result<()> {
         self.chat.renew(out)?;
-        self.queue.clear();
-        self.quiet();
+        self.replaced(out);
         Ok(())
+    }
+
+    fn replaced(&mut self, out: &mut Output) {
+        self.quiet();
+        self.chat
+            .fail_queued(self.queue.drain(..).map(|(message, _)| message), out);
     }
 
     pub(crate) fn turn(&mut self, on: bool, out: &mut Output) {

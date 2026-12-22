@@ -10,10 +10,10 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
-import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.clippedUtf8
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -22,7 +22,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 internal object SentFiles {
-    val MOST_BYTES: Long by lazy { NativeRuntime.fileMaxBytes() }
+    private val MOST_BYTES: Long by lazy { NativeRuntime.fileMaxBytes() }
 
     val MOST_PASTED: Int by lazy { NativeRuntime.pasteFiles() }
 
@@ -45,10 +45,8 @@ internal object SentFiles {
             PackageManager.PERMISSION_GRANTED
     }
 
-    fun folder(context: Context) = File(context.cacheDir, "sent-files")
-
     fun keep(context: Context): File = synchronized(this) {
-        val folder = folder(context)
+        val folder = File(context.cacheDir, "sent-files")
         if (!cleared) {
             folder.deleteRecursively()
             cleared = true
@@ -59,26 +57,29 @@ internal object SentFiles {
 
     private var cleared = false
 
-    suspend fun copy(
-        context: Context,
-        uri: Uri,
-        most: Long = MOST_BYTES,
-        refusal: String = context.getString(R.string.file_too_large, MOST_BYTES shr 20)
-    ): File {
-        val folder = File(folder(context), UuidV7.generate())
+    suspend fun <T> stage(context: Context, prepare: suspend (File) -> T): T {
+        var staged: File? = null
         try {
             return withContext(Dispatchers.IO) {
-                keep(context)
-                copyInto(context, uri, folder, most, refusal)
+                val folder = Files.createTempDirectory(keep(context).toPath(), "stage-").toFile()
+                staged = folder
+                prepare(folder)
             }
         } catch (failure: Exception) {
-            withContext(NonCancellable + Dispatchers.IO) { folder.deleteRecursively() }
+            withContext(NonCancellable + Dispatchers.IO) { staged?.deleteRecursively() }
             if (failure is RuntimeFailure || failure is CancellationException) throw failure
             throw RuntimeFailure(context.getString(R.string.file_unreadable))
         }
     }
 
-    private suspend fun copyInto(context: Context, uri: Uri, folder: File, most: Long, refusal: String): File {
+    suspend fun copy(context: Context, uri: Uri): File = copy(context, uri) { it }
+
+    suspend fun <T> copy(
+        context: Context,
+        uri: Uri,
+        refusal: String = context.getString(R.string.file_too_large, MOST_BYTES shr 20),
+        prepare: (File) -> T
+    ): T = stage(context) { folder ->
         val resolver = context.contentResolver
         val metadata = try {
             resolver.query(uri, SHOWN, null, null, null)?.use { cursor ->
@@ -93,9 +94,8 @@ internal object SentFiles {
             null
         }
         val (shown, size) = metadata ?: (null to null)
-        if (size != null && size > most) throw RuntimeFailure(refusal)
+        if (size != null && size > MOST_BYTES) throw RuntimeFailure(refusal)
         val file = File(folder, fileName(shown) { resolver.getType(uri) })
-        folder.mkdir()
         val input = resolver.openInputStream(uri) ?: throw IOException("$uri has no content")
         input.use { from ->
             file.outputStream().use { to ->
@@ -106,12 +106,13 @@ internal object SentFiles {
                     val read = from.read(buffer)
                     if (read < 0) break
                     copied += read
-                    if (copied > most) throw RuntimeFailure(refusal)
+                    if (copied > MOST_BYTES) throw RuntimeFailure(refusal)
                     to.write(buffer, 0, read)
                 }
+                if (size != null && copied < size) throw IOException()
             }
         }
-        return file
+        prepare(file)
     }
 
     suspend fun <T> withCopy(context: Context, uri: Uri, use: suspend (File) -> T): T {
@@ -123,8 +124,15 @@ internal object SentFiles {
         }
     }
 
-    suspend fun discard(file: File) {
-        withContext(NonCancellable + Dispatchers.IO) { file.parentFile?.deleteRecursively() }
+    suspend fun discard(file: File) = discard(listOf(file))
+
+    suspend fun discard(files: List<File>) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            for (file in files) {
+                file.delete()
+                file.parentFile?.delete()
+            }
+        }
     }
 
     private fun fileName(shown: String?, type: () -> String?): String {

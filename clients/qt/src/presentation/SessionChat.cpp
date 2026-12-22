@@ -399,7 +399,7 @@ void SessionChat::pick(quint32 version, int index, const QStringList& values)
 
 QString SessionChat::draft() const
 {
-    return acceptsWords() ? m_replies.at(m_current).words : m_draft;
+    return acceptsWords() ? m_replies.at(m_current).words : m_draft.text;
 }
 
 void SessionChat::setDraft(const QString& draft)
@@ -408,19 +408,34 @@ void SessionChat::setDraft(const QString& draft)
     if (this->draft() == draft)
         return;
     if (!acceptsWords()) {
-        changeDraft(draft, false);
+        changeDraft({ draft });
         return;
     }
     m_replies[m_current].words = draft;
     emit draftChanged();
 }
 
-void SessionChat::changeDraft(const QString& draft, bool literal, bool save)
+// Only direct typing can turn a leading slash into a command.
+SessionChat::Draft SessionChat::Draft::inserted(const QString& words)
 {
-    if (m_draft == draft && m_literalDraft == literal)
+    return { words, words.trimmed().startsWith(u'/') };
+}
+
+SessionChat::Draft SessionChat::Draft::stored(const QJsonObject& value)
+{
+    return { value.value(QStringLiteral("text")).toString(), value.value(QStringLiteral("literal")).toBool() };
+}
+
+QJsonObject SessionChat::Draft::json() const
+{
+    return { { QStringLiteral("text"), text }, { QStringLiteral("literal"), literal } };
+}
+
+void SessionChat::changeDraft(Draft draft, bool save)
+{
+    if (m_draft == draft)
         return;
-    m_draft = draft;
-    m_literalDraft = literal;
+    m_draft = std::move(draft);
     m_message.clear();
     if (save)
         saveDraft();
@@ -429,8 +444,7 @@ void SessionChat::changeDraft(const QString& draft, bool literal, bool save)
 
 void SessionChat::saveDraft()
 {
-    const QJsonObject draft { { QStringLiteral("text"), m_draft }, { QStringLiteral("literal"), m_literalDraft } };
-    storeDraft(m_draftKey, QStringLiteral("chat.saveDraft"), { { QStringLiteral("draft"), draft } });
+    storeDraft(m_draftKey, QStringLiteral("chat.saveDraft"), { { QStringLiteral("draft"), m_draft.json() } });
 }
 
 void SessionChat::storeDraft(const QString& key, const QString& operation, QJsonObject fields)
@@ -466,26 +480,20 @@ void SessionChat::followDraft()
     if (key == m_draftKey)
         return;
     const auto stored = std::exchange(m_storedDraft, {});
-    const auto kept = text(stored, "key") == key ? stored.value(QStringLiteral("draft")).toObject() : QJsonObject {};
-    const auto keptText = text(kept, "text");
-    const bool keptLiteral = kept.value(QStringLiteral("literal")).toBool();
-    auto next = keptText;
-    bool literal = keptLiteral;
-    if (m_draftKey.isEmpty() && !m_draft.isEmpty()) {
-        // What was begun before the chat knew its conversation joins the unsent message of that conversation.
-        next = joined(keptText, m_draft);
-        literal = keptText.isEmpty() ? m_literalDraft : next.trimmed().startsWith(u'/');
-    }
+    const auto kept = text(stored, "key") == key ? Draft::stored(stored.value(QStringLiteral("draft")).toObject()) : Draft {};
+    auto next = kept;
+    // What was begun before the chat knew its conversation joins the unsent message of that conversation.
+    if (m_draftKey.isEmpty() && !m_draft.text.isEmpty())
+        next = kept.text.isEmpty() ? m_draft : Draft::inserted(joined(kept.text, m_draft.text));
     m_draftKey = key;
-    changeDraft(next, literal, false);
-    if (next != keptText || literal != keptLiteral)
+    changeDraft(next, false);
+    if (next != kept)
         saveDraft();
 }
 
 void SessionChat::write(const QString& words, bool replace)
 {
-    const auto next = replace ? words : joined(m_draft, words);
-    changeDraft(next, next.trimmed().startsWith(u'/'));
+    changeDraft(Draft::inserted(replace ? words : joined(m_draft.text, words)));
 }
 
 void SessionChat::watch(bool shown)
@@ -558,8 +566,7 @@ bool SessionChat::submit()
         return false;
     if (asking())
         return !words.isEmpty() && sendAnswer({ { QStringLiteral("kind"), QStringLiteral("deny") }, { QStringLiteral("text"), words } });
-    if ((words.isEmpty() && m_pictures.isEmpty() && m_files.isEmpty()) || !m_waiting.isEmpty() || !m_documents
-        || m_pipe.isEmpty())
+    if ((words.isEmpty() && !attached()) || preparing() || !m_documents || m_pipe.isEmpty())
         return false;
     QStringList pictures;
     for (const auto& picture : std::as_const(m_pictures))
@@ -572,7 +579,7 @@ bool SessionChat::submit()
         m_message = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
     const QJsonObject message { { QStringLiteral("type"), QStringLiteral("chat.send") }, { QStringLiteral("requestId"), request },
         { QStringLiteral("destination"), m_chat->destination },
-        { QStringLiteral("literal"), m_literalDraft },
+        { QStringLiteral("literal"), m_draft.literal },
         { QStringLiteral("pipe"), m_documents->connection(m_pipe) }, { QStringLiteral("messageId"), m_message }, { QStringLiteral("text"), words },
         { QStringLiteral("pictures"), QJsonArray::fromStringList(pictures) }, { QStringLiteral("files"), QJsonArray::fromStringList(files) } };
     if (const auto sent = m_documents->commands().send(QJsonDocument(message).toJson(QJsonDocument::Compact)); !sent) {
@@ -581,7 +588,7 @@ bool SessionChat::submit()
         return false;
     }
     m_sent = { .draftVersion = m_draftVersion, .request = request, .draft = m_draft,
-        .draftKey = m_draftKey, .literal = m_literalDraft, .pictures = pictures, .files = files };
+        .draftKey = m_draftKey, .pictures = pictures, .files = files };
     m_refusal.clear();
     emit sendingChanged();
     emit attachedChanged();
@@ -641,50 +648,48 @@ bool SessionChat::answered(const QJsonObject& event)
     }
     if (!sending() || event.value(QStringLiteral("requestId")).toString() != m_sent.request)
         return false;
-    const auto sent = std::exchange(m_sent, {});
-    const bool accepted = event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result");
-    if (sent.draftVersion != m_draftVersion) {
-        if (accepted && !sent.draftKey.isEmpty()) {
-            const QJsonObject expected { { QStringLiteral("text"), sent.draft }, { QStringLiteral("literal"), sent.literal } };
-            storeDraft(sent.draftKey, QStringLiteral("chat.saveDraft"),
-                { { QStringLiteral("expected"), expected }, { QStringLiteral("draft"), QJsonObject { { QStringLiteral("text"), QString() } } } });
-            // That conversation can be open again, with the message in the box.
-            if (sent.draftKey == m_draftKey && sent.draft == m_draft && sent.literal == m_literalDraft)
-                changeDraft({}, false, false);
-        }
-        removePictureFiles(sent.pictures);
-    } else if (accepted) {
-        if (!sent.draft.isEmpty() && m_draft.startsWith(sent.draft)) {
-            auto start = sent.draft.size();
-            if (start < m_draft.size() && m_draft.at(start) == u' ' && (start + 1 == m_draft.size() || !m_draft.at(start + 1).isSpace()))
-                ++start;
-            changeDraft(m_draft.sliced(start), false);
-        }
-        m_pictures.removeIf([&sent](const Picture& picture) { return sent.pictures.contains(picture.file); });
-        m_files.removeIf([&sent](const File& file) { return sent.files.contains(file.path); });
-        m_message.clear();
-        removePictureFiles(sent.pictures);
-    } else {
-        if (event.value(QStringLiteral("refused")).toBool())
-            m_message.clear();
-        m_refusal = event.value(QStringLiteral("message")).toString();
-    }
-    closeIfIdle();
-    emit sendingChanged();
-    emit attachedChanged();
+    finishSend(event.value(QStringLiteral("type")).toString() == QStringLiteral("chat.result"),
+        text(event, "message"), event.value(QStringLiteral("refused")).toBool());
     return true;
 }
 
 void SessionChat::abandonSend(const QString& reason)
 {
     finishAlone(false);
-    if (!sending())
-        return;
-    if (sendingCurrentDraft())
+    if (sending())
+        finishSend(false, reason, false);
+}
+
+void SessionChat::finishSend(bool accepted, const QString& reason, bool refused)
+{
+    const auto sent = std::exchange(m_sent, {});
+    const bool current = sent.draftVersion == m_draftVersion;
+    if (accepted || !current)
+        removePictureFiles(sent.pictures);
+    if (!current) {
+        if (accepted && !sent.draftKey.isEmpty()) {
+            storeDraft(sent.draftKey, QStringLiteral("chat.saveDraft"),
+                { { QStringLiteral("expected"), sent.draft.json() }, { QStringLiteral("draft"), Draft {}.json() } });
+            // That conversation can be open again, with the message in the box.
+            if (sent.draftKey == m_draftKey && sent.draft == m_draft)
+                changeDraft({}, false);
+        }
+    } else if (accepted) {
+        const auto& words = sent.draft.text;
+        if (!words.isEmpty() && m_draft.text.startsWith(words)) {
+            auto rest = m_draft.text.sliced(words.size());
+            if (rest.startsWith(u' ') && (rest.size() == 1 || !rest.at(1).isSpace()))
+                rest.removeFirst();
+            changeDraft({ rest });
+        }
+        m_pictures.removeIf([&sent](const Picture& picture) { return sent.pictures.contains(picture.file); });
+        m_files.removeIf([&sent](const File& file) { return sent.files.contains(file.path); });
+        m_message.clear();
+    } else {
+        if (refused)
+            m_message.clear();
         m_refusal = reason;
-    else
-        removePictureFiles(m_sent.pictures);
-    m_sent = {};
+    }
     closeIfIdle();
     emit sendingChanged();
     emit attachedChanged();
@@ -2069,7 +2074,7 @@ void SessionChat::shape()
 QString SessionChat::control(const QString& draft) const
 {
     const auto words = draft.trimmed();
-    if (m_literalDraft || asking() || !words.startsWith(u'/'))
+    if (m_draft.literal || asking() || !words.startsWith(u'/'))
         return {};
     const auto name = words.sliced(1);
     for (const auto& command : m_commands) {

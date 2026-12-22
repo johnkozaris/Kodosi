@@ -10,43 +10,45 @@ import com.kodosi.mobile.chat.DraftAttachments
 import com.kodosi.mobile.runtime.RuntimeFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-internal class DosiDraft(private val parent: CoroutineScope) {
-    val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
+internal class DosiDraft(val scope: CoroutineScope) {
     val words = TextFieldState()
-    var sending by mutableStateOf(false)
-        private set
+    private var submitted by mutableStateOf<DraftAttachments?>(null)
+    val sending get() = submitted != null
     var failure by mutableStateOf<String?>(null)
         private set
-    val attachments = DraftAttachments({ sending }) { failure = null }
+    var attachments by mutableStateOf(newAttachments())
+        private set
+
+    private fun newAttachments() = DraftAttachments({ sending }) { failure = null }
+
+    fun retireAttachments() {
+        val old = attachments
+        attachments = newAttachments()
+        failure = null
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { old.retire(old === submitted) }
+    }
 
     fun submit(send: suspend (String, List<DraftAttachment>) -> Unit) {
         val text = words.text.toString()
-        val sent = attachments.items
-        if (sending || attachments.preparing > 0 || (text.isBlank() && sent.isEmpty())) return
-        sending = true
+        val batch = attachments
+        val sent = batch.items
+        if (sending || batch.preparing > 0 || (text.isBlank() && sent.isEmpty())) return
+        submitted = batch
         failure = null
-        attachments.refusal = null
+        batch.refusal = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 send(text, sent)
-                if (words.text.toString() == text) words.clearText()
-                attachments.discard(sent)
+                if (batch === attachments && words.text.toString() == text) words.clearText()
+                batch.discard(sent)
             } catch (error: RuntimeFailure) {
-                failure = error.localizedMessage
+                if (batch === attachments) failure = error.localizedMessage
             } finally {
-                sending = false
+                if (batch !== attachments) batch.discard(batch.items)
+                submitted = null
             }
         }
-    }
-
-    fun close() {
-        scope.cancel()
-        words.clearText()
-        parent.launch(start = CoroutineStart.UNDISPATCHED) { attachments.discard(attachments.items) }
     }
 }

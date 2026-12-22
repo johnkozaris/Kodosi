@@ -65,7 +65,7 @@ mod tests {
             json!([
                 {"kind":"item","items":[0],"start":0},
                 {"kind":"item","items":[1],"start":1},
-                {"kind":"work","items":[3],"start":2},
+                {"kind":"work","items":[3],"start":2,"work":{"edits":[],"marks":[],"touched":[],"failed":0,"running":false,"seconds":0}},
                 {"kind":"item","items":[6]},
                 {"kind":"file","items":[2,4]},
                 {"kind":"footer","items":[6]},

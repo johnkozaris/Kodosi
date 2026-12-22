@@ -60,6 +60,7 @@ struct Alt {
     used: bool,
 }
 
+#[derive(Default)]
 pub(super) struct Hands {
     keys: HashMap<String, Pressed>,
     alt: Option<Alt>,
@@ -68,16 +69,8 @@ pub(super) struct Hands {
 }
 
 impl Hands {
-    pub(super) fn new() -> Self {
-        Self {
-            keys: HashMap::new(),
-            alt: None,
-            button: None,
-            wheel: (0.0, 0.0),
-        }
-    }
-
     pub(super) fn let_go(&mut self) {
+        self.wheel = (0.0, 0.0);
         let mut inputs: Vec<INPUT> = self
             .button
             .take()
