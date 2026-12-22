@@ -7,18 +7,13 @@ use std::{
 use bytes::{BufMut, Bytes, BytesMut};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{Codec, FrameKind, Region, detail};
+use crate::{Codec, Encoded, FrameKind, Region, detail};
 
 pub const JSON: u8 = 0;
 pub const FRAME: u8 = 1;
 pub const UNCHANGED: u8 = 2;
 pub const SOUND: u8 = 3;
-const FRAME_HEADER: usize = 1 + 4 + 1 + 1;
-pub(crate) const KEY: u8 = 1;
-pub(crate) const ANCHOR: u8 = 2;
-const REGION: u8 = 4;
-const DETAIL: u8 = 8;
-const REGION_BYTES: usize = 4 * 4;
+const NUMBERED: usize = 1 + 4;
 
 // State can overtake unread pictures. A lock screen or tab switch
 // must discard those pictures and free the slots for the next source.
@@ -247,88 +242,33 @@ pub struct Frame {
 
 impl Frame {
     pub fn encode(&self) -> Bytes {
-        let extra = self
-            .detail
-            .as_ref()
-            .map_or(0, |update| 4 + update.bytes().len());
-        let mut message =
-            BytesMut::with_capacity(FRAME_HEADER + REGION_BYTES + extra + self.data.len());
+        let picture = Encoded {
+            codec: self.codec,
+            kind: self.kind,
+            mark: None,
+            region: self.region,
+            detail: self.detail.clone(),
+            data: self.data.clone(),
+        };
+        let mut message = BytesMut::with_capacity(NUMBERED + picture.most_len());
         message.put_u8(FRAME);
         message.put_u32(self.id);
-        let mut flags = match self.kind {
-            FrameKind::Delta => 0,
-            FrameKind::Key => KEY,
-            FrameKind::Anchor => ANCHOR,
-        };
-        if self.region.is_some() {
-            flags |= REGION;
-        }
-        if self.detail.is_some() {
-            flags |= DETAIL;
-        }
-        message.put_u8(flags);
-        message.put_u8(self.codec.wire());
-        if let Some(region) = self.region {
-            for value in [region.x, region.y, region.width, region.height] {
-                message.put_f32(value as f32);
-            }
-        }
-        if let Some(update) = &self.detail {
-            update.write(&mut message);
-        }
-        message.put_slice(&self.data);
+        picture.write(0, &mut message);
         message.freeze()
     }
 
     pub fn decode(message: &Bytes) -> Option<Self> {
-        let header = message.get(..FRAME_HEADER)?;
-        if header[0] != FRAME {
+        let [FRAME, id @ ..] = *message.first_chunk::<NUMBERED>()? else {
             return None;
-        }
-        let id = u32::from_be_bytes([header[1], header[2], header[3], header[4]]);
-        let flags = header[5];
-        let codec = Codec::from_wire(header[6])?;
-        let kind = if flags & KEY != 0 {
-            FrameKind::Key
-        } else if flags & ANCHOR != 0 {
-            FrameKind::Anchor
-        } else {
-            FrameKind::Delta
         };
-        let (region, start) = if flags & REGION == 0 {
-            (None, FRAME_HEADER)
-        } else {
-            let values = message.get(FRAME_HEADER..FRAME_HEADER + REGION_BYTES)?;
-            let value = |index: usize| {
-                let at = index * 4;
-                f64::from(f32::from_be_bytes([
-                    values[at],
-                    values[at + 1],
-                    values[at + 2],
-                    values[at + 3],
-                ]))
-            };
-            let region = Region {
-                x: value(0),
-                y: value(1),
-                width: value(2),
-                height: value(3),
-            };
-            (Some(region), FRAME_HEADER + REGION_BYTES)
-        };
-        let mut data = message.slice(start..);
-        let detail = if flags & DETAIL != 0 {
-            Some(detail::Update::read(&mut data).filter(|update| !update.is_tile())?)
-        } else {
-            None
-        };
-        (!data.is_empty()).then_some(Self {
-            id,
-            codec,
-            kind,
-            region,
-            detail,
-            data,
+        let (_, picture) = Encoded::read(message.slice(NUMBERED..))?;
+        (!picture.is_tile()).then_some(Self {
+            id: u32::from_be_bytes(id),
+            codec: picture.codec,
+            kind: picture.kind,
+            region: picture.region,
+            detail: picture.detail,
+            data: picture.data,
         })
     }
 }
@@ -583,7 +523,7 @@ mod tests {
             anchors: false,
         };
         assert!(flow.watch("phone", viewing, &pictures, false, start));
-        let key = crate::Encoded {
+        let key = Encoded {
             codec: Codec::H264,
             kind: FrameKind::Key,
             mark: None,
@@ -772,12 +712,31 @@ mod tests {
             }),
             data: Bytes::from_static(&[0, 0, 0, 1, 0x41]),
         };
+        let region = [
+            0x3f, 0x80, 0, 0, 0x40, 0, 0, 0, 0x3f, 0, 0, 0, 0xc0, 0, 0, 0,
+        ];
         assert_eq!(
-            &zoomed.encode()[..],
-            &[
-                FRAME, 0, 0, 0, 7, 4, 0, 0x3f, 0x80, 0, 0, 0x40, 0, 0, 0, 0x3f, 0, 0, 0, 0xc0, 0,
-                0, 0, 0, 0, 0, 1, 0x41
-            ][..]
+            zoomed.encode(),
+            [&[FRAME, 0, 0, 0, 7, 4, 0][..], &region, &zoomed.data].concat()
+        );
+        let update = detail::Update::clear(8, [1920, 1080], &[[10, 20, 32, 48]]);
+        let length = u32::try_from(update.bytes().len()).unwrap().to_be_bytes();
+        let changes = [&length[..], update.bytes()].concat();
+        let detailed = Frame {
+            kind: FrameKind::Anchor,
+            codec: Codec::Hevc,
+            detail: Some(update),
+            ..zoomed
+        };
+        assert_eq!(
+            detailed.encode(),
+            [
+                &[FRAME, 0, 0, 0, 7, 14, 1][..],
+                &region,
+                &changes,
+                &detailed.data
+            ]
+            .concat()
         );
     }
 
@@ -823,8 +782,9 @@ mod tests {
         }
         .encode();
         for broken in [
-            regional.slice(..FRAME_HEADER + REGION_BYTES),
-            regional.slice(..FRAME_HEADER + 3),
+            regional.slice(..NUMBERED + 2 + 16),
+            regional.slice(..NUMBERED + 2 + 3),
+            regional.slice(..NUMBERED),
             Bytes::from_static(&[FRAME, 0, 0, 0, 7, 1, 9, 0, 0, 0, 1, 0x65]),
             Bytes::from_static(&[JSON, b'{', b'}', 0, 0, 0, 0, 0]),
         ] {

@@ -1,6 +1,6 @@
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use stream::{Codec, Encoded, EncoderCommand, FrameKind, Settings, Size};
+use stream::{Codec, Encoded, EncoderCommand, Settings, Size};
 
 use crate::message::{Dialog, MenuItem};
 
@@ -8,18 +8,15 @@ pub const AS_ROOT: i32 = 73;
 
 pub const MOST_ICON: usize = 12 * 1024;
 
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 /// One answer of DevTools can hold a whole picture, a document or the tree of a page.
 pub const MOST_DEVTOOLS: usize = 256 * 1024 * 1024;
 
-const FRAME_HEADER: usize = 8 + 1 + 1 + 8;
-const KEY: u8 = 1;
-const ANCHOR: u8 = 2;
-const MARKED: u8 = 4;
-const STILL: u8 = 8;
-const SOUND: u8 = 16;
-const DETAIL: u8 = 32;
+/// A binary message starts with its window. The flags of a picture follow, or `SOUND`, which no picture has.
+const WINDOW: usize = 8;
+const STILL: u8 = 32;
+const SOUND: u8 = 128;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Address {
@@ -225,61 +222,26 @@ pub struct EncodedFrame {
 
 impl EncodedFrame {
     pub fn to_message(&self) -> Vec<u8> {
-        let picture = &self.picture;
-        let mut flags = match picture.kind {
-            FrameKind::Delta => 0,
-            FrameKind::Key => KEY,
-            FrameKind::Anchor => ANCHOR,
-        };
-        if picture.mark.is_some() {
-            flags |= MARKED;
-        }
-        if self.still {
-            flags |= STILL;
-        }
-        if picture.detail.is_some() {
-            flags |= DETAIL;
-        }
-        let mut message = Vec::with_capacity(FRAME_HEADER + picture.payload_len());
+        let mut message = Vec::with_capacity(WINDOW + self.picture.most_len());
         message.extend_from_slice(&self.window.to_be_bytes());
-        message.push(flags);
-        message.push(picture.codec.wire());
-        message.extend_from_slice(&picture.mark.unwrap_or_default().to_be_bytes());
-        picture.write_payload(&mut message);
+        let flags = if self.still { STILL } else { 0 };
+        self.picture.write(flags, &mut message);
         message
     }
 
     pub fn from_message(message: &Bytes) -> Option<Self> {
-        let header = message.get(..FRAME_HEADER)?;
-        let flags = header[8];
-        if flags & !(KEY | ANCHOR | MARKED | STILL | DETAIL) != 0 {
-            return None;
-        }
-        let (detail, data) =
-            Encoded::read_payload(message.slice(FRAME_HEADER..), flags & DETAIL != 0)?;
-        if flags & STILL != 0 && detail.is_some() {
-            return None;
-        }
-        let kind = if flags & KEY != 0 {
-            FrameKind::Key
-        } else if flags & ANCHOR != 0 {
-            FrameKind::Anchor
+        let window = i64::from_be_bytes(*message.first_chunk()?);
+        let (flags, picture) = Encoded::read(message.slice(WINDOW..))?;
+        let still = flags == STILL;
+        let valid = if still {
+            picture.detail.is_none()
         } else {
-            FrameKind::Delta
+            flags == 0
         };
-        Some(Self {
-            window: i64::from_be_bytes(header[..8].try_into().ok()?),
-            still: flags & STILL != 0,
-            picture: Encoded {
-                codec: Codec::from_wire(header[9])?,
-                kind,
-                mark: (flags & MARKED != 0)
-                    .then(|| header[10..].try_into().ok().map(u64::from_be_bytes))
-                    .flatten(),
-                region: None,
-                detail,
-                data,
-            },
+        valid.then_some(Self {
+            window,
+            still,
+            picture,
         })
     }
 }
@@ -292,7 +254,7 @@ pub struct EncodedSound {
 
 impl EncodedSound {
     pub fn to_message(&self) -> Vec<u8> {
-        let mut message = Vec::with_capacity(9 + self.packet.encoded_len());
+        let mut message = Vec::with_capacity(WINDOW + 1 + self.packet.encoded_len());
         message.extend_from_slice(&self.window.to_be_bytes());
         message.push(SOUND);
         self.packet.write_to(&mut message);
@@ -300,12 +262,12 @@ impl EncodedSound {
     }
 
     pub fn from_message(message: &Bytes) -> Option<Self> {
-        if message.get(8) != Some(&SOUND) {
+        if message.get(WINDOW) != Some(&SOUND) {
             return None;
         }
         Some(Self {
-            window: i64::from_be_bytes(message[..8].try_into().ok()?),
-            packet: stream::sound::Packet::decode(&message.slice(9..))?,
+            window: i64::from_be_bytes(*message.first_chunk()?),
+            packet: stream::sound::Packet::decode(&message.slice(WINDOW + 1..))?,
         })
     }
 }

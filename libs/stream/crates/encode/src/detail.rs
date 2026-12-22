@@ -997,10 +997,17 @@ mod tests {
         mismatch[34..38].copy_from_slice(&4096u32.to_be_bytes());
         assert!(Update::decode(mismatch.into()).is_none());
         assert!(Update::decode(valid.bytes().slice(..17)).is_none());
-        let mut data = Vec::new();
-        valid.write(&mut data);
-        data.push(1);
-        assert!(Encoded::read_payload(data.into(), true).is_none());
+        let video = Encoded {
+            codec: Codec::H264,
+            kind: FrameKind::Delta,
+            mark: None,
+            region: None,
+            detail: Some(valid),
+            data: Bytes::from_static(&[1]),
+        };
+        let mut message = Vec::new();
+        video.write(0, &mut message);
+        assert!(Encoded::read(message.into()).is_none());
     }
 }
 

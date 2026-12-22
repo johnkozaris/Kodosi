@@ -6,7 +6,7 @@ use std::{
 use bytes::{BufMut, Bytes, BytesMut};
 use reed_solomon_simd::{ReedSolomonDecoder, ReedSolomonEncoder};
 
-use crate::viewer;
+use crate::{frame, viewer};
 
 pub const SHARD: u8 = 0x01;
 pub const REPORT: u8 = 0x02;
@@ -1062,7 +1062,7 @@ fn starts_over(message: &[u8]) -> bool {
     message.first() == Some(&viewer::FRAME)
         && message
             .get(5)
-            .is_some_and(|flags| flags & (viewer::KEY | viewer::ANCHOR) != 0)
+            .is_some_and(|flags| flags & (frame::KEY | frame::ANCHOR) != 0)
 }
 
 struct Entry {
@@ -1589,7 +1589,7 @@ mod tests {
 
     #[test]
     fn a_late_loss_does_not_discard_a_new_key_or_anchor_and_its_deltas() {
-        for flag in [viewer::KEY, viewer::ANCHOR] {
+        for flag in [frame::KEY, frame::ANCHOR] {
             let now = Instant::now();
             let mut packer = Packer::new(1);
             pack(&mut packer, &message(1, 4500, true), now);

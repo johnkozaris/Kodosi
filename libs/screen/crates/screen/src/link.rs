@@ -1,22 +1,16 @@
 use std::{collections::VecDeque, io};
 
-use bytes::{Buf, BufMut, Bytes, BytesMut};
+use bytes::{BufMut, Bytes, BytesMut};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use stream::{Codec, Encoded, EncoderCommand, FrameKind, Region, Settings, viewer::Input};
+use stream::{Codec, Encoded, EncoderCommand, Region, Settings, viewer::Input};
 use tokio::io::{AsyncRead, AsyncReadExt as _};
 
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 const MOST_MESSAGE: usize = 16 * 1024 * 1024;
 pub const MOST_CLIPBOARD: usize = 1024 * 1024;
 const JSON: u8 = 0;
 const FRAME: u8 = 1;
-const FRAME_HEADER: usize = 1 + 1 + 1 + 8 + 8;
-const REGION_BYTES: usize = 4 * 4;
-const KEY: u8 = 1;
-const ANCHOR: u8 = 2;
-const MARKED: u8 = 4;
-const REGION: u8 = 8;
-const DETAIL: u8 = 16;
+const CAPTURED: usize = 1 + 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Capture {
@@ -279,35 +273,13 @@ pub fn json(value: &impl Serialize) -> Bytes {
 }
 
 pub fn frame(generation: u64, picture: &Encoded) -> Bytes {
-    let mut flags = match picture.kind {
-        FrameKind::Delta => 0,
-        FrameKind::Key => KEY,
-        FrameKind::Anchor => ANCHOR,
-    };
-    if picture.mark.is_some() {
-        flags |= MARKED;
-    }
-    if picture.detail.is_some() {
-        flags |= DETAIL;
-    }
-    let mut length = FRAME_HEADER + picture.payload_len();
-    if picture.region.is_some() {
-        flags |= REGION;
-        length += REGION_BYTES;
-    }
-    let mut message = BytesMut::with_capacity(4 + length);
-    message.put_u32(u32::try_from(length).unwrap_or(u32::MAX));
+    let mut message = BytesMut::with_capacity(4 + CAPTURED + picture.most_len());
+    message.put_u32(0);
     message.put_u8(FRAME);
-    message.put_u8(flags);
-    message.put_u8(picture.codec.wire());
-    message.put_u64(picture.mark.unwrap_or_default());
     message.put_u64(generation);
-    if let Some(region) = picture.region {
-        for value in [region.x, region.y, region.width, region.height] {
-            message.put_f32(value as f32);
-        }
-    }
-    picture.write_payload(&mut message);
+    picture.write(0, &mut message);
+    let length = u32::try_from(message.len() - 4).unwrap_or(u32::MAX);
+    message[..4].copy_from_slice(&length.to_be_bytes());
     message.freeze()
 }
 
@@ -330,41 +302,12 @@ pub async fn read<T: DeserializeOwned>(
     let body = Bytes::from(body);
     let message = match body[0] {
         JSON => serde_json::from_slice(&body[1..]).ok().map(Message::Said),
-        FRAME if body.len() >= FRAME_HEADER => {
-            let flags = body[1];
-            let kind = if flags & KEY != 0 {
-                FrameKind::Key
-            } else if flags & ANCHOR != 0 {
-                FrameKind::Anchor
-            } else {
-                FrameKind::Delta
-            };
-            let mut header = &body[3..FRAME_HEADER];
-            let mark = header.get_u64();
-            let generation = header.get_u64();
-            let (region, data) = if flags & REGION == 0 {
-                (None, FRAME_HEADER)
-            } else {
-                (region(&body[FRAME_HEADER..]), FRAME_HEADER + REGION_BYTES)
-            };
-            Codec::from_wire(body[2])
-                .filter(|_| data <= body.len() && (flags & REGION == 0 || region.is_some()))
-                .and_then(|codec| {
-                    let (detail, data) =
-                        Encoded::read_payload(body.slice(data..), flags & DETAIL != 0)?;
-                    Some(Message::Frame {
-                        generation,
-                        picture: Encoded {
-                            codec,
-                            kind,
-                            mark: (flags & MARKED != 0).then_some(mark),
-                            region,
-                            detail,
-                            data,
-                        },
-                    })
-                })
-        }
+        FRAME => body[1..].first_chunk().and_then(|generation| {
+            Some(Message::Frame {
+                generation: u64::from_be_bytes(*generation),
+                picture: Encoded::read(body.slice(CAPTURED..))?.1,
+            })
+        }),
         _ => None,
     };
     message.map_or_else(
@@ -378,23 +321,10 @@ pub async fn read<T: DeserializeOwned>(
     )
 }
 
-fn region(bytes: &[u8]) -> Option<Region> {
-    let mut values = bytes
-        .get(..REGION_BYTES)?
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|value| f64::from(f32::from_be_bytes(*value)));
-    Some(Region {
-        x: values.next()?,
-        y: values.next()?,
-        width: values.next()?,
-        height: values.next()?,
-    })
-}
-
 #[cfg(test)]
 mod tests {
+    use stream::FrameKind;
+
     use super::*;
 
     #[test]
