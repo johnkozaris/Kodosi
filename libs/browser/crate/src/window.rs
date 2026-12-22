@@ -174,6 +174,64 @@ pub struct Window {
     watched: watch::Receiver<bool>,
 }
 
+/// CDP can see a prompt before the window receives the engine's tab report.
+/// Both answer paths use that report's ID and wait for the same prompt to retire.
+#[derive(Clone)]
+pub(crate) struct Dialogs {
+    events: mpsc::WeakSender<Event>,
+    state: watch::Receiver<State>,
+}
+
+impl Dialogs {
+    fn new(events: &mpsc::Sender<Event>, state: &watch::Receiver<State>) -> Self {
+        Self {
+            events: events.downgrade(),
+            state: state.clone(),
+        }
+    }
+
+    pub(crate) async fn answer_tab(
+        &mut self,
+        tab: i64,
+        accept: bool,
+        text: Option<String>,
+    ) -> bool {
+        let tab = tab.to_string();
+        let shown = |s: &State| s.tabs.iter().any(|t| t.active && t.id == tab);
+        let id = {
+            let ready = self.state.wait_for(|s| !shown(s) || s.dialog.is_some());
+            let Ok(Ok(state)) = tokio::time::timeout(ATTACH_LIMIT, ready).await else {
+                return false;
+            };
+            let Some(dialog) = state.dialog.as_ref().filter(|_| shown(&state)) else {
+                return false;
+            };
+            dialog.id.clone()
+        };
+        self.answer(id, accept, text).await
+    }
+
+    async fn answer(&mut self, id: String, accept: bool, text: Option<String>) -> bool {
+        let Some(events) = self.events.upgrade() else {
+            return false;
+        };
+        let (reply, answered) = oneshot::channel();
+        let answer = Event::AnswerDialog {
+            id: id.clone(),
+            accept,
+            text,
+            reply,
+        };
+        if events.send(answer).await.is_err() || !answered.await.unwrap_or(false) {
+            return false;
+        }
+        let retired = self
+            .state
+            .wait_for(|s| s.dialog.as_ref().is_none_or(|d| d.id != id));
+        matches!(tokio::time::timeout(ATTACH_LIMIT, retired).await, Ok(Ok(_)))
+    }
+}
+
 impl Window {
     pub async fn watch(&self, viewer: Viewer) -> Result<Pipe, Error> {
         let (pipe, join) = Pipe::new(viewer, self.events.clone());
@@ -192,14 +250,9 @@ impl Window {
 
     /// Answers the question of the shown page without a driver, which cannot join a page that waits for an answer.
     pub async fn answer_dialog(&self, id: String, accept: bool, text: Option<String>) -> bool {
-        let (reply, answered) = oneshot::channel();
-        let answer = Event::AnswerDialog {
-            id,
-            accept,
-            text,
-            reply,
-        };
-        self.events.send(answer).await.is_ok() && answered.await.unwrap_or(false)
+        Dialogs::new(&self.events, &self.state)
+            .answer(id, accept, text)
+            .await
     }
 
     pub fn driver(&self) -> &Driver {
@@ -461,7 +514,8 @@ pub(crate) fn open(
     let (end, ended) = watch::channel(None);
     let (used_in, used) = watch::channel(None);
     let (watched_in, watched) = watch::channel(false);
-    let driver = Arc::new(driver.serve(Arc::clone(&engine), id, ended.clone()));
+    let dialogs = Dialogs::new(&events_in, &state);
+    let driver = Arc::new(driver.serve(Arc::clone(&engine), id, ended.clone(), dialogs));
     let window = Window {
         driver,
         events: events_in,
@@ -2033,6 +2087,14 @@ impl Live {
     }
 
     fn answer_dialog(&mut self, id: String, accept: bool, text: Option<String>) -> bool {
+        if self
+            .state
+            .dialog
+            .as_ref()
+            .is_none_or(|dialog| dialog.id != id)
+        {
+            return false;
+        }
         let sent = self.active.is_some_and(|tab| {
             self.engine.try_command(ToEngine::Dialog {
                 tab,

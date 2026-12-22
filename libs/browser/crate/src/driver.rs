@@ -20,7 +20,7 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::{Message, handshake::server::Request};
 
-use crate::{engine::Engine, link::ToEngine, socket};
+use crate::{engine::Engine, link::ToEngine, socket, window::Dialogs};
 
 const MOST_DRIVERS: usize = 8;
 const MOST_OPENING: usize = 8;
@@ -88,6 +88,7 @@ impl Listener {
         engine: Arc<Engine>,
         window: i64,
         mut ended: watch::Receiver<Option<crate::WindowEnd>>,
+        dialogs: Dialogs,
     ) -> Driver {
         let Self { tcp, driver } = self;
         let authorization = driver.authorization.clone();
@@ -103,7 +104,7 @@ impl Listener {
                         {
                             oldest.abort();
                         }
-                        started.push_back(drivers.spawn(serve(stream, Arc::clone(&engine), window, authorization.clone())));
+                        started.push_back(drivers.spawn(serve(stream, Arc::clone(&engine), window, authorization.clone(), dialogs.clone())));
                     }
                     Some(_) = drivers.join_next(), if !drivers.is_empty() => {
                         started.retain(|driver| !driver.is_finished());
@@ -129,7 +130,13 @@ async fn accept(tcp: &TcpListener) -> TcpStream {
     }
 }
 
-async fn serve(stream: TcpStream, engine: Arc<Engine>, window: i64, authorization: String) {
+async fn serve(
+    stream: TcpStream,
+    engine: Arc<Engine>,
+    window: i64,
+    authorization: String,
+    mut dialogs: Dialogs,
+) {
     let admission = socket::Admission {
         admits: |request: &Request| {
             request.uri().path() == PATH && socket::authorized(request, &authorization)
@@ -173,8 +180,10 @@ async fn serve(stream: TcpStream, engine: Arc<Engine>, window: i64, authorizatio
                     }
                     Ask::Answer(answer) => out.push(Message::text(answer)),
                     Ask::Dialog { target, accept, text, id, session } => {
-                        let sent = engine.tab_of(&target).is_some_and(|tab|
-                            engine.try_command(ToEngine::Dialog { tab, id: None, accept, text }));
+                        let sent = match engine.tab_of(&target) {
+                            Some(tab) => dialogs.answer_tab(tab, accept, text).await,
+                            None => false,
+                        };
                         let reply = if sent {
                             answer_in(id, &session, &json!({}))
                         } else {
