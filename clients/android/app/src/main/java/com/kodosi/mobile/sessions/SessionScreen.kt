@@ -55,6 +55,7 @@ import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
+import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.ui.ActionIcon
@@ -476,8 +477,8 @@ fun SessionScreen(
 }
 
 private suspend fun pasteFiles(model: AppModel, context: Context, session: RuntimeSession, items: List<Uri>) {
-    if (items.size > SentFiles.MOST_PASTED) {
-        val most = SentFiles.MOST_PASTED
+    if (items.size > Limits.pastedFiles) {
+        val most = Limits.pastedFiles
         throw RuntimeFailure(context.resources.getQuantityString(R.plurals.paste_too_many_files, most, most))
     }
     val files = mutableListOf<File>()

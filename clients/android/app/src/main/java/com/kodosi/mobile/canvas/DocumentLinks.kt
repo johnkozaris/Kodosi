@@ -12,7 +12,7 @@ class DocumentLinks(private val commands: CommandSink, private val scope: Corout
     private val open = mutableSetOf<DocumentLink>()
 
     fun link(session: String, key: String): DocumentLink =
-        DocumentLink(commands, scope, session, key) { open.remove(it) }.also { open.add(it) }
+        DocumentLink(commands, scope, session, key, onClose = { open.remove(it) }).also { open.add(it) }
 
     fun receive(event: RuntimeEvent) {
         open.toList().forEach { it.receive(event) }

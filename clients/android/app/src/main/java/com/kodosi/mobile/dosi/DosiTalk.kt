@@ -17,8 +17,8 @@ import com.kodosi.mobile.chat.speechAccount
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.Ffi
 import com.kodosi.mobile.runtime.RuntimeEvent
+import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.runtime.RuntimeJson
-import com.kodosi.mobile.runtime.TalkRuntime
 import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
@@ -54,7 +54,7 @@ internal class DosiTalk(
     @Serializable
     data class Shown(val phase: Turn, val words: String, val heard: Boolean, val saying: String, val low: Boolean)
 
-    var runtime: TalkRuntime? = null
+    var runtime: RuntimeHandle? = null
 
     var changed: () -> Unit = {}
 
@@ -185,7 +185,7 @@ internal class DosiTalk(
         }
     }
 
-    private fun listen(runtime: TalkRuntime, computer: DosiComputer, models: File, speech: Long? = null) {
+    private fun listen(runtime: RuntimeHandle, computer: DosiComputer, models: File, speech: Long? = null) {
         if (phase != Phase.STARTING || sound != null) return
         val recognizer = words
         if (recognizer == null && speech == null) return

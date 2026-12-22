@@ -7,6 +7,7 @@ import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
+import com.kodosi.mobile.runtime.string
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
@@ -20,8 +21,9 @@ class DocumentLink(
     private val scope: CoroutineScope,
     val session: String,
     private val key: String,
-    private val video: Watch? = null,
-    private val onClose: (DocumentLink) -> Unit
+    private val onClose: (DocumentLink) -> Unit,
+    /** Hears of each pipe that opens and closes. */
+    private val watch: (pipe: String, open: Boolean) -> Unit = { _, _ -> }
 ) {
     sealed interface News {
         data object Open : News
@@ -29,12 +31,6 @@ class DocumentLink(
         data class Lost(val reason: String?) : News
 
         data object Closed : News
-    }
-
-    interface Watch {
-        fun watch(pipe: String)
-
-        fun unwatch(pipe: String)
     }
 
     var pipe: String? = null
@@ -56,7 +52,7 @@ class DocumentLink(
         pipe = opening
         try {
             commands.request("document.open", fields("sessionId" to session, "pipe" to opening, "key" to key))
-            if (pipe == opening) video?.watch(opening)
+            if (pipe == opening) watch(opening, true)
         } catch (_: LostAnswer) {
             // App catch-up renews every link on its owner dispatcher, including
             // this one. Retrying here too can race a second registration.
@@ -129,7 +125,7 @@ class DocumentLink(
                 this.pipe = null
                 next = null
                 filling = null
-                video?.unwatch(pipe)
+                watch(pipe, false)
                 onNews(News.Closed)
             }
 
@@ -160,7 +156,7 @@ class DocumentLink(
         pipe = null
         next = null
         filling = null
-        video?.unwatch(current)
+        watch(current, false)
         commands.send("document.close", fields("pipe" to current))
     }
 

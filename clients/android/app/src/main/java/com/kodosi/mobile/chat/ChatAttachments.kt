@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AgentPictures
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
-import com.kodosi.mobile.runtime.NativeRuntime
+import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.scale
 import com.kodosi.mobile.ui.AppIcon
@@ -88,16 +88,13 @@ class DraftPicture internal constructor(file: File, val thumbnail: Painter) : Dr
 class DraftFile internal constructor(file: File) : DraftAttachment(file)
 
 internal object ChatAttachments {
-    val MOST: Int by lazy { NativeRuntime.messageFiles() }
-    val MOST_BYTES: Long by lazy { NativeRuntime.messageBytes() }
-
     suspend fun ready(context: Context, uri: Uri, side: Int, tooMany: String): DraftAttachment {
         if (!SentFiles.hasReadGrant(context, uri)) throw RuntimeFailure(context.getString(R.string.file_unreadable))
         return SentFiles.copy(context, uri, tooMany) { file -> picture(context, file, side) ?: DraftFile(file) }
     }
 
     fun fits(attached: List<DraftAttachment>, added: DraftAttachment): Boolean =
-        attached.size < MOST && attached.sumOf { it.bytes } + added.bytes <= MOST_BYTES
+        attached.size < Limits.messageFiles && attached.sumOf { it.bytes } + added.bytes <= Limits.messageBytes
 
     fun picture(context: Context, file: File, side: Int): DraftPicture? {
         if (!AgentPictures.prepare(context, file)) return null
@@ -139,7 +136,7 @@ internal class DockAttachments(
             sendable,
             ready,
             take,
-            key = { AttachKey(enabled && attached.size + preparing < ChatAttachments.MOST, pickPhotos, pickFiles) },
+            key = { AttachKey(enabled && attached.size + preparing < Limits.messageFiles, pickPhotos, pickFiles) },
             attached = { if (showPreview) Preview() }
         )
 }
@@ -152,7 +149,7 @@ internal fun rememberDockAttachments(draft: DraftAttachments, scope: CoroutineSc
         scope.launch(start = CoroutineStart.UNDISPATCHED) { draft.add(context, given, side) }
     }
     val photos = rememberLauncherForActivityResult(
-        remember { ActivityResultContracts.PickMultipleVisualMedia(ChatAttachments.MOST) },
+        remember { ActivityResultContracts.PickMultipleVisualMedia(Limits.messageFiles) },
         take
     )
     val files = rememberLauncherForActivityResult(remember { ActivityResultContracts.OpenMultipleDocuments() }, take)
