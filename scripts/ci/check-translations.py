@@ -260,6 +260,7 @@ def main() -> int:
     for path in sorted(
         [
             *ROOT.glob("clients/apple/Sources/*/Resources/*.xcstrings"),
+            *ROOT.glob("clients/apple/Resources/*.xcstrings"),
             *ROOT.glob("clients/macos/Resources/*.xcstrings"),
             *ROOT.glob("clients/ios/Resources/*.xcstrings"),
             *ROOT.glob("clients/ios/Talk/*.xcstrings"),
