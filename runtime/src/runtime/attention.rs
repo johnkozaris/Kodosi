@@ -8,13 +8,15 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, completion::Completion};
+use super::Runtime;
 use crate::{
-    Error,
-    network::{Elsewhere, TerminalControl, TerminalStatus},
+    network::{Elsewhere, Marked, TerminalControl, TerminalStatus},
     protocol::{Cue, Presence},
     terminal::{RemoteTerminal, Waiting},
 };
+
+#[cfg(feature = "host")]
+mod here;
 
 const SETTLE: Duration = Duration::from_secs(2);
 const QUIET_AFTER_SOUND: Duration = Duration::from_secs(30);
@@ -81,14 +83,6 @@ impl Attention {
 
     pub(super) fn signed(&self, id: &str) -> bool {
         self.marked(id) || self.local.contains(id)
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn marked_state(&self, id: &str) -> Option<Waiting> {
-        self.kept
-            .get(id)
-            .filter(|kept| kept.marked())
-            .and_then(|kept| kept.wait)
     }
 
     pub(super) fn observe(
@@ -159,11 +153,6 @@ impl Attention {
     pub(super) fn look_at(&mut self, id: &str) -> bool {
         let kept = self.kept.get_mut(id).is_some_and(Kept::end_by_look);
         self.local.remove(id) || kept
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn seen_elsewhere(&mut self, id: &str) -> bool {
-        self.kept.get_mut(id).is_some_and(Kept::end_by_look)
     }
 
     pub(super) fn reported_marked(&self, id: &str) -> bool {
@@ -297,11 +286,6 @@ impl Attention {
         (std::mem::replace(&mut self.presence, presence) != presence).then_some(presence)
     }
 
-    #[cfg(feature = "host")]
-    pub(super) fn away(&self) -> bool {
-        !self.person_present()
-    }
-
     fn person_present(&self) -> bool {
         matches!(self.device(), Presence::Kodosi | Presence::Here)
             || self.elsewhere.kodosi
@@ -375,17 +359,6 @@ impl Attention {
         Some(self.cue(can_be_here, wait == Waiting::Blocked, now))
     }
 
-    #[cfg(feature = "host")]
-    pub(super) fn notification_cue(&mut self, now: Instant) -> Option<Cue> {
-        let can_be_here = match self.device() {
-            Presence::Kodosi => return None,
-            Presence::Here => true,
-            Presence::Idle => !self.elsewhere.kodosi && !self.elsewhere.here,
-            Presence::Away => false,
-        };
-        Some(self.cue(can_be_here, false, now))
-    }
-
     fn cue(&mut self, can_be_here: bool, sounds: bool, now: Instant) -> Cue {
         if !can_be_here {
             return Cue::List;
@@ -412,8 +385,7 @@ impl Runtime {
     pub(super) fn call_started(&mut self) {
         let now = tokio::time::Instant::now();
         for (id, wait) in self.attention.take_started() {
-            #[cfg(feature = "talk")]
-            self.talk_news(&id, wait);
+            self.waits_here(&id, wait);
             if let Some(cue) = self.attention.call(&id, wait, now) {
                 self.emit(json!({"type":"term.attention", "sessionId":id, "cue":cue}));
             }
@@ -425,26 +397,12 @@ impl Runtime {
             return;
         };
         if present {
-            #[cfg(feature = "host")]
             self.postpone_restart();
             return;
         }
         let now = tokio::time::Instant::now();
         for (id, cue) in self.attention.call_waits(now) {
             self.emit(json!({"type":"term.attention", "sessionId":id, "cue":cue}));
-        }
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn share_statuses(&self) {
-        for (id, local) in &self.local {
-            let status = TerminalStatus::of(&local.terminal.record.borrow())
-                .marked(self.attention.marked_state(&id.to_string()));
-            local.shared.send_if_modified(|shared| {
-                let new = *shared != status;
-                *shared = status;
-                new
-            });
         }
     }
 
@@ -480,12 +438,26 @@ impl Runtime {
 
     pub(super) fn take_back_mark(&mut self, marked: crate::network::Marked) {
         let network = self.network.clone();
-        self.spawn(async move {
-            Completion::TakenBack {
-                marked,
-                result: network.mark(marked, false).await.map_err(Error::from),
-            }
-        });
+        self.spawn_for_person(
+            async move { network.mark(marked, false).await },
+            move |runtime, result| match (result, marked) {
+                (Ok(()), Marked::Session(id)) => {
+                    if runtime.unread.taken_back(&id.to_string()) {
+                        runtime.publish_catalog();
+                    }
+                }
+                (Ok(()), Marked::Project(id)) => {
+                    let id = id.to_string();
+                    runtime.projects.looked.remove(&id);
+                    if runtime.projects.unread.taken_back(&id) {
+                        runtime.publish_projects();
+                    }
+                }
+                (Err(error), marked) => {
+                    tracing::debug!(%error, ?marked, "an unread mark stays until its next take-back");
+                }
+            },
+        );
     }
 
     fn tell_seen(&mut self, watched: &BTreeSet<String>, now: tokio::time::Instant) {

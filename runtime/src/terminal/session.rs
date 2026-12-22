@@ -1,12 +1,13 @@
 use std::{
     collections::VecDeque,
-    future::Future,
+    future::{Future, ready},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 
 use bytes::Bytes;
+use futures_util::future::BoxFuture;
 use kodosi_pty::{Foreground, KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinSet;
@@ -16,19 +17,20 @@ use uuid::Uuid;
 use super::SentFile;
 use super::context::{Contexts, LocalMachine};
 use super::emulator::{SessionTerminal, SessionTerminalHandle, TerminalEffect};
-use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
+use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, refused, reserve};
 use super::status::ProgramStatusRecords;
 use super::subscribers::{MAX_RAW_BYTES, Subscribers};
 use super::title::titles_look_same;
 use super::views::Views;
 use super::{
     AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
-    ProgramState, SessionChange, SessionView, Subscription, TERMINAL_TITLE_MAX_BYTES, TYPING,
-    TerminalFace, TerminalLook, TerminalMetadata, TerminalSize, ViewSize, agent_asks,
+    ProgramState, Said, SessionChange, SessionView, Subscription, TERMINAL_TITLE_MAX_BYTES, TYPING,
+    Terminal, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize, ViewSize, agent_asks,
     someone_typing,
 };
 use crate::{
     Error, Result,
+    agents::Agent,
     canvas::{Canvas, CanvasHandle, screen::ScreenState},
     chat::{ChatHandle, SessionChat},
     network::{CheckpointCut, FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
@@ -41,8 +43,10 @@ mod launch;
 mod report;
 mod size;
 
-use input::{InputCompletion, Line, PendingWrite, StartLine, TypedLine};
-use size::{Controller, size_not_applied};
+pub(crate) use launch::NewSession;
+
+use input::{Done, Line, PendingWrite, StartLine, TypedLine};
+use size::Controller;
 
 const HOST_REQUESTS: usize = 64;
 const READ_BYTES: usize = MAX_RAW_BYTES;
@@ -62,66 +66,8 @@ const IDLE_UPKEEP: Duration = Duration::from_millis(250);
 
 type Completion = Option<std::result::Result<(), Text>>;
 
-enum InputKind {
-    Keys,
-    Message {
-        delivery: Uuid,
-        connection: Option<Uuid>,
-        expected: Option<crate::agents::Agent>,
-    },
-    Resume(Uuid),
-}
-
-enum Request {
-    Subscribe(Reply<Subscription>),
-    Checkpoint {
-        connection: Uuid,
-        reply: Reply<CheckpointCut>,
-    },
-    Unsubscribe(Uuid),
-    Input {
-        connection: Uuid,
-        write: PendingWrite,
-    },
-    Paste {
-        paths: Vec<PathBuf>,
-        text: String,
-        reply: Reply<()>,
-    },
-    Send {
-        write: PendingWrite,
-        kind: InputKind,
-    },
-    AwaitResume(tokio_util::sync::DropGuard),
-    Read {
-        history: bool,
-        reply: Reply<String>,
-    },
-    PrimaryHistory(Reply<Vec<u8>>),
-    Resize {
-        connection: Uuid,
-        size: ViewSize,
-        claim: bool,
-        reply: Reply<()>,
-    },
-    Focus {
-        connection: Uuid,
-        focused: bool,
-        returning: bool,
-        reply: Reply<()>,
-    },
-    Interrupt(Reply<()>),
-    Run {
-        command: String,
-        reply: Reply<()>,
-    },
-    Start(String),
-    Foreground {
-        variable: &'static str,
-        reply: Reply<Foreground>,
-    },
-    OfferContinue,
-}
+/// What the task of a session does with its own state.
+type Step = Box<dyn for<'a> FnOnce(&'a mut LocalActor) -> BoxFuture<'a, ()> + Send>;
 
 #[derive(Clone)]
 pub(crate) struct TerminalSession {
@@ -131,7 +77,7 @@ pub(crate) struct TerminalSession {
     pub chat: ChatHandle,
     pub record: watch::Sender<TerminalMetadata>,
     pub prompt: watch::Receiver<bool>,
-    mailbox: Mailbox<Request>,
+    mailbox: Mailbox<Step>,
     pub host_requests: mpsc::Sender<HostRequest>,
     output: broadcast::Sender<PublishedFrame>,
     completion: watch::Receiver<Completion>,
@@ -148,46 +94,55 @@ impl TerminalSession {
         self.mailbox.is_closed()
     }
 
-    pub(crate) fn subscribe(&self) -> Answer<Subscription> {
-        self.mailbox.ask(Request::Subscribe)
+    fn step(
+        &self,
+        work: impl for<'a> FnOnce(&'a mut LocalActor) -> BoxFuture<'a, ()> + Send + 'static,
+    ) -> Result<()> {
+        self.mailbox.send(Box::new(work))
     }
 
-    pub(crate) fn checkpoint(&self, connection: Uuid) -> Answer<CheckpointCut> {
-        self.mailbox
-            .ask(|reply| Request::Checkpoint { connection, reply })
+    /// Does the work in the session's task, unless nobody waits for its answer any more.
+    fn ask<T: Send + 'static>(
+        &self,
+        work: impl for<'a> FnOnce(&'a mut LocalActor) -> BoxFuture<'a, Result<T>> + Send + 'static,
+    ) -> Answer<T> {
+        self.mailbox.ask(|reply| {
+            Box::new(|actor| {
+                Box::pin(async move {
+                    if !reply.is_closed() {
+                        drop(reply.send(work(actor).await));
+                    }
+                })
+            })
+        })
     }
 
-    pub(crate) fn unsubscribe(&self, connection: Uuid) {
-        drop(self.mailbox.send(Request::Unsubscribe(connection)));
-    }
-
-    #[cfg(all(test, unix))]
-    pub(crate) fn input(&self, connection: Uuid, bytes: Bytes) -> Result<()> {
-        let write = PendingWrite::new(bytes, &self.input_budget, None)?;
-        self.mailbox.send(Request::Input { connection, write })
-    }
-
-    pub(crate) fn write_input(&self, connection: Uuid, bytes: Bytes) -> Answer<()> {
-        self.write_for(bytes, None, |write| Request::Input { connection, write })
-    }
-
-    fn write_for(
+    /// Hands input over. The answer comes when all of it is written.
+    fn write(
         &self,
         bytes: Bytes,
         authorization: Option<CancellationToken>,
-        request: impl FnOnce(PendingWrite) -> Request,
+        take: impl for<'a> FnOnce(&'a mut LocalActor, PendingWrite) -> BoxFuture<'a, ()>
+        + Send
+        + 'static,
     ) -> Answer<()> {
         PendingWrite::new(bytes, &self.input_budget, authorization)
             .and_then(|mut write| {
                 self.mailbox.post(|reply| {
-                    write.completion = Some(InputCompletion::Local(reply));
-                    request(write)
+                    write.done = Some(Box::new(|result| drop(reply.send(result))));
+                    Box::new(|actor| take(actor, write))
                 })
             })
             .unwrap_or_else(refused)
     }
 
-    pub(crate) async fn paste(
+    #[cfg(all(test, unix))]
+    pub(crate) fn input(&self, connection: Uuid, bytes: Bytes) -> Result<()> {
+        let write = PendingWrite::new(bytes, &self.input_budget, None)?;
+        self.step(move |actor| Box::pin(actor.take_typing(connection, write)))
+    }
+
+    async fn paste_here(
         &self,
         pictures: Vec<SentFile>,
         mut paths: Vec<PathBuf>,
@@ -210,43 +165,35 @@ impl TerminalSession {
             paths = kept;
         }
         self.mailbox
-            .post(|reply| Request::Paste { paths, text, reply })
+            .post(|reply| {
+                let done: Done = Box::new(|result| drop(reply.send(result)));
+                Box::new(|actor| Box::pin(actor.paste(None, paths, text, done)))
+            })
             .map_err(Error::before_send)?
             .await
     }
 
-    pub(crate) fn send_input(&self, bytes: Bytes) -> Answer<()> {
-        self.send_as(bytes, None, InputKind::Keys)
+    /// A message for this agent and no other.
+    pub(crate) fn prompt(&self, bytes: Bytes, agent: Agent, delivery: Uuid) -> Answer<()> {
+        self.send_message(bytes, delivery, Some(agent))
     }
 
-    pub(crate) fn message(&self, bytes: Bytes, delivery: Uuid) -> Answer<()> {
-        let kind = InputKind::Message {
-            delivery,
-            connection: None,
-            expected: None,
-        };
-        self.send_as(bytes, None, kind)
-    }
-
-    pub(crate) fn prompt(
-        &self,
-        bytes: Bytes,
-        agent: crate::agents::Agent,
-        delivery: Uuid,
-    ) -> Answer<()> {
-        let kind = InputKind::Message {
-            delivery,
-            connection: None,
-            expected: Some(agent),
-        };
-        self.send_as(bytes, None, kind)
+    fn send_message(&self, bytes: Bytes, delivery: Uuid, expected: Option<Agent>) -> Answer<()> {
+        self.write(bytes, None, move |actor, write| {
+            Box::pin(actor.take_message(write, delivery, None, expected))
+        })
     }
 
     pub(crate) fn await_resume(&self) -> Result<CancellationToken> {
         let token = CancellationToken::new();
         self.chat.await_resume(token.clone().drop_guard())?;
-        self.mailbox
-            .send(Request::AwaitResume(token.clone().drop_guard()))?;
+        let guard = token.clone().drop_guard();
+        self.step(|actor| {
+            if actor.typed_at.is_none() {
+                actor.resume = Some(guard);
+            }
+            done()
+        })?;
         Ok(token)
     }
 
@@ -256,63 +203,41 @@ impl TerminalSession {
         token: CancellationToken,
         delivery: Uuid,
     ) -> Answer<()> {
-        self.send_as(bytes, Some(token), InputKind::Resume(delivery))
-    }
-
-    fn send_as(
-        &self,
-        bytes: Bytes,
-        authorization: Option<CancellationToken>,
-        kind: InputKind,
-    ) -> Answer<()> {
-        self.write_for(bytes, authorization, |write| Request::Send { write, kind })
-    }
-
-    pub(crate) fn read(&self, history: bool) -> Answer<String> {
-        self.mailbox.ask(|reply| Request::Read { history, reply })
+        self.write(bytes, Some(token), move |actor, write| {
+            Box::pin(actor.take_resume(write, delivery))
+        })
     }
 
     pub(crate) fn primary_history(&self) -> Answer<Vec<u8>> {
-        self.mailbox.ask(Request::PrimaryHistory)
-    }
-
-    pub(crate) fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
-        self.mailbox.ask(|reply| Request::Resize {
-            connection,
-            size,
-            claim,
-            reply,
-        })
-    }
-
-    pub(crate) fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
-        self.mailbox.ask(|reply| Request::Focus {
-            connection,
-            focused,
-            returning,
-            reply,
-        })
-    }
-
-    pub(crate) fn interrupt(&self) -> Answer<()> {
-        self.mailbox.ask(Request::Interrupt)
+        self.ask(|actor| Box::pin(actor.emulator.ask(SessionTerminal::primary_history)))
     }
 
     pub(crate) fn run(&self, command: String) -> Answer<()> {
-        self.mailbox.ask(|reply| Request::Run { command, reply })
+        self.ask(move |actor| Box::pin(ready(actor.run_line(&command))))
     }
 
-    pub(crate) fn start(&self, command: String) -> Result<()> {
-        self.mailbox.send(Request::Start(command))
+    /// Types this line as soon as the new shell waits at its prompt.
+    pub(crate) fn start(&self, line: String) -> Result<()> {
+        self.step(|actor| {
+            actor.start = Some(StartLine {
+                line,
+                since: tokio::time::Instant::now(),
+                early: VecDeque::new(),
+            });
+            done()
+        })
     }
 
     pub(crate) fn offer_continue(&self) -> Result<()> {
-        self.mailbox.send(Request::OfferContinue)
+        self.step(|actor| {
+            actor.rested = false;
+            actor.set_stopped(true);
+            done()
+        })
     }
 
     pub(crate) fn foreground(&self, variable: &'static str) -> Answer<Foreground> {
-        self.mailbox
-            .ask(|reply| Request::Foreground { variable, reply })
+        self.ask(|actor| Box::pin(ready(Ok(actor.pty.foreground(variable)))))
     }
 
     pub(crate) fn close(&self) -> impl Future<Output = Result<()>> + Send + use<> {
@@ -334,10 +259,98 @@ impl TerminalSession {
             .map_err(|_| Error::Other("Terminal shutdown was not confirmed in time.".to_owned()))?
         }
     }
+}
 
-    pub(crate) fn cancel(&self) {
-        self.mailbox.close();
+impl Terminal for TerminalSession {
+    fn subscribe(&self) -> Answer<Subscription> {
+        self.ask(|actor| {
+            Box::pin(async move {
+                let checkpoint = actor.checkpoint().await?;
+                let view =
+                    actor
+                        .subscribers
+                        .subscribe(actor.incarnation, checkpoint, actor.sequence)?;
+                actor.tell_presence();
+                Ok(view)
+            })
+        })
     }
+
+    fn unsubscribe(&self, connection: Uuid) {
+        drop(self.step(move |actor| {
+            actor.subscribers.remove(connection);
+            actor.tell_presence();
+            Box::pin(actor.release(Controller::Local(connection)))
+        }));
+    }
+
+    fn checkpoint(&self, connection: Uuid) -> Answer<CheckpointCut> {
+        self.ask(move |actor| Box::pin(actor.capture_for(connection)))
+    }
+
+    fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
+        self.ask(move |actor| {
+            Box::pin(async move {
+                let lifetime = actor.subscribers.authorization(connection)?;
+                actor
+                    .focus_view(Controller::Local(connection), lifetime, focused, !returning)
+                    .await
+            })
+        })
+    }
+
+    fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
+        self.ask(move |actor| {
+            Box::pin(async move {
+                let lifetime = actor.subscribers.authorization(connection)?;
+                actor
+                    .apply_resize(Controller::Local(connection), lifetime, size, claim)
+                    .await
+            })
+        })
+    }
+
+    fn read(&self, history: bool) -> Answer<String> {
+        self.ask(move |actor| Box::pin(actor.emulator.ask(move |terminal| terminal.text(history))))
+    }
+
+    fn write_input(&self, connection: Uuid, bytes: Bytes, _confirm: bool) -> Answer<()> {
+        self.write(bytes, None, move |actor, write| {
+            Box::pin(actor.take_typing(connection, write))
+        })
+    }
+
+    fn send_input(&self, bytes: Bytes) -> Answer<()> {
+        self.write(bytes, None, |actor, write| {
+            actor.take_keys(write);
+            done()
+        })
+    }
+
+    fn message(&self, text: String, delivery: Uuid) -> Answer<()> {
+        self.send_message(text.into(), delivery, None)
+    }
+
+    fn paste(&self, text: String, pictures: Vec<SentFile>, files: Vec<PathBuf>) -> Answer<()> {
+        let terminal = self.clone();
+        Box::pin(async move {
+            let there = super::all_there(files.clone()).await;
+            there.map_err(Error::before_send)?;
+            terminal.paste_here(pictures, files, text).await
+        })
+    }
+
+    fn end(&self, closing: bool) -> Answer<()> {
+        if closing {
+            Box::pin(self.close())
+        } else {
+            self.ask(|actor| Box::pin(ready(actor.interrupt())))
+        }
+    }
+}
+
+fn done() -> BoxFuture<'static, ()> {
+    Box::pin(ready(()))
 }
 
 struct LocalActor {
@@ -346,7 +359,7 @@ struct LocalActor {
     pty: KodosiPty,
     reader: PtyReader,
     emulator: SessionTerminalHandle,
-    commands: mpsc::Receiver<Request>,
+    steps: mpsc::Receiver<Step>,
     host: mpsc::Receiver<HostRequest>,
     output: broadcast::Sender<PublishedFrame>,
     changes: mpsc::Sender<SessionChange>,
@@ -362,7 +375,9 @@ struct LocalActor {
     size: TerminalSize,
     cell: CellPixels,
     sequence: u64,
-    host_stop_reply: Option<oneshot::Sender<std::result::Result<serde_json::Value, Text>>>,
+    /// Why the session ends after this turn.
+    ends: Option<Text>,
+    ended: Option<Done>,
     record: watch::Sender<TerminalMetadata>,
     published: watch::Receiver<TerminalMetadata>,
     prompt: watch::Sender<bool>,
@@ -398,7 +413,7 @@ impl LocalActor {
         self.start.is_some() || !self.queue.is_empty() || self.subscribers.behind()
     }
 
-    async fn maintain(&mut self) -> Option<Text> {
+    async fn maintain(&mut self) {
         self.subscribers.prune();
         self.tell_presence();
         self.type_start_line();
@@ -424,12 +439,9 @@ impl LocalActor {
         self.tell_title();
         self.publish();
         for controller in self.views.gone() {
-            if let Some(reason) = self.release(controller).await {
-                return Some(reason);
-            }
+            self.release(controller).await;
         }
         self.drop_cancelled_input();
-        None
     }
 
     async fn apply_output(&mut self, bytes: Bytes, accepting_input: bool) -> Result<()> {
@@ -464,7 +476,7 @@ impl LocalActor {
                     self.title = (!title.trim().is_empty()).then_some(title);
                 }
                 TerminalEffect::Bell => {
-                    drop(self.send(SessionChange::Bell { id: self.id }));
+                    self.say(Said::Bell);
                 }
                 TerminalEffect::ProgramStatus(report) => {
                     let writer = *writer.get_or_insert_with(|| self.pty.foreground_process_group());
@@ -494,11 +506,7 @@ impl LocalActor {
                 }
                 TerminalEffect::DesktopNotification { title, body } => {
                     if !self.reports_wait() {
-                        drop(self.send(SessionChange::Notification {
-                            id: self.id,
-                            title,
-                            body,
-                        }));
+                        self.say(Said::Notification { title, body });
                     }
                 }
             }
@@ -506,132 +514,13 @@ impl LocalActor {
         Ok(())
     }
 
-    async fn command(&mut self, command: Request) -> Option<Text> {
-        match command {
-            Request::Subscribe(reply) => {
-                if reply.is_closed() {
-                    return None;
-                }
-                let result = self.checkpoint().await.and_then(|checkpoint| {
-                    self.subscribers
-                        .subscribe(self.incarnation, checkpoint, self.sequence)
-                });
-                if let Err(Ok(subscription)) = reply.send(result) {
-                    self.subscribers.remove(subscription.connection_id);
-                }
-                self.tell_presence();
-            }
-            Request::Checkpoint { connection, reply } => {
-                if reply.is_closed() {
-                    return None;
-                }
-                let result = self.capture_for(connection).await;
-                drop(reply.send(result));
-            }
-            Request::Unsubscribe(connection) => {
-                self.subscribers.remove(connection);
-                self.tell_presence();
-                return self.release(Controller::Local(connection)).await;
-            }
-            Request::Input { connection, write } => {
-                return self.accept_input(connection, write).await;
-            }
-            Request::Paste { paths, text, reply } => {
-                self.paste(None, paths, text, InputCompletion::Local(reply))
-                    .await;
-            }
-            Request::Send { write, kind } => self.accept_command_input(write, kind).await,
-            Request::AwaitResume(guard) => {
-                if self.typed_at.is_none() {
-                    self.resume = Some(guard);
-                }
-            }
-            Request::Read { history, reply } => {
-                if !reply.is_closed() {
-                    let text = self.emulator.ask(move |terminal| terminal.text(history));
-                    drop(reply.send(text.await));
-                }
-            }
-            Request::PrimaryHistory(reply) => {
-                if !reply.is_closed() {
-                    let history = self.emulator.ask(SessionTerminal::primary_history);
-                    drop(reply.send(history.await));
-                }
-            }
-            Request::Resize {
-                connection,
-                size,
-                claim,
-                reply,
-            } => return self.local_resize(connection, size, claim, reply).await,
-            Request::Focus {
-                connection,
-                focused,
-                returning,
-                reply,
-            } => {
-                if reply.is_closed() {
-                    return None;
-                }
-                let (result, diverged) = match self.subscribers.authorization(connection) {
-                    Ok(authorization) => {
-                        self.focus_view(
-                            Controller::Local(connection),
-                            authorization,
-                            focused,
-                            !returning,
-                        )
-                        .await
-                    }
-                    Err(error) => (Err(error), false),
-                };
-                drop(reply.send(result));
-                if diverged {
-                    return Some(size_not_applied());
-                }
-            }
-            Request::Interrupt(reply) => {
-                if !reply.is_closed() {
-                    drop(reply.send(self.interrupt()));
-                }
-            }
-            Request::Run { command, reply } => {
-                let result = if self.at_prompt(self.live_program().as_deref()) {
-                    self.enqueue(Bytes::from(format!("{}{command}\r", self.clear_line)), None)
-                } else {
-                    Err(Error::Refused(text!("This session runs a program.")))
-                };
-                if result.is_ok() {
-                    self.resume = None;
-                    self.typed_line = Some(TypedLine::now());
-                }
-                drop(reply.send(result));
-            }
-            Request::Start(line) => {
-                self.start = Some(StartLine {
-                    line,
-                    since: tokio::time::Instant::now(),
-                    early: VecDeque::new(),
-                });
-            }
-            Request::Foreground { variable, reply } => {
-                drop(reply.send(Ok(self.pty.foreground(variable))));
-            }
-            Request::OfferContinue => {
-                self.rested = false;
-                self.set_stopped(true);
-            }
-        }
-        None
-    }
-
-    async fn checkpoint(&self) -> Result<Checkpoint> {
+    async fn checkpoint(&mut self) -> Result<Checkpoint> {
         self.emulator
             .ask(|terminal| terminal.checkpoint(true, u64::MAX))
             .await
     }
 
-    async fn capture_for(&self, connection: Uuid) -> Result<CheckpointCut> {
+    async fn capture_for(&mut self, connection: Uuid) -> Result<CheckpointCut> {
         let authorization = self.subscribers.authorization(connection)?;
         let checkpoint = self.checkpoint().await?;
         if authorization.is_cancelled() {
@@ -678,21 +567,23 @@ impl LocalActor {
         let mut upkeep = tokio::time::Instant::now() + BUSY_UPKEEP;
         let mut host_open = true;
         let reason = loop {
+            if let Some(reason) = self.ends.take() {
+                break reason;
+            }
             if self.cancellation.is_cancelled() {
                 break text!("The session stopped.");
             }
             let input = self.pending_input();
             let kept_up = tokio::select! {
                 () = self.cancellation.cancelled() => break text!("The session stopped."),
-                command = self.commands.recv() => match command {
-                    Some(command) => { if let Some(reason) = self.command(command).await { break reason; } false }
+                step = self.steps.recv() => match step {
+                    Some(step) => { step(&mut self).await; false }
                     None => break text!("Kodosi stopped."),
                 },
                 request = self.host.recv(), if host_open => {
-                    if let Some(request) = request {
-                        if let Some(reason) = self.host_request(request).await { break reason; }
-                    } else {
-                        host_open = false;
+                    match request {
+                        Some(request) => self.host_request(request).await,
+                        None => host_open = false,
                     }
                     false
                 },
@@ -713,7 +604,7 @@ impl LocalActor {
                     Err(error) if error.raw_os_error() == Some(5) => break text!("The session ended."),
                     Err(error) => break Text::plain(error.to_string()),
                 },
-                () = tokio::time::sleep_until(upkeep) => { if let Some(reason) = self.maintain().await { break reason; } true }
+                () = tokio::time::sleep_until(upkeep) => { self.maintain().await; true }
             };
             self.ring();
             let now = tokio::time::Instant::now();
@@ -726,20 +617,14 @@ impl LocalActor {
             };
         };
         self.cancellation.cancel();
-        self.commands.close();
+        self.steps.close();
         self.host.close();
         self.queue.clear();
-        while self.commands.try_recv().is_ok() {}
+        while self.steps.try_recv().is_ok() {}
         while self.host.try_recv().is_ok() {}
         let completion = self.terminate(&mut buffer).await;
-        if let Some(reply) = self.host_stop_reply.take() {
-            drop(
-                reply.send(
-                    completion
-                        .clone()
-                        .map(|()| serde_json::json!({"stopped":true})),
-                ),
-            );
+        if let Some(ended) = self.ended.take() {
+            ended(completion.clone().map_err(Error::Text));
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         loop {
@@ -772,9 +657,9 @@ impl LocalActor {
         self.completed.send_replace(Some(completion));
         drop(
             self.changes
-                .send(SessionChange::Ended {
+                .send(SessionChange::Here {
                     id: self.id,
-                    reason,
+                    said: Said::Ended(reason),
                 })
                 .await,
         );

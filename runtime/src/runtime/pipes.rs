@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, Scope, completion::Completion, sharing::Origin};
+use super::{Runtime, Scope, sharing::Origin};
 use crate::{
     Error, Result,
     canvas::PipeEnds,
@@ -62,6 +62,11 @@ enum State {
 }
 
 impl Kept {
+    #[cfg(test)]
+    pub(super) fn opens(&self) -> bool {
+        matches!(self.state, State::Opening(_))
+    }
+
     fn tell(&self, news: News) {
         drop(self.news.send(news));
     }
@@ -330,15 +335,9 @@ impl Runtime {
                 ) {
                     crate::network::host_label()
                 } else {
-                    self.person.clone().unwrap_or_else(|| "Someone".to_owned())
+                    self.shown_name()
                 };
-                let opening = target.document(
-                    attempt,
-                    kept.key.clone(),
-                    name,
-                    self.scope.user.clone(),
-                    kept.consumer,
-                );
+                let opening = target.open(attempt, kept.consumer, kept.key.clone(), name);
                 (attempt, opening)
             });
         let Some(kept) = self.pipes.get_mut(&pipe) else {
@@ -347,12 +346,8 @@ impl Runtime {
         match opening {
             Ok((attempt, opening)) => {
                 kept.state = State::Opening(attempt);
-                self.spawn(async move {
-                    Completion::Document {
-                        pipe,
-                        attempt,
-                        result: opening.await,
-                    }
+                self.spawn(opening, move |runtime, result, current| {
+                    runtime.document_opened(pipe, attempt, result, current);
                 });
             }
             Err(_) => {
@@ -364,7 +359,7 @@ impl Runtime {
         }
     }
 
-    pub(super) fn document_opened(
+    fn document_opened(
         &mut self,
         pipe: Uuid,
         attempt: Uuid,

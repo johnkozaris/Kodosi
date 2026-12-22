@@ -375,7 +375,7 @@ impl BackendClient {
             .write()
             .map_err(|_| Error::Closed)?
             .take();
-        #[cfg(not(feature = "host"))]
+        #[cfg(feature = "phone")]
         drop(cleanup);
         self.inner.renew_connections.store(false, Ordering::Release);
         state.account_cancel.cancel();

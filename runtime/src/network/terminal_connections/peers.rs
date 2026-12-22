@@ -821,7 +821,7 @@ impl Peers {
         config.grease_quic_bit(false);
         #[cfg(feature = "host")]
         let server = Some(self.server()?);
-        #[cfg(not(feature = "host"))]
+        #[cfg(feature = "phone")]
         let server = None;
         let endpoint = noq::Endpoint::new_with_abstract_socket(
             config,

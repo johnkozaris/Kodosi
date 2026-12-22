@@ -5,9 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Runtime, Scope, completion::Completion};
-#[cfg(feature = "host")]
-use crate::network::SessionSharing;
+use super::{Runtime, Scope};
 use crate::{
     Command, Error, Result,
     network::{BackendEvent, BackendReply, NetworkEvent},
@@ -16,9 +14,7 @@ use crate::{
 /// Changes of the server's list of sessions that are on their way.
 #[derive(Default)]
 pub(super) struct Publications {
-    #[cfg(feature = "host")]
     pub(super) publishing: BTreeSet<Uuid>,
-    #[cfg(feature = "host")]
     pub(super) retiring: BTreeSet<Uuid>,
     pub(super) unpublishing: BTreeSet<Uuid>,
     pub(super) administering: BTreeSet<Uuid>,
@@ -112,7 +108,6 @@ impl Runtime {
         }
         self.emit(event);
         if let Some(content) = content {
-            #[cfg(feature = "host")]
             self.note_mentions(&content);
             self.content_changed(&content);
         }
@@ -127,34 +122,14 @@ impl Runtime {
             });
         }
     }
-
-    #[cfg(feature = "host")]
-    pub(super) fn sharing_changed(&mut self, sharing: SessionSharing) {
-        let id = sharing.session;
-        let Some(local) = self
-            .local
-            .get_mut(&id)
-            .filter(|local| local.terminal.incarnation_id == sharing.incarnation)
-        else {
-            return;
-        };
-        local.entry.shared_with = sharing.shared_with;
-        if !self.publications.administering.contains(&id) {
-            let project = sharing.project.map(|project| project.to_string());
-            local.set_project(id, project, &mut self.mentions);
-        }
-        local.project_sequence = sharing.project_sequence;
-        self.publish_catalog();
-    }
 }
 
 impl Runtime {
     pub(super) fn administer(&mut self, id: Uuid, command: Command) -> Result<()> {
         self.job_capacity()?;
-        let busy = self.publications.administering.contains(&id);
-        #[cfg(feature = "host")]
-        let busy = busy || self.publications.publishing.contains(&id);
-        if busy {
+        if self.publications.administering.contains(&id)
+            || self.publications.publishing.contains(&id)
+        {
             return Err(Error::Busy);
         }
         self.publications.administering.insert(id);
@@ -179,7 +154,9 @@ impl Runtime {
     fn backend_command(&mut self, command: Command, requested: bool, account: Option<String>) {
         let network = self.network.clone();
         let generation = self.scope.network_generation;
-        self.spawn(async move {
+        let scope = self.scope.clone();
+        let asked = command.clone();
+        let work = async move {
             let result = if network.generation() == generation {
                 match serde_json::to_value(&command) {
                     Ok(mut args) => {
@@ -196,12 +173,10 @@ impl Runtime {
             } else {
                 Err(Error::Stale)
             };
-            Completion::BackendClient {
-                command,
-                requested,
-                generation: network.generation(),
-                result,
-            }
+            (network.generation(), result)
+        };
+        self.spawn(work, move |runtime, (generation, result), _| {
+            runtime.network_completed(&scope, &asked, requested, generation, result);
         });
     }
 
@@ -262,18 +237,7 @@ impl Runtime {
         let Some(id) = command.session_id().and_then(|id| Uuid::parse_str(id).ok()) else {
             return;
         };
-        #[cfg(feature = "host")]
-        if let Some(local) = self.local.get_mut(&id) {
-            match command {
-                Command::RenameSession { name, .. } => self.rename_here(id, name),
-                Command::ShareSession { .. } => local.wanted = None,
-                Command::AttachSession { project_id, .. } => {
-                    local.set_project(id, project_id.clone(), &mut self.mentions);
-                    local.wanted = None;
-                }
-                _ => {}
-            }
-        }
+        self.changed_here(id, command);
         match command {
             Command::LeaveSession { session_id, .. } | Command::CloseSession { session_id, .. } => {
                 self.drafts.forget(session_id);

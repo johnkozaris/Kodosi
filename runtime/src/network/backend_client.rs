@@ -638,7 +638,7 @@ impl BackendClient {
                         serde_json::from_value(args["expectedUserIds"].clone())?;
                     #[cfg(feature = "host")]
                     let kept = self.kept_sharing(&credentials, &current).await?;
-                    #[cfg(not(feature = "host"))]
+                    #[cfg(feature = "phone")]
                     let kept = None;
                     let (place, members) =
                         kept.unwrap_or_else(|| (current.project_id, current.shared_with.clone()));

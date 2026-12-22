@@ -11,7 +11,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Runtime, completion::Completion};
+use super::Runtime;
 use crate::{
     Command, Error, Result, network,
     protocol::{APPROVAL_WAIT, ClientKind, SessionEntry, answer_time},
@@ -24,7 +24,7 @@ mod gates;
 pub(super) use approvals::Approval;
 use approvals::{MOST_APPROVALS, others_first};
 pub(super) use facts::Facts;
-use facts::read_facts;
+pub(super) use facts::read_facts;
 #[cfg(test)]
 pub(super) use facts::{Friends, Members, Membership, Named, account_of};
 pub(super) use gates::Gate;
@@ -133,10 +133,7 @@ impl Runtime {
         {
             return self.answer_sharing(command, approval_id, *allow, requester.origin);
         }
-        #[cfg(feature = "host")]
-        if matches!(command, Command::Login { .. } | Command::FinishLogin { .. }) {
-            self.sign_in_origin = Some(requester.origin);
-        }
+        self.note_sign_in(command, requester.origin);
         if requester.origin == Origin::Device || !guarded(command, requester.origin) {
             return self.carry_out(command, computer, requester, None);
         }
@@ -235,13 +232,10 @@ impl Runtime {
             Some(needs) => {
                 self.job_capacity()?;
                 let network = self.network.clone();
-                self.spawn(async move {
-                    let facts = read_facts(&network, needs).await;
-                    Completion::Checked {
-                        held: Box::new(held),
-                        facts,
-                    }
-                });
+                self.spawn(
+                    async move { read_facts(&network, needs).await },
+                    move |runtime, facts, current| runtime.checked(held, &facts, current),
+                );
                 Ok(())
             }
         }
@@ -258,14 +252,7 @@ impl Runtime {
                 self.membership_checks(&held.command).map(drop)
             }
             (Command::CreateSession { .. }, Some(computer)) => self.computer_online(&computer),
-            #[cfg(feature = "host")]
-            (Command::CreateSession { request_id, .. }, None) => {
-                if self.started_by(request_id) {
-                    Ok(())
-                } else {
-                    self.can_start(&held.command).map(drop)
-                }
-            }
+            (Command::CreateSession { .. }, None) => self.may_start(&held.command),
             _ => Ok(()),
         }
     }
@@ -397,18 +384,13 @@ impl Runtime {
     }
 
     pub(super) fn owned_terminal(&self, id: Uuid) -> Option<&SessionEntry> {
-        #[cfg(feature = "host")]
-        if let Some(local) = self.local.get(&id) {
-            return Some(&local.entry);
-        }
-        self.remotes.get(&id).filter(|entry| entry.is_owner)
+        let remote = || self.remotes.get(&id).filter(|entry| entry.is_owner);
+        self.local_entry(id).or_else(remote)
     }
 
     fn owned(&self) -> impl Iterator<Item = &SessionEntry> {
-        let owned = self.remotes.values().filter(|entry| entry.is_owner);
-        #[cfg(feature = "host")]
-        let owned = owned.chain(self.local.values().map(|local| &local.entry));
-        owned
+        let remotes = self.remotes.values().filter(|entry| entry.is_owner);
+        remotes.chain(self.local_entries())
     }
 }
 
@@ -441,9 +423,7 @@ const fn changes_access(command: &Command) -> bool {
 }
 
 fn computer_of(terminal: &SessionEntry) -> String {
-    let name = terminal.host_name.clone();
-    #[cfg(feature = "host")]
-    let name = name.or_else(|| Some(network::host_label()));
+    let name = terminal.host_name.clone().or_else(super::here::own_name);
     name.as_deref().map_or_default(shown)
 }
 

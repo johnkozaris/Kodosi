@@ -19,7 +19,7 @@ const WAKE_ANSWER: Duration = Duration::from_secs(5);
 const UNANSWERED: Duration = Duration::from_secs(2);
 
 #[cfg_attr(
-    not(feature = "host"),
+    feature = "phone",
     expect(
         dead_code,
         reason = "only a host registers sessions on the device link"
@@ -47,7 +47,7 @@ struct Route {
 }
 
 #[cfg_attr(
-    not(feature = "host"),
+    feature = "phone",
     expect(
         dead_code,
         reason = "only a host registers sessions on the device link"
@@ -648,7 +648,7 @@ impl Link {
                 .map(|refused| refused.into_inner().pipe),
             None => Some(pipe),
         };
-        #[cfg(not(feature = "host"))]
+        #[cfg(feature = "phone")]
         let refused = {
             drop((user, device));
             Some(pipe)

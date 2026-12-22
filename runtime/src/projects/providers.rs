@@ -535,7 +535,7 @@ fn account_choices(items: &[Value]) -> Vec<RepositoryChoice> {
         .collect()
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 pub(crate) async fn create_issue(
     _client: &Client,
     _repo: &Repository,
@@ -545,7 +545,7 @@ pub(crate) async fn create_issue(
     Err(Error::Text(text!("Create issues from a computer.")))
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 pub(crate) async fn issues(
     _client: &Client,
     _repo: &Repository,
@@ -554,7 +554,7 @@ pub(crate) async fn issues(
     Err(Error::Text(text!("Import issues from a computer.")))
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 pub(crate) async fn update_issue(
     _client: &Client,
     _repo: &Repository,

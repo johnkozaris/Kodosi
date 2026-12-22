@@ -28,7 +28,7 @@ pub(in crate::runtime) struct Friends {
 }
 
 #[derive(Default)]
-pub(super) struct Needs {
+pub(in crate::runtime) struct Needs {
     friends: bool,
     terminals: bool,
     projects: BTreeSet<Uuid>,
@@ -102,7 +102,11 @@ impl Directory {
 }
 
 impl Runtime {
-    pub(super) fn needs(&self, command: &Command, origin: Origin) -> Result<Option<Needs>> {
+    pub(in crate::runtime) fn needs(
+        &self,
+        command: &Command,
+        origin: Origin,
+    ) -> Result<Option<Needs>> {
         let mut needs = Needs::default();
         match command {
             Command::ShareSession { .. } => {
@@ -137,7 +141,11 @@ impl Runtime {
             | Command::TrustFriend { .. } => {
                 needs.friends = true;
                 needs.terminals = true;
-                needs.holding = Some(self.local_projects());
+                let projects = self.local_entries().filter_map(|entry| {
+                    let project = entry.project_id.as_deref()?;
+                    Uuid::parse_str(project).ok()
+                });
+                needs.holding = Some(projects.collect());
                 needs.names = !matches!(command, Command::TrustFriend { .. });
                 if let Command::Befriend { username, .. } = command {
                     let handle = invited(username).0;
@@ -183,7 +191,7 @@ impl Runtime {
     }
 
     pub(super) fn placement(&self, id: Uuid, facts: &Facts) -> Option<Spot> {
-        self.spot_here(id).or_else(|| {
+        self.local_entry(id).map(local_spot).or_else(|| {
             facts
                 .terminals
                 .as_ref()?
@@ -193,16 +201,6 @@ impl Runtime {
         })
     }
 
-    #[cfg(feature = "host")]
-    fn spot_here(&self, id: Uuid) -> Option<Spot> {
-        self.local.get(&id).map(|local| local_spot(&local.entry))
-    }
-
-    #[cfg(not(feature = "host"))]
-    const fn spot_here(&self, _id: Uuid) -> Option<Spot> {
-        None
-    }
-
     pub(super) fn spots(&self, facts: &Facts) -> Option<Vec<Spot>> {
         let others = facts
             .terminals
@@ -210,9 +208,7 @@ impl Runtime {
             .iter()
             .filter(|terminal| !self.hosts(&terminal.id))
             .map(listed_spot);
-        #[cfg(feature = "host")]
-        let others = others.chain(self.local.values().map(|local| local_spot(&local.entry)));
-        Some(others.collect())
+        Some(others.chain(self.local_entries().map(local_spot)).collect())
     }
 
     pub(super) fn holding(&self, facts: &Facts) -> Option<BTreeMap<Uuid, usize>> {
@@ -225,19 +221,6 @@ impl Runtime {
             *holding.entry(project).or_default() += 1;
         }
         Some(holding)
-    }
-
-    #[cfg(feature = "host")]
-    fn local_projects(&self) -> Vec<Uuid> {
-        self.local
-            .values()
-            .filter_map(|local| Uuid::parse_str(local.entry.project_id.as_deref()?).ok())
-            .collect()
-    }
-
-    #[cfg(not(feature = "host"))]
-    const fn local_projects(&self) -> Vec<Uuid> {
-        Vec::new()
     }
 
     pub(super) fn directory(&self) -> Directory {
@@ -264,7 +247,7 @@ impl Runtime {
     }
 }
 
-pub(super) async fn read_facts(network: &BackendClient, needs: Needs) -> Facts {
+pub(in crate::runtime) async fn read_facts(network: &BackendClient, needs: Needs) -> Facts {
     let friends = if needs.friends {
         network
             .signed_friends()
@@ -372,7 +355,6 @@ async fn members_of(network: &BackendClient, projects: BTreeSet<Uuid>, names: bo
     members
 }
 
-#[cfg(feature = "host")]
 fn local_spot(entry: &crate::protocol::SessionEntry) -> Spot {
     Spot {
         project: entry

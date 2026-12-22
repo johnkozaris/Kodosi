@@ -340,7 +340,7 @@ fn serve(
     });
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 unsafe fn claim_app(
     _on_activation: ActivationCb,
     _userdata: *mut c_void,
@@ -349,15 +349,15 @@ unsafe fn claim_app(
     Err(no_app_claim())
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 unsafe fn forward(_json: *const u8, _length: usize) -> Outcome {
     Err(no_app_claim())
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 const fn close_app() {}
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 fn no_app_claim() -> Box<KodosiStartFailure> {
     failed(
         KODOSI_START_REJECTED,
@@ -365,7 +365,7 @@ fn no_app_claim() -> Box<KodosiStartFailure> {
     )
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 pub(super) fn start_config() -> std::result::Result<Config, Box<KodosiStartFailure>> {
     Config::load().map_err(|error| failed(KODOSI_START_REJECTED, &words(&error)))
 }

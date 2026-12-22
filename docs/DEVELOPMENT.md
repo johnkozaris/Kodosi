@@ -58,7 +58,7 @@ Choose the affected checks from [PR CI](../.github/workflows/ci.yml) and the
 | Area | Lint / format | Test / build |
 | --- | --- | --- |
 | Runtime (Rust) | `cargo fmt --manifest-path runtime/Cargo.toml --all` · `scripts/ci/check-rust-deps.sh` · `cargo clippy --manifest-path runtime/Cargo.toml --locked --workspace --lib --bins -- -D warnings` | `cargo test --manifest-path runtime/Cargo.toml --locked --workspace --tests` |
-| Runtime viewer | `cargo clippy --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/talk --lib -- -D warnings` | `cargo test --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/talk --tests` |
+| Runtime viewer | `cargo clippy --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/phone --lib -- -D warnings` | `cargo test --manifest-path runtime/Cargo.toml --locked -p kodosi-runtime -p kodosi-ffi-c --no-default-features --features kodosi-ffi-c/phone --tests` |
 | Window control | `cargo fmt --manifest-path libs/desktop/worker/Cargo.toml -p kodosi-desktop` · `cargo clippy --manifest-path libs/desktop/worker/Cargo.toml --locked -p kodosi-desktop --no-deps -- -D warnings` | `cargo test --manifest-path libs/desktop/Cargo.toml --locked --all-features` · `cargo test --manifest-path libs/desktop/worker/Cargo.toml --locked -p kodosi-desktop` · `cargo test --manifest-path libs/screen/Cargo.toml --locked --workspace --tests` |
 | Standalone libs | `cargo fmt --manifest-path libs/<lib>/Cargo.toml --all` | `cargo test --manifest-path libs/<lib>/Cargo.toml --locked --workspace --tests` (`documents`, `notes`, `browser/crate`, `stream`, `screen`); in either `libs/documents/views` or `libs/notes/views`: `bun run test && bun run build` |
 | Backend (.NET) | `python3 server/backend/scripts/verify-sdk-pin.py` | `cd server/backend && dotnet restore Kodosi.slnx --locked-mode && dotnet test --solution Kodosi.slnx --no-restore` |
@@ -74,7 +74,6 @@ Choose the affected checks from [PR CI](../.github/workflows/ci.yml) and the
 - Set `KODOSI_TERMINAL_DEBUG=1` to write the Apple terminal renderer's lifecycle and layout logs to standard error.
 - Windows cross-lint from macOS/Linux: `scripts/ci/check-windows-rust.sh`.
 - Local secret scan (including history): `gitleaks git`.
-- CI also lints the runtime with `-p kodosi-runtime -p kodosi-ffi-c --all-features --lib --bins --tests`.
 - No CI job compiles the Mac app target (`clients/macos/App`), the Mac screen helper, or the browser engine for Mac and Windows. Build them after a change.
 
 ## Release

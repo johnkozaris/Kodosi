@@ -6,19 +6,19 @@ use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
-use super::{Runtime, completion::Completion};
+use super::Runtime;
 use crate::{
     Command, Error, Event, EventBody, Result,
     protocol::ListenSide,
     speech::{self, Feed, Frame, Input, Recognition, Settings, Source},
 };
 
-struct Stream {
+pub(super) struct Stream {
     consumer: Uuid,
     instance: Uuid,
     send: mpsc::Sender<Input>,
     _cancel: DropGuard,
-    meeting: Option<(String, ListenSide)>,
+    pub(super) meeting: Option<(String, ListenSide)>,
 }
 
 pub(super) struct Message {
@@ -33,7 +33,7 @@ pub(super) struct Speech {
     reading: bool,
     saving: bool,
     refresh: bool,
-    streams: HashMap<String, Stream>,
+    pub(super) streams: HashMap<String, Stream>,
     send: mpsc::Sender<Message>,
     receive: mpsc::Receiver<Message>,
 }
@@ -91,20 +91,13 @@ impl Runtime {
         }
         self.speech.reading = true;
         let network = self.network.clone();
-        self.spawn(async move {
-            let result = network.speech_read(account).await.map_err(Error::from);
-            Completion::Speech {
-                request: None,
-                result,
-            }
-        });
+        self.spawn_for_person(
+            async move { network.speech_read(account).await },
+            |runtime, result| runtime.speech_updated(None, result.map_err(Error::from)),
+        );
     }
 
-    pub(super) fn speech_updated(
-        &mut self,
-        request: Option<String>,
-        result: Result<(u64, Settings)>,
-    ) {
+    fn speech_updated(&mut self, request: Option<String>, result: Result<(u64, Settings)>) {
         if request.is_some() {
             self.speech.saving = false;
         } else {
@@ -163,10 +156,7 @@ impl Runtime {
     }
 
     fn speech_cancel_all(&mut self) {
-        #[cfg(feature = "talk")]
-        if self.talk.uses_soniox() {
-            self.talk_end(None);
-        }
+        self.cloud_talk_ends();
         for (stream, owner) in std::mem::take(&mut self.speech.streams) {
             self.speech_closed(&owner, stream, Some(Error::Stale));
         }
@@ -225,19 +215,18 @@ impl Runtime {
                 let (request, revision) = (Some(request_id.clone()), *revision);
                 self.speech.saving = true;
                 self.speech.refresh |= self.speech.reading;
-                self.spawn(async move {
-                    let result = async {
-                        if let Some(client) = client {
-                            client.check().await?;
-                        }
-                        network.speech_save(account, revision, &settings).await?;
-                        let next = revision
-                            .checked_add(1)
-                            .ok_or_else(|| Error::Invalid("Invalid speech settings.".into()))?;
-                        Ok((next, settings))
+                let saving = async move {
+                    if let Some(client) = client {
+                        client.check().await?;
                     }
-                    .await;
-                    Completion::Speech { request, result }
+                    network.speech_save(account, revision, &settings).await?;
+                    let next = revision
+                        .checked_add(1)
+                        .ok_or_else(|| Error::Invalid("Invalid speech settings.".into()))?;
+                    Ok((next, settings))
+                };
+                self.spawn_for_person(saving, move |runtime, result| {
+                    runtime.speech_updated(request, result);
                 });
             }
             Command::SpeechOpen {
@@ -251,16 +240,9 @@ impl Runtime {
                     return Err(Error::Busy);
                 }
                 let meeting = if let Source::Meeting { call, side, .. } = source {
-                    #[cfg(feature = "host")]
                     if !self.is_meeting_app(consumer, call) {
                         return Err(Error::Stale);
                     }
-                    #[cfg(not(feature = "host"))]
-                    {
-                        let _ = (call, side);
-                        return Err(Error::Stale);
-                    }
-                    #[cfg(feature = "host")]
                     Some((call.clone(), *side))
                 } else {
                     None
@@ -339,8 +321,7 @@ impl Runtime {
         });
     }
 
-    fn speech_closed(&mut self, owner: &Stream, stream: String, error: Option<Error>) {
-        #[cfg(feature = "host")]
+    pub(super) fn speech_closed(&mut self, owner: &Stream, stream: String, error: Option<Error>) {
         if error.is_some()
             && let Some((call, _)) = &owner.meeting
         {
@@ -378,31 +359,14 @@ impl Runtime {
             let Some((call, side)) = owner.meeting.clone() else {
                 return;
             };
-            #[cfg(feature = "host")]
             if let Err(error) = self.hear_meeting(consumer, &call, side, words, until)
                 && let Some(owner) = self.speech.streams.remove(&stream)
             {
                 self.speech_closed(&owner, stream, Some(error));
             }
-            #[cfg(not(feature = "host"))]
-            drop((call, side, words, until));
         } else {
             self.speech_emit(consumer, stream, frame);
         }
-    }
-
-    #[cfg(feature = "host")]
-    pub(super) fn stop_meeting_speech(&mut self, call: &str) -> bool {
-        let stopped: Vec<_> = self
-            .speech
-            .streams
-            .extract_if(|_, s| s.meeting.as_ref().is_some_and(|(id, _)| id == call))
-            .collect();
-        let interrupted = !stopped.is_empty();
-        for (stream, owner) in stopped {
-            self.speech_closed(&owner, stream, None);
-        }
-        interrupted
     }
 }
 

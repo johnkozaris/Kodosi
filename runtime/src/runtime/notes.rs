@@ -2,7 +2,7 @@ use notes::{Answer, Artwork, ArtworkRequest, Reach, ToView};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{Runtime, completion::Completion, entry::reachable};
+use super::{Runtime, entry::reachable};
 use crate::canvas::{CanvasAnswer, CanvasItem, CanvasKind, CanvasRequest};
 
 const MOST_CHOICES: usize = 24;
@@ -141,14 +141,14 @@ impl Runtime {
             return self.artwork_answer(request, None);
         }
         let item = choice.item;
-        let read = target.canvas(CanvasRequest::Read {
+        let read = target.ask(CanvasRequest::Read {
             preview: false,
             key: item.key.clone(),
             revision: item.revision,
             offset: 0,
         });
-        self.spawn(async move {
-            let data = match read.await {
+        let read = async move {
+            match read.await {
                 Ok(CanvasAnswer::Part {
                     kind: CanvasKind::Picture,
                     key,
@@ -165,16 +165,16 @@ impl Runtime {
                     Some(data)
                 }
                 _ => None,
-            };
-            Completion::NoteArtwork {
-                notebook,
-                request,
-                data,
+            }
+        };
+        self.spawn_for_person(read, move |runtime, data| {
+            if runtime.notes.state() == Some(notebook) {
+                runtime.artwork_answer(request, data);
             }
         });
     }
 
-    pub(super) fn artwork_answer(&self, request: ArtworkRequest, data: Option<String>) {
+    fn artwork_answer(&self, request: ArtworkRequest, data: Option<String>) {
         let data = data.filter(|_| {
             self.gallery()
                 .iter()

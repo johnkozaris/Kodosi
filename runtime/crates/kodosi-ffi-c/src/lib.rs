@@ -25,7 +25,7 @@ mod canvas;
 mod dosi_rows;
 mod instance;
 #[cfg_attr(feature = "host", path = "host_link.rs")]
-#[cfg_attr(not(feature = "host"), path = "viewer_link.rs")]
+#[cfg_attr(feature = "phone", path = "phone_link.rs")]
 mod link;
 mod links;
 mod pending;
@@ -33,7 +33,7 @@ mod picture;
 mod prose;
 mod stage;
 mod subscriptions;
-#[cfg(all(feature = "talk", not(feature = "host")))]
+#[cfg(feature = "phone")]
 mod talk;
 mod terminal_bridge;
 mod video;
@@ -44,7 +44,7 @@ pub use instance::kodosi_start;
 use callbacks::{CallbackScope, Gate, State, UserData, lock};
 use instance::{Instance, caught, code, failure, handles, named_id, payload, text, with_instance};
 use subscriptions::{SubscriptionState, Subscriptions};
-#[cfg(all(feature = "talk", not(feature = "host")))]
+#[cfg(feature = "phone")]
 pub use talk::*;
 pub use terminal_bridge::*;
 pub use video::{kodosi_video_restart, kodosi_video_unwatch, kodosi_video_watch};
@@ -397,7 +397,7 @@ fn stop_host(force: bool, update: bool) -> i32 {
     }
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 const fn stop_host(_force: bool, _update: bool) -> i32 {
     KODOSI_HOST_STOP_UNREACHABLE
 }
@@ -447,7 +447,7 @@ fn run_cli(invocation: Vec<OsString>) -> i32 {
     .unwrap_or(KODOSI_CLI_FAILED)
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 fn run_cli(invocation: Vec<OsString>) -> i32 {
     drop(invocation);
     KODOSI_CLI_NOT_INVOKED

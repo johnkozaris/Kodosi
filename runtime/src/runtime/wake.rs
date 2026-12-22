@@ -10,7 +10,7 @@ use tokio::{sync::watch, time::Instant};
 use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
-use super::{MAX_JOBS, Runtime, completion::Completion, saver::Saver};
+use super::{MAX_JOBS, Runtime, asking::Question, saver::Saver};
 use crate::{
     Command, Error, EventBody, Result,
     protocol::{
@@ -37,12 +37,6 @@ impl Known {
     }
 }
 
-#[derive(Default)]
-struct Ask {
-    asking: Option<u64>,
-    next: Option<Instant>,
-}
-
 struct FailedWake {
     message: Text,
     check_local_network: bool,
@@ -65,14 +59,13 @@ struct Attempt {
 pub(super) struct Wakes {
     accounts: BTreeMap<String, BTreeMap<String, Known>>,
     saver: Saver,
-    asks: HashMap<String, Ask>,
-    asked: u64,
-    hosts: watch::Sender<Hosts>,
+    asks: HashMap<String, Question>,
+    pub(super) hosts: watch::Sender<Hosts>,
     busy: HashMap<String, Attempt>,
     failed: HashMap<String, FailedWake>,
-    own: OwnNetwork,
-    own_read: Option<u64>,
-    reading_own: Option<u64>,
+    pub(super) own: OwnNetwork,
+    pub(super) own_read: Option<u64>,
+    reading_own: Option<Uuid>,
     refresh_own: Option<Instant>,
     published: Option<Value>,
 }
@@ -87,7 +80,6 @@ impl Wakes {
             accounts,
             saver,
             asks: HashMap::new(),
-            asked: 0,
             hosts: watch::Sender::new(Hosts::default()),
             busy: HashMap::new(),
             failed: HashMap::new(),
@@ -127,12 +119,6 @@ impl Wakes {
     }
 }
 
-#[cfg(feature = "host")]
-fn result_with(command: &Command, name: &str, value: impl Serialize) -> Value {
-    json!({"type":"power.result", "requestId":command.request_id(),
-        "operation":command.operation(), name:value})
-}
-
 fn details_of(answer: Value) -> Result<WakeDetails> {
     match serde_json::from_value(answer) {
         Ok(EventBody::PowerResult {
@@ -147,7 +133,7 @@ fn details_of(answer: Value) -> Result<WakeDetails> {
     }
 }
 
-fn expectation(ability: WakeAbility) -> Option<Text> {
+pub(super) fn expectation(ability: WakeAbility) -> Option<Text> {
     Some(match ability {
         WakeAbility::Tested | WakeAbility::Ready => text!("Kodosi can wake it."),
         WakeAbility::Failed => cannot_wake(),
@@ -157,7 +143,7 @@ fn expectation(ability: WakeAbility) -> Option<Text> {
     })
 }
 
-const fn sign(ability: WakeAbility, can_test: bool) -> Option<WakeProof> {
+pub(super) const fn sign(ability: WakeAbility, can_test: bool) -> Option<WakeProof> {
     match ability {
         WakeAbility::Tested => Some(WakeProof::Tested),
         WakeAbility::Ready if can_test => Some(WakeProof::Untested),
@@ -213,7 +199,7 @@ fn cannot_wake() -> Text {
     text!("Kodosi cannot wake it.")
 }
 
-fn did_not_stay_asleep() -> Text {
+pub(super) fn did_not_stay_asleep() -> Text {
     text!("It did not stay asleep.")
 }
 
@@ -223,14 +209,9 @@ fn nobody_there() -> Text {
 
 impl Runtime {
     pub(super) fn power_event(&self) -> Value {
-        #[cfg_attr(
-            not(feature = "host"),
-            expect(unused_mut, reason = "a viewer has no setting")
-        )]
         let mut event = json!({"type":"power.state", "computers":self.computers()});
-        #[cfg(feature = "host")]
-        {
-            event["keepAwake"] = json!(self.power.keeps_awake());
+        if let Some(setting) = self.keeps_awake_here() {
+            event["keepAwake"] = json!(setting);
         }
         event
     }
@@ -243,7 +224,7 @@ impl Runtime {
         }
     }
 
-    fn device_labels(&self) -> BTreeMap<String, String> {
+    pub(super) fn device_labels(&self) -> BTreeMap<String, String> {
         self.cached_events
             .get("devices.list")
             .and_then(|list| list["devices"].as_array())
@@ -301,29 +282,7 @@ impl Runtime {
         };
         let labels = self.device_labels();
         let connected = self.wake_connected();
-        let mut computers = Vec::new();
-        #[cfg(feature = "host")]
-        if self.wakes.own_read.is_some() {
-            let details = self
-                .wakes
-                .own
-                .details(self.power.keeps_awake(), self.power.tested().cloned());
-            let ability = wake::ability(&details, None);
-            computers.push(ComputerPower {
-                device_id: identity.device_id.clone(),
-                system: ComputerSystem::this(),
-                away: None,
-                wakes: sign(ability, false),
-                note: expectation(ability),
-                problem: None,
-                check_local_network: false,
-                sleep_warning: None,
-                can_wake: false,
-                can_test: false,
-                busy: None,
-                keep_awake: details.keep_awake,
-            });
-        }
+        let mut computers = Vec::from_iter(self.own_power(&identity.device_id));
         let known = self
             .scope
             .user
@@ -377,7 +336,6 @@ impl Runtime {
         self.cached_events
             .insert("devices.hosts".to_owned(), event.clone());
         let before = self.wakes.hosts.send_replace(hosts);
-        #[cfg(feature = "host")]
         self.desktop_computers();
         for device in before
             .online
@@ -392,7 +350,6 @@ impl Runtime {
     }
 
     pub(super) fn devices_listed(&mut self) {
-        #[cfg(feature = "host")]
         self.desktop_computers();
         if self
             .cached_events
@@ -421,13 +378,6 @@ impl Runtime {
         self.publish_power();
     }
 
-    #[cfg(feature = "host")]
-    fn desktop_computers(&self) {
-        let online = self.wakes.hosts.borrow();
-        let labels = self.device_labels();
-        self.services.desktop.computers(&labels, &online.online);
-    }
-
     pub(super) fn ask_wakes(&mut self) {
         let Some(identity) = self.network.identity().filter(|identity| identity.enrolled) else {
             return;
@@ -438,24 +388,14 @@ impl Runtime {
             return;
         }
         let labels = self.device_labels();
-        let now = Instant::now();
-        let mut room = MAX_JOBS.saturating_sub(self.jobs.len());
         for device in online {
-            if !labels.contains_key(&device) {
+            if !labels.contains_key(&device) || device == identity.device_id {
                 continue;
             }
-            let unreported = self
-                .known(&device)
-                .and_then(|known| known.unreported.clone());
-            let ask = self.wakes.asks.entry(device.clone()).or_default();
-            if room == 0
-                || device == identity.device_id
-                || ask.asking.is_some()
-                || ask.next.is_some_and(|next| next > now)
-            {
-                continue;
-            }
+            self.wakes.asks.entry(device.clone()).or_default();
             let request_id = Uuid::now_v7().to_string();
+            let known = self.known(&device);
+            let unreported = known.and_then(|known| known.unreported.clone());
             let command = match unreported.clone() {
                 Some(WakeTest { hardware, woke }) => Command::RecordWakeTest {
                     request_id,
@@ -464,69 +404,48 @@ impl Runtime {
                 },
                 None => Command::DescribeWake { request_id },
             };
-            let Ok(request) = serde_json::to_value(command) else {
-                continue;
-            };
-            self.wakes.asked += 1;
-            let number = self.wakes.asked;
-            ask.asking = Some(number);
-            room -= 1;
-            let network = self.network.clone();
-            self.spawn(async move {
-                let result = network
-                    .ask_computer(&device, request)
-                    .await
-                    .map_err(Error::from)
-                    .and_then(details_of);
-                Completion::WakeDescribed {
-                    device,
-                    number,
-                    reported: unreported,
-                    result,
-                }
-            });
+            self.ask(
+                |runtime, device| runtime.wakes.asks.get_mut(device),
+                &device,
+                &command,
+                move |runtime, device, answer| {
+                    let details = answer.and_then(details_of);
+                    runtime.wake_described(device, unreported.as_ref(), details);
+                },
+            );
         }
     }
 
-    pub(super) fn wake_described(
+    fn wake_described(
         &mut self,
-        device: String,
-        number: u64,
+        device: &str,
         reported: Option<&WakeTest>,
         result: Result<WakeDetails>,
     ) {
-        let Some(user) = self.scope.user.clone() else {
-            return;
-        };
-        let now = Instant::now();
-        let Some(ask) = self
-            .wakes
-            .asks
-            .get_mut(&device)
-            .filter(|ask| ask.asking == Some(number))
+        let (Some(user), Some(question)) =
+            (self.scope.user.clone(), self.wakes.asks.get_mut(device))
         else {
             return;
         };
-        ask.asking = None;
         match result {
             Ok(details) => {
-                ask.next = Some(now + REFRESH);
+                question.answered(REFRESH);
                 let known = self.wakes.accounts.entry(user).or_default();
                 let unreported = known
-                    .get(&device)
+                    .get(device)
                     .and_then(|known| known.unreported.clone())
                     .filter(|unreported| Some(unreported) != reported);
                 let fresh = Known {
                     details,
                     unreported,
                 };
-                let changed = known.get(&device).is_none_or(|known| {
+                let changed = known.get(device).is_none_or(|known| {
                     known.details != fresh.details || known.unreported != fresh.unreported
                 });
                 if changed {
                     let first_missing_router = fresh.needs_public_address()
                         && !known.values().any(Known::needs_public_address);
-                    known.insert(device, fresh);
+                    known.insert(device.to_owned(), fresh);
                     if first_missing_router {
                         self.wakes.network_changed();
                         self.read_own();
@@ -536,7 +455,7 @@ impl Runtime {
                 }
             }
             Err(error) => {
-                ask.next = Some(now + RETRY);
+                question.failed(RETRY, RETRY);
                 tracing::debug!(%error, "a computer did not say how it wakes");
                 if let Error::Refused(reason) = error
                     && let Some(reported) = reported.filter(|reported| reported.woke)
@@ -544,11 +463,12 @@ impl Runtime {
                         .wakes
                         .accounts
                         .get_mut(&user)
-                        .and_then(|known| known.get_mut(&device))
+                        .and_then(|known| known.get_mut(device))
                     && known.unreported.as_ref() == Some(reported)
                 {
                     known.unreported = None;
-                    self.wakes.failed.insert(device, FailedWake::text(reason));
+                    let failed = FailedWake::text(reason);
+                    self.wakes.failed.insert(device.to_owned(), failed);
                     self.wakes.save();
                     self.publish_power();
                 }
@@ -575,24 +495,22 @@ impl Runtime {
             .as_ref()
             .and_then(|user| self.wakes.accounts.get(user))
             .is_some_and(|known| known.values().any(Known::needs_public_address));
-        self.wakes.asked += 1;
-        let number = self.wakes.asked;
+        let number = Uuid::now_v7();
         self.wakes.reading_own = Some(number);
         let network = self.network.clone();
-        self.spawn(async move {
-            Completion::OwnNetwork {
-                own: OwnNetwork::read(&network, |cards| {
-                    !cards.is_empty()
-                        && (missing_router || cards.iter().any(|card| card.router.is_none()))
-                })
-                .await,
-                connects,
-                number,
-            }
+        let reading = async move {
+            OwnNetwork::read(&network, |cards| {
+                !cards.is_empty()
+                    && (missing_router || cards.iter().any(|card| card.router.is_none()))
+            })
+            .await
+        };
+        self.spawn(reading, move |runtime, own, _| {
+            runtime.own_network_read(own, connects, number);
         });
     }
 
-    pub(super) fn own_network_read(&mut self, own: OwnNetwork, connects: u64, number: u64) {
+    fn own_network_read(&mut self, own: OwnNetwork, connects: u64, number: Uuid) {
         if self.wakes.reading_own != Some(number) {
             return;
         }
@@ -626,21 +544,17 @@ impl Runtime {
         self.wakes.failed.remove(device);
         self.publish_power();
         let device = device.to_owned();
-        self.spawn(async move {
-            let details = rouse.details.clone();
-            let result = lifetime
-                .run_until_cancelled(async move {
-                    match kind {
-                        PowerBusy::Waking => Tested::Roused(rouse.wake(wake::WAKE_WAIT).await),
-                        PowerBusy::Testing => rouse.test().await,
-                    }
-                })
-                .await;
-            Completion::WakeFinished {
-                device,
-                details,
-                lifetime,
-                result,
+        let details = rouse.details.clone();
+        let wanted = lifetime.clone();
+        let rousing = lifetime.run_until_cancelled_owned(async move {
+            match kind {
+                PowerBusy::Waking => Tested::Roused(rouse.wake(wake::WAKE_WAIT).await),
+                PowerBusy::Testing => rouse.test().await,
+            }
+        });
+        self.spawn_for_person(rousing, move |runtime, tested| {
+            if let Some(tested) = tested.filter(|_| !wanted.is_cancelled()) {
+                runtime.wake_finished(&device, &details, tested);
             }
         });
         Ok(())
@@ -755,7 +669,7 @@ impl Runtime {
         self.publish_power();
     }
 
-    pub(super) fn wake_finished(&mut self, device: &str, details: &WakeDetails, tested: Tested) {
+    fn wake_finished(&mut self, device: &str, details: &WakeDetails, tested: Tested) {
         let Some(attempt) = self.wakes.busy.remove(device) else {
             return;
         };
@@ -827,65 +741,10 @@ impl Runtime {
     }
 }
 
-#[cfg(feature = "host")]
-impl Runtime {
-    pub(super) fn describe_wake(&mut self, command: &Command) -> Result<()> {
-        self.job_capacity()?;
-        let network = self.network.clone();
-        let command = command.clone();
-        self.spawn(async move {
-            Completion::WakeRead {
-                command,
-                own: OwnNetwork::read(&network, |_| true).await,
-            }
-        });
-        Ok(())
-    }
-
-    pub(super) fn record_wake_test(&mut self, command: &Command, test: WakeTest) -> Result<()> {
-        self.job_capacity()?;
-        if !self.power.record_test(test) {
-            return Err(Error::Refused(did_not_stay_asleep()));
-        }
-        self.describe_wake(command)
-    }
-
-    pub(super) fn wake_read(&mut self, command: &Command, own: OwnNetwork) {
-        let details = own.details(self.power.keeps_awake(), self.power.tested().cloned());
-        self.emit(result_with(command, "wake", details));
-    }
-
-    pub(super) fn signal_wake(&mut self, command: &Command, sleeper: &WakeDetails) -> Result<()> {
-        self.job_capacity()?;
-        let network = self.network.clone();
-        let command = command.clone();
-        let sleeper = sleeper.clone();
-        self.spawn(async move {
-            let own = OwnNetwork::read_for(&network, &sleeper).await;
-            let signal = tokio::task::spawn_blocking(move || own.signal(&sleeper))
-                .await
-                .map_err(|error| Error::Text(Text::plain(error.to_string())));
-            Completion::WakeSignaled { command, signal }
-        });
-        Ok(())
-    }
-
-    pub(super) fn wake_signaled(
-        &self,
-        command: &Command,
-        signal: Result<crate::protocol::WakeSignal>,
-    ) {
-        match signal {
-            Ok(signal) => self.emit(result_with(command, "signal", signal)),
-            Err(error) => self.error(command, &error),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::tests::{registry_fixture, sign_in};
+    use crate::runtime::tests::{complete_next_job, registry_fixture, sign_in};
 
     fn ids(ids: &[&str]) -> Option<Vec<String>> {
         Some(ids.iter().map(|id| (*id).to_owned()).collect())
@@ -925,93 +784,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wake_only_offers_local_settings_for_a_problem_on_this_device() {
-        let (mut runtime, _root) = computers();
-        let details = runtime.known("desk").unwrap().details.clone();
-        let mut offers_settings = |sender: &str, signaled| {
-            let result = Roused {
-                signaled,
-                check_network_on: Some(sender.into()),
-                ..Roused::default()
-            };
-            runtime.roused("desk", &details, &result);
-            runtime.power_event()["computers"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|power| power["deviceId"] == "desk" && power["checkLocalNetwork"] == true)
-        };
-        assert!(offers_settings("this-device", false));
-        assert!(!offers_settings("helper", false));
-        assert!(!offers_settings("this-device", true));
-    }
-
-    #[tokio::test]
-    async fn a_lost_connection_is_not_evidence_of_sleep() {
-        let (mut runtime, _root) = computers();
-        let update = |runtime: &mut Runtime, online: Option<Vec<String>>| {
-            runtime.network_event(crate::network::BackendEvent {
-                generation: runtime.network.generation(),
-                user_id: Some("owner".into()),
-                event: crate::network::NetworkEvent::Hosts(online),
-            })
-        };
-        update(&mut runtime, ids(&["desk", "helper"]));
-        assert!(runtime.rouse("desk", true).is_ok());
-        update(&mut runtime, None);
-        assert!(!runtime.wakes.hosts.borrow().asleep("desk"));
-        assert_eq!(
-            runtime.cached_events["devices.hosts"]["deviceIds"],
-            json!([])
-        );
-        assert!(!runtime.wake_connected());
-        assert!(runtime.rouse("desk", false).is_err());
-        assert!(
-            runtime
-                .computers()
-                .iter()
-                .all(|computer| !computer.can_wake && !computer.can_test)
-        );
-        update(&mut runtime, ids(&[]));
-        assert!(runtime.wakes.hosts.borrow().asleep("desk"));
-        update(&mut runtime, ids(&["helper"]));
-        assert!(runtime.rouse("desk", false).is_ok());
-    }
-
-    #[tokio::test]
-    async fn a_shared_subnet_alone_cannot_confirm_a_known_public_address() {
-        let (mut runtime, _root) = computers();
-        let public = "198.51.100.14".to_owned();
-        let report = |runtime: &mut Runtime, device: &str| {
-            runtime
-                .wakes
-                .accounts
-                .get_mut("owner")
-                .unwrap()
-                .get_mut(device)
-                .unwrap()
-                .details
-                .public = Some(public.clone());
-        };
-        report(&mut runtime, "desk");
-        assert!(runtime.rouse("desk", false).is_err());
-        runtime.hosts_heard(ids(&["desk", "helper"]));
-        let warning = |runtime: &Runtime| {
-            runtime
-                .computers()
-                .into_iter()
-                .find(|power| power.device_id == "desk")
-                .unwrap()
-                .sleep_warning
-        };
-        assert!(warning(&runtime).is_some());
-        report(&mut runtime, "helper");
-        assert!(warning(&runtime).is_none());
-        runtime.hosts_heard(ids(&["helper"]));
-        assert!(runtime.rouse("desk", false).is_ok());
-    }
-
-    #[tokio::test]
     async fn losing_approval_cancels_pending_signals_before_the_worker_starts() {
         for removed in [true, false] {
             let (mut runtime, _root) = computers();
@@ -1030,40 +802,8 @@ mod tests {
             } else {
                 runtime.wakes.forget_account();
             }
-            let job = runtime.jobs.join_next().await.unwrap().unwrap();
-            assert!(matches!(
-                job.completion,
-                Completion::WakeFinished { result: None, .. }
-            ));
-            assert!(runtime.wakes.busy.is_empty());
+            complete_next_job(&mut runtime).await;
+            assert!(runtime.wakes.busy.is_empty() && runtime.wakes.failed.is_empty());
         }
-    }
-
-    #[tokio::test]
-    async fn a_stale_check_cannot_put_a_computer_to_sleep_with_wake_disabled() {
-        let (mut runtime, _root) = computers();
-        runtime.hosts_heard(ids(&["desk", "helper"]));
-        assert!(runtime.rouse("desk", true).is_ok());
-        let computer = runtime
-            .wakes
-            .accounts
-            .get_mut("owner")
-            .unwrap()
-            .get_mut("desk")
-            .unwrap();
-        computer.details.tested = Some(WakeTest {
-            hardware: computer.details.links[0].hardware.clone(),
-            woke: true,
-        });
-        computer.details.links[0].wakes = crate::protocol::WakeSetting::Off;
-        assert!(wake::tested_card(&computer.details).is_none());
-        assert!(runtime.rouse("desk", true).is_err());
-        let power = runtime
-            .computers()
-            .into_iter()
-            .find(|power| power.device_id == "desk")
-            .unwrap();
-        assert!(!power.can_test);
-        assert!(power.sleep_warning.is_some());
     }
 }

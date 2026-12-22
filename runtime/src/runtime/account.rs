@@ -18,19 +18,7 @@ impl Runtime {
             }
             return Ok(());
         }
-        #[cfg(feature = "host")]
-        {
-            self.services.desktop.revoke();
-            self.finish_meeting(false);
-            self.fail_meeting_requests(
-                false,
-                &Error::Stale.text().in_language(crate::text::language()),
-            );
-        }
-        #[cfg(feature = "host")]
-        if user.is_some() {
-            self.terminals_owner.clone_from(&user);
-        }
+        self.account_leaves_here(user.as_ref());
         self.scope = Scope {
             user,
             network_generation: generation,
@@ -42,8 +30,6 @@ impl Runtime {
         self.details.watches.clear();
         self.dosi_watch = dosi::Watch::default();
         self.speech = speech::Speech::default();
-        #[cfg(feature = "talk")]
-        self.talk_end(None);
         self.wakes.forget_account();
         self.listed.clear();
         self.remotes.clear();
@@ -53,33 +39,13 @@ impl Runtime {
         self.faces.forget_transitions();
         self.cached_events.clear();
         self.dosi_canvases_told = None;
-        #[cfg(feature = "host")]
-        self.restart.retell();
         self.projects.forget_account();
         self.attention.forget_account();
         self.unread = unread::UnreadMarks::default();
-        #[cfg(feature = "host")]
-        self.mentions.clear();
         self.latest_auth = None;
         self.forget_approvals();
         self.publications = Publications::default();
-        #[cfg(feature = "host")]
-        for local in self.local.values_mut() {
-            local.published = false;
-            local.entry.shared_with.clear();
-            local.entry.project_id = None;
-            local.entry.project_name = None;
-            local.entry.owner_user_id.clone_from(&self.scope.user);
-            local.entry.host_device_id = None;
-        }
-        #[cfg(feature = "host")]
-        if let Some(canvas) = &mut self.dosi_canvas {
-            canvas.published = false;
-            canvas.entry.owner_user_id.clone_from(&self.scope.user);
-            canvas.entry.host_device_id = None;
-        }
-        #[cfg(feature = "host")]
-        self.apply_wanted();
+        self.account_comes_here();
         self.emit(self.auth_event());
         self.emit(self.speech.state());
         self.publish_catalog();

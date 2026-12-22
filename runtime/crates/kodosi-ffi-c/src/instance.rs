@@ -235,7 +235,7 @@ fn executor() -> std::io::Result<Executor> {
     Executor::new()
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 fn executor() -> std::io::Result<Executor> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

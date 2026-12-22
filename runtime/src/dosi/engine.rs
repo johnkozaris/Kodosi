@@ -422,21 +422,6 @@ impl Engine {
         (version, Some(self.told.since(after, live)))
     }
 
-    #[cfg(feature = "talk")]
-    pub(crate) fn works_on(&self, turn: &str) -> bool {
-        let here = self.doing.phase != Phase::Idle
-            && self
-                .chat
-                .conversation()
-                .is_some_and(|conversation| conversation.turn() == Some(turn));
-        here || self.chat.works_on(turn)
-    }
-
-    #[cfg(feature = "talk")]
-    pub(crate) fn awaits(&self, turn: &str) -> bool {
-        self.works_on(turn) || self.chat.awaits(turn)
-    }
-
     fn save(&self) {
         self.chat.store.save(&self.saved);
     }

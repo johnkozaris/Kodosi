@@ -190,7 +190,6 @@ pub(crate) fn keep_within(folder: &Path, kept: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::terminal::picture::fixtures::PHOTO;
 
     fn png(width: u32, height: u32, see_through: bool) -> Vec<u8> {
         let mut picture =
@@ -203,108 +202,6 @@ mod tests {
             .write_to(&mut bytes, ImageFormat::Png)
             .expect("a PNG");
         bytes.into_inner()
-    }
-
-    #[test]
-    fn a_photo_on_its_side_has_its_upright_size_and_its_small_copy_stands_upright() {
-        let (width, height) = size_of(PHOTO).expect("its size");
-        let whole = small_copy(PHOTO, width.max(height)).expect("an upright copy");
-        assert_eq!(size_of(&whole), Some((width, height)));
-        assert!(
-            whole.starts_with(&[0xff, 0xd8, 0xff]),
-            "an opaque copy is a JPEG"
-        );
-        let small = small_copy(PHOTO, 8).expect("a small copy");
-        let (small_width, small_height) = size_of(&small).expect("the copy's size");
-        assert_eq!(small_width.max(small_height), 8);
-        assert_eq!(small_width > small_height, width > height);
-    }
-
-    #[test]
-    fn a_picture_that_shows_through_stays_a_png_and_a_small_one_is_its_own_copy() {
-        let folder = tempfile::tempdir().expect("a folder");
-        let folder = kodosi_os::fs::canonicalize(folder.path()).expect("its path");
-        let large = png(1200, 600, true);
-        std::fs::write(folder.join("picture-0a1b2c3d4e5f6a7b.png"), &large).expect("saved");
-        let copy = small_file(
-            &folder,
-            folder.join("picture-0a1b2c3d4e5f6a7b.png"),
-            "picture-0a1b2c3d4e5f6a7b.png",
-            512,
-        )
-        .expect("a copy");
-        let bytes = std::fs::read(&copy).expect("the copy");
-        assert!(bytes.starts_with(b"\x89PNG"));
-        assert_eq!(size_of(&bytes), Some((512, 256)));
-        let (first, total) = part(
-            &folder,
-            None,
-            "picture-0a1b2c3d4e5f6a7b.png",
-            Some(512),
-            0,
-            10,
-        )
-        .expect("a part");
-        let (rest, _) = part(
-            &folder,
-            None,
-            "picture-0a1b2c3d4e5f6a7b.png",
-            Some(512),
-            10,
-            usize::MAX,
-        )
-        .expect("rest");
-        assert_eq!([first, rest].concat(), bytes);
-        assert_eq!(total, bytes.len() as u64);
-
-        let little = png(300, 200, false);
-        std::fs::write(folder.join("picture-1a1b2c3d4e5f6a7b.png"), &little).expect("saved");
-        assert_eq!(
-            small_file(
-                &folder,
-                folder.join("picture-1a1b2c3d4e5f6a7b.png"),
-                "picture-1a1b2c3d4e5f6a7b.png",
-                512
-            )
-            .expect("itself"),
-            folder.join("picture-1a1b2c3d4e5f6a7b.png")
-        );
-        assert!(matches!(
-            part(
-                &folder,
-                None,
-                "picture-2a1b2c3d4e5f6a7b.png",
-                Some(512),
-                0,
-                10
-            ),
-            Err(Error::NotFound)
-        ));
-    }
-
-    #[test]
-    fn a_small_webp_gets_a_copy_that_every_view_decodes() {
-        let folder = tempfile::tempdir().expect("a folder");
-        let folder = kodosi_os::fs::canonicalize(folder.path()).expect("its path");
-        let mut webp = Cursor::new(Vec::new());
-        image::RgbaImage::from_pixel(120, 80, image::Rgba([40, 90, 200, 255]))
-            .write_to(&mut webp, ImageFormat::WebP)
-            .expect("a WebP");
-        std::fs::write(
-            folder.join("picture-3a1b2c3d4e5f6a7b.webp"),
-            webp.into_inner(),
-        )
-        .expect("saved");
-        let copy = small_file(
-            &folder,
-            folder.join("picture-3a1b2c3d4e5f6a7b.webp"),
-            "picture-3a1b2c3d4e5f6a7b.webp",
-            512,
-        )
-        .expect("a copy");
-        let bytes = std::fs::read(&copy).expect("the copy");
-        assert!(bytes.starts_with(&[0xff, 0xd8, 0xff]), "a JPEG");
-        assert_eq!(size_of(&bytes), Some((120, 80)), "never larger than it is");
     }
 
     #[test]

@@ -3,7 +3,7 @@ use tokio::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{MAX_SESSIONS, Runtime, attention::Shown, completion::Completion};
+use super::{MAX_SESSIONS, Runtime, attention::Shown};
 use crate::{
     Command, Error, Result,
     network::{RemoteConnection, RemoteLoss, STABLE_CONNECTION},
@@ -144,15 +144,6 @@ impl Runtime {
     pub(super) fn streams(&self, id: Uuid) -> bool {
         self.remote(id)
             .is_some_and(|terminal| !terminal.is_interrupted())
-    }
-
-    pub(super) fn current(&self, id: Uuid, incarnation: Uuid, instance_id: Uuid) -> bool {
-        self.views
-            .get(&id)
-            .and_then(|view| view.terminal.as_ref())
-            .is_some_and(|terminal| {
-                terminal.incarnation_id == incarnation && terminal.instance_id == instance_id
-            })
     }
 
     pub(super) fn remote_state(&self, id: Uuid) -> ConnectionState {
@@ -430,38 +421,29 @@ impl Runtime {
         self.publish_catalog();
         let network = self.network.clone();
         let generation = self.scope.network_generation;
-        self.spawn(async move {
-            let result = if network.generation() == generation {
-                tokio::select! {
-                    () = cancellation.cancelled() => Err(Error::Stale),
-                    result = network.connect_remote(id) => result.map_err(Error::from),
-                }
-            } else {
-                Err(Error::Stale)
-            };
-            Completion::Connected {
-                id,
-                attempt,
-                result,
+        let connecting = async move {
+            if network.generation() != generation {
+                return Err(Error::Stale);
             }
+            tokio::select! {
+                () = cancellation.cancelled() => Err(Error::Stale),
+                result = network.connect_remote(id) => result.map_err(Error::from),
+            }
+        };
+        self.spawn_for_person(connecting, move |runtime, result| {
+            runtime.connected(id, attempt, result);
         });
         Ok(())
     }
 
-    pub(super) fn connected(
-        &mut self,
-        id: Uuid,
-        attempt: Uuid,
-        result: Result<RemoteConnection>,
-        current: bool,
-    ) {
+    pub(super) fn connected(&mut self, id: Uuid, attempt: Uuid, result: Result<RemoteConnection>) {
         let Some(view) = self.views.get_mut(&id) else {
             return;
         };
         let Phase::Opening(opening) = &mut view.phase else {
             return;
         };
-        if !current || opening.attempt != attempt || opening.handing_off {
+        if opening.attempt != attempt || opening.handing_off {
             return;
         }
         let connection = match result {
@@ -506,12 +488,9 @@ impl Runtime {
         self.opened(id);
     }
 
-    pub(super) fn remote_resumed(&mut self, id: Uuid, incarnation: Uuid, instance_id: Uuid) {
-        if self.current(id, incarnation, instance_id)
-            && self.views[&id]
-                .opening()
-                .is_some_and(|opening| opening.handing_off)
-        {
+    pub(super) fn remote_resumed(&mut self, id: Uuid) {
+        let opening = self.views.get(&id).and_then(View::opening);
+        if opening.is_some_and(|opening| opening.handing_off) {
             self.opened(id);
         }
     }
@@ -584,17 +563,7 @@ impl Runtime {
         self.release_if_idle(id);
     }
 
-    pub(super) fn remote_lost(
-        &mut self,
-        id: Uuid,
-        incarnation: Uuid,
-        instance_id: Uuid,
-        loss: RemoteLoss,
-        interrupted: bool,
-    ) {
-        if !self.current(id, incarnation, instance_id) {
-            return;
-        }
+    pub(super) fn remote_lost(&mut self, id: Uuid, loss: RemoteLoss, interrupted: bool) {
         let RemoteLoss {
             reason,
             input_unconfirmed,
@@ -641,10 +610,7 @@ impl Runtime {
         self.publish_catalog();
     }
 
-    pub(super) fn remote_paused(&mut self, id: Uuid, incarnation: Uuid, instance_id: Uuid) {
-        if !self.current(id, incarnation, instance_id) {
-            return;
-        }
+    pub(super) fn remote_paused(&mut self, id: Uuid) {
         if let Some(entry) = self.remotes.get_mut(&id) {
             entry.connected_users.clear();
         }
@@ -656,8 +622,8 @@ impl Runtime {
         }
     }
 
-    pub(super) fn remote_wanted(&mut self, id: Uuid, incarnation: Uuid, instance_id: Uuid) {
-        if self.current(id, incarnation, instance_id) && self.views[&id].due() {
+    pub(super) fn remote_wanted(&mut self, id: Uuid) {
+        if self.views.get(&id).is_some_and(View::due) {
             self.connect(id);
         }
     }

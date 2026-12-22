@@ -661,10 +661,7 @@ enum Side {
         answering: Option<tokio::task::AbortHandle>,
     },
     Relay {
-        #[cfg_attr(
-            not(feature = "host"),
-            expect(dead_code, reason = "only a host answers")
-        )]
+        #[cfg_attr(feature = "phone", expect(dead_code, reason = "only a host answers"))]
         frames: mpsc::Sender<Frame>,
     },
 }

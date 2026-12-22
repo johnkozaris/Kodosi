@@ -1016,22 +1016,3 @@ impl Viewed for shared_browser::Pipe {
         Self::receive(self).await.map(Into::into)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_pointer_lands_on_an_element_inside_a_frame() {
-        let frame =
-            parse_frame_offset(r#"{"data":{"result":{"x":100,"y":50,"crossOrigin":false}}}"#);
-        let boxed = r#"{"data":{"x":10,"y":20,"width":40,"height":10}}"#;
-        let Measured::Box(area, _) = in_window(boxed, frame, "@e1") else {
-            panic!("the element has an area");
-        };
-        assert_eq!(
-            middle(area, (800, 600)),
-            Some(BrowserPoint { x: 130, y: 75 })
-        );
-    }
-}

@@ -1,93 +1,35 @@
-use std::{
-    collections::{BTreeSet, HashMap},
-    hash::{DefaultHasher, Hash, Hasher},
-};
+use std::collections::{BTreeSet, HashMap};
 
 use serde_json::Value;
-use tokio::{
-    sync::watch,
-    time::{Duration, Instant},
-};
+use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
-use super::{MAX_JOBS, MAX_SESSIONS, Runtime, completion::Completion};
+use super::{MAX_SESSIONS, Runtime, asking::Question};
 use crate::{Command, Error, EventBody, Result, protocol::SessionDetail};
 
 const GAP: Duration = Duration::from_secs(2);
 const FIRST_RETRY: Duration = Duration::from_secs(30);
 const LAST_RETRY: Duration = Duration::from_mins(5);
 
+/// What the person's other computers tell about their sessions.
+#[derive(Default)]
 pub(super) struct Details {
-    pub(super) watches: HashMap<String, DetailWatch>,
+    pub(super) watches: HashMap<String, Watch>,
     shown: bool,
-    version: watch::Sender<u64>,
-}
-
-impl Details {
-    pub(super) fn new(version: watch::Sender<u64>) -> Self {
-        Self {
-            watches: HashMap::new(),
-            shown: false,
-            version,
-        }
-    }
 }
 
 #[derive(Default)]
-pub(super) struct DetailWatch {
-    pub(super) asking: bool,
-    pub(super) version: Option<u64>,
-    next: Option<Instant>,
-    failures: u32,
+pub(super) struct Watch {
+    question: Question,
+    version: Option<u64>,
 }
 
 impl Runtime {
-    #[cfg(feature = "host")]
-    pub(super) fn session_details(&self) -> Vec<SessionDetail> {
-        self.local
-            .iter()
-            .map(|(id, local)| SessionDetail {
-                session_id: id.to_string(),
-                working_dir: local
-                    .entry
-                    .working_dir
-                    .clone()
-                    .filter(|folder| crate::terminal::is_valid_folder(folder)),
-                repository_dir: local
-                    .entry
-                    .repository_dir
-                    .clone()
-                    .filter(|folder| crate::terminal::is_valid_folder(folder)),
-                summary: super::entry::activity(&local.entry).and_then(|words| {
-                    crate::terminal::display_text(&words, SessionDetail::MOST_CHARS)
-                }),
-                program: local.entry.program.clone(),
-            })
-            .take(MAX_SESSIONS)
-            .collect()
-    }
-
-    #[cfg(not(feature = "host"))]
-    pub(super) const fn session_details(&self) -> Vec<SessionDetail> {
-        Vec::new()
-    }
-
-    pub(super) fn note_details(&self, details: &[SessionDetail]) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        details.hash(&mut hasher);
-        let version = hasher.finish();
-        self.details
-            .version
-            .send_if_modified(|current| std::mem::replace(current, version) != version);
-        version
-    }
-
     pub(super) fn watch_details(&mut self) {
         let on_screen = self.on_screen();
         if on_screen && !self.details.shown {
             for watch in self.details.watches.values_mut() {
-                watch.next = None;
-                watch.failures = 0;
+                watch.question = Question::default();
             }
         }
         self.details.shown = on_screen;
@@ -99,7 +41,7 @@ impl Runtime {
         };
         self.details
             .watches
-            .retain(|device, watch| watch.asking || computers.contains(device));
+            .retain(|device, _| computers.contains(device));
         self.ask_details(computers, true);
     }
 
@@ -119,8 +61,7 @@ impl Runtime {
                 self.details
                     .watches
                     .values()
-                    .filter(|watch| !watch.asking)
-                    .filter_map(|watch| watch.next)
+                    .filter_map(|watch| watch.question.due())
                     .filter(|next| *next > now)
                     .min()
             })
@@ -152,51 +93,37 @@ impl Runtime {
         )
     }
 
+    /// Asks for all that changed. `hold` lets a computer wait with its answer until it has news.
     fn ask_details(&mut self, computers: BTreeSet<String>, hold: bool) {
-        let now = Instant::now();
-        let mut room = MAX_JOBS.saturating_sub(self.jobs.len());
         for device in computers {
             let watch = self.details.watches.entry(device.clone()).or_default();
-            if room == 0 || watch.asking || watch.next.is_some_and(|next| next > now) {
-                continue;
-            }
-            let Ok(request) = serde_json::to_value(Command::ListSessionDetails {
+            let command = Command::ListSessionDetails {
                 request_id: Uuid::now_v7().to_string(),
                 after: watch.version.filter(|_| hold),
-            }) else {
-                continue;
             };
-            watch.asking = true;
-            room -= 1;
-            let network = self.network.clone();
-            self.spawn(async move {
-                let result = network
-                    .ask_computer(&device, request)
-                    .await
-                    .map_err(Error::from);
-                Completion::SessionDetails { device, result }
-            });
+            self.ask(
+                |runtime, device| Some(&mut runtime.details.watches.get_mut(device)?.question),
+                &device,
+                &command,
+                Self::details_answered,
+            );
         }
     }
 
-    pub(super) fn details_answered(&mut self, device: &str, result: Result<Value>) {
+    pub(super) fn details_answered(&mut self, device: &str, answer: Result<Value>) {
         let Some(watch) = self.details.watches.get_mut(device) else {
             return;
         };
-        watch.asking = false;
-        let now = Instant::now();
-        match result.and_then(details_of) {
+        match answer.and_then(details_of) {
             Ok((version, details)) => {
                 watch.version = Some(version);
-                watch.failures = 0;
-                watch.next = Some(now + GAP);
+                watch.question.answered(GAP);
                 if let Some(details) = details {
                     self.learn_details(device, details);
                 }
             }
             Err(error) => {
-                watch.failures = watch.failures.saturating_add(1);
-                watch.next = Some(now + retry_after(watch.failures));
+                watch.question.failed(FIRST_RETRY, LAST_RETRY);
                 tracing::debug!(%error, "another computer did not tell about its sessions");
             }
         }
@@ -260,12 +187,6 @@ impl Runtime {
             self.publish_catalog();
         }
     }
-}
-
-fn retry_after(failures: u32) -> Duration {
-    FIRST_RETRY
-        .saturating_mul(1_u32 << failures.saturating_sub(1).min(4))
-        .min(LAST_RETRY)
 }
 
 fn details_of(answer: Value) -> Result<(u64, Option<Vec<SessionDetail>>)> {

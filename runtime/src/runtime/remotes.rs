@@ -8,7 +8,7 @@ use std::{
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Runtime, completion::Completion, entry::forget_stale_title};
+use super::{Runtime, entry::forget_stale_title};
 use crate::{
     Command, Error, Result,
     network::{RemoteSession, TerminalNotice, TerminalStatus},
@@ -26,21 +26,7 @@ pub(super) struct Starting {
 impl Runtime {
     pub(super) fn replace_remotes(&mut self, remotes: Vec<RemoteSession>) {
         let remotes = self.end_orphaned_publications(remotes);
-        #[cfg(feature = "host")]
-        for remote in &remotes {
-            if let Some(local) = self
-                .local
-                .get_mut(&remote.id)
-                .filter(|local| local.terminal.incarnation_id == remote.incarnation_id)
-                && !self.publications.administering.contains(&remote.id)
-                && !self.publications.publishing.contains(&remote.id)
-            {
-                local.entry.project_name = remote.project_name.clone().filter(|_| {
-                    local.entry.project_id == remote.project_id.map(|id| id.to_string())
-                });
-                self.rename_here(remote.id, &remote.name);
-            }
-        }
+        self.server_listed(&remotes);
         let desired = remotes
             .iter()
             .map(|entry| (entry.id, entry.incarnation_id))
@@ -218,22 +204,26 @@ impl Runtime {
             self.publications.unpublishing.insert(remote.id);
             let network = self.network.clone();
             let generation = self.scope.network_generation;
-            self.spawn(async move {
-                let result = if network.generation() == generation {
-                    network
-                        .end_hosted(remote.id, remote.incarnation_id)
-                        .await
-                        .map_err(Error::from)
-                } else {
-                    Err(Error::Stale)
-                };
-                Completion::Unpublished {
-                    id: remote.id,
-                    result,
+            let ending = async move {
+                if network.generation() != generation {
+                    return Err(Error::Stale);
                 }
+                let ended = network.end_hosted(remote.id, remote.incarnation_id);
+                ended.await.map_err(Error::from)
+            };
+            self.spawn_for_person(ending, move |runtime, result| {
+                runtime.unpublished(remote.id, result);
             });
         }
         remotes
+    }
+
+    pub(super) fn unpublished(&mut self, id: Uuid, result: Result<()>) {
+        self.publications.unpublishing.remove(&id);
+        match result {
+            Ok(()) => drop(self.publications.retiring.remove(&id)),
+            Err(error) => tracing::debug!(%id, %error, "session retirement deferred"),
+        }
     }
 
     pub(super) fn remote_entry(&self, remote: RemoteSession) -> SessionEntry {
@@ -348,22 +338,18 @@ impl Runtime {
         self.job_capacity()?;
         let request = serde_json::to_value(command)?;
         let network = self.network.clone();
-        let command = command.clone();
-        self.spawn(async move {
-            let result = network
-                .ask_computer(&computer, request)
-                .await
-                .map_err(Error::from);
-            Completion::Asked {
-                command,
-                computer,
-                result,
-            }
+        let asked = computer.clone();
+        let asking = async move {
+            let answer = network.ask_computer(&asked, request).await;
+            answer.map_err(Error::from)
+        };
+        self.spawn_for(command, asking, move |runtime, command, answer| {
+            runtime.asked(command, &computer, answer)
         });
         Ok(())
     }
 
-    pub(super) fn asked(&mut self, command: &Command, computer: &str, answer: Value) -> Result<()> {
+    fn asked(&mut self, command: &Command, computer: &str, answer: Value) -> Result<()> {
         let event = self
             .event(answer.clone())
             .map_err(|_| Error::Text(crate::protocol::other_version()))?;

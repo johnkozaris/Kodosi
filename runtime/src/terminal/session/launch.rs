@@ -2,23 +2,79 @@
 
 use super::*;
 
+/// All that a new session starts with.
+pub(crate) struct NewSession {
+    pub id: Uuid,
+    pub program: PathBuf,
+    pub arguments: Vec<String>,
+    pub directory: PathBuf,
+    pub prompt_marks: Option<PathBuf>,
+    pub notes: Option<PathBuf>,
+    /// What a restored session shows first.
+    pub screen: Vec<u8>,
+    pub grid: (TerminalSize, CellPixels),
+    pub canvas: CanvasHandle,
+    pub chat: SessionChat,
+    pub look: watch::Receiver<TerminalLook>,
+    pub files: PathBuf,
+    pub changes: mpsc::Sender<SessionChange>,
+}
+
+#[cfg(test)]
+impl NewSession {
+    pub(crate) fn of(
+        program: impl Into<PathBuf>,
+        arguments: &[&str],
+        directory: &Path,
+    ) -> (Self, mpsc::Receiver<SessionChange>) {
+        let (changes, heard) = mpsc::channel(128);
+        let folder = std::env::temp_dir();
+        let services = crate::canvas::CanvasServices::new(&folder, true, watch::channel(None).1);
+        let new = Self {
+            id: Uuid::now_v7(),
+            program: program.into(),
+            arguments: arguments.iter().map(ToString::to_string).collect(),
+            directory: kodosi_os::fs::canonicalize(directory).expect("a folder"),
+            prompt_marks: None,
+            notes: None,
+            screen: Vec::new(),
+            grid: Default::default(),
+            canvas: CanvasHandle::spawn(Uuid::now_v7(), &folder, services),
+            chat: SessionChat::alone(),
+            look: watch::channel(TerminalLook::Dark).1,
+            files: folder.join(Uuid::now_v7().to_string()),
+            changes,
+        };
+        (new, heard)
+    }
+}
+
 impl TerminalSession {
-    pub(crate) async fn spawn(
-        id: Uuid,
-        incarnation_id: Uuid,
-        program: PathBuf,
-        arguments: Vec<String>,
-        directory: PathBuf,
-        prompt_marks: Option<PathBuf>,
-        notes: Option<PathBuf>,
-        screen: Vec<u8>,
-        (size, cell): (TerminalSize, CellPixels),
-        canvas: CanvasHandle,
-        chat: SessionChat,
-        host_look: watch::Receiver<TerminalLook>,
-        files: PathBuf,
-        changes: mpsc::Sender<SessionChange>,
-    ) -> Result<Self> {
+    pub(crate) async fn spawn(new: NewSession) -> Result<Self> {
+        let (session, actor) = LocalActor::open(new).await?;
+        tokio::spawn(actor.run());
+        Ok(session)
+    }
+}
+
+impl LocalActor {
+    pub(super) async fn open(new: NewSession) -> Result<(TerminalSession, Self)> {
+        let NewSession {
+            id,
+            program,
+            arguments,
+            directory,
+            prompt_marks,
+            notes,
+            screen,
+            grid: (size, cell),
+            canvas,
+            chat,
+            look: host_look,
+            files,
+            changes,
+        } = new;
+        let incarnation = Uuid::now_v7();
         let clear_line = clear_line_keys(&program);
         let shell = crate::agents::shell_name(&program);
         let launch_directory = directory.clone();
@@ -57,7 +113,7 @@ impl TerminalSession {
         #[cfg(unix)]
         chat.runs_in(pty.child_pid()).await;
         let cancellation = CancellationToken::new();
-        let (mailbox, commands) = Mailbox::new(cancellation.clone(), REQUEST_TIMEOUT, || {
+        let (mailbox, steps) = Mailbox::new(cancellation.clone(), REQUEST_TIMEOUT, || {
             Error::Other("terminal request timed out".to_owned())
         });
         let (host_requests, host) = mpsc::channel(HOST_REQUESTS);
@@ -73,8 +129,8 @@ impl TerminalSession {
         let input_budget = Arc::new(Semaphore::new(MOST_WAITING_INPUT));
         let canvas_state = canvas.state();
         let screen_state = canvas.screen_state();
-        let session = Self {
-            incarnation_id,
+        let session = TerminalSession {
+            incarnation_id: incarnation,
             process: kodosi_os::process::Identity::of(pty.child_pid()),
             canvas: canvas.clone(),
             chat: chat.clone(),
@@ -87,13 +143,13 @@ impl TerminalSession {
             input_budget: Arc::clone(&input_budget),
             files: files.clone(),
         };
-        let actor = LocalActor {
+        let actor = Self {
             id,
-            incarnation: incarnation_id,
+            incarnation,
             pty,
             reader,
             emulator,
-            commands,
+            steps,
             host,
             output,
             changes,
@@ -109,7 +165,8 @@ impl TerminalSession {
             size,
             cell,
             sequence: 0,
-            host_stop_reply: None,
+            ends: None,
+            ended: None,
             record,
             published,
             prompt,
@@ -139,8 +196,7 @@ impl TerminalSession {
             next_program_check: tokio::time::Instant::now() + Duration::from_secs(1),
             next_refresh: tokio::time::Instant::now(),
         };
-        tokio::spawn(actor.run());
-        Ok(session)
+        Ok((session, actor))
     }
 }
 

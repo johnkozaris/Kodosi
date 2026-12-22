@@ -1,0 +1,90 @@
+//! How this computer sleeps, and what it does to wake others.
+
+use serde_json::json;
+
+use super::Runtime;
+use crate::{
+    Command, Error, Result,
+    protocol::{ComputerPower, ComputerSystem, KeepAwake, WakeDetails, WakeTest},
+    runtime::wake::{did_not_stay_asleep, expectation, sign},
+    text::Text,
+    wake::{self, OwnNetwork},
+};
+
+impl Runtime {
+    pub(super) fn describe_wake(&mut self, command: &Command) -> Result<()> {
+        self.job_capacity()?;
+        let network = self.network.clone();
+        let reading = async move { Ok(OwnNetwork::read(&network, |_| true).await) };
+        self.spawn_for(command, reading, |runtime, command, own| {
+            let power = &runtime.here.power;
+            let details = own.details(power.keeps_awake(), power.tested().cloned());
+            runtime.result_with(command, json!({ "wake": details }));
+            Ok(())
+        });
+        Ok(())
+    }
+
+    pub(super) fn record_wake_test(&mut self, command: &Command, test: WakeTest) -> Result<()> {
+        self.job_capacity()?;
+        if !self.here.power.record_test(test) {
+            return Err(Error::Refused(did_not_stay_asleep()));
+        }
+        self.describe_wake(command)
+    }
+
+    pub(super) fn signal_wake(&mut self, command: &Command, sleeper: &WakeDetails) -> Result<()> {
+        self.job_capacity()?;
+        let network = self.network.clone();
+        let sleeper = sleeper.clone();
+        let signaling = async move {
+            let own = OwnNetwork::read_for(&network, &sleeper).await;
+            tokio::task::spawn_blocking(move || own.signal(&sleeper))
+                .await
+                .map_err(|error| Error::Text(Text::plain(error.to_string())))
+        };
+        self.spawn_for(command, signaling, |runtime, command, signal| {
+            runtime.result_with(command, json!({ "signal": signal }));
+            Ok(())
+        });
+        Ok(())
+    }
+
+    pub(in crate::runtime) fn keeps_awake_here(&self) -> Option<KeepAwake> {
+        Some(self.here.power.keeps_awake())
+    }
+
+    /// This computer in the list of the person's computers, once it knows its own network.
+    pub(in crate::runtime) fn own_power(&self, device: &str) -> Option<ComputerPower> {
+        self.wakes.own_read?;
+        let power = &self.here.power;
+        let details = self
+            .wakes
+            .own
+            .details(power.keeps_awake(), power.tested().cloned());
+        let ability = wake::ability(&details, None);
+        Some(ComputerPower {
+            device_id: device.to_owned(),
+            system: ComputerSystem::this(),
+            away: None,
+            wakes: sign(ability, false),
+            note: expectation(ability),
+            problem: None,
+            check_local_network: false,
+            sleep_warning: None,
+            can_wake: false,
+            can_test: false,
+            busy: None,
+            keep_awake: details.keep_awake,
+        })
+    }
+
+    pub(in crate::runtime) fn desktop_computers(&self) {
+        let online = self.wakes.hosts.borrow();
+        let labels = self.device_labels();
+        self.here
+            .services
+            .desktop
+            .computers(&labels, &online.online);
+    }
+}

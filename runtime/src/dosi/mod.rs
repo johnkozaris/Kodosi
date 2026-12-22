@@ -26,7 +26,7 @@ mod shared;
 mod store;
 #[cfg(all(test, feature = "host"))]
 mod tests;
-#[cfg(any(all(test, unix), not(feature = "host")))]
+#[cfg(any(all(test, unix), feature = "phone"))]
 mod viewer;
 
 pub(crate) use chat::{Chat, Failure, Message, Output};
@@ -329,7 +329,7 @@ pub enum DosiToolStatus {
     Failed,
 }
 
-#[cfg(feature = "talk")]
+#[cfg(feature = "phone")]
 impl DosiBody {
     pub(crate) fn doing(&self) -> Option<String> {
         let Self::Tool { action, target, .. } = self else {
@@ -365,7 +365,7 @@ impl DosiBody {
     }
 }
 
-#[cfg(feature = "talk")]
+#[cfg(feature = "phone")]
 impl DosiAction {
     // The full phrase and its prefix when a target is spoken.
     const fn spoken(self) -> (&'static str, Option<&'static str>) {

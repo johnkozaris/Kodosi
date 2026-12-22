@@ -1,0 +1,322 @@
+//! The sessions of this computer: what they keep, and who gets into them.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+use tokio::{
+    sync::broadcast,
+    time::{Duration, Instant, timeout},
+};
+use tokio_util::sync::CancellationToken;
+
+use super::*;
+use crate::{
+    CommandEnvelope, Event,
+    network::{BackendReply, SessionSharing},
+    runtime::tests::*,
+    terminal::{NewSession, Subscription, Terminal as _, TerminalSession},
+};
+
+mod meetings;
+mod mentions;
+mod notes;
+mod restored;
+mod sharing;
+
+impl TestRuntime {
+    async fn send(&self, command: Command) {
+        let events = self.handle.snapshot().await.unwrap();
+        let event = events.first().unwrap();
+        self.handle
+            .try_send(CommandEnvelope {
+                account_user_id: event.account_user_id.clone(),
+                account_epoch: event.account_epoch,
+                computer: None,
+                command,
+            })
+            .unwrap();
+    }
+
+    async fn create(&self) -> (Uuid, Uuid) {
+        let (_, mut events) = self.handle.observe().await.unwrap();
+        let request = Uuid::now_v7().to_string();
+        self.send(Command::CreateSession {
+            request_id: request.clone(),
+            name: "Test terminal".to_owned(),
+            working_dir: None,
+            project_id: None,
+            resume: None,
+            branch: None,
+            worktrees: None,
+            command: None,
+            agent: None,
+            prompt: None,
+            like: None,
+            size: None,
+        })
+        .await;
+        let entry = created(&mut events, &request).await;
+        (
+            Uuid::parse_str(entry["id"].as_str().unwrap()).unwrap(),
+            Uuid::parse_str(entry["incarnationId"].as_str().unwrap()).unwrap(),
+        )
+    }
+}
+
+async fn created(events: &mut broadcast::Receiver<Event>, request: &str) -> Value {
+    timeout(Duration::from_secs(10), async {
+        let mut sessions = Value::Null;
+        loop {
+            let event = serde_json::to_value(events.recv().await.unwrap()).unwrap();
+            assert_ne!(event["type"], "session.error", "{event}");
+            if event["type"] == "sessions.snapshot" {
+                sessions = event["sessions"].clone();
+            }
+            if event["type"] == "session.result" && event["requestId"] == request {
+                return sessions
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|entry| entry["id"] == event["sessionId"])
+                    .cloned()
+                    .unwrap();
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[cfg(unix)]
+async fn receive_text(subscription: &mut Subscription, wanted: &[u8]) -> Vec<u8> {
+    timeout(Duration::from_secs(10), async {
+        let mut received = Vec::new();
+        while !received.windows(wanted.len()).any(|part| part == wanted) {
+            let frame = subscription
+                .data
+                .recv()
+                .await
+                .expect("terminal output stream");
+            received.extend_from_slice(&frame.bytes);
+        }
+        received
+    })
+    .await
+    .expect("terminal output timeout")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminal_on_a_new_branch_keeps_its_folder_until_it_closes_unchanged() {
+    async fn start(runtime: &TestRuntime, folder: &Path, branch: &str) -> Value {
+        let (_, mut events) = runtime.handle.observe().await.unwrap();
+        let request = Uuid::now_v7().to_string();
+        runtime
+            .send(Command::CreateSession {
+                request_id: request.clone(),
+                name: branch.to_owned(),
+                working_dir: Some(folder.to_string_lossy().into_owned()),
+                project_id: None,
+                resume: None,
+                branch: Some(branch.to_owned()),
+                worktrees: None,
+                command: None,
+                agent: None,
+                prompt: None,
+                like: None,
+                size: None,
+            })
+            .await;
+        created(&mut events, &request).await
+    }
+    let root = tempfile::tempdir().unwrap();
+    let folder = kodosi_os::fs::canonicalize(root.path())
+        .unwrap()
+        .join("Project");
+    std::fs::create_dir(&folder).unwrap();
+    for arguments in [
+        vec!["init", "--quiet"],
+        vec![
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--quiet",
+            "--allow-empty",
+            "-m",
+            "First",
+        ],
+    ] {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&folder)
+            .args(arguments)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    let runtime = TestRuntime::new().await;
+    let entry = start(&runtime, &folder, "trial").await;
+    let branch_folder = folder.with_file_name("Project-trial");
+    assert_eq!(
+        entry["workingDir"],
+        branch_folder.to_string_lossy().as_ref()
+    );
+    assert_eq!(entry["repository"], true);
+    assert!(branch_folder.join(".git").exists());
+
+    runtime
+        .send(Command::CloseSession {
+            request_id: Uuid::now_v7().to_string(),
+            session_id: entry["id"].as_str().unwrap().to_owned(),
+            expected_runtime_incarnation_id: entry["incarnationId"].as_str().unwrap().to_owned(),
+        })
+        .await;
+    start(&runtime, &folder, "open").await;
+    let open_folder = folder.with_file_name("Project-open");
+    assert!(open_folder.exists());
+    runtime.shutdown().await;
+    assert!(!branch_folder.exists());
+    assert!(open_folder.exists());
+    drop(runtime);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_device_gets_answers_only_to_the_choices_of_a_new_terminal() {
+    let runtime = TestRuntime::new().await;
+    runtime.create().await;
+    let caller = runtime.handle.command_client(Origin::Device);
+    let asked = Uuid::now_v7().to_string();
+    let answer = caller
+        .answer_call(json!({"type":"folders.list","requestId":asked}))
+        .await;
+    assert_eq!(answer["type"], "folders.result", "{answer}");
+    assert_eq!(answer["requestId"], asked.as_str());
+    assert!(answer["folders"]["folders"].is_array());
+    let home = &answer["folders"]["home"];
+    assert_eq!(answer["folders"]["recent"], json!([home]));
+    let opened = caller
+        .answer_call(json!({"type":"folders.list","requestId":Uuid::now_v7(),"path":home}))
+        .await;
+    assert_eq!(&opened["folders"]["path"], home);
+    assert_eq!(opened["folders"]["recent"], json!([]));
+    for (request, refused) in [
+        (
+            json!({"type":"session.list","requestId":asked}),
+            "session.error",
+        ),
+        (
+            json!({"type":"folders.list","requestId":asked,"later":true}),
+            "folders.error",
+        ),
+    ] {
+        let answer = caller.answer_call(request).await;
+        assert_eq!(
+            (answer["type"].as_str(), answer["requestId"].as_str()),
+            (Some(refused), Some(asked.as_str()))
+        );
+    }
+    drop(caller);
+    runtime.shutdown().await;
+    drop(runtime);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private() {
+    let (mut runtime, storage) = registry_fixture();
+    let (id, terminal, project) = shared_agent(&mut runtime, storage.path()).await;
+    let incarnation = terminal.incarnation_id;
+    let generation = runtime.network.generation();
+    let scope = runtime.scope.clone();
+    let shared = terminal.canvas.desktop.sharing();
+    for project_id in [None, Some(project)] {
+        let joins = project_id.is_some();
+        let command = Command::AttachSession {
+            request_id: Uuid::now_v7().to_string(),
+            session_id: id.to_string(),
+            expected_runtime_incarnation_id: incarnation.to_string(),
+            project_id: project_id.clone(),
+            expected_project_id: runtime.here.local[&id].entry.project_id.clone(),
+            expected_user_ids: vec![],
+        };
+        runtime.publications.administering.insert(id);
+        runtime.sharing_changed(SessionSharing {
+            session: id,
+            incarnation,
+            shared_with: vec![],
+            project: project_id
+                .as_ref()
+                .map(|project| Uuid::parse_str(project).unwrap()),
+            project_sequence: 1,
+        });
+        let reply = BackendReply {
+            generation,
+            user_id: runtime.network.identity().map(|identity| identity.user_id),
+            events: Vec::new(),
+            answered_later: false,
+        };
+        runtime.network_completed(&scope, &command, true, generation, Ok(reply));
+        assert_eq!(runtime.here.local[&id].entry.project_id, project_id);
+        assert_eq!(*shared.borrow(), joins);
+    }
+    runtime.published(id, incarnation, Err(refused_by_server()));
+    assert!(!*shared.borrow());
+    terminal.close().await.unwrap();
+}
+
+#[cfg(unix)]
+fn refused_by_server() -> crate::network::Error {
+    crate::network::Error::Backend {
+        status: 403,
+        message: crate::text::Text::plain("gone"),
+        limit: None,
+    }
+}
+
+/// A session with this shell, as this computer keeps it.
+#[cfg(unix)]
+async fn session_here(
+    runtime: &mut Runtime,
+    arguments: &[&str],
+    folder: &Path,
+    fields: Value,
+) -> (Uuid, TerminalSession) {
+    let (mut new, _) = NewSession::of(SHELL, arguments, folder);
+    new.changes = runtime.changes.clone();
+    let id = new.id;
+    let terminal = TerminalSession::spawn(new).await.unwrap();
+    let mut entry = json!({"id": id, "incarnationId": terminal.incarnation_id});
+    if let (Some(entry), Value::Object(fields)) = (entry.as_object_mut(), fields) {
+        entry.extend(fields);
+    }
+    let local = Local {
+        terminal: terminal.clone(),
+        entry: listed_session(entry),
+        creation: Command::ListSessions {
+            request_id: Uuid::now_v7().to_string(),
+        },
+        published: true,
+        project_sequence: 0,
+        branch: None,
+        wanted: None,
+        conversation: restore::Conversation::default(),
+        changed: crate::agents::AgentSettings::default(),
+        account_folder: None,
+        shared: watch::Sender::default(),
+        files: (Uuid::now_v7(), PathBuf::new()),
+    };
+    runtime.here.local.insert(id, local);
+    (id, terminal)
+}
+
+#[cfg(unix)]
+async fn shared_agent(runtime: &mut Runtime, storage: &Path) -> (Uuid, TerminalSession, String) {
+    let working = "printf '\\033]7501;state=working:app=claude-code\\007'; exec /bin/cat";
+    let project = Uuid::now_v7().to_string();
+    let fields = json!({"sharedWith": ["ana"], "projectId": project, "projectName": "Launch"});
+    let (id, terminal) = session_here(runtime, &["-c", working], storage, fields).await;
+    let local = runtime.here.local.get_mut(&id).unwrap();
+    local.entry.program = Some("claude".to_owned());
+    (id, terminal, project)
+}

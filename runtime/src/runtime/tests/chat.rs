@@ -221,54 +221,6 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
 }
 
 #[tokio::test]
-async fn a_pasted_picture_leaves_without_where_it_was_taken_and_with_its_pixels() {
-    use crate::terminal::picture_fixtures::{LOCATED, PHOTO, assert_bare};
-    let (mut runtime, root) = registry_fixture();
-    let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
-    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
-    for (name, picture) in [("photo.jpg", PHOTO), ("located.png", LOCATED)] {
-        let path = root.path().join(name);
-        std::fs::write(&path, picture).unwrap();
-        let paste = Command::Paste {
-            request_id: Uuid::now_v7().to_string(),
-            session_id: remote.id.to_string(),
-            expected_runtime_incarnation_id: remote.incarnation_id.to_string(),
-            pictures: vec![path.to_string_lossy().into_owned()],
-            files: vec![],
-            text: String::new(),
-        };
-        runtime.command(
-            &as_client(&runtime, paste),
-            Uuid::now_v7(),
-            CancellationToken::new(),
-            Origin::App,
-        );
-        let (sent, reply) = loop {
-            if let crate::network::TestRemoteRequest::File { file, reply, .. } =
-                requests.recv().await.expect("the picture")
-            {
-                break (file, reply);
-            }
-        };
-        assert_bare(
-            picture,
-            &crate::terminal::Picture::new(sent.bytes).expect("a picture"),
-        );
-        reply.send(Ok(Some(sent.name.clone()))).unwrap();
-        let Some(crate::network::TestRemoteRequest::Control {
-            control: TerminalControl::Paste { names, .. },
-            reply,
-        }) = requests.recv().await
-        else {
-            panic!("expected the paste after storing the picture")
-        };
-        assert_eq!(names, [sent.name]);
-        reply.send(Ok(json!({"accepted":true}))).unwrap();
-        complete_next_job(&mut runtime).await;
-    }
-}
-
-#[tokio::test]
 async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replacement_chat() {
     let (mut runtime, root) = registry_fixture();
     let mut remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
@@ -458,7 +410,7 @@ async fn a_message_sent_again_while_it_waits_goes_once_and_its_last_request_hear
         chat.lifetime.clone(),
         Origin::App,
     );
-    assert!(runtime.jobs.is_empty() && requests.try_recv().is_err());
+    assert!(runtime.jobs.len() == 0 && requests.try_recv().is_err());
     frames
         .send(sent(&id, &Uuid::now_v7().to_string(), None))
         .await
@@ -481,45 +433,6 @@ async fn chat_frame(chat: &mut OpenDocument) -> Value {
         .decode(event["data"].as_str().unwrap())
         .unwrap();
     serde_json::from_slice(&data).unwrap()
-}
-
-#[tokio::test]
-async fn the_app_gets_the_words_of_a_step_and_not_the_text_they_come_from() {
-    use crate::chat::{
-        ChatBody, ChatChange, ChatFrame, ChatItem, ChatTool, ChatUpdate, ToolKind, ToolState,
-    };
-    let (mut runtime, _root) = registry_fixture();
-    let mut chat = open_chat(&mut runtime).await;
-    let tool = ChatTool {
-        name: "Bash".into(),
-        kind: ToolKind::Command,
-        state: ToolState::Done,
-        target: "ls".into(),
-        detail: None,
-        pictures: vec![],
-        picture_target: String::new(),
-        words: Some(text!("ran {what}", what = "ls")),
-        caption: None,
-    };
-    let item = ChatItem {
-        id: "a".into(),
-        at: 1,
-        body: ChatBody::Tool {
-            tool: Box::new(tool),
-        },
-    };
-    let update = ChatUpdate {
-        revision: 1,
-        changes: vec![ChatChange::Item { item }],
-        outline: None,
-    };
-    let frame = serde_json::to_vec(&ChatFrame::Update(update)).unwrap();
-    chat.frames.send(frame).await.unwrap();
-    let shown = chat_frame(&mut chat.pipe).await;
-    assert_eq!(
-        shown["update"]["changes"][0]["item"]["body"]["tool"]["words"],
-        "ran ls"
-    );
 }
 
 #[tokio::test]

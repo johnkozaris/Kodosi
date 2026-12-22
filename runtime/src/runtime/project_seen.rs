@@ -149,8 +149,7 @@ impl Runtime {
             self.projects.unread.keep_unlisted(&present, &mut marked);
         } else {
             self.projects.latest.retain(|id, _| present.contains(id));
-            #[cfg(feature = "host")]
-            self.mentions.retain_projects(&present);
+            self.projects_listed(&present);
         }
         self.projects.unread.listed(marked, &BTreeSet::new());
         let marks = &self.projects.unread;

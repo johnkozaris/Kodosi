@@ -287,25 +287,4 @@ impl Runtime {
             &request,
         );
     }
-
-    #[cfg(feature = "host")]
-    fn taken_by(&self, user: &str) -> usize {
-        if self.sign_in_origin != Some(Origin::Command)
-            || self
-                .terminals_owner
-                .as_ref()
-                .is_none_or(|owner| owner == user)
-        {
-            return 0;
-        }
-        self.local
-            .values()
-            .filter(|local| local.comes_back())
-            .count()
-    }
-
-    #[cfg(not(feature = "host"))]
-    const fn taken_by(&self, _user: &str) -> usize {
-        0
-    }
 }

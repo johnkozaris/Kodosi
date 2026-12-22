@@ -110,10 +110,8 @@ impl Runtime {
     }
 
     pub(super) fn session_entries(&self) -> impl Iterator<Item = &SessionEntry> {
-        let entries = self.remotes.values().filter(|entry| !entry.dosi);
-        #[cfg(feature = "host")]
-        let entries = entries.chain(self.local.values().map(|local| &local.entry));
-        entries
+        let remotes = self.remotes.values().filter(|entry| !entry.dosi);
+        remotes.chain(self.local_entries())
     }
 
     pub(super) fn entries(&self) -> Vec<SessionEntry> {
@@ -130,11 +128,7 @@ impl Runtime {
     }
 
     pub(super) fn publish_catalog(&mut self) {
-        #[cfg(feature = "host")]
-        {
-            self.check_meeting_target();
-            self.prune_mentions();
-        }
+        self.before_listing();
         let mut entries = self.entries();
         let watched = self.watched();
         let now = tokio::time::Instant::now();
@@ -161,20 +155,7 @@ impl Runtime {
         if self.order.follow(self.scope.user.as_deref(), &entries) {
             self.order.sort(self.scope.user.as_deref(), &mut entries);
         }
-        #[cfg(feature = "host")]
-        for local in self.local.values() {
-            local.tell_canvas_who_shares();
-        }
-        #[cfg(feature = "host")]
-        self.share_statuses();
-        #[cfg(feature = "host")]
-        self.follow_agents(&entries);
-        #[cfg(feature = "host")]
-        self.sessions_changed_for_restart();
-        #[cfg(feature = "host")]
-        self.tell_peers(&entries);
-        #[cfg(feature = "host")]
-        self.note_details(&self.session_details());
+        self.listed_here(&entries);
         let listing = self.listing(entries);
         self.send_list(|catalog, now| catalog.changed(listing, now));
         self.tell_dosi_canvases();

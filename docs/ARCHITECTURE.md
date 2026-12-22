@@ -20,7 +20,7 @@ apps and the `kodosi` command are equal clients of the host over a local connect
 starts first starts the host, every client sees each change at once, and a client that falls behind
 takes a fresh snapshot instead of stalling.
 
-The iPhone, iPad, and Android apps embed the runtime's viewer build, which hosts no sessions. It
+The iPhone, iPad, and Android apps embed the runtime's phone build, which hosts no sessions. It
 closes its connections soon after the app leaves the screen and relies on push notifications until
 the app returns.
 
@@ -33,6 +33,20 @@ or calls its C interface.
 The backend is a single ASP.NET Core service with PostgreSQL. It stores accounts, metadata, and
 ciphertext, connects devices, and relays their encrypted traffic. It reads each session's name,
 agent type and reported state, never terminal text.
+
+### Inside the runtime
+
+Everything that changes belongs to one task: the runtime itself, each session, each canvas, each
+connection. A task owns its state alone. Others hand it steps, which run one at a time in the order
+they arrive. Work that takes time runs beside the task and comes back to it as a step, so what
+follows from the work stands where the work starts ([steps.rs](../runtime/src/steps.rs)). The
+identity of what was asked travels with the work, and an answer for something that was replaced
+meanwhile goes nowhere.
+
+There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the
+apps and commands on it. `phone` only views other computers, and talks with Dosi. What only one of
+them has stands in `runtime/computer` or `runtime/phone`; everything else is the same code. A
+session has one interface ([terminal/mod.rs](../runtime/src/terminal/mod.rs)), wherever it runs.
 
 ## Sessions
 

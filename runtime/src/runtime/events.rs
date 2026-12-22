@@ -197,6 +197,15 @@ impl Runtime {
         self.emit(answer(command, Ok(())));
     }
 
+    /// Answers a command that worked, with the fields of the object `fields`.
+    pub(super) fn result_with(&self, command: &Command, fields: Value) {
+        let mut value = answer(command, Ok(()));
+        if let (Some(value), Value::Object(fields)) = (value.as_object_mut(), fields) {
+            value.extend(fields);
+        }
+        self.emit(value);
+    }
+
     pub(super) fn finish(&self, command: &Command) {
         self.lane.ended(command.request_id());
         if self.answers().contains_key(command.request_id()) {
@@ -220,11 +229,8 @@ impl Runtime {
         }
         events.push(self.listing(self.entries()).event());
         events.push(self.event(self.dosi.snapshot())?);
-        #[cfg(feature = "host")]
-        events.push(self.event(self.meeting_state())?);
-        #[cfg(feature = "talk")]
-        if let Some(state) = self.talk.snapshot() {
-            events.push(self.event(state)?);
+        for value in self.events_here() {
+            events.push(self.event(value)?);
         }
         events.push(self.dosi_canvases_event(self.dosi_canvases().into_iter().cloned().collect()));
         events.push(self.event(self.power_event())?);

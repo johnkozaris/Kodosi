@@ -33,7 +33,7 @@ fn step(stage: &[u8], action: &[u8]) -> Result<Vec<u8>, i32> {
     serde_json::to_vec(&step(stage, action)).map_err(|_| crate::KODOSI_FFI_DESER_FAILED)
 }
 
-#[cfg(not(feature = "host"))]
+#[cfg(feature = "phone")]
 fn step(_stage: &[u8], _action: &[u8]) -> Result<Vec<u8>, i32> {
     Err(crate::KODOSI_FFI_PLATFORM_FAILED)
 }

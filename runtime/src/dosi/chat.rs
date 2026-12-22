@@ -65,7 +65,7 @@ pub(crate) enum Message {
 #[derive(Default)]
 pub(crate) struct Output {
     pub events: Vec<Value>,
-    #[cfg(feature = "talk")]
+    #[cfg(feature = "phone")]
     pub items: Vec<DosiItem>,
     pub snapshot: bool,
     pub write: Option<DosiRecord>,
@@ -80,7 +80,7 @@ impl Output {
     pub(super) fn item(&mut self, item: &DosiItem) {
         self.events
             .push(json!({"type":"dosi.item","item":item.clone().shown()}));
-        #[cfg(feature = "talk")]
+        #[cfg(feature = "phone")]
         self.items.push(item.clone());
     }
 }
@@ -93,7 +93,7 @@ pub(crate) struct Account {
 }
 
 #[cfg_attr(
-    not(feature = "host"),
+    feature = "phone",
     expect(dead_code, reason = "only a computer acts on what the server tells")
 )]
 pub(super) struct Synced {
@@ -107,14 +107,11 @@ pub(super) enum Heard {
     Missing(DosiFile),
     ConversationReplaced,
     #[cfg_attr(
-        not(feature = "host"),
+        feature = "phone",
         expect(dead_code, reason = "only a computer runs turns")
     )]
     Stopped(String),
-    #[cfg_attr(
-        not(feature = "host"),
-        expect(dead_code, reason = "only a computer asks")
-    )]
+    #[cfg_attr(feature = "phone", expect(dead_code, reason = "only a computer asks"))]
     Answered(DosiItem),
 }
 
@@ -161,12 +158,12 @@ pub(super) struct Ask {
     from: String,
     pub text: String,
     #[cfg_attr(
-        not(feature = "host"),
+        feature = "phone",
         expect(dead_code, reason = "only a computer answers")
     )]
     pub attachments: Vec<super::DosiAttachment>,
     #[cfg_attr(
-        not(feature = "host"),
+        feature = "phone",
         expect(dead_code, reason = "only a computer answers")
     )]
     pub context: Option<String>,
@@ -490,12 +487,12 @@ impl Chat {
         self.remote.as_ref().filter(|remote| remote.live())
     }
 
-    #[cfg(feature = "talk")]
+    #[cfg(feature = "phone")]
     pub(crate) fn works_on(&self, turn: &str) -> bool {
         self.remote().is_some_and(|remote| remote.turn == turn)
     }
 
-    #[cfg(feature = "talk")]
+    #[cfg(feature = "phone")]
     pub(crate) fn awaits(&self, turn: &str) -> bool {
         self.works_on(turn)
             || self

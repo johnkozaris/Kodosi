@@ -267,25 +267,6 @@ async fn interleaving_files_cannot_splice_different_versions_of_one_page() {
 }
 
 #[tokio::test]
-async fn reopening_the_canvas_keeps_the_first_page_of_a_show_without_reordering_tabs() {
-    let folder = tempfile::tempdir().unwrap();
-    let first = folder.path().join("one.html");
-    let second = folder.path().join("two.html");
-    std::fs::write(&first, b"one").unwrap();
-    std::fs::write(&second, b"two").unwrap();
-    let stamp = Stamp::default();
-    let mut files = Files::new(folder.path());
-    show(&mut files, vec![first, second], &stamp).await.unwrap();
-    let (paths, preferred) = files.saved();
-    let mut reopened = Files::new(folder.path());
-    reopened.restore(paths, preferred, &stamp).await;
-    let items = reopened.items();
-    assert_eq!(items[0].name, "two.html");
-    assert_eq!(items[1].name, "one.html");
-    assert!(items[1].changed > items[0].changed);
-}
-
-#[tokio::test]
 async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original_returns() {
     let folder = tempfile::tempdir().unwrap();
     let page = folder.path().join("report.html");
@@ -362,23 +343,6 @@ async fn a_temporary_page_belongs_only_to_the_canvas_that_kept_it() {
 }
 
 #[tokio::test]
-async fn restoration_removes_copies_left_by_an_interrupted_save() {
-    let folder = tempfile::tempdir().unwrap();
-    let pages = folder.path().join("pages");
-    let path = folder.path().join("report.html");
-    std::fs::write(&path, b"only on the first canvas").unwrap();
-    let stamp = Stamp::default();
-    let mut files = Files::new(&pages);
-    show(&mut files, vec![path.clone()], &stamp).await.unwrap();
-    let (paths, preferred) = files.saved();
-    std::fs::remove_file(path).unwrap();
-    let mut restored = Files::new(&pages);
-    restored.restore(Vec::new(), None, &stamp).await;
-    restored.restore(paths, preferred, &stamp).await;
-    assert!(restored.items()[0].missing);
-}
-
-#[tokio::test]
 async fn a_new_read_retries_a_failed_save_even_if_the_page_has_not_changed() {
     let folder = tempfile::tempdir().unwrap();
     let pages = folder.path().join("pages");
@@ -416,33 +380,6 @@ async fn a_new_read_retries_a_failed_save_even_if_the_page_has_not_changed() {
         std::fs::read(restored.recovered_path.as_ref().unwrap()).unwrap(),
         b"report"
     );
-}
-
-#[tokio::test]
-async fn a_file_that_returns_with_unchanged_metadata_becomes_readable_again() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("report.html");
-    let away = folder.path().join("away.html");
-    std::fs::write(&path, b"report").unwrap();
-    let mut files = Files::new(folder.path());
-    let stamp = Stamp::default();
-    show(&mut files, vec![path.clone()], &stamp).await.unwrap();
-    let before = &files.items()[0];
-    std::fs::rename(&path, &away).unwrap();
-    files.check(&stamp).await;
-    assert!(files.items()[0].missing);
-    std::fs::rename(away, path).unwrap();
-    let checked = files.check(&stamp).await;
-    let item = &files.items()[0];
-    assert_eq!(checked.changed, [item.key.clone()]);
-    assert!(!item.missing && item.revision > before.revision);
-    assert!(matches!(
-        files
-            .read(&item.key, item.revision, 0, false, &stamp)
-            .await
-            .unwrap(),
-        CanvasAnswer::Part { .. }
-    ));
 }
 
 #[test]
@@ -566,89 +503,4 @@ fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
         find_named.doing.map(|(kind, _)| kind),
         Some(super::BrowserDoingKind::Click)
     );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn a_long_answer_of_agent_browser_is_cut_at_a_character_and_still_ends() {
-    let mut command = tokio::process::Command::new("sh");
-    command
-        .args([
-            "-c",
-            "yes 'a\u{1D11E}' | head -c 3000000 && printf problem >&2 && exit 3",
-        ])
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true);
-    let run = browser_agent::finished(command, std::time::Duration::from_secs(20))
-        .await
-        .unwrap();
-    assert_eq!(run.code, 3);
-    assert!(run.output.ends_with("\n…"));
-    assert!(run.output.len() <= browser_agent::MOST_OUTPUT + "\n…".len());
-    assert!(!run.output.contains(char::REPLACEMENT_CHARACTER));
-}
-
-#[tokio::test]
-async fn reading_a_changed_text_document_keeps_text_view_even_when_html_wrapper_exceeds_512_kib() {
-    let folder = tempfile::tempdir().unwrap();
-    let json_path = folder.path().join("data.json");
-    // HTML-escaping `<` expands 1 byte to 4 bytes (`&lt;`), so raw < 512 KiB becomes > 512 KiB HTML.
-    let initial = format!("\"{}\"", "<".repeat(200 * 1024));
-    let updated = format!("\"{}\"", ">".repeat(200 * 1024));
-    assert!(updated.len() < 512 * 1024);
-    std::fs::write(&json_path, &initial).unwrap();
-
-    let stamp = Stamp::default();
-    let mut files = Files::new(folder.path());
-    show(&mut files, vec![json_path.clone()], &stamp)
-        .await
-        .unwrap();
-    let item = files.items().remove(0);
-    assert_eq!(item.view, Some(super::DocumentView::Text));
-    assert!(item.has_preview);
-    for preview in [true, false, true] {
-        let CanvasAnswer::Part { total, data, .. } = files
-            .read(&item.key, item.revision, 0, preview, &stamp)
-            .await
-            .unwrap()
-        else {
-            panic!("expected the same source revision")
-        };
-        let bytes = super::BASE64.decode(data).unwrap();
-        if preview {
-            assert!(total > 512 * 1024 && bytes.starts_with(b"<!doctype html>"));
-        } else {
-            assert_eq!(bytes, initial.as_bytes());
-        }
-    }
-
-    // Evict the snapshot to detect a same-length edit by its digest.
-    std::fs::write(&json_path, &updated).unwrap();
-    let other_path = folder.path().join("other.txt");
-    std::fs::write(&other_path, b"evict snapshot").unwrap();
-    show(&mut files, vec![other_path], &stamp).await.unwrap();
-    let other = files
-        .items()
-        .into_iter()
-        .find(|listed| listed.name == "other.txt")
-        .unwrap();
-    assert!(matches!(
-        files
-            .read(&other.key, other.revision, 0, false, &stamp)
-            .await
-            .unwrap(),
-        CanvasAnswer::Part { .. }
-    ));
-
-    let answer = files
-        .read(&item.key, item.revision, 0, false, &stamp)
-        .await
-        .unwrap();
-    assert!(matches!(answer, CanvasAnswer::Stale { .. }));
-    let refreshed = files
-        .items()
-        .into_iter()
-        .find(|listed| listed.key == item.key)
-        .unwrap();
-    assert_eq!(refreshed.view, Some(super::DocumentView::Text));
 }

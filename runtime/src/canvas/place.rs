@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::{Canvas, CanvasHandle, Viewers, screen::ScreenState};
 use crate::{
     network::{FileUse, HostFile, HostRequest, PublishedFrame, TerminalControl},
-    terminal::{SessionChange, TerminalMetadata},
+    terminal::{Said, SessionChange, TerminalMetadata},
     text::Text,
 };
 
@@ -101,7 +101,10 @@ impl Actor {
                 room = telling.reserve(), if self.untold => {
                     let Ok(room) = room else { break };
                     self.untold = false;
-                    room.send(SessionChange::Changed { id: self.id });
+                    room.send(SessionChange::Here {
+                        id: self.id,
+                        said: Said::News,
+                    });
                 }
             }
         }

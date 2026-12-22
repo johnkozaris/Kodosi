@@ -19,7 +19,7 @@ const MAX_WORDS: usize = 64 * 1024;
 
 pub(crate) enum Input {
     Audio(Vec<u8>),
-    #[cfg(feature = "talk")]
+    #[cfg(feature = "phone")]
     Agent {
         text: String,
         end: bool,
@@ -34,7 +34,7 @@ pub(crate) enum Recognition {
     Meeting {
         speakers: bool,
     },
-    #[cfg(feature = "talk")]
+    #[cfg(feature = "phone")]
     Talk,
 }
 
@@ -102,7 +102,7 @@ impl Recognition {
             Self::Meeting { speakers } => {
                 config["enable_speaker_diarization"] = speakers.into();
             }
-            #[cfg(feature = "talk")]
+            #[cfg(feature = "phone")]
             Self::Talk => {
                 config["enable_endpoint_detection"] = true.into();
                 config["endpoint_latency_adjustment_level"] = 2.into();
@@ -325,7 +325,7 @@ impl Outgoing {
                 self.finish_by = Some(Instant::now() + IDLE);
                 Message::text("")
             }
-            #[cfg(feature = "talk")]
+            #[cfg(feature = "phone")]
             Input::Agent { text, end } => Message::text(
                 json!({"type":"agent_text","text":text,"end_of_segment":end}).to_string(),
             ),

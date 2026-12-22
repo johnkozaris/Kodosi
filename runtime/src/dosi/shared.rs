@@ -42,7 +42,7 @@ pub(super) struct Again {
 pub(super) struct Shared {
     pub user: Uuid,
     #[cfg_attr(
-        not(feature = "host"),
+        feature = "phone",
         expect(dead_code, reason = "only a host writes turns")
     )]
     pub computer: String,

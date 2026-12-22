@@ -1,6 +1,7 @@
 use std::{
     collections::{HashSet, VecDeque},
     future::Future,
+    path::PathBuf,
     pin::Pin,
     sync::{
         Arc,
@@ -11,7 +12,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures_util::{FutureExt as _, StreamExt as _, stream::FuturesUnordered};
+use futures_util::{FutureExt as _, StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
 use serde_json::Value;
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch},
@@ -25,8 +26,8 @@ use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
 use super::validation::validate_terminal_checkpoint;
 use super::views::Views;
 use super::{
-    CellPixels, Checkpoint, ControlFrame, DataFrame, SentFile, SessionChange, Subscription,
-    TerminalSize, ViewSize,
+    Board, CellPixels, Checkpoint, ControlFrame, DataFrame, SentFile, SessionChange, Subscription,
+    Terminal, TerminalSize, Told, ViewSize,
 };
 use crate::{
     Error, Result,
@@ -62,35 +63,18 @@ impl LinkState {
 
 #[derive(Clone)]
 pub(crate) struct RemoteTerminal {
-    mailbox: Mailbox<Request>,
+    mailbox: Mailbox<Step>,
     input_budget: Arc<Semaphore>,
     state: Arc<LinkState>,
     hidden: watch::Sender<bool>,
-    pub incarnation_id: Uuid,
     pub instance_id: Uuid,
 }
 
-enum Request {
-    Reconnected(Box<RemoteConnection>),
-    Subscribe(Reply<Subscription>),
-    Checkpoint {
-        connection: Uuid,
-        reply: Reply<CheckpointCut>,
-    },
-    Unsubscribe(Uuid),
-    Control(QueuedControl),
-    Canvas {
-        request: crate::canvas::CanvasRequest,
-        reply: Reply<Value>,
-    },
-    Document {
-        pipe: Uuid,
-        key: String,
-        name: String,
-        reply: Reply<crate::canvas::PipeEnds>,
-    },
-    File(Outgoing),
-}
+/// What the task of a session on another computer does with its own state.
+type Step = Box<dyn for<'a> FnOnce(&'a mut RemoteActor) -> BoxFuture<'a, Result<()>> + Send>;
+
+/// Work that waits for the connection. It gets the task then, or hears why it does not go.
+type Held = Box<dyn FnOnce(Result<&mut RemoteActor>) + Send>;
 
 struct Outgoing {
     file: SentFile,
@@ -137,10 +121,9 @@ impl RemoteTerminal {
         connection: RemoteConnection,
         changes: mpsc::Sender<SessionChange>,
     ) -> Self {
-        let incarnation_id = connection.session.incarnation_id;
         let instance_id = Uuid::now_v7();
         let cancellation = CancellationToken::new();
-        let (mailbox, requests) = Mailbox::new(cancellation.clone(), CONTROL_TIMEOUT, || {
+        let (mailbox, steps) = Mailbox::new(cancellation.clone(), CONTROL_TIMEOUT, || {
             Error::Text(text!(
                 "The session's computer did not confirm the request, and Kodosi did not send it again."
             ))
@@ -148,7 +131,7 @@ impl RemoteTerminal {
         let (hidden, hidden_seen) = watch::channel(false);
         let actor = RemoteActor::new(
             connection,
-            requests,
+            steps,
             cancellation,
             changes,
             instance_id,
@@ -159,7 +142,6 @@ impl RemoteTerminal {
             input_budget: Arc::new(Semaphore::new(MOST_WAITING_INPUT)),
             state: Arc::clone(&actor.state),
             hidden,
-            incarnation_id,
             instance_id,
         };
         tokio::spawn(actor.run());
@@ -189,55 +171,36 @@ impl RemoteTerminal {
     }
 
     pub(crate) fn resume(&self, connection: RemoteConnection) -> bool {
-        self.mailbox
-            .send(Request::Reconnected(Box::new(connection)))
-            .is_ok()
-    }
-
-    pub(crate) fn subscribe(&self) -> Answer<Subscription> {
-        self.mailbox.ask(Request::Subscribe)
-    }
-
-    pub(crate) fn checkpoint(&self, connection: Uuid) -> Answer<CheckpointCut> {
-        self.mailbox
-            .ask(|reply| Request::Checkpoint { connection, reply })
-    }
-
-    pub(crate) fn unsubscribe(&self, connection: Uuid) {
-        drop(self.mailbox.send(Request::Unsubscribe(connection)));
-    }
-
-    pub(crate) fn write_input(&self, connection: Uuid, bytes: Bytes, confirm: bool) -> Answer<()> {
-        self.post_input(Some(connection), bytes, confirm)
-            .map_or_else(|error| refused(error.before_send()), done)
+        let resumed = self
+            .mailbox
+            .send(Box::new(|actor| Box::pin(actor.resume(connection))));
+        resumed.is_ok()
     }
 
     #[cfg(test)]
     pub(crate) fn input(&self, connection: Uuid, bytes: Bytes) -> Result<()> {
         let queued = self.queued_input(Some(connection), bytes, false)?;
-        self.mailbox.send(Request::Control(queued))
+        self.mailbox.send(take(queued))
     }
 
-    pub(crate) fn read(&self, history: bool) -> Answer<String> {
-        let subscribing = self.subscribe();
-        let terminal = self.clone();
-        Box::pin(async move {
-            let subscription = subscribing.await?;
-            let policy = ghostty_vt::TerminalPolicy {
-                console: subscription.checkpoint.console,
-            };
-            let text =
-                ghostty_vt::Terminal::from_snapshot(subscription.checkpoint.snapshot(), policy)
-                    .and_then(|mut restored| restored.text(history))
-                    .map_err(|error| Error::Other(error.to_string()));
-            terminal.unsubscribe(subscription.connection_id);
-            text
-        })
-    }
-
-    pub(crate) fn send_input(&self, bytes: Bytes) -> Answer<()> {
-        self.post_input(None, bytes, true)
-            .map_or_else(refused, done)
+    /// Brings a file to the computer of the session and says where it is there.
+    pub(crate) fn send_file(
+        &self,
+        file: SentFile,
+        to: FileUse,
+    ) -> impl Future<Output = Result<String>> + Send + use<> {
+        let (done, attached) = oneshot::channel();
+        let queued = self.mailbox.send(Box::new(move |actor| {
+            Box::pin(async move {
+                actor.wake().await;
+                actor.queue_file(Outgoing { file, to, done });
+                Ok(())
+            })
+        }));
+        async move {
+            queued?;
+            attached.await.unwrap_or(Err(Error::Stale))
+        }
     }
 
     fn post_input(
@@ -249,7 +212,7 @@ impl RemoteTerminal {
         let mut queued = self.queued_input(connection, bytes, confirm_input)?;
         self.mailbox.post(|reply| {
             queued.reply = Some(reply);
-            Request::Control(queued)
+            take(queued)
         })
     }
 
@@ -274,20 +237,6 @@ impl RemoteTerminal {
         done(self.control(None, control, false))
     }
 
-    pub(crate) fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
-        let control = TerminalControl::Focus { focused };
-        done(self.control(Some(connection), control, returning))
-    }
-
-    pub(crate) fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
-        let control = TerminalControl::Resize { size, claim };
-        done(self.control(Some(connection), control, false))
-    }
-
-    pub(crate) fn paste(&self, names: Vec<String>, text: String) -> Answer<Value> {
-        self.control(None, TerminalControl::Paste { names, text }, false)
-    }
-
     fn control(
         &self,
         connection: Option<Uuid>,
@@ -302,7 +251,7 @@ impl RemoteTerminal {
         }
         self.mailbox
             .post(|reply| {
-                Request::Control(QueuedControl {
+                take(QueuedControl {
                     reply: Some(reply),
                     returning,
                     ..QueuedControl::new(connection, control)
@@ -311,41 +260,182 @@ impl RemoteTerminal {
             .unwrap_or_else(|error| refused(if paste { error.before_send() } else { error }))
     }
 
-    pub(crate) fn canvas(&self, request: crate::canvas::CanvasRequest) -> Answer<Value> {
-        self.mailbox.ask(|reply| Request::Canvas { request, reply })
-    }
-
-    pub(crate) fn document(
+    /// Does `work` as soon as the connection is there.
+    fn when_connected<T: Send + 'static>(
         &self,
-        pipe: Uuid,
-        key: String,
-        name: String,
-    ) -> Answer<crate::canvas::PipeEnds> {
-        self.mailbox.ask(|reply| Request::Document {
-            pipe,
-            key,
-            name,
-            reply,
+        work: impl FnOnce(&mut RemoteActor, Reply<T>) + Send + 'static,
+    ) -> Answer<T> {
+        self.mailbox.ask(|reply| {
+            Box::new(|actor| {
+                Box::pin(async move {
+                    actor.wake().await;
+                    actor.hold(Box::new(|there| match there {
+                        Ok(_) if reply.is_closed() => {}
+                        Ok(actor) => work(actor, reply),
+                        Err(error) => drop(reply.send(Err(error))),
+                    }));
+                    Ok(())
+                })
+            })
         })
     }
 
-    pub(crate) fn attach(
+    fn capture<T: Send + 'static>(
         &self,
-        file: SentFile,
-        to: FileUse,
-    ) -> impl Future<Output = Result<String>> + Send + use<> {
-        let (done, attached) = oneshot::channel();
-        let queued = self
-            .mailbox
-            .send(Request::File(Outgoing { file, to, done }));
-        async move {
-            queued?;
-            attached.await.unwrap_or(Err(Error::Stale))
-        }
+        reply_to: impl FnOnce(Reply<T>) -> CaptureReply,
+    ) -> Answer<T> {
+        self.mailbox.ask(|reply| {
+            let reply = reply_to(reply);
+            Box::new(|actor| {
+                Box::pin(async move {
+                    actor.wake().await;
+                    actor.add_capture(reply).await
+                })
+            })
+        })
     }
 
     pub(crate) fn disconnect(&self) {
         self.mailbox.close();
+    }
+}
+
+fn take(queued: QueuedControl) -> Step {
+    Box::new(|actor| Box::pin(actor.take_control(queued)))
+}
+
+impl Terminal for RemoteTerminal {
+    fn subscribe(&self) -> Answer<Subscription> {
+        self.capture(CaptureReply::Subscribe)
+    }
+
+    fn unsubscribe(&self, connection: Uuid) {
+        drop(self.mailbox.send(Box::new(move |actor| {
+            actor.subscribers.remove(connection);
+            Box::pin(std::future::ready(Ok(())))
+        })));
+    }
+
+    fn checkpoint(&self, connection: Uuid) -> Answer<CheckpointCut> {
+        self.capture(|reply| CaptureReply::Checkpoint { connection, reply })
+    }
+
+    fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
+        let control = TerminalControl::Focus { focused };
+        done(self.control(Some(connection), control, returning))
+    }
+
+    fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
+        let control = TerminalControl::Resize { size, claim };
+        done(self.control(Some(connection), control, false))
+    }
+
+    fn read(&self, history: bool) -> Answer<String> {
+        let subscribing = self.subscribe();
+        let terminal = self.clone();
+        Box::pin(async move {
+            let subscription = subscribing.await?;
+            let policy = ghostty_vt::TerminalPolicy {
+                console: subscription.checkpoint.console,
+            };
+            let text =
+                ghostty_vt::Terminal::from_snapshot(subscription.checkpoint.snapshot(), policy)
+                    .and_then(|mut restored| restored.text(history))
+                    .map_err(|error| Error::Other(error.to_string()));
+            terminal.unsubscribe(subscription.connection_id);
+            text
+        })
+    }
+
+    fn write_input(&self, connection: Uuid, bytes: Bytes, confirm: bool) -> Answer<()> {
+        let written = self
+            .post_input(Some(connection), bytes, confirm)
+            .map_or_else(|error| refused(error.before_send()), done);
+        Box::pin(async move { written.await.map_err(Error::of_input) })
+    }
+
+    fn send_input(&self, bytes: Bytes) -> Answer<()> {
+        self.post_input(None, bytes, true)
+            .map_or_else(refused, done)
+    }
+
+    fn message(&self, text: String, delivery: Uuid) -> Answer<()> {
+        self.tell(TerminalControl::Message { delivery, text })
+    }
+
+    fn paste(&self, text: String, pictures: Vec<SentFile>, files: Vec<PathBuf>) -> Answer<()> {
+        let terminal = self.clone();
+        Box::pin(async move {
+            let mut names = Vec::with_capacity(pictures.len() + files.len());
+            for picture in pictures {
+                let sent = terminal.send_file(picture, FileUse::Paste).await;
+                names.push(sent.map_err(Error::before_send)?);
+            }
+            for path in files {
+                let file = SentFile::read(path, true).await;
+                let file = file.map_err(Error::before_send)?;
+                let sent = terminal.send_file(file, FileUse::Paste).await;
+                names.push(sent.map_err(Error::before_send)?);
+            }
+            let control = TerminalControl::Paste { names, text };
+            let result = terminal.control(None, control, false).await?;
+            if result["accepted"] == true {
+                Ok(())
+            } else if let Some(message) = result.get("refused") {
+                Err(Error::Refused(serde_json::from_value(message.clone())?))
+            } else {
+                Err(Error::Text(crate::protocol::other_version()))
+            }
+        })
+    }
+
+    fn end(&self, closing: bool) -> Answer<()> {
+        self.tell(if closing {
+            TerminalControl::Close
+        } else {
+            TerminalControl::Interrupt
+        })
+    }
+}
+
+impl Board for RemoteTerminal {
+    fn attach(&self, file: SentFile, page: bool) -> Answer<String> {
+        let to = if page { FileUse::Page } else { FileUse::Canvas };
+        Box::pin(self.send_file(file, to))
+    }
+
+    fn ask(&self, request: crate::canvas::CanvasRequest) -> Answer<crate::canvas::CanvasAnswer> {
+        let answer = self.when_connected(|actor, reply| {
+            let controls = actor.controls.clone();
+            actor.carrying.push(tokio::spawn(async move {
+                let control = TerminalControl::Canvas { request };
+                let answer = controls.send_control(control).await;
+                drop(reply.send(answer.map_err(Error::from)));
+            }));
+        });
+        Box::pin(async move {
+            serde_json::from_value(answer.await?)
+                .ok()
+                .filter(crate::canvas::CanvasAnswer::is_valid)
+                .ok_or_else(|| Error::Text(crate::protocol::other_version()))
+        })
+    }
+
+    fn open(
+        &self,
+        pipe: Uuid,
+        _view: Uuid,
+        key: String,
+        name: String,
+    ) -> Answer<crate::canvas::PipeEnds> {
+        self.when_connected(move |actor, reply| {
+            let opened = actor.controls.open_pipe(pipe, key, name);
+            let ends = opened.map(|(ends, carrying)| {
+                actor.carrying.push(carrying);
+                ends
+            });
+            drop(reply.send(ends.map_err(Error::from)));
+        })
     }
 }
 
@@ -421,14 +511,14 @@ struct InFlight {
     _budgets: Vec<OwnedSemaphorePermit>,
 }
 
-enum Step {
+enum Turn {
     Next,
     Failed(RemoteLoss),
     Stop(Text),
     Ended(TerminalEnd),
 }
 
-impl From<Result<()>> for Step {
+impl From<Result<()>> for Turn {
     fn from(outcome: Result<()>) -> Self {
         outcome.map_or_else(|error| Self::Failed(error.text().into()), |()| Self::Next)
     }
@@ -436,29 +526,6 @@ impl From<Result<()>> for Step {
 
 fn reconnecting() -> Text {
     text!("The connection to the other computer is not back yet, so Kodosi did not send this.")
-}
-
-fn reject(request: Request, error: Error) {
-    match request {
-        Request::Canvas { reply, .. } => drop(reply.send(Err(error))),
-        Request::Document { reply, .. } => drop(reply.send(Err(error))),
-        _ => {}
-    }
-}
-
-fn wakes(request: &Request) -> bool {
-    match request {
-        Request::Control(queued) => !matches!(
-            queued.control,
-            TerminalControl::Resize { .. } | TerminalControl::Focus { .. }
-        ),
-        Request::Subscribe(_)
-        | Request::Checkpoint { .. }
-        | Request::Canvas { .. }
-        | Request::Document { .. }
-        | Request::File(_) => true,
-        Request::Reconnected(_) | Request::Unsubscribe(_) => false,
-    }
 }
 
 #[derive(Default)]
@@ -510,7 +577,7 @@ enum Link {
 struct RemoteActor {
     connection: RemoteConnection,
     controls: RemoteControl,
-    requests: mpsc::Receiver<Request>,
+    steps: mpsc::Receiver<Step>,
     cancellation: CancellationToken,
     changes: mpsc::Sender<SessionChange>,
     instance_id: Uuid,
@@ -531,7 +598,7 @@ struct RemoteActor {
     hidden: watch::Receiver<bool>,
     told_route: (bool, bool),
     link: Link,
-    held: VecDeque<Request>,
+    held: VecDeque<Held>,
     carrying: FuturesUnordered<JoinHandle<()>>,
     leaving: FuturesUnordered<WaitForCancellationFutureOwned>,
     queued: VecDeque<QueuedControl>,
@@ -550,7 +617,7 @@ struct RemoteActor {
 impl RemoteActor {
     fn new(
         connection: RemoteConnection,
-        requests: mpsc::Receiver<Request>,
+        steps: mpsc::Receiver<Step>,
         cancellation: CancellationToken,
         changes: mpsc::Sender<SessionChange>,
         instance_id: Uuid,
@@ -560,7 +627,7 @@ impl RemoteActor {
         Self {
             connection,
             controls,
-            requests,
+            steps,
             cancellation,
             changes,
             instance_id,
@@ -655,79 +722,46 @@ impl RemoteActor {
         self.capture_requested = false;
         self.confirmed_focus = false;
         self.views.free_size();
-        drop(
-            self.changes
-                .send(SessionChange::RemoteInterrupted {
-                    id: self.connection.session.id,
-                    incarnation: self.connection.session.incarnation_id,
-                    instance_id: self.instance_id,
-                    loss,
-                })
-                .await,
-        );
+        self.tell(Told::Interrupted(loss)).await;
         None
     }
 
-    async fn resume(&mut self, connection: RemoteConnection) {
+    async fn resume(&mut self, connection: RemoteConnection) -> Result<()> {
         if connection.session.incarnation_id != self.connection.session.incarnation_id
             || self.link == Link::Open
         {
             connection.disconnect();
-            return;
+            return Ok(());
         }
         self.controls = connection.control_handle();
         self.connection = connection;
         self.set_link(Link::Open);
         self.lost_at = None;
-        drop(
-            self.changes
-                .send(SessionChange::RemoteResumed {
-                    id: self.connection.session.id,
-                    incarnation: self.connection.session.incarnation_id,
-                    instance_id: self.instance_id,
-                })
-                .await,
-        );
+        self.tell(Told::Resumed).await;
+        Ok(())
     }
 
-    fn hold(&mut self, request: Request) {
-        if self.held.len() < MOST_QUEUED {
-            self.held.push_back(request);
-        } else {
-            reject(request, Error::Busy);
+    fn news(&self, told: Told) -> SessionChange {
+        SessionChange::There {
+            id: self.connection.session.id,
+            instance: self.instance_id,
+            told,
         }
     }
 
-    fn forward(&self, request: Request) {
-        match request {
-            Request::Canvas { reply, .. } if reply.is_closed() => {}
-            Request::Document { reply, .. } if reply.is_closed() => {}
-            Request::Canvas { request, reply } => {
-                let controls = self.controls.clone();
-                self.carrying.push(tokio::spawn(async move {
-                    let answer = controls
-                        .send_control(TerminalControl::Canvas { request })
-                        .await;
-                    drop(reply.send(answer.map_err(Error::from)));
-                }));
-            }
-            Request::Document {
-                pipe,
-                key,
-                name,
-                reply,
-            } => {
-                let ends = self
-                    .controls
-                    .open_pipe(pipe, key, name)
-                    .map(|(ends, carrying)| {
-                        self.carrying.push(carrying);
-                        ends
-                    })
-                    .map_err(Error::from);
-                drop(reply.send(ends));
-            }
-            _ => {}
+    async fn tell(&mut self, told: Told) {
+        drop(self.changes.send(self.news(told)).await);
+    }
+
+    fn hold(&mut self, work: Held) {
+        if self.lost_too_long() {
+            work(Err(Error::Text(reconnecting())));
+        } else if self.link == Link::Open {
+            work(Ok(self));
+        } else if self.held.len() < MOST_QUEUED {
+            self.held.push_back(work);
+        } else {
+            work(Err(Error::Busy));
         }
     }
 
@@ -743,17 +777,12 @@ impl RemoteActor {
                 .is_some_and(|at| at.elapsed() >= RECONNECT_WAIT)
     }
 
+    /// Asks for a paused connection again.
     async fn wake(&mut self) {
-        self.set_link(Link::Waking);
-        drop(
-            self.changes
-                .send(SessionChange::RemoteWanted {
-                    id: self.connection.session.id,
-                    incarnation: self.connection.session.incarnation_id,
-                    instance_id: self.instance_id,
-                })
-                .await,
-        );
+        if matches!(self.link, Link::Paused | Link::Waking) {
+            self.set_link(Link::Waking);
+            self.tell(Told::Wanted).await;
+        }
     }
 
     fn idle(&self) -> bool {
@@ -763,7 +792,7 @@ impl RemoteActor {
             && self.sending.is_none()
             && self.pending.is_empty()
             && self.held.is_empty()
-            && self.requests.is_empty()
+            && self.steps.is_empty()
             && self.carrying.is_empty()
     }
 
@@ -775,15 +804,7 @@ impl RemoteActor {
         self.capture_requested = false;
         self.confirmed_focus = false;
         self.views.free_size();
-        drop(
-            self.changes
-                .send(SessionChange::RemotePaused {
-                    id: self.connection.session.id,
-                    incarnation: self.connection.session.incarnation_id,
-                    instance_id: self.instance_id,
-                })
-                .await,
-        );
+        self.tell(Told::Paused).await;
     }
 
     fn wants_capture(&self) -> bool {
@@ -1066,9 +1087,25 @@ impl RemoteActor {
 
     fn tell_route(&mut self) {
         let route = self.state.route();
-        if route != self.told_route && self.changes.try_send(self.route_change()).is_ok() {
+        if route != self.told_route && self.changes.try_send(self.news(Told::Route)).is_ok() {
             self.told_route = route;
         }
+    }
+
+    async fn take_control(&mut self, mut queued: QueuedControl) -> Result<()> {
+        let quiet = matches!(
+            queued.control,
+            TerminalControl::Resize { .. } | TerminalControl::Focus { .. }
+        );
+        if !quiet {
+            self.wake().await;
+        }
+        if self.lost_too_long() {
+            queued.reject(Error::Text(reconnecting()));
+        } else {
+            self.queue(queued);
+        }
+        Ok(())
     }
 
     fn queue(&mut self, mut queued: QueuedControl) {
@@ -1395,9 +1432,10 @@ impl RemoteActor {
 
     async fn maintain(&mut self) -> Result<()> {
         if let Some(metadata) = self.metadata.take()
-            && let Err(mpsc::error::TrySendError::Full(SessionChange::Metadata {
-                metadata, ..
-            })) = self.changes.try_send(self.metadata_change(metadata))
+            && let Err(mpsc::error::TrySendError::Full(SessionChange::There {
+                told: Told::Metadata(metadata),
+                ..
+            })) = self.changes.try_send(self.news(Told::Metadata(metadata)))
         {
             self.metadata = Some(metadata);
         }
@@ -1407,8 +1445,8 @@ impl RemoteActor {
             for mut queued in self.queued.drain(..) {
                 queued.reject(Error::Text(reconnecting()));
             }
-            for request in std::mem::take(&mut self.held) {
-                reject(request, Error::Text(reconnecting()));
+            for work in self.held.drain(..) {
+                work(Err(Error::Text(reconnecting())));
             }
         }
         let now = tokio::time::Instant::now();
@@ -1474,31 +1512,14 @@ impl RemoteActor {
 
     fn tell_unsent(&mut self, room: mpsc::OwnedPermit<SessionChange>) {
         if let Some(metadata) = self.metadata.take() {
-            drop(room.send(self.metadata_change(metadata)));
+            drop(room.send(self.news(Told::Metadata(metadata))));
         } else if self.state.route() != self.told_route {
             self.told_route = self.state.route();
-            drop(room.send(self.route_change()));
+            drop(room.send(self.news(Told::Route)));
         }
     }
 
-    fn metadata_change(&self, metadata: super::TerminalMetadata) -> SessionChange {
-        SessionChange::Metadata {
-            id: self.connection.session.id,
-            incarnation: self.connection.session.incarnation_id,
-            instance_id: self.instance_id,
-            metadata,
-        }
-    }
-
-    fn route_change(&self) -> SessionChange {
-        SessionChange::RemoteRoute {
-            id: self.connection.session.id,
-            incarnation: self.connection.session.incarnation_id,
-            instance_id: self.instance_id,
-        }
-    }
-
-    fn connection_update(&mut self, update: Option<RemoteUpdate>) -> Step {
+    fn connection_update(&mut self, update: Option<RemoteUpdate>) -> Turn {
         if matches!(
             &update,
             None | Some(RemoteUpdate::Closed(_) | RemoteUpdate::Ended(_))
@@ -1509,13 +1530,13 @@ impl RemoteActor {
             && let Err(error) = self.finish_control(result)
             && !matches!(update, Some(RemoteUpdate::Closed(_)))
         {
-            return Step::Failed(error.text().into());
+            return Turn::Failed(error.text().into());
         }
         match update {
-            Some(RemoteUpdate::Ended(end)) => Step::Ended(end),
-            Some(RemoteUpdate::Closed(loss)) => Step::Failed(loss),
-            Some(update) => Step::from(self.update(update)),
-            None => Step::Failed(text!("The remote host disconnected.").into()),
+            Some(RemoteUpdate::Ended(end)) => Turn::Ended(end),
+            Some(RemoteUpdate::Closed(loss)) => Turn::Failed(loss),
+            Some(update) => Turn::from(self.update(update)),
+            None => Turn::Failed(text!("The remote host disconnected.").into()),
         }
     }
 
@@ -1525,21 +1546,19 @@ impl RemoteActor {
             .as_ref()
             .filter(|sending| sending.total == total)
         {
-            drop(self.changes.try_send(SessionChange::File {
-                id: self.connection.session.id,
-                incarnation: self.connection.session.incarnation_id,
-                instance_id: self.instance_id,
+            drop(self.changes.try_send(self.news(Told::File {
                 name: Some(sending.file.file.name.clone()),
                 state: FileState::Sending,
                 sent,
                 total,
                 message: None,
-            }));
+            })));
         }
     }
 
     fn queue_file(&mut self, file: Outgoing) {
-        if self.lost_too_long() || self.link == Link::Lost && file.to == FileUse::Paste {
+        if file.done.is_closed() {
+        } else if self.lost_too_long() || self.link == Link::Lost && file.to == FileUse::Paste {
             drop(file.done.send(Err(Error::Refused(reconnecting()))));
         } else if self.files.len() >= FILES_WAITING {
             drop(file.done.send(Err(Error::Refused(text!(
@@ -1574,13 +1593,13 @@ impl RemoteActor {
         };
         let total = file.file.bytes.len() as u64;
         let result = Box::pin(self.controls.send_file(file.file.clone(), file.to));
-        self.tell_file(
-            Some(file.file.name.clone()),
-            FileState::Sending,
-            0,
+        self.tell(Told::File {
+            name: Some(file.file.name.clone()),
+            state: FileState::Sending,
+            sent: 0,
             total,
-            None,
-        )
+            message: None,
+        })
         .await;
         self.sending = Some(Sending {
             file,
@@ -1606,44 +1625,26 @@ impl RemoteActor {
             Ok(_) => (FileState::Sent, total, None),
             Err(message) => (FileState::Failed, 0, Some(message.clone())),
         };
-        self.tell_file(Some(file.file.name), state, sent, total, message)
-            .await;
+        self.tell(Told::File {
+            name: Some(file.file.name),
+            state,
+            sent,
+            total,
+            message,
+        })
+        .await;
         drop(file.done.send(result.map_err(Error::Text)));
     }
 
-    async fn tell_file(
-        &mut self,
-        name: Option<String>,
-        state: FileState,
-        sent: u64,
-        total: u64,
-        message: Option<Text>,
-    ) {
-        drop(
-            self.changes
-                .send(SessionChange::File {
-                    id: self.connection.session.id,
-                    incarnation: self.connection.session.incarnation_id,
-                    instance_id: self.instance_id,
-                    name,
-                    state,
-                    sent,
-                    total,
-                    message,
-                })
-                .await,
-        );
-    }
-
-    async fn step(&mut self, mut timer: Pin<&mut tokio::time::Sleep>) -> Step {
+    async fn turn(&mut self, mut timer: Pin<&mut tokio::time::Sleep>) -> Turn {
         let interrupted = self.link != Link::Open;
         if !interrupted && *self.hidden.borrow() && self.idle() {
             self.pause().await;
-            return Step::Next;
+            return Turn::Next;
         }
         if !interrupted {
-            for request in std::mem::take(&mut self.held) {
-                self.forward(request);
+            for work in std::mem::take(&mut self.held) {
+                work(Ok(self));
             }
             self.next_control();
         }
@@ -1656,7 +1657,7 @@ impl RemoteActor {
             timer.as_mut().reset(at);
         }
         let outcome = tokio::select! {
-            () = self.cancellation.cancelled() => return Step::Stop(text!("Disconnected from the session.")),
+            () = self.cancellation.cancelled() => return Turn::Stop(text!("Disconnected from the session.")),
             result = async { match self.in_flight.as_mut() { Some(active) => active.result.as_mut().await, None => std::future::pending().await } } => self.finish_control(result),
             result = async { match self.sending.as_mut() { Some(sending) => sending.result.as_mut().await, None => std::future::pending().await } } => {
                 if let Some(sending) = self.sending.take() {
@@ -1665,45 +1666,13 @@ impl RemoteActor {
                 Ok(())
             }
             update = self.connection.updates.recv(), if !interrupted => match self.connection_update(update) {
-                Step::Next => Ok(()),
-                step => return step,
+                Turn::Next => Ok(()),
+                turn => return turn,
             },
-            request = self.requests.recv() => {
-                if request.as_ref().is_some_and(wakes) && matches!(self.link, Link::Paused | Link::Waking) {
-                    self.wake().await;
-                }
-                match request {
-                Some(Request::Reconnected(connection)) => { self.resume(*connection).await; Ok(()) }
-                Some(Request::Subscribe(reply)) => self.add_capture(CaptureReply::Subscribe(reply)).await,
-                Some(Request::Checkpoint { connection, reply }) => self.add_capture(CaptureReply::Checkpoint { connection, reply }).await,
-                Some(Request::Unsubscribe(id)) => { self.subscribers.remove(id); Ok(()) }
-                Some(Request::Control(mut queued)) if self.lost_too_long() => {
-                    queued.reject(Error::Text(reconnecting()));
-                    Ok(())
-                }
-                Some(Request::Control(queued)) => {
-                    self.queue(queued);
-                    Ok(())
-                }
-                Some(request @ (Request::Canvas { .. } | Request::Document { .. })) if self.lost_too_long() => {
-                    reject(request, Error::Text(reconnecting()));
-                    Ok(())
-                }
-                Some(request @ (Request::Canvas { .. } | Request::Document { .. })) if interrupted => {
-                    self.hold(request);
-                    Ok(())
-                }
-                Some(request @ (Request::Canvas { .. } | Request::Document { .. })) => {
-                    self.forward(request);
-                    Ok(())
-                }
-                Some(Request::File(file)) => {
-                    if !file.done.is_closed() { self.queue_file(file); }
-                    Ok(())
-                }
-                None => return Step::Stop(text!("Disconnected from the session.")),
-                }
-            }
+            step = self.steps.recv() => match step {
+                Some(step) => step(self).await,
+                None => return Turn::Stop(text!("Disconnected from the session.")),
+            },
             Some(()) = self.leaving.next() => Ok(()),
             Some(_) = self.carrying.next() => Ok(()),
             Ok(()) = self.hidden.changed() => Ok(()),
@@ -1718,9 +1687,9 @@ impl RemoteActor {
             () = timer, if due.is_some() => Ok(()),
         };
         if let Err(error) = outcome {
-            return Step::Failed(error.text().into());
+            return Turn::Failed(error.text().into());
         }
-        Step::from(self.maintain().await)
+        Turn::from(self.maintain().await)
     }
 
     async fn run(mut self) {
@@ -1731,15 +1700,15 @@ impl RemoteActor {
             if self.cancellation.is_cancelled() {
                 break text!("Disconnected from the session.").into();
             }
-            match self.step(timer.as_mut()).await {
-                Step::Next => {}
-                Step::Failed(failure) => {
+            match self.turn(timer.as_mut()).await {
+                Turn::Next => {}
+                Turn::Failed(failure) => {
                     if let Some(loss) = self.interrupt(failure).await {
                         break loss;
                     }
                 }
-                Step::Stop(reason) => break reason.into(),
-                Step::Ended(end) => {
+                Turn::Stop(reason) => break reason.into(),
+                Turn::Ended(end) => {
                     ended = Some(end.final_sequence);
                     break end.reason.into();
                 }
@@ -1751,7 +1720,7 @@ impl RemoteActor {
         let reason = &loss.reason;
         self.cancellation.cancel();
         self.connection.disconnect();
-        self.requests.close();
+        self.steps.close();
         self.subscribers.close(
             reason,
             ended.or(self.next_sequence).unwrap_or(self.delivered),
@@ -1760,38 +1729,25 @@ impl RemoteActor {
             self.sent(sending, Err(reason.clone())).await;
         }
         self.fail_files(None, reason);
-        for waiting in self.pending {
+        for waiting in self.pending.drain(..) {
             waiting.reply.reject(Error::Text(reason.clone()));
         }
-        for mut queued in self.queued {
+        for mut queued in self.queued.drain(..) {
             queued.reject(Error::Text(reason.clone()));
         }
-        for reply in self.in_flight.into_iter().flat_map(|active| active.replies) {
+        let active = self.in_flight.take();
+        for reply in active.into_iter().flat_map(|active| active.replies) {
             drop(reply.send(Err(Error::Text(reason.clone()))));
         }
-        for request in self.held {
-            reject(request, Error::Text(reason.clone()));
+        for work in self.held.drain(..) {
+            work(Err(Error::Text(reason.clone())));
         }
-        if ended.is_some() {
-            drop(
-                self.changes
-                    .send(SessionChange::RemoteEnded {
-                        id: self.connection.session.id,
-                        instance_id: self.instance_id,
-                    })
-                    .await,
-            );
-        }
-        drop(
-            self.changes
-                .send(SessionChange::RemoteClosed {
-                    id: self.connection.session.id,
-                    incarnation: self.connection.session.incarnation_id,
-                    instance_id: self.instance_id,
-                    loss,
-                })
-                .await,
-        );
+        self.tell(if ended.is_some() {
+            Told::Ended
+        } else {
+            Told::Closed(loss)
+        })
+        .await;
     }
 }
 

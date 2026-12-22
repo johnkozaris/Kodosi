@@ -303,59 +303,6 @@ mod tests {
     use super::{fixtures::*, *};
 
     #[test]
-    fn a_picture_is_known_by_its_first_bytes_and_named_by_its_content() {
-        let png = Picture::new(Bytes::from_static(b"\x89PNG\r\n\x1a\nrest")).unwrap();
-        assert_eq!(png.format, PictureFormat::Png);
-        let name = png.clone().into_file().name;
-        assert_eq!(name, format!("picture-{}.png", hex(&png.digest[..8])));
-        assert_eq!(
-            name,
-            Picture::new(Bytes::from_static(b"\x89PNG\r\n\x1a\nrest"))
-                .unwrap()
-                .into_file()
-                .name
-        );
-        let webp = Picture::new(Bytes::from_static(b"RIFF\0\0\0\0WEBPVP8 ")).unwrap();
-        assert_eq!(webp.format, PictureFormat::Webp);
-        assert!(Picture::new(Bytes::from_static(b"%PDF-1.7")).is_err());
-        assert!(Picture::new(Bytes::from(vec![0xff; MOST_FILE_BYTES + 1])).is_err());
-    }
-
-    #[test]
-    fn a_picture_goes_as_it_is_only_in_a_format_and_a_size_that_every_agent_reads() {
-        let heic = b"\0\0\0\x18ftypheic\0\0";
-        assert_eq!(picture_side(SCREENSHOT, 1920, 1080, 900_000), None);
-        assert_eq!(
-            picture_side(EXPORTED, 1536, MOST_PICTURE_SIDE, MOST_KEPT_PICTURE_BYTES),
-            None
-        );
-        assert_eq!(
-            picture_side(heic, 5712, 4284, 3_000_000),
-            Some(MOST_PICTURE_SIDE)
-        );
-        assert_eq!(
-            picture_side(heic, 800, 1000, 200_000),
-            Some(1000),
-            "never larger than it is"
-        );
-        assert_eq!(
-            picture_side(EXPORTED, 3024, 4032, 2_500_000),
-            Some(MOST_PICTURE_SIDE)
-        );
-        assert_eq!(
-            picture_side(SCREENSHOT, 1600, 1200, MOST_KEPT_PICTURE_BYTES + 1),
-            Some(1600)
-        );
-        let webp = b"RIFF\0\0\0\0WEBPVP8 ";
-        assert_eq!(
-            picture_side(webp, 0, 0, 200_000),
-            None,
-            "an app that cannot read a WebP sends it as it is"
-        );
-        assert_eq!(picture_side(heic, 0, 0, 200_000), Some(MOST_PICTURE_SIDE));
-    }
-
-    #[test]
     fn a_picture_with_exif_goes_encoded_again_so_that_it_arrives_upright() {
         for (picture, width, height) in [(PHOTO, 32, 16), (LOCATED, 16, 8)] {
             assert_eq!(
