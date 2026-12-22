@@ -5,7 +5,44 @@ use serde_json::json;
 use super::Runtime;
 #[cfg(feature = "host")]
 use super::entry::calls;
-use crate::terminal::SessionChange;
+use crate::{
+    protocol::SessionEntry,
+    terminal::{SessionChange, TerminalMetadata},
+};
+
+/// Puts what a terminal says about itself into its entry, and answers whether that changed the entry.
+fn apply(entry: &mut SessionEntry, record: TerminalMetadata) -> bool {
+    let before = entry.clone();
+    let owner = entry.is_owner;
+    entry.connected_users = record.connected_users;
+    entry.working_dir = record.directory;
+    entry.repository_dir = record.repository_dir;
+    entry.title = record.title;
+    entry.title_program.clone_from(&record.program);
+    entry.program_live = crate::agents::live_of(
+        record.program.as_deref(),
+        record.face,
+        record.settings.as_deref(),
+    );
+    entry.program = record.program;
+    entry.program_account = record.account;
+    entry.program_settings = record.settings.map(|settings| *settings);
+    entry.program_pending = record.pending.map(|pending| *pending);
+    entry.program_status = record.status;
+    entry.context = record.context;
+    entry.shows_screen = owner && record.screen_available;
+    entry.canvas = record.canvas.map(|canvas| crate::canvas::Canvas {
+        screen: canvas.screen.filter(|_| owner),
+        desktop_revision: canvas.desktop_revision.filter(|_| owner),
+        ..*canvas
+    });
+    entry.face = record.face;
+    entry.helpers = record.helpers;
+    entry.look = record.look;
+    entry.stopped = record.stopped;
+    entry.changes = record.changes;
+    *entry != before
+}
 
 impl Runtime {
     pub(super) fn change(&mut self, change: SessionChange) {
@@ -250,35 +287,8 @@ impl Runtime {
             } => {
                 if self.current(id, incarnation, instance_id)
                     && let Some(entry) = self.remotes.get_mut(&id)
+                    && apply(entry, metadata)
                 {
-                    entry.connected_users = metadata.connected_users;
-                    entry.working_dir = metadata.directory;
-                    entry.repository_dir = metadata.repository_dir;
-                    entry.title = metadata.title;
-                    entry.title_program.clone_from(&metadata.program);
-                    entry.program_live = crate::agents::live_of(
-                        metadata.program.as_deref(),
-                        metadata.face,
-                        metadata.settings.as_deref(),
-                    );
-                    entry.program = metadata.program;
-                    entry.program_account = metadata.account;
-                    entry.program_settings = metadata.settings.map(|settings| *settings);
-                    entry.program_pending = metadata.pending.map(|pending| *pending);
-                    entry.program_status = metadata.status;
-                    entry.context = metadata.context;
-                    let owner = entry.is_owner;
-                    entry.shows_screen = owner && metadata.screen_available;
-                    entry.canvas = metadata.canvas.map(|canvas| crate::canvas::Canvas {
-                        screen: canvas.screen.filter(|_| owner),
-                        desktop_revision: canvas.desktop_revision.filter(|_| owner),
-                        ..*canvas
-                    });
-                    entry.face = metadata.face;
-                    entry.helpers = metadata.helpers;
-                    entry.look = metadata.look;
-                    entry.stopped = metadata.stopped;
-                    entry.changes = metadata.changes;
                     self.publish_catalog();
                 }
             }
