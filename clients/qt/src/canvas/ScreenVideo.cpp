@@ -86,7 +86,7 @@ void ScreenVideo::take(const QJsonObject& message)
     if (const auto shown = message.value(u"source"_s).toObject().toVariantMap(); shown != m_source) {
         m_source = shown;
         m_zoom = 1;
-        m_sentLook.reset();
+        m_sentLook = {};
         emit sourceChanged();
         emit placed();
     }
@@ -185,7 +185,7 @@ void ScreenVideo::forget()
     m_cursorShape.reset();
     unsetCursor();
     m_zoom = 1;
-    m_sentLook.reset();
+    m_sentLook = {};
     emit sourcesChanged();
     emit sourceChanged();
     emit accessChanged();
@@ -253,7 +253,7 @@ void ScreenVideo::seated()
 {
     m_windowMark.clear();
     emit windowMarkChanged();
-    m_sentLook.reset();
+    m_sentLook = {};
     m_looking.stop();
     m_lookSent.invalidate();
 }
@@ -275,74 +275,41 @@ void ScreenVideo::moved()
 
 qreal ScreenVideo::fit() const
 {
-    if (m_sourceSize.isEmpty() || width() <= 0 || height() <= 0)
-        return 0;
-    return std::min(width() / m_sourceSize.width(), height() / m_sourceSize.height());
+    return m_sourceSize.isEmpty() || size().isEmpty() ? 0 : scaleOf({ QPointF(), m_sourceSize });
 }
 
-std::optional<QRectF> ScreenVideo::look() const
+QRectF ScreenVideo::look() const
 {
-    if (m_control || windowOnly())
-        return ownLook();
+    return m_control || windowOnly() ? ownLook() : fit() > 0 ? shownRegion() : QRectF();
+}
+
+QRectF ScreenVideo::ownLook() const
+{
     if (fit() <= 0)
-        return std::nullopt;
-    return shownRegion().value_or(QRectF(QPointF(), m_sourceSize));
-}
-
-std::optional<QRectF> ScreenVideo::ownLook() const
-{
-    const auto whole = fit();
-    if (whole <= 0)
-        return std::nullopt;
+        return {};
     if (m_zoom <= 1)
-        return QRectF(QPointF(), m_sourceSize);
-    const auto zoomed = whole * m_zoom;
-    const auto lookWidth = std::min(width() / zoomed, m_sourceSize.width());
-    const auto lookHeight = std::min(height() / zoomed, m_sourceSize.height());
-    return QRectF(std::clamp(m_center.x() - lookWidth / 2, 0.0, m_sourceSize.width() - lookWidth),
-        std::clamp(m_center.y() - lookHeight / 2, 0.0, m_sourceSize.height() - lookHeight), lookWidth, lookHeight);
+        return { QPointF(), m_sourceSize };
+    const auto part = (size() / (fit() * m_zoom)).boundedTo(m_sourceSize);
+    const auto rest = m_sourceSize - part;
+    return { QPointF(std::clamp(m_center.x() - part.width() / 2, 0.0, rest.width()),
+                 std::clamp(m_center.y() - part.height() / 2, 0.0, rest.height())),
+        part };
 }
 
-QPointF ScreenVideo::viewPoint(QPointF point, const QRectF& look) const
+QRectF ScreenVideo::shownRegion() const
 {
-    const auto scale = std::min(width() / look.width(), height() / look.height());
-    return { (width() - look.width() * scale) / 2 + (point.x() - look.x()) * scale,
-        (height() - look.height() * scale) / 2 + (point.y() - look.y()) * scale };
-}
-
-std::optional<QPointF> ScreenVideo::streamPoint(QPointF point, bool clamped) const
-{
-    const auto shown = look();
-    if (!shown)
-        return std::nullopt;
-    const auto scale = std::min(width() / shown->width(), height() / shown->height());
-    auto x = shown->x() + (point.x() - (width() - shown->width() * scale) / 2) / scale;
-    auto y = shown->y() + (point.y() - (height() - shown->height() * scale) / 2) / scale;
-    if (clamped) {
-        x = std::clamp(x, 0.0, std::nextafter(m_sourceSize.width(), 0.0));
-        y = std::clamp(y, 0.0, std::nextafter(m_sourceSize.height(), 0.0));
-    }
-    if (x < 0 || y < 0 || x >= m_sourceSize.width() || y >= m_sourceSize.height())
-        return std::nullopt;
-    return QPointF(x, y);
-}
-
-std::optional<QRectF> ScreenVideo::shownRegion() const
-{
-    const auto region = pictureRegion();
-    if (!region || !std::isfinite(region->x()) || !std::isfinite(region->y()) || measured(region->width(), region->height()).isEmpty())
-        return std::nullopt;
-    return region;
+    const auto region = pictureRegion().value_or(QRectF());
+    const bool known = std::isfinite(region.x()) && std::isfinite(region.y()) && !measured(region.width(), region.height()).isEmpty();
+    return known ? region : QRectF(QPointF(), m_sourceSize);
 }
 
 QRectF ScreenVideo::pictureRect() const
 {
     const auto shown = look();
-    if (!shown)
+    if (shown.isEmpty())
         return StreamVideo::pictureRect();
-    const auto region = shownRegion().value_or(QRectF(QPointF(), m_sourceSize));
-    const auto scale = std::min(width() / shown->width(), height() / shown->height());
-    return { viewPoint(region.topLeft(), *shown), region.size() * scale };
+    const auto region = shownRegion();
+    return { viewPoint(region.topLeft(), shown), region.size() * scaleOf(shown) };
 }
 
 QVariantMap ScreenVideo::computerPointer() const
@@ -350,13 +317,12 @@ QVariantMap ScreenVideo::computerPointer() const
     const auto shown = look();
     const auto shape = m_shapes.object(m_pointerAt.value(u"shape"_s).toULongLong());
     const QPointF pointed(m_pointerAt.value(u"x"_s).toDouble(), m_pointerAt.value(u"y"_s).toDouble());
-    if (!shown || m_pointerAt.isEmpty() || !shape || !std::isfinite(pointed.x()) || !std::isfinite(pointed.y()))
+    if (shown.isEmpty() || m_pointerAt.isEmpty() || !shape || !std::isfinite(pointed.x()) || !std::isfinite(pointed.y()))
         return {};
-    const auto scale = std::max(std::min(width() / shown->width(), height() / shown->height()), smallestPointer);
-    const auto at = viewPoint(pointed, *shown);
-    return { { u"x"_s, at.x() - shape->hotspot.x() * scale }, { u"y"_s, at.y() - shape->hotspot.y() * scale },
-        { u"width"_s, shape->size.width() * scale }, { u"height"_s, shape->size.height() * scale },
-        { u"image"_s, shape->address } };
+    const auto scale = std::max(scaleOf(shown), smallestPointer);
+    const auto at = viewPoint(pointed, shown) - shape->hotspot * scale;
+    return { { u"x"_s, at.x() }, { u"y"_s, at.y() }, { u"width"_s, shape->size.width() * scale },
+        { u"height"_s, shape->size.height() * scale }, { u"image"_s, shape->address } };
 }
 
 void ScreenVideo::zoom(qreal factor, qreal x, qreal y)
@@ -370,19 +336,18 @@ void ScreenVideo::zoom(qreal factor, qreal x, qreal y)
         return;
     m_zoom = next;
     const auto zoomed = whole * next;
-    m_center = QPointF(held->x() - (x - width() / 2) / zoomed, held->y() - (y - height() / 2) / zoomed);
+    m_center = *held - QPointF(x - width() / 2, y - height() / 2) / zoomed;
     looked();
 }
 
 bool ScreenVideo::pan(qreal dx, qreal dy)
 {
-    const auto whole = fit();
     const auto before = ownLook();
-    if (m_zoom <= 1 || !before)
+    if (m_zoom <= 1 || before.isEmpty())
         return false;
-    m_center += QPointF(dx, dy) / (whole * m_zoom);
+    m_center += QPointF(dx, dy) / (fit() * m_zoom);
     if (ownLook() == before) {
-        m_center = before->center();
+        m_center = before.center();
         return false;
     }
     looked();
@@ -439,8 +404,8 @@ void ScreenVideo::paste()
 void ScreenVideo::looked()
 {
     const bool claim = !windowOnly() && !std::exchange(m_control, true);
-    if (const auto shown = ownLook())
-        m_center = shown->center();
+    if (const auto shown = ownLook(); !shown.isEmpty())
+        m_center = shown.center();
     emit placed();
     emit computerPointerChanged();
     update();
@@ -451,7 +416,7 @@ void ScreenVideo::sendLook(bool claim)
 {
     if (!watching() || m_source.isEmpty() || !m_control)
         return;
-    const auto shown = m_zoom > 1 ? ownLook() : std::nullopt;
+    const auto shown = m_zoom > 1 ? ownLook() : QRectF();
     if (!claim && shown == m_sentLook)
         return;
     if (!claim && m_lookSent.isValid()) {
@@ -467,8 +432,8 @@ void ScreenVideo::sendLook(bool claim)
     post({ { u"type"_s, u"look"_s }, { u"source"_s, QJsonObject::fromVariantMap(m_source) },
         { u"claim"_s, claim },
         { u"region"_s,
-            shown ? QJsonValue(QJsonObject { { u"x"_s, shown->x() }, { u"y"_s, shown->y() },
-                        { u"width"_s, shown->width() }, { u"height"_s, shown->height() } })
-                  : QJsonValue(QJsonValue::Null) } });
+            shown.isEmpty() ? QJsonValue(QJsonValue::Null)
+                            : QJsonValue(QJsonObject { { u"x"_s, shown.x() }, { u"y"_s, shown.y() },
+                                  { u"width"_s, shown.width() }, { u"height"_s, shown.height() } }) } });
 }
 }

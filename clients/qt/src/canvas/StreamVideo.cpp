@@ -1,394 +1,37 @@
 #include "canvas/StreamVideo.hpp"
 #include "canvas/BrowserSound.hpp"
 #include "canvas/BrowserSurface.hpp"
-#include "canvas/VideoDecoder.hpp"
+#include "canvas/KeptFeeds.hpp"
 #include "canvas/VideoNode.hpp"
+#include "canvas/VideoStream.hpp"
+#include "canvas/ViewerKeys.hpp"
 #include "presentation/CanvasDocuments.hpp"
 #include "presentation/CanvasModel.hpp"
 
-#include <kodosi_runtime.h>
-
 #include <QClipboard>
-#include <QCoreApplication>
 #include <QGuiApplication>
-#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMimeData>
 #include <QPainter>
 #include <QQuickWindow>
-#include <QRegion>
 #include <QSGTransformNode>
-#include <QThreadPool>
-#include <QTimer>
-#include <QtEndian>
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
-#include <mutex>
+#include <cmath>
 #include <utility>
 
 using namespace Qt::StringLiterals;
 
 namespace kodosi {
 namespace {
-static_assert(static_cast<int>(VideoCodec::H264) == KODOSI_VIDEO_H264
-    && static_cast<int>(VideoCodec::Hevc) == KODOSI_VIDEO_HEVC);
 constexpr char messageTag = 0;
 constexpr std::chrono::milliseconds gpuWait { 500 };
 constexpr int settleWait = 250;
 constexpr qsizetype mostTyped = 16 * 1024;
 constexpr qsizetype mostClipboardBytes = 1024 * 1024;
-constexpr int mostWaitingStates = 64;
-constexpr qsizetype mostWaitingStateBytes = 8 * 1024 * 1024;
-constexpr qsizetype mostKeptBytes = 64 * 1024 * 1024;
-
-int viewerModifiers(int modifiers)
-{
-    return (modifiers & Qt::AltModifier ? 1 : 0) | (modifiers & Qt::ControlModifier ? 2 : 0)
-        | (modifiers & Qt::MetaModifier ? 4 : 0) | (modifiers & Qt::ShiftModifier ? 8 : 0);
 }
-
-template <typename Done>
-void copyIntoMemory(std::shared_ptr<const VideoFrame> frame, QObject& owner, Done done)
-{
-    QThreadPool::globalInstance()->start([owner = QPointer(&owner), frame = std::move(frame), done = std::move(done)] {
-        auto copy = inMemory(frame);
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, frame, copy = std::move(copy), done] {
-            if (owner)
-                done(frame, copy);
-        });
-    });
-}
-}
-
-struct Picture {
-    std::shared_ptr<const VideoFrame> frame;
-    std::optional<QRectF> region;
-};
-
-struct Patch {
-    QRect rect;
-    QImage pixels;
-    QRegion clip;
-};
-
-struct Shown {
-    Picture picture;
-    std::optional<bool> stale;
-    bool reset = false;
-    QList<Patch> patches;
-
-    [[nodiscard]] bool empty() const { return !picture.frame && !stale && patches.isEmpty(); }
-};
-
-static QSize detailSize(QByteArrayView bytes)
-{
-    return { qFromBigEndian<quint16>(bytes.data() + 6), qFromBigEndian<quint16>(bytes.data() + 8) };
-}
-
-static QRect detailRect(QByteArrayView bytes, qsizetype offset)
-{
-    const auto* r = bytes.data() + offset;
-    return { qFromBigEndian<quint16>(r), qFromBigEndian<quint16>(r + 2), qFromBigEndian<quint16>(r + 4),
-        qFromBigEndian<quint16>(r + 6) };
-}
-
-class VideoStream final : public QObject, public VideoSink {
-    Q_OBJECT
-
-public:
-    const bool software = QQuickWindow::sceneGraphBackend() == "software"_L1;
-
-    bool take(const Frame& frame) noexcept override
-    {
-        auto* decoder = decoderFor(frame.codec, frame.key);
-        auto decoded = decoder != nullptr ? decoder->decode(frame.data)
-                                          : std::expected<std::shared_ptr<VideoFrame>, int>(std::unexpect, 0);
-        if (!decoded) {
-            if (frame.key && decoder != nullptr && decoder->onGpu()) {
-                if (const auto gpu = videoGpu(); gpu && !gpu->failed.exchange(true))
-                    qCWarning(kodosiVideo) << "This GPU cannot decode the stream, so video decodes in software";
-            }
-            m_decoder.reset();
-            return false;
-        }
-        // The software scene graph cannot execute the YUV shader. Convert on the decoder thread.
-        if (*decoded && software && !(*decoded)->rasterize())
-            return false;
-        if (*decoded)
-            show({ std::move(*decoded), frame.region });
-        return true;
-    }
-
-    void detail(QByteArrayView update) noexcept override
-    {
-        if (update.size() < 10 || update[0] != 8)
-            return;
-        if (update[1] == 1 || update[1] == 2) {
-            std::lock_guard lock(m_showing);
-            m_damage = update.toByteArray();
-            return;
-        }
-        if (update.size() <= 18)
-            return;
-        const QRect area = detailRect(update, 10);
-        const auto size = detailSize(update);
-        if (!QRect(QPoint(), size).contains(area) || qint64(area.width()) * area.height() > 65536)
-            return;
-        QRegion clip;
-        qsizetype start = 18;
-        if (update[1] == 3) {
-            if (update.size() <= 20)
-                return;
-            start = 20 + 8 * qFromBigEndian<quint16>(update.data() + 18);
-            if (start == 20 || start >= update.size())
-                return;
-            for (qsizetype at = 20; at < start; at += 8) {
-                const QRect part = detailRect(update, at).translated(area.topLeft());
-                if (!part.isValid() || !area.contains(part))
-                    return;
-                clip += part;
-            }
-        } else if (update[1] != 0) {
-            return;
-        }
-        auto pixels = QImage::fromData(update.sliced(start), "PNG");
-        if (pixels.isNull() || pixels.size() != area.size())
-            return;
-        bool waking = false;
-        {
-            std::lock_guard lock(m_showing);
-            if (!m_pictured || m_size != size || m_shown.patches.size() >= 256)
-                return;
-            waking = m_shown.empty();
-            m_shown.patches.append({ area, std::move(pixels), std::move(clip) });
-        }
-        if (waking)
-            emit pictureReady();
-    }
-
-    void hand(QByteArrayView message) noexcept override
-    {
-        if (message == QByteArrayView(R"({"paint":true})")) {
-            if (!m_paintPending.exchange(true))
-                emit layerReady();
-            return;
-        }
-        if (m_behind.load())
-            return;
-        if (const auto waiting = m_waitingStates.load(); waiting >= mostWaitingStates
-            || (waiting > 0 && m_waitingStateBytes.load() > mostWaitingStateBytes - message.size())) {
-            m_behind = true;
-            m_stateGeneration.fetch_add(1);
-            emit fellBehind();
-            return;
-        }
-        m_waitingStates.fetch_add(1);
-        m_waitingStateBytes.fetch_add(message.size());
-        emit received(m_stateGeneration.load(), message.toByteArray());
-    }
-
-    void stale(bool stale) noexcept override
-    {
-        bool waking = false;
-        {
-            std::lock_guard lock(m_showing);
-            if (!stale && !m_pictured)
-                return;
-            waking = m_shown.empty();
-            m_shown.stale = stale;
-        }
-        if (waking)
-            emit pictureReady();
-    }
-
-    void listen(std::shared_ptr<BrowserSound> sound) { m_listener.store(std::move(sound)); }
-
-    void sound(std::uint32_t stream, std::span<const std::int16_t> samples) noexcept override
-    {
-        if (const auto listener = m_listener.load(); listener && listener->stream == stream && listener->push(samples))
-            emit soundReady(stream);
-    }
-
-    Shown takeShown()
-    {
-        std::lock_guard lock(m_showing);
-        return std::exchange(m_shown, {});
-    }
-
-    void forget()
-    {
-        m_decoder.reset();
-        m_stateGeneration.fetch_add(1);
-        m_behind = false;
-        std::lock_guard lock(m_showing);
-        m_shown = {};
-        m_damage.clear();
-        m_size = {};
-        m_pictured = false;
-    }
-
-    void caughtUp() { m_behind = false; }
-    void readingLayer() { m_paintPending = false; }
-
-    bool tookState(quint64 generation, qsizetype bytes)
-    {
-        m_waitingStates.fetch_sub(1);
-        m_waitingStateBytes.fetch_sub(bytes);
-        return generation == m_stateGeneration.load();
-    }
-
-signals:
-    void received(quint64 generation, const QByteArray& message);
-    void pictureReady();
-    void layerReady();
-    void soundReady(quint32 stream);
-    void fellBehind();
-
-private:
-    VideoDecoder* decoderFor(quint8 wire, bool key)
-    {
-        if (wire > static_cast<quint8>(VideoCodec::Hevc))
-            return nullptr;
-        const auto codec = static_cast<VideoCodec>(wire);
-        const auto gpu = software ? nullptr : videoGpu();
-        const bool current
-            = m_decoder && m_decoder->codec() == codec && (!m_decoder->onGpu() || (gpu && gpu->decodes(codec)));
-        if (!current && key)
-            m_decoder = VideoDecoder::open(codec, gpu);
-        else if (!current)
-            return nullptr;
-        return m_decoder.get();
-    }
-
-    void show(Picture picture)
-    {
-        bool waking = false;
-        {
-            std::lock_guard lock(m_showing);
-            waking = m_shown.empty();
-            const auto size = picture.frame->size();
-            if (size != m_size || m_damage.size() < 10 || m_damage[1] != 1 || detailSize(m_damage) != size
-                || m_shown.patches.size() + (m_damage.size() - 10) / 8 > 512) {
-                m_shown.reset = true;
-                m_shown.patches.clear();
-            } else {
-                for (qsizetype at = 10; at + 8 <= m_damage.size(); at += 8)
-                    m_shown.patches.append(Patch { detailRect(m_damage, at), {}, {} });
-            }
-            m_damage.clear();
-            m_size = size;
-            m_shown.picture = std::move(picture);
-            m_shown.stale.reset();
-            m_pictured = true;
-        }
-        if (waking)
-            emit pictureReady();
-    }
-
-    std::atomic<std::shared_ptr<BrowserSound>> m_listener;
-    std::unique_ptr<VideoDecoder> m_decoder;
-    std::mutex m_showing;
-    Shown m_shown;
-    QByteArray m_damage;
-    QSize m_size;
-    bool m_pictured = false;
-    std::atomic<bool> m_behind { false };
-    std::atomic<bool> m_paintPending { false };
-    std::atomic<int> m_waitingStates { 0 };
-    std::atomic<qsizetype> m_waitingStateBytes { 0 };
-    std::atomic<quint64> m_stateGeneration { 0 };
-};
-
-class KeptFeeds final : public QObject {
-    Q_OBJECT
-
-public:
-    struct Feed {
-        std::shared_ptr<const VideoFrame> still;
-        std::optional<QRectF> region;
-        QVariantMap view;
-    };
-
-    static KeptFeeds& of(CanvasModel& canvas)
-    {
-        if (auto* kept = canvas.findChild<KeptFeeds*>(QString(), Qt::FindDirectChildrenOnly))
-            return *kept;
-        return *new KeptFeeds(canvas);
-    }
-
-    void keep(const QString& sessionId, const QString& key, Feed feed)
-    {
-        if (!m_canvas.holds(sessionId, key))
-            return;
-        const auto id = feedId(sessionId, key);
-        auto still = feed.still;
-        m_order.removeOne(id);
-        m_order.append(id);
-        m_feeds.insert(id, std::move(feed));
-        if (still && still->onGpu()) {
-            copyIntoMemory(std::move(still), *this, [this, id](const auto& picture, const auto& copy) {
-                const auto found = m_feeds.find(id);
-                if (found != m_feeds.end() && found->still == picture)
-                    found->still = copy;
-            });
-        }
-        fit();
-    }
-
-    std::optional<Feed> take(const QString& sessionId, const QString& key)
-    {
-        const auto id = feedId(sessionId, key);
-        m_order.removeOne(id);
-        const auto found = m_feeds.find(id);
-        if (found == m_feeds.end())
-            return std::nullopt;
-        auto feed = std::move(*found);
-        m_feeds.erase(found);
-        return feed;
-    }
-
-private:
-    explicit KeptFeeds(CanvasModel& canvas)
-        : QObject(&canvas)
-        , m_canvas(canvas)
-    {
-        connect(&canvas, &CanvasModel::changed, this, &KeptFeeds::prune);
-    }
-
-    static QString feedId(const QString& sessionId, const QString& key) { return sessionId + u'\n' + key; }
-
-    void prune()
-    {
-        for (const auto& id : QStringList(m_order)) {
-            if (!m_canvas.holds(id.section(u'\n', 0, 0), id.section(u'\n', 1))) {
-                m_feeds.remove(id);
-                m_order.removeOne(id);
-            }
-        }
-    }
-
-    void fit()
-    {
-        qsizetype bytes = 0;
-        for (auto id = m_order.crbegin(); id != m_order.crend(); ++id) {
-            const auto found = m_feeds.find(*id);
-            if (found == m_feeds.end() || !found->still)
-                continue;
-            const auto size = found->still->size();
-            bytes += found->still->image().isNull() ? qsizetype(size.width()) * size.height() * 3 / 2
-                                                   : found->still->image().sizeInBytes();
-            if (bytes > mostKeptBytes)
-                found->still.reset();
-        }
-    }
-
-    CanvasModel& m_canvas;
-    QHash<QString, Feed> m_feeds;
-    QStringList m_order;
-};
 
 StreamVideo::StreamVideo(const QString& key, QQuickItem* parent)
     : QQuickItem(parent)
@@ -413,6 +56,7 @@ StreamVideo::StreamVideo(const QString& key, QQuickItem* parent)
                 watch(false);
         });
     }
+    connect(this, &StreamVideo::restChanged, this, &QQuickItem::update);
     if (!m_stream->software)
         videoGpu();
     m_settle.setSingleShot(true);
@@ -729,14 +373,14 @@ void StreamVideo::paintLayer()
 
 void StreamVideo::showPicture()
 {
-    auto [picture, stale, reset, patches] = m_stream->takeShown();
-    if (picture.frame) {
+    auto [frame, region, stale, reset, patches] = m_stream->takeShown();
+    if (frame) {
         stopLayer();
-        m_pixels = picture.frame->image();
+        m_pixels = frame->image();
         m_changedRows = m_pixels.rect();
-        const bool moved = picture.region != m_region;
-        m_frame = std::move(picture.frame);
-        m_region = picture.region;
+        const bool moved = region != m_region;
+        m_frame = std::move(frame);
+        m_region = region;
         m_live = true;
         m_fresh = true;
         update();
@@ -846,15 +490,6 @@ void StreamVideo::setProblem(const QString& problem)
     emit showingChanged();
 }
 
-void StreamVideo::setRest(qreal rest)
-{
-    if (rest == m_rest)
-        return;
-    m_rest = rest;
-    update();
-    emit restChanged();
-}
-
 void StreamVideo::post(const QJsonObject& message, bool motion)
 {
     if (!m_documents || m_pipe.isEmpty())
@@ -909,6 +544,30 @@ void StreamVideo::sendSize()
     post({ { u"type"_s, u"size"_s }, { u"size"_s, size } });
 }
 
+qreal StreamVideo::scaleOf(const QRectF& look) const
+{
+    return std::min(width() / look.width(), height() / look.height());
+}
+
+QPointF StreamVideo::viewPoint(QPointF point, const QRectF& look) const
+{
+    return QPointF(width() / 2, height() / 2) + (point - look.center()) * scaleOf(look);
+}
+
+std::optional<QPointF> StreamVideo::streamPoint(QPointF point, bool clamped) const
+{
+    const auto shown = look();
+    if (shown.isEmpty() || size().isEmpty())
+        return std::nullopt;
+    const auto whole = contentSize();
+    auto at = shown.center() + (point - QPointF(width() / 2, height() / 2)) / scaleOf(shown);
+    if (clamped)
+        at = { std::clamp(at.x(), 0.0, std::nextafter(whole.width(), 0.0)), std::clamp(at.y(), 0.0, std::nextafter(whole.height(), 0.0)) };
+    if (at.x() < 0 || at.y() < 0 || at.x() >= whole.width() || at.y() >= whole.height())
+        return std::nullopt;
+    return at;
+}
+
 void StreamVideo::step(const QVariantMap& input)
 {
     this->input(QJsonObject::fromVariantMap(input));
@@ -940,65 +599,6 @@ void StreamVideo::wheel(qreal x, qreal y, QPoint pixels, QPoint angle, int phase
     input({ { u"kind"_s, u"mouse"_s }, { u"action"_s, u"wheel"_s },
         { u"x"_s, at->x() }, { u"y"_s, at->y() }, { u"deltaX"_s, -delta.x() },
         { u"deltaY"_s, -delta.y() }, { u"modifiers"_s, viewerModifiers(modifiers) } });
-}
-
-namespace {
-// A key as a page in the browser and a Windows desktop name it.
-struct ViewerKey {
-    QString code;
-    QString named;
-    int windows = 0;
-};
-
-std::optional<ViewerKey> viewerKey(int key)
-{
-    if (key >= Qt::Key_A && key <= Qt::Key_Z)
-        return ViewerKey { u"Key"_s + QChar(u'A' + (key - Qt::Key_A)), {}, 65 + key - Qt::Key_A };
-    if (key >= Qt::Key_0 && key <= Qt::Key_9)
-        return ViewerKey { u"Digit"_s + QChar(u'0' + (key - Qt::Key_0)), {}, 48 + key - Qt::Key_0 };
-    if (key >= Qt::Key_F1 && key <= Qt::Key_F12) {
-        const auto name = u"F%1"_s.arg(key - Qt::Key_F1 + 1);
-        return ViewerKey { name, name, 112 + key - Qt::Key_F1 };
-    }
-    struct Entry {
-        int key;
-        const char16_t* code;
-        const char16_t* named;
-        int windows;
-    };
-    static constexpr std::array entries {
-        Entry { Qt::Key_Exclam, u"Digit1", nullptr, 49 }, Entry { Qt::Key_At, u"Digit2", nullptr, 50 },
-        Entry { Qt::Key_NumberSign, u"Digit3", nullptr, 51 }, Entry { Qt::Key_Dollar, u"Digit4", nullptr, 52 },
-        Entry { Qt::Key_Percent, u"Digit5", nullptr, 53 }, Entry { Qt::Key_AsciiCircum, u"Digit6", nullptr, 54 },
-        Entry { Qt::Key_Ampersand, u"Digit7", nullptr, 55 }, Entry { Qt::Key_Asterisk, u"Digit8", nullptr, 56 },
-        Entry { Qt::Key_ParenLeft, u"Digit9", nullptr, 57 }, Entry { Qt::Key_ParenRight, u"Digit0", nullptr, 48 },
-        Entry { Qt::Key_Minus, u"Minus", nullptr, 189 }, Entry { Qt::Key_Underscore, u"Minus", nullptr, 189 },
-        Entry { Qt::Key_Equal, u"Equal", nullptr, 187 }, Entry { Qt::Key_Plus, u"Equal", nullptr, 187 },
-        Entry { Qt::Key_BracketLeft, u"BracketLeft", nullptr, 219 }, Entry { Qt::Key_BraceLeft, u"BracketLeft", nullptr, 219 },
-        Entry { Qt::Key_BracketRight, u"BracketRight", nullptr, 221 },
-        Entry { Qt::Key_BraceRight, u"BracketRight", nullptr, 221 }, Entry { Qt::Key_Backslash, u"Backslash", nullptr, 220 },
-        Entry { Qt::Key_Bar, u"Backslash", nullptr, 220 }, Entry { Qt::Key_Semicolon, u"Semicolon", nullptr, 186 },
-        Entry { Qt::Key_Colon, u"Semicolon", nullptr, 186 }, Entry { Qt::Key_Apostrophe, u"Quote", nullptr, 222 },
-        Entry { Qt::Key_QuoteDbl, u"Quote", nullptr, 222 }, Entry { Qt::Key_QuoteLeft, u"Backquote", nullptr, 192 },
-        Entry { Qt::Key_AsciiTilde, u"Backquote", nullptr, 192 }, Entry { Qt::Key_Comma, u"Comma", nullptr, 188 },
-        Entry { Qt::Key_Less, u"Comma", nullptr, 188 }, Entry { Qt::Key_Period, u"Period", nullptr, 190 },
-        Entry { Qt::Key_Greater, u"Period", nullptr, 190 }, Entry { Qt::Key_Slash, u"Slash", nullptr, 191 },
-        Entry { Qt::Key_Question, u"Slash", nullptr, 191 }, Entry { Qt::Key_Return, u"Enter", u"Enter", 13 },
-        Entry { Qt::Key_Enter, u"NumpadEnter", u"Enter", 13 }, Entry { Qt::Key_Escape, u"Escape", u"Escape", 27 },
-        Entry { Qt::Key_Backspace, u"Backspace", u"Backspace", 8 }, Entry { Qt::Key_Tab, u"Tab", u"Tab", 9 },
-        Entry { Qt::Key_Backtab, u"Tab", u"Tab", 9 }, Entry { Qt::Key_Space, u"Space", u" ", 32 },
-        Entry { Qt::Key_Insert, u"Insert", u"Insert", 45 }, Entry { Qt::Key_Delete, u"Delete", u"Delete", 46 },
-        Entry { Qt::Key_Home, u"Home", u"Home", 36 }, Entry { Qt::Key_End, u"End", u"End", 35 },
-        Entry { Qt::Key_PageUp, u"PageUp", u"PageUp", 33 }, Entry { Qt::Key_PageDown, u"PageDown", u"PageDown", 34 },
-        Entry { Qt::Key_Left, u"ArrowLeft", u"ArrowLeft", 37 }, Entry { Qt::Key_Up, u"ArrowUp", u"ArrowUp", 38 },
-        Entry { Qt::Key_Right, u"ArrowRight", u"ArrowRight", 39 }, Entry { Qt::Key_Down, u"ArrowDown", u"ArrowDown", 40 },
-    };
-    const auto found = std::ranges::find(entries, key, &Entry::key);
-    if (found == entries.end())
-        return std::nullopt;
-    return ViewerKey { QString::fromUtf16(found->code), found->named ? QString::fromUtf16(found->named) : QString {},
-        found->windows };
-}
 }
 
 bool StreamVideo::key(int key, const QString& text, int modifiers, bool down)
@@ -1134,5 +734,3 @@ void StreamVideo::itemChange(ItemChange change, const ItemChangeData& value)
     }
 }
 }
-
-#include "StreamVideo.moc"

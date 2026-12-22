@@ -18,6 +18,7 @@ class VideoStream;
 class CanvasDocuments;
 class CanvasModel;
 
+/// A video in the canvas of a session, and the way of the person's hand back into it.
 class StreamVideo : public QQuickItem {
     Q_OBJECT
     Q_PROPERTY(QObject* documents READ documents WRITE setDocuments FINAL)
@@ -25,11 +26,11 @@ class StreamVideo : public QQuickItem {
     Q_PROPERTY(QString sessionId READ sessionId WRITE setSessionId FINAL)
     Q_PROPERTY(bool active READ active WRITE setActive FINAL)
     Q_PROPERTY(bool windowOnly READ windowOnly WRITE setWindowOnly FINAL)
-    Q_PROPERTY(qint64 authorized READ authorized WRITE setAuthorized FINAL)
+    Q_PROPERTY(qint64 authorized MEMBER m_authorized FINAL)
     Q_PROPERTY(bool offline READ offline WRITE setOffline FINAL)
     Q_PROPERTY(QString showing READ showing NOTIFY showingChanged FINAL)
     Q_PROPERTY(QString problem READ problem NOTIFY showingChanged FINAL)
-    Q_PROPERTY(qreal rest READ rest WRITE setRest NOTIFY restChanged FINAL)
+    Q_PROPERTY(qreal rest MEMBER m_rest NOTIFY restChanged FINAL)
 
 public:
     ~StreamVideo() override;
@@ -44,14 +45,10 @@ public:
     void setActive(bool active);
     [[nodiscard]] bool windowOnly() const { return m_key == QStringLiteral("desktop-window"); }
     void setWindowOnly(bool enabled);
-    [[nodiscard]] qint64 authorized() const { return m_authorized; }
-    void setAuthorized(qint64 generation) { m_authorized = generation; }
     [[nodiscard]] bool offline() const { return m_offline; }
     void setOffline(bool offline);
     [[nodiscard]] QString showing() const;
     [[nodiscard]] QString problem() const { return m_problem; }
-    [[nodiscard]] qreal rest() const { return m_rest; }
-    void setRest(qreal rest);
 
     Q_INVOKABLE void pointer(const QString& action, qreal x, qreal y, int button, int clicks, int modifiers);
     Q_INVOKABLE void wheel(qreal x, qreal y, QPoint pixels, QPoint angle, int phase, int modifiers);
@@ -70,7 +67,9 @@ protected:
     StreamVideo(const QString& key, QQuickItem* parent);
 
     virtual void take(const QJsonObject& message) = 0;
-    [[nodiscard]] virtual std::optional<QPointF> streamPoint(QPointF point, bool clamped) const = 0;
+    /// How large what the stream shows is, and the part of it that this view looks at. Empty while there is nothing.
+    [[nodiscard]] virtual QSizeF contentSize() const = 0;
+    [[nodiscard]] virtual QRectF look() const { return { QPointF(), contentSize() }; }
     [[nodiscard]] virtual QRectF pictureRect() const;
     [[nodiscard]] virtual bool takesInput() const { return true; }
     [[nodiscard]] virtual QString away() const;
@@ -84,6 +83,10 @@ protected:
 
     /// Empty when nothing was copied as text. Without a value, the text cannot be sent.
     [[nodiscard]] std::optional<QString> clipboardText();
+    /// The part that the view looks at stands in the middle, as large as fits.
+    [[nodiscard]] qreal scaleOf(const QRectF& look) const;
+    [[nodiscard]] QPointF viewPoint(QPointF point, const QRectF& look) const;
+    [[nodiscard]] std::optional<QPointF> streamPoint(QPointF point, bool clamped) const;
     void press(int key, const QString& typed, bool down, int modifiers);
     void post(const QJsonObject& message, bool motion = false);
     void listen(std::shared_ptr<BrowserSound> sound);

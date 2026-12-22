@@ -245,6 +245,8 @@ qt_add_library(kodosi-canvas-web STATIC
     canvas/BrowserSound.hpp
     canvas/BrowserVideo.cpp
     canvas/BrowserVideo.hpp
+    canvas/KeptFeeds.cpp
+    canvas/KeptFeeds.hpp
     canvas/ScreenVideo.cpp
     canvas/ScreenVideo.hpp
     canvas/StreamVideo.cpp
@@ -253,6 +255,10 @@ qt_add_library(kodosi-canvas-web STATIC
     canvas/VideoDecoder.hpp
     canvas/VideoNode.cpp
     canvas/VideoNode.hpp
+    canvas/VideoStream.cpp
+    canvas/VideoStream.hpp
+    canvas/ViewerKeys.cpp
+    canvas/ViewerKeys.hpp
     canvas/CanvasImages.cpp
     canvas/CanvasImages.hpp
     canvas/CanvasWeb.cpp
