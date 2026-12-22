@@ -10,7 +10,7 @@ use crate::{KodosiError, Result};
 use nix::{
     errno::Errno,
     pty::openpty,
-    sys::signal::{Signal, killpg},
+    sys::signal::{Signal, kill, killpg},
     unistd::{self, Pid},
 };
 use rustix::{
@@ -24,7 +24,8 @@ use tokio::{
 };
 
 use super::{
-    ProcessStart, ShutdownStage, Transfer, WaitOutcome, program_identity, validate_working_dir,
+    Foreground, ProcessStart, ShutdownStage, Start, Transfer, WaitOutcome, program_identity,
+    prompt_marks,
 };
 
 static OPEN_PTY: Mutex<()> = Mutex::new(());
@@ -130,64 +131,48 @@ pub struct KodosiPty {
 }
 
 impl KodosiPty {
-    pub fn spawn_program(
-        program: &Path,
-        arguments: &[String],
-        working_dir: Option<&str>,
-        rows: u16,
-        cols: u16,
-        environment: &[(&str, &str)],
-        prompt_marks: Option<&Path>,
-    ) -> Result<(Self, PtyReader)> {
-        let working_dir = validate_working_dir(working_dir)?;
-        let resolved_program = resolve_program(program, working_dir).ok_or_else(|| {
-            KodosiError::Spawn(format!("command not found: {}", program.display()))
+    pub fn spawn(start: Start<'_>) -> Result<(Self, PtyReader)> {
+        start.check_directory()?;
+        let program = resolve_program(start.program, start.directory).ok_or_else(|| {
+            KodosiError::Spawn(format!("command not found: {}", start.program.display()))
         })?;
 
-        let openpty_result = {
+        let terminal = {
             let _serial = OPEN_PTY.lock().unwrap_or_else(PoisonError::into_inner);
             openpty(None, None).map_err(open_failure)?
         };
-        set_terminal_size(&openpty_result.master, cols, rows, None, None)?;
-        let slave_raw = openpty_result.slave.as_raw_fd();
-        for descriptor in [&openpty_result.master, &openpty_result.slave] {
+        set_terminal_size(&terminal.master, start.cols, start.rows, None, None)?;
+        for descriptor in [&terminal.master, &terminal.slave] {
             fcntl_setfd(descriptor, FdFlags::CLOEXEC).map_err(io::Error::from)?;
         }
-        let reader = PtyReader::new(openpty_result.master.try_clone()?)?;
+        let reader = PtyReader::new(terminal.master.try_clone()?)?;
 
-        let mut command = Command::new(&resolved_program);
-        command.args(arguments);
-        let login_shell = arguments
-            .is_empty()
-            .then(|| login_shell_name(&resolved_program))
-            .flatten();
+        let mut command = Command::new(&program);
+        command.args(start.arguments);
+        let login_shell = login_shell_name(&program).filter(|_| start.arguments.is_empty());
         if let Some(shell) = login_shell {
             command.arg0(format!("-{shell}"));
-            command.env("SHELL", &resolved_program);
+            command.env("SHELL", &program);
         }
-        if let Some(directory) = working_dir {
+        if let Some(directory) = start.directory {
             command.current_dir(directory);
         }
-        command.env("TERM", "xterm-256color");
-        command.env("COLORTERM", "truecolor");
-        command.env("TERM_PROGRAM", crate::TERMINAL_PROGRAM);
-        command.env("TERM_PROGRAM_VERSION", crate::GHOSTTY_VERSION);
-        command.env_remove("TERMINFO");
         if env::var_os("LANG").is_none() && env::var_os("LC_ALL").is_none() {
             command.env("LANG", "en_US.UTF-8");
         }
-
-        for (key, value) in environment {
-            command.env(key, value);
+        command
+            .env_remove("TERMINFO")
+            .envs(super::TERMINAL_VARIABLES)
+            .envs(start.environment.iter().copied())
+            .kill_on_drop(true);
+        if let (Some(shell), Some(folder)) = (login_shell, start.prompt_marks) {
+            prompt_marks::add(shell, &program, folder, start.environment, &mut command);
         }
-        if let (Some(shell), Some(folder)) = (login_shell, prompt_marks) {
-            super::prompt_marks::add(shell, &resolved_program, folder, environment, &mut command);
-        }
-        command.kill_on_drop(true);
 
+        let slave = terminal.slave.as_raw_fd();
         unsafe {
             command.pre_exec(move || {
-                if libc::login_tty(slave_raw) != 0 {
+                if libc::login_tty(slave) != 0 {
                     return Err(io::Error::last_os_error());
                 }
                 close_fds::set_fds_cloexec(3, &[]);
@@ -201,11 +186,9 @@ impl KodosiPty {
             KodosiError::Spawn("spawned shell did not report a process id".to_owned())
         })?;
 
-        drop(openpty_result.slave);
-
         Ok((
             Self {
-                master: openpty_result.master,
+                master: terminal.master,
                 child_pid,
                 child: Some(child),
             },
@@ -241,10 +224,10 @@ impl KodosiPty {
         program_identity(&arguments).map(str::to_owned)
     }
 
-    pub fn foreground(&self, name: &str) -> super::Foreground {
+    pub fn foreground(&self, name: &str) -> Foreground {
         let group = self.foreground_process_group();
         let (arguments, environment) = group.and_then(process_details).unwrap_or_default();
-        super::Foreground {
+        Foreground {
             group,
             variable: variable(&environment, name),
             arguments,
@@ -265,17 +248,40 @@ impl KodosiPty {
         if self.child.is_none() {
             return Ok(());
         }
-        let signal = signal_for_shutdown_stage(stage);
-        if stage == ShutdownStage::Interrupt {
-            return self.send_signal(signal);
-        }
-        signal_processes(session_processes(self.child_pid)?, |process| {
-            if process_belongs_to_session(process, self.child_pid) {
-                Ok(nix::sys::signal::kill(Pid::from_raw(process), signal)?)
-            } else {
-                Ok(())
+        let signal = match stage {
+            ShutdownStage::Interrupt => return self.interrupt(),
+            ShutdownStage::Hangup => Signal::SIGHUP,
+            ShutdownStage::Terminate => Signal::SIGTERM,
+            ShutdownStage::Force => Signal::SIGKILL,
+        };
+        let mut failure = Ok(());
+        for process in session_processes(self.child_pid)? {
+            // The number may belong to another program by now.
+            if process_belongs_to_session(process, self.child_pid)
+                && let Err(error) = kill(Pid::from_raw(process), signal)
+                && error != Errno::ESRCH
+            {
+                failure = failure.and(Err(error));
             }
-        })?;
+        }
+        Ok(failure.map_err(io::Error::from)?)
+    }
+
+    /// Interrupts the program in front, or the shell when that program just ended.
+    fn interrupt(&self) -> Result<()> {
+        let shell = self.child_pid as i32;
+        let front = foreground_process_group(&self.master).and_then(|group| group.try_into().ok());
+        for group in front.into_iter().chain([shell]).filter(|group| *group > 0) {
+            let group = Pid::from_raw(group);
+            let inside = unistd::getsid(Some(group)) == Ok(Pid::from_raw(shell));
+            if !inside || group == unistd::getpgrp() {
+                continue;
+            }
+            match killpg(group, Signal::SIGINT) {
+                Err(Errno::ESRCH) => {}
+                sent => return Ok(sent.map_err(io::Error::from)?),
+            }
+        }
         Ok(())
     }
 
@@ -300,38 +306,6 @@ impl KodosiPty {
             Err(_) => Ok(WaitOutcome::TimedOut),
         }
     }
-
-    fn signal_target(&self) -> Option<Pid> {
-        let owner_group = unistd::getpgrp();
-        let owner_pid = unistd::getpid();
-        let shell_group = Pid::from_raw(self.child_pid as i32);
-        foreground_process_group(&self.master)
-            .and_then(|pgid| i32::try_from(pgid).ok())
-            .map(Pid::from_raw)
-            .filter(|group| process_group_belongs_to_session(*group, shell_group))
-            .or_else(|| {
-                process_group_belongs_to_session(shell_group, shell_group).then_some(shell_group)
-            })
-            .filter(|group| *group != owner_group && *group != owner_pid)
-    }
-
-    fn send_signal(&self, signal: Signal) -> Result<()> {
-        let shell_group = Pid::from_raw(self.child_pid as i32);
-        let Some(target) = self.signal_target() else {
-            return Ok(());
-        };
-
-        match signal_process_group(target, signal) {
-            Err(error) if target != shell_group && is_missing_process_group(&error) => {
-                if process_group_belongs_to_session(shell_group, shell_group) {
-                    signal_process_group(shell_group, signal)
-                } else {
-                    Ok(())
-                }
-            }
-            result => result,
-        }
-    }
 }
 
 #[cfg(target_os = "macos")]
@@ -345,21 +319,6 @@ fn open_failure(error: Errno) -> KodosiError {
     } else {
         io::Error::from(error).into()
     }
-}
-
-fn signal_processes(
-    processes: Vec<i32>,
-    mut signal: impl FnMut(i32) -> io::Result<()>,
-) -> io::Result<()> {
-    let mut failure = None;
-    for process in processes {
-        if let Err(error) = signal(process)
-            && error.raw_os_error() != Some(libc::ESRCH)
-        {
-            failure.get_or_insert(error);
-        }
-    }
-    failure.map_or(Ok(()), Err)
 }
 
 fn process_belongs_to_session(process: i32, session: u32) -> bool {
@@ -460,33 +419,9 @@ fn session_processes(session: u32) -> io::Result<Vec<i32>> {
     Ok(processes)
 }
 
-fn process_group_belongs_to_session(group: Pid, session: Pid) -> bool {
-    group.as_raw() > 0 && unistd::getsid(Some(group)).is_ok_and(|sid| sid == session)
-}
-
-fn signal_process_group(group: Pid, signal: Signal) -> Result<()> {
-    match killpg(group, signal) {
-        Ok(()) => Ok(()),
-        Err(error) => Err(KodosiError::Io(error.into())),
-    }
-}
-
-fn is_missing_process_group(error: &KodosiError) -> bool {
-    matches!(error, KodosiError::Io(error) if error.raw_os_error() == Some(libc::ESRCH))
-}
-
-fn signal_for_shutdown_stage(stage: ShutdownStage) -> Signal {
-    match stage {
-        ShutdownStage::Interrupt => Signal::SIGINT,
-        ShutdownStage::Hangup => Signal::SIGHUP,
-        ShutdownStage::Terminate => Signal::SIGTERM,
-        ShutdownStage::Force => Signal::SIGKILL,
-    }
-}
-
 impl Drop for KodosiPty {
     fn drop(&mut self) {
-        let _ = self.request_shutdown(ShutdownStage::Force);
+        drop(self.request_shutdown(ShutdownStage::Force));
     }
 }
 
@@ -817,13 +752,13 @@ fn process_program(pid: u32) -> Option<PathBuf> {
 }
 
 pub fn process_session(pid: u32) -> Option<u32> {
-    nix::unistd::getsid(Some(Pid::from_raw(i32::try_from(pid).ok()?)))
+    unistd::getsid(Some(Pid::from_raw(i32::try_from(pid).ok()?)))
         .ok()
         .and_then(|session| u32::try_from(session.as_raw()).ok())
 }
 
 pub fn process_group(pid: u32) -> Option<u32> {
-    nix::unistd::getpgid(Some(Pid::from_raw(i32::try_from(pid).ok()?)))
+    unistd::getpgid(Some(Pid::from_raw(i32::try_from(pid).ok()?)))
         .ok()
         .and_then(|group| u32::try_from(group.as_raw()).ok())
 }
@@ -836,9 +771,21 @@ fn foreground_process_group(terminal: impl AsFd) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{KodosiPty, PtyReader, ShutdownStage, Transfer, WaitOutcome, resolve_program};
-    use rustix::io::{FdFlags, fcntl_getfd};
-    use std::{env, path::Path, time::Duration};
+    use rustix::io::fcntl_getfd;
+
+    use super::*;
+
+    fn start(program: &str) -> Start<'_> {
+        Start {
+            program: Path::new(program),
+            arguments: &[],
+            directory: None,
+            rows: 24,
+            cols: 80,
+            environment: &[],
+            prompt_marks: None,
+        }
+    }
 
     async fn type_line(reader: &mut PtyReader, mut line: &[u8]) {
         let mut buffer = [0; 4096];
@@ -888,8 +835,7 @@ mod tests {
 
     #[tokio::test]
     async fn other_programs_of_the_host_do_not_inherit_a_terminal() {
-        let (mut pty, mut reader) =
-            KodosiPty::spawn_program(Path::new("/bin/cat"), &[], None, 24, 80, &[], None).unwrap();
+        let (mut pty, mut reader) = KodosiPty::spawn(start("/bin/cat")).unwrap();
         for descriptor in [&pty.master, reader.fd.get_ref()] {
             assert!(fcntl_getfd(descriptor).unwrap().contains(FdFlags::CLOEXEC));
         }
@@ -912,15 +858,11 @@ mod tests {
     #[tokio::test]
     async fn stop_waits_for_background_job_groups_after_the_shell_exits() {
         let root = tempfile::tempdir().unwrap();
-        let (mut pty, mut reader) = KodosiPty::spawn_program(
-            Path::new("/bin/sh"),
-            &["-i".to_owned()],
-            root.path().to_str(),
-            24,
-            80,
-            &[],
-            None,
-        )
+        let (mut pty, mut reader) = KodosiPty::spawn(Start {
+            arguments: &["-i".to_owned()],
+            directory: Some(root.path()),
+            ..start("/bin/sh")
+        })
         .unwrap();
         let command = b"sh -c 'trap \"\" HUP TERM; echo $$ > child; printf \"ready-%s\\n\" child; exec sleep 30' &\n";
         type_line(&mut reader, command).await;
@@ -931,7 +873,7 @@ mod tests {
             .parse::<i32>()
             .unwrap();
         assert_ne!(
-            nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(child)))
+            unistd::getpgid(Some(Pid::from_raw(child)))
                 .unwrap()
                 .as_raw(),
             pty.child_pid as i32
@@ -941,17 +883,13 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(
-            super::session_processes(pty.child_pid)
-                .unwrap()
-                .contains(&child)
-        );
+        assert!(session_processes(pty.child_pid).unwrap().contains(&child));
         assert_eq!(
             pty.wait_within(Duration::ZERO).await.unwrap(),
             WaitOutcome::TimedOut
         );
         end_by_force(&mut pty, &mut reader).await;
-        assert!(super::session_processes(pty.child_pid).unwrap().is_empty());
+        assert!(session_processes(pty.child_pid).unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -968,15 +906,10 @@ mod tests {
             "KODOSI_TEST_HOME=/agent/home '{}' --exact {NAME} --test-threads=1 --nocapture\n",
             env::current_exe().unwrap().display()
         );
-        let (mut pty, mut reader) = KodosiPty::spawn_program(
-            Path::new("/bin/sh"),
-            &["-i".to_owned()],
-            None,
-            24,
-            80,
-            &[],
-            None,
-        )
+        let (mut pty, mut reader) = KodosiPty::spawn(Start {
+            arguments: &["-i".to_owned()],
+            ..start("/bin/sh")
+        })
         .unwrap();
         type_line(&mut reader, line.as_bytes()).await;
         read_until(&mut reader, "PROBE-READY").await;
@@ -989,13 +922,13 @@ mod tests {
         );
         let group = foreground.group.unwrap();
         assert_ne!(group, pty.child_pid);
-        assert_eq!(super::process_group(group), Some(group));
+        assert_eq!(process_group(group), Some(group));
         end_by_force(&mut pty, &mut reader).await;
     }
 
     #[test]
     fn a_terminal_program_ends_on_signals_its_host_blocks_and_ignores() {
-        use nix::sys::signal::{SigHandler, SigSet, Signal, signal};
+        use nix::sys::signal::{SigHandler, SigSet, signal};
         const NAME: &str =
             "unix::tests::a_terminal_program_ends_on_signals_its_host_blocks_and_ignores";
         const HOST: &str = "KODOSI_TEST_HOST_BLOCKS_SIGNALS";
@@ -1028,15 +961,10 @@ mod tests {
                     ShutdownStage::Terminate,
                 ] {
                     let arguments = ["-c", "echo ready; exec sleep 30"].map(str::to_owned);
-                    let (mut pty, mut reader) = KodosiPty::spawn_program(
-                        Path::new("/bin/sh"),
-                        &arguments,
-                        None,
-                        24,
-                        80,
-                        &[],
-                        None,
-                    )
+                    let (mut pty, mut reader) = KodosiPty::spawn(Start {
+                        arguments: &arguments,
+                        ..start("/bin/sh")
+                    })
                     .unwrap();
                     let mut output = Vec::new();
                     while !String::from_utf8_lossy(&output).contains("ready") {

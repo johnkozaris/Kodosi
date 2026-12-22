@@ -1,33 +1,7 @@
-#![cfg_attr(
-    unix,
-    expect(
-        unsafe_code,
-        unused_qualifications,
-        reason = "Kodosi PTY wraps platform file descriptors and process calls behind safe APIs"
-    )
-)]
-#![cfg_attr(
-    windows,
-    expect(
-        unsafe_code,
-        reason = "Kodosi PTY wraps ConPTY, pipes and job objects behind safe APIs"
-    )
-)]
-#![cfg_attr(
-    unix,
-    expect(
-        let_underscore_drop,
-        reason = "Unix PTY close paths intentionally ignore best-effort cleanup results"
-    )
-)]
-#![cfg_attr(
-    unix,
-    expect(
-        clippy::cast_possible_wrap,
-        clippy::needless_continue,
-        clippy::option_if_let_else,
-        reason = "Kodosi PTY keeps platform control flow explicit"
-    )
+//! A program in a terminal of its own: how it starts, what it reads and writes, who is in front, and how it ends.
+#![expect(
+    unsafe_code,
+    reason = "the terminals and processes of a system are reached through its C interface"
 )]
 #![cfg_attr(
     test,
@@ -79,6 +53,13 @@ pub const TERMINAL_PROGRAM: &str = "ghostty";
 pub const GHOSTTY_VERSION: &str = ghostty_version!();
 pub const XTVERSION: &str = concat!("ghostty ", ghostty_version!());
 
+const TERMINAL_VARIABLES: [(&str, &str); 4] = [
+    ("TERM", "xterm-256color"),
+    ("COLORTERM", "truecolor"),
+    ("TERM_PROGRAM", TERMINAL_PROGRAM),
+    ("TERM_PROGRAM_VERSION", GHOSTTY_VERSION),
+];
+
 const REST_OF_WRITE: Duration = Duration::from_millis(4);
 
 #[cfg(not(target_os = "macos"))]
@@ -99,7 +80,7 @@ impl PtyReader {
                 }
             }
         };
-        let _ = tokio::time::timeout(REST_OF_WRITE, rest).await;
+        drop(tokio::time::timeout(REST_OF_WRITE, rest).await);
         filled
     }
 }
@@ -111,6 +92,32 @@ pub struct Foreground {
     pub arguments: Vec<String>,
 }
 
+/// The program of a new terminal.
+#[derive(Clone, Copy)]
+pub struct Start<'a> {
+    pub program: &'a Path,
+    pub arguments: &'a [String],
+    pub directory: Option<&'a Path>,
+    pub rows: u16,
+    pub cols: u16,
+    pub environment: &'a [(&'a str, &'a str)],
+    /// The folder for the scripts with which a shell marks its prompts.
+    pub prompt_marks: Option<&'a Path>,
+}
+
+impl Start<'_> {
+    fn check_directory(&self) -> Result<()> {
+        match self.directory {
+            Some(directory) if !directory.is_dir() => Err(KodosiError::Spawn(format!(
+                "working directory does not exist or is not a directory: {}",
+                directory.display()
+            ))),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// How a running program was started.
 pub struct ProcessStart {
     pub program: PathBuf,
     pub arguments: Vec<String>,
@@ -179,21 +186,6 @@ fn program_identity(arguments: &[String]) -> Option<&'static str> {
         _ if candidate.contains("@github/copilot/") => Some("copilot"),
         _ if candidate.contains("@openai/codex/") => Some("codex"),
         _ => None,
-    }
-}
-
-fn validate_working_dir(working_dir: Option<&str>) -> Result<Option<&Path>> {
-    let Some(directory) = working_dir.filter(|value| !value.trim().is_empty()) else {
-        return Ok(None);
-    };
-    let directory = Path::new(directory);
-    if directory.is_dir() {
-        Ok(Some(directory))
-    } else {
-        Err(KodosiError::Spawn(format!(
-            "working directory does not exist or is not a directory: {}",
-            directory.display()
-        )))
     }
 }
 

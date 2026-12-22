@@ -44,7 +44,7 @@ use windows_sys::{
 };
 
 use super::{
-    ProcessStart, ShutdownStage, Transfer, WaitOutcome, program_identity, validate_working_dir,
+    Foreground, ProcessStart, ShutdownStage, Start, Transfer, WaitOutcome, program_identity,
 };
 use crate::{KodosiError, Result};
 
@@ -201,27 +201,19 @@ impl KodosiPty {
         self.child_pid
     }
 
-    pub fn spawn_program(
-        program: &Path,
-        arguments: &[String],
-        working_dir: Option<&str>,
-        rows: u16,
-        cols: u16,
-        environment: &[(&str, &str)],
-        _prompt_marks: Option<&Path>,
-    ) -> Result<(Self, PtyReader)> {
+    pub fn spawn(start: Start<'_>) -> Result<(Self, PtyReader)> {
         let api = conpty()?;
-        let working_dir = validate_working_dir(working_dir)?;
-        let program = resolve_program(program, working_dir)?;
-        let (application, mut line) = command_line(&program, arguments)?;
-        let environment = environment_block(std::env::vars_os(), environment);
+        start.check_directory()?;
+        let program = resolve_program(start.program, start.directory)?;
+        let (application, mut line) = command_line(&program, start.arguments)?;
+        let environment = environment_block(std::env::vars_os(), start.environment);
         let job = kodosi_os::process::closing_job()?;
         let (input_read, input_write) = io::pipe()?;
         let (output_read, output_write) = io::pipe()?;
         let mut handle: HPCON = 0;
         hresult(unsafe {
             (api.create)(
-                size(rows, cols),
+                size(start.rows, start.cols),
                 input_read.as_raw_handle(),
                 output_write.as_raw_handle(),
                 PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES,
@@ -230,13 +222,13 @@ impl KodosiPty {
         })?;
         let console = Console { api, handle };
         drop((input_read, output_write));
-        let (process, child_pid) = start(
+        let (process, child_pid) = create_process(
             &console,
             &job,
             &application,
             &mut line,
             &environment,
-            working_dir,
+            start.directory,
         )?;
         drop(hresult(unsafe { (api.release)(console.handle) }));
         let (input, requests) = std_mpsc::channel();
@@ -305,8 +297,8 @@ impl KodosiPty {
         self.observe().agent.map(|(_, name)| name.to_owned())
     }
 
-    pub fn foreground(&self, _name: &str) -> super::Foreground {
-        super::Foreground {
+    pub fn foreground(&self, _name: &str) -> Foreground {
+        Foreground {
             group: self.foreground_process_group(),
             ..Default::default()
         }
@@ -450,11 +442,6 @@ pub struct PtyReader {
     in_flight: Option<oneshot::Receiver<io::Result<usize>>>,
 }
 
-enum Event {
-    Output(Option<io::Result<Vec<u8>>>),
-    Written(std::result::Result<io::Result<usize>, oneshot::error::RecvError>),
-}
-
 impl PtyReader {
     pub const fn write_in_flight(&self) -> bool {
         self.in_flight.is_some()
@@ -491,29 +478,23 @@ impl PtyReader {
         if self.offset < self.chunk.len() {
             return Ok(Transfer::Read(self.copy(read)));
         }
-        let event = {
-            let output = &mut self.output;
-            let in_flight = &mut self.in_flight;
-            tokio::select! {
-                biased;
-                written = async {
-                    match in_flight.as_mut() {
-                        Some(completion) => completion.await,
-                        None => std::future::pending().await,
-                    }
-                }, if in_flight.is_some() => Event::Written(written),
-                chunk = output.recv() => Event::Output(chunk),
+        let in_flight = &mut self.in_flight;
+        let written = async {
+            match in_flight {
+                Some(completion) => completion.await,
+                None => std::future::pending().await,
             }
         };
-        match event {
-            Event::Written(written) => {
+        tokio::select! {
+            biased;
+            written = written => {
                 self.in_flight = None;
-                match written {
-                    Ok(Ok(count)) => Ok(Transfer::Wrote(count)),
-                    Ok(Err(_)) | Err(_) => Ok(Transfer::Read(0)),
-                }
+                Ok(match written {
+                    Ok(Ok(count)) => Transfer::Wrote(count),
+                    Ok(Err(_)) | Err(_) => Transfer::Read(0),
+                })
             }
-            Event::Output(chunk) => self.receive(chunk, read).map(Transfer::Read),
+            chunk = self.output.recv() => self.receive(chunk, read).map(Transfer::Read),
         }
     }
 
@@ -545,7 +526,7 @@ impl Drop for AttributeList {
     }
 }
 
-fn start(
+fn create_process(
     console: &Console,
     job: &OwnedHandle,
     application: &Path,
@@ -796,15 +777,7 @@ fn environment_block(
             variables.insert(name, (key, value));
         }
     }
-    for (key, value) in [
-        ("TERM", "xterm-256color"),
-        ("COLORTERM", "truecolor"),
-        ("TERM_PROGRAM", crate::TERMINAL_PROGRAM),
-        ("TERM_PROGRAM_VERSION", crate::GHOSTTY_VERSION),
-    ]
-    .into_iter()
-    .chain(overrides.iter().copied())
-    {
+    for (key, value) in super::TERMINAL_VARIABLES.iter().chain(overrides).copied() {
         variables.insert(key.to_uppercase(), (key.into(), value.into()));
     }
     let mut block = Vec::new();
@@ -815,9 +788,6 @@ fn environment_block(
         block.push(0);
     }
     block.push(0);
-    if block.len() == 1 {
-        block.push(0);
-    }
     block
 }
 
