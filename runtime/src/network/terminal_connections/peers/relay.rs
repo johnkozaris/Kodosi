@@ -281,21 +281,11 @@ impl Bound {
         let Some(stand_in) = self.socket.forget_route(allocation) else {
             return;
         };
-        if let Ok(dialed) = self.dialed.lock() {
-            for joined in dialed
-                .values()
-                .filter(|joined| joined.stand_in == Some(stand_in))
-            {
-                joined.connection.close(VarInt::from_u32(0), b"");
-            }
-        }
-        #[cfg(feature = "host")]
-        if let Ok(arrived) = self.arrived.lock() {
-            for joined in arrived
-                .values()
-                .filter(|joined| joined.stand_in == Some(stand_in))
-            {
-                joined.connection.close(VarInt::from_u32(0), b"");
+        for connections in self.connections() {
+            if let Ok(current) = connections.lock() {
+                for joined in current.values().filter(|j| j.stand_in == Some(stand_in)) {
+                    joined.connection.close(VarInt::from_u32(0), b"");
+                }
             }
         }
     }
@@ -316,37 +306,27 @@ impl Peers {
         else {
             return;
         };
-        let used = self.grants.lock().is_ok_and(|grants| {
-            grants
+        if let Ok(bound) = self.bound.try_lock() {
+            self.release_if_unclaimed(bound.as_deref(), gone.allocation);
+        } else {
+            let peers = Arc::clone(self);
+            tokio::spawn(async move {
+                let bound = peers.bound.lock().await;
+                peers.release_if_unclaimed(bound.as_deref(), gone.allocation);
+            });
+        }
+    }
+
+    fn release_if_unclaimed(&self, bound: Option<&Bound>, allocation: [u8; ALLOCATION]) {
+        if let Some(bound) = bound
+            && let Ok(grants) = self.grants.lock()
+            && !grants
                 .values()
                 .flatten()
-                .any(|grant| grant.allocation == gone.allocation)
-        });
-        if used {
-            return;
+                .any(|grant| grant.allocation == allocation)
+        {
+            bound.forget_route(allocation);
         }
-        if let Ok(bound) = self.bound.try_lock() {
-            if let Some(bound) = bound.as_ref() {
-                bound.forget_route(gone.allocation);
-            }
-            return;
-        }
-        let peers = Arc::clone(self);
-        let allocation = gone.allocation;
-        tokio::spawn(async move {
-            let still_used = peers.grants.lock().is_ok_and(|grants| {
-                grants
-                    .values()
-                    .flatten()
-                    .any(|grant| grant.allocation == allocation)
-            });
-            if still_used {
-                return;
-            }
-            if let Some(bound) = peers.bound.lock().await.as_ref() {
-                bound.forget_route(allocation);
-            }
-        });
     }
 
     pub(crate) fn relays(&self) -> bool {
@@ -354,54 +334,48 @@ impl Peers {
     }
 
     pub(super) fn release_unused_relay(&self, pipe: Uuid, bound: &Bound) {
-        let Some(allocation) = self.grants.lock().ok().and_then(|grants| {
-            let allocation = grants.get(&pipe)?.as_ref()?.allocation;
-            let shared = grants.iter().any(|(other, grant)| {
-                *other != pipe && grant.as_ref().is_some_and(|g| g.allocation == allocation)
-            });
-            (!shared).then_some(allocation)
-        }) else {
+        let Ok(grants) = self.grants.lock() else {
             return;
         };
-        let stand_in = bound.socket.stand_in_of(allocation);
-        let in_use = stand_in.is_some()
-            && (bound.dialed.lock().is_ok_and(|dialed| {
-                dialed
-                    .values()
-                    .any(|joined| joined.open() && joined.stand_in == stand_in)
-            }) || {
-                #[cfg(feature = "host")]
-                {
-                    bound.arrived.lock().is_ok_and(|arrived| {
-                        arrived
-                            .values()
-                            .any(|joined| joined.open() && joined.stand_in == stand_in)
-                    })
-                }
-                #[cfg(not(feature = "host"))]
-                {
-                    false
-                }
-            });
-        if !in_use {
-            let _ = bound.socket.forget_route(allocation);
+        let Some(Some(grant)) = grants.get(&pipe) else {
+            return;
+        };
+        let Some(stand_in) = bound.socket.stand_in_of(grant.allocation) else {
+            return;
+        };
+        let shared = grants.iter().any(|(other, g)| {
+            *other != pipe && g.as_ref().is_some_and(|g| g.allocation == grant.allocation)
+        });
+        if !shared
+            && !bound.connections().any(|connections| {
+                connections.lock().is_ok_and(|current| {
+                    current
+                        .values()
+                        .any(|joined| joined.open() && joined.stand_in == Some(stand_in))
+                })
+            })
+        {
+            bound.socket.forget_route(grant.allocation);
         }
     }
 
     pub(super) async fn wait_relay_route(&self, pipe: Uuid, bound: &Bound) -> Option<SocketAddr> {
-        let grant = loop {
+        loop {
             let notified = self.grants_notify.notified();
             match self.grants.lock().ok()?.get(&pipe) {
-                Some(Some(grant)) => break grant.clone(),
+                Some(Some(_)) => break,
                 Some(None) => {}
                 None => return None,
             }
             notified.await;
-        };
+        }
         let relay = self.relay.lock().ok()?.clone()?;
         let [ipv4, ipv6] = bound.servers(&relay).await;
         let server = ipv4.or(ipv6)?;
-        Some(bound.socket.route(&grant, server))
+        // The route may have gone away or changed during address resolution.
+        let grants = self.grants.lock().ok()?;
+        let grant = grants.get(&pipe)?.as_ref()?;
+        Some(bound.socket.route(grant, server))
     }
 
     pub(super) async fn through_relay(&self, pipe: Uuid, bound: &Bound) -> Option<SocketAddr> {

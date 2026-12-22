@@ -88,16 +88,18 @@ pub(crate) struct Peers {
     changes: watch::Sender<u64>,
 }
 
+type Connections = Locked<HashMap<Vec<u8>, Arc<Joined>>>;
+
 struct Bound {
     endpoint: noq::Endpoint,
     socket: Arc<Demux>,
     client: noq::ClientConfig,
     servers: Mutex<Option<Addresses>>,
     reflexive: Mutex<Option<Addresses>>,
-    dialed: Locked<HashMap<Vec<u8>, Arc<Joined>>>,
+    dialed: Connections,
     dialing: Locked<HashMap<Vec<u8>, Arc<Mutex<()>>>>,
     #[cfg(feature = "host")]
-    arrived: Locked<HashMap<Vec<u8>, Arc<Joined>>>,
+    arrived: Connections,
 }
 
 struct Addresses {
@@ -113,6 +115,33 @@ impl Addresses {
 }
 
 impl Bound {
+    fn connections(&self) -> impl Iterator<Item = &Connections> {
+        let maps = std::iter::once(&self.dialed);
+        #[cfg(feature = "host")]
+        let maps = maps.chain(std::iter::once(&self.arrived));
+        maps
+    }
+
+    fn register(
+        &self,
+        connections: &Connections,
+        key: Vec<u8>,
+        connection: noq::Connection,
+        address: SocketAddr,
+    ) -> Option<Arc<Joined>> {
+        // Several handshakes can finish after the initial capacity and route checks.
+        let mut connections = connections.lock().ok()?;
+        if (connections.len() >= MOST_CONNECTIONS && !connections.contains_key(&key))
+            || (relay::is_stand_in(address) && self.socket.bound(address).is_none())
+        {
+            connection.close(VarInt::from_u32(1), b"");
+            return None;
+        }
+        let joined = Joined::new(connection, address);
+        connections.insert(key, Arc::clone(&joined));
+        Some(joined)
+    }
+
     async fn servers(&self, relay: &str) -> [Option<SocketAddr>; 2] {
         let mut servers = self.servers.lock().await;
         if let Some(known) = servers.as_ref().filter(|known| known.current(relay)) {
@@ -762,12 +791,7 @@ impl Bound {
                 "this device reached another device of its person straight"
             );
         }
-        let joined = Joined::new(connection, address);
-        self.dialed
-            .lock()
-            .ok()?
-            .insert(host_key.to_vec(), Arc::clone(&joined));
-        Some(joined)
+        self.register(&self.dialed, host_key.to_vec(), connection, address)
     }
 }
 
@@ -937,20 +961,12 @@ impl Bound {
             }
             joined.open()
         };
-        #[cfg_attr(
-            not(feature = "host"),
-            expect(unused_mut, reason = "only a host takes connections")
-        )]
-        let mut busy = self.dialed.lock().is_ok_and(|mut dialed| {
-            dialed.retain(keep);
-            !dialed.is_empty()
-        });
-        #[cfg(feature = "host")]
-        {
-            busy |= self.arrived.lock().is_ok_and(|mut arrived| {
-                arrived.retain(keep);
-                !arrived.is_empty()
-            });
+        let mut busy = false;
+        for connections in self.connections() {
+            if let Ok(mut current) = connections.lock() {
+                current.retain(keep);
+                busy |= !current.is_empty();
+            }
         }
         if let Ok(mut dialing) = self.dialing.lock() {
             dialing.retain(|_, turn| Arc::strong_count(turn) > 1);
@@ -1120,18 +1136,20 @@ async fn welcome(peers: Weak<Peers>, bound: Weak<Bound>, incoming: noq::Incoming
         let Some((peers, bound)) = peers.upgrade().zip(bound.upgrade()) else {
             return;
         };
-        let expected = peers
-            .expected
-            .lock()
-            .is_ok_and(|expected| expected.keys().any(|(device, _)| *device == key));
-        if !expected {
+        let Ok(expected) = peers.expected.lock() else {
+            return;
+        };
+        if !expected
+            .iter()
+            .any(|((device, _), sender)| *device == key && !sender.is_closed())
+        {
             connection.close(VarInt::from_u32(1), b"");
             return;
         }
-        let joined = Joined::new(connection.clone(), from);
-        if let Ok(mut arrived) = bound.arrived.lock() {
-            arrived.insert(key.clone(), Arc::clone(&joined));
-        }
+        let Some(joined) = bound.register(&bound.arrived, key.clone(), connection.clone(), from)
+        else {
+            return;
+        };
         joined
     };
     let handshakes = Arc::new(tokio::sync::Semaphore::new(MOST_HANDSHAKES));

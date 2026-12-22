@@ -210,6 +210,24 @@ pub(crate) async fn relay_for_tests() -> SocketAddr {
 
 #[cfg(feature = "host")]
 #[tokio::test]
+async fn releasing_a_pipe_while_looking_up_the_relay_cannot_recreate_its_route() {
+    let host = peers_of(&DeviceKeys::generate().unwrap());
+    let viewer = peers_of(&DeviceKeys::generate().unwrap());
+    let pipe = Uuid::now_v7();
+    let relay = relay_for_tests().await;
+    granted(&host, &viewer, relay, pipe);
+    let bound = viewer.bind().await.unwrap();
+    let servers = bound.servers.lock().await;
+    let lookup = viewer.wait_relay_route(pipe, &bound);
+    tokio::pin!(lookup);
+    assert!(futures_util::poll!(&mut lookup).is_pending());
+    viewer.forget_relayed(pipe);
+    drop(servers);
+    assert!(lookup.await.is_none());
+}
+
+#[cfg(feature = "host")]
+#[tokio::test]
 async fn devices_that_find_no_straight_path_meet_through_the_relay() {
     let (host_keys, viewer_keys) = (
         DeviceKeys::generate().unwrap(),
