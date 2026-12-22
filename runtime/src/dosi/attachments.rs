@@ -10,7 +10,10 @@ use uuid::Uuid;
 use super::DosiAttachment;
 use crate::{
     Error, Result,
-    terminal::{MOST_MESSAGE_BYTES, MOST_MESSAGE_FILES, SentFile, is_file_name, verified_size},
+    terminal::{
+        MOST_MESSAGE_BYTES, MOST_MESSAGE_FILES, SentFile, is_file_name, numbered, numbers,
+        verified_size,
+    },
 };
 
 const MOST_BYTES: u64 = 1024 * 1024 * 1024;
@@ -87,16 +90,24 @@ fn store(root: &Path, file: SentFile) -> Result<DosiAttachment> {
     if fs::symlink_metadata(parent).is_ok_and(|info| !info.is_dir()) {
         return Err(missing());
     }
-    if fs::symlink_metadata(&path).is_ok() {
-        let mut remaining = file.bytes.len() as u64;
-        let kept = reference
-            .verified(root, &mut remaining)
-            .ok_or_else(missing)?;
-        drop(kept.set_modified(SystemTime::now()));
+    let mut remaining = file.bytes.len() as u64;
+    if reference.verified(root, &mut remaining).is_some() {
+        // Windows changes the time of a file only through a handle that may write.
+        let kept = fs::File::options().write(true).open(&path);
+        drop(kept.and_then(|kept| kept.set_modified(SystemTime::now())));
         return Ok(reference);
     }
     make_room(root, file.bytes.len() as u64, MOST_BYTES, MOST_FILES)?;
     kodosi_os::fs::create_private_dir(parent)?;
+    if fs::symlink_metadata(&path).is_ok() {
+        // Dosi worked in this copy. Its work stays beside the original.
+        let free = numbers()
+            .skip(1)
+            .map(|number| parent.join(numbered(&file.name, number)))
+            .find(|path| fs::symlink_metadata(path).is_err())
+            .ok_or_else(missing)?;
+        fs::rename(&path, free)?;
+    }
     kodosi_os::fs::write_private_new(&path, &file.bytes)?;
     Ok(reference)
 }
@@ -138,6 +149,26 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn a_file_sent_again_is_the_original_and_what_dosi_made_of_the_first_copy_stays() {
+        let root = tempfile::tempdir().unwrap();
+        let root = kodosi_os::fs::canonicalize(root.path()).unwrap();
+        let send = || {
+            let file = SentFile::new(b"original".to_vec().into(), "notes.md".into()).unwrap();
+            store(&root, file).unwrap()
+        };
+        let sent = send();
+        let path = sent.path(&root);
+        fs::write(&path, "translated").unwrap();
+        assert_eq!(send(), sent);
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        assert!(for_provider(&root, &[sent]).is_ok());
+        let kept = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .any(|entry| fs::read(entry.unwrap().path()).unwrap() == b"translated");
+        assert!(kept);
+    }
 
     #[test]
     fn room_for_a_new_attachment_comes_from_the_ones_sent_longest_ago() {
