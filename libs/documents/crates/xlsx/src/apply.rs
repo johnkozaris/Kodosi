@@ -722,11 +722,15 @@ fn styles_safe(base: &Model, live: &Model, outside: &Model) -> bool {
     true
 }
 
-fn is_tab_edit(change: &Change) -> bool {
+fn changes_tab(change: &Change) -> bool {
     matches!(
         change,
-        Change::AddSheet { .. } | Change::RenameSheet { .. } | Change::RemoveSheet { .. }
+        Change::RenameSheet { .. } | Change::RemoveSheet { .. }
     )
+}
+
+fn is_tab_edit(change: &Change) -> bool {
+    matches!(change, Change::AddSheet { .. }) || changes_tab(change)
 }
 
 fn sheet_of(change: &Change) -> Option<&str> {
@@ -752,17 +756,43 @@ fn has_formula(change: &Change) -> bool {
     matches!(change, Change::Cells { cells, .. } if cells.iter().any(|cell| matches!(cell.formula, Some(Some(_)))))
 }
 
+/// What a change sets in the layout of a sheet: which sheet, what of it, and on which line.
+fn layout_of(change: &Change) -> Vec<(&str, &'static str, u32)> {
+    fn lines<'a, V>(
+        sheet: &'a str,
+        what: &'static str,
+        lines: &BTreeMap<u32, V>,
+    ) -> impl Iterator<Item = (&'a str, &'static str, u32)> {
+        lines.keys().map(move |line| (sheet, what, *line))
+    }
+    match change {
+        Change::Size {
+            sheet,
+            widths,
+            heights,
+        } => lines(sheet, "width", widths)
+            .chain(lines(sheet, "height", heights))
+            .collect(),
+        Change::Hidden {
+            sheet,
+            rows,
+            columns,
+        } => lines(sheet, "hidden row", rows)
+            .chain(lines(sheet, "hidden column", columns))
+            .collect(),
+        Change::Freeze { sheet, .. } => vec![(sheet, "frozen", 0)],
+        _ => Vec::new(),
+    }
+}
+
+/// What people changed here since a program read the file.
 #[derive(Default)]
 struct LocalEdits<'a> {
     targets: ops::Targets<'a>,
+    layout: HashSet<(&'a str, &'static str, u32)>,
     sheets: HashSet<&'a str>,
-    widths: HashSet<(&'a str, u32)>,
-    heights: HashSet<(&'a str, u32)>,
-    hidden_rows: HashSet<(&'a str, u32)>,
-    hidden_columns: HashSet<(&'a str, u32)>,
-    frozen: HashSet<&'a str>,
-    shifted: HashSet<&'a str>,
-    renamed_or_removed: HashSet<&'a str>,
+    /// An address in these sheets means something else than it did for the program.
+    moved: HashSet<&'a str>,
     has_tab_edit: bool,
     has_formula: bool,
     has_number: bool,
@@ -770,108 +800,47 @@ struct LocalEdits<'a> {
 
 impl<'a> LocalEdits<'a> {
     fn add(&mut self, change: &'a Change) {
+        if let Change::Group { changes } = change {
+            changes.iter().for_each(|inner| self.add(inner));
+            return;
+        }
         self.has_tab_edit |= is_tab_edit(change);
         self.has_formula |= has_formula(change);
         self.has_number |= matches!(change, Change::Cells { cells, .. }
             if cells.iter().any(|cell| matches!(cell.value, Some(Some(Value::Number(_))))));
         self.sheets.extend(sheet_of(change));
-        match change {
-            Change::Group { changes } => {
-                for inner in changes {
-                    self.add(inner);
-                }
-            }
-            Change::Rows { sheet, .. } | Change::Columns { sheet, .. } => {
-                self.shifted.insert(sheet);
-            }
-            Change::RenameSheet { sheet, .. } | Change::RemoveSheet { sheet } => {
-                self.renamed_or_removed.insert(sheet);
-            }
-            Change::Size {
-                sheet,
-                widths,
-                heights,
-            } => {
-                self.widths
-                    .extend(widths.keys().map(|col| (sheet.as_str(), *col)));
-                self.heights
-                    .extend(heights.keys().map(|row| (sheet.as_str(), *row)));
-            }
-            Change::Hidden {
-                sheet,
-                rows,
-                columns,
-            } => {
-                self.hidden_rows
-                    .extend(rows.keys().map(|row| (sheet.as_str(), *row)));
-                self.hidden_columns
-                    .extend(columns.keys().map(|col| (sheet.as_str(), *col)));
-            }
-            Change::Freeze { sheet, .. } => {
-                self.frozen.insert(sheet);
-            }
-            _ => self.targets.add(change, true),
+        if matches!(change, Change::Rows { .. } | Change::Columns { .. }) || changes_tab(change) {
+            self.moved.extend(sheet_of(change));
         }
+        self.layout.extend(layout_of(change));
+        self.targets.add(change, true);
     }
 
     fn conflicts(&self, change: &Change) -> bool {
-        if is_tab_edit(change) && self.has_tab_edit {
-            return true;
+        if let Change::Group { changes } = change {
+            return changes.iter().any(|inner| self.conflicts(inner));
         }
-        if matches!(
-            change,
-            Change::RenameSheet { .. } | Change::RemoveSheet { .. }
-        ) {
-            if self.has_formula {
-                return true;
-            }
-            if let Some(sheet) = sheet_of(change)
-                && self.sheets.contains(sheet)
-            {
-                return true;
-            }
-        }
-        if let Some(sheet) = sheet_of(change)
-            && (self.shifted.contains(sheet) || self.renamed_or_removed.contains(sheet))
-        {
-            return true;
-        }
-        if has_formula(change) && (!self.shifted.is_empty() || !self.renamed_or_removed.is_empty())
+        let within =
+            |sheets: &HashSet<&str>| sheet_of(change).is_some_and(|sheet| sheets.contains(sheet));
+        if (is_tab_edit(change) && self.has_tab_edit)
+            || (changes_tab(change) && (self.has_formula || within(&self.sheets)))
+            || (has_formula(change) && !self.moved.is_empty())
+            || within(&self.moved)
         {
             return true;
         }
         match change {
-            Change::Group { changes } => changes.iter().any(|inner| self.conflicts(inner)),
             Change::Workbook { names, .. } => {
-                self.has_tab_edit || (names.is_some() && !self.shifted.is_empty())
+                self.has_tab_edit || (names.is_some() && !self.moved.is_empty())
             }
             // Excel stores dates as numbers relative to the workbook calendar.
             Change::DateSystem { .. } => self.has_number || self.has_formula,
-            Change::Size {
-                sheet,
-                widths,
-                heights,
-            } => {
-                widths
-                    .keys()
-                    .any(|col| self.widths.contains(&(sheet.as_str(), *col)))
-                    || heights
-                        .keys()
-                        .any(|row| self.heights.contains(&(sheet.as_str(), *row)))
+            _ => {
+                layout_of(change)
+                    .iter()
+                    .any(|set| self.layout.contains(set))
+                    || self.targets.overlap(change).is_some()
             }
-            Change::Hidden {
-                sheet,
-                rows,
-                columns,
-            } => {
-                rows.keys()
-                    .any(|row| self.hidden_rows.contains(&(sheet.as_str(), *row)))
-                    || columns
-                        .keys()
-                        .any(|col| self.hidden_columns.contains(&(sheet.as_str(), *col)))
-            }
-            Change::Freeze { sheet, .. } => self.frozen.contains(sheet.as_str()),
-            _ => self.targets.overlap(change).is_some(),
         }
     }
 }
