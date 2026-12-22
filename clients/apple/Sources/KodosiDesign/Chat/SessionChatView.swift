@@ -22,7 +22,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     let barKey: (_ named: Bool) -> BarKey
     let findingBinding: Binding<Bool>?
     #if os(macOS)
-        @Environment(\.chatTakesKeys) private var takesKeys
+        @Environment(\.takesKeys) private var takesKeys
         @State private var focused = false
         @State private var focusRequest = ComposerTextField.FocusRequest()
     #else

@@ -148,12 +148,17 @@
                 coordinator.reportCaret(view, async: true)
             }
 
+            let takesKeys = context.environment.takesKeys
+            // A new field asks by itself, so it does not get the keyboard while the person writes somewhere else.
+            if coordinator.lastFocusRequest == nil {
+                coordinator.lastFocusRequest = takesKeys ? FocusRequest() : focusRequest
+            }
             // A sheet over the start page takes the keyboard from the launcher for as long as it is open.
             if closes, coordinator.viewFocused {
                 coordinator.closedWithKeys = style != .message
             } else if editable, coordinator.closedWithKeys {
                 coordinator.closedWithKeys = false
-                scroll.requestFocusWhenAttached()
+                if takesKeys { scroll.requestFocusWhenAttached() }
             }
             if !editable { scroll.cancelPendingFocus() }
             if coordinator.lastFocusRequest != focusRequest || (closes && coordinator.viewFocused) {
@@ -189,7 +194,7 @@
             var updatingFromBinding = false
             var viewFocused = false
             var closedWithKeys = false
-            var lastFocusRequest = FocusRequest()
+            var lastFocusRequest: FocusRequest?
             var lastCaretToken = -1
             private var target: ChatTarget?
             private var lastReportedCaret: Int? = -1

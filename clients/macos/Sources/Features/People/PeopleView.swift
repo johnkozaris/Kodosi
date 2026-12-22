@@ -44,7 +44,7 @@ struct PeopleView: View {
                                 } block: {
                                     deps.workbench.blocking = BlockTarget(handle: request.handle, name: request.personName)
                                 } report: {
-                                    deps.workbench.reporting = ReportTarget(userId: request.userId, handle: request.handle, name: request.personName)
+                                    deps.workbench.overlay = .report(ReportTarget(userId: request.userId, handle: request.handle, name: request.personName))
                                 }
                                 .transition(AnyTransition.rise)
                             }
@@ -228,7 +228,7 @@ private struct FriendItem: View {
     }
 
     private func report() {
-        deps.workbench.reporting = ReportTarget(userId: friend.userId, handle: friend.handle, name: friend.personName)
+        deps.workbench.overlay = .report(ReportTarget(userId: friend.userId, handle: friend.handle, name: friend.personName))
     }
 
     private func toggleVerify() {

@@ -48,6 +48,17 @@ final class WorkbenchState {
         case single, grid
     }
 
+    /// What the person opened over the window. There is one at a time.
+    enum Overlay: Equatable {
+        case launcher(LauncherRequest), palette, newProject, history, machines
+        case share(String), details(String), meeting(MeetingTarget), report(ReportTarget)
+    }
+
+    /// A message box beside the sessions.
+    enum MessageBox {
+        case dosi, project
+    }
+
     /// The conversation that Find in chat opens its field in.
     enum FindTarget: Equatable {
         case session(String)
@@ -64,6 +75,9 @@ final class WorkbenchState {
             dosiCanvasShown = false
             if oldValue == .sessions || oldValue == .projects {
                 workSection = oldValue
+            }
+            if section != oldValue {
+                stopWriting(in: .project)
             }
         }
     }
@@ -85,30 +99,24 @@ final class WorkbenchState {
     var closeRequest: String?
     var findRequest: FindTarget?
     var stageTakesKeys = true
+    /// The box that the person writes in. A session takes the keyboard from it only when the person picks one, and
+    /// after a sheet the box gets the keyboard back.
+    private(set) var writing: MessageBox?
     private(set) var canvasSessionId: String?
     var canvasWide = false
     var canvasWidth: CGFloat?
     private(set) var stageLayout: StageLayout = .single
     private(set) var focusedSessionId: String?
-    var detailsSessionId: String?
-    var sharingSessionId: String?
-    /// The session's agent that Record Meeting… of the menu bar asks about, while its picker is open.
-    var meetingTarget: MeetingTarget?
-    var showsHistory = false
+    var overlay: Overlay?
     var historyProvider: Provider = .claude
-    var showsMachines = false
     var shownMachine: String?
-    var showsPalette = false
-    var showsNewProject = false
     var blocking: BlockTarget?
-    var reporting: ReportTarget?
     var friendDraft = ""
     var shownFriend: String?
     private(set) var groupUnreads = false
     private(set) var unreadSection: Set<String> = []
     private(set) var pinnedSessionIds: [String] = []
     private(set) var folderOrder: [String] = []
-    var launcher: LauncherRequest?
     var launcherDraft = LauncherDraft() {
         didSet {
             if launcherDraft != oldValue { launcherRevision += 1 }
@@ -119,6 +127,9 @@ final class WorkbenchState {
     var launcherFocus = 0
     var selectedProjectId: String? {
         didSet {
+            if selectedProjectId != oldValue {
+                stopWriting(in: .project)
+            }
             if selectedProjectId == nil, section == .projects {
                 section = .sessions
             }
@@ -132,7 +143,7 @@ final class WorkbenchState {
     var approvalNoticeDismissed = false
     var focusesDeviceCode = false
     var sidebarCollapsed = false {
-        willSet { if newValue, dosiTakesKeys { keysReturned += 1 } }
+        willSet { if newValue { returnKeys() } }
         didSet {
             defaults.set(sidebarCollapsed, forKey: "sidebar.collapsed")
         }
@@ -147,15 +158,12 @@ final class WorkbenchState {
     }
 
     var dosiOpen = false {
-        willSet { if !newValue, dosiTakesKeys { keysReturned += 1 } }
+        willSet { if !newValue { returnKeys() } }
         didSet { defaults.set(dosiOpen, forKey: "dosi.open") }
     }
 
     var dosiCanvasShown = false
     var dosiCanvasComputer: String?
-    /// Reported by Dosi's panel, which can close before it tells that the keyboard left.
-    var dosiFocused = false
-    var dosiTakesKeys: Bool { dosiFocused && dosiOpen && !sidebarCollapsed }
     /// The keyboard is to go to Dosi's box, which can still be about to open.
     var dosiAsked = false
 
@@ -230,8 +238,31 @@ final class WorkbenchState {
         }
     }
 
-    func selectSession(_ id: String) {
+    func write(in box: MessageBox) {
+        if writing != box {
+            writing = box
+        }
+    }
+
+    func stopWriting(in box: MessageBox? = nil) {
+        if writing != nil, box == nil || writing == box {
+            writing = nil
+        }
+    }
+
+    private func pick() {
+        stopWriting()
         picks += 1
+    }
+
+    private func returnKeys() {
+        guard writing == .dosi else { return }
+        writing = nil
+        keysReturned += 1
+    }
+
+    func selectSession(_ id: String) {
+        pick()
         step(["type": "select", "id": id])
     }
 
@@ -247,7 +278,25 @@ final class WorkbenchState {
 
     func showMachines(_ computer: String? = nil) {
         shownMachine = computer
-        showsMachines = true
+        overlay = .machines
+    }
+
+    var launcher: LauncherRequest? {
+        if case let .launcher(request) = overlay { request } else { nil }
+    }
+
+    /// Closes this one only, so an answer that comes late leaves what the person opened since.
+    func close(_ overlay: Overlay) {
+        if self.overlay == overlay {
+            self.overlay = nil
+        }
+    }
+
+    private func closeOverlay(where gone: (String) -> Bool) {
+        switch overlay {
+        case let .share(id) where gone(id), let .details(id) where gone(id): overlay = nil
+        default: break
+        }
     }
 
     /// Opens Settings or Friends, or leaves it when it is already in front: the key that opened a page closes it.
@@ -276,15 +325,20 @@ final class WorkbenchState {
         !step(showing(id), dry: true).contains { $0["type"] as? String == "full" }
     }
 
+    /// Only a session that the person picked takes the keyboard from the box they write in.
     @discardableResult
-    func showSession(_ id: String, inProject projectId: String? = nil) -> String? {
+    func showSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) -> String? {
         guard hasRoom(for: id) else { return nil }
         listed = nil
         section = projectId == nil ? .sessions : .projects
         if let projectId {
             selectedProjectId = projectId
         }
-        picks += 1
+        if picked {
+            pick()
+        } else {
+            picks += 1
+        }
         return step(showing(id)).first { $0["type"] as? String == "madeRoom" }?["id"] as? String
     }
 
@@ -302,7 +356,7 @@ final class WorkbenchState {
 
     func selectAdjacentSession(offset: Int) {
         guard !stagedSessionIds.isEmpty else { return }
-        picks += 1
+        pick()
         step(["type": "step", "offset": offset])
     }
 
@@ -311,7 +365,7 @@ final class WorkbenchState {
     }
 
     func toggleFocus(_ id: String) {
-        picks += 1
+        pick()
         step(["type": "focus", "id": id])
     }
 
@@ -324,16 +378,8 @@ final class WorkbenchState {
     }
 
     func closeOverlays() {
-        detailsSessionId = nil
-        sharingSessionId = nil
-        meetingTarget = nil
-        showsHistory = false
-        showsMachines = false
-        showsPalette = false
-        showsNewProject = false
-        reporting = nil
+        overlay = nil
         blocking = nil
-        launcher = nil
     }
 
     func switchAccount(_ userId: String?) {
@@ -435,12 +481,7 @@ final class WorkbenchState {
         let effects = apply(data, listing: next)
         notedOutside.formIntersection(known.keys)
         dismissedNotes = dismissedNotes.filter { known[$0.key] != nil }
-        if let id = sharingSessionId, known[id] == nil {
-            sharingSessionId = nil
-        }
-        if let id = detailsSessionId, known[id] == nil {
-            detailsSessionId = nil
-        }
+        closeOverlay { known[$0] == nil }
         return effects.first { $0["type"] as? String == "arrived" }?["ids"] as? [String] ?? []
     }
 
@@ -537,12 +578,7 @@ final class WorkbenchState {
         if folderOrder != folders {
             folderOrder = folders
         }
-        if let id = detailsSessionId, left.contains(id) {
-            detailsSessionId = nil
-        }
-        if let id = sharingSessionId, left.contains(id) {
-            sharingSessionId = nil
-        }
+        closeOverlay(where: left.contains)
     }
 
     private func save(_ saved: [String: Any]) {
@@ -561,7 +597,7 @@ final class WorkbenchState {
 
 extension WorkbenchState {
     func moveStaged(_ id: String, to target: String) {
-        picks += 1
+        pick()
         step(["type": "move", "id": id, "target": target])
     }
 
@@ -617,6 +653,8 @@ extension WorkbenchState {
 
     func askDosi() {
         openDosi()
+        guard dosiOpen else { return }
+        write(in: .dosi)
         dosiAsked = true
     }
 }

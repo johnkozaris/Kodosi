@@ -126,7 +126,7 @@ private struct SidebarMenuList: View {
             }
             .closesFlyout($usage)
             PanelMenuRow(Text("Resume a conversation"), icon: .symbol(.history), identifier: "sidebar.resume") {
-                deps.workbench.showsHistory = true
+                deps.workbench.overlay = .history
             }
             .closesFlyout($usage)
             PanelMenuDivider()

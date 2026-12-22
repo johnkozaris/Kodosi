@@ -127,7 +127,7 @@ extension AppDependencies {
         if event.type == "session.show", let id = event.string("sessionId") {
             showAsked()
             workbench.section = .sessions
-            activateSession(id)
+            activateSession(id, picked: false)
             return
         }
         if event.type == "session.file" {

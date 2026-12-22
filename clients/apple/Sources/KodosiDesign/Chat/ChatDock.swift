@@ -7,7 +7,7 @@ public extension EnvironmentValues {
 
 struct ChatDock<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
-    @Environment(\.chatTakesKeys) private var takesKeys
+    @Environment(\.takesKeys) private var takesKeys
     @Environment(\.meetingUsesMicrophone) private var meetingUsesMicrophone
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.verticalSizeClass) private var height
@@ -587,6 +587,6 @@ private struct ChatDockFailure: View {
 public extension EnvironmentValues {
     /// The person works in this chat, so its message box takes what they type.
     @Entry var chatInUse = true
-    /// The chat may also take the keyboard by itself.
-    @Entry var chatTakesKeys = true
+    /// A chat, a terminal or the launcher may take the keyboard by itself.
+    @Entry var takesKeys = true
 }

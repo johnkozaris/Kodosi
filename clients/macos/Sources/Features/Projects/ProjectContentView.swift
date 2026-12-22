@@ -182,7 +182,7 @@ private struct ProjectSessions: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("project.terminal.\(AccessibilityIdentifier.token(session.id))")
         .contextMenu {
-            Button("Details") { deps.workbench.detailsSessionId = session.id }
+            Button("Details") { deps.workbench.overlay = .details(session.id) }
             if session.canControl, session.canOpen {
                 Button("Open Browser") {
                     open(session)

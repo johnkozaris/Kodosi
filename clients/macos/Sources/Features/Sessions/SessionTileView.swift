@@ -223,11 +223,12 @@ struct SessionTileView: View, Equatable {
         .chatDrop(chat)
         .transformEnvironment(\.onScreen) { $0 = $0 && tileVisible && stageVisible }
         .environment(\.chatInUse, inUse)
-        .environment(\.chatTakesKeys, inUse && !deps.workbench.dosiTakesKeys)
+        .transformEnvironment(\.takesKeys) { $0 = $0 && inUse }
     }
 
     private func selectChat() {
         guard chatInteractive else { return }
+        deps.workbench.stopWriting()
         if !projectEmbedded, !isSelected { select() }
         if deps.typeAhead.isHolding {
             let chat = deps.chats.chat(session.id)

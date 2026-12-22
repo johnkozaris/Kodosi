@@ -23,6 +23,7 @@ struct ProjectView: View {
             VStack(spacing: 0) {
                 ProjectHeader(detail: detail, state: state, workspace: workspace, narrow: narrow) { section in
                     workspace.shownSection = section
+                    deps.workbench.stopWriting(in: .project)
                     if narrow {
                         workspace.conversationVisible = false
                     }
@@ -322,7 +323,7 @@ struct ProjectPeoplePopover: View {
                     }
                     Button("Block…", role: .destructive) { act { $0.blocking = BlockTarget(handle: member.handle, name: name) } }
                     Button("Report…", role: .destructive) {
-                        act { $0.reporting = ReportTarget(userId: member.userId, handle: member.handle, name: name) }
+                        act { $0.overlay = .report(ReportTarget(userId: member.userId, handle: member.handle, name: name)) }
                     }
                 } label: {
                     Image(icon: .more).font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.colors.inkFaint)

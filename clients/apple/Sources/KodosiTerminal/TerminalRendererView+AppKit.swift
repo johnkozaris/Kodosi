@@ -18,6 +18,7 @@
         private let accessibilityIdentifier: String
         private let shouldFocus: Bool
         private let focusRequest: Int
+        private let takesFocus: Bool
         private let allowsFocus: Bool
         private let allowsInput: Bool
         private let asksBeforeClipboardRead: Bool
@@ -33,6 +34,7 @@
             accessibilityIdentifier: String,
             shouldFocus: Bool,
             focusRequest: Int = 0,
+            takesFocus: Bool = true,
             allowsFocus: Bool,
             allowsInput: Bool,
             asksBeforeClipboardRead: Bool = true,
@@ -47,6 +49,7 @@
             self.accessibilityIdentifier = accessibilityIdentifier
             self.shouldFocus = shouldFocus
             self.focusRequest = focusRequest
+            self.takesFocus = takesFocus
             self.allowsFocus = allowsFocus
             self.allowsInput = allowsInput
             self.asksBeforeClipboardRead = asksBeforeClipboardRead
@@ -64,6 +67,7 @@
                 accessibilityIdentifier: accessibilityIdentifier,
                 shouldFocus: shouldFocus,
                 focusRequest: focusRequest,
+                takesFocus: takesFocus,
                 allowsFocus: allowsFocus,
                 allowsInput: allowsInput,
                 asksBeforeClipboardRead: asksBeforeClipboardRead,
@@ -83,6 +87,7 @@
         let delegateProxy = TerminalRendererDelegateProxy()
         var requestedFocus = false
         var focusRequest = 0
+        var takesFocus = true
         var allowsFocus = true
         var allowsInput = true
         var viewportText: (() -> String?)?
@@ -98,6 +103,7 @@
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard requestedFocus,
+                  takesFocus,
                   canSynchronizeRequestedFocus,
                   allowsFocus,
                   let window,
@@ -356,6 +362,8 @@
         let shouldFocus: Bool
         /// A new number asks for the keyboard again, though the terminal was to have it already.
         let focusRequest: Int
+        /// False while the person writes somewhere else. A click still gives the terminal the keyboard.
+        let takesFocus: Bool
         let allowsFocus: Bool
         let allowsInput: Bool
         let asksBeforeClipboardRead: Bool
@@ -495,8 +503,10 @@
 
         private func synchronizeFocus(_ view: TerminalRendererHostedView) {
             let focusChanged = view.requestedFocus != shouldFocus || view.focusRequest != focusRequest
+                || (view.takesFocus && !takesFocus)
             view.requestedFocus = shouldFocus
             view.focusRequest = focusRequest
+            view.takesFocus = takesFocus
             guard focusChanged else { return }
             Task { [weak view] in
                 await Task.yield()
@@ -506,7 +516,7 @@
                 else {
                     return
                 }
-                if shouldFocus, view.canSynchronizeRequestedFocus {
+                if shouldFocus, view.takesFocus, view.canSynchronizeRequestedFocus {
                     if window.firstResponder !== view {
                         window.makeFirstResponder(view)
                     }

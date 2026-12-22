@@ -47,7 +47,7 @@ private struct ChatTalkLife: ViewModifier {
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.onScreen) private var onScreen
-    @Environment(\.chatTakesKeys) private var takesKeys
+    @Environment(\.takesKeys) private var takesKeys
     @Environment(\.meetingUsesMicrophone) private var meetingUsesMicrophone
     let talk: ChatTalk
     let chat: SessionChat

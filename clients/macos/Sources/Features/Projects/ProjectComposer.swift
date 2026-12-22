@@ -68,6 +68,7 @@ struct ProjectComposer: View {
         }
         .padding(.horizontal, 10).padding(.bottom, 10).padding(.top, 4)
         .onChange(of: query) { completion.queryChanged() }
+        .keepsKeys(.project, words: state.message, focused: focused) { focusRequest += 1 }
         .animation(theme.motion.snappy, value: suggestions)
         .animation(theme.motion.hover, value: focused)
         .animation(theme.motion.spring, value: state.failure ?? state.readFailure)

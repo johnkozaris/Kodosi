@@ -506,11 +506,11 @@ struct SidebarSessionRow: View {
         if session.isOwner {
             Button("Share…") {
                 if deps.activateSession(session.id) {
-                    deps.workbench.sharingSessionId = session.id
+                    deps.workbench.overlay = .share(session.id)
                 }
             }
         }
-        Button("Details") { deps.workbench.detailsSessionId = session.id }
+        Button("Details") { deps.workbench.overlay = .details(session.id) }
         Divider()
         Button("Close session", role: .destructive) { askToClose() }.disabled(!session.canClose)
     }

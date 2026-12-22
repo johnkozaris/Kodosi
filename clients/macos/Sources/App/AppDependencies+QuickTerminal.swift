@@ -21,7 +21,7 @@ extension AppDependencies {
             return
         }
         guard !typeAhead.isHolding else { return }
-        workbench.launcher = nil
+        workbench.overlay = nil
         guard workbench.hasRoom(for: UUID().uuidString) else {
             errorMessage = stageFullMessage
             return

@@ -34,7 +34,9 @@ struct DosiPanel: View {
             deps.workbench.dosiAsked = false
             focusRequest += 1
         }
-        .onChange(of: composing || inThread == true, initial: true) { _, focused in deps.workbench.dosiFocused = focused }
+        .keepsKeys(.dosi, words: deps.dosi.draft, focused: composing || inThread == true, enabled: deps.canAskDosi) {
+            if !finding { focusRequest += 1 }
+        }
     }
 }
 

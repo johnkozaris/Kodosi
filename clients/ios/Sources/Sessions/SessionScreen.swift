@@ -396,7 +396,7 @@ private struct SessionScreenContent: View {
                     } modelKey: { name, effort, open in
                         ChatModelMenu(session: session, name: name, effort: effort, open: open)
                     }
-                    .transformEnvironment(\.chatTakesKeys) { $0 = $0 && !canvasOpen && !showsSharing && prompt == nil }
+                    .transformEnvironment(\.takesKeys) { $0 = $0 && !canvasOpen && !showsSharing && prompt == nil }
                     .onChange(of: session.isConnected) { _, connected in
                         if connected {
                             chat.reopenIfNeeded()

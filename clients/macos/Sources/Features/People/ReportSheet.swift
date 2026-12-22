@@ -27,7 +27,7 @@ struct ReportSheet: View {
     }
 
     private func close() {
-        deps.workbench.reporting = nil
+        deps.workbench.close(.report(person))
     }
 
     private func reported() {

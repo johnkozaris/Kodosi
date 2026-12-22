@@ -129,6 +129,14 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         }
     }
 
+    /// A command that opens a sheet or a new session over what is there.
+    var opensOver: Bool {
+        switch self {
+        case .newTerminal, .sameAgent, .quickTerminal, .resume, .goTo, .newProject, .machines: true
+        default: false
+        }
+    }
+
     var title: String {
         switch self {
         case .newTerminal: String(localized: "New Session")

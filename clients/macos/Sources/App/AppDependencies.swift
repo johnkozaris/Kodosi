@@ -376,7 +376,7 @@ final class AppDependencies {
     }
 
     @discardableResult
-    func activateSession(_ id: String, inProject projectId: String? = nil) -> Bool {
+    func activateSession(_ id: String, inProject projectId: String? = nil, picked: Bool = true) -> Bool {
         deferredSelection = nil
         guard workbench.hasRoom(for: id) else {
             errorMessage = stageFullMessage
@@ -387,9 +387,10 @@ final class AppDependencies {
                 errorMessage = String(localized: "This session is not available. Check that its computer is on.")
                 return false
             }
-            stage(id, inProject: projectId)
+            stage(id, inProject: projectId, picked: picked)
             if current.kind == .remote { openRemote(id) }
         } else if account.userId != nil {
+            workbench.stopWriting()
             // Multiple connections can finish in any order. Only the last choice owns selection.
             deferredSelection = DeferredSelection(id: id, project: projectId, picks: workbench.picks,
                                                   section: workbench.section, selectedProject: workbench.selectedProjectId)
@@ -398,8 +399,8 @@ final class AppDependencies {
         return workbench.stagedSessionIds.contains(id)
     }
 
-    private func stage(_ id: String, inProject projectId: String?) {
-        if let leaving = workbench.showSession(id, inProject: projectId) {
+    private func stage(_ id: String, inProject projectId: String?, picked: Bool) {
+        if let leaving = workbench.showSession(id, inProject: projectId, picked: picked) {
             release(leaving)
         }
         if let projectId, workbench.stagedSessionIds.contains(id) {
@@ -436,7 +437,7 @@ final class AppDependencies {
         if onHome, projectId == nil {
             workbench.launcherFocus += 1
         } else {
-            workbench.launcher = LauncherRequest(projectId: projectId)
+            workbench.overlay = .launcher(LauncherRequest(projectId: projectId))
         }
     }
 
@@ -597,7 +598,7 @@ extension AppDependencies {
                     if let failure {
                         errorMessage = failure
                     } else if session(id)?.canOpen == true {
-                        stage(id, inProject: choice.project)
+                        stage(id, inProject: choice.project, picked: false)
                     }
                 }
             }

@@ -163,7 +163,7 @@ extension AppDependencies {
 
     func followDosiCanvas() {
         guard windowShown(), workbench.dosiOpen, !workbench.sidebarCollapsed, let shown = dosiCanvas else { return }
-        let opens = settings.opensCanvas && workbench.dosiTakesKeys
+        let opens = settings.opensCanvas && workbench.writing == .dosi
         if canvas.follow(shown, open: workbench.dosiCanvasShown, opens: opens).revealed {
             workbench.showDosiCanvas()
         }

@@ -31,6 +31,7 @@ struct TerminalSurfaceWrapper: View {
     @Environment(\.terminalTileVisible) private var tileVisible
     @Environment(\.terminalStageVisible) private var stageVisible
     @Environment(\.terminalInteractionEnabled) private var terminalInteractionEnabled
+    @Environment(\.takesKeys) private var takesKeys
     @State private var view = UUID()
 
     private var interactionAllowed: Bool {
@@ -48,6 +49,7 @@ struct TerminalSurfaceWrapper: View {
             accessibilityIdentifier: "\(AccessibilityIdentifier.stageSession(sessionId)).terminal",
             shouldFocus: isFocused && interactionAllowed,
             focusRequest: focusRequest,
+            takesFocus: takesKeys,
             allowsFocus: interactionAllowed && isSurfaceVisible,
             allowsInput: inputAllowed,
             asksBeforeClipboardRead: asksBeforeClipboardRead,

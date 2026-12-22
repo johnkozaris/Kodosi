@@ -139,7 +139,7 @@ struct CommandPalette: View {
     }
 
     private func close() {
-        deps.workbench.showsPalette = false
+        deps.workbench.close(.palette)
     }
 
     private var terminalItems: [Item] {

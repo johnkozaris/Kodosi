@@ -10,6 +10,7 @@ struct AppShell: View {
 
     var body: some View {
         @Bindable var workbench = deps.workbench
+        let sheet = deps.sheet
         ZStack {
             GroundBackdrop()
             GeometryReader { window in
@@ -28,6 +29,7 @@ struct AppShell: View {
                     VStack(spacing: 0) {
                         destination.frame(maxWidth: .infinity, maxHeight: .infinity)
                             .environment(\.terminalInteractionEnabled, terminalsInteractive)
+                            .environment(\.takesKeys, workbench.writing == nil)
                         if deps.listener.target != nil || !workbench.dosiOpen || workbench.sidebarCollapsed,
                            deps.listener.busy || deps.listener.audioIssue != nil
                         {
@@ -52,23 +54,23 @@ struct AppShell: View {
             .disabled(covered)
             .onChatPictureViewing { picture = $0 }
             ChatPictureLayer(viewing: picture)
-            if workbench.showsPalette {
+            if workbench.overlay == .palette {
                 CommandPalette()
             }
             ZStack {
-                if let sheet, sheet != .launcher {
+                if let sheet, !sheet.isLauncher {
                     sheetLayer(sheet).transition(.opacity)
                 }
             }
             .animation(theme.motion.fade, value: sheet)
             .zIndex(1)
-            if sheet == .launcher {
-                sheetLayer(.launcher).zIndex(1)
+            if let sheet, sheet.isLauncher {
+                sheetLayer(sheet).zIndex(1)
             }
         }
         .ignoresSafeArea()
         .overlay(alignment: .top) {
-            if sheet == .machines, let error = deps.errorMessage {
+            if sheet == .opened(.machines), let error = deps.errorMessage {
                 errorNotice(error)
             }
         }
@@ -123,53 +125,19 @@ struct AppShell: View {
     }
 
     private var terminalsInteractive: Bool {
-        !covered && !deps.workbench.showsPalette && deps.workbench.sharingSessionId == nil
+        switch deps.workbench.overlay {
+        case .palette, .share: false
+        default: !covered
+        }
     }
 
     private var covered: Bool {
-        sheet != nil || picture != nil
-    }
-
-    private enum Sheet: Equatable {
-        case signIn, recoveryKey, deviceOffer, report(ReportTarget), details(String), meeting(MeetingTarget), newProject, history, machines
-        case launcher
-    }
-
-    private var sheet: Sheet? {
-        let workbench = deps.workbench
-        if deps.signInPresented {
-            return .signIn
-        }
-        if deps.account.newRecoveryKey != nil {
-            return .recoveryKey
-        }
-        if deps.account.offer != nil {
-            return .deviceOffer
-        }
-        if let person = workbench.reporting {
-            return .report(person)
-        }
-        if let id = workbench.detailsSessionId, deps.session(id) != nil {
-            return .details(id)
-        }
-        if let target = workbench.meetingTarget, deps.session(target.sessionId).flatMap(MeetingTarget.init) == target {
-            return .meeting(target)
-        }
-        if workbench.showsNewProject {
-            return .newProject
-        }
-        if workbench.showsHistory {
-            return .history
-        }
-        if workbench.showsMachines {
-            return .machines
-        }
-        return workbench.launcher == nil ? nil : .launcher
+        deps.sheet != nil || picture != nil
     }
 
     @ContentBuilder
-    private func sheetLayer(_ sheet: Sheet) -> some View {
-        let workbench = deps.workbench
+    private func sheetLayer(_ sheet: AppSheet) -> some View {
+        let close = { deps.workbench.overlay = nil }
         switch sheet {
         case .signIn:
             SheetLayer(close: deps.dismissSignIn, cancel: deps.cancelSignIn) { SignInSheet() }
@@ -177,31 +145,30 @@ struct AppShell: View {
             SheetLayer(close: {}, content: { RecoveryKeySheet(key: deps.account.newRecoveryKey ?? "", done: deps.account.dismissRecoveryKey) })
         case .deviceOffer:
             SheetLayer(close: deps.account.endOffer, content: { DeviceOfferSheet() })
-        case let .report(person):
-            SheetLayer(close: { workbench.reporting = nil }, content: { ReportSheet(person: person) })
-        case let .details(id):
-            SheetLayer(close: { workbench.detailsSessionId = nil }, content: {
+        case let .opened(.report(person)):
+            SheetLayer(close: close, content: { ReportSheet(person: person) })
+        case let .opened(.details(id)):
+            SheetLayer(close: close, content: {
                 if let session = deps.session(id) {
                     SessionDetailsView(session: session)
                 }
             })
-        case let .meeting(target):
-            SheetLayer(close: { workbench.meetingTarget = nil }, content: {
-                MeetingStart(target: target, identifier: "meeting.start") { workbench.meetingTarget = nil }
+        case let .opened(.meeting(target)):
+            SheetLayer(close: close, content: {
+                MeetingStart(target: target, identifier: "meeting.start") { deps.workbench.close(.meeting(target)) }
             })
-        case .newProject:
-            SheetLayer(close: { workbench.showsNewProject = false }, content: { NewProjectSheet() })
-        case .history:
-            SheetLayer(close: { workbench.showsHistory = false }, content: { HistoryView() })
-        case .machines:
-            SheetLayer(close: { workbench.showsMachines = false }, content: { MachinesSheet() })
-        case .launcher:
-            SheetLayer(close: { workbench.launcher = nil }, rises: false, framed: false, anchorHeight: 340, content: {
-                AgentLauncher(
-                    projectId: workbench.launcher?.projectId, defaultFolder: deps.selectedLocalDirectory,
-                    started: { workbench.launcher = nil }, close: { workbench.launcher = nil },
-                )
+        case .opened(.newProject):
+            SheetLayer(close: close, content: { NewProjectSheet() })
+        case .opened(.history):
+            SheetLayer(close: close, content: { HistoryView() })
+        case .opened(.machines):
+            SheetLayer(close: close, content: { MachinesSheet() })
+        case let .opened(.launcher(request)):
+            SheetLayer(close: close, rises: false, framed: false, anchorHeight: 340, content: {
+                AgentLauncher(projectId: request.projectId, defaultFolder: deps.selectedLocalDirectory, started: close, close: close)
             })
+        case .opened(.palette), .opened(.share):
+            EmptyView()
         }
     }
 
@@ -254,6 +221,35 @@ struct AppShell: View {
     }
 }
 
+enum AppSheet: Equatable {
+    case signIn, recoveryKey, deviceOffer, opened(WorkbenchState.Overlay)
+
+    var isLauncher: Bool {
+        if case .opened(.launcher) = self { true } else { false }
+    }
+}
+
+extension AppDependencies {
+    /// The sheet that covers the window. What the account asks for comes before what the person opened.
+    var sheet: AppSheet? {
+        if signInPresented {
+            return .signIn
+        }
+        if account.newRecoveryKey != nil {
+            return .recoveryKey
+        }
+        if account.offer != nil {
+            return .deviceOffer
+        }
+        switch workbench.overlay {
+        case nil, .palette, .share: return nil
+        case let .details(id) where session(id) == nil: return nil
+        case let .meeting(target) where session(target.sessionId).flatMap(MeetingTarget.init) != target: return nil
+        case let overlay?: return .opened(overlay)
+        }
+    }
+}
+
 private extension DeviceNotice {
     var message: String {
         switch self {
@@ -291,6 +287,6 @@ private struct VisibleReporter: View {
             .onChange(of: deps.frontSessionId) { _, _ in deps.followCanvas() }
             .onChange(of: deps.viewedDosiCanvas, initial: true) { _, _ in deps.viewDosiCanvas() }
             .onChange(of: deps.dosi.canvases) { _, _ in deps.followDosiCanvas() }
-            .onChange(of: deps.workbench.dosiTakesKeys) { _, _ in deps.followDosiCanvas() }
+            .onChange(of: deps.workbench.writing) { _, _ in deps.followDosiCanvas() }
     }
 }

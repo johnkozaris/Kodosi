@@ -457,8 +457,7 @@ struct AgentLauncher: View {
 
     private var resumeKey: some View {
         Button {
-            deps.workbench.launcher = nil
-            deps.workbench.showsHistory = true
+            deps.workbench.overlay = .history
         } label: {
             HStack(spacing: 6) {
                 Image(icon: .history).font(scaled: 12, weight: .semibold)
@@ -684,6 +683,7 @@ struct AgentLauncher: View {
         guard available else { return }
         deps.workbench.launcherDraft.select(computer)
         launcher.choose(change)
+        deps.workbench.stopWriting()
         focusRequest += 1
     }
 

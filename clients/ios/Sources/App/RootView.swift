@@ -71,7 +71,7 @@ struct RootView: View {
                 MainTabView()
                     .environment(\.onScreen, onScreen && !model.lock.locked)
                     .disabled(model.reviewingShares)
-                    .environment(\.chatTakesKeys, !model.reviewingShares)
+                    .environment(\.takesKeys, !model.reviewingShares)
                     .transition(.opacity)
             }
         }

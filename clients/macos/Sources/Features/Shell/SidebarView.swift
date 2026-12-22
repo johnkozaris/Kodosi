@@ -52,7 +52,7 @@ struct SidebarView: View {
                     HStack(spacing: 2) {
                         Color.clear.frame(maxWidth: .infinity).titleBarGap()
                         IconButton(title: "Go to…", symbol: .search, identifier: "sidebar.palette") {
-                            workbench.showsPalette = true
+                            workbench.overlay = .palette
                         }
                         IconButton(title: "Hide sidebar", symbol: .sidebar, identifier: "sidebar.toggle") {
                             workbench.sidebarCollapsed.toggle()
@@ -188,7 +188,7 @@ struct SidebarView: View {
             } accessory: {
                 IconButton(title: "New project", symbol: .add, identifier: "projects.create", size: 22) {
                     if deps.account.isReady {
-                        deps.workbench.showsNewProject = true
+                        deps.workbench.overlay = .newProject
                     } else {
                         deps.beginSignIn()
                     }

@@ -136,7 +136,7 @@ struct ProjectMessageRow: View {
                         let name = author.personName
                         Button("Block…", role: .destructive) { deps.workbench.blocking = BlockTarget(handle: author.handle, name: name) }
                         Button("Report…", role: .destructive) {
-                            deps.workbench.reporting = ReportTarget(userId: author.userId, handle: author.handle, name: name)
+                            deps.workbench.overlay = .report(ReportTarget(userId: author.userId, handle: author.handle, name: name))
                         }
                     } else {
                         Button("Delete message…", role: .destructive) { confirmingDelete = true }

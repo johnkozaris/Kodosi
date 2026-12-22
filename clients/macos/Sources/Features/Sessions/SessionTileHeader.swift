@@ -372,9 +372,9 @@ private struct SessionActions: View {
         .accessibilityIdentifier("\(stageId).actions")
         .kodosiPopover(isPresented: $open, arrowEdge: .bottom, alignment: .trailing) { menu.chromeScope() }
         .background {
-            Color.clear.kodosiPopover(isPresented: Binding(get: { deps.workbench.sharingSessionId == session.id }, set: {
+            Color.clear.kodosiPopover(isPresented: Binding(get: { deps.workbench.overlay == .share(session.id) }, set: {
                 if !$0 {
-                    deps.workbench.sharingSessionId = nil
+                    deps.workbench.close(.share(session.id))
                 }
             })) {
                 SessionSharingPopover(sessionId: session.id).chromeScope()
@@ -415,11 +415,11 @@ private struct SessionActions: View {
             }
             if session.isOwner {
                 PanelMenuRow(Text("Share…"), icon: .symbol(.share), identifier: "\(stageId).share") {
-                    deps.workbench.sharingSessionId = session.id
+                    deps.workbench.overlay = .share(session.id)
                 }
             }
             PanelMenuRow(Text("Details"), icon: .symbol(.info), identifier: "\(stageId).details") {
-                deps.workbench.detailsSessionId = session.id
+                deps.workbench.overlay = .details(session.id)
             }
             if session.isOwner, session.projectId != nil {
                 PanelMenuRow(Text("Remove from project"), icon: .symbol(.leave),

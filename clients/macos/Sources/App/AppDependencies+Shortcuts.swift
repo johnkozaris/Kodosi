@@ -39,7 +39,8 @@ extension AppDependencies {
     }
 
     func canPerform(_ action: AppShortcut) -> Bool {
-        guard accountKnown else { return false }
+        // A sheet in front keeps the window. Only the launcher gives way, and its words wait in its draft.
+        guard accountKnown, !action.opensOver || sheet?.isLauncher != false else { return false }
         if notesFront {
             return switch action {
             case .notes, .close, .newTerminal, .sameAgent, .quickTerminal, .resume, .goTo, .settings: true
@@ -77,12 +78,12 @@ extension AppDependencies {
         case .newTerminal: openLauncher()
         case .sameAgent: openQuickTerminal(like: selectedAgentTerminal)
         case .quickTerminal: openQuickTerminal()
-        case .resume: workbench.showsHistory = true
+        case .resume: workbench.overlay = .history
         case .close where notesFront: closeNotesWindow()
         case .close where showsDosiCanvas: workbench.dosiCanvasShown = false
         case .close: closeSelected()
-        case .goTo: workbench.showsPalette.toggle()
-        case .newProject: workbench.showsNewProject = true
+        case .goTo: workbench.overlay = workbench.overlay == .palette ? nil : .palette
+        case .newProject: workbench.overlay = .newProject
         case .machines: workbench.showMachines()
         case .friends: workbench.togglePage(.people)
         case .sidebar: workbench.sidebarCollapsed.toggle()
@@ -94,7 +95,7 @@ extension AppDependencies {
         case .minimize, .zoom, .details: performOnSelected(action)
         case .share: share()
         case .findInChat: workbench.findRequest = findTarget
-        case .recordMeeting: workbench.meetingTarget = meetingInFront
+        case .recordMeeting: workbench.overlay = meetingInFront.map(WorkbenchState.Overlay.meeting)
         case .face: switchFace()
         case .canvas: showCanvas(at: nil)
         case .canvasFiles: showCanvas(at: .files)
@@ -123,7 +124,7 @@ extension AppDependencies {
         switch action {
         case .minimize: dismissSession(selected)
         case .zoom: workbench.toggleFocus(selected)
-        default: workbench.detailsSessionId = selected
+        default: workbench.overlay = .details(selected)
         }
     }
 
@@ -140,7 +141,7 @@ extension AppDependencies {
     /// Dosi takes Find while the keyboard is in its panel or no session is in front. Otherwise the chat of that session does.
     private var findTarget: WorkbenchState.FindTarget? {
         let session = sessionInFront
-        if workbench.dosiOpen, !workbench.sidebarCollapsed, !dosi.items.isEmpty, workbench.dosiTakesKeys || session == nil {
+        if workbench.dosiOpen, !workbench.sidebarCollapsed, !dosi.items.isEmpty, workbench.writing == .dosi || session == nil {
             return .dosi
         }
         guard let session, workbench.showsChat(session), !session.showsChatProgress else { return nil }
@@ -175,11 +176,7 @@ extension AppDependencies {
 
     private func share() {
         guard let session = sessionInFront else { return }
-        if session.isOwner {
-            workbench.sharingSessionId = session.id
-        } else {
-            workbench.detailsSessionId = session.id
-        }
+        workbench.overlay = session.isOwner ? .share(session.id) : .details(session.id)
     }
 
     private func move(_ action: AppShortcut, number: Int?) {

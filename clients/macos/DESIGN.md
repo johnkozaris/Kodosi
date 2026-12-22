@@ -316,6 +316,8 @@ Do:
   or real state transitions.
 - Maintain full keyboard focus, accessibility labels, stable accessibility identifiers, localized
   strings, and selectable message text.
+- Leave the keyboard with the box that a person writes in. A session that connects, answers or opens by
+  itself never takes it, only one that the person picks does. A sheet gives it back to the box that had it.
 - Pause hidden terminal surfaces, and run looping animations in Core Animation rather than SwiftUI
   timers.
 

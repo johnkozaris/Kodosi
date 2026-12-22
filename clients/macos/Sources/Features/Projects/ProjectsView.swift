@@ -51,7 +51,7 @@ struct NewProjectSheet: View {
                 ErrorNote(message: error)
             }
             HStack(spacing: 8) {
-                Button("Cancel") { deps.workbench.showsNewProject = false }.keyboardShortcut(.cancelAction).buttonStyle(.kodosi(.ghost, size: .large))
+                Button("Cancel") { deps.workbench.close(.newProject) }.keyboardShortcut(.cancelAction).buttonStyle(.kodosi(.ghost, size: .large))
                 Button(action: create) {
                     Text(creating ? "Making…" : "Make project").frame(maxWidth: .infinity).shimmer(creating)
                 }
@@ -71,7 +71,7 @@ struct NewProjectSheet: View {
             defer { creating = false }
             do {
                 let id = try await deps.projects.create(name: name, inviting: [])
-                deps.workbench.showsNewProject = false
+                deps.workbench.close(.newProject)
                 name = ""
                 deps.openProject(id: id)
             } catch { self.error = error.localizedDescription }
