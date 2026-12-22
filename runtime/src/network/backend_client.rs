@@ -389,7 +389,7 @@ impl BackendClient {
                 answer
             }
             Err(_) => {
-                json!({"type":"auth.error","requestId":request,"operation":"auth.login.start","message":text!("The sign-in was cancelled.")})
+                json!({"type":"auth.error","requestId":request,"operation":"auth.login.start","message":sign_in_cancelled()})
             }
         };
         self.emit_for(
@@ -565,6 +565,9 @@ impl BackendClient {
             Err(Error::UpdateRequired) => {
                 self.update_required();
                 Err(Error::UpdateRequired)
+            }
+            Err(Error::Stale) if operation == "auth.login.start" => {
+                Err(Error::Text(sign_in_cancelled()))
             }
             result => result,
         }
@@ -1415,6 +1418,10 @@ fn normalize_host_label(value: &str) -> Option<String> {
             .to_owned(),
     )
 }
+fn sign_in_cancelled() -> crate::text::Text {
+    text!("The sign-in was cancelled.")
+}
+
 fn sign_in_language(args: &Value) -> crate::text::Language {
     args.get("language")
         .and_then(Value::as_str)

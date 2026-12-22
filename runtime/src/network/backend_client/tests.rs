@@ -886,10 +886,10 @@ async fn cancel_during_discovery_cannot_leave_a_new_login_running() {
     let cancel = network.execute("auth.login.cancel", request());
     tokio::pin!(cancel);
     assert!(futures_util::poll!(&mut cancel).is_pending());
-    assert!(matches!(
-        futures_util::poll!(&mut start),
-        std::task::Poll::Ready(Err(Error::Stale))
-    ));
+    let std::task::Poll::Ready(Err(answer)) = futures_util::poll!(&mut start) else {
+        panic!("the cancelled sign-in still waits");
+    };
+    assert_eq!(answer.to_string(), "The sign-in was cancelled.");
     cancel.await.unwrap();
     assert!(network.inner.app_login.lock().unwrap().is_none());
 }
