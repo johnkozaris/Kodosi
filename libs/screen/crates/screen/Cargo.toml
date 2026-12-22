@@ -11,7 +11,7 @@ doctest = false
 
 [features]
 default = ["host"]
-host = ["dep:getrandom", "dep:rustix", "tokio/process"]
+host = ["stream/host", "dep:getrandom", "dep:rustix", "tokio/process"]
 
 [dependencies]
 bytes = { workspace = true }

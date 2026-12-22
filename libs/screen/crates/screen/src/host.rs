@@ -12,7 +12,10 @@ use std::{
 };
 
 use bytes::Bytes;
-use stream::viewer::{self, Viewer};
+use stream::{
+    pipe::Connection,
+    viewer::{self, Viewer},
+};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     process::Command,
@@ -22,12 +25,11 @@ use tokio::{
 use crate::{
     link::{self, Access, Away, FromHelper, Message, Notice, VERSION, Window, WindowId},
     live::{Calls, Event, Live, Mailbox, Wanted, WindowViewer},
-    wire::ToScreen,
 };
 
 const EVENTS: usize = 1024;
 const HELLO_LIMIT: Duration = Duration::from_secs(15);
-static SEATS: AtomicU64 = AtomicU64::new(1);
+static BINDINGS: AtomicU64 = AtomicU64::new(1);
 
 pub struct Settings {
     pub helper: PathBuf,
@@ -98,7 +100,7 @@ impl Listing {
         Binding {
             listing: self.clone(),
             target,
-            id: SEATS.fetch_add(1, Ordering::Relaxed),
+            id: BINDINGS.fetch_add(1, Ordering::Relaxed),
             operator: None,
         }
     }
@@ -262,21 +264,24 @@ impl Screens {
         viewer: Viewer,
         window: Option<WindowViewer>,
     ) -> Result<Pipe, Error> {
-        let (seated, closed) = oneshot::channel();
-        let mailbox = Arc::new(Mailbox::default());
-        let seat = SEATS.fetch_add(1, Ordering::Relaxed);
-        let id = viewer.id.clone();
+        let (seated, admitted) = oneshot::channel();
+        let (connection, open) = Connection::new(&viewer, events.clone(), |viewer, seat| {
+            Event::Leave { viewer, seat }
+        });
+        let mailbox = Arc::default();
         events
             .send(Event::Join {
                 window,
                 viewer,
-                seat,
+                seat: connection.seat(),
+                open,
                 seated,
                 mailbox: Arc::clone(&mailbox),
             })
             .await
             .map_err(|_| Error::Stopped)?;
-        let closed = closed.await.map_err(|_| {
+        // The connection must already own the leave action if this wait is cancelled.
+        admitted.await.map_err(|_| {
             if events.is_closed() {
                 Error::Stopped
             } else {
@@ -284,12 +289,8 @@ impl Screens {
             }
         })?;
         Ok(Pipe {
-            runtime: tokio::runtime::Handle::current(),
-            viewer: id,
-            seat,
-            closed,
+            connection,
             mailbox,
-            events,
         })
     }
 
@@ -612,21 +613,17 @@ fn token() -> io::Result<String> {
 }
 
 pub struct Pipe {
-    runtime: tokio::runtime::Handle,
-    viewer: String,
-    seat: u64,
-    closed: oneshot::Receiver<()>,
+    connection: Connection<Event>,
     mailbox: Arc<Mailbox>,
-    events: mpsc::Sender<Event>,
 }
 
 impl Pipe {
     pub async fn send(&self, message: &[u8]) -> Result<(), Error> {
-        let message = viewer::from_json::<ToScreen>(message).ok_or(Error::Malformed)?;
-        self.events
-            .send(Event::Message {
-                viewer: self.viewer.clone(),
-                seat: self.seat,
+        let message = viewer::from_json(message).ok_or(Error::Malformed)?;
+        self.connection
+            .send(|viewer, seat| Event::Message {
+                viewer,
+                seat,
                 message,
             })
             .await
@@ -634,36 +631,44 @@ impl Pipe {
     }
 
     pub async fn receive(&mut self) -> Option<Bytes> {
-        loop {
-            if self.closed.is_terminated()
-                || matches!(
-                    self.closed.try_recv(),
-                    Err(oneshot::error::TryRecvError::Closed)
-                )
-            {
-                return None;
-            }
-            if let Some(message) = self.mailbox.next() {
-                return Some(message);
-            }
-            tokio::select! {
-                () = self.mailbox.ready.notified() => {}
-                _ = &mut self.closed => return None,
-            }
-        }
+        let mailbox = &self.mailbox;
+        self.connection
+            .receive(&mailbox.ready, || mailbox.next())
+            .await
     }
 }
 
-impl Drop for Pipe {
-    fn drop(&mut self) {
-        let leave = Event::Leave {
-            viewer: std::mem::take(&mut self.viewer),
-            seat: self.seat,
+#[cfg(test)]
+mod cancellation {
+    use super::*;
+    #[tokio::test]
+    async fn leaving_after_admission_before_poll_releases_the_seat() {
+        let (events, mut live) = mpsc::channel(2);
+        let viewer = Viewer {
+            id: "laptop".into(),
+            person: "person".into(),
+            name: "person".into(),
+            local: false,
         };
-        if let Err(mpsc::error::TrySendError::Full(leave)) = self.events.try_send(leave) {
-            let events = self.events.clone();
-            self.runtime
-                .spawn(async move { drop(events.send(leave).await) });
+        let mut joining = Box::pin(Screens::join(events.clone(), viewer, None));
+        tokio::select! {
+            biased;
+            _ = &mut joining => panic!("a join requires admission"),
+            () = std::future::ready(()) => {}
         }
+        let Event::Join {
+            seated,
+            seat,
+            open: _open,
+            ..
+        } = live.try_recv().unwrap()
+        else {
+            panic!()
+        };
+        seated.send(()).unwrap();
+        drop(joining);
+        assert!(
+            matches!(live.try_recv(), Ok(Event::Leave{viewer,seat:leaving}) if viewer=="laptop" && leaving==seat)
+        );
     }
 }

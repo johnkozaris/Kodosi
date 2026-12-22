@@ -52,7 +52,8 @@ pub(crate) enum Event {
         window: Option<WindowViewer>,
         viewer: Viewer,
         seat: u64,
-        seated: oneshot::Sender<oneshot::Receiver<()>>,
+        open: oneshot::Sender<()>,
+        seated: oneshot::Sender<()>,
         mailbox: Arc<Mailbox>,
     },
     Message {
@@ -215,12 +216,7 @@ struct InitialGesture {
 
 impl Seat {
     fn send(&self, codec: stream::Codec, message: Bytes) -> bool {
-        if message.first() == Some(&stream::detail::MESSAGE)
-            && !self.decoders.iter().any(|d| d.detail)
-        {
-            return false;
-        }
-        codec.decoded_by(&self.decoders) && self.mailbox.picture(message)
+        codec.can_deliver(&self.decoders, &message) && self.mailbox.picture(message)
     }
 
     fn viewing(&self) -> Option<Viewing<'_>> {
@@ -462,6 +458,7 @@ impl Live {
                 window,
                 viewer,
                 seat,
+                open,
                 seated,
                 mailbox,
             } => {
@@ -470,8 +467,7 @@ impl Live {
                 {
                     return true;
                 }
-                let (open, closed) = oneshot::channel();
-                if seated.send(closed).is_err() {
+                if seated.send(()).is_err() {
                     return true;
                 }
                 let replaced = self.seats.insert(
@@ -1800,6 +1796,7 @@ mod tests {
                     }),
                     viewer,
                     seat: 1,
+                    open: oneshot::channel().0,
                     seated,
                     mailbox: Arc::clone(&mailbox),
                 })

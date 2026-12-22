@@ -941,6 +941,7 @@ dependencies = [
  "reed-solomon-simd",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -12,6 +12,12 @@ impl Codec {
         self == Self::H264 || decoders.iter().any(|decoder| decoder.codec == self)
     }
 
+    pub fn can_deliver(self, decoders: &[Decoder], message: &[u8]) -> bool {
+        self.decoded_by(decoders)
+            && (message.first() != Some(&crate::detail::MESSAGE)
+                || decoders.iter().any(|decoder| decoder.detail))
+    }
+
     pub const fn wire(self) -> u8 {
         match self {
             Self::H264 => 0,

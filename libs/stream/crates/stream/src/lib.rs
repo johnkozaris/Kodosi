@@ -6,6 +6,8 @@ mod flow;
 mod frame;
 pub mod media;
 mod pace;
+#[cfg(feature = "host")]
+pub mod pipe;
 pub mod sound;
 pub mod viewer;
 

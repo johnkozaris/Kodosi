@@ -11,9 +11,11 @@ version.workspace = true
 doctest = false
 
 [features]
+host = ["dep:tokio"]
 sound = ["dep:opus1"]
 
 [dependencies]
+tokio = { version = "1.54.2", features = ["macros", "rt", "sync"], optional = true }
 bytes = { workspace = true }
 opus1 = { version = "=0.3.0", default-features = false, features = ["std", "heap"], optional = true }
 reed-solomon-simd = "3.1.0"

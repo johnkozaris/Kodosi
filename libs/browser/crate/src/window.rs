@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -12,6 +12,7 @@ use bytes::Bytes;
 use serde_json::json;
 use stream::{
     Ask, Decoder, Encoded, EncoderCommand, Flow, Format, FrameKind, HOPELESS, Pacer, Size, Viewing,
+    pipe::Connection,
     viewer::{self, Frame, MouseAction, MouseButton},
 };
 use tokio::sync::{Notify, mpsc, oneshot, watch};
@@ -53,7 +54,6 @@ static MENUS: AtomicU32 = AtomicU32::new(1);
 const COPY_SELECTION: u32 = 0;
 const COPY_LINK: u32 = 1;
 const BLANK: &str = "about:blank";
-static SEATS: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) const FIRST_SIZE: Size = Size {
     width: 1280,
@@ -176,27 +176,9 @@ pub struct Window {
 
 impl Window {
     pub async fn watch(&self, viewer: Viewer) -> Result<Pipe, Error> {
-        let (open, closed) = oneshot::channel();
-        let mailbox = Arc::new(Mailbox::default());
-        let id = viewer.id.clone();
-        let seat = SEATS.fetch_add(1, Ordering::Relaxed);
-        self.events
-            .send(Event::Join {
-                viewer,
-                seat,
-                open,
-                mailbox: Arc::clone(&mailbox),
-            })
-            .await
-            .map_err(|_| Error::Stopped)?;
-        Ok(Pipe {
-            runtime: tokio::runtime::Handle::current(),
-            viewer: id,
-            seat,
-            closed,
-            mailbox,
-            events: self.events.clone(),
-        })
+        let (pipe, join) = Pipe::new(viewer, self.events.clone());
+        self.events.send(join).await.map_err(|_| Error::Stopped)?;
+        Ok(pipe)
     }
 
     pub async fn page_file(&self, path: PathBuf) -> Option<String> {
@@ -290,12 +272,50 @@ impl Window {
 }
 
 pub struct Pipe {
-    runtime: tokio::runtime::Handle,
-    viewer: String,
-    seat: u64,
-    closed: oneshot::Receiver<()>,
+    connection: Connection<Event>,
     mailbox: Arc<Mailbox>,
-    events: mpsc::Sender<Event>,
+}
+
+impl Pipe {
+    fn new(viewer: Viewer, events: mpsc::Sender<Event>) -> (Self, Event) {
+        let (connection, open) = Connection::new(&viewer, events, |viewer, seat| Event::Leave {
+            viewer,
+            seat,
+        });
+        let mailbox = Arc::default();
+        let join = Event::Join {
+            viewer,
+            seat: connection.seat(),
+            open,
+            mailbox: Arc::clone(&mailbox),
+        };
+        (
+            Self {
+                connection,
+                mailbox,
+            },
+            join,
+        )
+    }
+
+    pub async fn send(&self, message: &[u8]) -> Result<(), Error> {
+        let message = viewer::from_json(message).ok_or(Error::Malformed)?;
+        self.connection
+            .send(|viewer, seat| Event::Message {
+                viewer,
+                seat,
+                message,
+            })
+            .await
+            .map_err(|_| Error::Stopped)
+    }
+
+    pub async fn receive(&mut self) -> Option<Bytes> {
+        let mailbox = &self.mailbox;
+        self.connection
+            .receive(&mailbox.ready, || mailbox.next())
+            .await
+    }
 }
 
 #[derive(Default)]
@@ -421,52 +441,6 @@ impl Mailbox {
     }
 }
 
-impl Pipe {
-    pub async fn send(&self, message: &[u8]) -> Result<(), Error> {
-        let message = ToWindow::decode(message).map_err(|_| Error::Malformed)?;
-        self.events
-            .send(Event::Message {
-                viewer: self.viewer.clone(),
-                seat: self.seat,
-                message,
-            })
-            .await
-            .map_err(|_| Error::Stopped)
-    }
-
-    pub async fn receive(&mut self) -> Option<Bytes> {
-        loop {
-            if !matches!(
-                self.closed.try_recv(),
-                Err(oneshot::error::TryRecvError::Empty)
-            ) {
-                return None;
-            }
-            if let Some(message) = self.mailbox.next() {
-                return Some(message);
-            }
-            tokio::select! {
-                () = self.mailbox.ready.notified() => {}
-                _ = &mut self.closed => return None,
-            }
-        }
-    }
-}
-
-impl Drop for Pipe {
-    fn drop(&mut self) {
-        let leave = Event::Leave {
-            viewer: std::mem::take(&mut self.viewer),
-            seat: self.seat,
-        };
-        if let Err(mpsc::error::TrySendError::Full(leave)) = self.events.try_send(leave) {
-            let events = self.events.clone();
-            self.runtime
-                .spawn(async move { drop(events.send(leave).await) });
-        }
-    }
-}
-
 pub(crate) fn open(
     engine: Arc<Engine>,
     address: &str,
@@ -532,12 +506,7 @@ impl Seat {
     }
 
     fn send(&self, codec: stream::Codec, message: Bytes) -> bool {
-        if message.first() == Some(&stream::detail::MESSAGE)
-            && !self.decoders.iter().any(|d| d.detail)
-        {
-            return false;
-        }
-        codec.decoded_by(&self.decoders) && self.mailbox.picture(message)
+        codec.can_deliver(&self.decoders, &message) && self.mailbox.picture(message)
     }
 
     fn viewing(&self) -> Option<Viewing<'_>> {
@@ -2510,30 +2479,15 @@ mod tests {
     }
 
     async fn join_from(live: &mut Live, id: &str, person: &str, local: bool) -> Pipe {
-        let (open, closed) = oneshot::channel();
-        let mailbox = Arc::new(Mailbox::default());
         let viewer = Viewer {
             id: id.to_owned(),
             person: person.to_owned(),
             name: person.to_owned(),
             local,
         };
-        let seat = SEATS.fetch_add(1, Ordering::Relaxed);
-        live.handle(Event::Join {
-            viewer,
-            seat,
-            open,
-            mailbox: Arc::clone(&mailbox),
-        })
-        .await;
-        Pipe {
-            runtime: tokio::runtime::Handle::current(),
-            viewer: id.to_owned(),
-            seat,
-            closed,
-            mailbox,
-            events: mpsc::channel(1).0,
-        }
+        let (pipe, join) = Pipe::new(viewer, mpsc::channel(1).0);
+        live.handle(join).await;
+        pipe
     }
 
     fn newest(pipe: &Pipe) -> Option<State> {
@@ -2775,8 +2729,8 @@ mod tests {
         open_chooser(&mut live, 1, true).await;
         let id = newest(&phone).unwrap().chooser.unwrap().id;
         live.handle(Event::Leave {
-            viewer: phone.viewer.clone(),
-            seat: phone.seat,
+            viewer: phone.connection.viewer().to_owned(),
+            seat: phone.connection.seat(),
         })
         .await;
         let resume = || ToWindow::Watch {
@@ -2811,13 +2765,13 @@ mod tests {
         let size = live.seats["phone"].size;
         live.handle(Event::Message {
             viewer: "phone".to_owned(),
-            seat: old.seat,
+            seat: old.connection.seat(),
             message: ToWindow::Size {
                 size: view(1024, 768),
             },
         })
         .await;
-        assert_eq!(live.seats["phone"].number, current.seat);
+        assert_eq!(live.seats["phone"].number, current.connection.seat());
         assert_eq!(live.seats["phone"].size, size);
     }
 
@@ -2917,7 +2871,10 @@ mod tests {
     }
 
     fn listen(live: &mut Live, pipe: &Pipe, selection: u32, stream: Option<u32>) {
-        live.message(&pipe.viewer, ToWindow::Listen { selection, stream });
+        live.message(
+            pipe.connection.viewer(),
+            ToWindow::Listen { selection, stream },
+        );
     }
 
     fn heard(pipe: &Pipe) -> Vec<(u32, u32)> {
@@ -3390,7 +3347,7 @@ mod tests {
         live.publish_motion();
         live.handle(Event::Leave {
             viewer: "bob".into(),
-            seat: bob.seat,
+            seat: bob.connection.seat(),
         })
         .await;
         live.tick();
@@ -3530,7 +3487,7 @@ mod tests {
                 "leave" => {
                     live.handle(Event::Leave {
                         viewer: "phone".to_owned(),
-                        seat: phone.seat,
+                        seat: phone.connection.seat(),
                     })
                     .await;
                 }
@@ -3906,7 +3863,7 @@ mod tests {
         live.handle(key_frame()).await;
         assert_eq!(pictures(&mut phone), [(1, KEY)]);
         live.handle(Event::Message {
-            seat: phone.seat,
+            seat: phone.connection.seat(),
             viewer: "phone".to_owned(),
             message: ToWindow::Lost { frame: 1 },
         })

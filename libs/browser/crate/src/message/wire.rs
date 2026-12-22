@@ -109,15 +109,6 @@ pub(crate) enum ToViewer {
     Motion { motion: Vec<Pointer> },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Malformed;
-
-impl ToWindow {
-    pub(crate) fn decode(message: &[u8]) -> Result<Self, Malformed> {
-        viewer::from_json(message).ok_or(Malformed)
-    }
-}
-
 impl ToViewer {
     pub(crate) fn encode(&self) -> Bytes {
         viewer::json(self)
