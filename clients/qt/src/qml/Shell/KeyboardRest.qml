@@ -9,6 +9,7 @@ Item {
     readonly property bool unseen: !!holder && !holder.visible
     property Item hidden: null
 
+    /// Nobody took the keyboard.
     signal rested
 
     function rest(): void {
@@ -18,7 +19,12 @@ Item {
         forceActiveFocus();
         // A parent that takes the keyboard would hand it straight back.
         hidden.focus = false;
-        rested();
+        // What shows itself in the same moment asks for the keyboard later in this turn, and goes first.
+        Qt.callLater(offer);
+    }
+    function offer(): void {
+        if (activeFocus)
+            rested();
     }
 
     // A menu hides before it gives the keyboard back itself.

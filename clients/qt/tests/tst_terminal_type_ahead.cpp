@@ -2,8 +2,13 @@
 
 #include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <QQmlComponent>
+#include <QQuickItem>
+#include <QQuickView>
 #include <QTest>
 #include <QWindow>
+
+#include <memory>
 
 namespace {
 
@@ -127,6 +132,40 @@ private slots:
         QCoreApplication::sendPostedEvents(&typeAhead, QEvent::MetaCall);
         QVERIFY(window.typed.isEmpty());
         QCOMPARE(other.typed, QStringLiteral("other"));
+    }
+    void aBoxThatOpensGetsTheKeyboardAndNotTheSessionBesideIt()
+    {
+        QQuickView view;
+        QQmlComponent scene(view.engine());
+        scene.setData(R"(
+            import QtQuick
+            Item {
+                function open() { key.visible = false; box.visible = true }
+                function close() { box.visible = false; key.visible = true }
+                Item { id: key; objectName: "key" }
+                TextInput { id: session; objectName: "session" }
+                TextInput {
+                    id: box
+                    objectName: "box"
+                    visible: false
+                    onVisibleChanged: if (visible) Qt.callLater(box.forceActiveFocus)
+                }
+                KeyboardRest { onRested: Qt.callLater(session.forceActiveFocus) }
+            })", QUrl::fromLocalFile(QStringLiteral(KODOSI_SHELL_QML "/Scene.qml")));
+        const std::unique_ptr<QObject> made(scene.create());
+        auto* root = qobject_cast<QQuickItem*>(made.get());
+        QVERIFY2(root, qPrintable(scene.errorString()));
+        root->setParentItem(view.contentItem());
+        const auto after = [root](const char* step) {
+            QMetaObject::invokeMethod(root, step);
+            for (int turn = 0; turn < 5; ++turn)
+                QCoreApplication::sendPostedEvents();
+        };
+        root->findChild<QQuickItem*>(QStringLiteral("key"))->forceActiveFocus();
+        after("open");
+        QCOMPARE(view.activeFocusItem()->objectName(), QStringLiteral("box"));
+        after("close");
+        QCOMPARE(view.activeFocusItem()->objectName(), QStringLiteral("session"));
     }
 };
 
