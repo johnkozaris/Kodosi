@@ -140,9 +140,15 @@ def object_after(text: str, start: int) -> str:
     raise ValueError(f"no end of the object at {start}")
 
 
-def compare_words(path: Path, tables: dict[str, dict[str, str]]) -> None:
-    english = tables.pop("en")
-    for language, table in tables.items():
+def compare_words(path: Path, tables: dict[str, dict[str, str]], chinese: str) -> None:
+    expected = {"en", *(chinese if tag == "zh-Hans" else tag for tag in LANGUAGES)}
+    for language in sorted(expected - tables.keys()):
+        report(path, f"missing {language} translations")
+    if "en" not in tables:
+        return
+    english = tables["en"]
+    for language in sorted(tables.keys() - {"en"}):
+        table = tables[language]
         for key in sorted(english.keys() - table.keys()):
             report(path, f"no {language} words for {key}")
         for key in sorted(table.keys() & english.keys()):
@@ -155,7 +161,7 @@ def check_sign_in() -> None:
     code = login.read_text(encoding="utf-8")
     custom = object_after(code, code.index(".withCustomTranslations(") + 1)
     starts = {m.group(1).strip('"'): m.start() for m in re.finditer(r'^    ("?[\w-]+"?): \{', custom, re.M)}
-    compare_words(login, {tag: object_entries(object_after(custom, start)) for tag, start in starts.items()})
+    compare_words(login, {tag: object_entries(object_after(custom, start)) for tag, start in starts.items()}, "zh-CN")
 
     account = ROOT / "server/sign-in/src/account/words.ts"
     tables = {}
@@ -163,10 +169,7 @@ def check_sign_in() -> None:
         code = path.read_text(encoding="utf-8")
         for m in re.finditer(r"^const (\w+)(?:: Table)? = \{", code, re.M):
             tables[m.group(1)] = object_entries(object_after(code, m.start()))
-    compare_words(account, {tag: table for tag, table in tables.items() if tag in ("en", "zh") or tag in LANGUAGES})
-    for language in ("de", "el", "es", "fr", "it", "ja", "ko", "zh"):
-        if language not in tables:
-            report(account.parent / "words", f"no {language}.ts")
+    compare_words(account, tables, "zh")
 
     folder = ROOT / "server/sign-in/src/email/messages"
     mails = {}
@@ -180,10 +183,7 @@ def check_sign_in() -> None:
         for key, value in table.items():
             if re.search(r"(?<!')'(?!')", value):
                 report(folder / f"messages_{language}.properties", f"{key} has a single apostrophe")
-    compare_words(folder / "messages_en.properties", mails)
-    for language in ("de", "el", "es", "fr", "it", "ja", "ko", "zh_CN"):
-        if language not in mails:
-            report(folder, f"no messages_{language}.properties")
+    compare_words(folder / "messages_en.properties", mails, "zh_CN")
 
 
 ANDROID_QUALIFIERS = {"zh-Hans": "b+zh+Hans"}
