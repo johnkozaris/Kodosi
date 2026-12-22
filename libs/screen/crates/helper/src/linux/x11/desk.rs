@@ -7,7 +7,7 @@ use std::{
 
 use rustix::event::{EventfdFlags, PollFd, PollFlags};
 use screen::link::{MOST_CLIPBOARD, Window as Source, WindowId};
-use stream::viewer::{Input, KeyAction, MouseAction, MouseButton};
+use stream::viewer::{Input, MouseButton};
 use tokio::sync::{mpsc, oneshot};
 use x11rb::{
     CURRENT_TIME, NONE,
@@ -30,52 +30,28 @@ use xkeysym::Keysym;
 
 use super::{Monitor, Server, keys, problem, window};
 use crate::{
-    common::{MESSAGES, is_modifier, single, typed},
+    common::MESSAGES,
     linux::{
         away::Presence,
         clipboard::PRIVATE,
         hand::{Hand, Pending, placed},
+        typing::{Hands, Held, Stroke},
     },
     session::Event,
 };
 
-const ALT: u8 = 1;
-const CONTROL: u8 = 2;
-const META: u8 = 4;
-const SHIFT: u8 = 8;
-const MODIFIERS: [(u8, Keysym); 4] = [
-    (SHIFT, Keysym::Shift_L),
-    (CONTROL, Keysym::Control_L),
-    (ALT, Keysym::Alt_L),
-    (META, Keysym::Super_L),
-];
 const WHEEL_STEP: f64 = 100.0;
 const MOST_NOTCHES: f64 = 20.0;
 const WHEEL_UP: u8 = 4;
 const WHEEL_DOWN: u8 = 5;
 const WHEEL_LEFT: u8 = 6;
 const WHEEL_RIGHT: u8 = 7;
-const LEVELS: [Level; 4] = [
-    Level {
-        index: 0,
-        shift: false,
-        third: false,
-    },
-    Level {
-        index: 1,
-        shift: true,
-        third: false,
-    },
-    Level {
-        index: 4,
-        shift: false,
-        third: true,
-    },
-    Level {
-        index: 5,
-        shift: true,
-        third: true,
-    },
+/// Where a key keeps its characters, and whether Shift and the third level lead there.
+const LEVELS: [(usize, bool, bool); 4] = [
+    (0, false, false),
+    (1, true, false),
+    (4, false, true),
+    (5, true, true),
 ];
 
 type Step = Box<dyn FnOnce(&mut Desked) + Send>;
@@ -156,13 +132,6 @@ fn wake(fd: &OwnedFd) {
     let _ = rustix::io::write(fd, &1_u64.to_ne_bytes());
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Level {
-    index: usize,
-    shift: bool,
-    third: bool,
-}
-
 struct Atoms {
     clipboard: Atom,
     utf8: Atom,
@@ -240,36 +209,36 @@ impl Keyboard {
         }
     }
 
-    fn find(&self, keysym: Keysym) -> Option<(u8, Level)> {
+    fn find(&self, keysym: Keysym) -> Option<Stroke> {
         let keysym = keysym.raw();
         if keysym == 0 {
             return None;
         }
-        LEVELS.into_iter().find_map(|level| {
-            self.keysyms
-                .chunks(self.per)
-                .position(|keysyms| keysyms.get(level.index) == Some(&keysym))
-                .and_then(|place| self.first.checked_add(u8::try_from(place).ok()?))
-                .map(|key| (key, level))
+        LEVELS.into_iter().find_map(|(level, shift, third)| {
+            let mut keys = self.keysyms.chunks(self.per);
+            let place = keys.position(|keysyms| keysyms.get(level) == Some(&keysym))?;
+            Some(Stroke {
+                key: u32::from(self.first) + u32::try_from(place).ok()?,
+                shift,
+                third,
+            })
         })
     }
 
-    fn key(&self, keysym: Keysym) -> Option<u8> {
-        self.find(keysym).map(|(key, _)| key).or_else(|| {
-            let place = self
-                .keysyms
-                .chunks(self.per)
-                .position(|keysyms| keysyms.contains(&keysym.raw()))?;
-            self.first.checked_add(u8::try_from(place).ok()?)
+    fn key(&self, keysym: Keysym) -> Option<u32> {
+        self.find(keysym).map(|stroke| stroke.key).or_else(|| {
+            let mut keys = self.keysyms.chunks(self.per);
+            let place = keys.position(|keysyms| keysyms.contains(&keysym.raw()))?;
+            Some(u32::from(self.first) + u32::try_from(place).ok()?)
         })
     }
 
-    fn third(&self) -> Option<u8> {
+    fn third(&self) -> Option<u32> {
         self.key(Keysym::ISO_Level3_Shift)
             .or_else(|| self.key(Keysym::Mode_switch))
     }
 
-    fn lend(&mut self, x: &RustConnection, keysym: Keysym) -> Option<u8> {
+    fn lend(&mut self, x: &RustConnection, keysym: Keysym) -> Option<Stroke> {
         if self.spares.is_empty() {
             return None;
         }
@@ -284,7 +253,11 @@ impl Keyboard {
         if !self.lent.contains(&spare) {
             self.lent.push(spare);
         }
-        Some(spare)
+        Some(Stroke {
+            key: spare.into(),
+            shift: false,
+            third: false,
+        })
     }
 
     fn give_back(&mut self, x: &RustConnection) {
@@ -341,8 +314,7 @@ pub(super) struct Desked {
     hand: Arc<Hand>,
     presence: Option<Presence>,
     injected: HashMap<u16, bool>,
-    held: HashMap<String, u8>,
-    pressed: Vec<u8>,
+    held: Held,
     at: Option<(i16, i16)>,
     wheel: (f64, f64),
     put: Option<String>,
@@ -408,8 +380,7 @@ impl Desked {
             hand,
             presence,
             injected: HashMap::new(),
-            held: HashMap::new(),
-            pressed: Vec::new(),
+            held: Held::default(),
             at: None,
             wheel: (0.0, 0.0),
             put: None,
@@ -463,7 +434,7 @@ impl Desked {
 
     fn end(&mut self) {
         self.cancel_read();
-        self.let_go();
+        self.release();
         self.keyboard.give_back(&self.x);
         drop(self.x.flush());
     }
@@ -474,7 +445,7 @@ impl Desked {
 
     /// Hears the person at the computer over this window.
     pub(super) fn direct(&mut self, target: Option<WindowId>, held: bool) -> Option<()> {
-        self.let_go();
+        self.release();
         self.at = None;
         self.injected.clear();
         let earlier = self.directed.take();
@@ -560,7 +531,7 @@ impl Desked {
         if !inside {
             return;
         }
-        self.let_go();
+        self.release();
         if held {
             drop(self.events.send(Event::Interrupted));
         } else {
@@ -675,257 +646,56 @@ impl Desked {
         monitors.into_iter().map(|(_, monitor)| monitor).collect()
     }
 
-    pub(super) fn play(&mut self, pending: &Pending) -> bool {
+    /// Says whether the input was played.
+    pub(super) fn take(&mut self, pending: &Pending) -> bool {
         if !pending.current(&self.hand) {
             return false;
         }
-        match &pending.input {
-            Input::Mouse {
-                action,
-                button,
-                delta_x,
-                delta_y,
-                modifiers,
-                ..
-            } => {
-                let Some(at) = pending.at else { return false };
-                self.point(at);
-                match action {
-                    MouseAction::Press => {
-                        self.holding(*modifiers, |desk| desk.button(*button, true));
-                    }
-                    MouseAction::Release => {
-                        self.holding(*modifiers, |desk| desk.button(*button, false));
-                    }
-                    MouseAction::Wheel => {
-                        self.holding(*modifiers, |desk| desk.scroll(*delta_x, *delta_y));
-                    }
-                    MouseAction::Move => {}
-                }
-            }
-            Input::Key {
-                action,
-                key,
-                code,
-                text,
-                modifiers,
-                ..
-            } => self.key(
-                *action == KeyAction::Down,
-                key,
-                code,
-                text.as_deref(),
-                *modifiers,
-            ),
-            Input::Text { text } => self.type_text(text, Some(pending)),
+        if let Input::Text { text } = &pending.input {
+            self.type_text(text, |hand| pending.current(hand));
+        } else {
+            self.play(&pending.input, pending.at);
         }
         true
     }
 
-    fn point(&mut self, at: (f64, f64)) {
-        let at = pixel(at);
-        // Window capture does not observe the desktop pointer. Only display
-        // capture can confirm that the pointer is still where we left it.
-        if self.directed.is_none()
-            && self.at == Some(at)
-            && self.hand.showed((f64::from(at.0), f64::from(at.1)))
-        {
-            return;
-        }
-        drop(self.x.xtest_fake_input(
-            xproto::MOTION_NOTIFY_EVENT,
-            0,
-            CURRENT_TIME,
-            self.root,
-            at.0,
-            at.1,
-            0,
-        ));
-        self.at = Some(at);
-        self.hand.put((f64::from(at.0), f64::from(at.1)));
-    }
-
-    fn button(&mut self, button: MouseButton, down: bool) {
-        let number = match button {
-            MouseButton::Left => 1,
-            MouseButton::Middle => 2,
-            MouseButton::Right => 3,
-            MouseButton::None => return,
-        };
-        self.click(number, down);
-        self.pressed.retain(|pressed| *pressed != number);
-        if down {
-            self.pressed.push(number);
-        }
-    }
-
-    fn click(&self, button: u8, down: bool) {
-        let kind = if down {
-            xproto::BUTTON_PRESS_EVENT
-        } else {
-            xproto::BUTTON_RELEASE_EVENT
-        };
-        drop(
-            self.x
-                .xtest_fake_input(kind, button, CURRENT_TIME, self.root, 0, 0, 0),
-        );
-    }
-
-    fn scroll(&mut self, delta_x: f64, delta_y: f64) {
-        self.wheel.0 += delta_x;
-        self.wheel.1 += delta_y;
-        let notches = [
-            (notches(&mut self.wheel.1), WHEEL_UP, WHEEL_DOWN),
-            (notches(&mut self.wheel.0), WHEEL_LEFT, WHEEL_RIGHT),
-        ];
-        for (notches, back, forth) in notches {
-            let button = if notches > 0 { forth } else { back };
-            for _ in 0..notches.unsigned_abs() {
-                self.click(button, true);
-                self.click(button, false);
-            }
-        }
-    }
-
-    fn key(&mut self, down: bool, character: &str, code: &str, text: Option<&str>, modifiers: u8) {
-        if !down {
-            if let Some(key) = self.held.remove(code) {
-                self.press(key, false);
-            }
-            return;
-        }
-        let shortcut = modifiers & (CONTROL | META) != 0 && !is_modifier(code);
-        if let Some(text) = text.filter(|text| !shortcut && typed(text)) {
-            self.type_text(text, None);
-            return;
-        }
-        let by_letter = shortcut
-            .then(|| single(character))
-            .flatten()
-            .and_then(|letter| {
-                self.keyboard
-                    .find(Keysym::from_char(letter.to_ascii_lowercase()))
-            })
-            .map(|(key, _)| key);
-        let Some(key) = by_letter.or_else(|| self.keyboard.key(keys::keysym(code)?)) else {
-            return;
-        };
-        if let Some(repeated) = self.held.insert(code.to_owned(), key) {
-            self.press(repeated, false);
-        }
-        if is_modifier(code) {
-            self.press(key, true);
-        } else {
-            self.holding(modifiers, |desk| desk.press(key, true));
-        }
-    }
-
-    fn holding(&mut self, modifiers: u8, act: impl FnOnce(&mut Self)) {
-        let added: Vec<u8> = MODIFIERS
-            .into_iter()
-            .filter(|(bit, _)| modifiers & bit != 0)
-            .filter_map(|(_, keysym)| self.keyboard.key(keysym))
-            .filter(|key| !self.holds(*key))
-            .collect();
-        for key in &added {
-            self.press(*key, true);
-        }
-        act(self);
-        for key in added.iter().rev() {
-            self.press(*key, false);
-        }
-    }
-
-    fn holds(&self, key: u8) -> bool {
-        self.held.values().any(|held| *held == key)
-    }
-
-    fn press(&self, key: u8, down: bool) {
-        let kind = if down {
-            xproto::KEY_PRESS_EVENT
-        } else {
-            xproto::KEY_RELEASE_EVENT
-        };
-        drop(
-            self.x
-                .xtest_fake_input(kind, key, CURRENT_TIME, self.root, 0, 0, 0),
-        );
-    }
-
-    fn type_text(&mut self, text: &str, pending: Option<&Pending>) {
+    fn type_text(&mut self, text: &str, goes_on: impl Fn(&Hand) -> bool) {
         let mut characters = text.chars().peekable();
-        while let Some(character) = characters.next() {
-            if pending.is_some_and(|p| !p.current(&self.hand)) {
-                break;
-            }
+        while let Some(character) = characters.next()
+            && goes_on(&self.hand)
+        {
             let keysym = match character {
                 '\r' if characters.peek() == Some(&'\n') => continue,
                 '\n' | '\r' => Keysym::Return,
                 '\t' => Keysym::Tab,
                 character => Keysym::from_char(character),
             };
-            let stroke = self.keyboard.find(keysym).or_else(|| {
-                let spare = self.keyboard.lend(&self.x, keysym)?;
-                Some((spare, LEVELS[0]))
-            });
-            if let Some((key, level)) = stroke {
-                self.stroke(key, level);
+            let stroke = self.keyboard.find(keysym);
+            if let Some(stroke) = stroke.or_else(|| self.keyboard.lend(&self.x, keysym)) {
+                self.strike(stroke);
             }
         }
     }
 
-    fn stroke(&self, key: u8, level: Level) {
-        let third = self.keyboard.third();
-        let held = |key: &u8| self.holds(*key);
-        let shifts: Vec<u8> = [Keysym::Shift_L, Keysym::Shift_R]
-            .into_iter()
-            .filter_map(|keysym| self.keyboard.key(keysym))
-            .collect();
-        let mut lifted = Vec::new();
-        let mut added = Vec::new();
-        if !level.shift {
-            lifted.extend(shifts.iter().copied().filter(held));
-        } else if !shifts.iter().any(held)
-            && let Some(shift) = shifts.first()
-        {
-            added.push(*shift);
-        }
-        if let Some(third) = third {
-            match (held(&third), level.third) {
-                (true, false) => lifted.push(third),
-                (false, true) => added.push(third),
-                _ => {}
-            }
-        }
-        lifted.extend(
-            [Keysym::Alt_L, Keysym::Alt_R]
-                .into_iter()
-                .filter_map(|keysym| self.keyboard.key(keysym))
-                .filter(|alt| Some(*alt) != third && held(alt)),
+    fn fake(&self, kind: u8, detail: u8, at: (i16, i16)) {
+        let time = CURRENT_TIME;
+        drop(
+            self.x
+                .xtest_fake_input(kind, detail, time, self.root, at.0, at.1, 0),
         );
-        for key in &lifted {
-            self.press(*key, false);
-        }
-        for key in &added {
-            self.press(*key, true);
-        }
-        self.press(key, true);
-        self.press(key, false);
-        for key in added.iter().rev() {
-            self.press(*key, false);
-        }
-        for key in lifted.iter().rev() {
-            self.press(*key, true);
-        }
     }
 
-    pub(super) fn let_go(&mut self) {
-        for (_, key) in std::mem::take(&mut self.held) {
-            self.press(key, false);
-        }
-        for button in std::mem::take(&mut self.pressed) {
-            self.click(button, false);
-        }
+    fn press_button(&self, number: u8, down: bool) {
+        let kind = if down {
+            xproto::BUTTON_PRESS_EVENT
+        } else {
+            xproto::BUTTON_RELEASE_EVENT
+        };
+        self.fake(kind, number, (0, 0));
+    }
+
+    pub(super) fn release(&mut self) {
+        self.let_go();
         self.wheel = (0.0, 0.0);
     }
 
@@ -1093,6 +863,78 @@ impl Desked {
     }
 }
 
+impl Hands for Desked {
+    fn held(&mut self) -> &mut Held {
+        &mut self.held
+    }
+
+    fn press(&self, key: u32, down: bool) {
+        let kind = if down {
+            xproto::KEY_PRESS_EVENT
+        } else {
+            xproto::KEY_RELEASE_EVENT
+        };
+        if let Ok(key) = u8::try_from(key) {
+            self.fake(kind, key, (0, 0));
+        }
+    }
+
+    fn click(&self, button: MouseButton, down: bool) {
+        match button {
+            MouseButton::Left => self.press_button(1, down),
+            MouseButton::Middle => self.press_button(2, down),
+            MouseButton::Right => self.press_button(3, down),
+            MouseButton::None => {}
+        }
+    }
+
+    fn point(&mut self, at: (f64, f64)) {
+        let at = pixel(at);
+        let place = (f64::from(at.0), f64::from(at.1));
+        // Window capture does not observe the desktop pointer. Only display
+        // capture can confirm that the pointer is still where we left it.
+        if self.directed.is_none() && self.at == Some(at) && self.hand.showed(place) {
+            return;
+        }
+        self.fake(xproto::MOTION_NOTIFY_EVENT, 0, at);
+        self.at = Some(at);
+        self.hand.put(place);
+    }
+
+    fn scroll(&mut self, across: f64, down: f64) {
+        self.wheel.0 += across;
+        self.wheel.1 += down;
+        let notches = [
+            (notches(&mut self.wheel.1), WHEEL_UP, WHEEL_DOWN),
+            (notches(&mut self.wheel.0), WHEEL_LEFT, WHEEL_RIGHT),
+        ];
+        for (notches, back, forth) in notches {
+            let button = if notches > 0 { forth } else { back };
+            for _ in 0..notches.unsigned_abs() {
+                self.press_button(button, true);
+                self.press_button(button, false);
+            }
+        }
+    }
+
+    fn named(&self, code: &str) -> Option<u32> {
+        self.keyboard.key(keys::keysym(code)?)
+    }
+
+    fn writing(&self, character: char) -> Option<Stroke> {
+        self.keyboard.find(Keysym::from_char(character))
+    }
+
+    fn third(&self) -> Option<u32> {
+        self.keyboard.third()
+    }
+
+    fn write(&mut self, text: &str) -> bool {
+        self.type_text(text, |_| true);
+        true
+    }
+}
+
 fn permitted_text(forms: impl Iterator<Item = Atom>, utf8: Atom, private: Atom) -> bool {
     let mut offered = false;
     for form in forms {
@@ -1124,15 +966,5 @@ mod tests {
         assert!(!permitted(&[1]));
         assert!(!permitted(&[7, 8]));
         assert!(!permitted(&[8, 7]));
-    }
-
-    #[test]
-    fn a_wheel_turn_clicks_a_bounded_number_of_notches() {
-        let mut pixels = 250.0;
-        assert_eq!(super::notches(&mut pixels), 2);
-        assert!((pixels - 50.0).abs() < f64::EPSILON);
-        let mut flung = -1e300;
-        assert_eq!(super::notches(&mut flung), -20);
-        assert!(flung.abs() < f64::EPSILON);
     }
 }

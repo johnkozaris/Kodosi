@@ -3,13 +3,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use stream::viewer::{Input, Pressed};
+use stream::viewer::{
+    Input, Pressed,
+    modifier::{CONTROL, META},
+};
 
 use super::Live;
 use crate::link::{ToHelper, WindowId};
-
-const CONTROL: u8 = 2;
-const META: u8 = 4;
 
 // A tap can finish before the previous writer drains. Only finish that
 // gesture; a second action needs the new writer's first acknowledged frame.

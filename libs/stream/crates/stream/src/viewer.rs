@@ -292,6 +292,14 @@ pub fn from_json<T: DeserializeOwned>(message: &[u8]) -> Option<T> {
     }
 }
 
+/// The bits of `modifiers` in an input.
+pub mod modifier {
+    pub const ALT: u8 = 1;
+    pub const CONTROL: u8 = 2;
+    pub const META: u8 = 4;
+    pub const SHIFT: u8 = 8;
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",

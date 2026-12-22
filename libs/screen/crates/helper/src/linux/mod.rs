@@ -5,9 +5,9 @@ mod frames;
 mod hand;
 mod input;
 mod keymap;
-mod keys;
 mod notice;
 mod portal;
+mod typing;
 mod wayland;
 mod x11;
 

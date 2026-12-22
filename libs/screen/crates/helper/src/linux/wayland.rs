@@ -14,7 +14,7 @@ use super::{
     capture::{Video, Wanted},
     clipboard::Clipboard,
     hand::{Hand, Pending, placed},
-    input::{Hands, Placed},
+    input::{Placed, Player},
     notice::Tray,
     portal::{self, Awake, Grant, Portal, Problem, Shared},
 };
@@ -110,7 +110,7 @@ enum Sharing {
 
 struct Linked {
     video: Video,
-    hands: Option<Hands>,
+    hands: Option<Player>,
     clipboard: Option<Clipboard>,
     closing: Option<Closing>,
     desktop: portal::Desktop,
@@ -387,7 +387,7 @@ async fn link(
     let closed = desktop.closing().await.ok()?;
     let hands = if desktop.input {
         let eis = desktop.eis().await.ok();
-        eis.map(|eis| Hands::start(eis, hand, steps))
+        eis.map(|eis| Player::start(eis, hand, steps))
     } else {
         None
     };

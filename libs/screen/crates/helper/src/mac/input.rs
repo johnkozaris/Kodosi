@@ -6,16 +6,18 @@ use objc2_core_graphics::{
     CGEventType, CGMouseButton, CGScrollEventUnit,
 };
 use screen::link::WindowId;
-use stream::viewer::{Input, KeyAction, MouseAction, MouseButton};
+use stream::viewer::{
+    Input, KeyAction, MouseAction, MouseButton,
+    modifier::{ALT, CONTROL, META, SHIFT},
+};
 
-use super::{hand, keys, layout, sources};
-use crate::common::{is_modifier, single};
+use super::{hand, layout, sources};
+use crate::{
+    common::{is_modifier, single},
+    keys,
+};
 
 const TEXT_CHUNK: usize = 20;
-const ALT: u8 = 1;
-const CONTROL: u8 = 2;
-const META: u8 = 4;
-const SHIFT: u8 = 8;
 
 pub(super) struct Hands {
     pub(super) window: Option<WindowId>,
@@ -172,7 +174,7 @@ impl Hands {
             let key = shortcut
                 .then(|| single(character).and_then(layout::key_for))
                 .flatten()
-                .or_else(|| keys::virtual_key(code));
+                .or_else(|| keys::key(code));
             if let Some(key) = key {
                 self.keys.insert(code.to_owned(), key);
             }

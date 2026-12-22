@@ -207,7 +207,7 @@ impl Desktop for X11 {
         let held = self.held;
         self.desk
             .tell(move |desk| {
-                desk.let_go();
+                desk.release();
                 if held.is_none() {
                     desk.direct(None, false);
                 }
@@ -252,19 +252,19 @@ impl Desktop for X11 {
     ) -> bool {
         let pending = Pending::new(input, at, &capture.frames);
         if capture.window.is_some() {
-            return self.desk.ask(move |desk| desk.play(&pending)).await == Some(true);
+            return self.desk.ask(move |desk| desk.take(&pending)).await == Some(true);
         }
         // A long text must not keep the session from hearing that it has to stop.
         self.desk
             .tell(move |desk| {
-                desk.play(&pending);
+                desk.take(&pending);
             })
             .await;
         true
     }
 
     async fn let_go(&mut self, _: &mut Capture) {
-        self.desk.tell(|desk| desk.let_go()).await;
+        self.desk.tell(|desk| desk.release()).await;
     }
 
     async fn listen(&mut self, _: bool, target: Option<WindowId>) {

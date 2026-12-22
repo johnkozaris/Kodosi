@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     io,
     os::{
         fd::{AsFd as _, OwnedFd},
@@ -13,44 +12,30 @@ use reis::{
     ei,
     event::{Connection, Device, DeviceCapability, EiEvent},
 };
-use stream::viewer::{Input, KeyAction, MouseAction, MouseButton};
+use stream::viewer::{Input, MouseButton};
 use tokio::{io::Interest, sync::mpsc};
 
 use super::{
     hand::{Hand, Pending},
-    keymap::{Keymap, Stroke},
-    keys,
+    keymap::Keymap,
+    typing::{Hands, Held, Stroke},
     wayland::Steps,
 };
-use crate::common::{MESSAGES, is_modifier, single, typed};
+use crate::{common::MESSAGES, keys};
 
 const LEFT_BUTTON: u32 = 0x110;
 const RIGHT_BUTTON: u32 = 0x111;
 const MIDDLE_BUTTON: u32 = 0x112;
-const ALT: u8 = 1;
-const CONTROL: u8 = 2;
-const META: u8 = 4;
-const SHIFT: u8 = 8;
 // ei_text.utf8 counts the terminating NUL in its 255-byte limit.
 const TEXT_BYTES: usize = 254;
-const MODIFIERS: [(u8, [u32; 2]); 4] = [
-    (SHIFT, [keys::LEFT_SHIFT, keys::RIGHT_SHIFT]),
-    (CONTROL, [keys::LEFT_CONTROL, keys::RIGHT_CONTROL]),
-    (ALT, [keys::LEFT_ALT, keys::RIGHT_ALT]),
-    (META, [keys::LEFT_META, keys::RIGHT_META]),
-];
 
-enum Order {
-    Play(Pending),
-    LetGo,
-}
-
-pub(super) struct Hands {
-    orders: mpsc::Sender<Order>,
+/// The way to the worker that plays input over libei. Without input it lets go of everything.
+pub(super) struct Player {
+    orders: mpsc::Sender<Option<Pending>>,
     task: tokio::task::JoinHandle<()>,
 }
 
-impl Hands {
+impl Player {
     pub(super) fn start(eis: OwnedFd, hand: Arc<Hand>, desktop: Steps) -> Self {
         let (orders, taken) = mpsc::channel(MESSAGES);
         Self {
@@ -60,21 +45,26 @@ impl Hands {
     }
 
     pub(super) async fn play(&self, pending: Pending) {
-        drop(self.orders.send(Order::Play(pending)).await);
+        drop(self.orders.send(Some(pending)).await);
     }
 
     pub(super) async fn let_go(&self) {
-        drop(self.orders.send(Order::LetGo).await);
+        drop(self.orders.send(None).await);
     }
 }
 
-impl Drop for Hands {
+impl Drop for Player {
     fn drop(&mut self) {
         self.task.abort();
     }
 }
 
-async fn run(eis: OwnedFd, mut taken: mpsc::Receiver<Order>, hand: Arc<Hand>, desktop: Steps) {
+async fn run(
+    eis: OwnedFd,
+    mut taken: mpsc::Receiver<Option<Pending>>,
+    hand: Arc<Hand>,
+    desktop: Steps,
+) {
     let Ok(context) = ei::Context::new(UnixStream::from(eis)) else {
         return;
     };
@@ -99,11 +89,14 @@ async fn run(eis: OwnedFd, mut taken: mpsc::Receiver<Order>, hand: Arc<Hand>, de
                 _ => return,
             },
             order = taken.recv() => match order {
-                Some(Order::Play(pending)) => {
+                Some(Some(pending)) => {
                     if !pending.current(&hands.hand) { continue; }
-                    if !hands.play(pending, &socket).await { return; }
+                    if !hands.take(pending, &socket).await { return; }
                 }
-                Some(Order::LetGo) => hands.let_go(),
+                Some(None) => {
+                    hands.let_go();
+                    hands.at = None;
+                }
                 None => return,
             },
         }
@@ -134,8 +127,7 @@ struct Played {
     devices: Vec<Device>,
     keymap: Option<Keymap>,
     at: Option<(f32, f32)>,
-    held: HashMap<String, u32>,
-    pressed: MouseButton,
+    held: Held,
 }
 
 impl Played {
@@ -148,8 +140,7 @@ impl Played {
             devices: Vec::new(),
             keymap: None,
             at: None,
-            held: HashMap::new(),
-            pressed: MouseButton::None,
+            held: Held::default(),
         }
     }
 
@@ -203,72 +194,23 @@ impl Played {
         }
     }
 
-    async fn play(&mut self, pending: Pending, socket: &tokio::net::UnixStream) -> bool {
-        match &pending.input {
-            Input::Mouse {
-                action,
-                button,
-                delta_x,
-                delta_y,
-                modifiers,
-                ..
-            } => {
-                if let Some((x, y)) = pending.at {
-                    self.point(x, y);
-                }
-                match action {
-                    MouseAction::Press => {
-                        self.pressed = *button;
-                        self.holding(*modifiers, |hands| hands.button(*button, true));
-                    }
-                    MouseAction::Release => {
-                        self.pressed = MouseButton::None;
-                        self.holding(*modifiers, |hands| hands.button(*button, false));
-                    }
-                    MouseAction::Wheel => {
-                        self.holding(*modifiers, |hands| hands.scroll(*delta_x, *delta_y));
-                    }
-                    MouseAction::Move => {}
-                }
+    /// Says whether the line to the desktop is still there.
+    async fn take(&mut self, pending: Pending, socket: &tokio::net::UnixStream) -> bool {
+        let Input::Text { text } = &pending.input else {
+            self.play(&pending.input, pending.at);
+            return true;
+        };
+        // A long insertion must not keep the session from processing Stop.
+        for part in text_parts(text) {
+            if !pending.current(&self.hand) {
+                break;
             }
-            Input::Key {
-                action,
-                key,
-                code,
-                text,
-                modifiers,
-                ..
-            } => self.key(
-                *action == KeyAction::Down,
-                key,
-                code,
-                text.as_deref(),
-                *modifiers,
-            ),
-            Input::Text { text } => {
-                // A long insertion must not keep the session from processing Stop.
-                let mut parts = text_parts(text).peekable();
-                while let Some(part) = parts.next() {
-                    if !pending.current(&self.hand) {
-                        break;
-                    }
-                    self.type_text(part);
-                    if parts.peek().is_some() && !sent(&self.connection, socket).await {
-                        return false;
-                    }
-                }
+            self.write(part);
+            if !sent(&self.connection, socket).await {
+                return false;
             }
         }
         true
-    }
-
-    fn let_go(&mut self) {
-        let button = std::mem::take(&mut self.pressed);
-        self.button(button, false);
-        for (_, key) in std::mem::take(&mut self.held) {
-            self.press(key, false);
-        }
-        self.at = None;
     }
 
     fn device(&self, capability: DeviceCapability) -> Option<&Device> {
@@ -280,8 +222,50 @@ impl Played {
     fn frame(&self, device: &Device) {
         device.device().frame(self.connection.serial(), now());
     }
+}
 
-    fn point(&mut self, x: f64, y: f64) {
+impl Hands for Played {
+    fn held(&mut self) -> &mut Held {
+        &mut self.held
+    }
+
+    fn press(&self, key: u32, down: bool) {
+        let Some(device) = self.device(DeviceCapability::Keyboard) else {
+            return;
+        };
+        if let Some(keyboard) = device.interface::<ei::Keyboard>() {
+            let state = if down {
+                ei::keyboard::KeyState::Press
+            } else {
+                ei::keyboard::KeyState::Released
+            };
+            keyboard.key(key, state);
+            self.frame(device);
+        }
+    }
+
+    fn click(&self, button: MouseButton, down: bool) {
+        let code = match button {
+            MouseButton::Left => LEFT_BUTTON,
+            MouseButton::Right => RIGHT_BUTTON,
+            MouseButton::Middle => MIDDLE_BUTTON,
+            MouseButton::None => return,
+        };
+        let Some(device) = self.device(DeviceCapability::Button) else {
+            return;
+        };
+        if let Some(buttons) = device.interface::<ei::Button>() {
+            let state = if down {
+                ei::button::ButtonState::Press
+            } else {
+                ei::button::ButtonState::Released
+            };
+            buttons.button(code, state);
+            self.frame(device);
+        }
+    }
+
+    fn point(&mut self, (x, y): (f64, f64)) {
         let at = (x as f32, y as f32);
         if self.at == Some(at) && self.hand.showed((x, y)) {
             return;
@@ -305,113 +289,30 @@ impl Played {
         }
     }
 
-    fn button(&self, button: MouseButton, down: bool) {
-        let code = match button {
-            MouseButton::Left => LEFT_BUTTON,
-            MouseButton::Right => RIGHT_BUTTON,
-            MouseButton::Middle => MIDDLE_BUTTON,
-            MouseButton::None => return,
-        };
-        let Some(device) = self.device(DeviceCapability::Button) else {
-            return;
-        };
-        if let Some(buttons) = device.interface::<ei::Button>() {
-            buttons.button(
-                code,
-                if down {
-                    ei::button::ButtonState::Press
-                } else {
-                    ei::button::ButtonState::Released
-                },
-            );
-            self.frame(device);
-        }
-    }
-
-    fn scroll(&self, delta_x: f64, delta_y: f64) {
+    fn scroll(&mut self, across: f64, down: f64) {
         let Some(device) = self.device(DeviceCapability::Scroll) else {
             return;
         };
         if let Some(scroll) = device.interface::<ei::Scroll>() {
-            scroll.scroll(delta_x as f32, delta_y as f32);
+            scroll.scroll(across as f32, down as f32);
             self.frame(device);
         }
     }
 
-    fn key(&mut self, down: bool, character: &str, code: &str, text: Option<&str>, modifiers: u8) {
-        let shortcut = modifiers & (CONTROL | META) != 0 && !is_modifier(code);
-        if !down {
-            if let Some(key) = self.held.remove(code) {
-                self.press(key, false);
-            }
-            return;
-        }
-        if let Some(text) = text.filter(|text| !shortcut && typed(text))
-            && self.type_text(text)
-        {
-            return;
-        }
-        let by_letter = shortcut
-            .then(|| single(character))
-            .flatten()
-            .and_then(|letter| self.keymap.as_ref()?.stroke(letter.to_ascii_lowercase()))
-            .map(|stroke| stroke.key);
-        let Some(key) = by_letter.or_else(|| keys::key(code)) else {
-            return;
-        };
-        if let Some(repeated) = self.held.insert(code.to_owned(), key) {
-            self.press(repeated, false);
-        }
-        if is_modifier(code) {
-            self.press(key, true);
-        } else {
-            self.holding(modifiers, |hands| hands.press(key, true));
-        }
+    fn named(&self, code: &str) -> Option<u32> {
+        keys::key(code).map(u32::from)
     }
 
-    fn holding(&self, modifiers: u8, act: impl FnOnce(&Self)) {
-        let added: Vec<u32> = MODIFIERS
-            .into_iter()
-            .filter(|(bit, sides)| {
-                modifiers & bit != 0 && !sides.iter().any(|key| self.holds(*key))
-            })
-            .map(|(_, [key, _])| key)
-            .collect();
-        for key in &added {
-            self.press(*key, true);
-        }
-        act(self);
-        for key in added.iter().rev() {
-            self.press(*key, false);
-        }
+    fn writing(&self, character: char) -> Option<Stroke> {
+        self.keymap.as_ref()?.stroke(character)
     }
 
-    fn holds(&self, key: u32) -> bool {
-        self.held.values().any(|held| *held == key)
+    fn third(&self) -> Option<u32> {
+        self.keymap.as_ref()?.third_level()
     }
 
-    fn press(&self, key: u32, down: bool) {
-        let Some(device) = self.device(DeviceCapability::Keyboard) else {
-            return;
-        };
-        if let Some(keyboard) = device.interface::<ei::Keyboard>() {
-            keyboard.key(
-                key,
-                if down {
-                    ei::keyboard::KeyState::Press
-                } else {
-                    ei::keyboard::KeyState::Released
-                },
-            );
-            self.frame(device);
-        }
-    }
-
-    fn type_text(&self, text: &str) -> bool {
-        let strokes: Vec<_> = text
-            .chars()
-            .map(|character| self.keymap.as_ref()?.stroke(character))
-            .collect();
+    fn write(&mut self, text: &str) -> bool {
+        let strokes: Vec<_> = text.chars().map(|at| self.writing(at)).collect();
         if strokes.iter().any(Option::is_none)
             && let Some(writer) = self.device(DeviceCapability::Text)
             && let Some(text_input) = writer.interface::<ei::Text>()
@@ -423,51 +324,12 @@ impl Played {
             return true;
         }
         // Without direct text, a character that the layout lacks is left out, and its neighbours are not.
-        let mut typed = false;
+        let mut wrote = false;
         for stroke in strokes.into_iter().flatten() {
-            self.stroke(stroke);
-            typed = true;
+            self.strike(stroke);
+            wrote = true;
         }
-        typed
-    }
-
-    fn stroke(&self, stroke: Stroke) {
-        let third = self.keymap.as_ref().and_then(Keymap::third_level);
-        let held = |key: &u32| self.holds(*key);
-        let shifts = [keys::LEFT_SHIFT, keys::RIGHT_SHIFT];
-        let mut lifted = Vec::new();
-        let mut added = Vec::new();
-        if !stroke.shift {
-            lifted.extend(shifts.into_iter().filter(held));
-        } else if !shifts.iter().any(held) {
-            added.push(keys::LEFT_SHIFT);
-        }
-        if let Some(third) = third {
-            match (held(&third), stroke.third) {
-                (true, false) => lifted.push(third),
-                (false, true) => added.push(third),
-                _ => {}
-            }
-        }
-        lifted.extend(
-            [keys::LEFT_ALT, keys::RIGHT_ALT]
-                .into_iter()
-                .filter(|alt| Some(*alt) != third && held(alt)),
-        );
-        for key in &lifted {
-            self.press(*key, false);
-        }
-        for key in &added {
-            self.press(*key, true);
-        }
-        self.press(stroke.key, true);
-        self.press(stroke.key, false);
-        for key in added.iter().rev() {
-            self.press(*key, false);
-        }
-        for key in lifted.iter().rev() {
-            self.press(*key, true);
-        }
+        wrote
     }
 }
 

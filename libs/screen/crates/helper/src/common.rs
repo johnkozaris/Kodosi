@@ -9,7 +9,7 @@ use std::{
 
 use bytes::Bytes;
 use screen::link::{self, FromHelper, Message, Pointer, Shape, ToHelper};
-use stream::viewer::{Input, KeyAction};
+use stream::viewer::{Input, KeyAction, modifier};
 use stream_encode::{Encoder, Output};
 use tokio::{
     io::AsyncWriteExt as _,
@@ -24,8 +24,6 @@ const LAST_WORDS: Duration = Duration::from_millis(200);
 
 // The viewer sends one paste. Only the helper that installed the text can press the shortcut.
 pub(crate) fn paste_keys() -> [Input; 2] {
-    const CONTROL: u8 = 2;
-    const META: u8 = 4;
     [KeyAction::Down, KeyAction::Up].map(|action| Input::Key {
         action,
         key: "v".into(),
@@ -33,9 +31,9 @@ pub(crate) fn paste_keys() -> [Input; 2] {
         text: None,
         key_code: 86,
         modifiers: if cfg!(target_os = "macos") {
-            META
+            modifier::META
         } else {
-            CONTROL
+            modifier::CONTROL
         },
     })
 }
