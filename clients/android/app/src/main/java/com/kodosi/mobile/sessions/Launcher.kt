@@ -3,7 +3,6 @@ package com.kodosi.mobile.sessions
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.objects
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
@@ -39,24 +38,6 @@ data class AgentInfo(
 )
 
 @Serializable
-data class ModelContext(val id: String, val label: String, val costsMore: Boolean = false)
-
-@Serializable
-data class AgentModel(
-    val id: String,
-    val label: String,
-    val efforts: List<String> = emptyList(),
-    val contexts: List<ModelContext> = emptyList()
-)
-
-fun List<AgentModel>.levels(model: String?, efforts: List<String>): List<String> {
-    val chosen = firstOrNull { it.id == model } ?: return efforts
-    return efforts.filter(chosen.efforts::contains)
-}
-
-fun List<AgentModel>.contexts(model: String?): List<ModelContext> = firstOrNull { it.id == model }?.contexts.orEmpty()
-
-@Serializable
 data class AgentPick(
     val agent: String,
     val account: String? = null,
@@ -82,7 +63,7 @@ data class AgentPick(
 }
 
 @Serializable
-private data class AgentChoice(val agent: String?, val picks: List<AgentPick>)
+internal data class AgentChoice(val agent: String?, val picks: List<AgentPick>)
 
 @Serializable
 data class FolderList(
@@ -136,11 +117,6 @@ data class LauncherState(
     val allAgents: List<AgentInfo> = emptyList(),
     val agent: String? = null,
     val picks: List<AgentPick> = emptyList(),
-    val models: List<AgentModel> = emptyList(),
-    val modelsLoaded: Boolean = false,
-    val modelsListed: Boolean = false,
-    val askingModels: String? = null,
-    val efforts: List<String> = emptyList(),
     val folders: FolderList? = null,
     val usage: List<JsonObject> = emptyList(),
     val usageRead: Boolean = false,
@@ -165,12 +141,6 @@ data class LauncherState(
 
     val views: Set<Boolean>
         get() = agents.filter { it.chat }.map { pick(it.agent).chat }.toSet()
-
-    val levels: List<String> get() = models.levels(pick?.model, efforts)
-
-    val contexts: List<ModelContext> get() = models.contexts(pick?.model)
-
-    val contextId: String? get() = pick?.context?.takeIf { id -> contexts.any { it.id == id } }
 }
 
 class Launcher(private val commands: CommandSink, val computer: String) {
@@ -183,11 +153,6 @@ class Launcher(private val commands: CommandSink, val computer: String) {
     private var serverTasks: Map<String, AgentTask> = emptyMap()
     private var localTaskErrors: Map<String, AgentTask> = emptyMap()
     private var tasksRevision: Long? = null
-
-    suspend fun refresh() {
-        list()
-        models(state.value.agent)
-    }
 
     suspend fun agents(force: Boolean = false) {
         if (force || listed?.let { it.elapsedNow() < RELISTING } != true) list()
@@ -209,50 +174,19 @@ class Launcher(private val commands: CommandSink, val computer: String) {
         listed = TimeSource.Monotonic.markNow()
     }
 
-    suspend fun models(agent: String?, ask: Boolean = false) {
-        if (ask && state.value.askingModels == agent) return
-        if (!ask) {
-            state.update {
-                it.copy(models = emptyList(), efforts = emptyList(), modelsLoaded = agent == null, modelsListed = false)
-            }
-        }
-        if (agent == null) return
-        if (ask) state.update { it.copy(askingModels = agent) }
-        try {
-            val asOf = changes
-            val result = commands.request(
-                "provider.agentModels",
-                fields("computer" to computer, "agent" to agent, "ask" to ask)
-            ).value<JsonObject>("result")
-            if (state.value.agent != agent) return
-            val listed = result.flag("listed")
-            if (!listed && (ask || state.value.modelsListed)) return
-            adopt(RuntimeJson.decodeFromJsonElement(AgentChoice.serializer(), result.getValue("choice")), asOf)
-            state.update {
-                it.copy(
-                    modelsLoaded = true,
-                    modelsListed = listed,
-                    models = result.objects("models").map { entry ->
-                        RuntimeJson.decodeFromJsonElement(AgentModel.serializer(), entry)
-                    },
-                    efforts = result.objects("efforts").mapNotNull { option -> option.string("id") }
-                )
-            }
-        } finally {
-            if (ask) state.update { if (it.askingModels == agent) it.copy(askingModels = null) else it }
-        }
+    internal suspend fun models(agent: String, ask: Boolean, launching: Boolean): AgentModels {
+        val asOf = changes
+        val reply = commands.request(
+            "provider.agentModels",
+            fields("computer" to computer, "agent" to agent, "ask" to ask)
+        ).value<AgentModels>("result")
+        if (launching && state.value.agent == agent) adopt(reply.choice, asOf)
+        return reply
     }
 
     suspend fun chooseAgent(agent: String?) {
         val asOf = ++changes
-        state.update {
-            it.copy(
-                agent = agent,
-                models = emptyList(),
-                efforts = emptyList(),
-                modelsLoaded = agent == null
-            )
-        }
+        state.update { it.copy(agent = agent) }
         val choice = commands.request(
             "provider.choose",
             fields(
@@ -261,8 +195,6 @@ class Launcher(private val commands: CommandSink, val computer: String) {
             )
         ).value<AgentChoice>("result")
         adopt(choice, asOf)
-        if (asOf != changes) return
-        models(agent)
     }
 
     suspend fun choose(pick: AgentPick) {
@@ -466,21 +398,15 @@ class Launcher(private val commands: CommandSink, val computer: String) {
         val current = state.value
         val agent = current.agents.firstOrNull { it.agent == current.agent }
         if (chatOnly && agent?.chat != true) return null
-        val pick = current.pick
-        val account = agent?.accounts?.firstOrNull { it.name == pick?.account } ?: agent?.accounts?.firstOrNull()
-        val model = pick?.model?.takeIf { value -> current.models.any { it.id == value } }
-        val effort = pick?.effort?.takeIf(current.levels::contains)
+        // A provider can defer listing its models. Empty IDs would clear the saved selection.
         val plan = agent?.let {
-            AgentPick(
-                it.agent,
-                account?.name,
-                model ?: "",
-                effort ?: "",
-                current.contextId ?: "",
-                pick?.permissions?.takeIf(it.permissions::contains) ?: it.defaultPermissions,
-                if (it.outputs.isEmpty()) null else pick?.output?.takeIf(it.outputs::contains) ?: it.defaultOutput,
-                it.fast && pick?.fast == true,
-                it.chat && (chatOnly || pick?.chat == true)
+            val pick = current.pick ?: return null
+            pick.copy(
+                model = pick.model.orEmpty(),
+                effort = pick.effort.orEmpty(),
+                context = pick.context.orEmpty(),
+                output = pick.output.takeIf { agent.outputs.isNotEmpty() },
+                chat = agent.chat && (chatOnly || pick.chat)
             ).fields()
         }
         val words = prompt.trim()

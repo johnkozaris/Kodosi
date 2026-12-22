@@ -148,6 +148,8 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
     val chosen = computers.firstOrNull { it.deviceId == computer }
     val launcher = chosen?.let { model.launcher(it.deviceId) }
     val state = launcher?.state?.collectAsStateWithLifecycle()?.value
+    val selected = state?.agent?.takeIf { account.online }
+    val picker = rememberAgentModels(launcher, selected, model.words.didNotWork, launching = true)
     val prompt = rememberTextFieldState()
     var folders by rememberSaveable(request.computer, request.folder) {
         mutableStateOf(
@@ -206,7 +208,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
         if (launcher == null || !account.online) return@LaunchedEffect
         failure = null
         try {
-            launcher.refresh()
+            launcher.agents(force = true)
             launcher.folders()
             launcher.usage()
         } catch (cancelled: CancellationException) {
@@ -361,8 +363,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                     }
                                 }
                             }
-                            val modelsPending = !state.modelsLoaded || state.askingModels == agent?.agent
-                            if ((!state.loaded || (agent != null && modelsPending)) && failure == null) {
+                            if ((!state.loaded || (agent != null && picker.loading)) && failure == null) {
                                 item { ProgressCaption(stringResource(R.string.loading)) }
                             } else if (request.chatOnly && programs.isEmpty() && failure == null) {
                                 item { ErrorNote(stringResource(R.string.no_chat_agents)) }
@@ -387,14 +388,18 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                         }
                                     }
                                     ProjectRow(model.projects, projectId, !busy) { projectId = it }
-                                    if (agent != null) LauncherOptions(launcher, state, model, !busy, request.chatOnly)
+                                    if (agent != null) {
+                                        LauncherOptions(launcher, state, picker, model, !busy, request.chatOnly)
+                                    }
                                 }
                             }
-                            failure?.let { error ->
+                            (failure ?: picker.failure)?.let { error ->
                                 item {
                                     Column {
                                         ErrorNote(error)
-                                        KodosiTextButton(onClick = { attempt++ }) {
+                                        KodosiTextButton(onClick = {
+                                            if (failure == null) picker.retry() else attempt++
+                                        }) {
                                             Text(stringResource(R.string.try_again))
                                         }
                                     }
@@ -447,7 +452,7 @@ fun NewSessionSheet(model: AppModel, request: NewSessionRequest, dismiss: () -> 
                                 if (busy) stringResource(R.string.working) else startTitle,
                                 onClick = ::begin,
                                 enabled = !busy && state.loaded &&
-                                    (if (agent == null) !request.chatOnly else state.modelsLoaded),
+                                    (if (agent == null) !request.chatOnly else picker.catalog != null),
                                 size = ButtonSize.LARGE,
                                 modifier = modifier
                             )
@@ -591,6 +596,7 @@ private fun FirstPrompt(prompt: TextFieldState, enabled: Boolean, look: Terminal
 private fun LauncherOptions(
     launcher: Launcher,
     state: LauncherState,
+    picker: ModelPicker,
     model: AppModel,
     enabled: Boolean,
     chatOnly: Boolean
@@ -616,21 +622,21 @@ private fun LauncherOptions(
             scope.launch { model.runAction { launcher.choose(pick.copy(account = it)) } }
         }
     }
-    if (state.models.isNotEmpty() || pick.model != null || (state.modelsLoaded && !state.modelsListed)) {
-        val askModels: () -> Unit = { scope.launch { model.runAction { launcher.models(agent.agent, ask = true) } } }
+    val catalog = picker.catalog
+    if (catalog != null && (catalog.models.isNotEmpty() || !catalog.listed)) {
         MenuPicker(
             stringResource(R.string.model),
-            state.models.firstOrNull { it.id == pick.model }?.label ?: stringResource(R.string.default_value),
-            listOf("" to stringResource(R.string.default_value)) + state.models.map { it.id to it.label },
+            catalog.label(pick.model) ?: stringResource(R.string.default_value),
+            listOf("" to stringResource(R.string.default_value)) + catalog.models.map { it.id to it.label },
             leading = { IconTile(AppSymbol.SPARKLE, AgentKind.of(agent.agent).tint()) },
             enabled = enabled,
-            onOpen = askModels.takeIf { !state.modelsListed }
+            onOpen = picker.onOpen
         ) {
             val change = pick.copy(model = it.ifBlank { null }, effort = null, context = null)
             scope.launch { model.runAction { launcher.choose(change) } }
         }
     }
-    val efforts = state.levels
+    val efforts = catalog?.levels(pick.model).orEmpty()
     if (efforts.isNotEmpty()) {
         MenuPicker(
             stringResource(R.string.effort),
@@ -642,18 +648,19 @@ private fun LauncherOptions(
             scope.launch { model.runAction { launcher.choose(pick.copy(effort = it.ifBlank { null })) } }
         }
     }
-    if (state.contexts.isNotEmpty()) {
-        val context = state.contexts.firstOrNull { it.id == state.contextId }
+    val contexts = catalog?.contexts(pick.model).orEmpty()
+    if (contexts.isNotEmpty()) {
+        val context = contexts.firstOrNull { it.id == pick.context }
         val ownWindow = stringResource(R.string.context_window_own)
         val costsMore = stringResource(R.string.context_window_costs_more)
         MenuPicker(
             stringResource(R.string.context_window),
             context?.label ?: ownWindow,
-            listOf("" to stringResource(R.string.automatic)) + state.contexts.map { it.id to it.label },
+            listOf("" to stringResource(R.string.automatic)) + contexts.map { it.id to it.label },
             leading = { IconTile(AppSymbol.CHIP, TileTint.purple) },
             enabled = enabled,
             subtitle = costsMore.takeIf { context?.costsMore == true },
-            details = mapOf("" to ownWindow) + state.contexts.filter { it.costsMore }.associate { it.id to costsMore }
+            details = mapOf("" to ownWindow) + contexts.filter { it.costsMore }.associate { it.id to costsMore }
         ) {
             scope.launch { model.runAction { launcher.choose(pick.copy(context = it.ifBlank { null })) } }
         }

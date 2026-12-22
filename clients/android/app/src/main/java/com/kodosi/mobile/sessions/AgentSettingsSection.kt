@@ -4,9 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -18,10 +16,6 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.flag
-import com.kodosi.mobile.runtime.objects
-import com.kodosi.mobile.runtime.string
-import com.kodosi.mobile.runtime.value
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -35,61 +29,6 @@ import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SwitchRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-
-internal class AgentModels(
-    val models: List<AgentModel>?,
-    val efforts: List<String>,
-    val failure: String?,
-    val listed: Boolean,
-    val asking: Boolean,
-    val retry: () -> Unit,
-    val ask: () -> Unit
-) {
-    fun levels(model: String?): List<String> = models.orEmpty().levels(model, efforts)
-
-    fun contexts(model: String?): List<ModelContext> = models.orEmpty().contexts(model)
-}
-
-@Composable
-internal fun rememberAgentModels(model: AppModel, session: RuntimeSession, load: Boolean): AgentModels {
-    val reads = load && session.isOwner && session.hostDeviceId != null
-    var models by remember(session.id, session.program) { mutableStateOf<List<AgentModel>?>(null) }
-    var efforts by remember(session.id, session.program) { mutableStateOf(emptyList<String>()) }
-    var failure by remember(session.id, session.program) { mutableStateOf<String?>(null) }
-    var listed by remember(session.id, session.program) { mutableStateOf(true) }
-    var asked by remember(session.id, session.program) { mutableStateOf(false) }
-    var asking by remember(session.id, session.program) { mutableStateOf(false) }
-    var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(session.id, session.program, reads, attempt) {
-        if (!reads) return@LaunchedEffect
-        val ask = asked
-        asked = false
-        asking = ask
-        failure = null
-        try {
-            val result = model.commands.request(
-                "provider.agentModels",
-                fields("computer" to session.hostDeviceId, "agent" to session.agent.name.lowercase(), "ask" to ask)
-            ).value<JsonObject>("result")
-            models = result.objects("models").map { RuntimeJson.decodeFromJsonElement(AgentModel.serializer(), it) }
-            efforts = result.objects("efforts").mapNotNull { it.string("id") }
-            listed = result.flag("listed")
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = error.localizedMessage ?: model.words.didNotWork
-        } finally {
-            if (ask) asking = false
-        }
-    }
-    return AgentModels(models.takeIf { reads }, efforts, failure.takeIf { reads }, listed, asking, { attempt++ }) {
-        if (!asking) {
-            asked = true
-            attempt++
-        }
-    }
-}
 
 internal fun RuntimeSession.changesAgent(): Boolean {
     val live = programLive ?: return false
@@ -108,8 +47,9 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
     val current = (session.programSettings ?: AgentSettings()).applying(pending)
     val scope = rememberCoroutineScope()
     val loaded = rememberAgentModels(model, session, readsModels)
-    val models = loaded.models
-    val contexts = loaded.contexts(current.model)
+    val catalog = loaded.catalog
+    val models = catalog?.models
+    val contexts = catalog?.contexts(current.model).orEmpty()
     var failure by remember(session.id, session.program) { mutableStateOf<String?>(null) }
     var changing by remember { mutableStateOf(false) }
     val change: (AgentSettings) -> Unit = { choice ->
@@ -137,22 +77,21 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
         if (waits) stringResource(R.string.agent_after_turn, value) else value
 
     ListLine(agentLabel(session.agent), leading = { AgentMark(session.agent, 24.dp, account = session.programAccount) })
-    if (readsModels && (models == null || loaded.asking) && loaded.failure == null) {
+    if (readsModels && loaded.loading) {
         ProgressCaption(stringResource(R.string.loading))
     }
-    if (live.model && models != null && (models.isNotEmpty() || !loaded.listed)) {
-        val currentLabel = models.firstOrNull { it.id == current.model }?.label ?: current.model
-            ?: stringResource(R.string.default_value)
+    if (live.model && models != null && (models.isNotEmpty() || !catalog.listed)) {
+        val currentLabel = catalog.label(current.model) ?: stringResource(R.string.default_value)
         MenuPicker(
             stringResource(R.string.model),
             shown(currentLabel, pending.model != null),
             models.map { it.id to it.label }.ifEmpty { listOf((current.model ?: "") to currentLabel) },
             leading = { AppIcon(AppSymbol.SPARKLE) },
             enabled = !changing && session.canControl,
-            onOpen = loaded.ask.takeIf { !loaded.listed }
+            onOpen = loaded.onOpen
         ) { if (it.isNotEmpty() && it != current.model) change(AgentSettings(model = it)) }
     }
-    val levels = loaded.levels(current.model)
+    val levels = catalog?.levels(current.model).orEmpty()
     if (live.effort && levels.isNotEmpty()) {
         MenuPicker(
             stringResource(R.string.effort),

@@ -88,6 +88,7 @@ import androidx.compose.ui.window.Popup
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
+import com.kodosi.mobile.sessions.AgentModels
 import com.kodosi.mobile.sessions.StatusForm
 import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.ActionIcon
@@ -113,8 +114,6 @@ import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.snappy
 import kotlinx.coroutines.delay
 
-internal class KnownModels(val label: (String) -> String, val levels: (String?) -> List<String>)
-
 private val ChatFacts.hasUsage: Boolean
     get() = context != null || limits.isNotEmpty() || (cost ?: 0.0) > 0 || credits != null
 
@@ -125,7 +124,7 @@ internal fun ChatDock(
     agent: AgentKind,
     draft: TextFieldState,
     talk: ChatTalk,
-    models: KnownModels,
+    models: AgentModels?,
     send: () -> Boolean,
     handOff: (ChatPeer) -> Boolean,
     showTerminal: () -> Unit,
@@ -794,7 +793,7 @@ private class FactsMenus(
 @Composable
 private fun ChatFactKeys(
     facts: ChatFacts,
-    models: KnownModels,
+    models: AgentModels?,
     changesAgent: Boolean,
     menus: FactsMenus,
     openSettings: (() -> Unit)?
@@ -816,7 +815,7 @@ private fun ChatFactKeys(
 @Composable
 private fun FactsLine(
     facts: ChatFacts,
-    models: KnownModels,
+    models: AgentModels?,
     form: FactsForm,
     changesAgent: Boolean,
     menus: FactsMenus?,
@@ -827,9 +826,9 @@ private fun FactsLine(
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (model != null) {
             ChatModelKey(
-                models.label(model),
+                ChatWords.modelName(model, models?.models),
                 facts.effort,
-                models.levels(model),
+                models?.levels(model).orEmpty(),
                 mode,
                 form,
                 changesAgent,

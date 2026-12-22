@@ -116,12 +116,6 @@ fun SessionChatView(
         seen = ask
     }
     val agentModels = rememberAgentModels(model, session, load = session.agent.isAgent)
-    val known = remember(agentModels) {
-        KnownModels(
-            label = { id -> ChatWords.modelName(id, agentModels.models) },
-            levels = agentModels::levels
-        )
-    }
     val links = LocalLinkOpener.current
     val canvas by rememberUpdatedState(session.canvas)
     val showing by rememberUpdatedState(openCanvas)
@@ -198,7 +192,7 @@ fun SessionChatView(
                     writer,
                     draft,
                     talk,
-                    known,
+                    agentModels.catalog,
                     send = { chat.submit(target) },
                     handOff = { peer ->
                         chat.handOff(peer).also { handed ->
