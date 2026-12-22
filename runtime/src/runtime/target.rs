@@ -236,42 +236,39 @@ impl TerminalTarget {
 
     pub(super) fn type_line(&self, text: String, message: bool) -> Answer<()> {
         let target = self.clone();
-        Self::type_with(text, message, move |bytes, delivery| {
-            target.write(bytes, message.then_some(delivery))
+        Self::type_with(text, message, move |text, delivery| {
+            target.write(text, message.then_some(delivery))
         })
     }
 
     pub(super) fn type_with<F: Future<Output = Result<()>> + Send + 'static>(
         text: String,
         message: bool,
-        write: impl Fn(Bytes, Uuid) -> F + Send + 'static,
+        write: impl Fn(String, Uuid) -> F + Send + 'static,
     ) -> Answer<()> {
         let delivery = Uuid::now_v7();
-        let typed = write(Bytes::from(text), delivery);
+        let typed = write(text, delivery);
         Box::pin(async move {
             match typed.await {
                 Err(error @ Error::Other(_)) if message => return Err(input_failure(error)),
                 result => result?,
             }
             tokio::time::sleep(ENTER_PAUSE).await;
-            match write(Bytes::from_static(b"\r"), delivery).await {
+            match write("\r".to_owned(), delivery).await {
                 Err(error) if message || waits_for_a_person(&error) => Err(Error::EnterHeld),
                 result => result,
             }
         })
     }
 
-    pub(super) fn write(&self, bytes: Bytes, delivery: Option<Uuid>) -> Answer<()> {
+    fn write(&self, text: String, delivery: Option<Uuid>) -> Answer<()> {
         let Some(delivery) = delivery else {
-            return self.send_input(bytes);
+            return self.send_input(text.into());
         };
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => terminal.message(bytes, delivery),
-            Self::Remote(terminal) => terminal.tell(TerminalControl::Message {
-                delivery,
-                bytes: bytes.to_vec(),
-            }),
+            Self::Local(terminal) => terminal.message(text.into(), delivery),
+            Self::Remote(terminal) => terminal.tell(TerminalControl::Message { delivery, text }),
         }
     }
 

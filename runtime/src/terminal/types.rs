@@ -97,7 +97,8 @@ impl Default for TerminalSize {
 }
 
 /// The size of a view of a terminal. A view that does not know its pixels has no cell size.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SentSize", into = "SentSize")]
 pub(crate) struct ViewSize {
     pub(crate) grid: TerminalSize,
     pub(crate) cell: Option<CellPixels>,
@@ -130,15 +131,44 @@ impl ViewSize {
             ))),
         }
     }
+}
 
-    pub(crate) fn pixels(self) -> [u32; 4] {
-        let cell = self.cell.unwrap_or_default();
-        [
-            u32::from(self.grid.cols) * cell.width,
-            u32::from(self.grid.rows) * cell.height,
-            cell.width,
-            cell.height,
-        ]
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SentSize {
+    rows: u16,
+    cols: u16,
+    width_pixels: u32,
+    height_pixels: u32,
+    cell_width_pixels: u32,
+    cell_height_pixels: u32,
+}
+
+impl TryFrom<SentSize> for ViewSize {
+    type Error = crate::Error;
+
+    fn try_from(sent: SentSize) -> crate::Result<Self> {
+        let pixels = [
+            sent.width_pixels,
+            sent.height_pixels,
+            sent.cell_width_pixels,
+            sent.cell_height_pixels,
+        ];
+        Self::new(sent.rows, sent.cols, pixels)
+    }
+}
+
+impl From<ViewSize> for SentSize {
+    fn from(ViewSize { grid, cell }: ViewSize) -> Self {
+        let cell = cell.unwrap_or_default();
+        Self {
+            rows: grid.rows,
+            cols: grid.cols,
+            width_pixels: u32::from(grid.cols) * cell.width,
+            height_pixels: u32::from(grid.rows) * cell.height,
+            cell_width_pixels: cell.width,
+            cell_height_pixels: cell.height,
+        }
     }
 }
 

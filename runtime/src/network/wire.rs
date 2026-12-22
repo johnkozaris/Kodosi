@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Result, TerminalControl, TerminalStatus, invalid};
@@ -101,131 +101,31 @@ impl From<SessionDto> for super::RemoteSession {
 }
 
 pub(crate) fn encode_control(control: &TerminalControl) -> Result<Vec<u8>> {
-    let value = match control {
-        TerminalControl::Input { .. } => {
-            return Err(invalid("Terminal input is not a control."));
-        }
-        TerminalControl::Resize { size, claim } => {
-            let [width, height, cell_width, cell_height] = size.pixels();
-            json!({"type":"resize","rows":size.grid.rows(),"cols":size.grid.cols(),"widthPixels":width,"heightPixels":height,
-                "cellWidthPixels":cell_width,"cellHeightPixels":cell_height,"claim":claim})
-        }
-        TerminalControl::Message { delivery, bytes } => {
-            let text =
-                std::str::from_utf8(bytes).map_err(|_| invalid("A message must be text."))?;
-            json!({"type":"message","delivery":delivery,"text":text})
-        }
+    check_control(control)?;
+    Ok(serde_json::to_vec(control)?)
+}
+
+pub(crate) fn decode_control(value: &[u8]) -> Result<TerminalControl> {
+    let control = serde_json::from_slice(value)?;
+    check_control(&control)?;
+    Ok(control)
+}
+
+fn check_control(control: &TerminalControl) -> Result<()> {
+    let refused = match control {
         TerminalControl::Paste { names, text } => {
-            if names.len() > crate::terminal::MOST_PASTED_FILES
+            names.len() > crate::terminal::MOST_PASTED_FILES
                 || names
                     .iter()
                     .any(|name| !crate::terminal::is_file_name(name))
                 || text.len() > crate::terminal::MOST_PASTED_TEXT
                 || names.is_empty() && text.is_empty()
-            {
-                return Err(invalid("Invalid terminal paste."));
-            }
-            json!({"type":"paste","names":names,"text":text})
         }
-        TerminalControl::Focus { focused } => json!({"type":"focus","focused":focused}),
-        TerminalControl::Interrupt => json!({"type":"interrupt"}),
-        TerminalControl::Close => json!({"type":"close"}),
-        TerminalControl::Canvas { request } => {
-            if !request.is_valid() {
-                return Err(invalid("The canvas request is not valid."));
-            }
-            json!({"type":"canvas","request":request})
-        }
-        TerminalControl::Agent { change } => {
-            if change.is_empty() || !change.is_valid() {
-                return Err(invalid("The change of the agent is not valid."));
-            }
-            json!({"type":"agent","change":change})
-        }
-        TerminalControl::Seen => json!({"type":"seen"}),
-        TerminalControl::Changes => json!({"type":"changes"}),
+        TerminalControl::Canvas { request } => !request.is_valid(),
+        TerminalControl::Agent { change } => change.is_empty() || !change.is_valid(),
+        _ => false,
     };
-    serde_json::to_vec(&value).map_err(Into::into)
-}
-
-pub(crate) fn decode_control(value: &[u8]) -> Result<TerminalControl> {
-    let value: Value = serde_json::from_slice(value)?;
-    let kind = text(&value, "type")?;
-    match kind {
-        "resize" => {
-            let rows =
-                u16::try_from(number(&value, "rows")?).map_err(|_| invalid("Invalid rows."))?;
-            let cols =
-                u16::try_from(number(&value, "cols")?).map_err(|_| invalid("Invalid cols."))?;
-            let mut pixels = [0; 4];
-            for (pixels, field) in pixels.iter_mut().zip([
-                "widthPixels",
-                "heightPixels",
-                "cellWidthPixels",
-                "cellHeightPixels",
-            ]) {
-                *pixels = u32::try_from(number(&value, field)?)
-                    .map_err(|_| invalid("Invalid pixels."))?;
-            }
-            Ok(TerminalControl::Resize {
-                size: crate::terminal::ViewSize::new(rows, cols, pixels)
-                    .map_err(|error| invalid(error.to_string()))?,
-                claim: value
-                    .get("claim")
-                    .and_then(Value::as_bool)
-                    .ok_or_else(|| invalid("Invalid size claim."))?,
-            })
-        }
-        "focus" => Ok(TerminalControl::Focus {
-            focused: value
-                .get("focused")
-                .and_then(Value::as_bool)
-                .ok_or_else(|| invalid("Invalid focus."))?,
-        }),
-        "message" => Ok(TerminalControl::Message {
-            delivery: id(&value, "delivery")?,
-            bytes: text(&value, "text")?.as_bytes().to_vec(),
-        }),
-        "paste" => {
-            let control = TerminalControl::Paste {
-                names: serde_json::from_value(value["names"].clone())?,
-                text: text(&value, "text")?.to_owned(),
-            };
-            encode_control(&control)?;
-            Ok(control)
-        }
-        "interrupt" => Ok(TerminalControl::Interrupt),
-        "close" => Ok(TerminalControl::Close),
-        "canvas" => {
-            let request: crate::canvas::CanvasRequest = serde_json::from_value(
-                value
-                    .get("request")
-                    .cloned()
-                    .ok_or_else(|| invalid("Missing request."))?,
-            )?;
-            if !request.is_valid() {
-                return Err(invalid("The canvas request is not valid."));
-            }
-            Ok(TerminalControl::Canvas { request })
-        }
-        "agent" => {
-            let change: crate::agents::AgentSettings = serde_json::from_value(
-                value
-                    .get("change")
-                    .cloned()
-                    .ok_or_else(|| invalid("Missing change."))?,
-            )?;
-            if change.is_empty() || !change.is_valid() {
-                return Err(invalid("The change of the agent is not valid."));
-            }
-            Ok(TerminalControl::Agent {
-                change: Box::new(change),
-            })
-        }
-        "seen" => Ok(TerminalControl::Seen),
-        "changes" => Ok(TerminalControl::Changes),
-        _ => Err(invalid("Unsupported terminal operation.")),
-    }
+    (!refused).ok_or_else(|| invalid("The terminal control is not valid."))
 }
 
 pub(crate) fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
@@ -233,12 +133,6 @@ pub(crate) fn text<'a>(value: &'a Value, field: &str) -> Result<&'a str> {
         .get(field)
         .and_then(Value::as_str)
         .ok_or_else(|| invalid(format!("Missing {field}.")))
-}
-pub(crate) fn number(value: &Value, field: &str) -> Result<u64> {
-    value
-        .get(field)
-        .and_then(Value::as_u64)
-        .ok_or_else(|| invalid(format!("Invalid {field}.")))
 }
 pub(crate) fn id(value: &Value, field: &str) -> Result<Uuid> {
     Uuid::parse_str(text(value, field)?).map_err(|_| invalid(format!("Invalid {field}.")))

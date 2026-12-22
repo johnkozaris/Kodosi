@@ -454,20 +454,28 @@ impl TerminalStatus {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub(crate) enum TerminalControl {
+    /// Raw input travels in a frame of its own.
+    #[serde(skip)]
     Input {
         bytes: Vec<u8>,
     },
     Message {
         delivery: Uuid,
-        bytes: Vec<u8>,
+        text: String,
     },
     Paste {
         names: Vec<String>,
         text: String,
     },
     Resize {
+        #[serde(flatten)]
         size: crate::terminal::ViewSize,
         claim: bool,
     },

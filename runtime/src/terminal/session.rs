@@ -2105,6 +2105,24 @@ impl LocalActor {
         }
     }
 
+    fn remote_write(
+        &self,
+        bytes: Bytes,
+        authorization: CancellationToken,
+        reply: oneshot::Sender<std::result::Result<serde_json::Value, Text>>,
+    ) -> Option<PendingWrite> {
+        match PendingWrite::new(bytes, &self.input_budget, Some(authorization)) {
+            Ok(mut write) => {
+                write.completion = Some(InputCompletion::Remote(reply));
+                Some(write)
+            }
+            Err(error) => {
+                drop(reply.send(Err(error.text())));
+                None
+            }
+        }
+    }
+
     async fn host_control(
         &mut self,
         connection_id: Uuid,
@@ -2119,10 +2137,6 @@ impl LocalActor {
             return None;
         }
         let mut fatal = false;
-        let delivery = match &control {
-            TerminalControl::Message { delivery, .. } => Some(*delivery),
-            _ => None,
-        };
         let result = match control {
             TerminalControl::Paste { names, text } => {
                 let paths = names
@@ -2138,28 +2152,22 @@ impl LocalActor {
                 .await;
                 return None;
             }
-            TerminalControl::Input { bytes } | TerminalControl::Message { bytes, .. } => {
-                match PendingWrite::new(Bytes::from(bytes), &self.input_budget, Some(authorization))
-                {
-                    Ok(mut write) => {
-                        write.completion = Some(InputCompletion::Remote(reply));
-                        if let Some(delivery) = delivery {
-                            self.accept_command_input(
-                                write,
-                                InputKind::Message {
-                                    delivery,
-                                    connection: Some(connection_id),
-                                    expected: None,
-                                },
-                            )
-                            .await;
-                        } else {
-                            self.type_keys(write);
-                        }
-                        return None;
-                    }
-                    Err(error) => Err(error),
+            TerminalControl::Input { bytes } => {
+                if let Some(write) = self.remote_write(bytes.into(), authorization, reply) {
+                    self.type_keys(write);
                 }
+                return None;
+            }
+            TerminalControl::Message { delivery, text } => {
+                if let Some(write) = self.remote_write(text.into(), authorization, reply) {
+                    let kind = InputKind::Message {
+                        delivery,
+                        connection: Some(connection_id),
+                        expected: None,
+                    };
+                    self.accept_command_input(write, kind).await;
+                }
+                return None;
             }
             TerminalControl::Resize { size, claim } => self
                 .apply_resize(

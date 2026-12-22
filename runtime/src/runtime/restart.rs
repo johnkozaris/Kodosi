@@ -119,7 +119,7 @@ impl Runtime {
             let delivery = TerminalTarget::type_with(
                 super::commands::GO_ON.to_owned(),
                 true,
-                move |bytes, delivery| terminal.resume_input(bytes, input.clone(), delivery),
+                move |text, delivery| terminal.resume_input(text.into(), input.clone(), delivery),
             );
             self.spawn(async move {
                 let result = delivery.await;

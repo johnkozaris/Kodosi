@@ -267,9 +267,6 @@ impl Frame {
                 request_id,
                 control,
             } => {
-                if matches!(control, TerminalControl::Input { .. }) {
-                    return Err(invalid("Terminal input uses its own frame."));
-                }
                 let body = encode_control(control)?;
                 if body.len()
                     > if matches!(control, TerminalControl::Paste { .. }) {
@@ -422,9 +419,6 @@ impl Frame {
                     && !matches!(control, TerminalControl::Paste { .. })
                 {
                     return Err(invalid("Terminal control exceeds its bound."));
-                }
-                if matches!(control, TerminalControl::Input { .. }) {
-                    return Err(invalid("Terminal input uses its own frame."));
                 }
                 Self::Control {
                     request_id,

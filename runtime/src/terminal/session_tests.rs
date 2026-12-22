@@ -676,14 +676,14 @@ async fn a_delayed_agent_can_tell_the_end_of_a_message_from_enter() {
     let connection = Uuid::now_v7();
     let authorization = CancellationToken::new();
     let delivery = Uuid::now_v7();
-    for bytes in [b"[Kodosi] Remote".as_slice(), b"\r"] {
+    for text in ["[Kodosi] Remote", "\r"] {
         remote_control(
             &session,
             connection,
             &authorization,
             TerminalControl::Message {
                 delivery,
-                bytes: bytes.to_vec(),
+                text: text.to_owned(),
             },
         )
         .await;
