@@ -1,7 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use reqwest::{Client, Method, Url};
+use reqwest::{Client, Method, RequestBuilder, Url};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use uuid::Uuid;
@@ -151,47 +151,21 @@ impl Http {
         device: bool,
         known: Option<&str>,
     ) -> Result<Option<(T, String)>> {
-        self.compatible().await?;
-        let mut session = if device {
-            Some(self.device_session(credentials).await?)
-        } else {
-            None
-        };
-        let mut retried = false;
-        loop {
-            let mut request = self
-                .client
-                .get(self.url(path)?)
-                .bearer_auth(credentials.token.as_str());
-            if let Some(session) = &session {
-                request = request
-                    .header("X-Kodosi-Device-Id", &credentials.keys.device_id)
-                    .header("X-Kodosi-Device-Session", session.as_str());
-            }
-            if let Some(known) = known {
-                request = request.header(reqwest::header::IF_NONE_MATCH, known);
-            }
-            let response = request.send().await?;
-            if response.status() == reqwest::StatusCode::NOT_MODIFIED {
-                return Ok(None);
-            }
-            if !retried
-                && response.status().as_u16() == 428
-                && let Some(refused) = session.take()
-            {
-                retried = true;
-                self.forget_device_session(&refused).await;
-                session = Some(self.device_session(credentials).await?);
-                continue;
-            }
-            let tag = response
-                .headers()
-                .get(reqwest::header::ETAG)
-                .and_then(|tag| tag.to_str().ok())
-                .unwrap_or_default()
-                .to_owned();
-            return Ok(Some((decode(response).await?, tag)));
+        let mut request = self.client.get(self.url(path)?);
+        if let Some(known) = known {
+            request = request.header(reqwest::header::IF_NONE_MATCH, known);
         }
+        let response = self.send(request, credentials, device).await?;
+        if response.status() == reqwest::StatusCode::NOT_MODIFIED {
+            return Ok(None);
+        }
+        let tag = response
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|tag| tag.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        Ok(Some((decode(response).await?, tag)))
     }
 
     pub(crate) async fn device<T: DeserializeOwned>(
@@ -221,40 +195,35 @@ impl Http {
         if !credentials.enrolled {
             return Err(Error::EnrollmentRequired);
         }
-        self.compatible().await?;
-        let session = self.device_session(credentials).await?;
-        match self
-            .with_session(&method, path, credentials, body.as_ref(), &session)
-            .await
-        {
-            Err(Error::Backend { status: 428, .. }) => {
-                self.forget_device_session(&session).await;
-                let session = self.device_session(credentials).await?;
-                self.with_session(&method, path, credentials, body.as_ref(), &session)
-                    .await
-            }
-            result => result,
-        }
-    }
-
-    async fn with_session<T: DeserializeOwned>(
-        &self,
-        method: &Method,
-        path: &str,
-        credentials: &Credentials,
-        body: Option<&Value>,
-        session: &str,
-    ) -> Result<T> {
-        let mut request = self
-            .client
-            .request(method.clone(), self.url(path)?)
-            .bearer_auth(credentials.token.as_str())
-            .header("X-Kodosi-Device-Id", &credentials.keys.device_id)
-            .header("X-Kodosi-Device-Session", session);
-        if let Some(body) = body {
+        let mut request = self.client.request(method, self.url(path)?);
+        if let Some(body) = &body {
             request = request.json(body);
         }
-        decode(request.send().await?).await
+        decode(self.send(request, credentials, true).await?).await
+    }
+
+    /// Sends a request of this account, or of this device when `device` says so. A session that
+    /// the server no longer knows opens again once.
+    async fn send(
+        &self,
+        request: RequestBuilder,
+        credentials: &Credentials,
+        device: bool,
+    ) -> Result<reqwest::Response> {
+        self.compatible().await?;
+        let request = request.bearer_auth(credentials.token.as_str());
+        if !device {
+            return Ok(request.send().await?);
+        }
+        let again = request.try_clone();
+        let session = self.device_session(credentials).await?;
+        let response = in_session(request, credentials, &session).send().await?;
+        let Some(again) = again.filter(|_| response.status().as_u16() == 428) else {
+            return Ok(response);
+        };
+        self.forget_device_session(&session).await;
+        let session = self.device_session(credentials).await?;
+        Ok(in_session(again, credentials, &session).send().await?)
     }
 
     pub(crate) async fn device_session(
@@ -330,6 +299,12 @@ impl Http {
             *held = None;
         }
     }
+}
+
+fn in_session(request: RequestBuilder, credentials: &Credentials, session: &str) -> RequestBuilder {
+    request
+        .header("X-Kodosi-Device-Id", &credentials.keys.device_id)
+        .header("X-Kodosi-Device-Session", session)
 }
 
 async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T> {
