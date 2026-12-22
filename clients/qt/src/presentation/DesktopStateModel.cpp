@@ -243,7 +243,7 @@ void DesktopStateModel::attachSessionCatalog(SessionCatalogModel* sessions)
         disconnect(m_sessions, nullptr, this, nullptr);
     m_sessions = sessions;
     if (sessions) {
-        sessions->setFolderOrder(m_folderOrder);
+        sessions->setFolderOrder(m_stage.value(QStringLiteral("folderOrder")).toVariant().toStringList());
         connect(sessions, &SessionCatalogModel::authoritativeSnapshotApplied, this,
             &DesktopStateModel::reconcile);
         connect(sessions, &SessionCatalogModel::attentionChanged, this, [this] {
@@ -372,7 +372,6 @@ void DesktopStateModel::show(const QJsonObject& next)
     const auto canvas = next[QStringLiteral("canvas")].toString();
     const auto pins = next[QStringLiteral("pins")].toVariant().toStringList();
     const auto unreads = next[QStringLiteral("unreads")].toVariant().toStringList();
-    const auto folders = next[QStringLiteral("folderOrder")].toVariant().toStringList();
     const auto mode = layout == QStringLiteral("grid") && next[QStringLiteral("focused")].isNull() ? Grid : Focus;
     const bool stagedChanged = std::exchange(m_staged, staged) != staged;
     const bool selectedChanged = std::exchange(m_selected, selected) != selected;
@@ -381,9 +380,8 @@ void DesktopStateModel::show(const QJsonObject& next)
     const bool modeChanged = std::exchange(m_mode, mode) != mode;
     const bool pinsChanged = std::exchange(m_pins, pins) != pins;
     const bool unreadsChanged = std::exchange(m_unreadSection, unreads) != unreads;
-    const bool foldersChanged = std::exchange(m_folderOrder, folders) != folders;
-    if (foldersChanged && m_sessions)
-        m_sessions->setFolderOrder(m_folderOrder);
+    if (m_sessions)
+        m_sessions->setFolderOrder(next.value(QStringLiteral("folderOrder")).toVariant().toStringList());
     if (canvasMoved || wideEnded)
         emit canvasChanged();
     if (stagedChanged || selectedChanged || modeChanged)
@@ -398,8 +396,6 @@ void DesktopStateModel::show(const QJsonObject& next)
         emit pinnedSessionIdsChanged();
     if (unreadsChanged)
         emit unreadSectionChanged();
-    if (foldersChanged)
-        emit folderOrderChanged();
 }
 void DesktopStateModel::save(const QJsonObject& saved)
 {
