@@ -7,7 +7,10 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{Runtime, catalog};
-use crate::{Command, Error, Event, Result, protocol::ErrorCause};
+use crate::{
+    Command, Error, Event, Result,
+    protocol::{self, ErrorCause},
+};
 
 pub(super) struct Answer {
     pub(super) consumer: Uuid,
@@ -17,14 +20,14 @@ pub(super) struct Answer {
 }
 
 pub(super) fn answer(command: &Command, outcome: std::result::Result<(), &Error>) -> Value {
-    let operation = command.operation();
-    let area = operation.split('.').next().unwrap_or(operation);
+    let (request, operation) = (command.request_id(), command.operation());
+    let area = protocol::area(operation);
     let mut value = match outcome {
         Ok(()) => {
-            json!({"type":format!("{area}.result"), "requestId":command.request_id(), "operation":operation})
+            json!({"type":format!("{area}.result"), "requestId":request, "operation":operation})
         }
         Err(error) => {
-            let mut value = json!({"type":format!("{area}.error"), "requestId":command.request_id(), "operation":operation, "message":error.text()});
+            let mut value = protocol::refusal(request, operation, &error.text());
             if let Some(cause) = cause(command, error) {
                 value["cause"] = json!(cause);
             }

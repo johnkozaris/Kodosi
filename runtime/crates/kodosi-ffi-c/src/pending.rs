@@ -170,9 +170,7 @@ impl Pending {
         message: &Value,
         expired: bool,
     ) {
-        let area = operation.split('.').next().unwrap_or(operation);
-        let mut event = json!({"type":format!("{area}.error"),
-            "requestId":request,"operation":operation,"message":message});
+        let mut event = kodosi_runtime::protocol::refusal(request, operation, message);
         if expired && matches!(operation, "app.lifecycle" | "app.presence") {
             event["timedOut"] = Value::Bool(true);
         }

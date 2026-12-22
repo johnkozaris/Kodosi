@@ -492,15 +492,11 @@ fn refusal(command: &serde_json::Value, message: &str) -> Option<serde_json::Val
     if !kodosi_runtime::protocol::answers(operation) {
         return None;
     }
-    let area = operation.split('.').next().unwrap_or(operation);
-    Some(serde_json::json!({
-        "type": format!("{area}.error"),
-        "requestId": request,
-        "operation": operation,
-        "message": message,
-        "accountUserId": command.get("accountUserId"),
-        "accountEpoch": command.get("accountEpoch"),
-    }))
+    let mut refusal = kodosi_runtime::protocol::refusal(request, operation, &message);
+    for scope in ["accountUserId", "accountEpoch"] {
+        refusal[scope] = command[scope].clone();
+    }
+    Some(refusal)
 }
 
 fn dispatch(instance: &Instance, envelope: CommandEnvelope) -> i32 {

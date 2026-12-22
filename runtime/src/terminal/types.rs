@@ -295,7 +295,7 @@ impl TerminalMetadata {
             && self
                 .canvas
                 .as_deref()
-                .is_none_or(crate::canvas::Canvas::is_valid)
+                .is_none_or(crate::protocol::check::Checked::is_valid)
     }
 }
 

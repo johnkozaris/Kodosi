@@ -12,6 +12,7 @@ use super::{canvas, devices, link::Cli, print_json, print_text};
 use crate::{
     Error, Result,
     desktop::{DesktopReply, DesktopTool},
+    protocol::check::Checked as _,
 };
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -327,7 +328,7 @@ fn save_image(image: &mut Value, path: &Path) -> Result<()> {
 }
 
 async fn send(cli: &mut Cli, target: &Value, call: DesktopTool) -> Result<Value> {
-    if !call.valid() {
+    if !call.is_valid() {
         return Ok(
             json!({"code":"refused","message":"Use current references and at most 4096 bytes of text."}),
         );
