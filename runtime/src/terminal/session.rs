@@ -22,8 +22,8 @@ use super::subscribers::{MAX_RAW_BYTES, Subscribers};
 use super::title::titles_look_same;
 use super::{
     AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
-    ProgramState, SessionChange, Subscription, TYPING, TerminalFace, TerminalLook,
-    TerminalPixelGeometry, TerminalSize, agent_asks, someone_typing,
+    ProgramState, SessionChange, Subscription, TYPING, TerminalFace, TerminalLook, TerminalSize,
+    ViewSize, agent_asks, someone_typing,
 };
 use crate::{
     Error, Result,
@@ -93,8 +93,7 @@ enum Request {
     PrimaryHistory(Reply<Vec<u8>>),
     Resize {
         connection: Uuid,
-        size: TerminalSize,
-        geometry: Option<TerminalPixelGeometry>,
+        size: ViewSize,
         claim: bool,
         reply: Reply<()>,
     },
@@ -427,24 +426,13 @@ impl TerminalSession {
         self.mailbox.ask(Request::PrimaryHistory)
     }
 
-    pub(crate) fn resize(
-        &self,
-        connection: Uuid,
-        size: TerminalSize,
-        geometry: Option<TerminalPixelGeometry>,
-        claim: bool,
-    ) -> Answer<()> {
-        validate_pixels(size, geometry)
-            .and_then(|()| {
-                self.mailbox.post(|reply| Request::Resize {
-                    connection,
-                    size,
-                    geometry,
-                    claim,
-                    reply,
-                })
-            })
-            .unwrap_or_else(refused)
+    pub(crate) fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
+        self.mailbox.ask(|reply| Request::Resize {
+            connection,
+            size,
+            claim,
+            reply,
+        })
     }
 
     pub(crate) fn focus(&self, connection: Uuid, focused: bool, returning: bool) -> Answer<()> {
@@ -632,7 +620,7 @@ enum Controller {
 struct ControllerState {
     authorization: CancellationToken,
     focused: bool,
-    requested: Option<(TerminalSize, Option<TerminalPixelGeometry>)>,
+    requested: Option<ViewSize>,
     taken_turn: u64,
 }
 
@@ -648,20 +636,6 @@ impl ResizeError {
             Self::Diverged(error) => (error, true),
         }
     }
-}
-
-fn validate_pixels(size: TerminalSize, geometry: Option<TerminalPixelGeometry>) -> Result<()> {
-    let Some(geometry) = geometry else {
-        return Ok(());
-    };
-    let geometry = geometry
-        .validate_for_size(size)
-        .map_err(|error| Error::Invalid(error.to_string()))?;
-    u16::try_from(geometry.width_pixels())
-        .map_err(|_| Error::Invalid("terminal pixel width exceeds the PTY limit".to_owned()))?;
-    u16::try_from(geometry.height_pixels())
-        .map_err(|_| Error::Invalid("terminal pixel height exceeds the PTY limit".to_owned()))?;
-    Ok(())
 }
 
 fn session_path() -> Option<String> {
@@ -1136,15 +1110,13 @@ impl LocalActor {
         &mut self,
         controller: Controller,
         authorization: CancellationToken,
-        size: TerminalSize,
-        geometry: Option<TerminalPixelGeometry>,
+        requested: ViewSize,
         claim: bool,
     ) -> std::result::Result<(), ResizeError> {
-        validate_pixels(size, geometry).map_err(ResizeError::Rejected)?;
         if authorization.is_cancelled() {
             return Err(ResizeError::Rejected(Error::Stale));
         }
-        self.controller(controller, &authorization).requested = Some((size, geometry));
+        self.controller(controller, &authorization).requested = Some(requested);
         if !claim
             && let Some(owner) = self.resize_owner
             && owner != controller
@@ -1157,7 +1129,8 @@ impl LocalActor {
                 "Another terminal view controls the size. Focus this view to resize it."
             ))));
         }
-        let cell = geometry.map_or(self.cell, CellPixels::of);
+        let size = requested.grid;
+        let cell = requested.cell.unwrap_or(self.cell);
         let changed = self.size != size || self.cell != cell;
         if changed {
             let (width, height) = cell.pty_pixels(size);
@@ -1285,12 +1258,12 @@ impl LocalActor {
         if self.resize_owner == Some(controller) || authorization.is_cancelled() {
             return Ok(());
         }
-        let Some((size, geometry)) = self.controller(controller, &authorization).requested else {
+        let Some(size) = self.controller(controller, &authorization).requested else {
             self.resize_owner = Some(controller);
             return Ok(());
         };
         match self
-            .apply_resize(controller, authorization, size, geometry, true)
+            .apply_resize(controller, authorization, size, true)
             .await
         {
             Ok(()) => Ok(()),
@@ -1847,14 +1820,9 @@ impl LocalActor {
             Request::Resize {
                 connection,
                 size,
-                geometry,
                 claim,
                 reply,
-            } => {
-                return self
-                    .local_resize(connection, size, geometry, claim, reply)
-                    .await;
-            }
+            } => return self.local_resize(connection, size, claim, reply).await,
             Request::Focus {
                 connection,
                 focused,
@@ -1981,8 +1949,7 @@ impl LocalActor {
     async fn local_resize(
         &mut self,
         connection: Uuid,
-        size: TerminalSize,
-        geometry: Option<TerminalPixelGeometry>,
+        size: ViewSize,
         claim: bool,
         reply: Reply<()>,
     ) -> Option<Text> {
@@ -1991,14 +1958,8 @@ impl LocalActor {
         }
         let result = match self.subscribers.authorization(connection) {
             Ok(authorization) => {
-                self.apply_resize(
-                    Controller::Local(connection),
-                    authorization,
-                    size,
-                    geometry,
-                    claim,
-                )
-                .await
+                self.apply_resize(Controller::Local(connection), authorization, size, claim)
+                    .await
             }
             Err(error) => Err(ResizeError::Rejected(error)),
         };
@@ -2258,44 +2219,19 @@ impl LocalActor {
                     Err(error) => Err(error),
                 }
             }
-            TerminalControl::Resize {
-                rows,
-                cols,
-                width_pixels,
-                height_pixels,
-                cell_width_pixels,
-                cell_height_pixels,
-                claim,
-                ..
-            } => {
-                let geometry = host_geometry(
-                    width_pixels,
-                    height_pixels,
-                    cell_width_pixels,
-                    cell_height_pixels,
-                );
-                match (TerminalSize::new(rows, cols), geometry) {
-                    (Ok(size), Ok(geometry)) => match self
-                        .apply_resize(
-                            Controller::Remote(connection_id),
-                            authorization,
-                            size,
-                            geometry,
-                            claim,
-                        )
-                        .await
-                    {
-                        Ok(()) => Ok(()),
-                        Err(error) => {
-                            let (error, diverged) = error.split();
-                            fatal = diverged;
-                            Err(error)
-                        }
-                    },
-                    (Err(error), _) => Err(Error::Invalid(error.to_string())),
-                    (_, Err(error)) => Err(error),
-                }
-            }
+            TerminalControl::Resize { size, claim } => self
+                .apply_resize(
+                    Controller::Remote(connection_id),
+                    authorization,
+                    size,
+                    claim,
+                )
+                .await
+                .map_err(|error| {
+                    let (error, diverged) = error.split();
+                    fatal = diverged;
+                    error
+                }),
             TerminalControl::Focus { focused } => {
                 let (result, diverged) = self
                     .focus_view(
@@ -2502,20 +2438,6 @@ impl LocalActor {
                 .await,
         );
     }
-}
-
-fn host_geometry(
-    width: u32,
-    height: u32,
-    cell_width: u32,
-    cell_height: u32,
-) -> Result<Option<TerminalPixelGeometry>> {
-    if [width, height, cell_width, cell_height] == [0; 4] {
-        return Ok(None);
-    }
-    TerminalPixelGeometry::new(width, height, cell_width, cell_height)
-        .map(Some)
-        .map_err(|error| Error::Invalid(error.to_string()))
 }
 
 #[cfg(all(test, unix))]

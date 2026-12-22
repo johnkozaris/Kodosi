@@ -750,26 +750,20 @@ impl ResizeIdentity {
                 "terminal generations must be nonzero".to_owned(),
             ));
         }
-        self.geometry().map(|_| ())
+        self.size().map(|_| ())
     }
 
-    pub(crate) fn geometry(
-        &self,
-    ) -> Result<(
-        crate::terminal::TerminalSize,
-        crate::terminal::TerminalPixelGeometry,
-    )> {
-        let size = crate::terminal::TerminalSize::new(self.rows, self.cols)
-            .map_err(|error| Error::Invalid(error.to_string()))?;
-        let geometry = crate::terminal::TerminalPixelGeometry::new(
-            self.width_pixels,
-            self.height_pixels,
-            self.cell_width_pixels,
-            self.cell_height_pixels,
+    pub(crate) fn size(&self) -> Result<crate::terminal::ViewSize> {
+        crate::terminal::ViewSize::new(
+            self.rows,
+            self.cols,
+            [
+                self.width_pixels,
+                self.height_pixels,
+                self.cell_width_pixels,
+                self.cell_height_pixels,
+            ],
         )
-        .and_then(|geometry| geometry.validate_for_size(size))
-        .map_err(|error| Error::Invalid(error.to_string()))?;
-        Ok((size, geometry))
     }
 }
 

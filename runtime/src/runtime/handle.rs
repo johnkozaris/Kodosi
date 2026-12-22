@@ -16,7 +16,7 @@ use super::{Runtime, completion::Completion, sharing};
 use super::{TalkInput, TalkLine};
 use crate::{
     Command, CommandEnvelope, Error, Event, Result,
-    terminal::{Subscription, TerminalSize, reserve},
+    terminal::{Subscription, TerminalSize, ViewSize, reserve},
 };
 
 type Observation = (Vec<Event>, broadcast::Receiver<Event>);
@@ -577,7 +577,11 @@ impl Runtime {
                     .and_then(|()| self.target(session));
                 match target {
                     Ok(target) => {
-                        let response = target.resize(connection, size, None, true);
+                        let size = ViewSize {
+                            grid: size,
+                            cell: None,
+                        };
+                        let response = target.resize(connection, size, true);
                         self.spawn(async move {
                             Completion::HeadlessControl {
                                 reply,

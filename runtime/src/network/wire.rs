@@ -105,38 +105,10 @@ pub(crate) fn encode_control(control: &TerminalControl) -> Result<Vec<u8>> {
         TerminalControl::Input { .. } => {
             return Err(invalid("Terminal input is not a control."));
         }
-        TerminalControl::Resize {
-            rows,
-            cols,
-            width_pixels,
-            height_pixels,
-            cell_width_pixels,
-            cell_height_pixels,
-            claim,
-            ..
-        } => {
-            let size = crate::terminal::TerminalSize::new(*rows, *cols)
-                .map_err(|error| invalid(error.to_string()))?;
-            let zero = [
-                *width_pixels,
-                *height_pixels,
-                *cell_width_pixels,
-                *cell_height_pixels,
-            ]
-            .iter()
-            .all(|v| *v == 0);
-            if !zero {
-                crate::terminal::TerminalPixelGeometry::new(
-                    *width_pixels,
-                    *height_pixels,
-                    *cell_width_pixels,
-                    *cell_height_pixels,
-                )
-                .and_then(|geometry| geometry.validate_for_size(size))
-                .map_err(|error| invalid(error.to_string()))?;
-            }
-            json!({"type":"resize","rows":rows,"cols":cols,"widthPixels":width_pixels,"heightPixels":height_pixels,
-                "cellWidthPixels":cell_width_pixels,"cellHeightPixels":cell_height_pixels,"claim":claim})
+        TerminalControl::Resize { size, claim } => {
+            let [width, height, cell_width, cell_height] = size.pixels();
+            json!({"type":"resize","rows":size.grid.rows(),"cols":size.grid.cols(),"widthPixels":width,"heightPixels":height,
+                "cellWidthPixels":cell_width,"cellHeightPixels":cell_height,"claim":claim})
         }
         TerminalControl::Message { delivery, bytes } => {
             let text =
@@ -181,26 +153,28 @@ pub(crate) fn decode_control(value: &[u8]) -> Result<TerminalControl> {
     let kind = text(&value, "type")?;
     match kind {
         "resize" => {
-            let control = TerminalControl::Resize {
-                rows: u16::try_from(number(&value, "rows")?)
-                    .map_err(|_| invalid("Invalid rows."))?,
-                cols: u16::try_from(number(&value, "cols")?)
-                    .map_err(|_| invalid("Invalid cols."))?,
-                width_pixels: u32::try_from(number(&value, "widthPixels")?)
-                    .map_err(|_| invalid("Invalid width."))?,
-                height_pixels: u32::try_from(number(&value, "heightPixels")?)
-                    .map_err(|_| invalid("Invalid height."))?,
-                cell_width_pixels: u32::try_from(number(&value, "cellWidthPixels")?)
-                    .map_err(|_| invalid("Invalid cell width."))?,
-                cell_height_pixels: u32::try_from(number(&value, "cellHeightPixels")?)
-                    .map_err(|_| invalid("Invalid cell height."))?,
+            let rows =
+                u16::try_from(number(&value, "rows")?).map_err(|_| invalid("Invalid rows."))?;
+            let cols =
+                u16::try_from(number(&value, "cols")?).map_err(|_| invalid("Invalid cols."))?;
+            let mut pixels = [0; 4];
+            for (pixels, field) in pixels.iter_mut().zip([
+                "widthPixels",
+                "heightPixels",
+                "cellWidthPixels",
+                "cellHeightPixels",
+            ]) {
+                *pixels = u32::try_from(number(&value, field)?)
+                    .map_err(|_| invalid("Invalid pixels."))?;
+            }
+            Ok(TerminalControl::Resize {
+                size: crate::terminal::ViewSize::new(rows, cols, pixels)
+                    .map_err(|error| invalid(error.to_string()))?,
                 claim: value
                     .get("claim")
                     .and_then(Value::as_bool)
                     .ok_or_else(|| invalid("Invalid size claim."))?,
-            };
-            encode_control(&control)?;
-            Ok(control)
+            })
         }
         "focus" => Ok(TerminalControl::Focus {
             focused: value

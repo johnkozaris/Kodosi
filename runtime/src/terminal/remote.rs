@@ -25,7 +25,7 @@ use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
 use super::validation::validate_terminal_checkpoint;
 use super::{
     CellPixels, Checkpoint, ControlFrame, DataFrame, SentFile, SessionChange, Subscription,
-    TerminalPixelGeometry, TerminalSize,
+    TerminalSize, ViewSize,
 };
 use crate::{
     Error, Result,
@@ -107,6 +107,17 @@ struct QueuedControl {
 }
 
 impl QueuedControl {
+    const fn new(connection: Option<Uuid>, control: TerminalControl) -> Self {
+        Self {
+            connection,
+            control,
+            reply: None,
+            budget: None,
+            returning: false,
+            confirm_input: false,
+        }
+    }
+
     fn reject(&mut self, error: Error) {
         if let Some(reply) = self.reply.take() {
             let error = match self.control {
@@ -248,15 +259,13 @@ impl RemoteTerminal {
         confirm_input: bool,
     ) -> Result<QueuedControl> {
         let budget = reserve(&self.input_budget, bytes.len(), 0)?;
+        let control = TerminalControl::Input {
+            bytes: bytes.into(),
+        };
         Ok(QueuedControl {
-            connection,
-            control: TerminalControl::Input {
-                bytes: bytes.into(),
-            },
-            reply: None,
             budget: Some(budget),
-            returning: false,
             confirm_input,
+            ..QueuedControl::new(connection, control)
         })
     }
 
@@ -269,22 +278,8 @@ impl RemoteTerminal {
         done(self.control(Some(connection), control, returning))
     }
 
-    pub(crate) fn resize(
-        &self,
-        connection: Uuid,
-        size: TerminalSize,
-        geometry: Option<TerminalPixelGeometry>,
-        claim: bool,
-    ) -> Answer<()> {
-        let control = TerminalControl::Resize {
-            rows: size.rows(),
-            cols: size.cols(),
-            width_pixels: geometry.map_or(0, TerminalPixelGeometry::width_pixels),
-            height_pixels: geometry.map_or(0, TerminalPixelGeometry::height_pixels),
-            cell_width_pixels: geometry.map_or(0, TerminalPixelGeometry::cell_width_pixels),
-            cell_height_pixels: geometry.map_or(0, TerminalPixelGeometry::cell_height_pixels),
-            claim,
-        };
+    pub(crate) fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
+        let control = TerminalControl::Resize { size, claim };
         done(self.control(Some(connection), control, false))
     }
 
@@ -307,12 +302,9 @@ impl RemoteTerminal {
         self.mailbox
             .post(|reply| {
                 Request::Control(QueuedControl {
-                    connection,
-                    control,
                     reply: Some(reply),
-                    budget: None,
                     returning,
-                    confirm_input: false,
+                    ..QueuedControl::new(connection, control)
                 })
             })
             .unwrap_or_else(|error| refused(if paste { error.before_send() } else { error }))
@@ -413,17 +405,9 @@ fn abandoned(pending: &mut [PendingCapture], context: &mut Context<'_>) -> Poll<
 }
 
 struct RequestedResize {
-    control: TerminalControl,
+    size: ViewSize,
+    claim: bool,
     taken_turn: u64,
-}
-
-impl RequestedResize {
-    fn size(&self) -> Option<(u16, u16)> {
-        match self.control {
-            TerminalControl::Resize { rows, cols, .. } => Some((rows, cols)),
-            _ => None,
-        }
-    }
 }
 
 struct Sending {
@@ -1147,23 +1131,14 @@ impl RemoteActor {
     }
 
     fn claim(&self, id: Uuid) -> Option<QueuedControl> {
-        let mut control = self.requested.get(&id)?.control.clone();
-        if let TerminalControl::Resize { claim, .. } = &mut control {
-            *claim = true;
-        }
-        Some(QueuedControl {
-            connection: Some(id),
-            control,
-            reply: None,
-            budget: None,
-            returning: false,
-            confirm_input: false,
-        })
+        let size = self.requested.get(&id)?.size;
+        let control = TerminalControl::Resize { size, claim: true };
+        Some(QueuedControl::new(Some(id), control))
     }
 
     fn has_size_of(&self, id: Uuid) -> bool {
-        self.requested.get(&id).and_then(RequestedResize::size)
-            == self.grid.map(|(size, _)| (size.rows(), size.cols()))
+        self.requested.get(&id).map(|requested| requested.size.grid)
+            == self.grid.map(|(size, _)| size)
     }
 
     fn claims(&self, id: Uuid) -> bool {
@@ -1245,8 +1220,8 @@ impl RemoteActor {
                         continue;
                     }
                 }
-                TerminalControl::Resize { .. } => {
-                    let id = match self.check_resize(queued.connection, &mut control) {
+                TerminalControl::Resize { size, claim } => {
+                    let id = match self.check_resize(queued.connection, *size, claim) {
                         Ok(id) => id,
                         Err(error) => {
                             if let Some(reply) = queued.reply {
@@ -1291,10 +1266,7 @@ impl RemoteActor {
     }
 
     fn give_size_back(&mut self, owner: Uuid) {
-        let current = self.grid.map(|(size, _)| (size.rows(), size.cols()));
-        if current.is_none()
-            || self.requested.get(&owner).and_then(RequestedResize::size) != current
-        {
+        if self.grid.is_none() || !self.has_size_of(owner) {
             return;
         }
         let Some((id, control)) = self
@@ -1303,7 +1275,9 @@ impl RemoteActor {
             .filter(|id| self.subscribers.contains(**id))
             .filter_map(|id| self.requested.get(id).map(|requested| (*id, requested)))
             .max_by_key(|(_, requested)| requested.taken_turn)
-            .map(|(id, requested)| (id, requested.control.clone()))
+            .map(|(id, &RequestedResize { size, claim, .. })| {
+                (id, TerminalControl::Resize { size, claim })
+            })
         else {
             return;
         };
@@ -1312,14 +1286,7 @@ impl RemoteActor {
                 && matches!(queued.control, TerminalControl::Resize { .. })
         });
         if !waiting {
-            self.queued.push_back(QueuedControl {
-                connection: Some(id),
-                control,
-                reply: None,
-                budget: None,
-                returning: false,
-                confirm_input: false,
-            });
+            self.queued.push_back(QueuedControl::new(Some(id), control));
         }
     }
 
@@ -1352,7 +1319,8 @@ impl RemoteActor {
     fn check_resize(
         &mut self,
         connection: Option<Uuid>,
-        control: &mut TerminalControl,
+        size: ViewSize,
+        claim: &mut bool,
     ) -> Result<Uuid> {
         let id = connection.ok_or(Error::Stale)?;
         let taken_turn = self
@@ -1362,31 +1330,11 @@ impl RemoteActor {
         self.requested.insert(
             id,
             RequestedResize {
-                control: control.clone(),
+                size,
+                claim: *claim,
                 taken_turn,
             },
         );
-        let TerminalControl::Resize {
-            rows,
-            cols,
-            width_pixels,
-            height_pixels,
-            cell_width_pixels,
-            cell_height_pixels,
-            claim,
-            ..
-        } = control
-        else {
-            return Err(Error::Invalid("Expected a terminal resize.".to_owned()));
-        };
-        validate_resize(
-            *rows,
-            *cols,
-            *width_pixels,
-            *height_pixels,
-            *cell_width_pixels,
-            *cell_height_pixels,
-        )?;
         *claim = *claim || self.claiming == Some(id);
         if self
             .resize_owner
@@ -1899,28 +1847,6 @@ impl RemoteActor {
                 .await,
         );
     }
-}
-
-fn validate_resize(
-    rows: u16,
-    cols: u16,
-    width: u32,
-    height: u32,
-    cell_width: u32,
-    cell_height: u32,
-) -> Result<()> {
-    let size = TerminalSize::new(rows, cols).map_err(|error| Error::Invalid(error.to_string()))?;
-    if [width, height, cell_width, cell_height] == [0; 4] {
-        return Ok(());
-    }
-    let geometry = TerminalPixelGeometry::new(width, height, cell_width, cell_height)
-        .and_then(|geometry| geometry.validate_for_size(size))
-        .map_err(|error| Error::Invalid(error.to_string()))?;
-    u16::try_from(geometry.width_pixels())
-        .map_err(|_| Error::Invalid("terminal pixel width exceeds the PTY limit".to_owned()))?;
-    u16::try_from(geometry.height_pixels())
-        .map_err(|_| Error::Invalid("terminal pixel height exceeds the PTY limit".to_owned()))?;
-    Ok(())
 }
 
 #[cfg(test)]

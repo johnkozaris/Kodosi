@@ -60,15 +60,14 @@ pub use types::{
     CellPixels, Checkpoint, TERMINAL_CHECKPOINT_SCHEMA_VERSION, TERMINAL_IMAGE_STORAGE_MAX_BYTES,
     TERMINAL_INPUT_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES,
     TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES, TERMINAL_SNAPSHOT_MAX_BYTES,
-    TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalFace, TerminalLook, TerminalMetadata,
-    TerminalPixelGeometry, TerminalSize,
+    TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalFace, TerminalLook, TerminalMetadata, TerminalSize,
 };
 
 #[cfg(test)]
 pub(crate) use types::snapshot_limits;
 #[cfg(feature = "host")]
 pub(crate) use types::{AgentRuns, ChatAgent};
-pub(crate) use types::{SessionView, is_valid_folder, no_helpers};
+pub(crate) use types::{SessionView, ViewSize, is_valid_folder, no_helpers};
 
 pub(crate) enum SessionChange {
     RemoteEnded {

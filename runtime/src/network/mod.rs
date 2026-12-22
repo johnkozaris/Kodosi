@@ -468,12 +468,7 @@ pub(crate) enum TerminalControl {
         text: String,
     },
     Resize {
-        rows: u16,
-        cols: u16,
-        width_pixels: u32,
-        height_pixels: u32,
-        cell_width_pixels: u32,
-        cell_height_pixels: u32,
+        size: crate::terminal::ViewSize,
         claim: bool,
     },
     Focus {

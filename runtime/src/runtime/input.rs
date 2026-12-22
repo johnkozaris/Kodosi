@@ -307,8 +307,7 @@ impl Runtime {
         let target = || self.target(self.command_session(command)?);
         match command {
             Command::Resize { identity, .. } => {
-                let (size, geometry) = identity.geometry()?;
-                Ok(target()?.resize(connection, size, Some(geometry), false))
+                Ok(target()?.resize(connection, identity.size()?, false))
             }
             Command::Focus { returning, .. } => Ok(target()?.focus(connection, true, *returning)),
             Command::Blur { .. } => Ok(target()?.focus(connection, false, false)),

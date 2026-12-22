@@ -29,84 +29,6 @@ pub(crate) const fn snapshot_limits(image_data_bytes: u64) -> ghostty_vt::Snapsh
 
 pub const TERMINAL_INPUT_MAX_BYTES: usize = 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TerminalPixelGeometry {
-    width_pixels: u32,
-    height_pixels: u32,
-    cell_width_pixels: u32,
-    cell_height_pixels: u32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error(
-    "invalid terminal pixel geometry {width_pixels}x{height_pixels} with {cell_width_pixels}x{cell_height_pixels} cells"
-)]
-pub struct TerminalPixelGeometryError {
-    pub width_pixels: u32,
-    pub height_pixels: u32,
-    pub cell_width_pixels: u32,
-    pub cell_height_pixels: u32,
-}
-
-impl TerminalPixelGeometry {
-    pub fn new(
-        width_pixels: u32,
-        height_pixels: u32,
-        cell_width_pixels: u32,
-        cell_height_pixels: u32,
-    ) -> Result<Self, TerminalPixelGeometryError> {
-        if width_pixels == 0
-            || height_pixels == 0
-            || cell_width_pixels == 0
-            || cell_height_pixels == 0
-        {
-            return Err(TerminalPixelGeometryError {
-                width_pixels,
-                height_pixels,
-                cell_width_pixels,
-                cell_height_pixels,
-            });
-        }
-        Ok(Self {
-            width_pixels,
-            height_pixels,
-            cell_width_pixels,
-            cell_height_pixels,
-        })
-    }
-
-    pub fn validate_for_size(self, size: TerminalSize) -> Result<Self, TerminalPixelGeometryError> {
-        let expected_width = u32::from(size.cols()).checked_mul(self.cell_width_pixels);
-        let expected_height = u32::from(size.rows()).checked_mul(self.cell_height_pixels);
-        if expected_width != Some(self.width_pixels) || expected_height != Some(self.height_pixels)
-        {
-            return Err(TerminalPixelGeometryError {
-                width_pixels: self.width_pixels,
-                height_pixels: self.height_pixels,
-                cell_width_pixels: self.cell_width_pixels,
-                cell_height_pixels: self.cell_height_pixels,
-            });
-        }
-        Ok(self)
-    }
-
-    pub const fn width_pixels(self) -> u32 {
-        self.width_pixels
-    }
-
-    pub const fn height_pixels(self) -> u32 {
-        self.height_pixels
-    }
-
-    pub const fn cell_width_pixels(self) -> u32 {
-        self.cell_width_pixels
-    }
-
-    pub const fn cell_height_pixels(self) -> u32 {
-        self.cell_height_pixels
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CellPixels {
     pub width: u32,
@@ -118,13 +40,6 @@ impl CellPixels {
         Self {
             width: width_pixels / u32::from(size.cols),
             height: height_pixels / u32::from(size.rows),
-        }
-    }
-
-    pub const fn of(geometry: TerminalPixelGeometry) -> Self {
-        Self {
-            width: geometry.cell_width_pixels,
-            height: geometry.cell_height_pixels,
         }
     }
 
@@ -178,6 +93,52 @@ impl Default for TerminalSize {
             rows: 32,
             cols: 120,
         }
+    }
+}
+
+/// The size of a view of a terminal. A view that does not know its pixels has no cell size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ViewSize {
+    pub(crate) grid: TerminalSize,
+    pub(crate) cell: Option<CellPixels>,
+}
+
+impl ViewSize {
+    /// `pixels` are the width and height of the view and of one cell, or all zero.
+    pub(crate) fn new(rows: u16, cols: u16, pixels: [u32; 4]) -> crate::Result<Self> {
+        let grid = TerminalSize::new(rows, cols)
+            .map_err(|error| crate::Error::Invalid(error.to_string()))?;
+        if pixels == [0; 4] {
+            return Ok(Self { grid, cell: None });
+        }
+        let [width, height, cell_width, cell_height] = pixels;
+        let cell = CellPixels {
+            width: cell_width,
+            height: cell_height,
+        };
+        match cell.pty_pixels(grid) {
+            (Some(across), Some(down))
+                if (u32::from(across), u32::from(down)) == (width, height) =>
+            {
+                Ok(Self {
+                    grid,
+                    cell: Some(cell),
+                })
+            }
+            _ => Err(crate::Error::Invalid(format!(
+                "invalid terminal pixels {width}x{height} with {cell_width}x{cell_height} cells"
+            ))),
+        }
+    }
+
+    pub(crate) fn pixels(self) -> [u32; 4] {
+        let cell = self.cell.unwrap_or_default();
+        [
+            u32::from(self.grid.cols) * cell.width,
+            u32::from(self.grid.rows) * cell.height,
+            cell.width,
+            cell.height,
+        ]
     }
 }
 

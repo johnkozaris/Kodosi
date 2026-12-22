@@ -162,12 +162,7 @@ async fn canceled_host_authorization_cannot_resize_focus_or_close() {
         TerminalControl::Close,
         TerminalControl::Focus { focused: true },
         TerminalControl::Resize {
-            rows: 10,
-            cols: 10,
-            width_pixels: 0,
-            height_pixels: 0,
-            cell_width_pixels: 0,
-            cell_height_pixels: 0,
+            size: ViewSize::new(10, 10, [0; 4]).expect("size"),
             claim: true,
         },
     ] {
@@ -201,9 +196,9 @@ async fn resize_checkpoint_precedes_bootstrap_barrier_at_the_same_output_cut() {
     let (session, _changes, _root) = shell("sleep 30").await;
     let subscription = session.subscribe().await.expect("subscribe");
     let mut output = session.output();
-    let size = TerminalSize::new(16, 48).expect("size");
+    let size = ViewSize::new(16, 48, [0; 4]).expect("size");
     session
-        .resize(subscription.connection_id, size, None, true)
+        .resize(subscription.connection_id, size, true)
         .await
         .expect("resize");
     let request_id = Uuid::now_v7();
@@ -228,7 +223,7 @@ async fn resize_checkpoint_precedes_bootstrap_barrier_at_the_same_output_cut() {
                 cell,
                 at_sequence,
             } => {
-                assert_eq!((rows, cols), (size.rows(), size.cols()));
+                assert_eq!((rows, cols), (size.grid.rows(), size.grid.cols()));
                 assert_eq!(cell, CellPixels::default());
                 assert_eq!(at_sequence, cut.next_sequence);
                 resized = true;
@@ -251,25 +246,25 @@ async fn taking_over_an_identical_grid_keeps_the_display_steady_and_transfers_ow
     let (session, _changes, _root) = shell("sleep 30").await;
     let first = session.subscribe().await.unwrap();
     let second = session.subscribe().await.unwrap();
-    let size = TerminalSize::new(16, 48).unwrap();
+    let size = ViewSize::new(16, 48, [0; 4]).unwrap();
     session
-        .resize(first.connection_id, size, None, true)
+        .resize(first.connection_id, size, true)
         .await
         .unwrap();
     let mut output = session.output();
     session
-        .resize(second.connection_id, size, None, true)
+        .resize(second.connection_id, size, true)
         .await
         .unwrap();
-    let smaller = TerminalSize::new(14, 48).unwrap();
+    let smaller = ViewSize::new(14, 48, [0; 4]).unwrap();
     assert!(
         session
-            .resize(first.connection_id, smaller, None, false)
+            .resize(first.connection_id, smaller, false)
             .await
             .is_err()
     );
     session
-        .resize(second.connection_id, smaller, None, false)
+        .resize(second.connection_id, smaller, false)
         .await
         .unwrap();
     loop {
@@ -294,14 +289,9 @@ async fn a_remote_bootstrap_holds_image_pixels_up_to_its_budget() {
         shell("while [ ! -f image ]; do sleep 0.01; done; cat image; printf IMAGE-SHOWN; sleep 30")
             .await;
     let mut subscription = session.subscribe().await.expect("subscribe");
-    let geometry = TerminalPixelGeometry::new(640, 320, 8, 16).expect("geometry");
+    let size = ViewSize::new(20, 80, [640, 320, 8, 16]).expect("size");
     session
-        .resize(
-            subscription.connection_id,
-            TerminalSize::new(20, 80).expect("size"),
-            Some(geometry),
-            true,
-        )
+        .resize(subscription.connection_id, size, true)
         .await
         .expect("resize");
     let staged = root.path().join("image.new");
@@ -448,9 +438,13 @@ async fn a_dropped_terminal_view_releases_its_size_and_presence_without_unsubscr
     let (reply, result) = oneshot::channel();
     actor.command(Request::Subscribe(reply)).await;
     let view = result.await.unwrap().unwrap();
+    let size = ViewSize {
+        grid: actor.size,
+        cell: None,
+    };
     let (reply, result) = oneshot::channel();
     actor
-        .local_resize(view.connection_id, actor.size, None, true, reply)
+        .local_resize(view.connection_id, size, true, reply)
         .await;
     result.await.unwrap().unwrap();
     assert!(actor.local_view && actor.resize_owner.is_some());

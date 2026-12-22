@@ -12,7 +12,7 @@ use crate::terminal::TerminalSession;
 use crate::{
     Error, Result,
     network::TerminalControl,
-    terminal::{Answer, RemoteTerminal, Subscription, TerminalPixelGeometry, TerminalSize},
+    terminal::{Answer, RemoteTerminal, Subscription, ViewSize},
     text::Text,
 };
 
@@ -309,17 +309,11 @@ impl TerminalTarget {
         }
     }
 
-    pub(super) fn resize(
-        &self,
-        connection: Uuid,
-        size: TerminalSize,
-        geometry: Option<TerminalPixelGeometry>,
-        claim: bool,
-    ) -> Answer<()> {
+    pub(super) fn resize(&self, connection: Uuid, size: ViewSize, claim: bool) -> Answer<()> {
         match self {
             #[cfg(feature = "host")]
-            Self::Local(terminal) => terminal.resize(connection, size, geometry, claim),
-            Self::Remote(terminal) => terminal.resize(connection, size, geometry, claim),
+            Self::Local(terminal) => terminal.resize(connection, size, claim),
+            Self::Remote(terminal) => terminal.resize(connection, size, claim),
         }
     }
 }
