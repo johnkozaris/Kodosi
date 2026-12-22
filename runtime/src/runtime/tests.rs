@@ -528,7 +528,7 @@ pub(super) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
             meeting: None,
             #[cfg(feature = "host")]
             dosi_shown,
-            dosi_canvases_told: Vec::new(),
+            dosi_canvases_told: None,
             dosi_watch: dosi::Watch::default(),
             #[cfg(feature = "host")]
             dosi_live: watch::channel(0).0,
@@ -4043,7 +4043,7 @@ async fn dosis_canvas_is_no_session_and_the_canvas_of_dosi_takes_what_dosi_shows
         .unwrap()
         .unwrap();
     runtime.change(told);
-    let on_canvas = runtime.dosi_canvases().remove(0).canvas.expect("canvas");
+    let on_canvas = runtime.dosi_canvases()[0].canvas.as_ref().expect("canvas");
     assert_eq!(on_canvas.items[0].name, "overnight.md");
 
     let mut elsewhere = remote_session(Uuid::now_v7(), Uuid::now_v7());

@@ -83,9 +83,8 @@ impl Runtime {
     }
 
     fn gallery(&self) -> Vec<Choice> {
-        let dosi = self.dosi_canvases();
         let mut choices = Vec::new();
-        for entry in self.session_entries().chain(&dosi) {
+        for entry in self.session_entries().chain(self.dosi_canvases()) {
             if !entry.is_owner || (!entry.dosi && entry.hidden) || !reachable(entry) {
                 continue;
             }
