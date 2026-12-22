@@ -76,7 +76,7 @@ ColumnLayout {
                         Qt.openUrlExternally("https://cli.github.com")
                         return
                     }
-                    Models.SessionActions.create(qsTr("GitHub sign-in"), Models.DesktopSettings.effectiveWorkingDirectory, "gh auth login")
+                    Models.SessionActions.create(qsTr("GitHub sign-in"), Models.DesktopSettings.workingDirectory, "gh auth login")
                     root.done()
                 }
             }

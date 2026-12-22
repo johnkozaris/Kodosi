@@ -11,12 +11,12 @@
 #include <QKeyEvent>
 #include <QMetaObject>
 #include <QQuickWindow>
-#include <QRawFont>
 #include <QThread>
 #include <QTimer>
 #include <QtQuick/private/qquickaccessibleattached_p.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iterator>
@@ -31,81 +31,22 @@ namespace {
 
 constexpr std::chrono::seconds historyCompressionIdle {2};
 constexpr std::chrono::milliseconds minimumFrameInterval {8};
-constexpr char32_t powerlineRightSeparator = 0xE0B0;
-constexpr char32_t powerlineLeftCap = 0xE0B6;
-constexpr char32_t nerdFontLinux = 0xF31B;
 
-bool supportsTerminalSymbols(const QString& family)
+QFont terminalFont(const TerminalSettings& settings)
 {
-    auto candidate = QFont(family);
-    candidate.setStyleStrategy(QFont::NoFontMerging);
-    const auto rawFont = QRawFont::fromFont(candidate);
-    return rawFont.isValid()
-        && rawFont.supportsCharacter(powerlineRightSeparator)
-        && rawFont.supportsCharacter(powerlineLeftCap)
-        && rawFont.supportsCharacter(nerdFontLinux);
-}
-
-QString terminalSymbolFamily()
-{
-    static const auto family = [] {
-        const QStringList preferred {
-            u"Kodosi NF Mono"_s,
-            u"Symbols Nerd Font Mono"_s,
-            u"JetBrainsMono Nerd Font Mono"_s,
-            u"MesloLGLDZ Nerd Font Mono"_s,
-        };
-        const auto installed = QFontDatabase::families();
-        for (const auto& candidate : preferred) {
-            if (installed.contains(candidate)
-                && supportsTerminalSymbols(candidate)) {
-                return candidate;
-            }
-        }
-        const auto likelySymbol = [](const QString& name) {
-            return name.contains(u"Nerd", Qt::CaseInsensitive)
-                || name.contains(u"Symbol", Qt::CaseInsensitive)
-                || name.contains(u"Powerline", Qt::CaseInsensitive);
-        };
-        for (const auto& candidate : installed) {
-            if (likelySymbol(candidate)
-                && QFontDatabase::isFixedPitch(candidate)
-                && supportsTerminalSymbols(candidate)) {
-                return candidate;
-            }
-        }
-        for (const auto& candidate : installed) {
-            if (!likelySymbol(candidate)
-                && QFontDatabase::isFixedPitch(candidate)
-                && supportsTerminalSymbols(candidate)) {
-                return candidate;
-            }
-        }
-        return QString {};
-    }();
-    return family;
-}
-
-QStringList terminalFamilies(const QString& requestedFamily)
-{
+    QStringList families { settings.fontFamily };
 #ifdef Q_OS_WIN
-    if (requestedFamily == u"monospace") {
-        return {u"Cascadia Mono"_s, u"Consolas"_s};
-    }
+    if (settings.fontFamily == "monospace"_L1)
+        families = { u"Cascadia Mono"_s, u"Consolas"_s };
 #endif
-    return {requestedFamily};
-}
-
-void configureTerminalFont(QFont& font, const QString& requestedFamily)
-{
-    auto families = terminalFamilies(requestedFamily);
-    const auto symbolFamily = terminalSymbolFamily();
-    if (!symbolFamily.isEmpty() && !families.contains(symbolFamily)) {
-        families.push_back(symbolFamily);
-    }
+    // It has the symbols that prompts draw.
+    families.append(u"Kodosi NF Mono"_s);
+    QFont font(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     font.setFamilies(families);
     font.setFixedPitch(true);
     font.setStyleHint(QFont::Monospace);
+    font.setPixelSize(settings.fontSize);
+    return font;
 }
 
 void publishAccessibleTextChange(
@@ -211,7 +152,7 @@ bool detail::TerminalFrameMailbox::takeOutput(const std::uint64_t incarnation)
 
 TerminalView::TerminalView(QQuickItem* parent)
     : QQuickItem(parent)
-    , m_font(QFontDatabase::systemFont(QFontDatabase::FixedFont))
+    , m_font(terminalFont(m_settings))
     , m_cursorBlinkTimer(this)
     , m_historyCompressionTimer(this)
 {
@@ -231,8 +172,6 @@ TerminalView::TerminalView(QQuickItem* parent)
     accessible->set_readOnly(true);
     accessible->set_multiLine(true);
     accessible->set_selectableText(true);
-    configureTerminalFont(m_font, u"JetBrains Mono"_s);
-    m_font.setPixelSize(14);
     m_historyCompressionTimer.setObjectName(u"terminal.historyCompressionTimer"_s);
     m_historyCompressionTimer.setSingleShot(true);
     connect(&m_historyCompressionTimer, &QTimer::timeout, this, [this] {
@@ -272,7 +211,7 @@ TerminalView::~TerminalView()
 QSizeF TerminalView::gridSize() const
 {
     return m_frame
-        ? TerminalRasterizer::logicalSize(*m_frame, m_font, m_lineHeight, devicePixelRatio())
+        ? TerminalRasterizer::logicalSize(*m_frame, m_font, m_settings.lineHeight, devicePixelRatio())
         : QSizeF {};
 }
 
@@ -283,7 +222,7 @@ qreal TerminalView::devicePixelRatio() const
 
 QSizeF TerminalView::terminalCellSize() const
 {
-    return TerminalRasterizer::cellSize(m_font, m_lineHeight, devicePixelRatio());
+    return TerminalRasterizer::cellSize(m_font, m_settings.lineHeight, devicePixelRatio());
 }
 
 TerminalView::ViewGrid TerminalView::gridOfView(const QSizeF view, const QSizeF cell, const qreal devicePixelRatio)
@@ -305,20 +244,11 @@ TerminalView::ViewGrid TerminalView::gridOfView(const QSizeF view, const QSizeF 
     };
 }
 
-QJsonObject TerminalView::startSize(
-    const QSizeF view,
-    const QString& fontFamily,
-    const int fontPixelSize,
-    const double lineHeight,
-    const qreal devicePixelRatio)
+QJsonObject TerminalView::startSize(QSizeF view, const TerminalSettings& settings, qreal devicePixelRatio)
 {
-    if (view.width() <= 0.0 || view.height() <= 0.0) {
+    if (view.isEmpty())
         return {};
-    }
-    QFont font(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    configureTerminalFont(font, fontFamily.trimmed().isEmpty() ? u"JetBrains Mono"_s : fontFamily.trimmed());
-    font.setPixelSize(terminalFontPixels.clamp(fontPixelSize));
-    const auto cell = TerminalRasterizer::cellSize(font, terminalLineHeights.clamp(lineHeight), devicePixelRatio);
+    const auto cell = TerminalRasterizer::cellSize(terminalFont(settings), settings.lineHeight, devicePixelRatio);
     if (cell.width() <= 0.0 || cell.height() <= 0.0) {
         return {};
     }
@@ -350,31 +280,6 @@ QPointF TerminalView::gridPoint(const QPointF& point) const
     return point / viewportScale();
 }
 
-QString TerminalView::fontFamily() const
-{
-    return m_font.family();
-}
-
-int TerminalView::fontPixelSize() const noexcept
-{
-    return m_font.pixelSize();
-}
-
-int TerminalView::cursorStyle() const noexcept
-{
-    switch (m_cursorStyle) {
-    case TerminalCursorStyle::Block:
-        return 0;
-    case TerminalCursorStyle::Bar:
-        return 1;
-    case TerminalCursorStyle::Underline:
-        return 2;
-    case TerminalCursorStyle::HollowBlock:
-        return 0;
-    }
-    return 0;
-}
-
 bool TerminalView::hasSelection() const
 {
     const auto selection = accessibleSelection();
@@ -391,77 +296,16 @@ void TerminalView::pasteFromClipboard()
     pasteClipboard();
 }
 
-void TerminalView::setFontFamily(const QString& family)
+void TerminalView::setSettings(const TerminalSettings& settings)
 {
-    Q_ASSERT(thread() == QThread::currentThread());
-    const auto trimmed = family.trimmed();
-    if (trimmed.isEmpty() || trimmed == m_font.family()) {
+    const auto before = std::exchange(m_settings, settings.bounded());
+    if (before == m_settings)
         return;
-    }
-    configureTerminalFont(m_font, trimmed);
-    invalidateMetrics();
-    emit fontFamilyChanged();
-}
-
-void TerminalView::setFontPixelSize(const int size)
-{
-    Q_ASSERT(thread() == QThread::currentThread());
-    const auto bounded = terminalFontPixels.clamp(size);
-    if (bounded == m_font.pixelSize()) {
-        return;
-    }
-    m_font.setPixelSize(bounded);
-    invalidateMetrics();
-    emit fontPixelSizeChanged();
-}
-
-void TerminalView::setLineHeight(const double lineHeight)
-{
-    Q_ASSERT(thread() == QThread::currentThread());
-    const auto bounded = terminalLineHeights.clamp(lineHeight);
-    if (qFuzzyCompare(bounded, m_lineHeight)) {
-        return;
-    }
-    m_lineHeight = bounded;
-    invalidateMetrics();
-    emit lineHeightChanged();
-}
-
-void TerminalView::setCursorStyle(const int style)
-{
-    Q_ASSERT(thread() == QThread::currentThread());
-    const auto next = style == 1
-        ? TerminalCursorStyle::Bar
-        : style == 2 ? TerminalCursorStyle::Underline : TerminalCursorStyle::Block;
-    if (next == m_cursorStyle) {
-        return;
-    }
-    m_cursorStyle = next;
-    emit cursorStyleChanged();
+    const auto font = std::exchange(m_font, terminalFont(m_settings));
+    if (font != m_font || before.lineHeight != m_settings.lineHeight)
+        invalidateMetrics();
     configureAttachedKernel();
-}
-
-void TerminalView::setCursorBlink(const bool enabled)
-{
-    Q_ASSERT(thread() == QThread::currentThread());
-    if (enabled == m_cursorBlink) {
-        return;
-    }
-    m_cursorBlink = enabled;
-    emit cursorBlinkChanged();
-    configureAttachedKernel();
-}
-
-void TerminalView::setScrollbackLines(const int lines)
-{
-    Q_ASSERT(thread() == QThread::currentThread());
-    const auto bounded = terminalScrollbackLines.clamp(lines);
-    if (bounded == m_scrollbackLines) {
-        return;
-    }
-    m_scrollbackLines = bounded;
-    emit scrollbackLinesChanged();
-    configureAttachedKernel();
+    emit settingsChanged();
 }
 
 void TerminalView::setDark(const bool dark)
@@ -1112,10 +956,11 @@ void TerminalView::refuse(const GhosttyTerminalKernel::Failure& failure)
 
 TerminalKernelSettings TerminalView::kernelSettings() const
 {
+    constexpr std::array styles { TerminalCursorStyle::Block, TerminalCursorStyle::Bar, TerminalCursorStyle::Underline };
     return {
-        .cursorStyle = m_cursorStyle,
-        .cursorBlink = m_cursorBlink,
-        .scrollbackLines = static_cast<std::size_t>(m_scrollbackLines),
+        .cursorStyle = styles[static_cast<std::size_t>(m_settings.cursor)],
+        .cursorBlink = m_settings.blink,
+        .scrollbackLines = static_cast<std::size_t>(m_settings.scrollback),
         .look = m_look,
     };
 }

@@ -149,7 +149,7 @@ Item {
                 width: 3
                 height: said.height
                 radius: 1.5
-                color: root.agent.length > 0 ? Identity.accountTint(Models.DesktopSettings.agentOf(root.agent), -1)
+                color: root.agent.length > 0 ? Identity.accountTint(Models.Agents.kind(root.agent), -1)
                     : root.project.length > 0 ? root.look.accent : root.look.hairline
             }
             Column {

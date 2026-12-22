@@ -40,7 +40,7 @@ Column {
         id: effort
         visible: options.length > 0
         width: parent.width
-        options: (root.plan?.efforts || []).map(entry => ({ id: entry.id, label: Models.DesktopSettings.effortLabel(entry.id) }))
+        options: (root.plan?.efforts || []).map(entry => ({ id: entry.id, label: Models.Agents.effort(entry.id) }))
         current: root.plan?.effortId || ""
         objectName: root.identifier + ".effort"
         Accessible.id: objectName

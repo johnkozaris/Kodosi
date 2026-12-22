@@ -411,7 +411,7 @@ KSheet {
 
                                     objectName: "machines.agent." + agentId
                                     minimumHeight: 56
-                                    title: Models.DesktopSettings.agentLabel(agentId)
+                                    title: Models.Agents.label(agentId)
                                     titleColor: (installed || running) ? KodosiTheme.ink : KodosiTheme.inkMuted
                                     monoSubtitle: installed && subtitle.length > 0
                                     subtitle: {

@@ -34,7 +34,6 @@
 #include <kodosi_runtime.h>
 #include <QApplication>
 #include <QDateTime>
-#include <QFontDatabase>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QRegularExpression>
@@ -68,14 +67,6 @@ void follow(const Sender& sender, Signal changed, const QObject& context, Apply 
     QObject::connect(&sender, changed, &context, apply);
 }
 
-QString loadFont(const QString& path)
-{
-    const auto families = QFontDatabase::applicationFontFamilies(QFontDatabase::addApplicationFont(path));
-    if (families.isEmpty())
-        qWarning().noquote() << "The app could not load the font" << path;
-    return families.value(0);
-}
-
 QString startFailure()
 {
     kodosi_start_failure_t failure {};
@@ -100,7 +91,7 @@ int main(int argc, char* argv[])
     CanvasWeb::registerScheme();
     QApplication app(argc, argv);
     for (const auto* style : { "Regular", "Bold", "Italic", "BoldItalic" })
-        loadFont(u":/kodosi/fonts/KodosiNFMono-%1.ttf"_s.arg(QLatin1StringView(style)));
+        AppearanceModel::loadFont(u":/kodosi/fonts/KodosiNFMono-%1.ttf"_s.arg(QLatin1StringView(style)));
 #ifdef Q_OS_WIN
     QFont::insertSubstitutions(
         u"monospace"_s,
@@ -111,9 +102,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setOrganizationDomain(u"kodosi.com"_s);
     QCoreApplication::setApplicationName(u"Kodosi"_s);
     QCoreApplication::setApplicationVersion(QStringLiteral(KODOSI_VERSION));
-    AppLanguage::install(
-        app, AppLanguage::resolved(QSettings().value(u"app/language"_s).toString()));
-    kodosi_set_language(AppLanguage::current().toUtf8().constData());
+    AppLanguage::install(app, QSettings().value(u"app/language"_s).toString());
     const auto executable = QCoreApplication::applicationFilePath();
 #ifdef Q_OS_LINUX
     QGuiApplication::setDesktopFileName(u"com.kodosi.Kodosi"_s);
@@ -165,9 +154,8 @@ int main(int argc, char* argv[])
         store->remove(u"app/reopensQuietly"_s);
         return restarted > 0 && qAbs(QDateTime::currentSecsSinceEpoch() - restarted) < 120;
     }();
-    AppLanguage::install(
-        app, AppLanguage::resolved(settings()->value(u"app/language"_s).toString()));
-    kodosi_set_language(AppLanguage::current().toUtf8().constData());
+    DesktopSettings desktopSettings(settings(), QSystemTrayIcon::isSystemTrayAvailable());
+    AppLanguage::install(app, desktopSettings.language());
     TerminalSessionRegistry terminalSessions;
     RuntimeBridge runtime(terminalSessions);
     ApplicationLifecycleModel lifecycle(runtime);
@@ -175,7 +163,6 @@ int main(int argc, char* argv[])
     CanvasModel canvas(runtime, sessions);
     CanvasFiles canvasFiles(runtime, sessions);
     DesktopStateModel desktop(settings(), sessions, canvas);
-    DesktopSettings desktopSettings(settings(), QSystemTrayIcon::isSystemTrayAvailable());
     Workspace workspace(runtime, sessions, canvas, desktop, desktopSettings);
     BrowserSettingsModel browserSettings(runtime);
     ScreenSharingModel screenSharing(runtime);
@@ -187,19 +174,8 @@ int main(int argc, char* argv[])
     ConversationHistoryModel history(runtime);
     ProviderFilesModel providerFiles(runtime);
     AgentLauncherModel launcher(runtime);
-    AppearanceModel appearance(settings());
-    QStringList families;
-    for (const auto& weight : { u"Regular"_s, u"Medium"_s, u"SemiBold"_s, u"Bold"_s, u"Heavy"_s })
-        families.append(loadFont(u":/kodosi/fonts/KodosiNF-%1.otf"_s.arg(weight)));
-    appearance.setInitialsFamily(families.last());
-    const auto systemFont = QGuiApplication::font();
-    appearance.setFontFamilies(systemFont.family(), families.first());
-    follow(appearance, &AppearanceModel::appFontChanged, app, [&] {
-        auto font = systemFont;
-        font.setFamily(appearance.fontFamily());
-        QGuiApplication::setFont(font);
-    });
-    follow(appearance, &AppearanceModel::terminalLookChanged, workspace, [&] { workspace.setTerminalLook(appearance.terminalLook()); });
+    AppearanceModel appearance(desktopSettings);
+    follow(appearance, &AppearanceModel::changed, workspace, [&] { workspace.setTerminalLook(appearance.terminalLook()); });
     ShortcutsModel shortcuts(settings());
     follow(shortcuts, &ShortcutsModel::keysChanged, app, [&] { TerminalView::setAppKeys(shortcuts.taken()); });
     DesktopFileIntegration files;
@@ -208,13 +184,12 @@ int main(int argc, char* argv[])
         [&] { tiling.setStage(desktop.stagedSessionIds(), desktop.selectedSessionId(), desktop.stageLayoutMode()); });
     workspace.sessionActions().setStartSize([&] {
         const auto* window = QGuiApplication::focusWindow();
-        return TerminalView::startSize(tiling.nextTerminalSize(), desktopSettings.fontFamily(),
-            desktopSettings.fontSize(), desktopSettings.lineHeight(),
-            window != nullptr ? window->devicePixelRatio() : qApp->devicePixelRatio());
+        return TerminalView::startSize(
+            tiling.nextTerminalSize(), desktopSettings.terminal(), window ? window->devicePixelRatio() : qApp->devicePixelRatio());
     });
     SystemNotificationDriver notifications;
     SessionNotifications sessionNotifications(runtime, sessions, notifications);
-    follow(desktopSettings, &DesktopSettings::settingsChanged, sessionNotifications, [&] {
+    follow(desktopSettings, &DesktopSettings::changed, sessionNotifications, [&] {
         sessionNotifications.setNotifies(desktopSettings.notifies());
         lifecycle.setUpdatesAutomatically(desktopSettings.updatesAutomatically());
     });

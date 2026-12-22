@@ -46,7 +46,7 @@ KMenu {
         leftPadding: 10
         topPadding: 4
         bottomPadding: 2
-        text: agentChanges.shown ? Models.DesktopSettings.agentLabel(agentChanges.agent) : ""
+        text: agentChanges.shown ? Models.Agents.label(agentChanges.agent) : ""
         color: KodosiTheme.inkFaint
         font.pixelSize: KodosiTheme.fontCaption
         font.weight: Font.Medium
@@ -189,7 +189,7 @@ KMenu {
         readonly property string permissions: pending.permissions ?? settings.permissions ?? ""
         readonly property var modelOptions: (models ? models.models || [] : []).map(option => ({ id: option.id, label: option.label }))
         readonly property var effortOptions: (models ? Models.Launcher.efforts(models, model) : [])
-            .map(option => ({ id: option.id, label: Models.DesktopSettings.effortLabel(option.id) }))
+            .map(option => ({ id: option.id, label: Models.Agents.effort(option.id) }))
         readonly property var contextOptions: (modelEntry.contexts || []).map(option => ({ id: option.id, label: option.label,
             detail: option.costsMore === true ? qsTr("Costs more with this model.") : "" }))
         readonly property var knownPermissions: changesModes ? info.permissions || [] : []
@@ -202,7 +202,7 @@ KMenu {
             .filter(id => knownOutputs.includes(id) || id === output)
             .map(id => ({ id: id, label: AgentOptions.outputLabel(id), enabled: false, detail: id === output ? "" : qsTr("Only at start") }))
         readonly property string modelHint: shownValue(modelLabel(model), pending.model !== undefined)
-        readonly property string effortHint: shownValue(effort.length > 0 ? Models.DesktopSettings.effortLabel(effort) : "",
+        readonly property string effortHint: shownValue(effort.length > 0 ? Models.Agents.effort(effort) : "",
             pending.effort !== undefined)
         readonly property string contextHint: shownValue(contextLabel, pending.context !== undefined)
         readonly property string fastTitle: shownValue(qsTr("Fast mode"), pending.fast !== undefined)
@@ -226,7 +226,7 @@ KMenu {
         function note(keeps: bool): string {
             if (!shown)
                 return ""
-            const label = Models.DesktopSettings.agentLabel(agent)
+            const label = Models.Agents.label(agent)
             const busy = root.session.working === true || root.session.asks === true
             return [busy ? qsTr("%1 changes when it finishes its turn.").arg(label) : "",
                 keeps ? qsTr("%1 also keeps the model, effort and fast mode the next time it starts.").arg(label) : ""]

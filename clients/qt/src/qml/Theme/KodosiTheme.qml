@@ -70,7 +70,7 @@ QtObject {
             "line": String(hairline),
             "accent": String(accentStrong),
             "scheme": isDark ? "dark" : "light",
-            "typeface": Models.Appearance.appFont === Models.Appearance.KodosiFont ? "app" : "system",
+            "typeface": Models.DesktopSettings.appFont === "kodosi" ? "app" : "system",
             "motion": reduceMotion ? "reduce" : "full"
         })
 

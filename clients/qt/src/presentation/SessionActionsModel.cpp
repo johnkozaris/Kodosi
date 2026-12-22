@@ -288,7 +288,7 @@ bool SessionActionsModel::openQuick(const QString& like)
     const auto folder = selected && selected->local() ? selected->workingDirectory : QString();
     const auto keys = m_typeAhead.hold(m_desktop.window());
     return !start({ { u"like"_s, like },
-                      { u"workingDir"_s, QFileInfo(folder).isDir() ? folder : m_settings.effectiveWorkingDirectory() } },
+                      { u"workingDir"_s, QFileInfo(folder).isDir() ? folder : m_settings.workingDirectory() } },
         [this, keys](const CommandSink::Answer& answer) {
             m_typeAhead.expect(keys, answer ? answer->value("sessionId"_L1).toString() : QString {});
         }).isEmpty();

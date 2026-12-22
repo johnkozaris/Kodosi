@@ -86,7 +86,7 @@ KSheet {
                     }
                 }
                 PlainLabel {
-                    text: Models.DesktopSettings.agentLabel(root.session.program || "")
+                    text: Models.Agents.label(root.session.program || "")
                     color: KodosiTheme.inkMuted
                     font.pixelSize: KodosiTheme.fontFootnote
                 }

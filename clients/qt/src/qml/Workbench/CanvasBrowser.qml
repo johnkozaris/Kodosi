@@ -483,7 +483,7 @@ Item {
                 visible: !!root.browser.last
                 spacing: 5
 
-                AgentMark { kind: Models.DesktopSettings.agentNamed(root.browser.last ? root.browser.last.agent : ""); size: 14 }
+                AgentMark { kind: Models.Agents.kindNamed(root.browser.last ? root.browser.last.agent : ""); size: 14 }
                 PlainLabel {
                     Layout.fillWidth: true
                     text: root.browser.last ? root.browser.last.agent + " · " + root.browser.last.words : ""
@@ -617,7 +617,7 @@ Item {
                 property var dismissedAt: null
                 property rect box: Qt.rect(0, 0, 0, 0)
                 property bool animateBox: false
-                readonly property string kind: Models.DesktopSettings.agentNamed(shown ? shown.agent : "")
+                readonly property string kind: Models.Agents.kindNamed(shown ? shown.agent : "")
 
                 function dismiss(): void {
                     if (shown)
@@ -696,7 +696,7 @@ Item {
                 property var shown: null
                 property real atX: 0
                 property real atY: 0
-                readonly property string kind: Models.DesktopSettings.agentNamed(shown ? shown.agent : "")
+                readonly property string kind: Models.Agents.kindNamed(shown ? shown.agent : "")
 
                 function place(): void {
                     if (!doing || !doing.point || highlighted)

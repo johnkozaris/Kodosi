@@ -272,7 +272,7 @@ Item {
                                 Layout.preferredHeight: entry.grouped ? 1 : 28
                                 visible: !entry.own
 
-                                AgentMark { visible: entry.isAgent && !entry.grouped; kind: Models.DesktopSettings.agentNamed(entry.modelData.agent || ""); size: 28 }
+                                AgentMark { visible: entry.isAgent && !entry.grouped; kind: Models.Agents.kindNamed(entry.modelData.agent || ""); size: 28 }
                                 PersonAvatar { visible: !entry.isAgent && !entry.grouped; name: entry.modelData.authorName; key: entry.modelData.authorId; size: 28 }
                             }
                             Item {

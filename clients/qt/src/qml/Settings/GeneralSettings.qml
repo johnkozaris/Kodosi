@@ -31,12 +31,12 @@ ColumnLayout {
                 compact: true
                 identifier: "settings.appearance"
                 options: [
-                    { value: Models.Appearance.System, label: qsTr("Auto") },
-                    { value: Models.Appearance.Light, label: qsTr("Light"), icon: "sun" },
-                    { value: Models.Appearance.Dark, label: qsTr("Dark"), icon: "moon" }
+                    { value: "system", label: qsTr("Auto") },
+                    { value: "light", label: qsTr("Light"), icon: "sun" },
+                    { value: "dark", label: qsTr("Dark"), icon: "moon" }
                 ]
-                currentValue: Models.Appearance.preference
-                onActivated: value => Models.Appearance.setPreference(value)
+                currentValue: Models.DesktopSettings.appearance
+                onActivated: value => Models.DesktopSettings.appearance = value
             }
         }
         ListRow {
@@ -46,13 +46,13 @@ ColumnLayout {
                 compact: true
                 identifier: "settings.textSize"
                 options: [
-                    { value: Models.Appearance.Small, label: qsTr("Small") },
-                    { value: Models.Appearance.Normal, label: qsTr("Normal") },
-                    { value: Models.Appearance.Large, label: qsTr("Large") },
-                    { value: Models.Appearance.Larger, label: qsTr("Larger") }
+                    { value: "small", label: qsTr("Small") },
+                    { value: "normal", label: qsTr("Normal") },
+                    { value: "large", label: qsTr("Large") },
+                    { value: "larger", label: qsTr("Larger") }
                 ]
-                currentValue: Models.Appearance.textSize
-                onActivated: value => Models.Appearance.setTextSize(value)
+                currentValue: Models.DesktopSettings.textSize
+                onActivated: value => Models.DesktopSettings.textSize = value
             }
         }
         ListRow {
@@ -62,11 +62,11 @@ ColumnLayout {
                 compact: true
                 identifier: "settings.appFont"
                 options: [
-                    { value: Models.Appearance.SystemFont, label: qsTr("System") },
-                    { value: Models.Appearance.KodosiFont, label: "Kodosi" }
+                    { value: "system", label: qsTr("System") },
+                    { value: "kodosi", label: "Kodosi" }
                 ]
-                currentValue: Models.Appearance.appFont
-                onActivated: value => Models.Appearance.setAppFont(value)
+                currentValue: Models.DesktopSettings.appFont
+                onActivated: value => Models.DesktopSettings.appFont = value
             }
         }
         SwitchRow {
@@ -75,7 +75,7 @@ ColumnLayout {
             enabled: !Models.Appearance.systemReducesMotion
             identifier: "settings.reduceMotion"
             on: Models.Appearance.reduceMotion
-            onSwitched: wanted => Models.Appearance.setReducesMotion(wanted)
+            onSwitched: wanted => Models.DesktopSettings.reducesMotion = wanted
         }
     }
     ListGroup {
@@ -84,14 +84,12 @@ ColumnLayout {
 
         ListRow {
             title: qsTr("Language")
-            subtitle: Models.DesktopSettings.nextLanguage !== Models.DesktopSettings.currentLanguage
-                ? qsTr("Quit and reopen Kodosi to switch to %1.").arg(Models.DesktopSettings.languageName(Models.DesktopSettings.nextLanguage))
-                : ""
+            subtitle: Models.DesktopSettings.nextLanguage.length > 0
+                ? qsTr("Quit and reopen Kodosi to switch to %1.").arg(Models.DesktopSettings.nextLanguage) : ""
 
             KPicker {
                 objectName: "settings.language"
-                values: [{ value: "", label: qsTr("Same as the system") }].concat(Models.DesktopSettings.languages
-                    .map(entry => ({ value: entry.tag, label: entry.name })))
+                values: [{ value: "", label: qsTr("Same as the system") }].concat(Models.DesktopSettings.languages)
                 current: Models.DesktopSettings.language
                 onPicked: value => Models.DesktopSettings.language = value
             }

@@ -730,7 +730,7 @@ Item {
                                                 required property string modelData
                                                 readonly property var session: Models.Sessions.sessions.find(entry => entry.id === modelData) || ({})
                                                 readonly property var viewers: Identity.viewers(session)
-                                                readonly property string summary: Models.Appearance.summaryFirst ? session.summary || "" : ""
+                                                readonly property string summary: Models.DesktopSettings.summaryFirst ? session.summary || "" : ""
 
                                                 width: grid.cardWidth
                                                 height: 62

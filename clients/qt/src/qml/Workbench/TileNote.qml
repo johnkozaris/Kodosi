@@ -46,7 +46,7 @@ Item {
             Accessible.id: objectName
             text: root.outside
                 ? qsTr("%1 started by hand doesn't see Kodosi. Start it from Kodosi next time.")
-                    .arg(Models.DesktopSettings.agentLabel(root.session.program || ""))
+                    .arg(Models.Agents.label(root.session.program || ""))
                 : root.noteText
             color: root.look.inkMuted
             font.pixelSize: KodosiTheme.fontFootnote

@@ -1,51 +1,53 @@
 #pragma once
 
+#include <QMetaType>
+#include <QString>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 namespace kodosi {
 
-[[nodiscard]] constexpr std::size_t terminalScrollbackByteBudget(
-    const std::size_t lines) noexcept
-{
-    constexpr std::size_t bytesPerLine = 2'400;
-    constexpr std::size_t pageBytes = 512 * 1'024;
-    constexpr std::size_t minimumBytes = 2 * pageBytes;
-    constexpr std::size_t maximumBytes = 256 * 1'024 * 1'024;
-    const auto estimated = lines > std::numeric_limits<std::size_t>::max()
-            / bytesPerLine
-        ? maximumBytes
-        : lines * bytesPerLine;
-    const auto bounded =
-        estimated < minimumBytes
-        ? minimumBytes
-        : estimated > maximumBytes ? maximumBytes : estimated;
-    return std::min(
-        ((bounded + pageBytes - 1) / pageBytes) * pageBytes,
-        maximumBytes);
-}
+/// How the person wants every terminal to look, and how many lines it keeps.
+struct TerminalSettings {
+    Q_GADGET
+    Q_PROPERTY(QString fontFamily MEMBER fontFamily FINAL)
+    Q_PROPERTY(int fontSize MEMBER fontSize FINAL)
+    Q_PROPERTY(double lineHeight MEMBER lineHeight FINAL)
+    Q_PROPERTY(int cursor MEMBER cursor FINAL)
+    Q_PROPERTY(bool blink MEMBER blink FINAL)
+    Q_PROPERTY(int scrollback MEMBER scrollback FINAL)
 
-template <typename Value>
-struct TerminalRange {
-    Value lowest;
-    Value highest;
+public:
+    QString fontFamily = QStringLiteral("monospace");
+    int fontSize = 13;
+    double lineHeight = 1;
+    /// A block, a bar or a line below.
+    int cursor = 0;
+    bool blink = false;
+    int scrollback = 10'000;
 
-    [[nodiscard]] constexpr Value clamp(const Value value) const noexcept
+    bool operator==(const TerminalSettings&) const = default;
+
+    /// The same within what a terminal can show.
+    [[nodiscard]] TerminalSettings bounded() const
     {
-        return std::clamp(value, lowest, highest);
-    }
-    [[nodiscard]] constexpr bool holds(const Value value) const noexcept
-    {
-        return value >= lowest && value <= highest;
+        auto bounded = *this;
+        bounded.fontSize = std::clamp(fontSize, 8, 32);
+        bounded.lineHeight = lineHeight >= 0.8 ? std::min(lineHeight, 2.0) : 0.8;
+        bounded.cursor = std::clamp(cursor, 0, 2);
+        bounded.scrollback = std::clamp(scrollback, 100, 100'000);
+        return bounded;
     }
 };
 
-inline constexpr TerminalRange<int> terminalFontPixels {8, 32};
-inline constexpr TerminalRange<double> terminalLineHeights {0.8, 2.0};
-inline constexpr TerminalRange<int> terminalScrollbackLines {100, 100'000};
+[[nodiscard]] constexpr std::size_t terminalScrollbackByteBudget(std::size_t lines)
+{
+    constexpr std::size_t page = 512 * 1'024;
+    return std::max<std::size_t>((lines * 2'400 + page - 1) / page, 2) * page;
+}
 
 enum class TerminalCursorStyle {
     Bar,

@@ -61,12 +61,7 @@ private:
 
 class TerminalView : public QQuickItem {
     Q_OBJECT
-    Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontFamilyChanged FINAL)
-    Q_PROPERTY(int fontPixelSize READ fontPixelSize WRITE setFontPixelSize NOTIFY fontPixelSizeChanged FINAL)
-    Q_PROPERTY(double lineHeight READ lineHeight WRITE setLineHeight NOTIFY lineHeightChanged FINAL)
-    Q_PROPERTY(int cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY cursorStyleChanged FINAL)
-    Q_PROPERTY(bool cursorBlink READ cursorBlink WRITE setCursorBlink NOTIFY cursorBlinkChanged FINAL)
-    Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged FINAL)
+    Q_PROPERTY(kodosi::TerminalSettings settings MEMBER m_settings WRITE setSettings NOTIFY settingsChanged FINAL)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged FINAL)
     Q_PROPERTY(bool terminalReady READ terminalReady NOTIFY terminalReadyChanged FINAL)
     Q_PROPERTY(bool hasSelection READ hasSelection NOTIFY frameChanged FINAL)
@@ -77,16 +72,9 @@ public:
     explicit TerminalView(QQuickItem* parent = nullptr);
     ~TerminalView() override;
 
-    [[nodiscard]] QString fontFamily() const;
-    [[nodiscard]] int fontPixelSize() const noexcept;
-    [[nodiscard]] double lineHeight() const noexcept { return m_lineHeight; }
     [[nodiscard]] QSizeF terminalCellSize() const;
     static void setAppKeys(const QList<QKeySequence>& keys);
-    [[nodiscard]] static QJsonObject startSize(
-        QSizeF view, const QString& fontFamily, int fontPixelSize, double lineHeight, qreal devicePixelRatio);
-    [[nodiscard]] int cursorStyle() const noexcept;
-    [[nodiscard]] bool cursorBlink() const noexcept { return m_cursorBlink; }
-    [[nodiscard]] int scrollbackLines() const noexcept { return m_scrollbackLines; }
+    [[nodiscard]] static QJsonObject startSize(QSizeF view, const TerminalSettings& settings, qreal devicePixelRatio);
     [[nodiscard]] bool dark() const noexcept { return m_look == TerminalLook::Dark; }
     [[nodiscard]] qreal viewportScale() const;
     [[nodiscard]] QSizeF gridSize() const;
@@ -98,12 +86,7 @@ public:
     [[nodiscard]] std::pair<int, int> accessibleSelection() const;
     [[nodiscard]] QRect accessibleCharacterRect(int offset) const;
     [[nodiscard]] int accessibleOffsetAt(const QPoint& globalPoint) const;
-    void setFontFamily(const QString& family);
-    void setFontPixelSize(int size);
-    void setLineHeight(double lineHeight);
-    void setCursorStyle(int style);
-    void setCursorBlink(bool enabled);
-    void setScrollbackLines(int lines);
+    void setSettings(const TerminalSettings& settings);
     void setDark(bool dark);
     void setCanSendInput(bool canSendInput);
 
@@ -120,12 +103,7 @@ public:
     Q_INVOKABLE void copyText(const QString& text);
 
 signals:
-    void fontFamilyChanged();
-    void fontPixelSizeChanged();
-    void lineHeightChanged();
-    void cursorStyleChanged();
-    void cursorBlinkChanged();
-    void scrollbackLinesChanged();
+    void settingsChanged();
     void darkChanged();
     void terminalReadyChanged();
     void asksBeforeClipboardReadChanged();
@@ -189,11 +167,8 @@ private:
     [[nodiscard]] QRectF cellRect(int column, int row, int width = 1) const;
     [[nodiscard]] QPointF gridPoint(const QPointF& point) const;
     [[nodiscard]] qreal devicePixelRatio() const;
+    TerminalSettings m_settings;
     QFont m_font;
-    qreal m_lineHeight = 1.1;
-    TerminalCursorStyle m_cursorStyle = TerminalCursorStyle::Block;
-    bool m_cursorBlink = false;
-    int m_scrollbackLines = 10'000;
     TerminalLook m_look = TerminalLook::Dark;
     TerminalRasterizer::Palette m_palette = TerminalRasterizer::palette(TerminalLook::Dark);
     QTimer m_cursorBlinkTimer;

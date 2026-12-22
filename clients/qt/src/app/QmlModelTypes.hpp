@@ -6,6 +6,7 @@
 #include "canvas/CanvasWeb.hpp"
 #include "presentation/AccountModel.hpp"
 #include "presentation/AgentLauncherModel.hpp"
+#include "presentation/Agents.hpp"
 #include "presentation/AppearanceModel.hpp"
 #include "presentation/BrowserSettingsModel.hpp"
 #include "presentation/CanvasDocuments.hpp"
@@ -114,6 +115,19 @@ struct ScreenVideoForeign {
     Q_GADGET
     QML_FOREIGN(kodosi::ScreenVideo)
     QML_NAMED_ELEMENT(ScreenVideo)
+};
+
+struct AgentsForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::Agents)
+    QML_NAMED_ELEMENT(Agents)
+    QML_SINGLETON
+};
+
+struct TerminalSettingsForeign {
+    Q_GADGET
+    QML_FOREIGN(kodosi::TerminalSettings)
+    QML_VALUE_TYPE(terminalSettings)
 };
 
 struct TerminalViewForeign {

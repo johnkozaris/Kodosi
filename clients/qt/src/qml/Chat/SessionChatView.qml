@@ -19,7 +19,7 @@ FocusScope {
     property bool presenting: false
     readonly property Models.SessionChat chat: Models.Chats.chat(sessionId)
     readonly property string writer: chat.facts.agent || session.program || ""
-    readonly property string agent: Models.DesktopSettings.agentLabel(writer)
+    readonly property string agent: Models.Agents.label(writer)
     readonly property var shownFiles: ((session.canvas || {}).items || []).filter(file => !file.missing
         && !!file.key && file.key !== "browser" && file.key !== "screen").map(file => file.key)
 

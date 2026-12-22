@@ -35,7 +35,7 @@ Item {
             return control.mine ? qsTr("You") : control.driver || qsTr("Another device");
         if (control.phase === "paused")
             return control.result === "obstructed" ? qsTr("Something covers the window. Try again.") : qsTr("Paused");
-        const actor = session.dosi ? "Dosi" : Models.DesktopSettings.agentLabel(session.program || "");
+        const actor = session.dosi ? "Dosi" : Models.Agents.label(session.program || "");
         switch (control.result) {
         case "verified": return qsTr("%1 · Verified").arg(actor);
         case "unchanged": return qsTr("%1 · Already set").arg(actor);

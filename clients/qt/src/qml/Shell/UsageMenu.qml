@@ -100,7 +100,7 @@ KMenu {
                         }
                         PlainLabel {
                             anchors.verticalCenter: parent.verticalCenter
-                            text: Models.DesktopSettings.agentLabel(section.modelData.agent)
+                            text: Models.Agents.label(section.modelData.agent)
                             color: KodosiTheme.inkMuted
                             font.pixelSize: KodosiTheme.fontCaption
                             font.weight: Font.Medium
@@ -146,7 +146,7 @@ KMenu {
                         tip: modelData.identity || modelData.title
                         underlined: true
                         objectName: "sidebar.usage." + section.modelData.agent + "." + modelData.name
-                        Accessible.name: [modelData.title, Models.DesktopSettings.agentLabel(section.modelData.agent)]
+                        Accessible.name: [modelData.title, Models.Agents.label(section.modelData.agent)]
                             .concat(usage ? usage.limits.map(limit => Models.Launcher.spokenWithReset(limit, root.now)) : []).join(", ")
                         Accessible.description: qsTr("Opens the launcher with this account")
                         onClicked: root.startRequested(section.modelData.agent, modelData.name)

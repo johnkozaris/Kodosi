@@ -21,7 +21,7 @@ Item {
     readonly property string modelName: Models.Chats.modelName(model, models || ({}))
     readonly property var levels: models ? Models.Launcher.efforts(models, model) : []
     readonly property int level: levels.findIndex(option => option.id === facts.effort)
-    readonly property string effortWords: level >= 0 ? Models.DesktopSettings.effortLabel(facts.effort) : facts.effort || ""
+    readonly property string effortWords: level >= 0 ? Models.Agents.effort(facts.effort) : facts.effort || ""
     readonly property string modeWords: (facts.mode || "").length > 0 ? facts.modeLabel || "" : ""
     readonly property bool context: facts.context !== undefined
     readonly property var limit: facts.limit || null

@@ -1,340 +1,101 @@
 #include "presentation/AppearanceModel.hpp"
 
+#include "presentation/DesktopSettings.hpp"
+
 #include <QAccessibilityHints>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QStyleHints>
-
-#include <optional>
-#include <utility>
 
 using namespace Qt::StringLiterals;
 
 namespace kodosi {
-namespace {
 
-const auto preferenceKey = u"appearance/preference"_s;
-const auto motionKey = u"appearance/reduceMotion"_s;
-const auto terminalsKey = u"appearance/keepTerminalsDark"_s;
-const auto summaryKey = u"appearance/summaryFirst"_s;
-const auto textSizeKey = u"appearance/textSize"_s;
-const auto appFontKey = u"appearance/appFont"_s;
-const QStringList appFontNames { u"system"_s, u"kodosi"_s };
-const QStringList textSizeNames { u"small"_s, u"normal"_s, u"large"_s,
-    u"larger"_s };
-
-QString preferenceName(const AppearanceModel::Preference preference)
+AppearanceModel::AppearanceModel(DesktopSettings& settings)
+    : m_settings(settings)
+    , m_systemFont(QGuiApplication::font())
+    , m_kodosiFamily(loadFont(u":/kodosi/fonts/KodosiNF-Regular.otf"_s))
 {
-    switch (preference) {
-    case AppearanceModel::Preference::System:
-        return u"system"_s;
-    case AppearanceModel::Preference::Light:
-        return u"light"_s;
-    case AppearanceModel::Preference::Dark:
-        return u"dark"_s;
-    }
-    return {};
-}
-
-std::optional<AppearanceModel::Preference> preferenceFromName(const QString& name)
-{
-    if (name == "system"_L1)
-        return AppearanceModel::Preference::System;
-    if (name == "light"_L1)
-        return AppearanceModel::Preference::Light;
-    if (name == "dark"_L1)
-        return AppearanceModel::Preference::Dark;
-    return std::nullopt;
-}
-
-}
-
-AppearanceModel::AppearanceModel(std::unique_ptr<QSettings> settings, QObject* parent)
-    : QObject(parent)
-    , m_settings(std::move(settings))
-{
-    Q_ASSERT(m_settings != nullptr);
-    m_preference = preferenceFromName(m_settings->value(preferenceKey).toString()).value_or(m_preference);
-    m_reducesMotion = m_settings->value(motionKey).toString() == "true"_L1;
-    m_keepsTerminalsDark = m_settings->value(terminalsKey).toString() == "true"_L1;
-    m_summaryFirst = m_settings->value(summaryKey).toString() == "true"_L1;
-    const auto storedSize = textSizeNames.indexOf(m_settings->value(textSizeKey).toString());
-    m_textSize = storedSize < 0 ? TextSize::Normal : static_cast<TextSize>(storedSize);
-    const auto storedFont = appFontNames.indexOf(m_settings->value(appFontKey).toString());
-    m_appFont = storedFont < 0 ? AppFont::SystemFont : static_cast<AppFont>(storedFont);
-    applyPreference();
-
+    for (const auto* weight : { "Medium", "SemiBold", "Bold", "Heavy" })
+        m_initialsFamily = loadFont(u":/kodosi/fonts/KodosiNF-%1.otf"_s.arg(QLatin1StringView(weight)));
     auto* hints = QGuiApplication::styleHints();
-    connect(hints, &QStyleHints::colorSchemeChanged, this, &AppearanceModel::updateDark);
-    const auto* accessibility = hints->accessibility();
-    const auto motion = [this](Qt::MotionPreference preference) {
-        updateMotion(preference == Qt::MotionPreference::ReducedMotion, m_reducesMotion);
-    };
-    connect(accessibility, &QAccessibilityHints::motionPreferenceChanged, this, motion);
-    motion(accessibility->motionPreference());
+    connect(&settings, &DesktopSettings::changed, this, &AppearanceModel::follow);
+    connect(hints, &QStyleHints::colorSchemeChanged, this, &AppearanceModel::changed);
+    connect(hints->accessibility(), &QAccessibilityHints::motionPreferenceChanged, this, &AppearanceModel::changed);
+    follow();
+}
+
+void AppearanceModel::follow()
+{
+    const auto appearance = m_settings.appearance();
+    QGuiApplication::styleHints()->setColorScheme(appearance == "dark"_L1 ? Qt::ColorScheme::Dark
+            : appearance == "light"_L1                                    ? Qt::ColorScheme::Light
+                                                                          : Qt::ColorScheme::Unknown);
+    auto font = m_systemFont;
+    font.setFamily(fontFamily());
+    QGuiApplication::setFont(font);
+    emit changed();
+}
+
+bool AppearanceModel::dark() const
+{
+    const auto appearance = m_settings.appearance();
+    return appearance == "dark"_L1
+        || (appearance != "light"_L1 && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
+}
+
+QString AppearanceModel::terminalLook() const
+{
+    return dark() || m_settings.keepsTerminalsDark() ? u"dark"_s : u"light"_s;
+}
+
+bool AppearanceModel::reduceMotion() const
+{
+    return systemReducesMotion() || m_settings.reducesMotion();
+}
+
+bool AppearanceModel::systemReducesMotion() const
+{
+    return QGuiApplication::styleHints()->accessibility()->motionPreference() == Qt::MotionPreference::ReducedMotion;
+}
+
+qreal AppearanceModel::textScale() const
+{
+    const auto size = m_settings.textSize();
+    return size == "small"_L1 ? 0.92 : size == "large"_L1 ? 1.08 : size == "larger"_L1 ? 1.16 : 1;
+}
+
+QString AppearanceModel::fontFamily() const
+{
+    return m_settings.appFont() == "kodosi"_L1 && !m_kodosiFamily.isEmpty() ? m_kodosiFamily : m_systemFont.family();
 }
 
 namespace {
 quint64 stableHash(const QString& key)
 {
     quint64 hash = 0xCBF29CE484222325ULL;
-    for (const auto byte : key.toUtf8()) {
-        hash ^= static_cast<quint8>(byte);
-        hash *= 0x00000100000001B3ULL;
-    }
+    for (const auto byte : key.toUtf8())
+        hash = (hash ^ quint8(byte)) * 0x00000100000001B3ULL;
     return hash;
 }
 }
 
-int AppearanceModel::stableIndex(const QString& key, const int count)
+int AppearanceModel::stableIndex(const QString& key, int count)
 {
-    return count > 0 ? static_cast<int>(stableHash(key) % static_cast<quint64>(count)) : 0;
+    return int(stableHash(key) % quint64(count));
 }
 
 int AppearanceModel::stableBits(const QString& key)
 {
-    return static_cast<int>(stableHash(key) & 0xFFFFULL);
+    return int(stableHash(key) & 0xFFFF);
 }
 
-QString AppearanceModel::terminalLook() const
+QString AppearanceModel::loadFont(const QString& path)
 {
-    return m_dark || m_keepsTerminalsDark ? u"dark"_s : u"light"_s;
-}
-
-bool AppearanceModel::reduceMotion() const noexcept
-{
-    return m_systemReducesMotion || m_reducesMotion;
-}
-
-void AppearanceModel::setInitialsFamily(const QString& family)
-{
-    if (m_initialsFamily == family)
-        return;
-    m_initialsFamily = family;
-    emit initialsFamilyChanged();
-}
-
-QString AppearanceModel::fontFamily() const
-{
-    return m_appFont == AppFont::KodosiFont && !m_kodosiFamily.isEmpty() ? m_kodosiFamily : m_systemFamily;
-}
-
-void AppearanceModel::setFontFamilies(const QString& system, const QString& kodosi)
-{
-    if (m_systemFamily == system && m_kodosiFamily == kodosi)
-        return;
-    m_systemFamily = system;
-    m_kodosiFamily = kodosi;
-    emit appFontChanged();
-}
-
-qreal AppearanceModel::textScale() const noexcept
-{
-    switch (m_textSize) {
-    case TextSize::Small:
-        return 0.92;
-    case TextSize::Normal:
-        return 1;
-    case TextSize::Large:
-        return 1.08;
-    case TextSize::Larger:
-        return 1.16;
-    }
-    return 1;
-}
-
-bool AppearanceModel::setPreference(const int preference)
-{
-    if (preference < static_cast<int>(Preference::System)
-        || preference > static_cast<int>(Preference::Dark)) {
-        setError(tr(
-            "Appearance was not saved because the selected preference is invalid."));
-        return false;
-    }
-    const auto candidate = static_cast<Preference>(preference);
-    if (candidate == m_preference) {
-        if (!m_settingsError.isEmpty() && !persist(candidate)) {
-            return false;
-        }
-        setError({});
-        applyPreference();
-        return true;
-    }
-    if (!persist(candidate)) {
-        return false;
-    }
-    m_preference = candidate;
-    setError({});
-    emit preferenceChanged();
-    applyPreference();
-    return true;
-}
-
-bool AppearanceModel::setKeepsTerminalsDark(const bool enabled)
-{
-    if (enabled == m_keepsTerminalsDark) {
-        return true;
-    }
-    if (!store(terminalsKey, enabled ? u"true"_s : u"false"_s)) {
-        setError(tr(
-            "Appearance settings could not be written. The previous preference remains active."));
-        return false;
-    }
-    setError({});
-    m_keepsTerminalsDark = enabled;
-    emit terminalLookChanged();
-    return true;
-}
-
-bool AppearanceModel::setReducesMotion(const bool enabled)
-{
-    if (enabled == m_reducesMotion) {
-        return true;
-    }
-    if (!store(motionKey, enabled ? u"true"_s : u"false"_s)) {
-        setError(tr(
-            "Motion settings could not be written. The previous choice remains active."));
-        return false;
-    }
-    setError({});
-    updateMotion(m_systemReducesMotion, enabled);
-    return true;
-}
-
-bool AppearanceModel::setTextSize(const int size)
-{
-    if (size < 0 || size >= textSizeNames.size()) {
-        return false;
-    }
-    const auto chosen = static_cast<TextSize>(size);
-    if (chosen == m_textSize) {
-        return true;
-    }
-    if (!store(textSizeKey, textSizeNames.at(size))) {
-        setError(tr(
-            "Text size settings could not be written. The previous choice remains active."));
-        return false;
-    }
-    setError({});
-    m_textSize = chosen;
-    emit textSizeChanged();
-    return true;
-}
-
-bool AppearanceModel::setAppFont(const int font)
-{
-    if (font < 0 || font >= appFontNames.size()) {
-        return false;
-    }
-    const auto chosen = static_cast<AppFont>(font);
-    if (chosen == m_appFont) {
-        return true;
-    }
-    if (!store(appFontKey, appFontNames.at(font))) {
-        setError(tr(
-            "App font settings could not be written. The previous choice remains active."));
-        return false;
-    }
-    setError({});
-    m_appFont = chosen;
-    emit appFontChanged();
-    return true;
-}
-
-bool AppearanceModel::setSummaryFirst(const bool enabled)
-{
-    if (enabled == m_summaryFirst) {
-        return true;
-    }
-    if (!store(summaryKey, enabled ? u"true"_s : u"false"_s)) {
-        setError(tr(
-            "Title settings could not be written. The previous choice remains active."));
-        return false;
-    }
-    setError({});
-    m_summaryFirst = enabled;
-    emit summaryFirstChanged();
-    return true;
-}
-
-bool AppearanceModel::store(const QString& key, const QVariant& value)
-{
-    const auto existed = m_settings->contains(key);
-    const auto previous = m_settings->value(key);
-    m_settings->setValue(key, value);
-    m_settings->sync();
-    if (m_settings->status() == QSettings::NoError) {
-        return true;
-    }
-    if (existed) {
-        m_settings->setValue(key, previous);
-    } else {
-        m_settings->remove(key);
-    }
-    m_settings->sync();
-    return false;
-}
-
-bool AppearanceModel::persist(const Preference preference)
-{
-    if (store(preferenceKey, preferenceName(preference))) {
-        return true;
-    }
-    setError(tr(
-        "Appearance settings could not be written. The previous preference remains active."));
-    return false;
-}
-
-void AppearanceModel::applyPreference()
-{
-    auto* hints = QGuiApplication::styleHints();
-    switch (m_preference) {
-    case Preference::System:
-        hints->unsetColorScheme();
-        updateDark(hints->colorScheme());
-        break;
-    case Preference::Light:
-        hints->setColorScheme(Qt::ColorScheme::Light);
-        updateDark(Qt::ColorScheme::Light);
-        break;
-    case Preference::Dark:
-        hints->setColorScheme(Qt::ColorScheme::Dark);
-        updateDark(Qt::ColorScheme::Dark);
-        break;
-    }
-}
-
-void AppearanceModel::updateDark(const Qt::ColorScheme scheme)
-{
-    const bool dark = m_preference == Preference::Dark
-        || (m_preference == Preference::System && scheme == Qt::ColorScheme::Dark);
-    if (m_dark == dark) {
-        return;
-    }
-    const auto look = terminalLook();
-    m_dark = dark;
-    emit darkChanged();
-    if (terminalLook() != look) {
-        emit terminalLookChanged();
-    }
-}
-
-void AppearanceModel::updateMotion(const bool system, const bool chosen)
-{
-    if (m_systemReducesMotion == system && m_reducesMotion == chosen) {
-        return;
-    }
-    m_systemReducesMotion = system;
-    m_reducesMotion = chosen;
-    emit reduceMotionChanged();
-}
-
-void AppearanceModel::setError(QString error)
-{
-    if (m_settingsError == error) {
-        return;
-    }
-    m_settingsError = std::move(error);
-    emit settingsErrorChanged();
+    const auto families = QFontDatabase::applicationFontFamilies(QFontDatabase::addApplicationFont(path));
+    if (families.isEmpty())
+        qWarning().noquote() << "The app could not load the font" << path;
+    return families.value(0);
 }
 
 }

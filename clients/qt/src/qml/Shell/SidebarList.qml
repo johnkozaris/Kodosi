@@ -322,7 +322,7 @@ Flickable {
                                 visible: folder.group.canStart === true && folderHover.hovered
                                 objectName: "sidebar.folder.new." + folder.group.key
                                 Accessible.name: agent.length > 0
-                                    ? qsTr("New %1 in %2").arg(Models.DesktopSettings.agentLabel(agent), folder.group.name)
+                                    ? qsTr("New %1 in %2").arg(Models.Agents.label(agent), folder.group.name)
                                     : qsTr("New session in %1").arg(folder.group.name)
                                 onClicked: Models.SessionActions.createInFolder(folder.group.key)
                             }

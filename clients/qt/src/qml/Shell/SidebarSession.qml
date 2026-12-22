@@ -26,7 +26,7 @@ KKey {
     readonly property bool unreachable: Identity.unreachable(session) && (session.away === true || !connected)
     readonly property string detail: unreachable ? qsTr("Offline") : session.away ? session.trouble
         : session.activity || (connected ? "" : session.message || session.trouble || "")
-    readonly property string summary: Models.Appearance.summaryFirst && !unreachable ? session.summary || "" : ""
+    readonly property string summary: Models.DesktopSettings.summaryFirst && !unreachable ? session.summary || "" : ""
     readonly property bool signed: sign.form.length > 0
 
     signal renameEnded

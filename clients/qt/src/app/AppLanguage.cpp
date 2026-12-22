@@ -4,6 +4,9 @@
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QTranslator>
+
+#include <kodosi_runtime.h>
+
 #include <array>
 #include <utility>
 
@@ -95,8 +98,10 @@ QString name(const QString& tag)
     return tag;
 }
 
-void install(QCoreApplication& app, const QString& tag)
+void install(QCoreApplication& app, const QString& chosen)
 {
+    const auto tag = resolved(chosen);
+    kodosi_set_language(tag.toUtf8().constData());
     for (auto* translator : { std::exchange(g_own, nullptr), std::exchange(g_qt, nullptr) }) {
         if (translator != nullptr) {
             QCoreApplication::removeTranslator(translator);

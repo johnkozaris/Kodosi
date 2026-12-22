@@ -62,8 +62,8 @@ ColumnLayout {
     readonly property bool chat: plan ? plan.chat === true : false
     readonly property bool ownChat: info !== null && info.ownChat === true
     readonly property string directory: draft.folders[computer]
-        ?? (computer ? (places.recent || [])[0] || "" : Models.DesktopSettings.effectiveWorkingDirectory)
-    readonly property string agentLabel: info ? Models.DesktopSettings.agentLabel(info.agent) : ""
+        ?? (computer ? (places.recent || [])[0] || "" : Models.DesktopSettings.workingDirectory)
+    readonly property string agentLabel: info ? Models.Agents.label(info.agent) : ""
     readonly property string modelTitle: model ? model.label : modelId
     readonly property int effortLevel: efforts.findIndex(entry => entry.id === effortId)
     readonly property string contextLabel: (contexts.find(entry => entry.id === contextId) || {}).label || ""
@@ -374,7 +374,7 @@ ColumnLayout {
 
                     required property var modelData
                     readonly property bool selected: modelData.id === root.agentId
-                    readonly property string title: modelData.kind === "shell" ? qsTr("Terminal") : Models.DesktopSettings.agentLabel(modelData.kind)
+                    readonly property string title: modelData.kind === "shell" ? qsTr("Terminal") : Models.Agents.label(modelData.kind)
 
                     objectName: "launcher.agent." + (modelData.id || "shell")
                     Accessible.name: title
@@ -743,7 +743,7 @@ ColumnLayout {
                         objectName: "launcher.model"
                         Accessible.name: qsTr("Model and effort")
                         Accessible.description: [modelKey.title]
-                            .concat(root.effortLevel >= 0 ? [Models.DesktopSettings.effortLabel(root.effortId)] : [])
+                            .concat(root.effortLevel >= 0 ? [Models.Agents.effort(root.effortId)] : [])
                             .concat(root.contextLabel.length > 0 ? [root.contextLabel] : [])
                             .concat(root.fast ? [qsTr("Fast mode")] : []).join(", ")
                         glyph: KIcon { size: KodosiTheme.scaled(13); name: "agent"; color: Identity.kindTint(root.agentId) }
@@ -873,8 +873,8 @@ ColumnLayout {
             enabled: root.ready && !Models.SessionActions.busy
             working: Models.SessionActions.busy
             text: !root.info ? qsTr("Open a terminal")
-                : root.info.installed ? qsTr("Start %1").arg(Models.DesktopSettings.agentLabel(root.info.agent))
-                : qsTr("Install %1").arg(Models.DesktopSettings.agentLabel(root.info.agent))
+                : root.info.installed ? qsTr("Start %1").arg(Models.Agents.label(root.info.agent))
+                : qsTr("Install %1").arg(Models.Agents.label(root.info.agent))
             onClicked: root.start()
         }
         KIconButton {
@@ -1053,8 +1053,8 @@ ColumnLayout {
                 visible: root.offersChat
                 width: parent.width
                 title: qsTr("Opens in")
-                options: [{ id: "terminal", label: qsTr("Terminal"), detail: Models.DesktopSettings.opening(root.ownChat, false), caution: false },
-                    { id: "chat", label: qsTr("Chat"), detail: Models.DesktopSettings.opening(root.ownChat, true), caution: false }]
+                options: [{ id: "terminal", label: qsTr("Terminal"), detail: Models.Agents.opening(root.ownChat, false), caution: false },
+                    { id: "chat", label: qsTr("Chat"), detail: Models.Agents.opening(root.ownChat, true), caution: false }]
                 current: root.chat ? "chat" : "terminal"
                 objectName: "launcher.view"
                 Accessible.id: objectName

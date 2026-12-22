@@ -27,7 +27,7 @@ DesktopTray::DesktopTray(DesktopSettings& settings)
             emit openRequested();
     });
     connect(this, &DesktopTray::changed, this, &DesktopTray::follow);
-    connect(&m_settings, &DesktopSettings::settingsChanged, this, &DesktopTray::follow);
+    connect(&m_settings, &DesktopSettings::changed, this, &DesktopTray::follow);
     follow();
 }
 

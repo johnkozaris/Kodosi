@@ -89,12 +89,4 @@ ColumnLayout {
             subtitle: qsTr("When Kodosi is dark")
         }
     }
-    PlainLabel {
-        Layout.fillWidth: true
-        visible: text.length > 0
-        color: KodosiTheme.danger
-        font.pixelSize: KodosiTheme.fontFootnote
-        text: Models.DesktopSettings.settingsError
-        wrapMode: Text.WordWrap
-    }
 }

@@ -37,10 +37,10 @@ Item {
     readonly property bool local: session.kind === "local"
     readonly property bool hostOffline: session.away === true
     readonly property bool screenShared: !!canvas && !!canvas.screen && canvas.screen.shared === true
-    readonly property bool agent: Models.DesktopSettings.agentOf(session.program || "") !== "shell"
+    readonly property bool agent: Models.Agents.knows(session.program || "")
     readonly property bool asks: session.canControl === true && (dosi || agent)
     readonly property string askTitle: !asks ? ""
-        : qsTr("Ask %1 about this").arg(dosi ? "Dosi" : Models.DesktopSettings.agentLabel(session.program))
+        : qsTr("Ask %1 about this").arg(dosi ? "Dosi" : Models.Agents.label(session.program))
     property string readyKey: ""
     property string placedKey: ""
     property int readyCount: 0
@@ -52,6 +52,8 @@ Item {
     signal asked()
     signal inspectSessionRequested(string sessionId)
     signal shareSessionRequested(string sessionId)
+    readonly property var viewers: ({ docx: "documents", xlsx: "sheets", pptx: "presentations", pdf: "pdfs", text: "texts" })
+
     signal closeRequested()
     signal findRequested()
 
@@ -72,7 +74,7 @@ Item {
     }
     function liveView(item: var): string {
         return item && item.missing !== true && Models.CanvasWeb.available
-            && Models.DesktopSettings.shownViews[item.view] === true ? item.view : "";
+            && Models.DesktopSettings.viewers[viewers[item.view]] === true ? item.view : "";
     }
     function placeDocument(): void {
         const key = visible && !shelf && documentView.length > 0 ? currentKey : "";

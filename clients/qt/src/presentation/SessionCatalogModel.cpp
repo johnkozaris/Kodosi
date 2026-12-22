@@ -1,6 +1,6 @@
 #include "presentation/SessionCatalogModel.hpp"
 
-#include "presentation/DesktopSettings.hpp"
+#include "presentation/Agents.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <QCollator>
@@ -402,7 +402,7 @@ QVariantMap SessionCatalogModel::fieldsOf(const Session& session, const QJsonObj
     const auto trouble = session.blocked() ? tr("No access") : away ? tr("%1 is offline").arg(session.computer()) : QString {};
     const bool troubled = !trouble.isEmpty() || (session.connectionState == "offline"_L1 && !session.message.isEmpty());
     const bool reports = !troubled && session.connectionState != "connecting"_L1 && session.status == "running"_L1
-        && DesktopSettings::agentOf(session.program) != "shell"_L1;
+        && Agents::knows(session.program);
     const auto form = sign(session.waiting, report);
     const auto face = text("face"_L1);
     const auto shownFace = entry["shownFace"_L1].toString(u"terminal"_s);

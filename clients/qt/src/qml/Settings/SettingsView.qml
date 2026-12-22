@@ -68,7 +68,7 @@ Item {
             PlainLabel {
                 Layout.fillWidth: true
                 color: KodosiTheme.danger
-                text: Models.Appearance.settingsError
+                text: Models.DesktopSettings.error
                 visible: text.length > 0
                 wrapMode: Text.WordWrap
             }

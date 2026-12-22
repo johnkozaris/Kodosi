@@ -11,7 +11,7 @@ Item {
     property var session: null
     readonly property int count: session ? session.helpers ?? 0 : 0
     readonly property bool working: count > 0
-    readonly property color tint: Identity.accountTint(Models.DesktopSettings.agentOf(session ? session.program || "" : ""),
+    readonly property color tint: Identity.accountTint(Models.Agents.kind(session ? session.program || "" : ""),
         session && session.programAccount !== undefined ? session.programAccount : -1)
     property bool ready: false
     property bool instant: false

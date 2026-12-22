@@ -86,7 +86,7 @@ ColumnLayout {
             visible: Models.DesktopState.dosiOn && root.installed.length > 1
             compact: true
             identifier: "settings.dosi.agent"
-            options: root.installed.map(entry => ({ value: entry, label: Models.DesktopSettings.agentLabel(entry) }))
+            options: root.installed.map(entry => ({ value: entry, label: Models.Agents.label(entry) }))
             currentValue: root.agent
             onActivated: value => Models.Dosi.choose({ type: "tab", agent: value })
         }
@@ -111,7 +111,7 @@ ColumnLayout {
             Layout.fillWidth: true
 
             ListRow {
-                title: Models.DesktopSettings.agentLabel(root.agent)
+                title: Models.Agents.label(root.agent)
                 subtitle: qsTr("Account")
                 leading: AgentMark { program: root.agent; size: 28 }
 
@@ -142,7 +142,7 @@ ColumnLayout {
                 KPicker {
                     objectName: "settings.dosi.effort"
                     values: [{ value: "", label: qsTr("The agent's choice") }].concat(root.efforts
-                        .map(entry => ({ value: entry.id, label: Models.DesktopSettings.effortLabel(entry.id) })))
+                        .map(entry => ({ value: entry.id, label: Models.Agents.effort(entry.id) })))
                     current: root.setup.effort || ""
                     onPicked: value => root.choose({ effort: value })
                 }
@@ -198,7 +198,7 @@ ColumnLayout {
 
                 required property var modelData
 
-                title: Models.DesktopSettings.agentLabel(modelData.agent)
+                title: Models.Agents.label(modelData.agent)
                 subtitle: modelData.install || ""
                 leading: AgentMark { program: offer.modelData.agent; size: 28; asleep: true }
 

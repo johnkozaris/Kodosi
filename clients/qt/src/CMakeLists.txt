@@ -64,6 +64,8 @@ qt_add_library(kodosi-application STATIC
     presentation/AgentLauncherModel.hpp
     presentation/AgentLauncherTasks.cpp
     presentation/AgentLauncherUsage.cpp
+    presentation/Agents.cpp
+    presentation/Agents.hpp
     presentation/AgentPictures.cpp
     presentation/AgentPictures.hpp
     presentation/ConversationHistoryModel.cpp

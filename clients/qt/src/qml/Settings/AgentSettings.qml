@@ -20,7 +20,7 @@ ColumnLayout {
         return installed.indexOf(current) >= 0 ? current : installed[0] || agents[0] || "claude"
     }
     readonly property var info: catalog.find(entry => entry.agent === agent) || null
-    readonly property string directory: Models.DesktopSettings.effectiveWorkingDirectory
+    readonly property string directory: Models.DesktopSettings.workingDirectory
     readonly property var inspection: visible && providers.includes(agent)
         ? { provider: agent, directory: directory } : null
     readonly property var installation: Models.ProviderFiles.installation
@@ -49,7 +49,7 @@ ColumnLayout {
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
-            PlainLabel { text: Models.DesktopSettings.agentLabel(root.agent); font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
+            PlainLabel { text: Models.Agents.label(root.agent); font.pixelSize: KodosiTheme.fontHeadline; font.weight: Font.DemiBold }
             ShimmerText {
                 Layout.fillWidth: true
                 visible: root.inspection !== null
@@ -63,7 +63,7 @@ ColumnLayout {
         SegmentedPill {
             compact: true
             identifier: "settings.agents"
-            options: root.agents.map(entry => ({ value: entry, label: Models.DesktopSettings.agentLabel(entry) }))
+            options: root.agents.map(entry => ({ value: entry, label: Models.Agents.label(entry) }))
             currentValue: root.agent
             onActivated: value => root.chosen = value
         }

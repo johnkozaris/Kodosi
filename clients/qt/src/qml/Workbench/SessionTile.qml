@@ -568,14 +568,9 @@ Item {
                 anchors.fill: parent
                 asksBeforeClipboardRead: root.session.isOwner !== true
                 otherComputer: root.session.kind === "local" ? "" : (root.session.hostLabel || "")
-                cursorBlink: Models.DesktopSettings.cursorBlink
-                cursorStyle: Models.DesktopSettings.cursorStyle
-                fontFamily: Models.DesktopSettings.fontFamily
-                fontPixelSize: Models.DesktopSettings.fontSize
-                lineHeight: Models.DesktopSettings.lineHeight
+                settings: Models.DesktopSettings.terminal
                 objectName: root.objectName + ".terminal"
                 dark: root.look.dark
-                scrollbackLines: Models.DesktopSettings.scrollbackLines
 
                 onFocused: root.select()
                 onContextMenuRequested: (x, y) => {

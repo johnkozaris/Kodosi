@@ -8,7 +8,7 @@ ListGroup {
 
     property var info: null
     readonly property string agent: info ? info.agent : ""
-    readonly property string agentLabel: Models.DesktopSettings.agentLabel(agent)
+    readonly property string agentLabel: Models.Agents.label(agent)
     readonly property var plan: agent.length > 0 ? Models.Launcher.plans[agent] || null : null
     readonly property var account: plan ? plan.account || null : null
     readonly property var modelSet: agent.length > 0 ? Models.Launcher.models[agent] : undefined
@@ -112,7 +112,7 @@ ListGroup {
             text: root.modelTitle
             objectName: "settings.agents.model"
             Accessible.name: qsTr("Model and effort")
-            Accessible.description: (root.effortLevel >= 0 ? [Models.DesktopSettings.effortLabel(root.effortId)] : [])
+            Accessible.description: (root.effortLevel >= 0 ? [Models.Agents.effort(root.effortId)] : [])
                 .concat(root.contextLabel.length > 0 ? [root.contextLabel] : []).join(", ")
             onClicked: {
                 if (modelPopover.visible) {
@@ -153,7 +153,7 @@ ListGroup {
     ModeRow {
         visible: root.info !== null && root.info.chat === true
         title: qsTr("Opens in")
-        subtitle: Models.DesktopSettings.opening(root.info !== null && root.info.ownChat === true, root.chat)
+        subtitle: Models.Agents.opening(root.info !== null && root.info.ownChat === true, root.chat)
         options: [{ value: "terminal", label: qsTr("Terminal") }, { value: "chat", label: qsTr("Chat") }]
         current: root.chat ? "chat" : "terminal"
         identifier: "settings.agents.view"
