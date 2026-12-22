@@ -37,6 +37,8 @@ export interface Editor {
   batch(): unknown | null;
   peers(peers: readonly Peer[]): void;
   closed(): void;
+  /** Turns what is still being typed, as in a cell, into a change. */
+  leave?(): Promise<void>;
 }
 
 export class Client {
@@ -141,7 +143,12 @@ export class Client {
       this.assetWaiters.delete(decoded.hash);
       return;
     }
-    this.handle(decoded.message);
+    const { message } = decoded;
+    if (message.type === "joined" && message.catchup.kind === "snapshot") {
+      await this.editor?.leave?.();
+      if (this.connection !== connection) return;
+    }
+    this.handle(message);
   }
 
   private handle(message: ToClient): void {

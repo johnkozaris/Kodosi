@@ -164,6 +164,22 @@ test("a page that is left waits until the file has its last edit, or the connect
   expect(left).toBe(2);
 });
 
+test("what is being typed in a cell is finished before a snapshot takes the place of the editor", async () => {
+  const editor = new OutboxEditor();
+  const typing = Object.assign(editor, {
+    leave: async () => {
+      await Promise.resolve();
+      editor.outbox.add("typed");
+    },
+  });
+  const client = new Client();
+  client.use(typing);
+  const pipe = new TestPipe();
+  client.attach(pipe);
+  await pipe.deliver(joined(3));
+  expect(pipe.sent.at(-1)).toMatchObject({ type: "change", base: 3, body: "typed" });
+});
+
 test("a reconnect clears absent peers and restores the last cursor only on the same document", async () => {
   const editor = new OutboxEditor();
   const client = new Client();

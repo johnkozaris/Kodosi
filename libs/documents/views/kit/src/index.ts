@@ -32,7 +32,7 @@ interface Options {
   render?: boolean;
 }
 
-type FileEditor = Editor & Pictures & { selection(): string; leave?(): Promise<void> };
+type FileEditor = Editor & Pictures & { selection(): string };
 type EditorFactory = (element: HTMLElement, client: Client) => FileEditor;
 
 async function factoryOf(kind: Kind): Promise<EditorFactory> {
