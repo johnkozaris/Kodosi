@@ -53,7 +53,6 @@ struct ChatPictureViewer: View {
     #else
         @State private var copied = false
         @State private var copyTask: Task<Void, Never>?
-        @State private var input: Any?
     #endif
 
     private static let space = "chat.picture.viewer"
@@ -97,14 +96,17 @@ struct ChatPictureViewer: View {
         .onAppear {
             held = pictures.first { $0.id == current }
             withAnimation(theme.motion.spring) { shown = true }
-            #if os(macOS)
-                listen()
-            #else
+            #if os(iOS)
                 focused = true
             #endif
         }
         #if os(macOS)
-        .onDisappear(perform: stopListening)
+        .background {
+            OverlayInput(layer: .picture, enabled: !leaving) { event in
+                !(event.window?.firstResponder is NSText) && hear(event)
+            }
+        }
+        .onDisappear { copyTask?.cancel() }
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -438,7 +440,7 @@ struct ChatPictureViewer: View {
         guard !leaving else { return }
         leaving = true
         #if os(macOS)
-            stopListening()
+            copyTask?.cancel()
         #endif
         guard let fade = theme.motion.fade else {
             close()
@@ -602,27 +604,6 @@ struct ChatPictureViewer: View {
 
 #if os(macOS)
     extension ChatPictureViewer {
-        private func listen() {
-            guard input == nil, let home = NSApp.keyWindow else { return }
-            if home.firstResponder is NSText {
-                home.makeFirstResponder(nil)
-            }
-            input = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .smartMagnify]) { [weak home] event in
-                guard !leaving, event.window === home, !event.goesToSheetOrAlert, !KodosiPopoverState.shown,
-                      !(event.window?.firstResponder is NSText)
-                else { return event }
-                return hear(event) ? nil : event
-            }
-        }
-
-        private func stopListening() {
-            copyTask?.cancel()
-            if let input {
-                NSEvent.removeMonitor(input)
-            }
-            input = nil
-        }
-
         private static let keyOfC: UInt16 = 8
 
         private func hear(_ event: NSEvent) -> Bool {

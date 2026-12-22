@@ -178,26 +178,6 @@ public extension View {
         }
     }
 
-    @MainActor
-    public enum KodosiPopoverState {
-        private static var count = 0
-
-        public static var shown: Bool {
-            count > 0
-        }
-
-        fileprivate static func add(_ change: Int) {
-            count = max(0, count + change)
-        }
-    }
-
-    @MainActor
-    public extension NSEvent {
-        var goesToSheetOrAlert: Bool {
-            window?.isSheet == true || NSApp.modalWindow != nil
-        }
-    }
-
     private struct KodosiPopoverSurface: View {
         @Environment(\.theme) private var theme
         let item: KodosiPopoverItem
@@ -205,7 +185,6 @@ public extension View {
         let bounds: CGSize
         @State private var size = CGSize.zero
         @State private var shown = false
-        @State private var monitor: Any?
         @State private var contentTakesEscape = false
 
         private static let gap: CGFloat = 6
@@ -248,18 +227,14 @@ public extension View {
             .onPreferenceChange(KodosiPopoverEscapeKey.self) { contentTakesEscape = $0 }
             .allowsHitTesting(!item.closing)
             .animation(theme.motion.hover, value: item.closing)
-            .onAppear {
-                withAnimation(theme.motion.snappy) { shown = true }
-                acquire()
-            }
-            .onChange(of: item.closing) { _, closing in
-                if closing {
-                    release()
-                } else {
-                    acquire()
+            .onAppear { withAnimation(theme.motion.snappy) { shown = true } }
+            .background {
+                OverlayInput(layer: .popover, enabled: !item.closing) { _ in
+                    guard !contentTakesEscape else { return false }
+                    item.dismiss()
+                    return true
                 }
             }
-            .onDisappear(perform: release)
         }
 
         private static func panel(_ content: AnyView, in bounds: CGSize) -> some View {
@@ -267,24 +242,6 @@ public extension View {
                 .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
                 .frame(maxWidth: max(0, bounds.width - 2 * margin), maxHeight: max(0, bounds.height - 2 * margin))
                 .fixedSize()
-        }
-
-        private func acquire() {
-            guard monitor == nil else { return }
-            KodosiPopoverState.add(1)
-            let dismiss = item.dismiss
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard event.keyCode == 53, !event.goesToSheetOrAlert, !contentTakesEscape else { return event }
-                dismiss()
-                return nil
-            }
-        }
-
-        private func release() {
-            guard let monitor else { return }
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-            KodosiPopoverState.add(-1)
         }
 
         private struct KodosiFlyoutSurface: View {

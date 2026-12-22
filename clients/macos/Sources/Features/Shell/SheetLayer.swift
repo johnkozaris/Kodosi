@@ -1,4 +1,3 @@
-import AppKit
 import KodosiDesign
 import SwiftUI
 
@@ -11,7 +10,6 @@ struct SheetLayer<Content: View>: View {
     var anchorHeight: CGFloat?
     @ContentBuilder let content: Content
     @State private var risen = false
-    @State private var monitor: Any?
     @State private var panel = UUID()
 
     var body: some View {
@@ -23,17 +21,15 @@ struct SheetLayer<Content: View>: View {
                     .contentShape(Rectangle())
                     .onTapGesture(perform: close)
                     .accessibilityHidden(true)
+                let sheet = SheetFit(margin: 24, anchorHeight: anchorHeight) {
+                    content.environment(\.closePanel, ClosePanelAction(panel: panel, close: close))
+                }
                 Group {
                     if framed {
-                        SheetFit(margin: 24, anchorHeight: anchorHeight) {
-                            content.environment(\.closePanel, ClosePanelAction(panel: panel, close: close))
-                        }
-                        .clipShape(shape)
-                        .background { RaisedBackground(shape: shape, fill: theme.colors.surface, elevation: .floating) }
+                        sheet.clipShape(shape)
+                            .background { RaisedBackground(shape: shape, fill: theme.colors.surface, elevation: .floating) }
                     } else {
-                        SheetFit(margin: 24, anchorHeight: anchorHeight) {
-                            content.environment(\.closePanel, ClosePanelAction(panel: panel, close: close))
-                        }
+                        sheet
                     }
                 }
                 .scaleEffect(risen || theme.motion.reduced ? 1 : 0.95)
@@ -43,23 +39,8 @@ struct SheetLayer<Content: View>: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .ignoresSafeArea()
-        .onAppear {
-            withAnimation(theme.motion.spring) { self.risen = true }
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-            }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                guard event.keyCode == 53, !KodosiPopoverState.shown, !event.goesToSheetOrAlert else { return event }
-                (cancel ?? close)()
-                return nil
-            }
-        }
-        .onDisappear {
-            if let monitor {
-                NSEvent.removeMonitor(monitor)
-                self.monitor = nil
-            }
-        }
+        .onAppear { withAnimation(theme.motion.spring) { self.risen = true } }
+        .onSheetEscape(cancel ?? close)
     }
 }
 

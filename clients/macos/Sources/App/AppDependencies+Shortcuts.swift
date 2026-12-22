@@ -35,7 +35,7 @@ extension AppDependencies {
     /// no field is being written in.
     private func leavesPage(in window: NSWindow?) -> Bool {
         guard let window, AppWindow(window) == .main, workbench.section == .settings || workbench.section == .people else { return false }
-        return workbench.stageTakesKeys && !KodosiPopoverState.shown && !(window.firstResponder is NSText)
+        return workbench.stageTakesKeys && !window.hasKodosiOverlay && !(window.firstResponder is NSText)
     }
 
     func canPerform(_ action: AppShortcut) -> Bool {
