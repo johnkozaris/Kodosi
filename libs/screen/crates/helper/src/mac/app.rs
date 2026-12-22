@@ -1,4 +1,7 @@
-use std::cell::{OnceCell, RefCell};
+use std::{
+    cell::{OnceCell, RefCell},
+    sync::Arc,
+};
 
 use dispatch2::DispatchQueue;
 use objc2::{
@@ -19,14 +22,19 @@ use objc2_core_graphics::{CGDisplayBounds, CGMainDisplayID};
 use objc2_foundation::{
     NSDistributedNotificationCenter, NSNotificationCenter, NSString, ns_string,
 };
-use screen::{Notice, link::Source};
-use tokio::sync::mpsc;
+use screen::link::{Notice, Source, WindowId};
+use tokio::sync::{mpsc, watch};
 
 use super::{
-    hand::Tap,
+    desktop::Mac,
+    hand::{Tap, Touch},
     layout,
     pointer::Pointing,
-    session::{self, Event},
+    sources,
+};
+use crate::{
+    common,
+    session::{Event, Session},
 };
 
 thread_local! {
@@ -35,6 +43,7 @@ thread_local! {
 
 struct Shell {
     main: MainThreadMarker,
+    events: mpsc::UnboundedSender<Event>,
     stop: Retained<StopButton>,
     _changes: Retained<Changes>,
     notice: RefCell<Option<Retained<NSStatusItem>>>,
@@ -42,17 +51,18 @@ struct Shell {
     hand: RefCell<Option<Tap>>,
 }
 
-pub(super) fn run(main: MainThreadMarker, token: String) {
+pub(super) fn run(main: MainThreadMarker) {
     let app = NSApplication::sharedApplication(main);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-    let (say, saying) = mpsc::channel(crate::common::MESSAGES);
     let (events, hearing) = mpsc::unbounded_channel();
+    let (places, moves) = watch::channel(None);
     let shell = Shell {
         main,
         stop: StopButton::new(main, events.clone()),
         _changes: Changes::observe(main, events.clone()),
+        events: events.clone(),
         notice: RefCell::new(None),
-        pointer: RefCell::new(Pointing::new(say.clone())),
+        pointer: RefCell::new(Pointing::new(Arc::new(places))),
         hand: RefCell::new(None),
     };
     layout::learn();
@@ -62,7 +72,9 @@ pub(super) fn run(main: MainThreadMarker, token: String) {
     let linked = std::thread::Builder::new()
         .name("kodosi-screen-link".to_owned())
         .spawn(move || {
-            session::serve(token, say, saying, events, hearing);
+            common::run(moves, |say| {
+                Session::new(Mac::new(events.clone()), say, events).run(hearing)
+            });
             DispatchQueue::main().exec_async(|| with(Shell::quit));
         });
     if linked.is_ok() {
@@ -74,16 +86,17 @@ pub(super) fn notice(notice: Option<Notice>) {
     DispatchQueue::main().exec_async(move || with(|shell| shell.notice(notice.as_ref())));
 }
 
-pub(super) fn follow(capture: Option<(Source, u64)>, input: bool) {
+pub(super) fn point(capture: Option<(Source, u64)>) {
+    DispatchQueue::main().exec_async(move || pointing(|pointer| pointer.follow(capture)));
+}
+
+/// Hears the person at the computer, for one window if someone holds it.
+pub(super) fn listen(to: Option<Option<WindowId>>) {
     DispatchQueue::main().exec_async(move || {
         with(|shell| {
-            shell.pointer.borrow_mut().follow(capture);
-            // Without Accessibility, macOS asks for Input Monitoring when a tap hears keys.
             let mut hand = shell.hand.borrow_mut();
-            if !input {
-                *hand = None;
-            } else if hand.as_ref().is_none_or(|tap| !tap.matches_target()) {
-                *hand = Tap::new();
+            if hand.as_ref().map(|tap| tap.target) != to {
+                *hand = to.and_then(Tap::new);
             }
         });
     });
@@ -102,30 +115,20 @@ pub(super) async fn listening() -> bool {
     ask(|shell| shell.hand.borrow().as_ref().is_some_and(Tap::enabled)).await == Some(true)
 }
 
-/// The window that a click at this point reaches. The list of windows cannot say it: the
-/// Dock keeps a window over the whole screen that lets clicks through, and so do overlays.
 pub(super) async fn window_under(at: CGPoint) -> Option<u32> {
-    let window = ask(move |shell| {
-        let height = CGDisplayBounds(CGMainDisplayID()).size.height;
-        NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(
-            CGPoint::new(at.x, height - at.y),
-            0,
-            shell.main,
-        )
-    });
-    u32::try_from(window.await?).ok()
+    ask(move |shell| shell.window_under(at)).await?
 }
 
-pub(super) fn resume_after_timeout() {
+pub(super) fn heard(hear: impl FnOnce(&Tap) -> Option<Touch>) {
     with(|shell| {
-        if let Some(tap) = shell.hand.borrow().as_ref() {
-            tap.resume();
+        let hand = shell.hand.borrow();
+        if let Some(tap) = hand.as_ref()
+            && let Some(touch) = hear(tap)
+            && let Some(target) = tap.target
+        {
+            shell.touched(target, &touch);
         }
     });
-}
-
-pub(super) fn physical(action: session::Physical) {
-    with(|shell| drop(shell.stop.ivars().send(Event::Physical(action))));
 }
 
 pub(super) fn pointing(look: impl FnOnce(&mut Pointing)) {
@@ -141,6 +144,37 @@ fn with(work: impl FnOnce(&Shell)) {
 }
 
 impl Shell {
+    /// The window that a click at this point reaches. The list of windows cannot say it: the
+    /// Dock keeps a window over the whole screen that lets clicks through, and so do overlays.
+    fn window_under(&self, at: CGPoint) -> Option<u32> {
+        let height = CGDisplayBounds(CGMainDisplayID()).size.height;
+        let window = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(
+            CGPoint::new(at.x, height - at.y),
+            0,
+            self.main,
+        );
+        u32::try_from(window).ok()
+    }
+
+    fn touched(&self, target: WindowId, touch: &Touch) {
+        let event = match touch {
+            Touch::Stop => Event::Stopped,
+            Touch::Key if sources::front_window().is_some_and(|front| front.id == target.id) => {
+                Event::Interrupted
+            }
+            // A menu of the app lies over its window, and an overlay that lets
+            // clicks through can too. The person at the computer comes first.
+            Touch::Pointer(at)
+                if sources::front_window_at(*at) == Some(target.id)
+                    || self.window_under(*at) == Some(target.id) =>
+            {
+                Event::Interrupted
+            }
+            Touch::Key | Touch::Pointer(_) => return,
+        };
+        drop(self.events.send(event));
+    }
+
     fn notice(&self, notice: Option<&Notice>) {
         let bar = NSStatusBar::systemStatusBar();
         let mut shown = self.notice.borrow_mut();

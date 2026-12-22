@@ -20,7 +20,7 @@ use super::{
     hand::{Hand, Pending},
     keymap::{Keymap, Stroke},
     keys,
-    session::Event,
+    wayland::Steps,
 };
 use crate::common::{MESSAGES, is_modifier, single, typed};
 
@@ -51,15 +51,11 @@ pub(super) struct Hands {
 }
 
 impl Hands {
-    pub(super) fn start(
-        eis: OwnedFd,
-        hand: Arc<Hand>,
-        session: mpsc::UnboundedSender<Event>,
-    ) -> Self {
+    pub(super) fn start(eis: OwnedFd, hand: Arc<Hand>, desktop: Steps) -> Self {
         let (orders, taken) = mpsc::channel(MESSAGES);
         Self {
             orders,
-            task: tokio::task::spawn_local(run(eis, taken, hand, session)),
+            task: tokio::task::spawn_local(run(eis, taken, hand, desktop)),
         }
     }
 
@@ -78,12 +74,7 @@ impl Drop for Hands {
     }
 }
 
-async fn run(
-    eis: OwnedFd,
-    mut taken: mpsc::Receiver<Order>,
-    hand: Arc<Hand>,
-    session: mpsc::UnboundedSender<Event>,
-) {
+async fn run(eis: OwnedFd, mut taken: mpsc::Receiver<Order>, hand: Arc<Hand>, desktop: Steps) {
     let Ok(context) = ei::Context::new(UnixStream::from(eis)) else {
         return;
     };
@@ -100,7 +91,7 @@ async fn run(
     else {
         return;
     };
-    let mut hands = Played::new(connection, hand, session);
+    let mut hands = Played::new(connection, hand, desktop);
     loop {
         tokio::select! {
             event = events.next() => match event {
@@ -138,7 +129,7 @@ async fn sent(connection: &Connection, socket: &tokio::net::UnixStream) -> bool 
 struct Played {
     connection: Connection,
     hand: Arc<Hand>,
-    session: mpsc::UnboundedSender<Event>,
+    desktop: Steps,
     sequence: u32,
     devices: Vec<Device>,
     keymap: Option<Keymap>,
@@ -148,11 +139,11 @@ struct Played {
 }
 
 impl Played {
-    fn new(connection: Connection, hand: Arc<Hand>, session: mpsc::UnboundedSender<Event>) -> Self {
+    fn new(connection: Connection, hand: Arc<Hand>, desktop: Steps) -> Self {
         Self {
             connection,
             hand,
-            session,
+            desktop,
             sequence: 0,
             devices: Vec::new(),
             keymap: None,
@@ -183,7 +174,10 @@ impl Played {
                     .has_capability(DeviceCapability::PointerAbsolute)
                 {
                     let placed = added.device.regions().iter().map(Placed::of).collect();
-                    drop(self.session.send(Event::Placed(placed)));
+                    drop(
+                        self.desktop
+                            .send(Box::new(|desktop| desktop.placed(placed))),
+                    );
                 }
             }
             EiEvent::DeviceResumed(resumed) => {
@@ -210,19 +204,18 @@ impl Played {
     }
 
     async fn play(&mut self, pending: Pending, socket: &tokio::net::UnixStream) -> bool {
-        let origin = pending.origin;
         match &pending.input {
             Input::Mouse {
                 action,
-                x,
-                y,
                 button,
                 delta_x,
                 delta_y,
                 modifiers,
                 ..
             } => {
-                self.point(origin.0 + x, origin.1 + y);
+                if let Some((x, y)) = pending.at {
+                    self.point(x, y);
+                }
                 match action {
                     MouseAction::Press => {
                         self.pressed = *button;

@@ -12,15 +12,16 @@ use crate::common::Frames;
 // each event, without keeping the old encoder alive while the worker is busy.
 pub(super) struct Pending {
     pub(super) input: Input,
-    pub(super) origin: (f64, f64),
+    /// Where on the desktop the pointer goes.
+    pub(super) at: Option<(f64, f64)>,
     capture: Weak<Frames>,
 }
 
 impl Pending {
-    pub(super) fn new(input: Input, origin: (f64, f64), frames: &Arc<Frames>) -> Self {
+    pub(super) fn new(input: Input, at: Option<(f64, f64)>, frames: &Arc<Frames>) -> Self {
         Self {
             input,
-            origin,
+            at,
             capture: Arc::downgrade(frames),
         }
     }
@@ -30,6 +31,14 @@ impl Pending {
             .upgrade()
             .is_some_and(|frames| frames.showing())
             && (self.input.releases() || !hand.busy())
+    }
+}
+
+/// Where the input lands on a desktop that shows its display at `origin`.
+pub(super) fn placed(input: &Input, origin: (f64, f64)) -> Option<(f64, f64)> {
+    match input {
+        Input::Mouse { x, y, .. } => Some((origin.0 + x, origin.1 + y)),
+        Input::Key { .. } | Input::Text { .. } => None,
     }
 }
 

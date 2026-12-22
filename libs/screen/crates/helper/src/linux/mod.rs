@@ -8,10 +8,12 @@ mod keymap;
 mod keys;
 mod notice;
 mod portal;
-mod session;
+mod wayland;
 mod x11;
 
-use std::{ffi::OsString, path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
+
+use tokio::sync::watch;
 
 const FIRST_LOOK: Duration = Duration::from_secs(3);
 const CALL_LIMIT: Duration = Duration::from_secs(10);
@@ -24,53 +26,27 @@ async fn connect(bus: zbus::connection::Builder<'_>) -> Option<zbus::Connection>
 }
 
 pub(crate) fn run() {
-    let Some(arguments) = Arguments::read(std::env::args_os().skip(1)) else {
-        return;
-    };
-    crate::common::run(async move {
-        if let Some(server) = arguments.x11 {
-            x11::serve(arguments.token, server, arguments.virtual_screen).await;
-        } else {
+    let mut arguments = std::env::args_os().skip(1);
+    let (mut grant, mut x11, mut virtual_screen) = (None, None, false);
+    while let Some(argument) = arguments.next() {
+        if argument == "--grant" {
+            grant = arguments.next().map(PathBuf::from);
+        } else if argument == "--x11" {
+            let server = arguments.next();
+            x11 = server.and_then(|server| x11::Server::parse(server.to_str()?));
+        } else if argument == "--virtual" {
+            virtual_screen = true;
+        }
+    }
+    let (places, moves) = watch::channel(None);
+    let places = Arc::new(places);
+    crate::common::run(moves, async move |say| {
+        if let Some(server) = x11 {
+            x11::serve(say, places, server, virtual_screen).await;
+        } else if let Some(grant) = grant {
             tokio::task::LocalSet::new()
-                .run_until(session::serve(arguments))
+                .run_until(wayland::serve(say, places, grant))
                 .await;
         }
     });
-}
-
-struct Arguments {
-    token: String,
-    grant: PathBuf,
-    x11: Option<x11::Server>,
-    virtual_screen: bool,
-}
-
-impl Arguments {
-    fn read(mut arguments: impl Iterator<Item = OsString>) -> Option<Self> {
-        let (mut token, mut grant, mut x11, mut virtual_screen) = (None, None, None, false);
-        while let Some(argument) = arguments.next() {
-            if argument == "--token" {
-                token = arguments.next().and_then(|token| token.into_string().ok());
-            } else if argument == "--grant" {
-                grant = arguments.next().map(PathBuf::from);
-            } else if argument == "--x11" {
-                x11 = arguments
-                    .next()
-                    .and_then(|server| x11::Server::parse(server.to_str()?));
-            } else if argument == "--virtual" {
-                virtual_screen = true;
-            }
-        }
-        Some(Self {
-            token: token?,
-            grant: grant?,
-            x11,
-            virtual_screen,
-        })
-    }
-}
-
-pub(super) trait Told: Send + 'static {
-    fn stopped() -> Self;
-    fn changed() -> Self;
 }

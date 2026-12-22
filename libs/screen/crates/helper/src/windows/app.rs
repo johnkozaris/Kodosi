@@ -1,10 +1,11 @@
 use std::{
     cell::{OnceCell, RefCell},
     ffi::c_void,
+    sync::Arc,
 };
 
 use screen::Notice;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use windows::{
     Win32::{
         Foundation::{ERROR_SUCCESS, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM},
@@ -45,9 +46,10 @@ use windows::{
     core::{PCWSTR, w},
 };
 
-use super::{
-    clipboard, power,
-    session::{self, Event},
+use super::{clipboard, desktop::Windows, power};
+use crate::{
+    common,
+    session::{Event, Session},
 };
 
 const NOTICE: u32 = WM_APP + 1;
@@ -70,13 +72,14 @@ struct Shell {
     taskbar_created: u32,
 }
 
+/// The window of the helper, which nobody sees and which has the icon in the taskbar.
 #[derive(Clone, Copy)]
-pub(super) struct Window {
+pub(super) struct Shown {
     handle: usize,
     pub(super) tracking: bool,
 }
 
-impl Window {
+impl Shown {
     fn handle(self) -> HWND {
         HWND(self.handle as *mut c_void)
     }
@@ -117,7 +120,7 @@ impl Window {
     }
 }
 
-pub(super) fn run(token: String) {
+pub(super) fn run() {
     let (events, hearing) = mpsc::unbounded_channel();
     let Some(mut window) = open(events.clone()) else {
         return;
@@ -138,7 +141,11 @@ pub(super) fn run(token: String) {
     let linked = std::thread::Builder::new()
         .name("kodosi-screen-link".to_owned())
         .spawn(move || {
-            session::serve(token, window, events, hearing);
+            let (places, moves) = watch::channel(None);
+            common::run(moves, async |say| {
+                let desktop = Windows::new(window, events.clone(), Arc::new(places));
+                Session::new(desktop, say, events).run(hearing).await;
+            });
             window.close();
         });
     if linked.is_ok() {
@@ -167,18 +174,12 @@ pub(super) fn run(token: String) {
         _: u32,
     ) {
         if object == OBJID_WINDOW.0 && child == 0 && !window.is_invalid() {
-            with(|shell| {
-                drop(
-                    shell
-                        .events
-                        .send(Event::Destroyed(window.0 as usize as u64)),
-                )
-            });
+            with(|shell| drop(shell.events.send(Event::Closed(window.0 as usize as u64))));
         }
     }
 }
 
-fn open(events: mpsc::UnboundedSender<Event>) -> Option<Window> {
+fn open(events: mpsc::UnboundedSender<Event>) -> Option<Shown> {
     // SAFETY: a null module name returns the handle of the helper's own executable.
     let instance = HINSTANCE::from(unsafe { GetModuleHandleW(None) }.ok()?);
     let class = WNDCLASSEXW {
@@ -233,7 +234,7 @@ fn open(events: mpsc::UnboundedSender<Event>) -> Option<Window> {
         ));
         drop(AddClipboardFormatListener(window));
     }
-    Some(Window {
+    Some(Shown {
         handle: window.0 as usize,
         tracking: false,
     })
@@ -247,7 +248,7 @@ unsafe extern "system" fn procedure(
 ) -> LRESULT {
     match message {
         NOTICE => {
-            // SAFETY: `lparam` is the box that `Window::notice` posted, freed only here.
+            // SAFETY: `lparam` is the box that `Shown::notice` posted, freed only here.
             let notice = unsafe { Box::from_raw(lparam.0 as *mut Option<Notice>) };
             with(|shell| shell.notice(*notice));
         }
@@ -278,7 +279,7 @@ unsafe extern "system" fn procedure(
             }
             return LRESULT(1);
         }
-        WM_CLIPBOARDUPDATE => with(Shell::clipboard_changed),
+        WM_CLIPBOARDUPDATE => clipboard::tell_changed(),
         WM_SETTINGCHANGE => with(Shell::repaint),
         WM_CLOSE => {
             // SAFETY: this thread created `window`, as `DestroyWindow` requires.
@@ -413,10 +414,6 @@ impl Shell {
 
     fn changed(&self) {
         drop(self.events.send(Event::Changed));
-    }
-
-    fn clipboard_changed(&self) {
-        drop(self.events.send(Event::ClipboardChanged));
     }
 
     fn repaint(&self) {

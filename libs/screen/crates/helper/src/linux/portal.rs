@@ -149,7 +149,7 @@ impl Portal {
                 session,
             }),
             Err(problem) => {
-                close(&self.bus, &session).await;
+                close(&self.bus, &session, SESSION).await;
                 Err(problem)
             }
         }
@@ -232,7 +232,7 @@ impl Portal {
             .unwrap_or_default()
     }
 
-    pub(super) async fn inhibit(&self) -> Option<OwnedObjectPath> {
+    pub(super) async fn stay_awake(&self) -> Option<Awake> {
         let reply = self
             .bus
             .call_method(
@@ -244,15 +244,10 @@ impl Portal {
             )
             .await
             .ok()?;
-        reply.body().deserialize::<OwnedObjectPath>().ok()
-    }
-
-    pub(super) async fn uninhibit(&self, request: &ObjectPath<'_>) {
-        drop(
-            self.bus
-                .call_method(Some(DESKTOP), request, Some(REQUEST), "Close", &())
-                .await,
-        );
+        Some(Awake {
+            bus: self.bus.clone(),
+            request: reply.body().deserialize::<OwnedObjectPath>().ok()?,
+        })
     }
 
     async fn request<B, T>(
@@ -377,10 +372,19 @@ impl Desktop {
 
 impl Drop for Desktop {
     fn drop(&mut self) {
-        let (bus, session) = (self.bus.clone(), self.session.clone());
-        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-            runtime.spawn(async move { close(&bus, &session).await });
-        }
+        close_later(&self.bus, &self.session, SESSION);
+    }
+}
+
+/// The display stays on until this is dropped.
+pub(super) struct Awake {
+    bus: Connection,
+    request: OwnedObjectPath,
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        close_later(&self.bus, &self.request, REQUEST);
     }
 }
 
@@ -401,11 +405,18 @@ async fn on_kde(bus: &Connection) -> bool {
     bus.name_has_owner(backend).await.unwrap_or(false)
 }
 
-async fn close(bus: &Connection, session: &ObjectPath<'_>) {
+async fn close(bus: &Connection, path: &ObjectPath<'_>, interface: &str) {
     drop(
-        bus.call_method(Some(DESKTOP), session, Some(SESSION), "Close", &())
+        bus.call_method(Some(DESKTOP), path, Some(interface), "Close", &())
             .await,
     );
+}
+
+fn close_later(bus: &Connection, path: &OwnedObjectPath, interface: &'static str) {
+    let (bus, path) = (bus.clone(), path.clone());
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(async move { close(&bus, &path, interface).await });
+    }
 }
 
 #[derive(Debug, Default, DeserializeDict, Type)]
@@ -474,6 +485,7 @@ fn with_handle<'v>(
     options
 }
 
+#[derive(Clone)]
 pub(super) struct Grant {
     path: PathBuf,
     kept: Option<Kept>,
@@ -501,15 +513,12 @@ impl Grant {
         self.kept.as_ref().is_some_and(|kept| kept.input)
     }
 
-    pub(super) async fn keep(&mut self, token: Option<String>, input: bool) {
+    pub(super) async fn keep(mut self, token: Option<String>, input: bool) -> Self {
         self.kept = token.map(|token| Kept { token, input });
-        let path = self.path.clone();
-        let kept = self.kept.clone();
-        drop(tokio::task::spawn_blocking(move || write(&path, kept.as_ref())).await);
-    }
-
-    pub(super) async fn forget(&mut self) {
-        self.keep(None, false).await;
+        let grant = self.clone();
+        let writing = move || write(&grant.path, grant.kept.as_ref());
+        drop(tokio::task::spawn_blocking(writing).await);
+        self
     }
 }
 

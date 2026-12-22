@@ -3,7 +3,6 @@ use std::{
     os::fd::{AsFd as _, OwnedFd},
     sync::Arc,
     thread::JoinHandle,
-    time::{Duration, Instant},
 };
 
 use rustix::event::{EventfdFlags, PollFd, PollFlags};
@@ -17,6 +16,7 @@ use x11rb::{
         Event as Happened,
         randr::{self, ConnectionExt as _},
         xfixes::{self, ConnectionExt as _},
+        xinput::KeyEventFlags,
         xproto::{
             self, Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, Mapping,
             PropMode, SelectionNotifyEvent, SelectionRequestEvent, Window, WindowClass,
@@ -28,14 +28,15 @@ use x11rb::{
 };
 use xkeysym::Keysym;
 
-use super::{Monitor, Server, keys, problem, session::Event, window};
+use super::{Monitor, Server, keys, problem, window};
 use crate::{
     common::{MESSAGES, is_modifier, single, typed},
     linux::{
         away::Presence,
         clipboard::PRIVATE,
-        hand::{Hand, Pending},
+        hand::{Hand, Pending, placed},
     },
+    session::Event,
 };
 
 const ALT: u8 = 1;
@@ -54,8 +55,6 @@ const WHEEL_UP: u8 = 4;
 const WHEEL_DOWN: u8 = 5;
 const WHEEL_LEFT: u8 = 6;
 const WHEEL_RIGHT: u8 = 7;
-const ACTIVATING: Duration = Duration::from_millis(300);
-pub(super) const SCREEN_WRITER: u64 = 0;
 const LEVELS: [Level; 4] = [
     Level {
         index: 0,
@@ -79,21 +78,14 @@ const LEVELS: [Level; 4] = [
     },
 ];
 
-enum Order {
-    Play(Pending),
-    Fence(Option<WindowId>, Option<u64>, oneshot::Sender<bool>),
-    WindowInput(u64, Input, oneshot::Sender<()>),
-    LetGo,
-    Put(String, oneshot::Sender<bool>),
-    Copies(Option<u64>),
-    Sources(oneshot::Sender<(Vec<Monitor>, Vec<Source>)>),
-}
+type Step = Box<dyn FnOnce(&mut Desked) + Send>;
 
+/// The way to the thread that has the connection to the X server.
 pub(super) struct Desk {
-    orders: mpsc::Sender<Order>,
+    steps: mpsc::Sender<Step>,
     wake: Arc<OwnedFd>,
     thread: Option<JoinHandle<()>>,
-    takes_input: bool,
+    pub(super) takes_input: bool,
 }
 
 impl Desk {
@@ -106,7 +98,7 @@ impl Desk {
         let wake = rustix::event::eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)
             .map_err(|error| error.to_string())?;
         let wake = Arc::new(wake);
-        let (orders, mut taken) = mpsc::channel(MESSAGES);
+        let (steps, mut taken) = mpsc::channel(MESSAGES);
         let (ready, opened) = oneshot::channel();
         let woken = Arc::clone(&wake);
         let thread = std::thread::Builder::new()
@@ -117,7 +109,7 @@ impl Desk {
                         drop(ready.send(Ok(desked.takes_input)));
                         desked.run(&mut taken, &woken);
                         desked.end();
-                        drop(events.send(Event::Changed));
+                        drop(events.send(Event::Gone(None)));
                     }
                     Err(problem) => drop(ready.send(Err(problem))),
                 },
@@ -127,69 +119,32 @@ impl Desk {
             .await
             .unwrap_or_else(|_| Err("the X server did not answer".to_owned()))?;
         Ok(Self {
-            orders,
+            steps,
             wake,
             thread: Some(thread),
             takes_input,
         })
     }
 
-    pub(super) fn takes_input(&self) -> bool {
-        self.takes_input && self.serves()
-    }
-
-    pub(super) fn serves(&self) -> bool {
-        self.thread
-            .as_ref()
-            .is_some_and(|thread| !thread.is_finished())
-    }
-
-    pub(super) async fn play(&self, pending: Pending) {
-        self.order(Order::Play(pending)).await;
-    }
-
-    pub(super) async fn let_go(&self) {
-        self.order(Order::LetGo).await;
-    }
-
-    pub(super) async fn copies(&self, wanted: Option<u64>) {
-        self.order(Order::Copies(wanted)).await;
-    }
-
-    pub(super) async fn put(&self, text: String) -> bool {
-        let (reply, put) = oneshot::channel();
-        self.order(Order::Put(text, reply)).await;
-        put.await.unwrap_or(false)
-    }
-
-    pub(super) async fn sources(&self) -> (Vec<Monitor>, Vec<Source>) {
-        let (reply, listed) = oneshot::channel();
-        self.order(Order::Sources(reply)).await;
-        listed.await.unwrap_or_default()
-    }
-
-    pub(super) async fn fence(&self, target: Option<WindowId>, writer: Option<u64>) -> bool {
-        let (reply, done) = oneshot::channel();
-        self.order(Order::Fence(target, writer, reply)).await;
-        done.await.unwrap_or(false)
-    }
-
-    pub(super) async fn window_input(&self, serial: u64, input: Input) {
-        let (reply, done) = oneshot::channel();
-        self.order(Order::WindowInput(serial, input, reply)).await;
-        drop(done.await);
-    }
-
-    async fn order(&self, order: Order) {
-        if self.orders.send(order).await.is_ok() {
+    pub(super) async fn tell(&self, step: impl FnOnce(&mut Desked) + Send + 'static) {
+        if self.steps.send(Box::new(step)).await.is_ok() {
             wake(&self.wake);
         }
+    }
+
+    pub(super) async fn ask<R: Send + 'static>(
+        &self,
+        step: impl FnOnce(&mut Desked) -> R + Send + 'static,
+    ) -> Option<R> {
+        let (reply, answer) = oneshot::channel();
+        self.tell(move |desk| drop(reply.send(step(desk)))).await;
+        answer.await.ok()
     }
 }
 
 impl Drop for Desk {
     fn drop(&mut self) {
-        drop(std::mem::replace(&mut self.orders, mpsc::channel(1).0));
+        drop(std::mem::replace(&mut self.steps, mpsc::channel(1).0));
         wake(&self.wake);
         if let Some(thread) = self.thread.take() {
             drop(thread.join());
@@ -343,7 +298,7 @@ impl Keyboard {
     }
 }
 
-fn pixel(x: f64, y: f64) -> (i16, i16) {
+fn pixel((x, y): (f64, f64)) -> (i16, i16) {
     let whole = |at: f64| at.round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i16;
     (whole(x), whole(y))
 }
@@ -369,12 +324,11 @@ fn clipboard_window(x: &RustConnection, root: Window) -> Result<Window, String> 
 
 struct Directed {
     target: WindowId,
-    bounds: Monitor,
-    writer: Option<u64>,
-    interrupted: bool,
+    /// Someone holds the window, instead of only looking at it.
+    held: bool,
 }
 
-struct Desked {
+pub(super) struct Desked {
     x: RustConnection,
     takes_input: bool,
     root: Window,
@@ -392,7 +346,7 @@ struct Desked {
     at: Option<(i16, i16)>,
     wheel: (f64, f64),
     put: Option<String>,
-    copies: Option<u64>,
+    reading: Option<u64>,
     requestor: Option<Window>,
     incoming: Option<Vec<u8>>,
 }
@@ -459,7 +413,7 @@ impl Desked {
             at: None,
             wheel: (0.0, 0.0),
             put: None,
-            copies: None,
+            reading: None,
             requestor: None,
             incoming: None,
         })
@@ -474,13 +428,13 @@ impl Desked {
         Some(read)
     }
 
-    fn run(&mut self, taken: &mut mpsc::Receiver<Order>, wake: &OwnedFd) {
+    fn run(&mut self, taken: &mut mpsc::Receiver<Step>, wake: &OwnedFd) {
         while let Some(mut busy) = self.read_events() {
             loop {
                 match taken.try_recv() {
-                    Ok(order) => {
+                    Ok(step) => {
                         busy = true;
-                        self.order(order);
+                        step(self);
                     }
                     Err(mpsc::error::TryRecvError::Empty) => break,
                     Err(mpsc::error::TryRecvError::Disconnected) => return,
@@ -518,244 +472,119 @@ impl Desked {
         self.presence.as_ref().and_then(Presence::away).is_none()
     }
 
-    fn order(&mut self, order: Order) {
-        if !self.available()
-            && !matches!(
-                order,
-                Order::LetGo | Order::Copies(None) | Order::Fence(None, ..)
-            )
-        {
-            return;
-        }
-        match order {
-            Order::Play(pending) => {
-                if self.directed.is_none() && pending.current(&self.hand) {
-                    let origin = pending.origin;
-                    let at = match &pending.input {
-                        Input::Mouse { x, y, .. } => Some(pixel(origin.0 + x, origin.1 + y)),
-                        _ => None,
-                    };
-                    self.play(&pending.input, at, Some(&pending));
-                }
-            }
-            Order::Fence(target, writer, reply) => {
-                self.let_go();
-                self.at = None;
-                let accepted = self.fence(target, writer).is_some()
-                    && self
-                        .x
-                        .get_input_focus()
-                        .is_ok_and(|sync| sync.reply().is_ok());
-                let _ = reply.send(accepted);
-            }
-            Order::WindowInput(serial, input, reply) => {
-                if self
-                    .directed
-                    .as_ref()
-                    .is_some_and(|d| d.writer == Some(serial))
-                    && self.window_input(&input).is_none()
-                    && !input.hover()
-                {
-                    self.interrupt(Event::Obstructed);
-                }
-                let _ = reply.send(());
-            }
-            Order::LetGo => {
-                self.let_go();
-                if self
-                    .directed
-                    .as_ref()
-                    .is_some_and(|d| d.writer == Some(SCREEN_WRITER))
-                {
-                    let _ = self.fence(None, None);
-                }
-            }
-            Order::Put(text, reply) => {
-                let _ = reply.send(self.take_clipboard(text));
-            }
-            Order::Copies(generation) => {
-                self.cancel_read();
-                self.copies = generation;
-            }
-            Order::Sources(reply) => {
-                let windows = self
-                    .windows
-                    .as_mut()
-                    .map(|w| w.list(&self.x))
-                    .unwrap_or_default();
-                drop(reply.send((self.monitors(), windows)));
-            }
-        }
-    }
-
-    fn fence(&mut self, target: Option<WindowId>, writer: Option<u64>) -> Option<()> {
+    /// Hears the person at the computer over this window.
+    pub(super) fn direct(&mut self, target: Option<WindowId>, held: bool) -> Option<()> {
+        self.let_go();
+        self.at = None;
         self.injected.clear();
-        let Some(target) = target else {
-            if self.directed.take().is_some() {
-                self.windows.as_ref()?.unlisten(&self.x)?;
-            }
-            return Some(());
-        };
-        let windows = self.windows.as_ref()?;
-        let bounds = windows.current(&self.x, target)?;
-        let screen = writer == Some(SCREEN_WRITER);
-        if self
-            .directed
-            .as_ref()
-            .is_none_or(|d| (d.writer == Some(SCREEN_WRITER)) != screen)
-        {
-            windows.listen(&self.x, screen)?;
+        let earlier = self.directed.take();
+        if let Some(target) = target {
+            let windows = self.windows.as_ref()?;
+            windows.current(&self.x, target)?;
+            windows.listen(&self.x, !held)?;
+            self.directed = Some(Directed { target, held });
+        } else if earlier.is_some() {
+            self.windows.as_ref()?.unlisten(&self.x)?;
         }
-        self.directed = Some(Directed {
-            target,
-            bounds,
-            writer,
-            interrupted: false,
-        });
-        Some(())
+        self.x.get_input_focus().ok()?.reply().ok().map(drop)
     }
 
-    fn window_input(&mut self, input: &Input) -> Option<()> {
-        let target = self.directed.as_ref()?.target;
-        if self.hand.busy() && !input.releases() {
-            return None;
-        }
-        let mut reached = self.reach(target, input);
-        if reached.is_none() && input.takes_control() {
-            self.windows.as_ref()?.activate(&self.x, target)?;
-            let asked = Instant::now();
-            while reached.is_none() && asked.elapsed() < ACTIVATING {
-                std::thread::sleep(Duration::from_millis(10));
-                reached = self.reach(target, input);
-                // Waiting for focus can queue a local press or revoke this window.
-                self.read_events()?;
-                if self.hand.busy() || self.directed.as_ref()?.writer.is_none() {
-                    return None;
-                }
-            }
-        }
-        let (bounds, at) = reached?;
-        if !self.available() {
-            return None;
-        }
-        self.directed.as_mut()?.bounds = bounds;
-        self.play(input, at, None);
-        Some(())
+    pub(super) fn is_held(&self, target: WindowId) -> bool {
+        let directed = self.directed.as_ref();
+        directed.is_some_and(|directed| directed.held && directed.target == target)
+    }
+
+    pub(super) fn raise(&self, window: WindowId) -> Option<()> {
+        self.windows.as_ref()?.activate(&self.x, window)
+    }
+
+    pub(super) fn windows(&mut self) -> Vec<Source> {
+        let windows = self.windows.as_mut();
+        windows.map_or_else(Vec::new, |windows| windows.list(&self.x))
+    }
+
+    pub(super) fn follow_copies(&mut self, reading: Option<u64>) {
+        self.cancel_read();
+        self.reading = reading;
     }
 
     // Some apps ignore events that another program sends them (XSendEvent): a terminal always,
     // GTK while another window covers it. So the X server makes real input, which goes to
     // whatever is on top, or has the focus.
-    fn reach(&self, target: WindowId, input: &Input) -> Option<(Monitor, Option<(i16, i16)>)> {
+    pub(super) fn reach(&self, target: WindowId, input: &Input) -> Option<Option<(f64, f64)>> {
         let windows = self.windows.as_ref()?;
         let bounds = windows.current(&self.x, target)?;
-        if let Input::Mouse { x, y, .. } = input {
-            let (x, y) = (x.round(), y.round());
-            let origin = bounds.origin();
-            let at = pixel(origin.0 + x, origin.1 + y);
-            ((0.0..f64::from(bounds.width)).contains(&x)
-                && (0.0..f64::from(bounds.height)).contains(&y)
-                && windows.under(&self.x, target, at))
-            .then_some((bounds, Some(at)))
-        } else {
-            window::focused(&self.x, target).then_some((bounds, None))
-        }
-    }
-
-    fn interrupt(&mut self, reason: Event) {
-        if let Some(directed) = &mut self.directed
-            && !directed.interrupted
-        {
-            if directed.writer == Some(SCREEN_WRITER) {
-                self.hand.touched();
-                self.let_go();
-                return;
-            }
-            directed.interrupted = true;
-            directed.writer = None;
-            self.let_go();
-            drop(self.events.send(reason));
-        }
+        let Some(at) = placed(input, bounds.origin()) else {
+            return window::focused(&self.x, target).then_some(None);
+        };
+        (bounds.holds(at) && windows.under(&self.x, target, pixel(at))).then_some(Some(at))
     }
 
     fn lost(&mut self, window: Window) {
         if !self.windows.as_mut().is_some_and(|w| w.forget(window)) {
             return;
         }
-        let writer = self
-            .directed
-            .as_ref()
-            .filter(|d| d.target.native == u64::from(window))
-            .map(|d| d.writer);
-        if writer.is_some() {
-            self.let_go();
-            let _ = self.fence(None, None);
+        let native = u64::from(window);
+        if self.is_directed_at(native) {
+            self.direct(None, false);
         }
-        let goes_on = writer.is_none_or(|writer| writer == Some(SCREEN_WRITER));
-        drop(
-            self.events
-                .send(if goes_on { Event::Changed } else { Event::Lost }),
-        );
+        drop(self.events.send(Event::Closed(native)));
+    }
+
+    fn is_directed_at(&self, native: u64) -> bool {
+        let directed = self.directed.as_ref();
+        directed.is_some_and(|directed| directed.target.native == native)
+    }
+
+    /// The person at the computer pressed something, or moved the pointer.
+    fn touched(&mut self, device: u16, pressed: Option<bool>) {
+        let Some(Directed { target, held }) = self.directed else {
+            return;
+        };
+        if pressed.is_none() && (held || self.hand.busy())
+            || *self
+                .injected
+                .entry(device)
+                .or_insert_with(|| window::injected(&self.x, device))
+        {
+            return;
+        }
+        if held {
+            self.hand.touched();
+        }
+        let inside = if pressed == Some(true) {
+            window::focused(&self.x, target)
+        } else {
+            window::pointed(&self.x, target)
+        };
+        if !inside {
+            return;
+        }
+        self.let_go();
+        if held {
+            drop(self.events.send(Event::Interrupted));
+        } else {
+            self.hand.touched();
+        }
     }
 
     fn happened(&mut self, happened: &Happened) {
         match happened {
             Happened::DestroyNotify(event) => self.lost(event.window),
             Happened::UnmapNotify(event) => self.lost(event.window),
-            Happened::ConfigureNotify(event)
-                if self
-                    .directed
-                    .as_ref()
-                    .is_some_and(|d| d.target.native == u64::from(event.window)) =>
-            {
+            Happened::ConfigureNotify(event) if self.is_directed_at(event.window.into()) => {
                 drop(self.events.send(Event::Changed));
             }
             Happened::XinputHierarchy(_) | Happened::XinputDeviceChanged(_) => {
                 self.injected.clear()
             }
-            Happened::XinputRawKeyPress(_)
-            | Happened::XinputRawButtonPress(_)
-            | Happened::XinputRawMotion(_) => {
-                let device = match happened {
-                    Happened::XinputRawKeyPress(event) => event.sourceid,
-                    Happened::XinputRawButtonPress(event) | Happened::XinputRawMotion(event) => {
-                        event.sourceid
-                    }
-                    _ => return,
-                };
-                if let Some(d) = &self.directed
-                    && !d.interrupted
-                    && (d.writer == Some(SCREEN_WRITER)
-                        || !matches!(happened, Happened::XinputRawMotion(_)))
-                    && !(matches!(happened, Happened::XinputRawMotion(_)) && self.hand.busy())
-                    && !*self
-                        .injected
-                        .entry(device)
-                        .or_insert_with(|| window::injected(&self.x, device))
-                {
-                    if d.writer != Some(SCREEN_WRITER) {
-                        self.hand.touched();
-                    }
-                    let inside = if matches!(happened, Happened::XinputRawKeyPress(_)) {
-                        window::focused(&self.x, d.target)
-                    } else {
-                        self.x
-                            .query_pointer(d.target.native as Window)
-                            .ok()
-                            .and_then(|c| c.reply().ok())
-                            .is_none_or(|p| {
-                                p.same_screen
-                                    && p.win_x >= 0
-                                    && p.win_y >= 0
-                                    && p.win_x < d.bounds.width as i16
-                                    && p.win_y < d.bounds.height as i16
-                            })
-                    };
-                    if inside {
-                        self.interrupt(Event::Interrupted);
-                    }
+            Happened::XinputRawKeyPress(event) => {
+                if !event.flags.contains(KeyEventFlags::KEY_REPEAT) {
+                    self.touched(event.sourceid, Some(true));
                 }
             }
+            Happened::XinputRawButtonPress(event) => self.touched(event.sourceid, Some(false)),
+            Happened::XinputRawMotion(event) => self.touched(event.sourceid, None),
             Happened::MappingNotify(changed)
                 if changed.request == Mapping::KEYBOARD || changed.request == Mapping::MODIFIER =>
             {
@@ -767,7 +596,7 @@ impl Desked {
             {
                 self.cancel_read();
                 if self.available()
-                    && self.copies.is_some()
+                    && self.reading.is_some()
                     && changed.owner != self.window
                     && changed.owner != NONE
                 {
@@ -803,7 +632,7 @@ impl Desked {
         }
     }
 
-    fn monitors(&self) -> Vec<Monitor> {
+    pub(super) fn monitors(&self) -> Vec<Monitor> {
         let listed = self
             .x
             .randr_get_monitors(self.root, true)
@@ -846,8 +675,11 @@ impl Desked {
         monitors.into_iter().map(|(_, monitor)| monitor).collect()
     }
 
-    fn play(&mut self, input: &Input, at: Option<(i16, i16)>, pending: Option<&Pending>) {
-        match input {
+    pub(super) fn play(&mut self, pending: &Pending) -> bool {
+        if !pending.current(&self.hand) {
+            return false;
+        }
+        match &pending.input {
             Input::Mouse {
                 action,
                 button,
@@ -856,7 +688,7 @@ impl Desked {
                 modifiers,
                 ..
             } => {
-                let Some(at) = at else { return };
+                let Some(at) = pending.at else { return false };
                 self.point(at);
                 match action {
                     MouseAction::Press => {
@@ -885,11 +717,13 @@ impl Desked {
                 text.as_deref(),
                 *modifiers,
             ),
-            Input::Text { text } => self.type_text(text, pending),
+            Input::Text { text } => self.type_text(text, Some(pending)),
         }
+        true
     }
 
-    fn point(&mut self, at: (i16, i16)) {
+    fn point(&mut self, at: (f64, f64)) {
+        let at = pixel(at);
         // Window capture does not observe the desktop pointer. Only display
         // capture can confirm that the pointer is still where we left it.
         if self.directed.is_none()
@@ -1085,7 +919,7 @@ impl Desked {
         }
     }
 
-    fn let_go(&mut self) {
+    pub(super) fn let_go(&mut self) {
         for (_, key) in std::mem::take(&mut self.held) {
             self.press(key, false);
         }
@@ -1095,7 +929,10 @@ impl Desked {
         self.wheel = (0.0, 0.0);
     }
 
-    fn take_clipboard(&mut self, text: String) -> bool {
+    pub(super) fn take_clipboard(&mut self, text: String) -> bool {
+        if !self.available() {
+            return false;
+        }
         self.cancel_read();
         drop(
             self.x
@@ -1248,10 +1085,10 @@ impl Desked {
         if bytes.is_empty() || bytes.len() > MOST_CLIPBOARD {
             return;
         }
-        if let Some(generation) = self.copies
+        if let Some(reading) = self.reading
             && let Ok(text) = String::from_utf8(bytes)
         {
-            drop(self.events.send(Event::Copied { generation, text }));
+            drop(self.events.send(Event::Copied { reading, text }));
         }
     }
 }

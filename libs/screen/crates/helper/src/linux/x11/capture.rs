@@ -11,15 +11,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use bytes::Bytes;
 use fast_image_resize::Resizer;
 use rustix::{
     event::{PollFd, PollFlags, Timespec},
     fs::MemfdFlags,
     mm::{MapFlags, ProtFlags},
 };
-use screen::link::{Pointer, Shape, WindowId};
+use screen::link::{Pointer, WindowId};
 use stream::Region;
 use stream_encode::{Crop, Picture};
 use tokio::sync::{mpsc, oneshot};
@@ -40,14 +38,15 @@ use x11rb::{
     rust_connection::RustConnection,
 };
 
-use super::{Monitor, Server, problem, session::Event, window};
+use super::{Monitor, Server, problem, window};
 use crate::{
-    common::png,
+    common::Cursor,
     linux::{
         capture::unpremultiplied,
         frames::{self, LARGEST_POINTER},
         hand::Hand,
     },
+    session::Event,
 };
 
 const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -85,7 +84,7 @@ impl Capture {
         server: Server,
         wanted: Wanted,
         frames: Arc<Frames>,
-        say: mpsc::Sender<Bytes>,
+        cursor: Cursor,
         events: mpsc::UnboundedSender<Event>,
         hand: Arc<Hand>,
     ) -> Result<Self, String> {
@@ -104,11 +103,14 @@ impl Capture {
                 {
                     Ok(taking) => {
                         drop(ready.send(Ok(())));
-                        taking.run(
-                            &output,
-                            &events,
-                            Pointing::new(say, output.generation, hand),
-                        );
+                        let pointing = Pointing {
+                            cursor,
+                            hand,
+                            shape: None,
+                        };
+                        if let Err(problem) = taking.run(&output, pointing) {
+                            output.failed(problem);
+                        }
                     }
                     Err(problem) => drop(ready.send(Err(problem))),
                 }
@@ -144,12 +146,9 @@ impl Capture {
         self.shared.fresh.store(true, Ordering::Relaxed);
     }
 
-    pub(super) fn stop(mut self) -> impl Future<Output = ()> {
-        self.frames.revoke();
-        async move {
-            if let Some(thread) = self.thread.take() {
-                drop(tokio::task::spawn_blocking(move || thread.join()).await);
-            }
+    pub(super) async fn stop(mut self) {
+        if let Some(thread) = self.thread.take() {
+            drop(tokio::task::spawn_blocking(move || thread.join()).await);
         }
     }
 }
@@ -524,78 +523,61 @@ impl Taking {
         })
     }
 
-    fn run(
-        mut self,
-        frames: &Frames,
-        events: &mpsc::UnboundedSender<Event>,
-        mut pointing: Pointing,
-    ) {
+    fn run(mut self, frames: &Frames, mut pointing: Pointing) -> Result<(), String> {
         if self.wanted.window.is_none() && frames.showing() {
             pointing.learn(&self.screen.x);
         }
-        let failed = loop {
-            if frames.stopped() {
-                break None;
-            }
+        let taken = self.take_until_stopped(frames, &mut pointing);
+        self.copied.free(&self.screen.x);
+        drop(self.screen.x.screensaver_suspend(0));
+        drop(self.screen.x.flush());
+        taken
+    }
+
+    fn take_until_stopped(
+        &mut self,
+        frames: &Frames,
+        pointing: &mut Pointing,
+    ) -> Result<(), String> {
+        while !frames.stopped() {
             if !frames.showing() {
                 std::thread::sleep(POINTER_EVERY);
                 continue;
             }
-            if self.shared.fresh.swap(false, Ordering::Relaxed)
-                && let Err(problem) = self.follow()
-            {
-                break Some(problem);
+            if self.shared.fresh.swap(false, Ordering::Relaxed) {
+                self.follow()?;
             }
-            let refused = loop {
-                match self.screen.x.poll_for_event() {
-                    Ok(Some(Happened::DamageNotify(_))) => self.damaged = true,
-                    Ok(Some(Happened::XfixesCursorNotify(_))) => pointing.learn(&self.screen.x),
-                    Ok(Some(Happened::Error(error))) => break Some(format!("{error:?}")),
-                    Ok(Some(_)) => {}
-                    Ok(None) => break None,
-                    Err(error) => {
-                        return drop(events.send(Event::Failed(frames.generation, problem(error))));
-                    }
+            while let Some(happened) = self.screen.x.poll_for_event().map_err(problem)? {
+                match happened {
+                    Happened::DamageNotify(_) => self.damaged = true,
+                    Happened::XfixesCursorNotify(_) => pointing.learn(&self.screen.x),
+                    Happened::Error(error) => return Err(problem(format!("{error:?}"))),
+                    _ => {}
                 }
-            };
-            if let Some(error) = refused {
-                break Some(problem(error));
             }
             if self.wanted.window.is_none() {
                 pointing.look(&self.screen.x, self.screen.drawable, self.wanted.monitor);
             }
             let due = self.due();
             if (self.damaged || self.waiting) && due.is_zero() {
-                if self.damaged
-                    && let Err(problem) = self.take()
-                {
-                    break Some(problem);
+                if self.damaged {
+                    self.take()?;
                 }
                 if self.waiting {
                     self.encode(frames);
                 }
             }
-            if self.screen.x.flush().is_err() {
-                break Some("the X server went away".to_owned());
-            }
+            self.screen.x.flush().map_err(problem)?;
             let wait = if self.damaged || self.waiting {
                 due.min(POINTER_EVERY)
             } else {
                 POINTER_EVERY
             };
             let mut fds = [PollFd::new(self.screen.x.stream(), PollFlags::IN)];
-            let timeout = Timespec::try_from(wait).unwrap_or(Timespec {
-                tv_sec: 0,
-                tv_nsec: 16_000_000,
-            });
-            let _ = rustix::event::poll(&mut fds, Some(&timeout));
-        };
-        self.copied.free(&self.screen.x);
-        drop(self.screen.x.screensaver_suspend(0));
-        drop(self.screen.x.flush());
-        if let Some(problem) = failed {
-            drop(events.send(Event::Failed(frames.generation, problem)));
+            let timeout = Timespec::try_from(wait).ok();
+            let _ = rustix::event::poll(&mut fds, timeout.as_ref());
         }
+        Ok(())
     }
 
     fn follow(&mut self) -> Result<(), String> {
@@ -696,22 +678,12 @@ fn overlap(one: &Crop, other: &Crop) -> Option<Crop> {
 }
 
 struct Pointing {
-    cursor: crate::common::Cursor,
+    cursor: Cursor,
     hand: Arc<Hand>,
     shape: Option<u64>,
-    untold: Option<Shape>,
 }
 
 impl Pointing {
-    fn new(say: mpsc::Sender<Bytes>, generation: u64, hand: Arc<Hand>) -> Self {
-        Self {
-            cursor: crate::common::Cursor::new(say, generation),
-            hand,
-            shape: None,
-            untold: None,
-        }
-    }
-
     fn learn(&mut self, x: &RustConnection) {
         let Some(image) = x
             .xfixes_get_cursor_image()
@@ -721,9 +693,8 @@ impl Pointing {
             return;
         };
         let (width, height) = (image.width, image.height);
+        self.shape = None;
         if width == 0 || height == 0 || width > LARGEST_POINTER || height > LARGEST_POINTER {
-            self.shape = None;
-            self.untold = None;
             return;
         }
         let rgba: Vec<u8> = image
@@ -739,31 +710,12 @@ impl Pointing {
                 ]
             })
             .collect();
-        let id = crate::common::shape_id((&rgba, width, height, image.xhot, image.yhot));
-        self.shape = Some(id);
-        self.untold = if self.cursor.knows(id) {
-            None
-        } else {
-            let Some(png) = png(&rgba, u32::from(width), u32::from(height)) else {
-                self.shape = None;
-                self.untold = None;
-                return;
-            };
-            Some(Shape {
-                id,
-                png: STANDARD.encode(png),
-                x: f64::from(image.xhot),
-                y: f64::from(image.yhot),
-                width: f64::from(width),
-                height: f64::from(height),
-            })
-        };
+        let hotspot = (f64::from(image.xhot), f64::from(image.yhot));
+        let size = (width.into(), height.into());
+        self.shape = self.cursor.learn_pixels(&rgba, size, hotspot, 1.0);
     }
 
-    fn look(&mut self, x: &RustConnection, root: Window, monitor: Monitor) {
-        if self.untold.is_some() && self.cursor.send_shape(|| self.untold.take()).is_none() {
-            return;
-        }
+    fn look(&self, x: &RustConnection, root: Window, monitor: Monitor) {
         let Some(at) = x
             .query_pointer(root)
             .ok()
@@ -772,19 +724,14 @@ impl Pointing {
         else {
             return;
         };
-        self.hand
-            .shown((f64::from(at.root_x), f64::from(at.root_y)));
+        let at = (f64::from(at.root_x), f64::from(at.root_y));
+        self.hand.shown(at);
         let (left, top) = monitor.origin();
-        let (width, height) = monitor.size();
-        let (across, down) = (f64::from(at.root_x) - left, f64::from(at.root_y) - top);
-        let pointer = self
-            .shape
-            .filter(|_| (0.0..width).contains(&across) && (0.0..height).contains(&down))
-            .map(|shape| Pointer {
-                x: across,
-                y: down,
-                shape,
-            });
-        self.cursor.show(pointer);
+        let shape = self.shape.filter(|_| monitor.holds(at));
+        self.cursor.show(shape.map(|shape| Pointer {
+            x: at.0 - left,
+            y: at.1 - top,
+            shape,
+        }));
     }
 }

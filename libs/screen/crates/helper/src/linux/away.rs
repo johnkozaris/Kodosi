@@ -8,7 +8,8 @@ use screen::link::Away;
 use tokio::{sync::mpsc, task::JoinSet, time::timeout};
 use zbus::{OwnedObjectPath, Proxy, connection::Builder};
 
-use super::{FIRST_LOOK, Told, connect};
+use super::{FIRST_LOOK, connect};
+use crate::session::Event;
 
 const LOGIN: &str = "org.freedesktop.login1";
 const LOGIN_PATH: &str = "/org/freedesktop/login1";
@@ -60,12 +61,12 @@ impl Presence {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).away()
     }
 
-    fn note<E: Told>(&self, events: &mpsc::UnboundedSender<E>, change: impl FnOnce(&mut Seen)) {
+    fn note(&self, events: &mpsc::UnboundedSender<Event>, change: impl FnOnce(&mut Seen)) {
         let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let before = seen.away();
         change(&mut seen);
         if seen.away() != before {
-            drop(events.send(E::changed()));
+            drop(events.send(Event::Changed));
         }
     }
 }
@@ -77,10 +78,7 @@ pub(super) struct Watch {
 }
 
 impl Watch {
-    pub(super) async fn start<E: Told>(
-        events: mpsc::UnboundedSender<E>,
-        presence: Presence,
-    ) -> Self {
+    pub(super) async fn start(events: mpsc::UnboundedSender<Event>, presence: Presence) -> Self {
         let mut watch = Self {
             presence,
             ..Self::default()
@@ -157,10 +155,10 @@ enum Changes {
     ),
 }
 
-async fn listen<E: Told>(
+async fn listen(
     source: Option<usize>,
     presence: &Presence,
-    events: &mpsc::UnboundedSender<E>,
+    events: &mpsc::UnboundedSender<Event>,
 ) -> Option<impl Future<Output = ()>> {
     let proxy = if let Some(index) = source {
         let bus = connect(Builder::session()).await?;

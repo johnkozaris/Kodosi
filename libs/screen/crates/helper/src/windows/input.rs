@@ -18,7 +18,7 @@ use windows::Win32::UI::{
     },
 };
 
-use super::{keys, sources::Screen};
+use super::{keys, sources::Placed};
 use crate::common::{is_modifier, single, typed};
 
 const WHEEL_PER_PIXEL: f64 = 1.2;
@@ -95,7 +95,7 @@ impl Hands {
         send(&inputs);
     }
 
-    pub(super) fn play(&mut self, input: &Input, screen: &Screen) {
+    pub(super) fn play(&mut self, input: &Input, placed: &Placed) {
         match input {
             Input::Mouse {
                 action,
@@ -107,7 +107,7 @@ impl Hands {
                 modifiers,
                 ..
             } => {
-                let at = screen.pixel(*x, *y);
+                let at = placed.pixel(*x, *y);
                 let inputs = match action {
                     MouseAction::Move => {
                         send(&[mouse(at, MOUSE_EVENT_FLAGS(0), 0)]);

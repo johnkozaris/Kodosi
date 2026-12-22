@@ -1,8 +1,6 @@
 use std::{
     ffi::OsString,
-    fmt,
-    fmt::Write as _,
-    io,
+    fmt, io,
     path::PathBuf,
     sync::{
         Arc, PoisonError,
@@ -537,11 +535,8 @@ async fn start(
     owner: Option<&String>,
     starting: Start,
 ) -> Result<Started, Error> {
-    let token = token()?;
     let mut helper = Command::new(&settings.helper);
     helper
-        .arg("--token")
-        .arg(&token)
         .args(&settings.arguments)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -559,14 +554,7 @@ async fn start(
     let (Some(writer), Some(reader)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(Error::Helper("it has no pipes".to_owned()));
     };
-    hello(
-        Box::new(reader),
-        Box::new(writer),
-        Some(child),
-        showing,
-        &token,
-    )
-    .await
+    hello(Box::new(reader), Box::new(writer), Some(child), showing).await
 }
 
 async fn hello(
@@ -574,20 +562,18 @@ async fn hello(
     writer: Writing,
     child: Option<tokio::process::Child>,
     showing: Option<Showing>,
-    token: &str,
 ) -> Result<Started, Error> {
     let hello = tokio::time::timeout(HELLO_LIMIT, link::read::<FromHelper>(&mut reader))
         .await
         .map_err(|_| Error::Helper("it said nothing".to_owned()))??;
     match hello {
         Some(Message::Said(FromHelper::Hello {
-            token: said,
             version,
             encodable,
             largest,
             access,
             away,
-        })) if said == token && version == VERSION => Ok(Started {
+        })) if version == VERSION => Ok(Started {
             reader,
             writer,
             child,
@@ -600,16 +586,6 @@ async fn hello(
         Some(Message::Said(FromHelper::Failed { problem, .. })) => Err(Error::Helper(problem)),
         _ => Err(Error::Helper("it is another version".to_owned())),
     }
-}
-
-fn token() -> io::Result<String> {
-    let mut bytes = [0_u8; 32];
-    getrandom::fill(&mut bytes)?;
-    let mut text = String::with_capacity(64);
-    for byte in bytes {
-        write!(text, "{byte:02x}").map_err(io::Error::other)?;
-    }
-    Ok(text)
 }
 
 pub struct Pipe {

@@ -1,24 +1,29 @@
 use std::{
+    cell::Cell,
     ffi::c_void,
     ptr::{self, NonNull},
     sync::{
         OnceLock,
-        atomic::{AtomicU32, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
 
 use objc2_core_foundation::{
-    CFMachPort, CFRetained, CFRunLoop, CFRunLoopSource, kCFRunLoopCommonModes,
+    CFMachPort, CFRetained, CFRunLoop, CFRunLoopSource, CGPoint, kCFRunLoopCommonModes,
 };
 use objc2_core_graphics::{
     CGEvent, CGEventField, CGEventMask, CGEventTapLocation, CGEventTapOptions, CGEventTapPlacement,
     CGEventTapProxy, CGEventType,
 };
 
-use super::{app, session::Physical};
+use screen::link::WindowId;
+
+use super::app;
 
 const FIRST: Duration = Duration::from_secs(1);
+const TWICE: Duration = Duration::from_millis(500);
+const ESCAPE: i64 = 53;
 const HEARD: [CGEventType; 14] = [
     CGEventType::MouseMoved,
     CGEventType::LeftMouseDown,
@@ -38,15 +43,6 @@ const HEARD: [CGEventType; 14] = [
 
 static STARTED: OnceLock<Instant> = OnceLock::new();
 static LOCAL: AtomicU64 = AtomicU64::new(0);
-static TARGET: AtomicU32 = AtomicU32::new(0);
-static ESCAPE: AtomicU64 = AtomicU64::new(0);
-
-pub(super) fn watch(pid: Option<u32>) {
-    let pid = pid.unwrap_or(0);
-    if TARGET.swap(pid, Ordering::AcqRel) != pid {
-        ESCAPE.store(0, Ordering::Relaxed);
-    }
-}
 
 pub(super) fn busy() -> bool {
     let at = LOCAL.load(Ordering::Relaxed);
@@ -57,21 +53,29 @@ fn now() -> u64 {
     u64::try_from(STARTED.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+/// What the person at the computer did.
+pub(super) enum Touch {
+    Key,
+    Pointer(CGPoint),
+    /// Escape twice takes the window back.
+    Stop,
+}
+
 pub(super) struct Tap {
+    pub(super) target: Option<WindowId>,
     port: CFRetained<CFMachPort>,
     source: CFRetained<CFRunLoopSource>,
-    targeted: bool,
+    escaped: Cell<Option<Instant>>,
 }
 
 impl Tap {
-    pub(super) fn new() -> Option<Self> {
+    pub(super) fn new(target: Option<WindowId>) -> Option<Self> {
         let mask = HEARD
             .iter()
             .fold(0, |mask: CGEventMask, kind| mask | 1 << kind.0);
         // A floating command bar can receive keys while the target remains
         // the front normal window. Only annotated events know the recipient.
-        let targeted = TARGET.load(Ordering::Acquire) != 0;
-        let location = if targeted {
+        let location = if target.is_some() {
             CGEventTapLocation::AnnotatedSessionEventTap
         } else {
             CGEventTapLocation::HIDEventTap
@@ -92,22 +96,48 @@ impl Tap {
         let modes = unsafe { kCFRunLoopCommonModes };
         CFRunLoop::main()?.add_source(Some(&source), modes);
         Some(Self {
+            target,
             port,
             source,
-            targeted,
+            escaped: Cell::new(None),
         })
-    }
-
-    pub(super) fn matches_target(&self) -> bool {
-        self.targeted == (TARGET.load(Ordering::Acquire) != 0)
-    }
-
-    pub(super) fn resume(&self) {
-        CGEvent::tap_enable(&self.port, true);
     }
 
     pub(super) fn enabled(&self) -> bool {
         CGEvent::tap_is_enabled(&self.port)
+    }
+
+    fn heard(&self, kind: CGEventType, event: &CGEvent) -> Option<Touch> {
+        let field = |key| CGEvent::integer_value_field(Some(event), key);
+        let by_hand = field(CGEventField::EventSourceUnixProcessID) == 0;
+        if field(CGEventField::EventSourceUserData) == MARK || self.target.is_some() && !by_hand {
+            return None;
+        }
+        LOCAL.store(now().max(1), Ordering::Relaxed);
+        let recipient = field(CGEventField::EventTargetUnixProcessID);
+        let direct = recipient <= 0 || recipient == i64::from(self.target?.pid);
+        match kind {
+            CGEventType::KeyDown if field(CGEventField::KeyboardEventAutorepeat) == 0 => {
+                let escape = field(CGEventField::KeyboardEventKeycode) == ESCAPE;
+                let before = self.escaped.replace(escape.then(Instant::now));
+                if escape && before.is_some_and(|before| before.elapsed() <= TWICE) {
+                    self.escaped.set(None);
+                    return Some(Touch::Stop);
+                }
+                direct.then_some(Touch::Key)
+            }
+            CGEventType::ScrollWheel if field(CGEventField::ScrollWheelEventMomentumPhase) != 0 => {
+                None
+            }
+            CGEventType::LeftMouseDown
+            | CGEventType::RightMouseDown
+            | CGEventType::OtherMouseDown
+            | CGEventType::ScrollWheel => {
+                self.escaped.set(None);
+                direct.then(|| Touch::Pointer(CGEvent::location(Some(event))))
+            }
+            _ => None,
+        }
     }
 }
 
@@ -126,52 +156,14 @@ unsafe extern "C-unwind" fn heard(
     event: NonNull<CGEvent>,
     _user: *mut c_void,
 ) -> *mut CGEvent {
-    match kind {
+    app::heard(|tap| match kind {
         CGEventType::TapDisabledByTimeout => {
-            app::resume_after_timeout();
-            return event.as_ptr();
+            CGEvent::tap_enable(&tap.port, true);
+            None
         }
-        CGEventType::TapDisabledByUserInput => return event.as_ptr(),
-        _ => {}
-    }
-    // SAFETY: the event is valid during the call.
-    let event_ref = unsafe { event.as_ref() };
-    if CGEvent::integer_value_field(Some(event_ref), CGEventField::EventSourceUserData) != MARK {
-        let field = |key| CGEvent::integer_value_field(Some(event_ref), key);
-        let pid = TARGET.load(Ordering::Acquire);
-        let by_hand = field(CGEventField::EventSourceUnixProcessID) == 0;
-        if pid == 0 || by_hand {
-            LOCAL.store(now().max(1), Ordering::Relaxed);
-        }
-        if pid != 0 && by_hand {
-            let recipient = field(CGEventField::EventTargetUnixProcessID);
-            let direct = recipient <= 0 || recipient == i64::from(pid);
-            match kind {
-                CGEventType::KeyDown if field(CGEventField::KeyboardEventAutorepeat) == 0 => {
-                    let escape = field(CGEventField::KeyboardEventKeycode) == 53;
-                    let at = if escape { now().max(1) } else { 0 };
-                    let previous = ESCAPE.swap(at, Ordering::Relaxed);
-                    if escape && previous != 0 && at.saturating_sub(previous) <= 500 {
-                        ESCAPE.store(0, Ordering::Relaxed);
-                        app::physical(Physical::Stop);
-                    } else if direct {
-                        app::physical(Physical::Key);
-                    }
-                }
-                CGEventType::ScrollWheel
-                    if field(CGEventField::ScrollWheelEventMomentumPhase) != 0 => {}
-                CGEventType::LeftMouseDown
-                | CGEventType::RightMouseDown
-                | CGEventType::OtherMouseDown
-                | CGEventType::ScrollWheel => {
-                    ESCAPE.store(0, Ordering::Relaxed);
-                    if direct {
-                        app::physical(Physical::Pointer(CGEvent::location(Some(event_ref))));
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
+        CGEventType::TapDisabledByUserInput => None,
+        // SAFETY: the event is valid during the call.
+        _ => tap.heard(kind, unsafe { event.as_ref() }),
+    });
     event.as_ptr()
 }

@@ -2,13 +2,14 @@ use std::{
     cell::OnceCell,
     sync::{
         OnceLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
         mpsc,
     },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
 
+use tokio::sync::mpsc::UnboundedSender;
 use windows::Win32::{
     Foundation::{HINSTANCE, LPARAM, LRESULT, POINT, WPARAM},
     System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
@@ -25,7 +26,6 @@ const FIRST: Duration = Duration::from_secs(1);
 
 static STARTED: OnceLock<Instant> = OnceLock::new();
 static LOCAL: AtomicU64 = AtomicU64::new(0);
-static OVERFLOW: AtomicBool = AtomicBool::new(false);
 
 pub(super) enum Press {
     Key,
@@ -33,7 +33,7 @@ pub(super) enum Press {
 }
 
 thread_local! {
-    static PRESSES: OnceCell<tokio::sync::mpsc::Sender<Press>> = const { OnceCell::new() };
+    static PRESSES: OnceCell<UnboundedSender<Press>> = const { OnceCell::new() };
 }
 
 pub(super) fn busy() -> bool {
@@ -41,16 +41,10 @@ pub(super) fn busy() -> bool {
     at != 0 && Duration::from_millis(now().saturating_sub(at)) < FIRST
 }
 
-pub(super) fn overflowed() -> bool {
-    OVERFLOW.swap(false, Ordering::AcqRel)
-}
-
 fn pressed(press: Press) {
     PRESSES.with(|out| {
-        if let Some(out) = out.get()
-            && out.try_send(press).is_err()
-        {
-            OVERFLOW.store(true, Ordering::Release);
+        if let Some(out) = out.get() {
+            drop(out.send(press));
         }
     });
 }
@@ -66,7 +60,7 @@ pub(super) struct Listening {
 }
 
 impl Listening {
-    pub(super) fn start(presses: tokio::sync::mpsc::Sender<Press>) -> Option<Self> {
+    pub(super) fn start(presses: UnboundedSender<Press>) -> Option<Self> {
         let (ready, started) = mpsc::channel();
         let listener = std::thread::Builder::new()
             .name("kodosi-screen-hand".to_owned())

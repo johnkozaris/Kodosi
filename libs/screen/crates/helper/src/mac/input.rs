@@ -47,7 +47,8 @@ impl Hands {
         moves && self.held != MouseButton::None
     }
 
-    pub(super) fn play(&mut self, input: &Input, bounds: CGRect, alone: bool) {
+    /// Says whether all of the input was played.
+    pub(super) fn play(&mut self, input: &Input, bounds: CGRect, alone: bool) -> bool {
         match input {
             Input::Mouse {
                 action,
@@ -75,6 +76,7 @@ impl Hands {
                     }
                     MouseAction::Wheel => self.scroll(at, *delta_x, *delta_y, flags),
                 }
+                true
             }
             Input::Key {
                 action,
@@ -161,9 +163,9 @@ impl Hands {
         text: Option<&str>,
         modifiers: u8,
         alone: bool,
-    ) {
+    ) -> bool {
         if down && !self.focused(alone) {
-            return;
+            return false;
         }
         let shortcut = modifiers & (CONTROL | META) != 0 && !is_modifier(code);
         let key = if down {
@@ -180,12 +182,12 @@ impl Hands {
         };
         let typed = text.filter(|text| !text.is_empty() && !shortcut);
         if key.is_none() && typed.is_none() {
-            return;
+            return true;
         }
         let Some(event) =
             CGEvent::new_keyboard_event(self.source.as_deref(), key.unwrap_or_default(), down)
         else {
-            return;
+            return false;
         };
         if is_modifier(code) {
             CGEvent::set_type(Some(&event), CGEventType::FlagsChanged);
@@ -195,6 +197,7 @@ impl Hands {
         }
         CGEvent::set_flags(Some(&event), flags(modifiers));
         post(&event, self.window);
+        true
     }
 
     pub(super) fn let_go(&mut self) {
@@ -218,7 +221,7 @@ impl Hands {
         }
     }
 
-    fn text(&self, text: &str, alone: bool) {
+    fn text(&self, text: &str, alone: bool) -> bool {
         let units: Vec<u16> = text.encode_utf16().collect();
         let mut rest = &units[..];
         while !rest.is_empty() && self.focused(alone) {
@@ -234,12 +237,13 @@ impl Hands {
             for down in [true, false] {
                 let Some(event) = CGEvent::new_keyboard_event(self.source.as_deref(), 0, down)
                 else {
-                    return;
+                    return false;
                 };
                 set_text(&event, chunk);
                 post(&event, self.window);
             }
         }
+        rest.is_empty()
     }
 }
 

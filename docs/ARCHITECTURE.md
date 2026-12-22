@@ -261,6 +261,10 @@ The [`kodosi-screen` helper](../libs/screen/) captures the screen and receives v
 from the host over pipes. It lives in `Contents/Helpers/` on macOS and beside `kodosi` on
 Linux and Windows. The host checks [screen access](PRODUCT.md#canvas) for each viewer.
 
+[One session](../libs/screen/crates/helper/src/session.rs) in the helper has the rules for every
+desktop: who may type, when a capture runs, what is copied, and what the host knows. macOS,
+Windows, Wayland and X11 answer the same few questions, such as where an input lands.
+
 ### Native app tools
 
 The [session host](../runtime/src/desktop/) matches `kodosi desktop` to the running terminal

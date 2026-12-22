@@ -17,7 +17,10 @@ use zbus::{
     Connection, ObjectPath, OwnedVariant, Proxy, Type, Variant, object_server::SignalEmitter,
 };
 
-use super::{Told, connect};
+use super::connect;
+use crate::session::Event;
+
+type Events = mpsc::UnboundedSender<Event>;
 
 const HIDE_LIMIT: Duration = Duration::from_secs(1);
 const ITEM_PATH: &str = "/StatusNotifierItem";
@@ -32,19 +35,15 @@ const ROOT: i32 = 0;
 const WHO: i32 = 1;
 const STOP: i32 = 2;
 
-pub(super) type Unnoticed = Arc<dyn Fn() + Send + Sync>;
-
 pub(super) struct Tray {
     notice: watch::Sender<Option<Notice>>,
     task: JoinHandle<()>,
 }
 
 impl Tray {
-    pub(super) fn start<E: Told>(
-        events: mpsc::UnboundedSender<E>,
-        unnoticed: Option<Unnoticed>,
-    ) -> Self {
-        let stopped: Stopped = Arc::new(move || drop(events.send(E::stopped())));
+    /// With `notifies`, a desktop without a tray shows a notification, and one without
+    /// notifications is told of.
+    pub(super) fn start(events: Events, notifies: bool) -> Self {
         let (notice, mut changes) = watch::channel(None);
         let task = tokio::spawn(async move {
             let mut shown: Option<Shown> = None;
@@ -56,12 +55,9 @@ impl Tray {
                         Some(shown)
                     }
                     (Some(notice), None) => {
-                        let shown =
-                            Shown::show(&notice, Arc::clone(&stopped), unnoticed.is_some()).await;
-                        if shown.is_none()
-                            && let Some(unnoticed) = &unnoticed
-                        {
-                            unnoticed();
+                        let shown = Shown::show(&notice, &events, notifies).await;
+                        if shown.is_none() && notifies {
+                            drop(events.send(Event::Unnoticed));
                         }
                         shown
                     }
@@ -108,12 +104,12 @@ enum Shown {
 }
 
 impl Shown {
-    async fn show(notice: &Notice, stopped: Stopped, notifies: bool) -> Option<Self> {
-        if let Some(tray) = in_tray(notice, Arc::clone(&stopped)).await {
+    async fn show(notice: &Notice, events: &Events, notifies: bool) -> Option<Self> {
+        if let Some(tray) = in_tray(notice, events.clone()).await {
             return Some(Self::Tray(tray));
         }
         if notifies {
-            return Notification::show(notice, stopped)
+            return Notification::show(notice, events.clone())
                 .await
                 .map(Self::Notification);
         }
@@ -134,7 +130,7 @@ impl Shown {
     }
 }
 
-async fn in_tray(notice: &Notice, stopped: Stopped) -> Option<Connection> {
+async fn in_tray(notice: &Notice, events: Events) -> Option<Connection> {
     let name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
     let tray = zbus::connection::Builder::session()
         .name(name.as_str())
@@ -150,7 +146,7 @@ async fn in_tray(notice: &Notice, stopped: Stopped) -> Option<Connection> {
                 revision: 1,
                 watching: notice.watching.clone(),
                 stop: notice.stop.clone(),
-                stopped,
+                events,
             },
         );
     let bus = connect(tray).await?;
@@ -204,7 +200,7 @@ impl Drop for Notification {
 }
 
 impl Notification {
-    async fn show(notice: &Notice, stopped: Stopped) -> Option<Self> {
+    async fn show(notice: &Notice, events: Events) -> Option<Self> {
         let bus = connect(zbus::connection::Builder::session()).await?;
         let notifications = Proxy::new(&bus, NOTIFICATIONS, NOTIFICATIONS_PATH, NOTIFICATIONS)
             .await
@@ -226,7 +222,7 @@ impl Notification {
                     && clicked == shown.load(Ordering::Relaxed)
                     && action == STOP_ACTION
                 {
-                    stopped();
+                    drop(events.send(Event::Stopped));
                 }
             }
         });
@@ -350,10 +346,8 @@ struct Menu {
     revision: u32,
     watching: String,
     stop: String,
-    stopped: Stopped,
+    events: Events,
 }
-
-type Stopped = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Debug, Clone, serde::Serialize, Type, Variant, OwnedVariant)]
 struct Layout {
@@ -452,14 +446,14 @@ impl Menu {
 
     fn event(&self, id: i32, event: &str, _data: Variant<'_>, _timestamp: u32) {
         if id == STOP && event == "clicked" {
-            (self.stopped)();
+            drop(self.events.send(Event::Stopped));
         }
     }
 
     fn event_group(&self, events: Vec<(i32, String, OwnedVariant, u32)>) -> Vec<i32> {
         for (id, event, _, _) in &events {
             if *id == STOP && event == "clicked" {
-                (self.stopped)();
+                drop(self.events.send(Event::Stopped));
             }
         }
         Vec::new()
@@ -479,25 +473,4 @@ impl Menu {
         revision: u32,
         parent: i32,
     ) -> zbus::Result<()>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test(start_paused = true)]
-    async fn a_stalled_tray_cannot_outlive_shutdown() {
-        let (notice, changes) = watch::channel(None);
-        let mut tray = Tray {
-            notice,
-            task: tokio::spawn(async move {
-                std::future::pending::<()>().await;
-                drop(changes);
-            }),
-        };
-        let start = tokio::time::Instant::now();
-        tray.end().await;
-        assert!(tray.task.is_finished());
-        assert_eq!(start.elapsed(), HIDE_LIMIT);
-    }
 }

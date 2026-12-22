@@ -1,3 +1,5 @@
+use std::sync::{Mutex, PoisonError};
+
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFString, CGPoint, CGRect};
@@ -9,6 +11,7 @@ use objc2_core_graphics::{
 use objc2_foundation::NSError;
 use objc2_screen_capture_kit::{SCDisplay, SCShareableContent, SCWindow};
 use screen::link::{Display, Source, Sources, Window, WindowId};
+use tokio::sync::oneshot;
 
 use super::{item, rect, value};
 
@@ -21,10 +24,16 @@ pub(super) struct Content(Retained<SCShareableContent>);
 unsafe impl Send for Content {}
 
 impl Content {
-    pub(super) fn request(done: impl Fn(Option<Self>) + Send + Sync + 'static) {
+    pub(super) fn request() -> oneshot::Receiver<Option<Self>> {
+        let (listed, listing) = oneshot::channel();
+        let listed = Mutex::new(Some(listed));
         let block = RcBlock::new(move |content: *mut SCShareableContent, _: *mut NSError| {
             // SAFETY: the immutable snapshot is null or valid for this callback.
-            done(unsafe { Retained::retain(content) }.map(Self));
+            let content = unsafe { Retained::retain(content) }.map(Self);
+            let listed = listed.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(listed) = listed {
+                drop(listed.send(content));
+            }
         });
         // SAFETY: the completion block takes the framework's nullable content and error.
         unsafe {
@@ -32,6 +41,7 @@ impl Content {
                 true, true, &block,
             );
         }
+        listing
     }
 
     pub(super) fn sources(&self) -> Sources {

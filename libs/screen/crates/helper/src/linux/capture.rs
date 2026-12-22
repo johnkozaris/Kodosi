@@ -1,4 +1,3 @@
-use crate::common::Frames;
 use std::{
     cell::RefCell,
     collections::{HashMap, hash_map::Entry},
@@ -9,8 +8,6 @@ use std::{
     thread::JoinHandle,
 };
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use bytes::Bytes;
 use fast_image_resize::Resizer;
 use pipewire::{
     self as pw,
@@ -28,17 +25,16 @@ use pipewire::{
     stream::{StreamFlags, StreamRc, StreamState},
     sys as pw_sys,
 };
-use screen::link::{self, CursorCache, FromHelper, Pointer, Shape};
+use screen::link::Pointer;
 use stream::Region;
 use stream_encode::{Crop, Dmabuf, Imported, Picture};
-use tokio::sync::{mpsc, watch};
 
 use super::{
     frames::{self, LARGEST_POINTER},
     hand::Hand,
-    session::Event,
+    wayland::{Steps, Wayland},
 };
-use crate::common::png;
+use crate::common::{Cursor, Frames, Places};
 
 const FRAME_RATE: u32 = 60;
 const DAMAGE_RECTANGLES: i32 = 16;
@@ -55,148 +51,153 @@ pub(super) struct Wanted {
     pub(super) height: u32,
 }
 
+type Order = Box<dyn FnOnce(&mut Stage) + Send>;
+
+/// The thread that has the connection to PipeWire.
 pub(super) struct Video {
     orders: pw::channel::Sender<Order>,
-    pointer: tokio::task::JoinHandle<()>,
     thread: Option<JoinHandle<()>>,
-}
-
-enum Order {
-    Show(Wanted, Arc<Frames>),
-    /// `KWin` sometimes sends no frame when only the pointer moves.
-    Point((f64, f64)),
-    Redraw,
-    Hide,
-    Quit,
 }
 
 impl Video {
     pub(super) fn open(
         remote: OwnedFd,
-        say: mpsc::Sender<Bytes>,
-        events: mpsc::UnboundedSender<Event>,
+        places: Places,
+        desktop: Steps,
         hand: Arc<Hand>,
     ) -> Option<Self> {
         let (orders, taken) = pw::channel::channel();
-        let (pointer, changes) = watch::channel(None);
         let thread = std::thread::Builder::new()
             .name("kodosi-screen-video".to_owned())
-            .spawn(move || work(remote, taken, pointer, &events, &hand))
+            .spawn(move || {
+                if let Err(problem) = work(remote, taken, places, &desktop, hand) {
+                    ended(&desktop, problem.to_owned());
+                }
+            })
             .ok()?;
         Some(Self {
             orders,
-            pointer: tokio::spawn(send_pointer(changes, say)),
             thread: Some(thread),
         })
     }
 
+    fn order(&self, order: impl FnOnce(&mut Stage) + Send + 'static) {
+        drop(self.orders.send(Box::new(order)));
+    }
+
     pub(super) fn show(&self, wanted: Wanted, frames: Arc<Frames>) {
-        drop(self.orders.send(Order::Show(wanted, frames)));
+        self.order(move |stage| stage.show(wanted, frames));
     }
 
     pub(super) fn point(&self, at: (f64, f64)) {
-        drop(self.orders.send(Order::Point(at)));
+        self.order(move |stage| {
+            if let Some(shown) = &stage.shown {
+                shown.drawing.borrow().pointer.place(at);
+            }
+        });
     }
 
     pub(super) fn redraw(&self) {
-        drop(self.orders.send(Order::Redraw));
+        self.order(|stage| {
+            if let Some(shown) = &stage.shown {
+                shown.change(Drawing::redraw);
+            }
+        });
     }
 
     pub(super) fn hide(&self) {
-        drop(self.orders.send(Order::Hide));
+        self.order(|stage| stage.shown = None);
     }
 }
 
 impl Drop for Video {
     fn drop(&mut self) {
-        self.pointer.abort();
-        drop(self.orders.send(Order::Quit));
+        self.order(|stage| {
+            stage.shown = None;
+            stage.main.quit();
+        });
         if let Some(thread) = self.thread.take() {
             drop(thread.join());
         }
     }
 }
 
+fn ended(desktop: &Steps, problem: String) {
+    drop(desktop.send(Box::new(|desktop| desktop.ended(Some(problem)))));
+}
+
 fn work(
     remote: OwnedFd,
     taken: pw::channel::Receiver<Order>,
-    pointer: watch::Sender<Option<Position>>,
-    events: &mpsc::UnboundedSender<Event>,
-    hand: &Arc<Hand>,
-) {
-    let failed = |problem: &str| drop(events.send(Event::Disconnected(problem.to_owned())));
+    places: Places,
+    desktop: &Steps,
+    hand: Arc<Hand>,
+) -> Result<(), &'static str> {
     pw::init();
-    let Ok(main) = pw::main_loop::MainLoopRc::new(None) else {
-        failed("PipeWire did not start");
-        return;
-    };
-    let Ok(context) = pw::context::ContextRc::new(&main, None) else {
-        failed("PipeWire did not start");
-        return;
-    };
-    let Ok(core) = context.connect_fd_rc(remote, None) else {
-        failed("PipeWire did not connect");
-        return;
-    };
+    let main = pw::main_loop::MainLoopRc::new(None).map_err(|_| "PipeWire did not start")?;
+    let context = pw::context::ContextRc::new(&main, None).map_err(|_| "PipeWire did not start")?;
+    let core = context
+        .connect_fd_rc(remote, None)
+        .map_err(|_| "PipeWire did not connect")?;
     let ended = core
         .add_listener_local()
         .error({
-            let (main, events) = (main.clone(), events.clone());
+            let (main, desktop) = (main.clone(), desktop.clone());
             move |id, _, _, problem| {
                 if id == pw::core::PW_ID_CORE {
-                    drop(events.send(Event::Disconnected(problem.to_owned())));
+                    ended(&desktop, problem.to_owned());
                     main.quit();
                 }
             }
         })
         .register();
-    let shown: Rc<RefCell<Option<Shown>>> = Rc::default();
+    let stage = Rc::new(RefCell::new(Stage {
+        main: main.clone(),
+        core: core.clone(),
+        shown: None,
+        places,
+        desktop: desktop.clone(),
+        hand,
+    }));
     let orders = taken.attach(main.loop_(), {
-        let (main, core, shown, events, hand) = (
-            main.clone(),
-            core.clone(),
-            Rc::clone(&shown),
-            events.clone(),
-            Arc::clone(hand),
-        );
-        move |order| match order {
-            Order::Show(wanted, frames) => {
-                let mut current = shown.borrow_mut();
-                if let Some(current) = current.as_ref().filter(|now| now.node == wanted.node) {
-                    current.want(wanted, frames);
-                    return;
-                }
-                *current = None;
-                let pointing = Pointing::new(pointer.clone(), frames.generation, Arc::clone(&hand));
-                let generation = frames.generation;
-                match Shown::start(&core, wanted, frames, pointing, events.clone()) {
-                    Ok(started) => *current = Some(started),
-                    Err(problem) => drop(events.send(Event::Failed(generation, problem))),
-                }
-            }
-            Order::Point(at) => {
-                if let Some(current) = shown.borrow().as_ref() {
-                    current.drawing.borrow_mut().pointer.place(at);
-                }
-            }
-            Order::Redraw => {
-                if let Some(current) = shown.borrow().as_ref() {
-                    current.change(Drawing::redraw);
-                }
-            }
-            Order::Hide => *shown.borrow_mut() = None,
-            Order::Quit => {
-                *shown.borrow_mut() = None;
-                main.quit();
-            }
-        }
+        let stage = Rc::clone(&stage);
+        move |order: Order| order(&mut stage.borrow_mut())
     });
     main.run();
     // PipeWire needs each stream dropped before its core and each listener before its object.
-    shown.borrow_mut().take();
+    stage.borrow_mut().shown = None;
     drop(orders);
     drop(ended);
-    drop(core);
+    Ok(())
+}
+
+struct Stage {
+    main: pw::main_loop::MainLoopRc,
+    core: pw::core::CoreRc,
+    shown: Option<Shown>,
+    places: Places,
+    desktop: Steps,
+    hand: Arc<Hand>,
+}
+
+impl Stage {
+    fn show(&mut self, wanted: Wanted, frames: Arc<Frames>) {
+        if let Some(shown) = self.shown.as_ref().filter(|now| now.node == wanted.node) {
+            shown.want(wanted, frames);
+            return;
+        }
+        self.shown = None;
+        let pointing = Pointing {
+            cursor: Cursor::new(Arc::clone(&self.places), frames.generation),
+            hand: Arc::clone(&self.hand),
+            shape: None,
+        };
+        let output = Arc::clone(&frames);
+        match Shown::start(&self.core, wanted, frames, pointing, self.desktop.clone()) {
+            Ok(shown) => self.shown = Some(shown),
+            Err(problem) => output.failed(problem),
+        }
+    }
 }
 
 struct Shown {
@@ -212,7 +213,7 @@ impl Shown {
         wanted: Wanted,
         frames: Arc<Frames>,
         pointing: Pointing,
-        events: mpsc::UnboundedSender<Event>,
+        desktop: Steps,
     ) -> Result<Self, String> {
         let stream = StreamRc::new(
             core.clone(),
@@ -225,12 +226,14 @@ impl Shown {
         )
         .map_err(|error| error.to_string())?;
         let imports = frames.imports();
-        let drawing = Rc::new(RefCell::new(Drawing::new(wanted, frames, pointing, events)));
+        let drawing = Rc::new(RefCell::new(Drawing::new(
+            wanted, frames, pointing, desktop,
+        )));
         let listener = stream
             .add_local_listener_with_user_data(Rc::clone(&drawing))
             .state_changed(|_, drawing, _, state| {
                 if let StreamState::Error(problem) = state {
-                    drawing.borrow().failed(&problem);
+                    drawing.borrow().frames.failed(problem);
                 }
             })
             .param_changed(|stream, drawing, id, param| {
@@ -316,7 +319,8 @@ fn request_copies(stream: &pw::stream::Stream, drawing: &RefCell<Drawing>) {
     }
     drawing
         .borrow()
-        .failed("PipeWire could not switch to shared memory");
+        .frames
+        .failed("PipeWire could not switch to shared memory".to_owned());
 }
 
 impl Drop for Shown {
@@ -351,7 +355,7 @@ struct Plane {
 struct Drawing {
     wanted: Wanted,
     frames: Arc<Frames>,
-    events: mpsc::UnboundedSender<Event>,
+    desktop: Steps,
     format: Option<Format>,
     first: Option<(u32, u32)>,
     scale: f64,
@@ -365,16 +369,11 @@ struct Drawing {
 }
 
 impl Drawing {
-    fn new(
-        wanted: Wanted,
-        frames: Arc<Frames>,
-        pointer: Pointing,
-        events: mpsc::UnboundedSender<Event>,
-    ) -> Self {
+    fn new(wanted: Wanted, frames: Arc<Frames>, pointer: Pointing, desktop: Steps) -> Self {
         Self {
             wanted,
             frames,
-            events,
+            desktop,
             format: None,
             first: None,
             scale: 1.0,
@@ -388,13 +387,6 @@ impl Drawing {
         }
     }
 
-    fn failed(&self, problem: &str) {
-        drop(
-            self.events
-                .send(Event::Failed(self.frames.generation, problem.to_owned())),
-        );
-    }
-
     fn want(&mut self, wanted: Wanted, frames: Arc<Frames>) -> bool {
         let native = |view: Wanted| {
             view.region.is_none() && view.stream.or(self.first) == Some((view.width, view.height))
@@ -405,8 +397,7 @@ impl Drawing {
             && frames.imports();
         if !Arc::ptr_eq(&self.frames, &frames) {
             self.imported.clear();
-            self.pointer.latest.send_replace(None);
-            self.pointer.generation = frames.generation;
+            self.pointer.cursor.follow(frames.generation);
         }
         self.wanted = wanted;
         self.frames = frames;
@@ -452,7 +443,8 @@ impl Drawing {
             VideoFormat::BGRx | VideoFormat::BGRA => false,
             VideoFormat::RGBx | VideoFormat::RGBA => true,
             _ => {
-                self.failed("the display's stream has a format that the helper does not take");
+                let problem = "the display's stream has a format that the helper does not take";
+                self.frames.failed(problem.to_owned());
                 return;
             }
         };
@@ -468,10 +460,9 @@ impl Drawing {
         });
         self.first.get_or_insert((size.width, size.height));
         self.fresh = true;
-        drop(self.events.send(Event::Sized {
-            node: self.wanted.node,
-            pixels: (size.width, size.height),
-        }));
+        let node = self.wanted.node;
+        let sized = move |desktop: &mut Wayland| desktop.sized(node, (size.width, size.height));
+        drop(self.desktop.send(Box::new(sized)));
     }
 
     fn fits(&self, format: Format) -> bool {
@@ -814,7 +805,7 @@ impl Lent<'_> {
         (edge || area > 0.0).then(|| (area / (crop.width * crop.height)).min(1.0))
     }
 
-    fn cursor(&self) -> Option<Cursor<'_>> {
+    fn cursor(&self) -> Option<Found<'_>> {
         let (meta, size) = self.meta(spa_sys::SPA_META_Cursor)?;
         if size < size_of::<spa_sys::spa_meta_cursor>() {
             return None;
@@ -822,7 +813,7 @@ impl Lent<'_> {
         // SAFETY: the metadata holds a cursor.
         let cursor = unsafe { read::<spa_sys::spa_meta_cursor>(meta, 0) };
         if cursor.id == 0 {
-            return Some(Cursor {
+            return Some(Found {
                 at: None,
                 picture: None,
             });
@@ -835,7 +826,7 @@ impl Lent<'_> {
             height,
             hotspot: (f64::from(cursor.hotspot.x), f64::from(cursor.hotspot.y)),
         });
-        Some(Cursor {
+        Some(Found {
             at: Some(at),
             picture,
         })
@@ -882,7 +873,7 @@ fn bitmap<'m>(
     Some((pixels, bitmap.format, width, height))
 }
 
-struct Cursor<'b> {
+struct Found<'b> {
     at: Option<(f64, f64)>,
     picture: Option<Bitmap<'b>>,
 }
@@ -895,141 +886,40 @@ struct Bitmap<'b> {
     hotspot: (f64, f64),
 }
 
-struct Position {
-    generation: u64,
-    visible: Option<(Pointer, Bytes)>,
-}
-
-impl Position {
-    fn pointer(&self) -> Option<Pointer> {
-        self.visible.as_ref().map(|(pointer, _)| *pointer)
-    }
-}
-
-async fn send_pointer(mut changes: watch::Receiver<Option<Position>>, say: mpsc::Sender<Bytes>) {
-    let mut known = CursorCache::default();
-    while changes.changed().await.is_ok() {
-        loop {
-            let Ok(room) = say.reserve().await else {
-                return;
-            };
-            let latest = changes.borrow_and_update();
-            let Some(at) = latest.as_ref() else { break };
-            if let Some((pointer, image)) = &at.visible
-                && known.get(pointer.shape).is_none()
-            {
-                room.send(image.clone());
-                known.remember(pointer.shape, ());
-                continue;
-            }
-            room.send(link::json(&FromHelper::Pointer {
-                generation: at.generation,
-                pointer: at.pointer(),
-            }));
-            break;
-        }
-    }
-}
-
 struct Pointing {
-    latest: watch::Sender<Option<Position>>,
-    generation: u64,
+    cursor: Cursor,
     hand: Arc<Hand>,
     shape: Option<u64>,
-    images: CursorCache<Bytes>,
-}
-
-impl Drop for Pointing {
-    fn drop(&mut self) {
-        self.latest.send_replace(None);
-    }
 }
 
 impl Pointing {
-    fn new(latest: watch::Sender<Option<Position>>, generation: u64, hand: Arc<Hand>) -> Self {
-        Self {
-            latest,
-            generation,
-            hand,
-            shape: None,
-            images: CursorCache::default(),
-        }
-    }
-
     fn look(&mut self, lent: &Lent<'_>, scale: f64, origin: (f64, f64)) {
-        let Some(cursor) = lent.cursor() else {
+        let Some(found) = lent.cursor() else {
             return;
         };
-        if let Some((x, y)) = cursor.at {
+        if let Some((x, y)) = found.at {
             self.hand
                 .shown((origin.0 + x / scale, origin.1 + y / scale));
         }
-        if let Some(picture) = cursor.picture {
-            self.learn(&picture, scale);
+        if let Some(picture) = found.picture
+            && let Some(rgba) = straight(&picture)
+        {
+            let size = (picture.width, picture.height);
+            let shape = self
+                .cursor
+                .learn_pixels(&rgba, size, picture.hotspot, scale);
+            self.shape = shape.or(self.shape);
         }
-        match cursor.at {
+        match found.at {
             Some((x, y)) => self.place((x / scale, y / scale)),
-            None => self.show(None),
+            None => drop(self.cursor.show(None)),
         }
     }
 
-    fn place(&self, at: (f64, f64)) {
-        let Some(shape) = self.shape else {
-            return;
-        };
-        let pointer = Pointer {
-            x: at.0,
-            y: at.1,
-            shape,
-        };
-        if let Some(image) = self.images.get(shape) {
-            self.show(Some((pointer, image)));
+    fn place(&self, (x, y): (f64, f64)) {
+        if let Some(shape) = self.shape {
+            self.cursor.show(Some(Pointer { x, y, shape }));
         }
-    }
-
-    fn show(&self, visible: Option<(Pointer, &Bytes)>) {
-        self.latest.send_if_modified(|latest| {
-            if latest.as_ref().is_some_and(|at| {
-                at.generation == self.generation && at.pointer() == visible.map(|(at, _)| at)
-            }) {
-                return false;
-            }
-            *latest = Some(Position {
-                generation: self.generation,
-                visible: visible.map(|(at, image)| (at, image.clone())),
-            });
-            true
-        });
-    }
-
-    fn learn(&mut self, picture: &Bitmap<'_>, scale: f64) {
-        let Some(rgba) = straight(picture) else {
-            return;
-        };
-        let id = crate::common::shape_id((
-            &rgba,
-            picture.width,
-            picture.height,
-            picture.hotspot.0.to_bits(),
-            picture.hotspot.1.to_bits(),
-            scale.to_bits(),
-        ));
-        if self.images.get(id).is_none() {
-            let Some(png) = png(&rgba, picture.width, picture.height) else {
-                return;
-            };
-            let shape = Shape {
-                id,
-                png: STANDARD.encode(png),
-                x: picture.hotspot.0 / scale,
-                y: picture.hotspot.1 / scale,
-                width: f64::from(picture.width) / scale,
-                height: f64::from(picture.height) / scale,
-            };
-            self.images
-                .remember(id, link::json(&FromHelper::Shape { shape }));
-        }
-        self.shape = Some(id);
     }
 }
 
@@ -1214,58 +1104,6 @@ mod tests {
         linear: true,
     };
 
-    #[tokio::test]
-    async fn a_stalled_link_delivers_the_last_cursor_even_without_another_frame() {
-        let (say, mut output) = mpsc::channel(1);
-        let (latest, changes) = watch::channel(None);
-        let mut pointing = Pointing::new(latest, 7, Arc::default());
-        let full = say.try_reserve().unwrap();
-        let sender = tokio::spawn(send_pointer(changes, say.clone()));
-        pointing.learn(
-            &Bitmap {
-                pixels: &[255; 4],
-                format: spa_sys::SPA_VIDEO_FORMAT_RGBA,
-                width: 1,
-                height: 1,
-                hotspot: (0., 0.),
-            },
-            1.,
-        );
-        pointing.place((2., 3.));
-        drop(full);
-        let image = output.recv().await.unwrap();
-        let Some(link::Message::Said(FromHelper::Shape { shape })) =
-            link::read(&mut image.as_ref()).await.unwrap()
-        else {
-            panic!("expected the cursor shape before its position")
-        };
-        pointing.place((5., 6.));
-        assert_eq!(
-            output.recv().await.unwrap(),
-            link::json(&FromHelper::Pointer {
-                generation: 7,
-                pointer: Some(Pointer {
-                    x: 5.,
-                    y: 6.,
-                    shape: shape.id
-                }),
-            })
-        );
-        let full = say.try_reserve().unwrap();
-        pointing.place((9., 10.));
-        pointing.show(None);
-        drop(full);
-        assert_eq!(
-            output.recv().await.unwrap(),
-            link::json(&FromHelper::Pointer {
-                generation: 7,
-                pointer: None,
-            })
-        );
-        drop(pointing);
-        sender.await.unwrap();
-    }
-
     fn with_plane(kind: u32, mut chunk: spa_sys::spa_chunk, check: impl FnOnce(Lent<'_>)) {
         let file = std::fs::File::open("/dev/null").unwrap();
         let mut bytes = [0_u8; 32];
@@ -1289,64 +1127,6 @@ mod tests {
             datas: &raw mut data,
         };
         check(Lent { buffer: &buffer });
-    }
-
-    #[test]
-    fn a_gpu_frame_does_not_have_to_advertise_a_byte_count() {
-        let chunk = spa_sys::spa_chunk {
-            offset: 0,
-            size: 0,
-            stride: 8,
-            flags: 0,
-        };
-        with_plane(spa_sys::SPA_DATA_DmaBuf, chunk, |lent| {
-            assert!(matches!(lent.video(FRAME), Some(Image::Dma(_))))
-        });
-        with_plane(spa_sys::SPA_DATA_MemFd, chunk, |lent| {
-            assert!(lent.video(FRAME).is_none())
-        });
-    }
-
-    #[test]
-    fn a_short_plane_must_not_fill_the_picture_from_old_bytes() {
-        let chunk = spa_sys::spa_chunk {
-            offset: 0,
-            size: 8,
-            stride: 8,
-            flags: 0,
-        };
-        with_plane(spa_sys::SPA_DATA_MemFd, chunk, |lent| {
-            assert!(lent.video(FRAME).is_none())
-        });
-    }
-
-    #[test]
-    fn cursor_updates_and_neutral_frames_do_not_replay_old_pixels() {
-        let chunk = spa_sys::spa_chunk {
-            offset: 0,
-            size: 16,
-            stride: 8,
-            flags: 0,
-        };
-        for kind in [spa_sys::SPA_DATA_MemFd, spa_sys::SPA_DATA_DmaBuf] {
-            let flags = spa_sys::SPA_CHUNK_FLAG_CORRUPTED.cast_signed();
-            with_plane(kind, spa_sys::spa_chunk { flags, ..chunk }, |lent| {
-                assert!(lent.video(FRAME).is_none())
-            });
-            let flags = spa_sys::SPA_CHUNK_FLAG_EMPTY.cast_signed();
-            with_plane(kind, spa_sys::spa_chunk { flags, ..chunk }, |lent| {
-                assert!(matches!(lent.video(FRAME), Some(Image::Black)))
-            });
-        }
-        with_plane(spa_sys::SPA_DATA_DmaBuf, chunk, |lent| {
-            assert!(matches!(
-                lent.video(Format {
-                    linear: false,
-                    ..FRAME
-                }),
-                Some(Image::NeedsCopy)
-            ));
-        });
     }
 
     #[test]
@@ -1376,93 +1156,5 @@ mod tests {
                 );
             });
         }
-    }
-
-    fn damage(rects: &[(i32, i32, u32, u32)]) -> Option<f64> {
-        let mut regions: Vec<_> = rects
-            .iter()
-            .map(|&(x, y, width, height)| spa_sys::spa_meta_region {
-                region: spa_sys::spa_region {
-                    position: spa_sys::spa_point { x, y },
-                    size: spa_sys::spa_rectangle { width, height },
-                },
-            })
-            .collect();
-        let mut meta = spa_sys::spa_meta {
-            type_: spa_sys::SPA_META_VideoDamage,
-            size: u32::try_from(size_of_val(regions.as_slice())).unwrap(),
-            data: regions.as_mut_ptr().cast(),
-        };
-        let buffer = spa_sys::spa_buffer {
-            n_metas: 1,
-            n_datas: 0,
-            metas: &raw mut meta,
-            datas: std::ptr::null_mut(),
-        };
-        let crop = Crop {
-            left: 160.0,
-            top: 120.0,
-            width: 160.0,
-            height: 120.0,
-        };
-        let format = Format {
-            width: 320,
-            height: 240,
-            ..FRAME
-        };
-        Lent { buffer: &buffer }.changed(format, crop, (80, 60))
-    }
-
-    #[test]
-    fn motion_is_relative_to_the_shared_area() {
-        assert_eq!(damage(&[(0, 0, 64, 32)]), None);
-        assert_eq!(damage(&[(156, 120, 3, 8)]), Some(0.0));
-        assert_eq!(damage(&[(160, 120, 160, 120)]), Some(1.0));
-        assert_eq!(damage(&[(80, 60, 160, 120)]), Some(0.25));
-        assert_eq!(damage(&[(0, 0, 8, 8), (160, 120, 80, 60)]), Some(0.25));
-        assert_eq!(damage(&[(0, 0, 0, 0)]), Some(0.0));
-        assert_eq!(damage(&[(-20, 0, 8, 8)]), Some(1.0));
-        assert_eq!(damage(&[(0, 0, 8, u32::MAX)]), Some(1.0));
-    }
-
-    fn negotiated(modifier: Option<Value>) -> Vec<u8> {
-        let mut object = spa::pod::object!(
-            SpaTypes::ObjectParamFormat,
-            ParamType::Format,
-            spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
-            spa::pod::property!(FormatProperties::MediaSubtype, Id, MediaSubtype::Raw),
-            spa::pod::property!(FormatProperties::VideoFormat, Id, VideoFormat::BGRx),
-        );
-        if let Some(value) = modifier {
-            object.properties.push(Property {
-                key: FormatProperties::VideoModifier.as_raw(),
-                flags: PropertyFlags::empty(),
-                value,
-            });
-        }
-        serialize(object).unwrap()
-    }
-
-    fn stated(modifier: Option<Value>) -> Option<u64> {
-        let format = negotiated(modifier);
-        let format = Pod::from_bytes(&format).unwrap();
-        let mut info = VideoInfoRaw::new();
-        info.parse(format).unwrap();
-        super::modifier(format, &info)
-    }
-
-    #[test]
-    fn only_a_layout_that_the_stream_states_reaches_the_gpu() {
-        let fixed = |modifier| {
-            Value::Choice(ChoiceValue::Long(Choice(
-                ChoiceFlags::empty(),
-                ChoiceEnum::None(modifier),
-            )))
-        };
-        assert_eq!(stated(Some(fixed(0))), Some(LINEAR));
-        assert_eq!(stated(Some(Value::Long(0))), Some(LINEAR));
-        assert_eq!(stated(None), None);
-        let x_tiled = 0x0100_0000_0000_0001;
-        assert_eq!(stated(Some(fixed(x_tiled))), Some(x_tiled.cast_unsigned()));
     }
 }

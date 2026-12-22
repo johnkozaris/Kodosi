@@ -7,7 +7,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use bytes::Bytes;
 use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
     images::{Image, ImageRef},
@@ -43,10 +42,13 @@ use windows::{
 use super::{
     input::Hands,
     pointer::Pointing,
-    session::Event,
-    sources::{self, Screen},
+    power::{Awake, session_away},
+    sources,
 };
-use crate::common::Frames;
+use crate::{
+    common::{Cursor, Frames},
+    session::Event,
+};
 
 const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / 60);
 const WAIT: u32 = 100;
@@ -70,15 +72,17 @@ pub(super) struct Capture {
     pub(super) window: Option<WindowId>,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
+    _awake: Option<Awake>,
 }
 
 impl Capture {
+    /// Takes the screen of this device, or a window with its scale.
     pub(super) async fn start(
-        screen: Screen,
-        target: Option<WindowId>,
+        device: String,
+        window: Option<(WindowId, f64)>,
         wanted: Wanted,
         frames: Arc<Frames>,
-        say: mpsc::Sender<Bytes>,
+        cursor: Cursor,
         events: mpsc::UnboundedSender<Event>,
     ) -> Result<Self, String> {
         let shared = Arc::new(Shared {
@@ -91,21 +95,11 @@ impl Capture {
         let thread = std::thread::Builder::new()
             .name("kodosi-screen-capture".to_owned())
             .spawn(
-                move || match Duplicated::device(&screen.device, target.is_none()) {
+                move || match Duplicated::device(&device, window.is_none()) {
                     Ok(duplicated) => {
-                        let mut capture = Taking::new(duplicated, taking, output, say, events);
-                        if let Some(target) = target {
-                            drop(ready.send(Ok(())));
-                            if let Err(problem) = capture.window(target, screen.scale) {
-                                drop(capture.events.send(Event::Failed(
-                                    capture.frames.generation,
-                                    problem.message(),
-                                )));
-                            }
-                        } else {
-                            drop(ready.send(Ok(())));
-                            capture.run();
-                        }
+                        let taking = Taking::new(duplicated, taking, output, cursor, events);
+                        drop(ready.send(Ok(())));
+                        taking.run(window);
                     }
                     Err(problem) => drop(ready.send(Err(problem))),
                 },
@@ -115,11 +109,12 @@ impl Capture {
             .await
             .unwrap_or_else(|_| Err("the capture did not start".to_owned()))?;
         Ok(Self {
-            window: target,
+            window: window.map(|(window, _)| window),
             hands: Hands::default(),
             frames,
             shared,
             thread: Some(thread),
+            _awake: Awake::request(),
         })
     }
 
@@ -133,7 +128,6 @@ impl Capture {
     }
 
     pub(super) async fn stop(mut self) {
-        self.frames.revoke();
         self.hands.let_go();
         if let Some(thread) = self.thread.take() {
             thread.thread().unpark();
@@ -330,13 +324,13 @@ impl Taking {
         duplicated: Duplicated,
         shared: Arc<Shared>,
         frames: Arc<Frames>,
-        say: mpsc::Sender<Bytes>,
+        cursor: Cursor,
         events: mpsc::UnboundedSender<Event>,
     ) -> Self {
         Self {
             duplicated,
             shared,
-            pointing: Pointing::new(say, frames.generation),
+            pointing: Pointing::new(cursor),
             frames,
             events,
             desktop: None,
@@ -350,6 +344,27 @@ impl Taking {
             waiting: true,
             encoded_at: None,
         }
+    }
+
+    fn run(mut self, window: Option<(WindowId, f64)>) {
+        let taken = match window {
+            Some((window, scale)) => self.window(window, scale),
+            None => self.display(),
+        };
+        if let Err(error) = taken {
+            self.frames.failed(error.message());
+        }
+    }
+
+    /// Waits while the session is locked. The helper looks at it, and stops a capture that
+    /// nobody may see.
+    fn wait_for_session(&mut self) {
+        drop(self.events.send(Event::Changed));
+        while !self.frames.stopped() && session_away().is_some() {
+            std::thread::park_timeout(AGAIN);
+        }
+        self.changed = 1.0;
+        self.waiting = true;
     }
 
     fn window(&mut self, target: WindowId, scale: f64) -> windows::core::Result<()> {
@@ -414,9 +429,8 @@ impl Taking {
             Ok(())
         }))?;
         let _remove_end = std::mem::DropGuard::new(end, |token| drop(item.RemoveClosed(token)));
-        if let Some(away) = super::power::session_away() {
-            drop(self.events.send(Event::Away(away)));
-            return Ok(());
+        if session_away().is_some() {
+            self.wait_for_session();
         }
         session.StartCapture()?;
         self.duplicated.scale = scale;
@@ -424,9 +438,9 @@ impl Taking {
             if closed.load(Ordering::Acquire) || sources::handle(target) != Some(handle) {
                 return Err(E_FAIL.into());
             }
-            if let Some(away) = super::power::session_away() {
-                drop(self.events.send(Event::Away(away)));
-                break;
+            if session_away().is_some() {
+                self.wait_for_session();
+                continue;
             }
             if let Ok(frame) = pool.TryGetNextFrame() {
                 let release = std::mem::DropGuard::new((), |()| drop(frame.Close()));
@@ -464,12 +478,12 @@ impl Taking {
         Ok(())
     }
 
-    fn run(mut self) {
+    fn display(&mut self) -> windows::core::Result<()> {
         let mut lost_at = None;
         while !self.frames.stopped() {
-            if let Some(away) = super::power::session_away() {
-                drop(self.events.send(Event::Away(away)));
-                break;
+            if session_away().is_some() {
+                self.wait_for_session();
+                continue;
             }
             if self.shared.changed.swap(false, Ordering::Relaxed) {
                 self.changed = 1.0;
@@ -485,9 +499,7 @@ impl Taking {
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    if !self.recover(&error, &mut lost_at) {
-                        return;
-                    }
+                    self.recover(error, &mut lost_at)?;
                     continue;
                 }
             }
@@ -495,6 +507,7 @@ impl Taking {
                 self.encode();
             }
         }
+        Ok(())
     }
 
     fn wait(&self) -> u32 {
@@ -710,7 +723,12 @@ impl Taking {
         Some(staging)
     }
 
-    fn recover(&mut self, error: &windows::core::Error, lost_at: &mut Option<Instant>) -> bool {
+    /// Takes the screen anew after its mode changed, or fails with what went wrong.
+    fn recover(
+        &mut self,
+        error: windows::core::Error,
+        lost_at: &mut Option<Instant>,
+    ) -> windows::core::Result<()> {
         if ![
             DXGI_ERROR_ACCESS_LOST,
             DXGI_ERROR_DEVICE_REMOVED,
@@ -718,8 +736,7 @@ impl Taking {
         ]
         .contains(&error.code())
         {
-            self.fail(error);
-            return false;
+            return Err(error);
         }
         let since = *lost_at.get_or_insert_with(Instant::now);
         let mut told = false;
@@ -729,22 +746,19 @@ impl Taking {
                     self.desktop = None;
                     self.changed = 1.0;
                     self.waiting = true;
-                    return true;
+                    break;
                 }
                 Err(error) if denied(&error) => {
                     if !std::mem::replace(&mut told, true) {
                         drop(self.events.send(Event::Changed));
                     }
                 }
-                Err(error) if since.elapsed() >= LOST_LIMIT => {
-                    self.fail(&error);
-                    return false;
-                }
+                Err(error) if since.elapsed() >= LOST_LIMIT => return Err(error),
                 Err(_) => {}
             }
-            std::thread::sleep(AGAIN);
+            std::thread::park_timeout(AGAIN);
         }
-        false
+        Ok(())
     }
 
     fn duplicate_again(&mut self) -> windows::core::Result<()> {
@@ -757,13 +771,6 @@ impl Taking {
         self.duplicated = fresh;
         self.staging = None;
         Ok(())
-    }
-
-    fn fail(&self, error: &windows::core::Error) {
-        drop(
-            self.events
-                .send(Event::Failed(self.frames.generation, error.message())),
-        );
     }
 }
 

@@ -1,10 +1,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod common;
+#[cfg(any(target_os = "macos", windows))]
+mod copies;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod mac;
+mod session;
 #[cfg(windows)]
 mod windows;
 

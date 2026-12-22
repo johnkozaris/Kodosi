@@ -73,7 +73,6 @@ pub struct Notice {
 )]
 pub enum FromHelper {
     Hello {
-        token: String,
         version: u32,
         encodable: Vec<Codec>,
         largest: (u32, u32),
