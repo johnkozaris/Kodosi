@@ -63,6 +63,10 @@ status to the backend, which passes them to everyone with access. Each device re
 person is present, so Kodosi notifies once, on the device in use, and sends a push notification only
 while every device is idle. Opening the session on any device clears the notification everywhere.
 
+A terminal keeps one record of what it says about itself: its program and settings, title, folder,
+status, canvas and viewers. The host reads this record for its own list of sessions, and the same
+record goes to viewers on other devices. The terminal only says that the record has news.
+
 ### Remote host calls
 
 A device can open the same kind of encrypted channel to the host of another computer of the same
