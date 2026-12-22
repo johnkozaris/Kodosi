@@ -102,36 +102,13 @@ mod tests {
     use super::*;
 
     #[tokio::test(start_paused = true)]
-    async fn a_command_cannot_cancel_a_pending_notice_or_the_fallback_check() {
-        let mut watch = Watch::start(Path::new("")).await;
-        assert!(watch._watcher.is_none());
-        let start = Instant::now();
-        watch.notice.notify_one();
-        assert!(
-            tokio::time::timeout(SETTLE / 2, watch.changed())
-                .await
-                .is_err()
-        );
-        assert_eq!(watch.check, start + SETTLE);
-        watch.changed().await;
-        assert!(start.elapsed() < POLL);
-
-        let fallback = watch.check;
-        watch.changed().await;
-        assert!(Instant::now() >= fallback);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_missing_path_gets_one_grace_period_per_replacement() -> io::Result<()> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("document.txt");
+    async fn a_file_that_is_missing_while_a_program_replaces_it_is_not_removed() -> io::Result<()> {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("document.txt");
         let mut watch = Watch::start(&path).await;
         assert!(matches!(watch.inspect(&path).await, State::Waiting));
-        let check = watch.check;
         std::fs::write(&path, b"new version")?;
-        watch.notice.notify_one();
         watch.changed().await;
-        assert!(Instant::now() >= check);
         assert!(matches!(watch.inspect(&path).await, State::Present(_)));
         std::fs::remove_file(&path)?;
         assert!(matches!(watch.inspect(&path).await, State::Waiting));

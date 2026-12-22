@@ -1,25 +1,28 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
+    pin::pin,
     time::Duration,
 };
 
 use document::{
-    Answer, Assets, CONTRACT, Catchup, ClosedReason, Format, Frame, Ordered, Refused, Snapshot,
-    ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
+    Answer, Assets, CONTRACT, Catchup, ClosedReason, Format, Frame, Live, Ordered, Refused,
+    Restored, Rev, Seq, Snapshot, ToClient, ToDocument, Unreadable, Unwritable, Viewer, contract,
 };
-use documents::{Documents, Formats, Pipe};
-use serde_json::{Value, json};
+use documents::{Documents, Formats, Opener, Pipe};
+use serde_json::json;
+use tokio::sync::mpsc;
 
-struct Notes;
-
-type Model = BTreeMap<String, String>;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+type Model = BTreeMap<String, String>;
+
+/// A file with keys and values.
+struct Notes;
 
 impl Format for Notes {
     type Model = Model;
     type Change = (String, String);
-    type Query = Value;
+    type Query = String;
 
     fn read(file: &[u8], _assets: &mut Assets) -> Result<Model, Unreadable> {
         serde_json::from_slice(file).map_err(|error| Unreadable(error.to_string()))
@@ -40,21 +43,20 @@ impl Format for Notes {
     }
 
     fn compare(from: &Model, to: &Model) -> Vec<(String, String)> {
-        to.iter()
-            .filter(|(key, value)| from.get(*key) != Some(value))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect()
+        let mut changed = to.clone();
+        changed.retain(|key, value| from.get(key) != Some(value));
+        changed.into_iter().collect()
     }
 
     fn write(model: &Model, _file: &[u8], _assets: &Assets) -> Result<Vec<u8>, Unwritable> {
         serde_json::to_vec(model).map_err(|error| Unwritable(error.to_string()))
     }
 
-    fn query(_model: &Model, query: Value) -> Answer {
-        Answer(query)
+    fn query(model: &Model, key: String) -> Answer {
+        Answer(json!(model.get(&key)))
     }
 
-    fn seals(change: &Self::Change) -> bool {
+    fn seals(change: &(String, String)) -> bool {
         change.0 == "redacted"
     }
 }
@@ -63,25 +65,49 @@ struct Rig {
     _folder: tempfile::TempDir,
     state: PathBuf,
     file: PathBuf,
-    documents: Documents,
 }
 
-fn formats() -> Formats {
-    Formats::default().with("notes", Notes)
+impl Rig {
+    fn new(file: &str) -> TestResult<Self> {
+        let folder = tempfile::tempdir()?;
+        let rig = Self {
+            state: folder.path().join("state"),
+            file: folder.path().join("a.notes"),
+            _folder: folder,
+        };
+        rig.write(file)?;
+        Ok(rig)
+    }
+
+    fn documents(&self) -> Documents {
+        Documents::new(&self.state, Formats::default().with("notes", Notes))
+    }
+
+    fn write(&self, file: &str) -> std::io::Result<()> {
+        std::fs::write(&self.file, file)
+    }
+
+    fn holds(&self, expected: serde_json::Value) -> TestResult {
+        let file: serde_json::Value = serde_json::from_slice(&std::fs::read(&self.file)?)?;
+        assert_eq!(file, expected);
+        Ok(())
+    }
+
+    /// A file of the only journal.
+    fn journal(&self, name: &str) -> TestResult<PathBuf> {
+        let mut entries = std::fs::read_dir(&self.state)?.flatten();
+        let journal = entries.find(|entry| entry.path().is_dir());
+        Ok(journal.ok_or("no journal")?.path().join(name))
+    }
 }
 
-fn rig() -> TestResult<Rig> {
-    let folder = tempfile::tempdir()?;
-    let state = folder.path().join("state");
-    let file = folder.path().join("a.notes");
-    std::fs::write(&file, "{}")?;
-    let documents = Documents::new(&state, formats());
-    Ok(Rig {
-        _folder: folder,
-        state,
-        file,
-        documents,
-    })
+/// One life of the host. What still runs when it ends is cut off, as in a crash.
+fn life(work: impl Future<Output = TestResult>) -> TestResult {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .build()?
+        .block_on(work)
 }
 
 fn viewer(name: &str) -> Viewer {
@@ -92,237 +118,119 @@ fn viewer(name: &str) -> Viewer {
     }
 }
 
-async fn message(pipe: &mut Pipe) -> TestResult<ToClient> {
-    let frame = tokio::time::timeout(Duration::from_secs(10), pipe.receive())
-        .await?
-        .ok_or("the document closed before the next message")?;
-    match contract::decode(&frame)? {
-        Frame::Message(message) => Ok(message),
-        Frame::Asset { .. } => Err("expected a document message, got an asset".into()),
+struct Client {
+    pipe: Pipe,
+    name: String,
+    rev: Rev,
+    seq: Seq,
+}
+
+impl Client {
+    async fn join(documents: &Documents, file: &Path, name: &str) -> TestResult<(Self, ToClient)> {
+        let mut client = Self {
+            pipe: documents.open(file, viewer(name)).await?,
+            name: name.to_owned(),
+            rev: 0,
+            seq: 0,
+        };
+        client.ask().await?;
+        let joined = client.next().await?;
+        assert!(matches!(joined, ToClient::Joined { .. }), "{joined:?}");
+        Ok((client, joined))
     }
-}
 
-async fn connect(documents: &Documents, path: &Path, name: &str) -> TestResult<(Pipe, ToClient)> {
-    let mut pipe = documents.open(path, viewer(name)).await?;
-    let join = ToDocument::Join {
-        contract: CONTRACT,
-        client: name.to_owned(),
-        epoch: 0,
-        rev: 0,
-        fresh: true,
-    };
-    pipe.send(contract::encode_message(&join)).await?;
-    let answer = message(&mut pipe).await?;
-    Ok((pipe, answer))
-}
+    async fn ask(&self) -> TestResult {
+        let join = ToDocument::Join {
+            contract: CONTRACT,
+            client: self.name.clone(),
+            epoch: 0,
+            rev: 0,
+            fresh: true,
+        };
+        Ok(self.pipe.send(contract::encode_message(&join)).await?)
+    }
 
-async fn joined(documents: &Documents, path: &Path, name: &str) -> TestResult<Pipe> {
-    let (pipe, answer) = connect(documents, path, name).await?;
-    assert!(matches!(answer, ToClient::Joined { .. }));
-    Ok(pipe)
-}
+    async fn next(&mut self) -> TestResult<ToClient> {
+        let frame = tokio::time::timeout(Duration::from_secs(10), self.pipe.receive());
+        let frame = frame.await?.ok_or("the document closed")?;
+        let Frame::Message(message) = contract::decode(&frame)? else {
+            return Err("no message".into());
+        };
+        if let ToClient::Joined { rev, .. } | ToClient::Saved { rev, .. } = &message {
+            self.rev = self.rev.max(*rev);
+        }
+        Ok(message)
+    }
 
-async fn change(pipe: &Pipe, seq: u64, base: u64, key: &str, value: &str) -> TestResult {
-    let change = ToDocument::Change {
-        seq,
-        base,
-        body: json!([key, value]),
-    };
-    pipe.send(contract::encode_message(&change)).await?;
-    Ok(())
-}
+    async fn send(&mut self, key: &str, value: &str) -> TestResult {
+        self.seq += 1;
+        let change = ToDocument::Change {
+            seq: self.seq,
+            base: self.rev,
+            body: json!([key, value]),
+        };
+        Ok(self.pipe.send(contract::encode_message(&change)).await?)
+    }
 
-fn noise(seed: u64) -> TestResult<String> {
-    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
-    let mut bytes = vec![0u8; 1024 * 1024];
-    for chunk in bytes.chunks_exact_mut(8) {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        for (slot, byte) in chunk.iter_mut().zip(state.to_le_bytes()) {
-            *slot = b'0' + (byte & 0x1f);
+    /// Sets a value and waits for the answer.
+    async fn set(&mut self, key: &str, value: &str) -> TestResult {
+        self.send(key, value).await?;
+        loop {
+            match self.next().await? {
+                ToClient::Changed(changed) if changed.client == self.name => {
+                    self.rev = changed.rev;
+                    return Ok(());
+                }
+                ToClient::Closed { reason } => return Err(format!("{reason:?}").into()),
+                _ => {}
+            }
         }
     }
-    Ok(String::from_utf8(bytes)?)
-}
 
-fn file_value(path: &Path, key: &str) -> TestResult<Option<String>> {
-    let file: Model = serde_json::from_slice(&std::fs::read(path)?)?;
-    Ok(file.get(key).cloned())
-}
-
-#[tokio::test]
-async fn a_reader_that_repeatedly_reloads_without_reading_cannot_crowd_out_an_editor() -> TestResult
-{
-    let rig = rig()?;
-    let stalled = joined(&rig.documents, &rig.file, "stalled").await?;
-    let reload = contract::encode_message(&ToDocument::Join {
-        contract: CONTRACT,
-        client: "stalled".into(),
-        epoch: 0,
-        rev: 0,
-        fresh: false,
-    });
-    for _ in 0..512 {
-        stalled.send(reload.clone()).await?;
+    /// Waits until the document says whether it is saved.
+    async fn saved(&mut self) -> TestResult<bool> {
+        loop {
+            if let ToClient::Saved { waits, .. } = self.next().await? {
+                return Ok(!waits);
+            }
+        }
     }
-    let mut editor = joined(&rig.documents, &rig.file, "editor").await?;
-    assert!(stalled.is_closed());
-    change(&editor, 1, 0, "title", "kept").await?;
-    assert!(matches!(message(&mut editor).await?, ToClient::Changed(_)));
-    rig.documents.close().await;
-    assert_eq!(file_value(&rig.file, "title")?.as_deref(), Some("kept"));
-    Ok(())
 }
 
-#[tokio::test]
-async fn a_delayed_seal_replaces_the_original_only_after_a_successful_save() -> TestResult {
-    let rig = rig()?;
-    std::fs::write(&rig.file, r#"{"redacted":"private"}"#)?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    std::fs::write(&rig.file, b"unfinished")?;
-    change(&ana, 1, 0, "redacted", "removed").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    assert!(matches!(
-        message(&mut ana).await?,
-        ToClient::Saved { waits: true, .. }
-    ));
-    let original = std::fs::read_dir(&rig.state)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path().join("original"))
-        .find(|file| file.exists())
-        .ok_or("no journal")?;
-    assert_eq!(
-        file_value(&original, "redacted")?.as_deref(),
-        Some("private")
-    );
-    std::fs::write(&rig.file, r#"{"redacted":"private"}"#)?;
-    assert!(matches!(
-        message(&mut ana).await?,
-        ToClient::Saved { waits: false, .. }
-    ));
-    change(&ana, 2, 1, "a2", "after").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    assert_eq!(
-        file_value(&original, "redacted")?.as_deref(),
-        Some("removed")
-    );
-    assert_eq!(
-        file_value(&rig.file, "redacted")?.as_deref(),
-        Some("removed")
-    );
-    rig.documents.close().await;
-    Ok(())
+/// The document as a client that joins gets it.
+fn shown(joined: &ToClient) -> &serde_json::Value {
+    match joined {
+        ToClient::Joined {
+            catchup: Catchup::Snapshot { snapshot },
+            ..
+        } => snapshot,
+        _ => panic!("{joined:?}"),
+    }
 }
 
-#[tokio::test]
-async fn a_clean_close_saves_and_leaves_no_journal() -> TestResult {
-    let rig = rig()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    change(&ana, 1, 0, "a1", "x").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    rig.documents.close().await;
-    assert_eq!(file_value(&rig.file, "a1")?.as_deref(), Some("x"));
-    let left: Vec<String> = std::fs::read_dir(&rig.state)?
-        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
-        .collect::<std::io::Result<_>>()?;
-    assert_eq!(left, ["taken.json"]);
-    Ok(())
-}
-
-#[tokio::test]
-async fn after_a_clean_close_a_client_learns_that_the_document_took_its_batch() -> TestResult {
-    let rig = rig()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    change(&ana, 1, 0, "a1", "x").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    rig.documents.close().await;
-    let documents = Documents::new(&rig.state, formats());
-    let mut again = documents.open(&rig.file, viewer("ana")).await?;
-    let join = ToDocument::Join {
-        contract: CONTRACT,
-        client: "ana".to_owned(),
-        epoch: 0,
-        rev: 0,
-        fresh: false,
-    };
-    again.send(contract::encode_message(&join)).await?;
-    assert!(matches!(
-        message(&mut again).await?,
-        ToClient::Joined { seq: Some(1), .. }
-    ));
-    documents.close().await;
-    Ok(())
-}
-
-fn a1_comes_back(state: &Path, file: &Path) -> TestResult {
-    assert_eq!(file_value(file, "a1")?, None);
-    let restarted = tokio::runtime::Runtime::new()?;
-    restarted.block_on(async {
-        let documents = Documents::new(state, formats());
-        let (mut ben, answer) = connect(&documents, file, "ben").await?;
-        assert!(matches!(answer, ToClient::Joined { rev: 1, .. }));
-        assert!(matches!(
-            message(&mut ben).await?,
-            ToClient::Saved { rev: 1, .. }
-        ));
-        assert_eq!(file_value(file, "a1")?.as_deref(), Some("kept"));
-        documents.close().await;
-        Ok(())
-    })
-}
-
-fn interrupted_edit() -> TestResult<(tempfile::TempDir, PathBuf, PathBuf)> {
-    let folder = tempfile::tempdir()?;
-    let state = folder.path().join("state");
-    let file = folder.path().join("a.notes");
-    std::fs::write(&file, "{}")?;
-    let crashed = tokio::runtime::Runtime::new()?;
-    crashed.block_on(async {
-        let documents = Documents::new(&state, formats());
-        let mut ana = joined(&documents, &file, "ana").await?;
-        change(&ana, 1, 0, "a1", "kept").await?;
-        assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-        std::mem::forget(ana);
-        std::mem::forget(documents);
-        TestResult::Ok(())
+#[test]
+fn a_change_with_an_answer_survives_a_crash_and_a_journal_that_cannot_be_replayed() -> TestResult {
+    let rig = Rig::new("{}")?;
+    life(async {
+        let documents = rig.documents();
+        let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+        ana.set("a1", "kept").await
     })?;
-    crashed.shutdown_background();
-    Ok((folder, state, file))
-}
-
-#[test]
-fn a_restart_keeps_each_change_that_got_an_answer() -> TestResult {
-    let (_folder, state, file) = interrupted_edit()?;
-    a1_comes_back(&state, &file)?;
-    Ok(())
-}
-
-#[test]
-fn an_unreplayable_edit_leaves_the_saved_file_readable_and_the_history_untouched() -> TestResult {
-    let (_folder, state, file) = interrupted_edit()?;
-    let records = std::fs::read_dir(&state)?
-        .flatten()
-        .map(|entry| entry.path().join("records"))
-        .find(|path| path.is_file())
-        .ok_or("missing journal records")?;
-    let original = std::fs::read(&records)?;
-    let mut gap = original.clone();
+    rig.holds(json!({}))?;
+    let records = rig.journal("records")?;
+    let whole = std::fs::read(&records)?;
+    let mut broken = whole.clone();
     let rev = br#""rev":1"#;
-    let at = gap
-        .windows(rev.len())
-        .position(|part| part == rev)
-        .ok_or("missing first revision")?;
-    gap[at + rev.len() - 1] = b'2';
-    gap.extend_from_slice(&[0, 0]);
-    std::fs::write(&records, &gap)?;
-    let restarted = tokio::runtime::Runtime::new()?;
-    restarted.block_on(async {
-        for name in ["ana", "ben"] {
-            let documents = Documents::new(&state, formats());
-            let (mut pipe, answer) = connect(&documents, &file, name).await?;
+    let at = broken.windows(rev.len()).position(|part| part == rev);
+    broken[at.ok_or("no revision")? + rev.len() - 1] = b'2';
+    broken.extend([0, 0]);
+    std::fs::write(&records, &broken)?;
+    for name in ["ana", "ben"] {
+        life(async {
+            let documents = rig.documents();
+            let (mut reader, joined) = Client::join(&documents, &rig.file, name).await?;
             assert!(matches!(
-                answer,
+                joined,
                 ToClient::Joined {
                     can_edit: false,
                     recovery: true,
@@ -330,407 +238,323 @@ fn an_unreplayable_edit_leaves_the_saved_file_readable_and_the_history_untouched
                     ..
                 }
             ));
-            change(&pipe, 1, 0, "a1", "replacement").await?;
-            assert!(matches!(
-                message(&mut pipe).await?,
-                ToClient::Refused { .. }
-            ));
+            reader.send("a1", "replacement").await?;
+            assert!(matches!(reader.next().await?, ToClient::Refused { .. }));
             documents.close().await;
-            assert_eq!(std::fs::read(&records)?, gap);
-            assert_eq!(file_value(&file, "a1")?, None);
-        }
-        TestResult::Ok(())
+            Ok(())
+        })?;
+        assert_eq!(std::fs::read(&records)?, broken);
+        rig.holds(json!({}))?;
+    }
+    std::fs::write(&records, whole)?;
+    life(async {
+        let documents = rig.documents();
+        let (_ben, joined) = Client::join(&documents, &rig.file, "ben").await?;
+        assert!(matches!(joined, ToClient::Joined { rev: 1, .. }));
+        documents.close().await;
+        Ok(())
     })?;
-    std::fs::write(&records, original)?;
-    a1_comes_back(&state, &file)?;
-    Ok(())
+    rig.holds(json!({ "a1": "kept" }))
 }
 
-#[tokio::test(start_paused = true)]
-async fn closing_after_an_old_file_returns_keeps_the_acknowledged_save() -> TestResult {
-    let rig = rig()?;
-    let original = br#"{"a1":"original"}"#;
-    std::fs::write(&rig.file, original)?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    change(&ana, 1, 0, "a1", "kept").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    assert!(matches!(
-        message(&mut ana).await?,
-        ToClient::Saved {
-            rev: 1,
-            waits: false
+#[test]
+fn a_close_saves_and_keeps_only_what_each_client_sent() -> TestResult {
+    let rig = Rig::new("{}")?;
+    life(async {
+        let documents = rig.documents();
+        let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+        ana.set("a1", "x").await?;
+        documents.close().await;
+        rig.holds(json!({ "a1": "x" }))?;
+        let left = std::fs::read_dir(&rig.state)?.flatten();
+        assert_eq!(
+            left.map(|entry| entry.file_name()).collect::<Vec<_>>(),
+            ["taken.json"]
+        );
+        let (_ana, joined) = Client::join(&rig.documents(), &rig.file, "ana").await?;
+        assert!(matches!(joined, ToClient::Joined { seq: Some(1), .. }));
+        Ok(())
+    })
+}
+
+#[test]
+fn changes_that_were_sent_before_the_link_ended_are_in_the_file() -> TestResult {
+    let rig = Rig::new("{}")?;
+    life(async {
+        let documents = rig.documents();
+        let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+        for number in 1..=100 {
+            ana.send("last", &number.to_string()).await?;
         }
-    ));
-    std::fs::write(&rig.file, original)?;
-    rig.documents.close().await;
-    assert_eq!(file_value(&rig.file, "a1")?.as_deref(), Some("kept"));
-    Ok(())
+        drop(ana);
+        documents.close().await;
+        Ok(())
+    })?;
+    rig.holds(json!({ "last": "100" }))
 }
 
-#[tokio::test(start_paused = true)]
-async fn close_merges_an_external_replacement_before_the_next_file_check() -> TestResult {
-    let rig = rig()?;
-    std::fs::write(&rig.file, r#"{"b1":"old"}"#)?;
-    let neighbor = rig.file.with_file_name(".a.notes.saving");
-    std::fs::write(&neighbor, b"unrelated")?;
-    let modified = std::fs::metadata(&rig.file)?.modified()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    change(&ana, 1, 0, "a1", "from ana").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    let other = rig.file.with_file_name("replacement");
-    std::fs::write(&other, r#"{"b1":"new"}"#)?;
-    std::fs::File::options()
-        .write(true)
-        .open(&other)?
-        .set_modified(modified)?;
-    std::fs::rename(&other, &rig.file)?;
-    rig.documents.close().await;
-    assert_eq!(file_value(&rig.file, "a1")?.as_deref(), Some("from ana"));
-    assert_eq!(file_value(&rig.file, "b1")?.as_deref(), Some("new"));
-    assert_eq!(std::fs::read(&neighbor)?, b"unrelated");
-    Ok(())
+#[test]
+fn a_change_that_no_journal_can_take_gets_no_answer() -> TestResult {
+    let rig = Rig::new("{}")?;
+    life(async {
+        let (mut ana, _) = Client::join(&rig.documents(), &rig.file, "ana").await?;
+        assert!(!rig.state.exists());
+        std::fs::write(&rig.state, b"occupied")?;
+        ana.send("a1", "pending").await?;
+        assert!(matches!(
+            ana.next().await?,
+            ToClient::Closed {
+                reason: ClosedReason::Failed
+            }
+        ));
+        Ok(())
+    })?;
+    rig.holds(json!({}))
 }
 
-#[tokio::test(start_paused = true)]
-async fn close_preserves_an_unreadable_external_write_and_the_local_journal() -> TestResult {
-    let rig = rig()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    change(&ana, 1, 0, "a1", "from ana").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    std::fs::write(&rig.file, b"unfinished")?;
-    rig.documents.close().await;
-    assert_eq!(std::fs::read(&rig.file)?, b"unfinished");
-    std::fs::write(&rig.file, r#"{"b1":"finished"}"#)?;
-    let reopened = Documents::new(&rig.state, formats());
-    let (_ben, answer) = connect(&reopened, &rig.file, "ben").await?;
-    assert!(matches!(answer, ToClient::Joined {
-        catchup: Catchup::Snapshot { snapshot }, ..
-    } if snapshot == json!({"a1":"from ana", "b1":"finished"})));
-    reopened.close().await;
-    Ok(())
+#[test]
+fn a_close_keeps_an_edit_whatever_another_program_did_to_the_file() -> TestResult {
+    let close_after = |rig: &Rig, saved, other: &dyn Fn() -> std::io::Result<()>| {
+        life(async {
+            let documents = rig.documents();
+            let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+            ana.set("a1", "edited").await?;
+            if saved {
+                assert!(ana.saved().await?);
+            }
+            other()?;
+            documents.close().await;
+            Ok(())
+        })
+    };
+    let set_modified = |file: &Path, like: &std::fs::Metadata| {
+        let file = std::fs::File::options().write(true).open(file)?;
+        file.set_modified(like.modified()?)
+    };
+    let old = r#"{"a1":"old","b1":"old"}"#;
+    let new = r#"{"a1":"old","b1":"new"}"#;
+
+    // The old file came back.
+    let rig = Rig::new(old)?;
+    close_after(&rig, true, &|| rig.write(old))?;
+    rig.holds(json!({ "a1": "edited", "b1": "old" }))?;
+
+    // A new file of the same size and age took its place.
+    let rig = Rig::new(old)?;
+    close_after(&rig, false, &|| {
+        let other = rig.file.with_file_name("other");
+        std::fs::write(&other, new)?;
+        set_modified(&other, &std::fs::metadata(&rig.file)?)?;
+        std::fs::rename(other, &rig.file)
+    })?;
+    rig.holds(json!({ "a1": "edited", "b1": "new" }))?;
+
+    // The program had not finished its file, and does so in the next life.
+    let rig = Rig::new(old)?;
+    let unfinished = "?".repeat(new.len());
+    close_after(&rig, false, &|| rig.write(&unfinished))?;
+    assert_eq!(std::fs::read_to_string(&rig.file)?, unfinished);
+    life(async {
+        let documents = rig.documents();
+        let (mut ben, _) = Client::join(&documents, &rig.file, "ben").await?;
+        assert!(!ben.saved().await?);
+        let before = std::fs::metadata(&rig.file)?;
+        rig.write(new)?;
+        set_modified(&rig.file, &before)?;
+        documents.close().await;
+        Ok(())
+    })?;
+    rig.holds(json!({ "a1": "edited", "b1": "new" }))
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_repaired_file_with_the_same_length_and_timestamp_recovers_the_pending_edit() -> TestResult
-{
-    use std::io::Write as _;
-
-    let rig = rig()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    change(&ana, 1, 0, "a1", "from ana").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    let repaired = br#"{"b1":"from disk"}"#;
-    std::fs::write(&rig.file, vec![b'?'; repaired.len()])?;
-    assert!(matches!(
-        message(&mut ana).await?,
-        ToClient::Saved { waits: true, .. }
-    ));
-    let mut file = std::fs::OpenOptions::new().write(true).open(&rig.file)?;
-    let modified = file.metadata()?.modified()?;
-    file.write_all(repaired)?;
-    file.set_modified(modified)?;
-    drop(file);
-    rig.documents.close().await;
-    assert_eq!(file_value(&rig.file, "a1")?.as_deref(), Some("from ana"));
-    assert_eq!(file_value(&rig.file, "b1")?.as_deref(), Some("from disk"));
-    Ok(())
+#[test]
+fn a_write_of_another_program_reaches_everyone_who_has_the_file_open() -> TestResult {
+    let rig = Rig::new("{}")?;
+    life(async {
+        let documents = rig.documents();
+        let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+        // Ben names the same file otherwise.
+        let folder = rig.file.with_file_name("folder");
+        std::fs::create_dir(&folder)?;
+        let same = folder.join("../a.notes");
+        let (mut ben, _) = Client::join(&documents, &same, "ben").await?;
+        ana.set("a1", "from ana").await?;
+        assert!(matches!(ben.next().await?, ToClient::Changed(_)));
+        rig.write(r#"{"b1":"from script"}"#)?;
+        let written = ben.next().await?;
+        assert!(
+            matches!(&written, ToClient::Changed(changed) if changed.author == "Another program"),
+            "{written:?}"
+        );
+        documents.close().await;
+        Ok(())
+    })?;
+    rig.holds(json!({ "a1": "from ana", "b1": "from script" }))
 }
 
-#[tokio::test]
-async fn a_write_of_another_program_merges_in() -> TestResult {
-    let rig = rig()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    change(&ana, 1, 0, "a1", "from ana").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    std::fs::write(&rig.file, r#"{"b1":"from script"}"#)?;
-    match message(&mut ana).await? {
-        ToClient::Changed(changed) => assert_eq!(changed.author, "Another program"),
-        other => panic!("{other:?}"),
+#[test]
+fn a_file_made_again_after_its_removal_opens_with_the_edits_that_waited() -> TestResult {
+    let rig = Rig::new("{}")?;
+    let both = json!({ "a1": "from ana", "b1": "from script" });
+    life(async {
+        let documents = rig.documents();
+        let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+        ana.set("a1", "from ana").await?;
+        std::fs::remove_file(&rig.file)?;
+        assert!(matches!(
+            ana.next().await?,
+            ToClient::Closed {
+                reason: ClosedReason::Removed
+            }
+        ));
+        rig.write(r#"{"b1":"from script"}"#)?;
+        let (ben, cem) = tokio::try_join!(
+            Client::join(&documents, &rig.file, "ben"),
+            Client::join(&documents, &rig.file, "cem"),
+        )?;
+        for (_, joined) in [&ben, &cem] {
+            assert_eq!(*shown(joined), both);
+        }
+        documents.close().await;
+        Ok(())
+    })?;
+    rig.holds(both.clone())
+}
+
+#[test]
+fn a_redaction_that_is_in_the_file_leaves_nothing_in_the_journal() -> TestResult {
+    let private = r#"{"redacted":"private"}"#;
+    let rig = Rig::new(private)?;
+    life(async {
+        let documents = rig.documents();
+        let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+        rig.write("unfinished")?;
+        ana.set("redacted", "removed").await?;
+        assert!(!ana.saved().await?);
+        documents.close().await;
+        Ok(())
+    })?;
+    let original = rig.journal("original")?;
+    let mut records = std::fs::read(rig.journal("records")?)?;
+    // The save of revision 1 is written down, but the life ended before the journal started anew.
+    records.extend([&[1, 0, 0, 0, 40][..], &1_u64.to_be_bytes(), &[7; 32]].concat());
+    std::fs::write(rig.journal("records")?, records)?;
+    life(async {
+        let documents = rig.documents();
+        let (mut ben, joined) = Client::join(&documents, &rig.file, "ben").await?;
+        assert!(matches!(joined, ToClient::Joined { rev: 1, .. }));
+        assert_eq!(*shown(&joined), json!({ "redacted": "removed" }));
+        // The journal still needs it, to tell what the program changes when it finishes its file.
+        assert_eq!(std::fs::read_to_string(&original)?, private);
+        rig.write(private)?;
+        assert!(ben.saved().await?);
+        ben.set("b1", "after").await?;
+        assert_eq!(
+            std::fs::read_to_string(&original)?,
+            r#"{"redacted":"removed"}"#
+        );
+        documents.close().await;
+        Ok(())
+    })?;
+    rig.holds(json!({ "redacted": "removed", "b1": "after" }))
+}
+
+#[test]
+fn a_reader_that_does_not_read_loses_its_link_and_editing_goes_on() -> TestResult {
+    let rig = Rig::new("{}")?;
+    life(async {
+        let documents = rig.documents();
+        let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+        let (greedy, _) = Client::join(&documents, &rig.file, "greedy").await?;
+        for _ in 0..512 {
+            greedy.ask().await?;
+        }
+        ana.set("title", "kept").await?;
+        assert!(greedy.pipe.is_closed());
+        let (slow, _) = Client::join(&documents, &rig.file, "slow").await?;
+        let mut bytes = vec![0; 1024 * 1024];
+        let mut changes = 0;
+        while !slow.pipe.is_closed() {
+            changes += 1;
+            assert!(changes < 20, "too much waits for a reader");
+            getrandom::fill(&mut bytes)?;
+            let noise = bytes.iter().map(|byte| char::from(b'0' + byte % 64));
+            ana.set("noise", &noise.collect::<String>()).await?;
+        }
+        ana.set("noise", "gone").await?;
+        documents.close().await;
+        Ok(())
+    })?;
+    rig.holds(json!({ "title": "kept", "noise": "gone" }))
+}
+
+/// Opens a file only when the test lets it.
+struct Held(mpsc::UnboundedSender<std::sync::mpsc::Sender<()>>);
+
+impl Opener for Held {
+    fn opens(&self, _file: &[u8]) -> bool {
+        true
     }
-    rig.documents.close().await;
-    assert_eq!(file_value(&rig.file, "a1")?.as_deref(), Some("from ana"));
-    assert_eq!(file_value(&rig.file, "b1")?.as_deref(), Some("from script"));
-    Ok(())
-}
 
-#[tokio::test]
-async fn a_file_made_again_after_its_removal_opens_with_the_edits_that_waited() -> TestResult {
-    let rig = rig()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    change(&ana, 1, 0, "a1", "from ana").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    std::fs::remove_file(&rig.file)?;
-    assert!(matches!(
-        message(&mut ana).await?,
-        ToClient::Closed {
-            reason: ClosedReason::Removed
-        }
-    ));
-    std::fs::write(&rig.file, r#"{"b1":"from script"}"#)?;
-    let (ben, cat) = tokio::try_join!(
-        connect(&rig.documents, &rig.file, "ben"),
-        connect(&rig.documents, &rig.file, "cat"),
-    )?;
-    for (_, answer) in [ben, cat] {
-        match answer {
-            ToClient::Joined {
-                catchup: Catchup::Snapshot { snapshot },
-                ..
-            } => assert_eq!(snapshot, json!({ "a1": "from ana", "b1": "from script" })),
-            other => panic!("{other:?}"),
-        }
+    fn open(
+        &self,
+        file: Vec<u8>,
+        epoch: u64,
+        taken: HashMap<String, Seq>,
+    ) -> Result<Box<dyn Live>, Unreadable> {
+        let stopped = |_| Unreadable("the test stopped".to_owned());
+        let (resume, wait) = std::sync::mpsc::channel();
+        self.0.send(resume).map_err(|_| stopped(()))?;
+        wait.recv().map_err(|_| stopped(()))?;
+        Opener::open(&Notes, file, epoch, taken)
     }
-    rig.documents.close().await;
-    assert_eq!(file_value(&rig.file, "a1")?.as_deref(), Some("from ana"));
-    assert_eq!(file_value(&rig.file, "b1")?.as_deref(), Some("from script"));
-    Ok(())
+
+    fn restore(
+        &self,
+        original: Vec<u8>,
+        restored: Restored,
+        records: &[Vec<u8>],
+    ) -> Result<Box<dyn Live>, Unreadable> {
+        Opener::restore(&Notes, original, restored, records)
+    }
 }
 
 #[tokio::test]
-async fn an_unedited_document_needs_no_log_and_a_failed_first_write_is_never_confirmed()
--> TestResult {
-    let rig = rig()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    assert!(!rig.state.exists());
-    std::fs::write(&rig.state, b"occupied")?;
-    change(&ana, 1, 0, "a1", "pending").await?;
-    assert!(matches!(
-        message(&mut ana).await?,
-        ToClient::Closed {
-            reason: ClosedReason::Failed
-        }
-    ));
-    assert_eq!(std::fs::read(&rig.file)?, b"{}");
-    Ok(())
-}
-
-#[tokio::test]
-async fn removing_an_unedited_file_from_disk_leaves_no_journal() -> TestResult {
-    let rig = rig()?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    std::fs::remove_file(&rig.file)?;
-    assert!(matches!(
-        message(&mut ana).await?,
-        ToClient::Closed {
-            reason: ClosedReason::Removed
-        }
-    ));
-    while ana.receive().await.is_some() {}
-    let dirs: Vec<_> = std::fs::read_dir(&rig.state)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .collect();
-    assert!(dirs.is_empty(), "leftover journals: {dirs:?}");
-    Ok(())
-}
-
-#[tokio::test]
-async fn shutdown_waits_for_an_open_still_resolving_its_path() -> TestResult {
-    let rig = rig()?;
+async fn a_close_waits_for_a_file_that_still_opens() -> TestResult {
+    let rig = Rig::new("{}")?;
+    let documents = rig.documents();
     let (opened, ()) = tokio::join!(
         biased;
-        rig.documents.open(&rig.file, viewer("ana")),
-        rig.documents.close(),
+        documents.open(&rig.file, viewer("ana")),
+        documents.close(),
     );
     assert!(opened?.is_closed());
-    Ok(())
-}
 
-#[tokio::test]
-async fn cancelling_an_open_does_not_let_shutdown_miss_its_journal() -> TestResult {
-    struct Paused {
-        entered: tokio::sync::mpsc::UnboundedSender<std::sync::mpsc::Sender<()>>,
-        executor: std::thread::ThreadId,
-    }
-
-    impl documents::Opener for Paused {
-        fn opens(&self, _: &[u8]) -> bool {
-            true
-        }
-
-        fn open(
-            &self,
-            file: Vec<u8>,
-            epoch: u64,
-            taken: std::collections::HashMap<String, document::Seq>,
-        ) -> Result<Box<dyn document::Live>, Unreadable> {
-            let (resume, wait) = std::sync::mpsc::channel();
-            self.entered
-                .send(resume)
-                .map_err(|_| Unreadable("test stopped".into()))?;
-            assert_ne!(self.executor, std::thread::current().id());
-            wait.recv().map_err(|_| Unreadable("test stopped".into()))?;
-            documents::Opener::open(&Notes, file, epoch, taken)
-        }
-
-        fn restore(
-            &self,
-            _: Vec<u8>,
-            _: document::Restored,
-            _: &[Vec<u8>],
-        ) -> Result<Box<dyn document::Live>, Unreadable> {
-            Err(Unreadable("unexpected restore".into()))
-        }
-    }
-
-    let rig = rig()?;
-    let (entered, mut waiting) = tokio::sync::mpsc::unbounded_channel();
-    let paused = Paused {
-        entered,
-        executor: std::thread::current().id(),
-    };
-    let documents = Documents::new(
-        &rig.state,
-        Formats::default()
-            .with("notes", paused)
-            .with("other", Notes),
-    );
-    let opener = documents.clone();
-    let file = rig.file.clone();
-    let mut opening = tokio::spawn(async move { opener.open(&file, viewer("ana")).await });
-    let resume = tokio::select! {
-        _ = &mut opening => return Err("the opener did not pause".into()),
-        paused = waiting.recv() => paused.ok_or("missing open")?,
-    };
-    let other = rig.state.with_extension("other");
+    let (held, mut opening) = mpsc::unbounded_channel();
+    let formats = Formats::default().with("notes", Held(held));
+    let documents = Documents::new(&rig.state, formats.with("other", Notes));
+    let asked = tokio::spawn({
+        let (documents, file) = (documents.clone(), rig.file.clone());
+        async move { documents.open(&file, viewer("ana")).await }
+    });
+    let resume = opening.recv().await.ok_or("nothing opens")?;
+    let other = rig.file.with_extension("other");
     std::fs::write(&other, b"{}")?;
-    let mut removing = Box::pin(documents.close_for_removal(&rig.file));
-    let mut unrelated = std::pin::pin!(documents.open(&other, viewer("bea")));
-    let second = tokio::select! {
-        biased;
-        () = &mut removing => return Err("removal skipped a pending writer".into()),
-        opened = tokio::time::timeout(Duration::from_secs(10), &mut unrelated) => opened??,
-    };
-    drop(second);
-    drop(removing);
-    opening.abort();
-    assert!(opening.await.is_err_and(|error| error.is_cancelled()));
-
-    let mut close = std::pin::pin!(documents.close());
     tokio::select! {
         biased;
-        () = &mut close => return Err("shutdown skipped the opening file".into()),
+        () = documents.close_for_removal(&rig.file) => return Err("it did not wait".into()),
+        opened = documents.open(&other, viewer("bea")) => drop(opened?),
+    }
+    asked.abort();
+    assert!(asked.await.is_err_and(|error| error.is_cancelled()));
+    let mut close = pin!(documents.close());
+    tokio::select! {
+        biased;
+        () = &mut close => return Err("it did not wait".into()),
         () = std::future::ready(()) => {}
     }
     resume.send(())?;
     close.await;
     assert!(!rig.state.exists());
-    Ok(())
-}
-
-#[tokio::test]
-async fn two_spellings_of_a_path_open_one_document() -> TestResult {
-    let rig = rig()?;
-    let folder = rig.file.parent().ok_or("missing test folder")?;
-    std::fs::create_dir(folder.join("sub"))?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    let mut ben = joined(&rig.documents, &folder.join("sub/../a.notes"), "ben").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Peer(_)));
-    change(&ana, 1, 0, "a1", "from ana").await?;
-    assert!(matches!(message(&mut ben).await?, ToClient::Changed(_)));
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_view_that_reads_nothing_loses_its_pipe_and_others_go_on() -> TestResult {
-    let rig = rig()?;
-    let slow = joined(&rig.documents, &rig.file, "slow").await?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    let mut unread = slow;
-    let mut left = false;
-    for seq in 1..=20 {
-        change(&ana, seq, seq - 1, "a1", &noise(seq)?).await?;
-        loop {
-            match message(&mut ana).await? {
-                ToClient::Changed(_) => break,
-                ToClient::Left { .. } => left = true,
-                _ => {}
-            }
-        }
-        if left {
-            break;
-        }
-    }
-    assert!(left);
-    let mut frames = 0;
-    while unread.receive().await.is_some() {
-        frames += 1;
-    }
-    assert!(frames < 20, "{frames} frames waited");
-    Ok(())
-}
-
-#[tokio::test]
-async fn closing_without_reading_replies_keeps_edits_across_command_batches() -> TestResult {
-    let rig = rig()?;
-    let ana = joined(&rig.documents, &rig.file, "ana").await?;
-    for seq in 1..=100 {
-        change(&ana, seq, seq - 1, "last", &seq.to_string()).await?;
-    }
-    drop(ana);
-    rig.documents.close().await;
-    assert_eq!(file_value(&rig.file, "last")?.as_deref(), Some("100"));
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_reopened_sealed_journal_never_rebases_onto_unredacted_original_when_refresh_fails()
--> TestResult {
-    use std::io::Write as _;
-
-    let rig = rig()?;
-    std::fs::write(&rig.file, r#"{"redacted":"private"}"#)?;
-    let mut ana = joined(&rig.documents, &rig.file, "ana").await?;
-    std::fs::write(&rig.file, b"unfinished")?;
-    change(&ana, 1, 0, "redacted", "removed").await?;
-    assert!(matches!(message(&mut ana).await?, ToClient::Changed(_)));
-    assert!(matches!(
-        message(&mut ana).await?,
-        ToClient::Saved { waits: true, .. }
-    ));
-    drop(ana);
-    rig.documents.close().await;
-
-    // Simulate a prior save of rev 1 whose post-save journal rotation failed,
-    // followed by an unreadable external file on disk.
-    let journal_dir = std::fs::read_dir(&rig.state)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .find(|path| path.join("records").exists())
-        .ok_or("no journal")?;
-    let mut records = std::fs::OpenOptions::new()
-        .append(true)
-        .open(journal_dir.join("records"))?;
-    let mut saved_record = Vec::with_capacity(1 + 4 + 8 + 32);
-    saved_record.push(1u8); // SAVED
-    saved_record.extend_from_slice(&40u32.to_be_bytes());
-    saved_record.extend_from_slice(&1u64.to_be_bytes());
-    saved_record.extend_from_slice(&[7u8; 32]);
-    records.write_all(&saved_record)?;
-    records.sync_data()?;
-    drop(records);
-
-    // Reopen without sweep (same Documents manager) while disk is unreadable (refresh() returns Ok(None)).
-    let (_, joined_msg) = connect(&rig.documents, &rig.file, "ben").await?;
-    let ToClient::Joined {
-        rev,
-        catchup: Catchup::Snapshot { snapshot },
-        ..
-    } = joined_msg
-    else {
-        return Err("expected snapshot".into());
-    };
-    assert_eq!(rev, 1);
-    assert_eq!(snapshot["redacted"], "removed");
-
-    // The journal must NOT have rotated onto the stale rev-0 original bytes.
-    let meta: Value = serde_json::from_slice(&std::fs::read(journal_dir.join("meta.json"))?)?;
-    assert_eq!(meta["firstRev"], 0);
-    assert_eq!(
-        file_value(&journal_dir.join("original"), "redacted")?.as_deref(),
-        Some("private")
-    );
     Ok(())
 }

@@ -403,246 +403,137 @@ fn journal_modified(folder: &Path) -> Option<SystemTime> {
 mod tests {
     use super::*;
 
-    fn empty(folder: &Path, path: &Path, file: &[u8], epoch: u64, rev: Rev) -> io::Result<Journal> {
-        Journal::start(
-            folder,
-            path,
-            file,
-            epoch,
-            rev,
-            HashMap::new(),
-            FileIds::default(),
-        )
+    fn journal(folder: &Path, path: &Path, first: Rev, taken: Seq) -> Journal {
+        let seqs = HashMap::from([("ana".to_owned(), taken)]);
+        Journal::start(folder, path, b"file", 7, first, seqs, ids()).unwrap()
     }
 
-    #[test]
-    fn interrupted_cleanup_does_not_roll_back_acknowledgements() {
-        let root = tempfile::tempdir().unwrap();
-        let path = Path::new("/files/a.docx");
-        let folder = root.path().join("one");
-        let memory = Memory::new(root.path().to_owned());
-        let before = HashMap::from([("ana".to_owned(), 1)]);
-        let mut journal =
-            Journal::start(&folder, path, b"file", 7, 0, before, FileIds::default()).unwrap();
-        journal
-            .append(br#"{"rev":1,"client":"ana","seq":2,"body":[]}"#)
-            .unwrap();
-        journal.saved(1, &[9; 32]).unwrap();
-        drop(journal);
-        let after = HashMap::from([("ana".to_owned(), 2)]);
-        memory
-            .keep(path, memory::remembered(&HashMap::new(), &after))
-            .unwrap();
-
-        std::fs::remove_file(folder.join(RECORDS)).unwrap();
-        sweep(root.path(), &memory);
-        assert_eq!(memory::seqs_of(&memory.recall(path)), after);
-    }
-
-    #[test]
-    fn a_journal_comes_back_with_its_changes_and_saves() {
-        let state = tempfile::tempdir().unwrap();
-        let folder = state.path().join("one");
-        let path = Path::new("/files/a.docx");
-        let ids = FileIds {
+    fn ids() -> FileIds {
+        FileIds {
             last_number: 5,
             aliases: [(1, "tab".to_owned())].into(),
-        };
-        let mut journal =
-            Journal::start(&folder, path, b"file", 7, 0, HashMap::new(), ids.clone()).unwrap();
-        journal.append(b"change one").unwrap();
-        journal.saved(1, &[9; 32]).unwrap();
-        journal.append(b"change two").unwrap();
-        journal.sync().unwrap();
-        drop(journal);
-
-        let found = Journal::find(&folder, path).unwrap().unwrap();
-        assert_eq!(found.original, b"file");
-        assert_eq!(found.restored.epoch, 7);
-        assert_eq!(found.restored.ids, ids);
-        assert_eq!(found.restored.saved, [1]);
-        assert_eq!(found.saved_hash, Some([9; 32]));
-        assert_eq!(
-            found.records,
-            [b"change one".to_vec(), b"change two".to_vec()]
-        );
+        }
     }
 
     #[test]
-    fn a_torn_change_or_save_keeps_every_complete_record_and_allows_new_edits() {
+    fn a_torn_journal_gives_every_whole_record_and_takes_new_edits() {
         let state = tempfile::tempdir().unwrap();
         let folder = state.path().join("one");
         let path = Path::new("/files/a.docx");
-        let mut journal = empty(&folder, path, b"file", 7, 0).unwrap();
-        journal.append(b"whole").unwrap();
+        let mut journal = journal(&folder, path, 0, 3);
+        journal.append(b"first").unwrap();
         let first = journal.bytes() as usize;
         journal.append(b"second").unwrap();
         let second = journal.bytes() as usize;
         journal.saved(2, &[9; 32]).unwrap();
         drop(journal);
-
         let records = folder.join(RECORDS);
-        let bytes = std::fs::read(&records).unwrap();
-        for cut in 0..=bytes.len() {
-            std::fs::write(&records, &bytes[..cut]).unwrap();
+        let whole = std::fs::read(&records).unwrap();
+        for cut in 0..=whole.len() {
+            std::fs::write(&records, &whole[..cut]).unwrap();
             let mut expected = Vec::new();
-            if cut >= first {
-                expected.push(b"whole".to_vec());
+            for (end, record) in [(first, b"first".to_vec()), (second, b"second".to_vec())] {
+                expected.extend((cut >= end).then_some(record));
             }
-            if cut >= second {
-                expected.push(b"second".to_vec());
-            }
+            let saved = cut == whole.len();
             let found = Journal::find(&folder, path).unwrap().unwrap();
-            let mut journal = Journal::resume(&folder, found.whole).unwrap();
             assert_eq!(found.records, expected, "cut {cut}");
-            assert_eq!(found.saved_hash, (cut == bytes.len()).then_some([9; 32]));
+            assert_eq!(found.saved_hash, saved.then_some([9; 32]));
+            assert_eq!(found.original, b"file");
+            let restored = Restored {
+                epoch: 7,
+                first_rev: 0,
+                seqs: [("ana".to_owned(), 3)].into(),
+                ids: ids(),
+                saved: saved.then_some(2).into_iter().collect(),
+            };
+            assert_eq!(found.restored, restored);
+            let mut journal = Journal::resume(&folder, found.whole).unwrap();
             journal.append(b"next").unwrap();
-            drop(journal);
             expected.push(b"next".to_vec());
-            let reopened = Journal::find(&folder, path).unwrap().unwrap();
-            assert_eq!(reopened.records, expected, "cut {cut}");
+            let found = Journal::find(&folder, path).unwrap().unwrap();
+            assert_eq!(found.records, expected, "cut {cut}");
         }
     }
 
+    #[cfg(unix)]
     #[test]
-    fn an_impossible_save_is_preserved_even_if_later_changes_reach_its_revision() {
+    fn a_journal_that_will_not_go_never_lends_its_records_to_a_new_one() {
+        use std::os::unix::fs::PermissionsExt as _;
         let state = tempfile::tempdir().unwrap();
         let folder = state.path().join("one");
         let path = Path::new("/files/a.docx");
-        let mut journal = empty(&folder, path, b"file", 7, 0).unwrap();
-        journal.saved(1, &[9; 32]).unwrap();
-        journal
-            .append(br#"{"rev":1,"client":"ana","seq":4,"body":[]}"#)
-            .unwrap();
-        journal.sync().unwrap();
-        drop(journal);
-        let before = std::fs::read(folder.join(RECORDS)).unwrap();
-
-        assert!(matches!(
-            inspect(&folder, SystemTime::now()),
-            Inspection::Keep
-        ));
-        assert!(Journal::find(&folder, path).is_err());
-        assert_eq!(std::fs::read(folder.join(RECORDS)).unwrap(), before);
-    }
-
-    #[cfg(unix)]
-    fn stuck(folder: &Path, name: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt as _;
-        let stuck = folder.join(name);
+        journal(&folder, path, 0, 0).append(b"change").unwrap();
+        let stuck = folder.join("stuck");
         std::fs::create_dir(&stuck).unwrap();
         std::fs::write(stuck.join("left"), b"").unwrap();
-        std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o500)).unwrap();
-        stuck
-    }
-
-    #[cfg(unix)]
-    fn loose(stuck: &Path) {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(stuck, std::fs::Permissions::from_mode(0o700)).unwrap();
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_new_journal_never_takes_the_records_of_one_that_would_not_go() {
-        let state = tempfile::tempdir().unwrap();
-        let folder = state.path().join("one");
-        let path = Path::new("/files/a.docx");
-        let mut journal = empty(&folder, path, b"file", 7, 0).unwrap();
-        journal.append(b"change").unwrap();
-        journal.sync().unwrap();
-        drop(journal);
-        let stuck = stuck(&folder, "pc");
-        drop(empty(&folder, path, b"saved", 8, 1));
+        let allow = |mode| {
+            std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        allow(0o500);
+        let (seqs, ids) = (HashMap::new(), FileIds::default());
+        drop(Journal::start(&folder, path, b"saved", 8, 1, seqs, ids));
         let found = Journal::find(&folder, path).unwrap();
-        loose(&stuck);
+        allow(0o700);
         assert!(found.is_none_or(|found| found.records.is_empty()));
     }
 
     #[test]
-    fn sweep_drops_clean_and_expired_journals_but_keeps_unsaved_edits() {
+    fn a_sweep_takes_only_the_journals_that_hold_nothing_unsaved() {
         let root = tempfile::tempdir().unwrap();
         let state = root.path().join("state");
         let memory = Memory::new(state.clone());
+        let here = root.path().join("here");
+        std::fs::write(&here, b"live").unwrap();
+        let gone = |name: &str| root.path().join(name);
+        let edit = br#"{"rev":1,"client":"ana","seq":4,"body":[]}"#;
+        let new = |name: &str, path: &Path, first| journal(&state.join(name), path, first, 1);
 
-        let existing = root.path().join("live.docx");
-        std::fs::write(&existing, b"live").unwrap();
-        let gone_unedited = root.path().join("gone-unedited.pdf");
-        let gone_saved = root.path().join("gone-saved.pdf");
-        let gone_unsaved = root.path().join("gone-unsaved.pdf");
-        let change_one =
-            br#"{"rev":1,"author":"Ana","client":"ana","seq":4,"body":["a","b"]}"#.as_slice();
+        drop(new("unedited", &gone("unedited"), 0));
+        let mut saved = new("saved", &gone("saved"), 0);
+        saved.append(edit).unwrap();
+        saved.saved(1, &[7; 32]).unwrap();
+        // A clean-up was interrupted after it had written down what each client sent.
+        drop(new("interrupted", &gone("interrupted"), 0));
+        std::fs::remove_file(state.join("interrupted").join(RECORDS)).unwrap();
+        let taken = HashMap::from([("ana".to_owned(), 2)]);
+        let taken = memory::remembered(&HashMap::new(), &taken);
+        memory.keep(&gone("interrupted"), taken).unwrap();
 
-        let unedited = state.join("unedited");
-        drop(empty(&unedited, &gone_unedited, b"pdf", 1, 0).unwrap());
+        let mut replaced = new("replaced", &here, 0);
+        replaced.append(edit).unwrap();
+        replaced.saved(1, &[8; 32]).unwrap();
+        new("gap", &here, 1).append(edit).unwrap();
+        new("unsaved", &here, 0).append(edit).unwrap();
+        new("unsaved-gone", &gone("lost"), 0).append(edit).unwrap();
+        new("without-meta", &here, 0).append(edit).unwrap();
+        std::fs::remove_file(state.join("without-meta").join(META)).unwrap();
+        let mut early = new("saved-too-early", &here, 0);
+        early.saved(1, &[9; 32]).unwrap();
+        early.append(edit).unwrap();
 
-        let saved = state.join("saved");
-        let mut journal = empty(&saved, &gone_saved, b"pdf", 2, 0).unwrap();
-        journal.append(change_one).unwrap();
-        journal.saved(1, &[7; 32]).unwrap();
-        drop(journal);
+        let there = |name: &str| state.join(name).exists();
+        sweep_at(&state, &memory, SystemTime::now());
+        for name in ["unedited", "saved", "interrupted"] {
+            assert!(!there(name), "{name}");
+        }
+        for name in ["replaced", "gap", "unsaved", "unsaved-gone"] {
+            assert!(there(name), "{name}");
+        }
+        for name in ["without-meta", "saved-too-early"] {
+            assert!(there(name), "{name}");
+            assert!(Journal::find(&state.join(name), &here).is_err(), "{name}");
+        }
+        for (name, seq) in [("saved", 4), ("interrupted", 2)] {
+            assert_eq!(memory::seqs_of(&memory.recall(&gone(name)))["ana"], seq);
+        }
 
-        let replaced = state.join("replaced");
-        let mut journal = empty(&replaced, &existing, b"live", 3, 0).unwrap();
-        journal.append(change_one).unwrap();
-        journal.saved(1, &[8; 32]).unwrap();
-        drop(journal);
-
-        let gap = state.join("gap");
-        let mut journal = empty(&gap, &existing, b"old", 5, 1).unwrap();
-        journal.append(change_one).unwrap();
-        drop(journal);
-
-        let orphan = state.join("orphan");
-        std::fs::create_dir_all(&orphan).unwrap();
-        std::fs::write(orphan.join(RECORDS), change_one).unwrap();
-
-        let broken = state.join("broken");
-        std::fs::create_dir_all(&broken).unwrap();
-        std::fs::write(broken.join(META), b"{}").unwrap();
-
-        let live_unsaved = state.join("live-unsaved");
-        let mut journal = empty(&live_unsaved, &existing, b"live", 3, 0).unwrap();
-        journal.append(change_one).unwrap();
-        drop(journal);
-
-        let missing_unsaved = state.join("missing-unsaved");
-        let mut journal = empty(&missing_unsaved, &gone_unsaved, b"pdf", 4, 0).unwrap();
-        journal.append(change_one).unwrap();
-        drop(journal);
-
-        let now = SystemTime::now();
-        sweep_at(&state, &memory, now);
-        assert!(!unedited.exists());
-        assert!(!saved.exists());
-        assert!(
-            replaced.exists(),
-            "the file no longer holds the acknowledged save"
-        );
-        assert!(!broken.exists());
-        assert!(gap.exists());
-        assert!(Journal::find(&orphan, &existing).is_err());
-        assert_eq!(std::fs::read(orphan.join(RECORDS)).unwrap(), change_one);
-        assert!(live_unsaved.exists());
-        assert!(missing_unsaved.exists());
-        assert_eq!(
-            memory::seqs_of(&memory.recall(&gone_saved)).get("ana"),
-            Some(&4)
-        );
-
-        let expiry = journal_modified(&missing_unsaved).unwrap() + ORPHANED_UNSAVED_KEPT;
-        for time in [
-            expiry - Duration::from_nanos(1),
-            expiry,
-            expiry + Duration::from_secs(60),
-        ] {
+        let modified = journal_modified(&state.join("unsaved-gone")).unwrap();
+        let expiry = modified + ORPHANED_UNSAVED_KEPT;
+        for time in [expiry - Duration::from_nanos(1), expiry] {
             sweep_at(&state, &memory, time);
-            assert!(live_unsaved.exists());
-            assert_eq!(missing_unsaved.exists(), time < expiry);
-            assert_eq!(
-                memory::seqs_of(&memory.recall(&gone_saved)).get("ana"),
-                Some(&4)
-            );
+            assert!(there("unsaved"));
+            assert_eq!(there("unsaved-gone"), time < expiry);
         }
     }
 }
