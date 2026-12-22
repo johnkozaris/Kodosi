@@ -301,8 +301,10 @@ void Workspace::abandonPending(const QString& message)
     }
     if (m_people.reporting())
         apply(lostAnswer(QStringLiteral("friends.report"), m_people.m_reportRequest, message), epoch);
-    if (!m_devices.m_checkRequest.isEmpty())
-        apply(lostAnswer(QStringLiteral("devices.link.check"), m_devices.m_checkRequest, message), epoch);
+    if (m_devices.checking())
+        apply(lostAnswer(QStringLiteral("devices.link.check"), m_devices.m_check.request, message), epoch);
+    else
+        m_devices.dropApproval();
     if (m_devices.m_offerState == QStringLiteral("requesting"))
         apply(lostAnswer(QStringLiteral("devices.link.offer"), {}, message), epoch);
     if (!m_projects.m_repositoryRequest.isEmpty())
@@ -426,7 +428,8 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
             m_account.m_displayName = name;
         m_account.receivePlace(event);
         m_account.m_signInPage.clear();
-        m_devices.m_enrolled = !user.isEmpty() && event.value(QStringLiteral("enrolled")).toBool(true);
+        m_devices.setEnrollment(!user.isEmpty() && event.value(QStringLiteral("enrolled")).toBool(true),
+            m_devices.selfDeviceId());
         if (m_devices.m_enrolled)
             m_devices.m_notice.clear();
         else if (!m_projects.selectedProjectId().isEmpty())
@@ -517,8 +520,8 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
     }
     if (type == QStringLiteral("devices.list")) {
         m_devices.m_devices = list(event, "devices");
-        m_devices.m_selfDeviceId = event.value(QStringLiteral("selfDeviceId")).toString();
-        m_devices.m_enrolled = event.value(QStringLiteral("localDeviceEnrolled")).toBool();
+        m_devices.setEnrollment(event.value(QStringLiteral("localDeviceEnrolled")).toBool(),
+            event.value(QStringLiteral("selfDeviceId")).toString());
         m_devices.m_notice = m_devices.m_enrolled ? QString {} : event.value(QStringLiteral("notice")).toString();
         m_devices.m_pendingReset = event.value(QStringLiteral("reset")).toObject().toVariantMap();
         if (!m_devices.m_enrolled && !m_projects.selectedProjectId().isEmpty())
@@ -583,10 +586,11 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
             m_devices.m_offerQr = event.value(QStringLiteral("qr")).toVariant().toStringList();
         } else if (operation == QStringLiteral("devices.recovery.create"))
             m_devices.m_newRecoveryKey = event.value(QStringLiteral("key")).toString();
-        else if (operation == QStringLiteral("devices.link.check") && !m_devices.m_checkRequest.isEmpty()
-            && event.value(QStringLiteral("requestId")).toString() == m_devices.m_checkRequest)
-            m_devices.m_checkedLabel = event.value(QStringLiteral("deviceLabel")).toString();
-        else
+        else if (operation == QStringLiteral("devices.link.check")) {
+            m_devices.finishCheck(event.value(QStringLiteral("requestId")).toString(),
+                event.value(QStringLiteral("deviceLabel")).toString());
+            return;
+        } else
             return;
         emit m_devices.changed();
         return;
@@ -676,11 +680,10 @@ void Workspace::apply(const QJsonObject& event, std::uint64_t accountEpoch)
         if (event.value(QStringLiteral("operation")).toString() == QStringLiteral("auth.deleteAccount"))
             m_account.endDeletion();
     }
-    if (type == QStringLiteral("devices.error") && !id.isEmpty() && id == m_devices.m_checkRequest) {
-        m_devices.m_checkRequest.clear();
-        m_devices.m_checkedCode.clear();
-        emit m_devices.changed();
-    }
+    if (type == QStringLiteral("devices.error")
+        && event.value(QStringLiteral("operation")).toString() == QStringLiteral("devices.link.check")
+        && !m_devices.finishCheck(id, {}))
+        return;
     if (type == QStringLiteral("devices.error")
         && event.value(QStringLiteral("operation")).toString() == QStringLiteral("devices.link.offer")
         && m_devices.m_offerState == QStringLiteral("requesting")) {

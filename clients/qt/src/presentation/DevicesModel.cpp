@@ -2,6 +2,7 @@
 #include "presentation/Workspace.hpp"
 
 #include <algorithm>
+#include <utility>
 
 #include <QClipboard>
 #include <QDateTime>
@@ -86,30 +87,56 @@ void DevicesModel::testWake(const QString& deviceId)
     m_workspace.sendUntracked(QStringLiteral("power.test"), { { QStringLiteral("deviceId"), deviceId } });
 }
 
-void DevicesModel::approve(const QString& code)
+void DevicesModel::setEnrollment(bool enrolled, const QString& device)
 {
-    if (!m_checkRequest.isEmpty() && m_checkedLabel.isEmpty())
-        return;
-    m_checkedCode = code;
-    m_checkedLabel.clear();
-    m_checkRequest = m_workspace.sendRequest(
+    if (!enrolled || (!m_selfDeviceId.isEmpty() && device != m_selfDeviceId))
+        m_check = {};
+    m_selfDeviceId = device;
+    m_enrolled = enrolled;
+}
+
+bool DevicesModel::approve(const QString& code)
+{
+    if (!m_enrolled || code.isEmpty() || !m_check.code.isEmpty())
+        return false;
+    const auto request = m_workspace.sendRequest(
         QStringLiteral("devices.link.check"), { { QStringLiteral("code"), code } });
+    if (request.isEmpty())
+        return false;
+    m_check = { request, code, {} };
+    emit changed();
+    return true;
+}
+
+bool DevicesModel::finishCheck(const QString& request, const QString& label)
+{
+    if (!checking() || request != m_check.request)
+        return false;
+    if (label.trimmed().isEmpty())
+        m_check = {};
+    else {
+        m_check.request.clear();
+        m_check.label = label;
+    }
+    emit changed();
+    return true;
 }
 
 void DevicesModel::confirmApproval()
 {
-    if (m_checkedCode.isEmpty())
+    if (!m_enrolled || m_check.label.isEmpty())
         return;
+    const auto checked = std::exchange(m_check, {});
     m_workspace.sendUntracked(
-        QStringLiteral("devices.link.approve"), { { QStringLiteral("code"), m_checkedCode } });
-    dropApproval();
+        QStringLiteral("devices.link.approve"), { { QStringLiteral("code"), checked.code } });
+    emit changed();
 }
 
 void DevicesModel::dropApproval()
 {
-    m_checkedCode.clear();
-    m_checkedLabel.clear();
-    m_checkRequest.clear();
+    if (m_check.code.isEmpty())
+        return;
+    m_check = {};
     emit changed();
 }
 
@@ -344,13 +371,9 @@ void DevicesModel::reset()
     m_offerState.clear();
     m_offerQr.clear();
     m_offerDetail.clear();
-    m_checkedCode.clear();
-    m_checkedLabel.clear();
-    m_checkRequest.clear();
     m_newRecoveryKey.clear();
     m_notice.clear();
-    m_selfDeviceId.clear();
-    m_enrolled = false;
+    setEnrollment(false, {});
     m_approvalNoticeDismissed = false;
     emit changed();
 }

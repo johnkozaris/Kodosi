@@ -23,6 +23,8 @@ ColumnLayout {
     spacing: 18
 
     Component.onCompleted: takeCodeFocus()
+    Component.onDestruction: Models.Devices.dropApproval()
+    onVisibleChanged: if (!visible) Models.Devices.dropApproval()
 
     Connections {
         function onFocusesDeviceCodeChanged() {
@@ -182,20 +184,23 @@ ColumnLayout {
                 font.family: "monospace"
                 objectName: "panel.settingsView.code"
                 placeholderText: qsTr("Code")
-                onAccepted: approve.clicked()
+                enabled: !Models.Devices.checking
+                onVisibleChanged: if (!visible) clear()
+                onAccepted: if (approve.enabled) approve.clicked()
             }
             KButton {
                 id: approve
                 Accessible.id: objectName
                 compact: true
                 variant: KButton.Primary
-                enabled: code.text.trim().length > 0
+                enabled: !Models.Devices.checking && code.text.trim().length > 0
+                working: Models.Devices.checking
                 objectName: "panel.settingsView.approve-device"
                 text: qsTr("Approve")
 
                 onClicked: {
-                    Models.Devices.approve(code.text.trim());
-                    code.clear();
+                    if (Models.Devices.approve(code.text.trim()))
+                        code.clear();
                 }
             }
         }
@@ -229,8 +234,6 @@ ColumnLayout {
             } else if (Models.Devices.newRecoveryKey.length === 0 && newRecoveryKey.visible) {
                 newRecoveryKey.close();
             }
-            if (Models.Devices.checkedLabel.length > 0 && !approveChecked.opened)
-                approveChecked.open();
             if (Models.Devices.offerState.length === 0 && offer.opened)
                 offer.close();
         }
@@ -342,8 +345,7 @@ ColumnLayout {
         }
     }
     KDialog {
-        id: approveChecked
-
+        visible: root.visible && Models.Devices.checkedLabel.length > 0
         objectName: "panel.settings.approve.confirmation"
         standardButtons: Dialog.Ok | Dialog.Cancel
         title: qsTr("Approve %1?").arg(Models.Devices.checkedLabel)

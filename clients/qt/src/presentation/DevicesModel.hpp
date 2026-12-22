@@ -31,6 +31,7 @@ class DevicesModel final : public QObject {
     Q_PROPERTY(QVariantMap computerIcons READ computerIcons NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList asleep READ asleep NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList machines READ machines NOTIFY changed FINAL)
+    Q_PROPERTY(bool checking READ checking NOTIFY changed FINAL)
     Q_PROPERTY(QString checkedLabel READ checkedLabel NOTIFY changed FINAL)
     Q_PROPERTY(QVariantMap pendingReset READ pendingReset NOTIFY changed FINAL)
     Q_PROPERTY(QVariantMap waitingReset READ waitingReset NOTIFY changed FINAL)
@@ -60,7 +61,8 @@ public:
     QVariantMap computerIcons() const;
     QVariantList asleep() const;
     QVariantList machines() const;
-    QString checkedLabel() const { return m_checkedLabel; }
+    bool checking() const { return !m_check.request.isEmpty(); }
+    QString checkedLabel() const { return m_check.label; }
     QVariantMap pendingReset() const { return m_pendingReset; }
     QVariantMap waitingReset() const;
     /// The day and time after which the pending reset may go ahead.
@@ -71,7 +73,7 @@ public:
     Q_INVOKABLE void setKeepAwake(const QString& keepAwake, const QString& deviceId = {});
     Q_INVOKABLE void wake(const QString& deviceId);
     Q_INVOKABLE void testWake(const QString& deviceId);
-    Q_INVOKABLE void approve(const QString& code);
+    Q_INVOKABLE bool approve(const QString& code);
     Q_INVOKABLE void confirmApproval();
     Q_INVOKABLE void dropApproval();
     Q_INVOKABLE void requestApproval();
@@ -106,9 +108,12 @@ private:
     QString m_offerState;
     QStringList m_offerQr;
     QString m_offerDetail;
-    QString m_checkedCode;
-    QString m_checkedLabel;
-    QString m_checkRequest;
+    struct Approval {
+        QString request;
+        QString code;
+        QString label;
+    };
+    Approval m_check;
     QString m_notice;
     QString m_selfDeviceId;
     QString m_newRecoveryKey;
@@ -116,6 +121,8 @@ private:
     bool m_approvalNoticeDismissed = false;
     QString m_keepAwake = QStringLiteral("agents");
 
+    bool finishCheck(const QString& request, const QString& label);
+    void setEnrollment(bool enrolled, const QString& device);
     void reset();
 };
 }
