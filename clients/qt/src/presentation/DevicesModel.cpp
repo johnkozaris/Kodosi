@@ -1,5 +1,4 @@
 #include "presentation/DevicesModel.hpp"
-#include "platform/ClipboardPrivacy.hpp"
 #include "presentation/Workspace.hpp"
 
 #include <algorithm>
@@ -31,6 +30,22 @@ namespace {
         if (system == QLatin1String("linux"))
             return QStringLiteral("computer-linux");
         return {};
+    }
+
+    // Clipboard histories and other devices must not keep the key.
+    void markPrivate(QMimeData& data)
+    {
+#ifdef Q_OS_WIN
+        const auto format = [](const char* name) {
+            return QStringLiteral("application/x-qt-windows-mime;value=\"%1\"").arg(QLatin1StringView(name));
+        };
+        const QByteArray disallow(4, '\0');
+        data.setData(format("ExcludeClipboardContentFromMonitorProcessing"), QByteArrayLiteral("1"));
+        data.setData(format("CanIncludeInClipboardHistory"), disallow);
+        data.setData(format("CanUploadToCloudClipboard"), disallow);
+#else
+        data.setData(QStringLiteral("x-kde-passwordManagerHint"), QByteArrayLiteral("secret"));
+#endif
     }
 }
 
@@ -280,7 +295,7 @@ void DevicesModel::copyNewRecoveryKey()
         return;
     auto* data = new QMimeData;
     data->setText(m_newRecoveryKey);
-    clipboard::markPrivate(*data);
+    markPrivate(*data);
     application->clipboard()->setMimeData(data, QClipboard::Clipboard);
 }
 

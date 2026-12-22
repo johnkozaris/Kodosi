@@ -57,12 +57,12 @@ void BrowserVideo::paste(qint64 menu)
 {
     const auto selection = m_window.value(QStringLiteral("selection"));
     const auto text = clipboardText();
-    if (text.isEmpty() || selection != m_window.value(QStringLiteral("selection")))
+    if (!text || text->isEmpty() || selection != m_window.value(QStringLiteral("selection")))
         return;
     if (menu < 0)
-        step({ { QStringLiteral("kind"), QStringLiteral("text") }, { QStringLiteral("text"), text } });
+        step({ { QStringLiteral("kind"), QStringLiteral("text") }, { QStringLiteral("text"), *text } });
     else
-        step({ { QStringLiteral("kind"), QStringLiteral("paste") }, { QStringLiteral("text"), text },
+        step({ { QStringLiteral("kind"), QStringLiteral("paste") }, { QStringLiteral("text"), *text },
             { QStringLiteral("menu"), menu } });
 }
 

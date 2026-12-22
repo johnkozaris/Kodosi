@@ -652,7 +652,7 @@ fun BrowserScreen(
                             KodosiTextButton(onClick = { choose(1) }) { Text(stringResource(R.string.copy_link)) }
                         }
                         KodosiTextButton(onClick = {
-                            val text = context.pastedText()
+                            val text = context.copiedText()?.takeIf(::canPaste)
                             if (text == null) {
                                 choose(null)
                             } else {

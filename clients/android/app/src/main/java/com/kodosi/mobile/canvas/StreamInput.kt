@@ -1,7 +1,6 @@
 package com.kodosi.mobile.canvas
 
 import android.annotation.SuppressLint
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
@@ -33,22 +32,18 @@ import kotlin.math.hypot
 private const val MOST_PASTED = 1024 * 1024
 
 // Read only plain text. Coercing a URI can open the file or a content provider.
-internal fun Context.pastedText(): String? = try {
+internal fun Context.copiedText(): String? = try {
     val clip = getSystemService(ClipboardManager::class.java).primaryClip
-    if (clip == null || clip.itemCount != 1 ||
-        clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
-    ) {
-        null
-    } else {
-        clip.getItemAt(0).text?.toString()?.takeIf {
-            it.length in 1..MOST_PASTED && '\u0000' !in it &&
-                it.encodeToByteArray(throwOnInvalidSequence = true).size <= MOST_PASTED
-        }
-    }
+    clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.ifEmpty { null }
 } catch (_: RuntimeException) {
     null
+}
+
+internal fun canPaste(text: String): Boolean = try {
+    text.length <= MOST_PASTED && '\u0000' !in text &&
+        text.encodeToByteArray(throwOnInvalidSequence = true).size <= MOST_PASTED
 } catch (_: CharacterCodingException) {
-    null
+    false
 }
 
 internal abstract class StreamInput(context: Context, private val feed: VideoFeed) : FrameLayout(context) {
@@ -178,7 +173,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
     protected abstract fun move(from: Offset, to: Offset, factor: Float)
 
     protected open fun paste() {
-        context.pastedText()?.let { feed.input(fields("kind" to "text", "text" to it)) }
+        context.copiedText()?.takeIf(::canPaste)?.let { feed.input(fields("kind" to "text", "text" to it)) }
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -551,7 +546,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         }.also { editor = it }
     }
 
-    private fun key(value: String, code: String, number: Int, modifiers: Int = 0) {
+    protected fun key(value: String, code: String, number: Int, modifiers: Int = 0) {
         feed.input(
             fields(
                 "kind" to "key",
@@ -617,7 +612,7 @@ internal abstract class StreamInput(context: Context, private val feed: VideoFee
         return true
     }
 
-    private companion object {
+    protected companion object {
         const val CONTROL = 2
     }
 }

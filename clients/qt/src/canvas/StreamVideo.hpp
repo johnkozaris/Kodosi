@@ -81,7 +81,9 @@ protected:
     virtual void settled() { }
     virtual void moved() { }
 
-    [[nodiscard]] QString clipboardText() const;
+    /// Empty when nothing was copied as text. Without a value, the text cannot be sent.
+    [[nodiscard]] std::optional<QString> clipboardText() const;
+    void press(int key, const QString& typed, bool down, int modifiers);
     void post(const QJsonObject& message, bool motion = false);
     void listen(std::shared_ptr<BrowserSound> sound);
     void join();
@@ -118,7 +120,6 @@ private:
     void setProblem(const QString& problem);
     void input(const QJsonObject& event);
     void sendSize();
-    void press(int key, const QString& typed, bool down, int modifiers);
     void type(const QString& text);
     [[nodiscard]] QJsonObject sizeMessage() const;
 

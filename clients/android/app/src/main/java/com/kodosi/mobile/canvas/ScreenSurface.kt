@@ -80,7 +80,14 @@ internal class ScreenSurface(context: Context, private val feed: ScreenFeed) :
     override fun placement() = feed.placement(width.toFloat(), height.toFloat())
 
     override fun paste() {
-        if (feed.run == null) context.pastedText()?.let(feed::paste)
+        if (feed.run != null) return
+        val text = context.copiedText()
+        // Without words to send, the other computer pastes what it copied itself, such as a picture.
+        if (text == null) {
+            key("v", "KeyV", 86, CONTROL)
+        } else if (canPaste(text)) {
+            feed.paste(text)
+        }
     }
 
     override fun move(from: Offset, to: Offset, factor: Float) =

@@ -243,7 +243,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     #expect(try (nextMessage()["input"] as? [String: Any])?["action"] as? String == "up")
     video.stale(pipe, false)
     try await waitForUpdate { feed.showing == .live }
-    for text in [nil, "", "cut\0here", String(repeating: "é", count: 512 * 1024 + 1)] {
+    for text in ["", "cut\0here", String(repeating: "é", count: 512 * 1024 + 1)] {
         feed.paste(text)
     }
     #expect(log.take("document.send") == nil)

@@ -423,8 +423,15 @@ void ScreenVideo::show(const QString& kind, qint64 id)
 void ScreenVideo::paste()
 {
     const auto text = clipboardText();
-    if (!text.isEmpty())
-        post({ { QStringLiteral("type"), QStringLiteral("paste") }, { QStringLiteral("text"), text } });
+    if (!text)
+        return;
+    if (!text->isEmpty()) {
+        post({ { QStringLiteral("type"), QStringLiteral("paste") }, { QStringLiteral("text"), *text } });
+        return;
+    }
+    // Without words to send, the other computer pastes what it copied itself, such as a picture.
+    for (const bool down : { true, false })
+        press(Qt::Key_V, QStringLiteral("v"), down, Qt::ControlModifier);
 }
 
 void ScreenVideo::looked()

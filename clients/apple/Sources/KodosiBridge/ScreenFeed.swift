@@ -218,8 +218,8 @@ public final class ScreenFeed {
         }
     }
 
-    public func paste(_ text: String?) {
-        guard !window, canControl, let text, ViewerInput.canPaste(text) else { return }
+    public func paste(_ text: String) {
+        guard !window, canControl, ViewerInput.canPaste(text) else { return }
         channel.post(ToScreen.paste(text))
         sendSize()
     }
