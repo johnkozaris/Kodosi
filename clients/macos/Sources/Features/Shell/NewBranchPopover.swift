@@ -16,6 +16,10 @@ struct NewBranchPopover: View {
         branch.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var ready: Bool {
+        !starting && ProductInput.validName(name)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label("New branch", icon: .branch).appTextStyle(.headline).foregroundStyle(theme.colors.ink)
@@ -31,7 +35,7 @@ struct NewBranchPopover: View {
             Button(action: start) {
                 Text(starting ? "Starting…" : "Start").frame(maxWidth: .infinity).shimmer(starting)
             }
-            .buttonStyle(.kodosi(.primary)).disabled(starting || name.isEmpty)
+            .buttonStyle(.kodosi(.primary)).disabled(!ready)
             .accessibilityIdentifier("branch.start")
         }
         .padding(16)
@@ -45,13 +49,13 @@ struct NewBranchPopover: View {
     }
 
     private func start() {
-        guard !starting, !name.isEmpty else { return }
+        guard ready else { return }
         starting = true
         error = nil
         Task {
             defer { starting = false }
             do {
-                try await deps.createSession(name: name, directory: directory, branch: name)
+                try await deps.open(SessionStart(name: name, directory: directory, branch: name))
                 dismiss()
             } catch {
                 self.error = error.localizedDescription

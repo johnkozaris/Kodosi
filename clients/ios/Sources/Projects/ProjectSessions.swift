@@ -9,7 +9,7 @@ struct ProjectSessions: View {
     let projectId: String
     @State private var moving: String?
     @State private var added = 0
-    @State private var newSession: NewSessionRequest?
+    @State private var newSession: NewSession?
 
     var body: some View {
         let sessions = model.sessions.entries.filter { $0.projectId == projectId }
@@ -71,7 +71,7 @@ struct ProjectSessions: View {
         if stacked {
             addKey(mine)
         }
-        Button { newSession = NewSessionRequest(projectId: projectId) } label: {
+        Button { newSession = NewSession(model, project: projectId) } label: {
             Label("New session", icon: .add)
         }
         .buttonStyle(.kodosi(mine.isEmpty ? .primary : .secondary))
@@ -93,7 +93,7 @@ struct ProjectSessions: View {
 
     @ContentBuilder
     private func slots(_ mine: [RuntimeSession]) -> some View {
-        Button { newSession = NewSessionRequest(projectId: projectId) } label: {
+        Button { newSession = NewSession(model, project: projectId) } label: {
             slot("New session", symbol: .add)
         }
         .buttonStyle(PressScaleStyle(scale: 0.98))

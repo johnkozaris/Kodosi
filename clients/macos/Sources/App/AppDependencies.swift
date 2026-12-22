@@ -14,7 +14,6 @@ final class AppDependencies: AppCore {
     let storageBootstrap: RuntimeStorageBootstrap
     let settings: DesktopSettings
     let workbench: WorkbenchState
-    let launcher: LauncherState
     let dosiDictation: ChatTalk
     let listener: CallListener
     @ObservationIgnored var projectWorkspaces: [String: ProjectWorkspace] = [:]
@@ -101,6 +100,8 @@ final class AppDependencies: AppCore {
     let sessionNotifications: SessionNotifications
     let presence: PresenceReporter
     let typeAhead = TerminalTypeAhead()
+    /// What the person is about to start, on the start page and over the window.
+    @ObservationIgnored private(set) lazy var newSession = NewSession(self)
     var shortcutMonitor: Any?
     var shortcutRecorder: ((NSEvent) -> Bool)?
 
@@ -133,7 +134,6 @@ final class AppDependencies: AppCore {
             presence.quietForRestart && !listener.busy && !listener.recordingOnHost && !dosi.workingHere
                 && NSApp?.modalWindow == nil && NSApp?.windows.contains(where: { $0.attachedSheet != nil }) != true
         }
-        launcher = LauncherState(commands: commands)
         super.init(commands: commands, runtime: runtime, sessions: sessions, dosi: dosi, browser: "system")
         sessions.changed = { [weak self] before in self?.indexSessions(from: before) }
         sessions.settled = { [weak self] before in self?.sessionsSettled(from: before) }
@@ -256,6 +256,7 @@ final class AppDependencies: AppCore {
         }
         sessionNotifications.reconcile(sessions: [], accountEpoch: accountEpoch)
         workbench.switchAccount(account.userId)
+        newSession.reset()
     }
 
     override func becameReady(_ event: RuntimeEvent) throws {
@@ -383,58 +384,62 @@ final class AppDependencies: AppCore {
     }
 
     func openLauncher(projectId: String? = nil) {
+        newSession.project = projectId
         let onHome = workbench.section == .sessions && !workbench.stagedSessionIds.contains { session($0) != nil }
         if onHome, projectId == nil {
             workbench.launcherFocus += 1
         } else {
-            workbench.overlay = .launcher(LauncherRequest(projectId: projectId))
+            workbench.overlay = .launcher
         }
     }
 
-    func openSession(in directory: String, computer: String? = nil, like: String? = nil) {
-        commands.attempt { [weak self] in
-            try await self?.createSession(directory: directory, computer: computer, like: like)
-        }
-    }
+    var launcher: LauncherState { launcher(for: nil) }
 
-    override func launcher(for computer: String?) -> LauncherState {
-        guard let computer else { return launcher }
-        return super.launcher(for: computer)
-    }
-
-    override func launcher(of session: RuntimeSession) -> LauncherState? {
-        session.kind == .local ? launcher : super.launcher(of: session)
-    }
-
-    @discardableResult
-    func createSession(
-        name: String? = nil, directory: String?, computer: String? = nil, projectId: String? = nil,
-        resume: ProviderConversationIdentity? = nil, branch: String? = nil, command: String? = nil,
-        agent: AgentStart? = nil, like: String? = nil, prompt: String? = nil, activate: Bool = true,
-    ) async throws -> String? {
-        let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let name, !ProductInput.validName(name) {
-            throw RuntimeError.operation(String(localized: "Use a shorter name."))
-        }
-        if let projectId {
-            projectWorkspace(projectId).shownSection = 0
-        }
-        var fields = SessionStart(
-            name: name, directory: directory, computer: computer, projectId: projectId, command: command, agent: agent, like: like,
-            prompt: prompt, branch: branch, worktrees: branch == nil ? nil : settings.branchFolder,
-            size: startSize(computer: computer, projectId: projectId),
-        ).json
-        if let resume {
-            fields["resume"] = ["provider": .string(resume.provider.rawValue), "nativeConversationId": .string(resume.nativeConversationId)]
-        }
-        let created = try await commands.request("session.create", fields)
-        if computer == nil {
-            settings.lastWorkingDir = directory
+    override var lastComputer: String? {
+        get { settings.lastComputer }
+        set {
+            guard settings.lastComputer != newValue else { return }
+            settings.lastComputer = newValue
             settings.save()
         }
-        guard let id = created.string("sessionId") else { return nil }
-        if activate { activateSession(id, inProject: projectId) }
+    }
+
+    override var preferredPlace: NewSession.Place? {
+        account.computers.contains { $0.deviceId == lastComputer } ? NewSession.Place(lastComputer) : .here
+    }
+
+    override var localFolder: String? {
+        selectedLocalDirectory ?? settings.lastWorkingDir ?? storageBootstrap.defaultWorkingDirectory?.path
+    }
+
+    override var installsAgents: Bool { true }
+
+    override func start(_ session: SessionStart) async throws -> String? {
+        var session = session
+        if let project = session.projectId {
+            projectWorkspace(project).shownSection = 0
+        }
+        if session.branch != nil {
+            session.worktrees = settings.branchFolder
+        }
+        session.size = startSize(computer: session.computer, projectId: session.projectId)
+        let id = try await super.start(session)
+        if session.computer == nil {
+            settings.lastWorkingDir = session.directory
+            settings.save()
+        }
         return id
+    }
+
+    /// Starts a session and shows it.
+    func open(_ session: SessionStart) async throws {
+        if let id = try await start(session) {
+            activateSession(id, inProject: session.projectId)
+        }
+    }
+
+    func openSession(_ session: SessionStart) {
+        commands.attempt { [weak self] in try await self?.open(session) }
     }
 
     func openProject(_ project: ProjectEntry) {

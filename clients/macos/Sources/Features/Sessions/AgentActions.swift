@@ -109,26 +109,18 @@ struct AgentActions: View {
 
     private var modelFlyout: some View {
         VStack(spacing: 0) {
-            if live.model {
-                PickerList(
-                    rows: modelRows, identifier: "\(stageId).agent.models", width: 310,
-                    pick: { change(AgentSettings(model: $0)) }, close: { flyout = nil },
-                )
-            }
-            if live.effort, !controls.efforts.isEmpty {
-                Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                EffortMeter(levels: controls.efforts, current: current.effort, auto: false) { effort in
-                    if let effort {
-                        change(AgentSettings(effort: effort))
-                    }
-                }
-            }
-            if live.context, controls.contexts.count > 1 {
-                Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                ContextMeter(contexts: controls.contexts, current: current.context, auto: false, identifier: "\(stageId).agent.context") { picked in
-                    if let picked, picked != current.context {
-                        change(AgentSettings(context: picked))
-                    }
+            ModelPicker(
+                agent: agent.label, models: controls.models?.models,
+                loading: controls.launcher?.loadingModels.contains(agent.rawValue) == true, model: current.model, listsModels: live.model,
+                efforts: live.effort ? controls.efforts : [], effort: current.effort,
+                contexts: live.context && controls.contexts.count > 1 ? controls.contexts : [], context: current.context,
+                auto: false, identifier: "\(stageId).agent", close: { flyout = nil },
+            ) { choice in
+                switch choice {
+                case let .model(model): change(AgentSettings(model: model))
+                case let .effort(effort): change(AgentSettings(effort: effort))
+                case let .context(context) where context != current.context: change(AgentSettings(context: context))
+                case .context, .fast: break
                 }
             }
             note(keeps: live.keeps)
@@ -137,47 +129,15 @@ struct AgentActions: View {
         .task { await controls.loadModels(ask: true) }
     }
 
-    private var modelRows: [PickerRow] {
-        guard let models = controls.models else {
-            let loading = controls.launcher?.loadingModels.contains(agent.rawValue) ?? false
-            return [PickerRow(
-                id: "menu.models", kind: .note,
-                title: loading ? String(localized: "Asking \(agent.label) for its models") : String(localized: "\(agent.label) lists no models"),
-            )]
-        }
-        return models.models.map { option in
-            PickerRow(
-                id: option.id, title: option.label,
-                subtitle: option.label.caseInsensitiveCompare(option.id) == .orderedSame ? nil : option.id,
-                current: option.id == current.model,
-            )
-        }
-    }
-
-    private var permissionOptions: [AgentPermissions] {
-        let known = controls.launcher?.agent(agent.rawValue)?.permissions ?? []
-        return AgentPermissions.allCases.filter { known.contains($0) || live.permissions.contains($0) || $0 == permissions }
-    }
-
     private var permissionsFlyout: some View {
-        VStack(spacing: 0) {
-            ModeRow(
-                title: String(localized: "Permissions"), identifier: "\(stageId).agent.permissions.modes",
-                options: permissionOptions.map { option in
-                    let enabled = live.permissions.contains(option)
-                    return ModeRow.Option(
-                        id: option.rawValue, label: option.label,
-                        detail: enabled || option == permissions ? option.detail(for: agent)
-                            : String(localized: "\(agent.label) takes this only when it starts."),
-                        caution: option == .unrestricted, enabled: enabled,
-                    )
-                },
-                current: permissions?.rawValue ?? "", pick: { id in
-                    if let picked = AgentPermissions(rawValue: id), picked != permissions {
-                        change(AgentSettings(permissions: picked))
-                    }
-                },
-            )
+        let known = controls.launcher?.agent(agent.rawValue)?.permissions ?? []
+        return VStack(spacing: 0) {
+            ChoiceBar(
+                permissions, of: AgentPermissions.allCases.filter { known.contains($0) || live.permissions.contains($0) || $0 == permissions },
+                for: agent, identifier: "\(stageId).agent.permissions.modes", refuses: { live.permissions.contains($0) ? nil : onlyAtStart },
+            ) { picked in
+                if picked != permissions { change(AgentSettings(permissions: picked)) }
+            }
             note(keeps: false)
         }
         .frame(width: 300)
@@ -185,18 +145,15 @@ struct AgentActions: View {
 
     private func outputFlyout(_ output: AgentOutput) -> some View {
         let known = controls.launcher?.agent(agent.rawValue)?.outputs ?? []
-        return ModeRow(
-            title: String(localized: "Verbosity"), identifier: "\(stageId).agent.output.modes",
-            options: AgentOutput.allCases.filter { known.contains($0) || $0 == output }.map { option in
-                ModeRow.Option(
-                    id: option.rawValue, label: option.label,
-                    detail: option == output ? option.detail : String(localized: "\(agent.label) takes this only when it starts."),
-                    caution: false, enabled: false,
-                )
-            },
-            current: output.rawValue, pick: { _ in },
-        )
-        .frame(width: 300)
+        return ChoiceBar(
+            output, of: AgentOutput.allCases.filter { known.contains($0) || $0 == output },
+            identifier: "\(stageId).agent.output.modes", refusal: onlyAtStart,
+        ) { _ in }
+            .frame(width: 300)
+    }
+
+    private var onlyAtStart: String {
+        String(localized: "\(agent.label) takes this only when it starts.")
     }
 
     @ContentBuilder

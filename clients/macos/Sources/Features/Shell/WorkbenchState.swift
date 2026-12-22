@@ -16,7 +16,7 @@ final class WorkbenchState {
 
     /// What the person opened over the window. There is one at a time.
     enum Overlay: Equatable {
-        case launcher(LauncherRequest), palette, newProject, history, machines
+        case launcher, palette, newProject, history, machines
         case share(String), details(String), meeting(MeetingTarget), report(PersonEntry)
     }
 
@@ -75,13 +75,6 @@ final class WorkbenchState {
     private(set) var unreadSection: Set<String> = []
     private(set) var pinnedSessionIds: [String] = []
     private(set) var folderOrder: [String] = []
-    var launcherDraft = LauncherDraft() {
-        didSet {
-            if launcherDraft != oldValue { launcherRevision += 1 }
-        }
-    }
-
-    @ObservationIgnored private(set) var launcherRevision = 0
     var launcherFocus = 0
     var selectedProjectId: String? {
         didSet {
@@ -170,18 +163,6 @@ final class WorkbenchState {
         sidebarCollapsed ? .rail : .row
     }
 
-    func finishLaunch(revision: Int, on computer: String?, agent: Bool) {
-        guard revision == launcherRevision else { return }
-        var next = launcherDraft
-        if agent { next.prompt = "" } else { next.command = "" }
-        if next.command.isEmpty, next.prompt.isEmpty {
-            launcherDraft = LauncherDraft()
-        } else {
-            next.select(computer)
-            launcherDraft = next
-        }
-    }
-
     func showsChat(_ session: RuntimeSession) -> Bool {
         session.isConnected && session.shownFace == .chat
     }
@@ -225,10 +206,6 @@ final class WorkbenchState {
     func showMachines(_ computer: String? = nil) {
         shownMachine = computer
         overlay = .machines
-    }
-
-    var launcher: LauncherRequest? {
-        if case let .launcher(request) = overlay { request } else { nil }
     }
 
     /// Closes this one only, so an answer that comes late leaves what the person opened since.
@@ -348,7 +325,6 @@ final class WorkbenchState {
         shownFriend = nil
         dosiInstructions = DosiDraft(.instructions)
         dosiMemory = DosiDraft(.memory)
-        launcherDraft = LauncherDraft()
         dismissedDeviceRequests = []
         dismissedReset = nil
         notedOutside = []

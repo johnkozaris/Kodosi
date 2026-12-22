@@ -158,11 +158,7 @@ private struct SidebarMenuList: View {
 
     private func start(_ info: AgentInfo, _ account: AgentAccount) {
         close()
-        deps.workbench.launcherDraft.select(nil)
-        if deps.settings.lastComputer != nil {
-            deps.settings.lastComputer = nil
-            deps.settings.save()
-        }
+        deps.newSession.choose(.here)
         var pick = deps.launcher.choice.pick(info.agent)
         pick.account = account.name
         deps.launcher.choose(.tab(info.agent))

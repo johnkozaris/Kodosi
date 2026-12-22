@@ -86,12 +86,12 @@ struct HistoryView: View {
     }
 
     private func folderKey(_ browser: ConversationBrowser) -> some View {
-        LauncherPopKey(
+        LauncherKey(
             title: browser.directory.isEmpty ? String(localized: "All folders") : HostPath.folderName(browser.directory),
-            maxWidth: 130, open: foldersOpen, identifier: "panel.resume.folder", label: String(localized: "Choose a folder"),
+            boxed: true, maxWidth: 130, open: foldersOpen, identifier: "panel.resume.folder", label: String(localized: "Choose a folder"),
         ) {
             Image(icon: .folder).font(scaled: 11, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
-        } action: {
+        } accessory: {} action: {
             foldersOpen.toggle()
         }
         .kodosiPopover(isPresented: $foldersOpen, alignment: .trailing) {
@@ -218,8 +218,7 @@ struct HistoryView: View {
         Task {
             defer { resuming = false }
             do {
-                try await deps.createSession(name: selected.sessionName,
-                                             directory: selected.workingDirectory, resume: selected.identity)
+                try await deps.open(SessionStart(name: selected.sessionName, directory: selected.workingDirectory, resume: selected.resume))
                 dismiss()
             } catch { browser.message = error.localizedDescription }
         }

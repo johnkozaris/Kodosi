@@ -41,7 +41,7 @@ struct NotesKey: View {
 
 struct NotesHostView: View {
     @Environment(AppModel.self) private var model
-    @State private var starting: NewSessionRequest?
+    @State private var starting: NewSession?
     @State private var startedChat: String?
     let inSheet: Bool
 
@@ -59,10 +59,8 @@ struct NotesHostView: View {
             onShare: NotesView.share,
             onOpenUrl: { url in UIApplication.shared.open(url) },
         )
-        .sheet(item: $starting) { request in
-            NewSessionSheet(request: request, online: model.account.computers.map(\.deviceId)) { id in
-                if starting?.id == request.id { startedChat = id }
-            }
+        .sheet(item: $starting) { draft in
+            NewSessionSheet(draft: draft) { startedChat = $0 }
         }
         .onChange(of: model.account.userId) {
             starting = nil
@@ -74,7 +72,7 @@ struct NotesHostView: View {
         guard model.account.isReady else { return nil }
         return {
             guard model.account.isReady, model.notes.raised, starting == nil else { return }
-            starting = NewSessionRequest(chatOnly: true)
+            starting = NewSession(model, chatOnly: true)
         }
     }
 

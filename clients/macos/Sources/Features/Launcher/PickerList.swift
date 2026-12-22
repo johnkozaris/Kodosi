@@ -2,11 +2,8 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
-struct PickerRow: Identifiable, Equatable {
-    enum Kind: Equatable {
-        case choice, action, note
-    }
-
+/// A row in the list of a popover. A row that has nothing to pick is a note.
+struct PickerRow: Identifiable {
     enum Icon: Equatable {
         case none, folder
         case project(String)
@@ -16,159 +13,15 @@ struct PickerRow: Identifiable, Equatable {
     }
 
     let id: String
-    var kind = Kind.choice
     let title: String
     var subtitle: String?
-    var detail: String?
     var icon = Icon.none
     var usage: UsageLimit?
     var loadsUsage = false
     var current = false
-}
-
-struct LauncherPopKey<Glyph: View, Accessory: View>: View {
-    @Environment(\.theme) private var theme
-    @State private var hovered = false
-    let title: String
-    var monospaced = false
-    var maxWidth: CGFloat = 200
-    let open: Bool
-    let identifier: String
-    let label: String
-    var help: String?
-    @ContentBuilder let glyph: () -> Glyph
-    @ContentBuilder let accessory: () -> Accessory
-    let action: () -> Void
-
-    var body: some View {
-        let lit = hovered || open
-        let shape = RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
-        Button(action: action) {
-            HStack(spacing: 6) {
-                glyph().squash(trigger: title)
-                MaxWidth(limit: maxWidth) {
-                    Text(verbatim: title)
-                        .appTextStyle(monospaced ? .monoCaption : .footnote)
-                        .fontWeight(.medium)
-                        .foregroundStyle(theme.colors.ink)
-                        .lineLimit(1).truncationMode(.middle)
-                        .contentTransition(.interpolate)
-                }
-                accessory()
-                Image(icon: .chevronDown)
-                    .font(scaled: 8, weight: .bold)
-                    .foregroundStyle(open ? theme.colors.accentStrong : theme.colors.inkFaint)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-            }
-            .padding(.horizontal, 8)
-            .controlHeight(26)
-            .background {
-                if lit {
-                    BezelBackground(shape: shape, fill: open ? theme.colors.accentSoft : theme.buttonFace(lit: true), bezel: .quiet)
-                } else {
-                    shape.fill(theme.colors.ink.opacity(theme.isDark ? 0.05 : 0.055))
-                }
-            }
-            .touchTarget(shape)
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.97))
-        .onHover { hovered = $0 }
-        .animation(theme.motion.hover, value: hovered)
-        .animation(theme.motion.snappy, value: open)
-        .animation(theme.motion.spring, value: title)
-        .help(help ?? label)
-        .accessibilityLabel(Text(verbatim: label))
-        .accessibilityValue(Text(verbatim: title))
-        .accessibilityAddTraits(open ? .isSelected : [])
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-extension LauncherPopKey where Accessory == EmptyView {
-    init(
-        title: String, monospaced: Bool = false, maxWidth: CGFloat = 200, open: Bool,
-        identifier: String, label: String, help: String? = nil,
-        @ContentBuilder glyph: @escaping () -> Glyph, action: @escaping () -> Void,
-    ) {
-        self.init(
-            title: title, monospaced: monospaced, maxWidth: maxWidth, open: open, identifier: identifier,
-            label: label, help: help, glyph: glyph, accessory: { EmptyView() }, action: action,
-        )
-    }
-}
-
-struct LauncherFactKey<Glyph: View, Accessory: View>: View {
-    @Environment(\.theme) private var theme
-    let title: String
-    var value: String?
-    var maxWidth: CGFloat = 165
-    var caution = false
-    var loading = false
-    let open: Bool
-    let identifier: String
-    let label: String
-    var help: String?
-    @ContentBuilder let glyph: () -> Glyph
-    @ContentBuilder let accessory: () -> Accessory
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                glyph().squash(trigger: title)
-                MaxWidth(limit: maxWidth) {
-                    Text(verbatim: title)
-                        .appTextStyle(.footnote)
-                        .fontWeight(.medium)
-                        .foregroundStyle(caution ? AnyShapeStyle(theme.colors.caution) : AnyShapeStyle(.primary))
-                        .lineLimit(1).truncationMode(.middle)
-                        .contentTransition(.interpolate)
-                        .shimmer(loading)
-                }
-                accessory()
-                Image(icon: .chevronDown)
-                    .font(scaled: 8, weight: .bold)
-                    .foregroundStyle(open ? theme.colors.accentStrong : theme.colors.inkFaint)
-                    .rotationEffect(.degrees(open ? 180 : 0))
-            }
-        }
-        .buttonStyle(.factKey(open: open))
-        .animation(theme.motion.snappy, value: open)
-        .animation(theme.motion.spring, value: title)
-        .help(help ?? label)
-        .accessibilityLabel(Text(verbatim: label))
-        .accessibilityValue(Text(verbatim: value ?? title))
-        .accessibilityAddTraits(open ? .isSelected : [])
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-private struct MaxWidth: Layout {
-    let limit: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        guard let child = subviews.first else { return .zero }
-        let width = proposal.width.map { min($0, limit) } ?? limit
-        return child.sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        guard let child = subviews.first else { return }
-        child.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-    }
-}
-
-extension LauncherFactKey where Accessory == EmptyView {
-    init(
-        title: String, value: String? = nil, caution: Bool = false, loading: Bool = false, open: Bool,
-        identifier: String, label: String, help: String? = nil,
-        @ContentBuilder glyph: @escaping () -> Glyph, action: @escaping () -> Void,
-    ) {
-        self.init(
-            title: title, value: value, caution: caution, loading: loading, open: open, identifier: identifier,
-            label: label, help: help, glyph: glyph, accessory: { EmptyView() }, action: action,
-        )
-    }
+    /// It does something else than choosing what it names.
+    var adds = false
+    let pick: (() -> Void)?
 }
 
 struct PickerList: View {
@@ -176,10 +29,9 @@ struct PickerList: View {
     @Namespace private var pill
     let rows: [PickerRow]
     let identifier: String
-    var width: CGFloat = 300
+    let width: CGFloat
     var subfolders = false
     var initialHighlight: String?
-    let pick: (String) -> Void
     var close: (() -> Void)?
     @State private var highlighted: String?
     @State private var filter = ""
@@ -205,9 +57,7 @@ struct PickerList: View {
         let query = filter.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return rows }
         return rows.filter { row in
-            row.kind != .note && [row.title, row.subtitle, row.detail].compactMap(\.self).contains {
-                $0.localizedCaseInsensitiveContains(query)
-            }
+            row.pick != nil && [row.title, row.subtitle].compactMap(\.self).contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
 
@@ -249,9 +99,7 @@ struct PickerList: View {
         .onKeyPress(.upArrow) { move(-1) }
         .onKeyPress(.downArrow) { move(1) }
         .onKeyPress(.return) {
-            if let highlighted, matches.contains(where: { $0.id == highlighted }) {
-                pick(highlighted)
-            }
+            matches.first { $0.id == highlighted }?.pick?()
             return .handled
         }
         .onKeyPress(.escape) {
@@ -263,7 +111,7 @@ struct PickerList: View {
         .takesPopoverEscape(focus != nil && !filter.isEmpty)
         .onKeyPress(phases: .down, action: startFilter)
         .onChange(of: filter) { _, _ in
-            highlighted = self.matches.first { $0.kind != .note }?.id
+            highlighted = self.matches.first { $0.pick != nil }?.id
         }
         .onChange(of: focus) { _, focus in
             switch focus {
@@ -277,7 +125,7 @@ struct PickerList: View {
         }
         .onAppear {
             focus = filters ? .filter : .list
-            highlighted = (rows.first { $0.id == initialHighlight } ?? rows.first(where: \.current) ?? rows.first { $0.kind != .note })?.id
+            highlighted = (rows.first { $0.id == initialHighlight } ?? rows.first(where: \.current) ?? rows.first { $0.pick != nil })?.id
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
@@ -313,7 +161,7 @@ struct PickerList: View {
     }
 
     private func item(_ row: PickerRow) -> some View {
-        let lit = row.id == highlighted && row.kind != .note
+        let lit = row.id == highlighted && row.pick != nil
         return HStack(spacing: 10) {
             if subfolders {
                 Image(icon: .folder).font(scaled: 15).foregroundStyle(theme.colors.inkMuted)
@@ -323,8 +171,7 @@ struct PickerList: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: row.title)
                     .appTextStyle(.body).fontWeight(.medium)
-                    .foregroundStyle(row.kind == .action ? theme.colors.accentStrong
-                        : row.kind == .note ? theme.colors.inkFaint : theme.colors.ink)
+                    .foregroundStyle(row.pick == nil ? theme.colors.inkFaint : row.adds ? theme.colors.accentStrong : theme.colors.ink)
                 if let subtitle = row.subtitle {
                     Text(verbatim: subtitle)
                         .appTextStyle(row.icon == .folder || row.icon == .none ? .monoCaption : .footnote)
@@ -336,12 +183,6 @@ struct PickerList: View {
             Spacer(minLength: 8)
             if let usage = row.usage {
                 UsagePercent(limit: usage)
-            }
-            if let detail = row.detail {
-                Text(verbatim: detail)
-                    .appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkFaint)
-                    .lineLimit(1).truncationMode(.middle)
-                    .frame(maxWidth: 130, alignment: .trailing)
             }
             if subfolders {
                 Disclosure()
@@ -361,29 +202,20 @@ struct PickerList: View {
         }
         .contentShape(Rectangle())
         .onHover { inside in
-            if inside, row.kind != .note, highlighted != row.id {
+            if inside, row.pick != nil, highlighted != row.id {
                 withAnimation(theme.motion.snappy) { highlighted = row.id }
             }
         }
-        .onTapGesture {
-            if row.kind != .note {
-                pick(row.id)
-            }
-        }
+        .onTapGesture { row.pick?() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [row.title, row.subtitle, row.detail, row.usage?.spoken].compactMap(\.self)
-                .joined(separator: ", ")))
-        .accessibilityAddTraits(row.kind == .note ? .isStaticText : row.current ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction {
-            if row.kind != .note {
-                pick(row.id)
-            }
-        }
+        .accessibilityLabel(Text(verbatim: [row.title, row.subtitle, row.usage?.spoken].compactMap(\.self).joined(separator: ", ")))
+        .accessibilityAddTraits(row.pick == nil ? .isStaticText : row.current ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { row.pick?() }
         .accessibilityIdentifier("\(identifier).\(AccessibilityIdentifier.token(row.id))")
     }
 
     private func move(_ step: Int) -> KeyPress.Result {
-        let choices = matches.filter { $0.kind != .note }
+        let choices = matches.filter { $0.pick != nil }
         guard !choices.isEmpty else { return .handled }
         let index = choices.firstIndex { $0.id == highlighted } ?? (step > 0 ? -1 : 0)
         highlighted = choices[(index + step + choices.count) % choices.count].id
@@ -467,60 +299,5 @@ struct SlotMark: View {
                 }
             }
             .accessibilityHidden(true)
-    }
-}
-
-struct NewAccountForm: View {
-    @Environment(\.theme) private var theme
-    let agent: String
-    let folder: String
-    let error: String?
-    let saving: Bool
-    let add: (String) -> Void
-    @State private var name = ""
-    @FocusState private var focused: Bool
-
-    private var slug: String {
-        name.trimmingCharacters(in: .whitespaces).lowercased().split(separator: " ").joined(separator: "-")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                AccountMark(initial: slug.isEmpty ? "+" : String(slug.prefix(1)), key: "\(folder)-\(slug)", signedIn: false, size: 30)
-                    .animation(theme.motion.snappy, value: slug.prefix(1))
-                TextField("Name", text: $name, prompt: Text("work, personal…"))
-                    .focused($focused)
-                    .onSubmit(submit)
-                    .shimmer(saving)
-                    .accessibilityLabel(Text("Account name"))
-                    .accessibilityIdentifier("launcher.account.name")
-                Button("Add", action: submit)
-                    .buttonStyle(.kodosi(.primary))
-                    .disabled(slug.isEmpty || saving)
-                    .accessibilityIdentifier("launcher.account.add")
-            }
-            Text(verbatim: slug.isEmpty ? String(localized: "\(agent) asks you to sign in the first time.") : "\(folder)-\(slug)")
-                .appTextStyle(slug.isEmpty ? .footnote : .monoCaption)
-                .foregroundStyle(theme.colors.inkFaint)
-                .padding(.leading, 40)
-                .contentTransition(.interpolate)
-                .animation(theme.motion.snappy, value: slug)
-            if let error {
-                Text(verbatim: error).appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 40)
-                    .transition(.opacity)
-            }
-        }
-        .padding(14)
-        .frame(width: 340)
-        .textFieldStyle(WellTextFieldStyle())
-        .onAppear { focused = true }
-    }
-
-    private func submit() {
-        guard !slug.isEmpty, !saving else { return }
-        add(name)
     }
 }

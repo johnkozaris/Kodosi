@@ -4,9 +4,9 @@ import SwiftUI
 
 struct AgentDefaults: View {
     @Environment(AppDependencies.self) private var deps
-    @Environment(\.theme) private var theme
     let info: AgentInfo
-    @State private var menu: LauncherMenu?
+    @State private var choosesAccount = false
+    @State private var choosesModel = false
 
     private var launcher: LauncherState {
         deps.launcher
@@ -73,10 +73,13 @@ struct AgentDefaults: View {
                 tint: info.kind.tint(account: info.accounts.firstIndex { $0.name == account?.name }),
             )
         } trailing: {
-            ChoiceButton(title: title, open: presented(.account), identifier: "settings.agents.account", label: String(localized: "Account")) {
+            ChoiceButton(title: title, open: $choosesAccount, identifier: "settings.agents.account", label: String(localized: "Account")) {
                 PickerList(
-                    rows: LauncherMenu.accounts(info, current: account?.name ?? "").filter { $0.kind != .action },
-                    identifier: "settings.agents.list.account", width: 330, pick: pick, close: closeMenu,
+                    rows: PickerRow.accounts(of: info, current: account?.name) { name in
+                        choosePick { $0.account = name }
+                        choosesAccount = false
+                    },
+                    identifier: "settings.agents.list.account", width: 330, close: { choosesAccount = false },
                 )
             }
         }
@@ -92,62 +95,12 @@ struct AgentDefaults: View {
                 title: title,
                 value: [title, level.map { plan.efforts[$0].label }, context?.label].compactMap(\.self).joined(separator: ", "),
                 note: context?.label, loading: plan.models == nil && loading, bars: level.map { (level: $0, count: plan.efforts.count) },
-                open: presented(.model), identifier: "settings.agents.model", label: String(localized: "Model and effort"),
+                open: $choosesModel, identifier: "settings.agents.model", label: String(localized: "Model and effort"),
             ) {
-                VStack(spacing: 0) {
-                    PickerList(
-                        rows: LauncherMenu.models(plan, loading: loading),
-                        identifier: "settings.agents.list.model", width: 310, pick: pick, close: closeMenu,
-                    )
-                    if !plan.efforts.isEmpty {
-                        Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                        EffortMeter(levels: plan.efforts, current: plan.effortId, identifier: "settings.agents.effort") { effort in
-                            choosePick { $0.effort = effort }
-                            closeMenu()
-                        }
-                    }
-                    if !plan.contexts.isEmpty {
-                        Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                        ContextMeter(contexts: plan.contexts, current: plan.contextId, identifier: "settings.agents.context") { context in
-                            choosePick { $0.context = context }
-                            closeMenu()
-                        }
-                    }
-                }
-                .frame(width: 310)
-                .task { await launcher.loadModels(info.agent, ask: true) }
+                ModelPicker(plan, loading: loading, identifier: "settings.agents", close: { choosesModel = false }, pick: choosePick)
+                    .task { await launcher.loadModels(info.agent, ask: true) }
             }
         }
-    }
-
-    private func presented(_ kind: LauncherMenu) -> Binding<Bool> {
-        Binding {
-            menu == kind
-        } set: { shown in
-            if shown {
-                menu = kind
-            } else if menu == kind {
-                menu = nil
-            }
-        }
-    }
-
-    private func closeMenu() {
-        guard menu != nil else { return }
-        withAnimation(theme.motion.snappy) { menu = nil }
-    }
-
-    private func pick(_ id: String) {
-        guard let menu else { return }
-        switch menu.pick(id) {
-        case let .account(name):
-            choosePick { $0.account = name }
-        case let .model(model):
-            choosePick { $0.model = model }
-        default:
-            break
-        }
-        closeMenu()
     }
 
     private func choosePick(_ change: (inout AgentPick) -> Void) {

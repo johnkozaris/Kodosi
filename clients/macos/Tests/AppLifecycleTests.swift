@@ -31,27 +31,50 @@ private func testApp(prefix: String) throws -> AppDependencies {
     return app
 }
 
-@Test func `a launch cannot turn a remote prompt into a local command or clear a newer draft`() throws {
+@Test func `a new session keeps its words for their computer, and a late answer takes only what was sent`() async throws {
     let app = try testApp(prefix: "LaunchTarget")
     defer { app.shutdown() }
-    let bench = app.workbench
-    bench.launcherDraft.select("studio")
-    bench.launcherDraft.remoteFolders["studio"] = "/work"
-    bench.launcherDraft.prompt = "Work on Studio"
-    let revision = bench.launcherRevision
-    #expect(bench.launcherDraft.computer(preferred: nil, online: []) == "studio")
-    bench.launcherDraft.command = "pwd"
-    bench.finishLaunch(revision: revision, on: "studio", agent: true)
-    #expect(bench.launcherDraft.prompt == "Work on Studio" && bench.launcherDraft.command == "pwd")
-    bench.finishLaunch(revision: bench.launcherRevision, on: "studio", agent: false)
-    bench.launcherDraft.releaseEmptyTarget()
-    #expect(bench.launcherDraft.prompt == "Work on Studio" && bench.launcherDraft.command.isEmpty)
-    #expect(bench.launcherDraft.computer(preferred: nil, online: []) == "studio")
-    #expect(bench.launcherDraft.remoteFolders["studio"] == "/work")
-    bench.finishLaunch(revision: bench.launcherRevision, on: "studio", agent: true)
-    bench.launcherDraft.select("studio")
-    bench.launcherDraft.releaseEmptyTarget()
-    #expect(bench.launcherDraft.computer(preferred: "studio", online: []) == nil)
+    let (stream, commands) = AsyncStream<[String: JSONValue]>.makeStream()
+    var sent = stream.makeAsyncIterator()
+    app.commands.transport { data in
+        if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data), command["type"] == "session.create" {
+            commands.yield(command)
+        }
+        return 0
+    }
+    func answer(_ command: [String: JSONValue]) throws {
+        try app.receive(runtimeEvent("session.result", fields: [
+            "requestId": #require(command["requestId"]), "operation": "session.create", "sessionId": "made",
+        ]))
+    }
+    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    let new = app.newSession
+    new.choose(.computer("studio"))
+    new.choose(folder: "/work", on: app.launcher(for: "studio"))
+    new.prompt = "Work on Studio"
+    new.command = "make"
+    new.settle()
+    let away = await new.start()
+    #expect(away == nil && new.place == .computer("studio"))
+
+    try app.receive(runtimeEvent("devices.list", fields: [
+        "selfDeviceId": "this", "localDeviceEnrolled": true,
+        "devices": [["deviceId": "studio", "label": "Studio", "certIssuedAtMs": .uint(1), "recoveryKey": false]],
+    ]))
+    try app.receive(runtimeEvent("devices.hosts", fields: ["deviceIds": ["studio"]]))
+    let late = Task { await new.start() }
+    var command = try #require(await sent.next())
+    #expect(command["computer"] == "studio" && command["workingDir"] == "/work" && command["command"] == "make" && command["prompt"] == nil)
+    new.command = "make test"
+    try answer(command)
+    let shown = await late.value
+    #expect(shown == nil && new.command == "make test")
+
+    let next = Task { await new.start() }
+    command = try #require(await sent.next())
+    try answer(command)
+    let made = await next.value
+    #expect(made == "made" && new.command.isEmpty && new.prompt == "Work on Studio" && new.place == .computer("studio"))
 }
 
 private enum RemoteChoice: CaseIterable {

@@ -146,9 +146,9 @@ struct SidebarFolderHeader: View {
         .contextMenu {
             if group.canStartTerminal, let directory = group.directory {
                 if let like = group.newestAgentTerminal {
-                    Button(newTitle) { deps.openSession(in: directory, computer: group.computerId, like: like.id) }
+                    Button(newTitle) { deps.openSession(SessionStart(directory: directory, computer: group.computerId, like: like.id)) }
                 }
-                Button("New session here") { deps.openSession(in: directory, computer: group.computerId) }
+                Button("New session here") { deps.openSession(SessionStart(directory: directory, computer: group.computerId)) }
                 if branches {
                     Button("New session on a new branch…") { branching = true }
                 }
@@ -183,7 +183,7 @@ struct SidebarFolderHeader: View {
                             IconButton(title: newTitle, symbol: .add,
                                        identifier: "sidebar.folder.\(AccessibilityIdentifier.token(group.id)).new", size: 20)
                             {
-                                deps.openSession(in: directory, computer: group.computerId, like: group.newestAgentTerminal?.id)
+                                deps.openSession(SessionStart(directory: directory, computer: group.computerId, like: group.newestAgentTerminal?.id))
                             }
                         }
                     }

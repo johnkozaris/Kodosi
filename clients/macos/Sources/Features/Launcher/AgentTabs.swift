@@ -125,63 +125,7 @@ struct AgentTabs: View {
     }
 }
 
-struct LauncherViewSwitch: View {
-    @Environment(\.theme) private var theme
-    @Namespace private var thumb
-    let chat: Bool
-    let pick: (Bool) -> Void
-
-    var body: some View {
-        HStack(spacing: 2) {
-            segment(.chat, isChat: true)
-            segment(.terminal, isChat: false)
-        }
-        .padding(3)
-        .wellCapsule()
-        .animation(theme.motion.snappy, value: chat)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Opens in"))
-        .accessibilityIdentifier("launcher.view")
-    }
-
-    private func segment(_ face: SessionFace, isChat: Bool) -> some View {
-        let selected = chat == isChat
-        return Button {
-            if !selected {
-                pick(isChat)
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(icon: selected ? face.symbol.fill : face.symbol)
-                    .font(scaled: 11, weight: .semibold)
-                if selected {
-                    Text(face.label)
-                        .appTextStyle(.caption)
-                        .fontWeight(.medium)
-                        .fixedSize()
-                        .transition(.opacity)
-                }
-            }
-            .foregroundStyle(selected ? theme.colors.ink : theme.colors.inkMuted)
-            .padding(.horizontal, selected ? 9 : 7)
-            .controlHeight(24)
-            .background {
-                if selected {
-                    RaisedBackground(shape: Capsule(), fill: theme.colors.raised, elevation: .resting)
-                        .matchedGeometryEffect(id: "view-thumb", in: thumb)
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.96))
-        .help(face.label)
-        .accessibilityLabel(Text(face.label))
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier(isChat ? "launcher.view.chat" : "launcher.view.terminal")
-    }
-}
-
-nonisolated struct TabShape: Shape {
+private nonisolated struct TabShape: Shape {
     let radius: CGFloat
     let flare: CGFloat
 

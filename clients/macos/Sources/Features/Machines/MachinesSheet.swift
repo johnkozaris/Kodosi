@@ -238,11 +238,9 @@ private struct MachinePage: View {
 
     private func run(_ command: String) {
         dismiss()
-        deps.commands.attempt {
-            try await deps.createSession(
-                directory: machine.own ? deps.settings.lastWorkingDir : nil, computer: machine.own ? nil : machine.id, command: command,
-            )
-        }
+        deps.openSession(SessionStart(
+            directory: machine.own ? deps.settings.lastWorkingDir : nil, computer: machine.own ? nil : machine.id, command: command,
+        ))
     }
 
     private var hero: some View {

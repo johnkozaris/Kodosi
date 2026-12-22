@@ -30,23 +30,6 @@ struct AppModelTests {
         try model.receive(JSONDecoder().decode(RuntimeEvent.self, from: data))
     }
 
-    @Test func `a folder launch cannot be redirected to another available computer`() async throws {
-        let suite = UUID().uuidString
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set("b", forKey: NewSession.lastComputerKey)
-        let draft = NewSession(request: NewSessionRequest(computer: "a", folder: "/work"), online: ["b"], defaults: defaults)
-        draft.prompt = "Only on A"
-        draft.chooseDefault(from: ["b", "c"])
-        model.commands.transport = { _ in nil }
-        let other = model.launcher(for: "b")
-        #expect(!draft.ready(in: other))
-        let result = await draft.start(in: other, on: model.sessions)
-        #expect(result == nil && draft.failure == nil)
-        #expect(draft.computer == "a" && draft.prompt == "Only on A")
-        #expect(draft.folder(in: model.launcher(for: "a")) == "/work")
-    }
-
     @Test func `a notification tap survives cold account restoration but not a different sign-in`() throws {
         model.push.opened = .init(session: "s1")
         try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])

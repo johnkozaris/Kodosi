@@ -8,7 +8,7 @@ struct SessionsHome: View {
     @Environment(\.openRoute) private var openRoute
     @State private var query = ""
     @State private var prompt: SessionPrompt?
-    @State private var newSession: NewSessionRequest?
+    @State private var newSession: NewSession?
 
     private var store: SessionStore {
         model.sessions
@@ -17,12 +17,11 @@ struct SessionsHome: View {
     var body: some View {
         let sessions = SessionCatalog.matching(store.entries, query: query)
         let computers = SessionListing(sessions).computers
-        let online = Set(model.account.computers.map(\.deviceId))
         let placeholder = Placeholder(isEmpty: sessions.isEmpty, listed: store.loaded && store.listed, searching: !query.isEmpty)
         List {
             ForEach(computers) { computer in
                 let power = computer.computerId.flatMap { model.power.computers[$0] }
-                ComputerHeader(group: computer, newSession: starting(SessionCatalog.newSession(on: computer, online: online)),
+                ComputerHeader(group: computer, newSession: computer.owner == nil ? starting(on: computer.computerId) : nil,
                                power: power, open: power.map { power in { openRoute(ComputerRoute(deviceId: power.deviceId)) } })
                 {
                     if let id = computer.computerId {
@@ -32,7 +31,7 @@ struct SessionsHome: View {
                 .cardRow(top: computer.id == computers.first?.id ? 4 : 18, bottom: 0)
                 ForEach(computer.folders) { folder in
                     if folder.directory != nil {
-                        FolderHeader(folder: folder, newSession: starting(SessionCatalog.newSession(in: folder, online: online)))
+                        FolderHeader(folder: folder, newSession: folder.canStartTerminal ? starting(on: folder.computerId, in: folder.directory) : nil)
                             .cardRow(top: folder.id == computer.folders.first?.id ? 0 : 6, bottom: 0, indent: Self.folderIndent)
                     }
                     ForEach(folder.sessions) { session in
@@ -55,7 +54,7 @@ struct SessionsHome: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 IconButton(title: "New session", symbol: .add, identifier: "terminals.new", size: 32) {
-                    newSession = NewSessionRequest()
+                    newSession = NewSession(model)
                 }
             }
             .sharedBackgroundVisibility(.hidden)
@@ -85,8 +84,9 @@ struct SessionsHome: View {
 
     private static let folderIndent: CGFloat = 8
 
-    private func starting(_ request: NewSessionRequest?) -> (() -> Void)? {
-        request.map { request in { newSession = request } }
+    private func starting(on computer: String?, in folder: String? = nil) -> (() -> Void)? {
+        guard let computer, model.account.computers.contains(where: { $0.deviceId == computer }) else { return nil }
+        return { newSession = NewSession(model, computer: computer, folder: folder) }
     }
 
     private func arrived(_ old: [String]?, _ new: [String]?) -> Bool {

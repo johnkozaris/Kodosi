@@ -182,6 +182,16 @@ final class AppModel: AppCore {
         return screen
     }
 
+    override var lastComputer: String? {
+        get { UserDefaults.standard.string(forKey: "terminals.lastComputer") }
+        set { UserDefaults.standard.set(newValue, forKey: "terminals.lastComputer") }
+    }
+
+    override var preferredPlace: NewSession.Place? {
+        let online = account.computers.map(\.deviceId)
+        return (online.first { $0 == lastComputer } ?? online.first).map(NewSession.Place.computer)
+    }
+
     func refreshLaunchers() async {
         let launchers = account.computers.map { launcher(for: $0.deviceId) }
         await withDiscardingTaskGroup { group in

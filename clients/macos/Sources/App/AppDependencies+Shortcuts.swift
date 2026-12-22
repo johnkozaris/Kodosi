@@ -40,7 +40,7 @@ extension AppDependencies {
 
     func canPerform(_ action: AppShortcut) -> Bool {
         // A sheet in front keeps the window. Only the launcher gives way, and its words wait in its draft.
-        guard accountKnown, !action.opensOver || sheet?.isLauncher != false else { return false }
+        guard accountKnown, !action.opensOver || [nil, .opened(.launcher)].contains(sheet) else { return false }
         if notesFront {
             return switch action {
             case .notes, .close, .newTerminal, .sameAgent, .quickTerminal, .resume, .goTo, .settings: true

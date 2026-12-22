@@ -29,7 +29,7 @@ open class AppCore {
     public let dosi: DosiStore
     public let approvals: SharingApprovals
     public let notes: MyNotes
-    @ObservationIgnored private var launchers: [String: LauncherState] = [:]
+    @ObservationIgnored private var launchers: [String?: LauncherState] = [:]
     @ObservationIgnored private var network: NetworkWatch?
     @ObservationIgnored private var routeChanged = false
 
@@ -134,7 +134,7 @@ open class AppCore {
     }
 
     open func resetStores(userId: String?) {
-        launchers.removeAll()
+        launchers = launchers.filter { $0.key == nil }
         account.reset(userId: userId)
         power.forgetComputers()
         people.reset(userId: userId)
@@ -172,7 +172,8 @@ open class AppCore {
         commands.perform("project.list")
     }
 
-    open func launcher(for computer: String) -> LauncherState {
+    /// The programs of a computer, or of this one.
+    public func launcher(for computer: String?) -> LauncherState {
         if let known = launchers[computer] {
             return known
         }
@@ -182,9 +183,29 @@ open class AppCore {
     }
 
     /// The programs of the session's computer, unless it is somebody else's.
-    open func launcher(of session: RuntimeSession) -> LauncherState? {
+    public func launcher(of session: RuntimeSession) -> LauncherState? {
+        if session.kind == .local { return launcher(for: nil) }
         guard session.isOwner, let host = session.hostDeviceId else { return nil }
         return launcher(for: host)
+    }
+
+    /// The computer that the person chose last for a new session.
+    open var lastComputer: String? {
+        get { nil }
+        set {}
+    }
+
+    /// Where a new session starts when the person does not choose. Nil while there is no computer to start it on.
+    open var preferredPlace: NewSession.Place? { nil }
+
+    /// The folder on this computer that a new session starts in when the person does not choose one.
+    open var localFolder: String? { nil }
+
+    /// The start page also installs an agent.
+    open var installsAgents: Bool { false }
+
+    open func start(_ session: SessionStart) async throws -> String? {
+        try await sessions.start(session)
     }
 
     public final func receive(_ event: RuntimeEvent) throws {

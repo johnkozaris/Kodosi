@@ -58,13 +58,13 @@ struct AppShell: View {
                 CommandPalette()
             }
             ZStack {
-                if let sheet, !sheet.isLauncher {
+                if let sheet, sheet != .opened(.launcher) {
                     sheetLayer(sheet).transition(.opacity)
                 }
             }
             .animation(theme.motion.fade, value: sheet)
             .zIndex(1)
-            if let sheet, sheet.isLauncher {
+            if let sheet, sheet == .opened(.launcher) {
                 sheetLayer(sheet).zIndex(1)
             }
         }
@@ -166,10 +166,8 @@ struct AppShell: View {
             SheetLayer(close: close, content: { HistoryView() })
         case .opened(.machines):
             SheetLayer(close: close, content: { MachinesSheet() })
-        case let .opened(.launcher(request)):
-            SheetLayer(close: close, rises: false, framed: false, anchorHeight: 340, content: {
-                AgentLauncher(projectId: request.projectId, defaultFolder: deps.selectedLocalDirectory, started: close, close: close)
-            })
+        case .opened(.launcher):
+            SheetLayer(close: close, rises: false, framed: false, anchorHeight: 340, content: { AgentLauncher(close: close) })
         case .opened(.palette), .opened(.share):
             EmptyView()
         }
@@ -226,10 +224,6 @@ struct AppShell: View {
 
 enum AppSheet: Equatable {
     case signIn, recoveryKey, deviceOffer, opened(WorkbenchState.Overlay)
-
-    var isLauncher: Bool {
-        if case .opened(.launcher) = self { true } else { false }
-    }
 }
 
 extension AppDependencies {

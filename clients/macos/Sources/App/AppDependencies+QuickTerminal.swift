@@ -31,7 +31,7 @@ extension AppDependencies {
         Task { [weak self] in
             guard let self else { return }
             do {
-                let id = try await createSession(directory: directory, like: like, activate: false)
+                let id = try await start(SessionStart(directory: directory, like: like))
                 typeAhead.expect(id, for: request)
                 if let id { activateSession(id) }
             } catch {

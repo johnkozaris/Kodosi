@@ -16,8 +16,6 @@ extension AppDependencies {
     }
 
     func connectGitHub() {
-        commands.attempt { [self] in
-            try await createSession(name: String(localized: "GitHub sign-in"), directory: settings.lastWorkingDir, command: "gh auth login")
-        }
+        openSession(SessionStart(name: String(localized: "GitHub sign-in"), directory: settings.lastWorkingDir, command: "gh auth login"))
     }
 }

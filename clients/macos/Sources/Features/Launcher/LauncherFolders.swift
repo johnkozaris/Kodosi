@@ -5,17 +5,17 @@ import SwiftUI
 struct RecentFolders: View {
     let rows: [PickerRow]
     var loading = false
-    let pick: (String) -> Void
+    let browse: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             if !rows.isEmpty {
-                PickerList(rows: rows, identifier: "launcher.list.folder", width: 364, pick: pick)
+                PickerList(rows: rows, identifier: "launcher.list.folder", width: 364)
                 Divider()
             }
             HStack {
                 Spacer()
-                Button("Choose a folder…") { pick(LauncherMenu.choose) }
+                Button("Choose a folder…", action: browse)
                     .buttonStyle(.kodosi(.secondary))
                     .disabled(loading)
                     .accessibilityIdentifier("launcher.folder.choose")
@@ -80,7 +80,7 @@ struct RemoteFolders: View {
                 if browser.loading, rows.isEmpty {
                     Spinner(size: 16).padding()
                 }
-                RecentFolders(rows: rows, loading: browser.loading, pick: choose)
+                RecentFolders(rows: rows, loading: browser.loading) { open(browser.launcher.places?.home) }
             }
         }
         .frame(width: 364)
@@ -89,7 +89,7 @@ struct RemoteFolders: View {
 
     private var recent: [PickerRow] {
         guard let places = browser.launcher.places else { return [] }
-        return LauncherMenu.folders(places.recent, places: places, current: current)
+        return PickerRow.folders(places.recent, places: places, current: current, pick: pick)
     }
 
     @ContentBuilder private func contents(_ listing: FolderList) -> some View {
@@ -127,9 +127,8 @@ struct RemoteFolders: View {
         .padding(.horizontal, 14)
         .padding(.top, 12)
         PickerList(
-            rows: listing.folders.map { PickerRow(id: $0, title: $0) },
+            rows: listing.folders.map { name in PickerRow(id: name, title: name) { open(listing.child(name)) } },
             identifier: "launcher.list.browse", width: 364, subfolders: true, initialHighlight: browser.previousChild,
-            pick: { open(listing.child($0)) },
         )
         .id(listing.path)
         Divider()
@@ -152,14 +151,6 @@ struct RemoteFolders: View {
             .accessibilityIdentifier("launcher.folder.use")
         }
         .padding(12)
-    }
-
-    private func choose(_ id: String) {
-        if id == LauncherMenu.choose {
-            open(browser.launcher.places?.home)
-        } else {
-            pick(id)
-        }
     }
 
     private func open(_ path: String?) {
