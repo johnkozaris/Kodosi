@@ -97,7 +97,7 @@ QSGNode* TerminalView::updatePaintNode(
         m_renderedFont = m_font;
     }
     const auto logicalSize = gridSize() * scale;
-    node->setRect(QRectF(viewportOffset(), logicalSize));
+    node->setRect(QRectF(QPointF {}, logicalSize));
     node->setFiltering(scale == 1.0 ? QSGTexture::Nearest : QSGTexture::Linear);
     return node;
 }

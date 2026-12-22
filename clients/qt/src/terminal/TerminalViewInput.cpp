@@ -508,14 +508,8 @@ QVariant TerminalView::inputMethodQuery(const Qt::InputMethodQuery query) const
     case Qt::ImFont:
         return m_font;
     case Qt::ImCursorRectangle:
-        if (m_frame) {
-            const auto cell = terminalCellSize();
-            const auto scale = viewportScale();
-            return QRectF(viewportOffset() + QPointF(
-                cell.width() * m_frame->cursor.column,
-                cell.height() * m_frame->cursor.row) * scale,
-                cell * scale);
-        }
+        if (m_frame)
+            return cellRect(m_frame->cursor.column, m_frame->cursor.row);
         return QRectF {};
     case Qt::ImCursorPosition:
     case Qt::ImAnchorPosition:

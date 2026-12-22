@@ -109,32 +109,6 @@ void configureTerminalFont(QFont& font, const QString& requestedFamily)
     font.setStyleHint(QFont::Monospace);
 }
 
-struct ViewGrid {
-    std::uint16_t columns = 0;
-    std::uint16_t rows = 0;
-    std::uint32_t cellWidthPixels = 0;
-    std::uint32_t cellHeightPixels = 0;
-};
-
-ViewGrid gridOfView(const QSizeF view, const QSizeF cell, const qreal devicePixelRatio)
-{
-    const auto count = [](const qreal length, const qreal size) {
-        return static_cast<std::uint16_t>(std::clamp(
-            std::floor(length / size),
-            1.0,
-            static_cast<double>(std::numeric_limits<std::uint16_t>::max())));
-    };
-    const auto pixels = [devicePixelRatio](const qreal size) {
-        return static_cast<std::uint32_t>(std::max(1LL, std::llround(size * devicePixelRatio)));
-    };
-    return {
-        .columns = count(view.width(), cell.width()),
-        .rows = count(view.height(), cell.height()),
-        .cellWidthPixels = pixels(cell.width()),
-        .cellHeightPixels = pixels(cell.height()),
-    };
-}
-
 void publishAccessibleTextChange(
     QObject* object,
     const QString& previous,
@@ -312,6 +286,25 @@ QSizeF TerminalView::terminalCellSize() const
     return TerminalRasterizer::cellSize(m_font, m_lineHeight, devicePixelRatio());
 }
 
+TerminalView::ViewGrid TerminalView::gridOfView(const QSizeF view, const QSizeF cell, const qreal devicePixelRatio)
+{
+    const auto count = [](const qreal length, const qreal size) {
+        return static_cast<std::uint16_t>(std::clamp(
+            std::floor(length / size),
+            1.0,
+            static_cast<double>(std::numeric_limits<std::uint16_t>::max())));
+    };
+    const auto pixels = [devicePixelRatio](const qreal size) {
+        return static_cast<std::uint32_t>(std::max(1LL, std::llround(size * devicePixelRatio)));
+    };
+    return {
+        .columns = count(view.width(), cell.width()),
+        .rows = count(view.height(), cell.height()),
+        .cellWidthPixels = pixels(cell.width()),
+        .cellHeightPixels = pixels(cell.height()),
+    };
+}
+
 QJsonObject TerminalView::startSize(
     const QSizeF view,
     const QString& fontFamily,
@@ -346,14 +339,15 @@ qreal TerminalView::viewportScale() const
     return std::min({1.0, width() / grid.width(), height() / grid.height()});
 }
 
-QPointF TerminalView::viewportOffset() const
+QRectF TerminalView::cellRect(int column, int row, int width) const
 {
-    return {};
+    const auto cell = terminalCellSize() * viewportScale();
+    return { cell.width() * column, cell.height() * row, cell.width() * width, cell.height() };
 }
 
 QPointF TerminalView::gridPoint(const QPointF& point) const
 {
-    return (point - viewportOffset()) / viewportScale();
+    return point / viewportScale();
 }
 
 QString TerminalView::fontFamily() const
@@ -598,8 +592,7 @@ void TerminalView::setTerminalInteraction(
     }
     if (!m_canResize) {
         m_resizeRetryQueued = false;
-        m_pendingResize.reset();
-        m_lastResizeKey.clear();
+        m_resize.reset();
     } else if (gainedResize) {
         scheduleResize();
     }
@@ -742,8 +735,7 @@ void TerminalView::detach()
     m_expectedRuntimeIncarnationId.clear();
     m_surfaceGeneration = 0;
     m_resizeQueued = false;
-    m_lastResizeKey.clear();
-    m_pendingResize.reset();
+    m_resize.reset();
     m_pendingFocusRequestId.clear();
     m_focusClaimed = false;
     m_terminalReady = false;
@@ -1199,23 +1191,20 @@ void TerminalView::handleFocusOutcome(TerminalFocusOutcome outcome)
 
 void TerminalView::handleResizeOutcome(TerminalResizeOutcome outcome)
 {
-    if (!m_pendingResize
+    // The registry has already checked that the pixel dimensions match the grid.
+    if (!m_resize || m_resize->requestId.isEmpty() || m_resize->requestId != outcome.requestId
         || outcome.sessionId != m_subscription.sessionId
         || outcome.subscriptionId != m_subscription.subscriptionId
-        || outcome.requestId != m_pendingResize->requestId
         || outcome.expectedRuntimeIncarnationId != m_expectedRuntimeIncarnationId
         || outcome.subscriptionGeneration != m_subscription.generation
         || outcome.surfaceGeneration != m_surfaceGeneration
-        || outcome.columns != m_pendingResize->columns
-        || outcome.rows != m_pendingResize->rows
-        || outcome.widthPixels != m_pendingResize->widthPixels
-        || outcome.heightPixels != m_pendingResize->heightPixels
-        || outcome.cellWidthPixels != m_pendingResize->cellWidthPixels
-        || outcome.cellHeightPixels != m_pendingResize->cellHeightPixels) {
+        || m_resize->grid != ViewGrid { outcome.columns, outcome.rows, outcome.cellWidthPixels, outcome.cellHeightPixels }) {
         return;
     }
-    m_lastResizeKey = m_pendingResize->key;
-    m_pendingResize.reset();
+    if (outcome.applied)
+        m_resize->requestId.clear();
+    else
+        m_resize.reset();
 }
 
 void TerminalView::scheduleResize()
@@ -1245,8 +1234,10 @@ void TerminalView::dispatchResize()
     if (cell.width() <= 0.0 || cell.height() <= 0.0) {
         return;
     }
-    const auto [columns, rows, cellWidthPixels, cellHeightPixels] =
-        gridOfView({width(), height()}, cell, devicePixelRatio());
+    const auto grid = gridOfView({width(), height()}, cell, devicePixelRatio());
+    if (m_resize && m_resize->grid == grid)
+        return;
+    const auto [columns, rows, cellWidthPixels, cellHeightPixels] = grid;
     const auto widthProduct =
         static_cast<std::uint64_t>(columns) * cellWidthPixels;
     const auto heightProduct =
@@ -1258,28 +1249,11 @@ void TerminalView::dispatchResize()
     }
     const auto widthPixels = static_cast<std::uint32_t>(widthProduct);
     const auto heightPixels = static_cast<std::uint32_t>(heightProduct);
-    auto resizeKey = QByteArray::number(columns) + 'x' + QByteArray::number(rows)
-        + ':' + QByteArray::number(widthPixels) + 'x' + QByteArray::number(heightPixels)
-        + ':' + QByteArray::number(cellWidthPixels) + 'x' + QByteArray::number(cellHeightPixels);
-    if (resizeKey == m_lastResizeKey
-        || (m_pendingResize && resizeKey == m_pendingResize->key)) {
-        return;
-    }
-    PendingResize pending {
-        .key = std::move(resizeKey),
-        .requestId = QUuid::createUuidV7().toString(QUuid::WithoutBraces),
-        .columns = columns,
-        .rows = rows,
-        .widthPixels = widthPixels,
-        .heightPixels = heightPixels,
-        .cellWidthPixels = cellWidthPixels,
-        .cellHeightPixels = cellHeightPixels,
-    };
-
+    const auto requestId = QUuid::createUuidV7().toString(QUuid::WithoutBraces);
     auto command = QByteArrayLiteral("{\"type\":\"session.resize\",\"sessionId\":");
     command += jsonStringBytes(m_subscription.sessionId);
     command += QByteArrayLiteral(",\"requestId\":");
-    command += jsonStringBytes(pending.requestId);
+    command += jsonStringBytes(requestId);
     command += QByteArrayLiteral(",\"expectedRuntimeIncarnationId\":");
     command += jsonStringBytes(m_expectedRuntimeIncarnationId);
     command += QByteArrayLiteral(",\"subscriptionId\":");
@@ -1301,9 +1275,9 @@ void TerminalView::dispatchResize()
     command += QByteArrayLiteral(",\"cellHeightPixels\":");
     command += QByteArray::number(cellHeightPixels);
     command += '}';
-    m_pendingResize = std::move(pending);
+    m_resize = Resize { grid, requestId };
     if (auto result = m_runtime->send(command); !result) {
-        m_pendingResize.reset();
+        m_resize.reset();
         if (result.error().ffiResult == KODOSI_FFI_BUSY) {
             scheduleResizeRetry();
         } else if (result.error().ffiResult != KODOSI_FFI_SESSION_NOT_FOUND) {

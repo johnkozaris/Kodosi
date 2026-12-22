@@ -1415,9 +1415,40 @@ void TerminalKernelTest::terminalViewSendsItsSizeOnlyWhileItMayResize()
         subscription,
         QStringLiteral("incarnation")));
     makeTerminalReady(registry, subscription);
-    QTRY_VERIFY_WITH_TIMEOUT(
-        dispatcher.terminalCommands.size() >= 2,
-        250);
+    const auto refresh = [&] {
+        view.setWidth(801);
+        view.setWidth(800);
+        QCoreApplication::sendPostedEvents(&view, QEvent::MetaCall);
+    };
+    refresh();
+    refresh();
+    QCOMPARE(dispatcher.terminalCommands.size(), 2);
+
+    const auto reply = [&](QJsonObject command, bool applied) {
+        command.insert(QStringLiteral("type"), applied ? QStringLiteral("term.resizeApplied") : QStringLiteral("term.resizeRejected"));
+        if (!applied)
+            command.insert(QStringLiteral("reason"), QStringLiteral("another viewer"));
+        registry.receiveControl({ subscription, QJsonDocument(command).toJson(QJsonDocument::Compact) });
+        QCoreApplication::sendPostedEvents(&view, QEvent::MetaCall);
+    };
+    // A rejection is not the remembered size. Only a new layout asks again.
+    reply(dispatcher.terminalCommands.last(), false);
+    QCOMPARE(dispatcher.terminalCommands.size(), 2);
+    refresh();
+    QCOMPARE(dispatcher.terminalCommands.size(), 3);
+    reply(dispatcher.terminalCommands.last(), true);
+    refresh();
+    QCOMPARE(dispatcher.terminalCommands.size(), 3);
+
+    // Return to the accepted size while the larger one is in flight.
+    view.setWidth(960);
+    QCoreApplication::sendPostedEvents(&view, QEvent::MetaCall);
+    QCOMPARE(dispatcher.terminalCommands.size(), 4);
+    refresh();
+    QCOMPARE(dispatcher.terminalCommands.size(), 5);
+    reply(dispatcher.terminalCommands.at(3), false);
+    refresh();
+    QCOMPARE(dispatcher.terminalCommands.size(), 5);
     for (const auto& command : std::as_const(dispatcher.terminalCommands)) {
         QCOMPARE(
             command.value(QStringLiteral("type")).toString(),

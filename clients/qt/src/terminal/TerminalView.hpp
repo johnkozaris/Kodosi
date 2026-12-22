@@ -188,18 +188,20 @@ private:
         Blur,
     };
 
-    struct PendingResize {
-        QByteArray key;
-        QString requestId;
+    struct ViewGrid {
         std::uint16_t columns;
         std::uint16_t rows;
-        std::uint32_t widthPixels;
-        std::uint32_t heightPixels;
         std::uint32_t cellWidthPixels;
         std::uint32_t cellHeightPixels;
+        bool operator==(const ViewGrid&) const = default;
+    };
+    struct Resize {
+        ViewGrid grid;
+        QString requestId;
     };
 
-    [[nodiscard]] QPointF viewportOffset() const;
+    [[nodiscard]] static ViewGrid gridOfView(QSizeF view, QSizeF cell, qreal devicePixelRatio);
+    [[nodiscard]] QRectF cellRect(int column, int row, int width = 1) const;
     [[nodiscard]] QPointF gridPoint(const QPointF& point) const;
     [[nodiscard]] qreal devicePixelRatio() const;
     QFont m_font;
@@ -229,8 +231,7 @@ private:
     QChar m_highSurrogate;
     std::uint64_t m_surfaceGeneration = 0;
     bool m_resizeQueued = false;
-    QByteArray m_lastResizeKey;
-    std::optional<PendingResize> m_pendingResize;
+    std::optional<Resize> m_resize;
     QString m_pendingFocusRequestId;
     bool m_focusClaimed = false;
     bool m_focusMovedHere = false;

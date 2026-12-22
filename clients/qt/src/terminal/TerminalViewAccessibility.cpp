@@ -112,15 +112,12 @@ QRect TerminalView::accessibleCharacterRect(const int offset) const
     if (!found) {
         return {};
     }
-    const auto cellSize = terminalCellSize();
-    const auto scale = viewportScale();
-    const auto scenePoint = mapToScene(viewportOffset() +
-        QPointF(cellSize.width() * targetColumn, cellSize.height() * targetRow) * scale);
+    const auto cell = cellRect(targetColumn, targetRow, targetWidth);
     return {
-        window()->mapToGlobal(scenePoint.toPoint()),
+        window()->mapToGlobal(mapToScene(cell.topLeft()).toPoint()),
         QSize(
-            std::max(1, static_cast<int>(std::ceil(cellSize.width() * targetWidth * scale))),
-            std::max(1, static_cast<int>(std::ceil(cellSize.height() * scale)))),
+            std::max(1, static_cast<int>(std::ceil(cell.width()))),
+            std::max(1, static_cast<int>(std::ceil(cell.height())))),
     };
 }
 
