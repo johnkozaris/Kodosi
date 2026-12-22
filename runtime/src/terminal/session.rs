@@ -23,8 +23,9 @@ use super::title::titles_look_same;
 use super::views::Views;
 use super::{
     AgentRuns, BlockedKind, CellPixels, ChatAgent, Checkpoint, ControlFrame, DataFrame, NO_AGENT,
-    ProgramState, SessionChange, SessionView, Subscription, TYPING, TerminalFace, TerminalLook,
-    TerminalMetadata, TerminalSize, ViewSize, agent_asks, someone_typing,
+    ProgramState, SessionChange, SessionView, Subscription, TERMINAL_TITLE_MAX_BYTES, TYPING,
+    TerminalFace, TerminalLook, TerminalMetadata, TerminalSize, ViewSize, agent_asks,
+    someone_typing,
 };
 use crate::{
     Error, Result,
@@ -56,7 +57,6 @@ const LINE_STARTS_WITHIN: Duration = if kodosi_pty::CONSOLE_HOST {
 };
 const PROMPT_QUIET: Duration = Duration::from_millis(300);
 const PROGRAM_STARTS: Duration = Duration::from_millis(200);
-const MOST_TITLE_CHARS: usize = 1024;
 const BUSY_UPKEEP: Duration = Duration::from_millis(20);
 const IDLE_UPKEEP: Duration = Duration::from_millis(250);
 
@@ -460,9 +460,7 @@ impl LocalActor {
                     self.set_working_directory(path);
                 }
                 TerminalEffect::Title(mut title) => {
-                    if let Some((end, _)) = title.char_indices().nth(MOST_TITLE_CHARS) {
-                        title.truncate(end);
-                    }
+                    title.truncate(title.floor_char_boundary(TERMINAL_TITLE_MAX_BYTES));
                     self.title = (!title.trim().is_empty()).then_some(title);
                 }
                 TerminalEffect::Bell => {

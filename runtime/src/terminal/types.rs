@@ -29,6 +29,8 @@ pub(crate) const fn snapshot_limits(image_data_bytes: u64) -> ghostty_vt::Snapsh
 
 pub const TERMINAL_INPUT_MAX_BYTES: usize = 1024 * 1024;
 
+pub(crate) const TERMINAL_TITLE_MAX_BYTES: usize = 4096;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CellPixels {
     pub width: u32,
@@ -270,7 +272,10 @@ impl TerminalMetadata {
                 .all(|id| uuid::Uuid::parse_str(id).is_ok())
             && self.directory.as_deref().is_none_or(is_valid_folder)
             && self.repository_dir.as_deref().is_none_or(is_valid_folder)
-            && self.title.as_ref().is_none_or(|value| value.len() <= 4096)
+            && self
+                .title
+                .as_ref()
+                .is_none_or(|title| title.len() <= TERMINAL_TITLE_MAX_BYTES)
             && self
                 .program
                 .as_deref()

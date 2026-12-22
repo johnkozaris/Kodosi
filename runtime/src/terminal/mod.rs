@@ -65,7 +65,7 @@ pub use types::{
 #[cfg(test)]
 pub(crate) use types::snapshot_limits;
 #[cfg(feature = "host")]
-pub(crate) use types::{AgentRuns, ChatAgent};
+pub(crate) use types::{AgentRuns, ChatAgent, TERMINAL_TITLE_MAX_BYTES};
 pub(crate) use types::{SessionView, ViewSize, is_valid_folder, no_helpers};
 
 pub(crate) enum SessionChange {
