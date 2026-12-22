@@ -78,6 +78,33 @@ struct Asked {
     request: Option<String>,
 }
 
+impl Asked {
+    fn settle(self, chat: &mut Chat, decision: &Value, rejected: bool) {
+        let Some(item) = self.item else { return };
+        let refused = rejected
+            || decision.get("approved").and_then(Value::as_bool) == Some(false)
+            || matches!(text(decision, "action"), "decline" | "cancel");
+        let given = match &self.kind {
+            AskKind::Form(form) if !refused => form.labels(&decision["content"]),
+            _ => Vec::new(),
+        };
+        chat.change_tool(&item, |tool| {
+            if tool.state == ToolState::Asking {
+                tool.state = if refused {
+                    ToolState::Denied
+                } else {
+                    ToolState::Running
+                };
+            }
+            if let Some(ToolDetail::Question { answers, .. }) = &mut tool.detail
+                && !given.is_empty()
+            {
+                *answers = given;
+            }
+        });
+    }
+}
+
 enum AskKind {
     Permission { commands: Vec<String> },
     Form(Form),
@@ -1063,28 +1090,7 @@ impl Copilot {
         let Some(asked) = self.asked.remove(&ask) else {
             return Vec::new();
         };
-        if let Some(item) = &asked.item {
-            let refused = data.get("approved").and_then(Value::as_bool) == Some(false)
-                || matches!(text(data, "action"), "decline" | "cancel");
-            let given = match &asked.kind {
-                AskKind::Form(form) if !refused => form.labels(&data["content"]),
-                _ => Vec::new(),
-            };
-            chat.change_tool(item, |tool| {
-                if tool.state == ToolState::Asking {
-                    tool.state = if refused {
-                        ToolState::Denied
-                    } else {
-                        ToolState::Running
-                    };
-                }
-                if let Some(ToolDetail::Question { answers, .. }) = &mut tool.detail
-                    && !given.is_empty()
-                {
-                    *answers = given;
-                }
-            });
-        }
+        asked.settle(chat, data, false);
         chat.close_asks(|open| open.id == ask)
     }
 
@@ -1419,29 +1425,7 @@ impl Agent for Copilot {
         if let Some((words, by)) = said {
             chat.push(crate::identity::now_ms(), person(&words, by));
         }
-        let refused = text(decision, "kind") == "reject"
-            || decision.get("approved").and_then(Value::as_bool) == Some(false)
-            || matches!(text(decision, "action"), "decline" | "cancel");
-        let given = match &asked.kind {
-            AskKind::Form(form) if !refused => form.labels(&decision["content"]),
-            _ => Vec::new(),
-        };
-        if let Some(item) = &asked.item {
-            chat.change_tool(item, |tool| {
-                if tool.state == ToolState::Asking {
-                    tool.state = if refused {
-                        ToolState::Denied
-                    } else {
-                        ToolState::Running
-                    };
-                }
-                if let Some(ToolDetail::Question { answers, .. }) = &mut tool.detail
-                    && !given.is_empty()
-                {
-                    *answers = given;
-                }
-            });
-        }
+        asked.settle(chat, decision, text(decision, "kind") == "reject");
         self.show(chat);
         true
     }
