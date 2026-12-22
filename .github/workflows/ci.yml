@@ -260,37 +260,10 @@ jobs:
           global-json-file: server/backend/global.json
           check-latest: false
           skip-lts-prepass: true
+      # The restore refuses packages with a known fault, because warnings are errors here.
       - if: ${{ !cancelled() }}
-        run: |
-          cd server/backend
-          dotnet restore Kodosi.slnx --locked-mode
-          report=$(dotnet package list --project Kodosi.slnx --vulnerable --include-transitive --format json)
-          python3 -c '
-          import json, sys
-          data = json.loads(sys.argv[1])
-          problems = [
-              f"{p.get('"'"'level'"'"', '"'"'Error'"'"')}: {p.get('"'"'text'"'"', p)}"
-              for p in data.get("problems", [])
-          ]
-          if problems:
-              print("\n".join(problems), file=sys.stderr)
-              sys.exit(1)
-          projects = data.get("projects", [])
-          if not projects:
-              print("dotnet package list returned no projects", file=sys.stderr)
-              sys.exit(1)
-          found = [
-              f"{pkg['"'"'id'"'"']} {pkg.get('"'"'resolvedVersion'"'"', '"'"''"'"')} ({v['"'"'severity'"'"']}: {v['"'"'advisoryurl'"'"']})"
-              for proj in projects
-              for fw in proj.get("frameworks", [])
-              for kind in ("topLevelPackages", "transitivePackages")
-              for pkg in fw.get(kind, [])
-              for v in pkg.get("vulnerabilities", [])
-          ]
-          if found:
-              print("\n".join(found), file=sys.stderr)
-              sys.exit(1)
-          ' "$report"
+        working-directory: server/backend
+        run: dotnet restore Kodosi.slnx --locked-mode -p:NuGetAuditMode=all
 
   windows-vt:
     needs: fast
