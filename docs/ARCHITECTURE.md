@@ -225,6 +225,10 @@ files, a shared browser and its host's screen. Dosi has one canvas per enabled c
 session has no terminal, is visible only to the owner's devices and appears with the Dosi
 conversation. The backend excludes it from sharing, projects and the session count.
 
+[One task](../runtime/src/canvas/task.rs) owns the files, the mark on the screen and the browser's
+state. What takes longer, such as an agent's browser command, runs in the future of who asked, with
+the window that the task gave out for it.
+
 Dosi's conversation, `SOUL.md` and `MEMORY.md` sync through an encrypted, owner-only project.
 The backend cannot read them. The runtime rejects memory from devices that have left the
 account and limits memory to 200 lines and 12 KB. It supplies both files and the skill index
@@ -285,7 +289,7 @@ canvas carries a revision, not the window list, tool results or video.
 The calling agent chooses the destination. `desktop spaces` lists online computers on the
 same account. `windows` and `use` accept `--computer`; without it they use the active target's
 computer or, before selection, the session host. There is no saved destination.
-A [window route](../runtime/src/desktop/host/remote.rs) binds the caller
+A [window route](../runtime/src/desktop/host/route.rs) binds the caller
 and viewer to an authenticated device call. The destination resolves the window and
 checks each operation. A separate call for video must match the
 control link's device and run. Both pass through the session host. Neither a lost link nor an
@@ -414,3 +418,7 @@ Sign-in pages, the account page, and emails live in [server/sign-in/](../server/
 The runtime, clients, and backend share the schemas in [protocol/](../protocol/) and the runtime's C
 header; change them together. The backend advertises the versions that it supports, so an outdated
 app asks to be updated and a newer one says that the server needs an upgrade.
+
+A field of a command or of a message from another computer says its limits where it is declared, with
+[these rules](../runtime/src/protocol/check.rs). What several fields owe each other stands in
+[validate.rs](../runtime/src/protocol/validate.rs).
