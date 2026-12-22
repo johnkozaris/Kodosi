@@ -21,7 +21,7 @@ use objc2_screen_capture_kit::{
     SCStreamDelegate, SCStreamFrameInfoDirtyRects, SCStreamFrameInfoScreenRect,
     SCStreamFrameInfoStatus, SCStreamOutput, SCStreamOutputType,
 };
-use screen::link::{Source, WindowId};
+use screen::link::{Capture as Wanted, Source, WindowId};
 use stream::Region;
 use stream_encode::Picture;
 
@@ -32,18 +32,8 @@ const QUEUE_DEPTH: isize = 6;
 const FRAME_RATE: i32 = 60;
 const WHOLE: f64 = 0.5;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Wanted {
-    pub(super) source: Source,
-    pub(super) region: Option<Region>,
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) detail: bool,
-}
-
 pub(super) struct Capture {
     pub(super) hands: Hands,
-    pub(super) source: Source,
     stream: Retained<SCStream>,
     configuration: Retained<SCStreamConfiguration>,
     pub(super) frames: Arc<Frames>,
@@ -88,7 +78,6 @@ impl Capture {
         completed(|done| unsafe { stream.startCaptureWithCompletionHandler(Some(done)) }).await?;
         Ok(Self {
             hands: Hands::new(window),
-            source: wanted.source,
             stream,
             configuration,
             frames,
@@ -118,7 +107,7 @@ impl Capture {
     }
 
     pub(super) fn refresh_origin(&self, content: &Content) {
-        if let Source::Display { id } = self.source
+        if let Source::Display { id } = self.frames.source
             && let Some(frame) = display_frame(content, id)
         {
             self.frames.relocate(frame.origin);
@@ -173,7 +162,7 @@ fn filter(
 }
 
 fn resize(configuration: &SCStreamConfiguration, wanted: Wanted, display: Option<CGRect>) -> bool {
-    let format = if wanted.detail {
+    let format = if wanted.settings.format.detail {
         kCVPixelFormatType_32BGRA
     } else {
         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -450,12 +439,22 @@ mod tests {
             region: None,
             width: 800,
             height: 450,
-            detail: false,
+            generation: 1,
+            size: (1600., 900.),
+            settings: stream::Settings {
+                format: stream::Format {
+                    codec: stream::Codec::H264,
+                    anchors: false,
+                    detail: false,
+                },
+                bitrate: 1_000_000,
+                pace: stream::Pace::Acting,
+            },
         };
         configure(&configuration);
         assert!(resize(&configuration, wanted, Some(left)));
         assert!(!resize(&configuration, wanted, Some(right)));
-        wanted.detail = true;
+        wanted.settings.format.detail = true;
         assert!(resize(&configuration, wanted, Some(right)));
         assert!(!resize(&configuration, wanted, Some(left)));
         wanted.region = Some(Region {

@@ -8,12 +8,11 @@ use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CGPoint, CGRect};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use screen::link::{self, Access, Away, FromHelper, Source, Sources, ToHelper, WindowId};
 use stream::viewer::Input;
-use stream_encode::Settings;
 use tokio::sync::mpsc;
 
 use super::{
     app,
-    capture::{Capture, Wanted},
+    capture::Capture,
     clipboard::{self, Clipboard},
     hand,
     power::{self, Power},
@@ -175,32 +174,18 @@ impl Session {
 
     async fn hear(&mut self, said: ToHelper) -> bool {
         match said {
-            ToHelper::Capture { source, .. }
+            ToHelper::Capture(request)
                 if self.bound.is_some_and(|target| {
-                    source != (Source::Window { id: target.id }) || self.bound_window().is_none()
+                    request.source != (Source::Window { id: target.id })
+                        || self.bound_window().is_none()
                 }) =>
             {
                 return false;
             }
-            ToHelper::Capture { .. } if !self.available() => self.look().await,
-            ToHelper::Capture {
-                generation,
-                source,
-                region,
-                width,
-                height,
-                settings,
-                ..
-            } => {
-                let wanted = Wanted {
-                    source,
-                    region,
-                    width,
-                    height,
-                    detail: settings.format.detail,
-                };
-                if let Err(problem) = self.capture(generation, wanted, settings).await {
-                    self.fail(generation, problem).await;
+            ToHelper::Capture(_) if !self.available() => self.look().await,
+            ToHelper::Capture(request) => {
+                if let Err(problem) = self.capture(request).await {
+                    self.fail(request.generation, problem).await;
                 }
             }
             ToHelper::Stop => self.stop().await,
@@ -294,15 +279,11 @@ impl Session {
         true
     }
 
-    async fn capture(
-        &mut self,
-        generation: u64,
-        wanted: Wanted,
-        settings: Settings,
-    ) -> Result<(), String> {
-        if let Some(earlier) = self.capture.take_if(|current| {
-            current.frames.generation != generation || current.source != wanted.source
-        }) {
+    async fn capture(&mut self, request: link::Capture) -> Result<(), String> {
+        if let Some(earlier) = self
+            .capture
+            .take_if(|current| !current.frames.matches(&request))
+        {
             self.end_input();
             earlier.stop().await;
         }
@@ -311,19 +292,18 @@ impl Session {
             .as_ref()
             .ok_or("Kodosi Screen has not listed the screens yet")?;
         if let Some(capture) = &self.capture {
-            capture.frames.lock().encoder.configure(settings);
-            return capture.update(content, wanted).await;
+            capture.frames.lock().encoder.configure(request.settings);
+            return capture.update(content, request).await;
         }
         self.clipboard.settle();
         let frames = Frames::new(
-            generation,
-            settings,
+            request,
             self.say.clone(),
             self.events.clone(),
             Event::Failed,
             permitted,
         );
-        let window = match wanted.source {
+        let window = match request.source {
             Source::Display { .. } => None,
             Source::Window { id } => Some(
                 self.sources
@@ -332,7 +312,7 @@ impl Session {
                     .identity(),
             ),
         };
-        self.capture = Some(Capture::start(content, wanted, window, frames).await?);
+        self.capture = Some(Capture::start(content, request, window, frames).await?);
         if !self.available() {
             self.stop().await;
             self.look().await;
@@ -346,7 +326,7 @@ impl Session {
     fn follow(&self) {
         let capture = self
             .active()
-            .map(|capture| (capture.source, capture.frames.generation));
+            .map(|capture| (capture.frames.source, capture.frames.generation));
         app::follow(
             capture,
             self.access.input && (capture.is_some() || self.bound.is_some()),
@@ -495,7 +475,7 @@ impl Session {
             return None;
         }
         let Some(window) = window else {
-            return sources::bounds(capture.source);
+            return sources::bounds(capture.frames.source);
         };
         let target = sources::current(window)?;
         if self.bound.is_some() {

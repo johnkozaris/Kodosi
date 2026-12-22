@@ -3,8 +3,8 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use screen::link::{self, Access, Away, Display, FromHelper, Notice, Source, Sources, ToHelper};
-use stream::{Region, viewer::Input};
-use stream_encode::{Encoder, Settings};
+use stream::viewer::Input;
+use stream_encode::Encoder;
 use tokio::{sync::mpsc, time::Instant};
 use zbus::OwnedObjectPath;
 
@@ -123,17 +123,12 @@ struct Session {
     streamed: HashMap<u32, Streamed>,
     placed: Vec<Placed>,
     places: HashMap<u32, usize>,
-    capture: Option<Capture>,
+    capture: Option<Arc<Frames>>,
     tray: Tray,
     awake: Option<OwnedObjectPath>,
     hand: Arc<Hand>,
     pointed: Option<(Instant, (f64, f64))>,
     copied: Option<(u64, String)>,
-}
-
-struct Capture {
-    display: u32,
-    frames: Arc<Frames>,
 }
 
 enum Sharing {
@@ -192,26 +187,16 @@ impl Session {
 
     async fn hear(&mut self, said: ToHelper) -> bool {
         match said {
-            ToHelper::Capture { .. } if !self.shows() => self.look().await,
-            ToHelper::Capture {
-                generation,
-                source,
-                size,
-                region,
-                width,
-                height,
-                settings,
-            } => {
-                let shown =
-                    self.capture(generation, source, size, region, (width, height), settings);
-                if let Err(problem) = shown.await {
-                    self.fail(Some(generation), problem).await;
+            ToHelper::Capture(_) if !self.shows() => self.look().await,
+            ToHelper::Capture(request) => {
+                if let Err(problem) = self.capture(request).await {
+                    self.fail(Some(request.generation), problem).await;
                 }
             }
             ToHelper::Stop => self.stop().await,
             ToHelper::Encoder { command } => {
                 if let Some(capture) = &self.capture {
-                    capture.frames.lock().encoder.command(&command);
+                    capture.lock().encoder.command(&command);
                 }
             }
             ToHelper::Input { input } => self.play(input).await,
@@ -255,41 +240,28 @@ impl Session {
         true
     }
 
-    async fn capture(
-        &mut self,
-        generation: u64,
-        source: Source,
-        size: (f64, f64),
-        region: Option<Region>,
-        pixels: (u32, u32),
-        settings: Settings,
-    ) -> Result<(), String> {
-        let Source::Display { id } = source else {
+    async fn capture(&mut self, request: link::Capture) -> Result<(), String> {
+        if matches!(request.source, Source::Window { .. }) {
             return Err("Kodosi Screen shares displays on Linux, not windows".to_owned());
-        };
+        }
         let Some(linked) = self.linked() else {
             return Err("the desktop does not share the screen yet".to_owned());
         };
-        let shared = display(&linked.desktop, id).ok_or("the display is gone")?;
-        if self
-            .capture
-            .as_ref()
-            .is_some_and(|c| c.display != id || c.frames.generation != generation)
-        {
+        let shared = display(&linked.desktop, request.source).ok_or("the display is gone")?;
+        if self.capture.as_ref().is_some_and(|c| !c.matches(&request)) {
             self.retire().await;
         }
         let known = self.known(&shared);
-        if !same_size(known.points, size) {
+        if !same_size(known.points, request.size) {
             return Ok(());
         }
         let frames = if let Some(capture) = &self.capture {
-            capture.frames.lock().encoder.configure(settings);
-            Arc::clone(&capture.frames)
+            capture.lock().encoder.configure(request.settings);
+            Arc::clone(capture)
         } else {
             let presence = self.watch.presence.clone();
             let frames = Frames::new(
-                generation,
-                settings,
+                request,
                 self.say.clone(),
                 self.events.clone(),
                 Event::Failed,
@@ -297,15 +269,12 @@ impl Session {
                 || Event::Redraw,
                 Encoder::with_imports,
             );
-            self.capture = Some(Capture {
-                display: id,
-                frames: Arc::clone(&frames),
-            });
+            self.capture = Some(Arc::clone(&frames));
             frames
         };
         if let Some(linked) = self.linked() {
             if let Some(clipboard) = &linked.clipboard {
-                clipboard.follow(Some(generation));
+                clipboard.follow(Some(request.generation));
             }
             linked.video.show(
                 Wanted {
@@ -313,9 +282,9 @@ impl Session {
                     origin: known.origin,
                     logical: known.points,
                     stream: known.pixels,
-                    region,
-                    width: pixels.0,
-                    height: pixels.1,
+                    region: request.region,
+                    width: request.width,
+                    height: request.height,
                 },
                 frames,
             );
@@ -330,7 +299,7 @@ impl Session {
 
     async fn retire(&mut self) {
         if let Some(capture) = self.capture.take() {
-            capture.frames.revoke();
+            capture.revoke();
             self.pointed = None;
             self.copied = None;
             self.hand.forget_position();
@@ -374,7 +343,7 @@ impl Session {
         };
         let (Some(hands), Some(shared), true) = (
             &linked.hands,
-            display(&linked.desktop, capture.display),
+            display(&linked.desktop, capture.source),
             self.access.input,
         ) else {
             return;
@@ -384,9 +353,7 @@ impl Session {
             Input::Key { .. } | Input::Text { .. } => None,
         };
         let origin = self.known(&shared).origin;
-        hands
-            .play(Pending::new(input, origin, &capture.frames))
-            .await;
+        hands.play(Pending::new(input, origin, capture)).await;
         if let Some(at) = pointed {
             self.pointed = Some((Instant::now() + POINTER_SHOWING, at));
         }
@@ -402,7 +369,7 @@ impl Session {
         let (Some(capture), Some(linked)) = (&self.capture, self.linked()) else {
             return;
         };
-        if let Some(shared) = display(&linked.desktop, capture.display) {
+        if let Some(shared) = display(&linked.desktop, capture.source) {
             let origin = self.known(&shared).origin;
             if !self.hand.showed((origin.0 + at.0, origin.1 + at.1)) {
                 linked.video.point(at);
@@ -616,7 +583,7 @@ impl Session {
                     && self
                         .capture
                         .as_ref()
-                        .is_some_and(|capture| capture.frames.generation == generation)
+                        .is_some_and(|capture| capture.generation == generation)
                     // A read queued before SetSelection can finish after the new paste.
                     && self.copied.as_ref().is_none_or(|(last, prior)| *last == paste && prior != &text)
                 {
@@ -628,7 +595,7 @@ impl Session {
                 if self
                     .capture
                     .as_ref()
-                    .is_some_and(|capture| capture.frames.generation == generation)
+                    .is_some_and(|capture| capture.generation == generation)
                 {
                     self.fail(Some(generation), problem).await;
                 }
@@ -838,7 +805,10 @@ pub(super) fn same_size(one: (f64, f64), other: (f64, f64)) -> bool {
     (one.0 - other.0).abs() < ROUNDING && (one.1 - other.1).abs() < ROUNDING
 }
 
-fn display(desktop: &Desktop, id: u32) -> Option<Shared> {
+fn display(desktop: &Desktop, source: Source) -> Option<Shared> {
+    let Source::Display { id } = source else {
+        return None;
+    };
     let index = usize::try_from(id.checked_sub(1)?).ok()?;
     desktop.displays.get(index).copied()
 }

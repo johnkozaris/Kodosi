@@ -10,7 +10,7 @@ use std::{
 use bytes::Bytes;
 use screen::link::{self, Message, ToHelper};
 use stream::viewer::{Input, KeyAction};
-use stream_encode::{Encoder, Output, Settings};
+use stream_encode::{Encoder, Output};
 use tokio::{io::AsyncWriteExt as _, sync::mpsc};
 
 pub(crate) const MESSAGES: usize = 64;
@@ -186,6 +186,7 @@ impl<E: Send + 'static> Output for Pictures<E> {
 }
 
 pub(crate) struct Frames {
+    pub(crate) source: link::Source,
     pub(crate) generation: u64,
     gate: Arc<Gate>,
     encoding: Mutex<Encoding>,
@@ -203,14 +204,13 @@ pub(crate) struct Encoding {
 
 impl Frames {
     pub(crate) fn new<E: Send + 'static>(
-        generation: u64,
-        settings: Settings,
+        request: link::Capture,
         say: mpsc::Sender<Bytes>,
         events: mpsc::UnboundedSender<E>,
         failed: fn(u64, String) -> E,
         permitted: impl Fn() -> bool + Send + Sync + 'static,
         #[cfg(target_os = "linux")] redraw: fn() -> E,
-        #[cfg(target_os = "linux")] make: fn(Settings, Arc<dyn Output>) -> Encoder,
+        #[cfg(target_os = "linux")] make: fn(stream::Settings, Arc<dyn Output>) -> Encoder,
     ) -> Arc<Self> {
         let gate = Arc::new(Gate {
             stopped: AtomicBool::new(false),
@@ -218,7 +218,7 @@ impl Frames {
         });
         let output: Arc<dyn Output> = Arc::new(Pictures {
             gate: Arc::clone(&gate),
-            generation,
+            generation: request.generation,
             say,
             events,
             failed,
@@ -229,9 +229,10 @@ impl Frames {
         let make = Encoder::new;
         #[cfg(target_os = "macos")]
         let saved = Arc::clone(&output);
-        let encoder = make(settings, output);
+        let encoder = make(request.settings, output);
         Arc::new(Self {
-            generation,
+            generation: request.generation,
+            source: request.source,
             gate,
             encoding: Mutex::new(Encoding {
                 encoder,
@@ -243,6 +244,10 @@ impl Frames {
             #[cfg(target_os = "macos")]
             output: saved,
         })
+    }
+
+    pub(crate) fn matches(&self, request: &link::Capture) -> bool {
+        self.generation == request.generation && self.source == request.source
     }
 
     pub(crate) fn lock(&self) -> MutexGuard<'_, Encoding> {

@@ -19,7 +19,7 @@ use rustix::{
     fs::MemfdFlags,
     mm::{MapFlags, ProtFlags},
 };
-use screen::link::{Pointer, Shape, Source, WindowId};
+use screen::link::{Pointer, Shape, WindowId};
 use stream::Region;
 use stream_encode::{Crop, Picture};
 use tokio::sync::{mpsc, oneshot};
@@ -74,7 +74,6 @@ impl Shared {
 }
 
 pub(super) struct Capture {
-    pub(super) source: Source,
     pub(super) window: Option<WindowId>,
     pub(super) frames: Arc<Frames>,
     shared: Arc<Shared>,
@@ -84,7 +83,6 @@ pub(super) struct Capture {
 impl Capture {
     pub(super) async fn start(
         server: Server,
-        source: Source,
         wanted: Wanted,
         frames: Arc<Frames>,
         say: mpsc::Sender<Bytes>,
@@ -120,7 +118,6 @@ impl Capture {
             .await
             .unwrap_or_else(|_| Err("the capture did not start".to_owned()))?;
         Ok(Self {
-            source,
             window: wanted.window,
             frames,
             shared,
@@ -147,10 +144,12 @@ impl Capture {
         self.shared.fresh.store(true, Ordering::Relaxed);
     }
 
-    pub(super) async fn stop(mut self) {
+    pub(super) fn stop(mut self) -> impl Future<Output = ()> {
         self.frames.revoke();
-        if let Some(thread) = self.thread.take() {
-            drop(tokio::task::spawn_blocking(move || thread.join()).await);
+        async move {
+            if let Some(thread) = self.thread.take() {
+                drop(tokio::task::spawn_blocking(move || thread.join()).await);
+            }
         }
     }
 }

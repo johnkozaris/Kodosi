@@ -4,8 +4,8 @@ use bytes::Bytes;
 use screen::link::{
     self, Access, Away, Display, FromHelper, Notice, Source, Sources, ToHelper, WindowId,
 };
-use stream::{Region, viewer::Input};
-use stream_encode::{Encoder, Settings};
+use stream::viewer::Input;
+use stream_encode::Encoder;
 use tokio::sync::mpsc;
 
 use super::{
@@ -168,27 +168,17 @@ impl Session {
 
     async fn hear(&mut self, said: ToHelper) -> bool {
         match said {
-            ToHelper::Capture { source, .. }
+            ToHelper::Capture(request)
                 if self
                     .bound
-                    .is_some_and(|w| source != (Source::Window { id: w.id })) =>
+                    .is_some_and(|w| request.source != (Source::Window { id: w.id })) =>
             {
                 return false;
             }
-            ToHelper::Capture { .. } if !self.available() => self.look().await,
-            ToHelper::Capture {
-                generation,
-                source,
-                size,
-                region,
-                width,
-                height,
-                settings,
-            } => {
-                let shown =
-                    self.capture(generation, source, size, region, (width, height), settings);
-                if let Err(problem) = shown.await {
-                    self.fail(generation, problem).await;
+            ToHelper::Capture(_) if !self.available() => self.look().await,
+            ToHelper::Capture(request) => {
+                if let Err(problem) = self.capture(request).await {
+                    self.fail(request.generation, problem).await;
                 }
             }
             ToHelper::Stop => self.stop().await,
@@ -226,7 +216,7 @@ impl Session {
             ToHelper::WindowInput { serial, input } => {
                 if let (Some(target), Some(capture), Some(desk)) =
                     (self.bound, &self.capture, &self.desk)
-                    && capture.source == (Source::Window { id: target.id })
+                    && capture.frames.source == (Source::Window { id: target.id })
                     && self.access.input
                     && self.available()
                 {
@@ -264,16 +254,8 @@ impl Session {
         true
     }
 
-    async fn capture(
-        &mut self,
-        generation: u64,
-        source: Source,
-        size: (f64, f64),
-        region: Option<Region>,
-        pixels: (u32, u32),
-        settings: Settings,
-    ) -> Result<(), String> {
-        let (monitor, window) = match source {
+    async fn capture(&mut self, request: link::Capture) -> Result<(), String> {
+        let (monitor, window) = match request.source {
             Source::Display { id } => (
                 display(&self.monitors, id).ok_or("the display is gone")?,
                 None,
@@ -292,22 +274,22 @@ impl Session {
         let wanted = Wanted {
             monitor,
             window,
-            region,
-            width: pixels.0,
-            height: pixels.1,
+            region: request.region,
+            width: request.width,
+            height: request.height,
         };
-        if self.capture.as_ref().is_some_and(|capture| {
-            capture.frames.generation != generation
-                || capture.source != source
-                || !capture.accepts(wanted)
-        }) {
+        if self
+            .capture
+            .as_ref()
+            .is_some_and(|capture| !capture.frames.matches(&request) || !capture.accepts(wanted))
+        {
             self.stop().await;
         }
-        if !same_size(monitor.size(), size) {
+        if !same_size(monitor.size(), request.size) {
             return Ok(());
         }
         if let Some(capture) = &self.capture {
-            capture.frames.lock().encoder.configure(settings);
+            capture.frames.lock().encoder.configure(request.settings);
             capture.update(wanted);
             return Ok(());
         }
@@ -321,8 +303,7 @@ impl Session {
         }
         let presence = self.watch.as_ref().map(|w| w.presence.clone());
         let frames = Frames::new(
-            generation,
-            settings,
+            request,
             self.say.clone(),
             self.events.clone(),
             Event::Failed,
@@ -332,7 +313,6 @@ impl Session {
         );
         let started = Capture::start(
             self.server,
-            source,
             wanted,
             frames,
             self.say.clone(),
@@ -343,19 +323,21 @@ impl Session {
         if !self.available() {
             self.look().await;
         } else if self.bound.is_none() {
-            desk.copies(Some(generation)).await;
+            desk.copies(Some(request.generation)).await;
         }
         Ok(())
     }
 
     async fn stop(&mut self) {
-        // The encoder can take its time to end. What is held comes up first.
+        // Revoke queued input before waiting for room on the desk queue.
+        // Release held keys before waiting for the encoder thread.
+        let stopped = self.capture.take().map(Capture::stop);
         if let Some(desk) = &self.desk {
             desk.copies(None).await;
             desk.let_go().await;
         }
-        if let Some(capture) = self.capture.take() {
-            capture.stop().await;
+        if let Some(stopped) = stopped {
+            stopped.await;
             self.hand.forget_position();
         }
         self.copied = None;
@@ -378,7 +360,7 @@ impl Session {
         let (Some(capture), Some(desk)) = (&self.capture, &self.desk) else {
             return;
         };
-        match capture.source {
+        match capture.frames.source {
             Source::Window { .. } => desk.window_input(SCREEN_WRITER, input).await,
             Source::Display { id } => {
                 if let Some(monitor) = display(&self.monitors, id) {

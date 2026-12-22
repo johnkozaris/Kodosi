@@ -3,12 +3,11 @@ use std::time::Duration;
 use bytes::Bytes;
 use screen::link::{self, Access, Away, FromHelper, Source, Sources, ToHelper, WindowId};
 use stream::viewer::Input;
-use stream_encode::Settings;
 use tokio::sync::mpsc;
 
 use super::{
     app::Window,
-    capture::{Capture, Wanted},
+    capture::Capture,
     clipboard::{self, Clipboard},
     hand::{self, Listening, Press},
     power::{self, Power},
@@ -180,31 +179,17 @@ impl Session {
 
     async fn hear(&mut self, said: ToHelper) -> bool {
         match said {
-            ToHelper::Capture { source, .. }
+            ToHelper::Capture(request)
                 if self
                     .bound
-                    .is_some_and(|w| source != (Source::Window { id: w.id })) =>
+                    .is_some_and(|w| request.source != (Source::Window { id: w.id })) =>
             {
                 return false;
             }
-            ToHelper::Capture { .. } if !self.available() => self.look().await,
-            ToHelper::Capture {
-                generation,
-                source,
-                region,
-                width,
-                height,
-                settings,
-                ..
-            } => {
-                let wanted = Wanted {
-                    source,
-                    region,
-                    width,
-                    height,
-                };
-                if let Err(problem) = self.capture(generation, wanted, settings).await {
-                    self.fail(generation, problem).await;
+            ToHelper::Capture(_) if !self.available() => self.look().await,
+            ToHelper::Capture(request) => {
+                if let Err(problem) = self.capture(request).await {
+                    self.fail(request.generation, problem).await;
                 }
             }
             ToHelper::Stop => self.stop().await,
@@ -293,31 +278,27 @@ impl Session {
         true
     }
 
-    async fn capture(
-        &mut self,
-        generation: u64,
-        wanted: Wanted,
-        settings: Settings,
-    ) -> Result<(), String> {
-        let target = match wanted.source {
+    async fn capture(&mut self, request: link::Capture) -> Result<(), String> {
+        let target = match request.source {
             Source::Window { id } => Some(self.sources.window(id).ok_or("the window is gone")?),
             Source::Display { .. } => None,
         };
         let mut screen = self
             .screens
             .iter()
-            .find(|screen| target.is_some() || wanted.source == (Source::Display { id: screen.id }))
+            .find(|screen| {
+                target.is_some() || request.source == (Source::Display { id: screen.id })
+            })
             .cloned()
             .ok_or("the display is gone")?;
         if let Some(window) = target {
             screen.scale = window.scale;
         }
         if let Some(capture) = &self.capture
-            && capture.frames.generation == generation
-            && capture.source == wanted.source
+            && capture.frames.matches(&request)
         {
-            capture.frames.lock().encoder.configure(settings);
-            capture.update(wanted);
+            capture.frames.lock().encoder.configure(request.settings);
+            capture.update(request);
             return Ok(());
         }
         if let Some(earlier) = self.capture.take() {
@@ -326,8 +307,7 @@ impl Session {
             self.clipboard.settle();
         }
         let frames = Frames::new(
-            generation,
-            settings,
+            request,
             self.say.clone(),
             self.events.clone(),
             Event::Failed,
@@ -337,7 +317,7 @@ impl Session {
             Capture::start(
                 screen,
                 target.map(|w| w.identity()),
-                wanted,
+                request,
                 frames,
                 self.say.clone(),
                 self.events.clone(),
@@ -463,7 +443,7 @@ impl Session {
         if can_play
             && self.bound.is_none()
             && let Some(capture) = &mut self.capture
-            && let Source::Display { id } = capture.source
+            && let Source::Display { id } = capture.frames.source
         {
             if let Some(screen) = self.screens.iter().find(|screen| screen.id == id) {
                 capture.hands.play(input, screen);

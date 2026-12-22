@@ -18,6 +18,17 @@ const MARKED: u8 = 4;
 const REGION: u8 = 8;
 const DETAIL: u8 = 16;
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Capture {
+    pub generation: u64,
+    pub source: Source,
+    pub size: (f64, f64),
+    pub region: Option<Region>,
+    pub width: u32,
+    pub height: u32,
+    pub settings: Settings,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -25,15 +36,7 @@ const DETAIL: u8 = 16;
     rename_all_fields = "camelCase"
 )]
 pub enum ToHelper {
-    Capture {
-        generation: u64,
-        source: Source,
-        size: (f64, f64),
-        region: Option<Region>,
-        width: u32,
-        height: u32,
-        settings: Settings,
-    },
+    Capture(Capture),
     Stop,
     Encoder {
         command: EncoderCommand,

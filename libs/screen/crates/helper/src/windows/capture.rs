@@ -12,8 +12,7 @@ use fast_image_resize::{
     FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
     images::{Image, ImageRef},
 };
-use screen::link::{Source, WindowId};
-use stream::Region;
+use screen::link::{Capture as Wanted, WindowId};
 use stream_encode::Picture;
 use tokio::sync::{mpsc, oneshot};
 use windows::{
@@ -54,14 +53,6 @@ const WAIT: u32 = 100;
 const AGAIN: Duration = Duration::from_millis(250);
 const LOST_LIMIT: Duration = Duration::from_secs(5);
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Wanted {
-    pub(super) source: Source,
-    pub(super) region: Option<Region>,
-    pub(super) width: u32,
-    pub(super) height: u32,
-}
-
 struct Shared {
     wanted: Mutex<Wanted>,
     changed: AtomicBool,
@@ -74,7 +65,6 @@ impl Shared {
 }
 
 pub(super) struct Capture {
-    pub(super) source: Source,
     pub(super) frames: Arc<Frames>,
     pub(super) hands: Hands,
     pub(super) window: Option<WindowId>,
@@ -125,7 +115,6 @@ impl Capture {
             .await
             .unwrap_or_else(|_| Err("the capture did not start".to_owned()))?;
         Ok(Self {
-            source: wanted.source,
             window: target,
             hands: Hands::default(),
             frames,

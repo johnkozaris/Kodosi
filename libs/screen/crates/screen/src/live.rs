@@ -1428,7 +1428,7 @@ impl Live {
                 } else {
                     self.flow.invalidate_picture();
                 }
-                self.say(ToHelper::Capture {
+                self.say(ToHelper::Capture(link::Capture {
                     generation: self.generation,
                     source: capture.source,
                     size: capture.size,
@@ -1440,7 +1440,7 @@ impl Live {
                         bitrate: self.flow.bitrate(),
                         pace: self.pacer.pace(),
                     },
-                });
+                }));
             }
             None => {
                 self.stop_video();
@@ -1868,7 +1868,7 @@ mod tests {
 
         async fn generation(&mut self) -> u64 {
             self.next(|said| match said {
-                ToHelper::Capture { generation, .. } => Some(generation),
+                ToHelper::Capture(capture) => Some(capture.generation),
                 _ => None,
             })
             .await
@@ -1891,12 +1891,9 @@ mod tests {
 
         async fn capture(&mut self) -> (u32, u32, Codec) {
             self.next(|said| match said {
-                ToHelper::Capture {
-                    width,
-                    height,
-                    settings,
-                    ..
-                } => Some((width, height, settings.format.codec)),
+                ToHelper::Capture(capture) => {
+                    Some((capture.width, capture.height, capture.settings.format.codec))
+                }
                 _ => None,
             })
             .await
@@ -2645,9 +2642,7 @@ mod tests {
         computer.tell(FromHelper::Sources { sources }).await;
         let (current, resumed) = computer
             .next(|message| match message {
-                ToHelper::Capture {
-                    source, generation, ..
-                } => Some((generation, source)),
+                ToHelper::Capture(capture) => Some((capture.generation, capture.source)),
                 _ => None,
             })
             .await;
@@ -2943,7 +2938,7 @@ mod tests {
                         assert_eq!(actual, target);
                         Some(serial)
                     }
-                    ToHelper::Quit | ToHelper::Capture { .. } => {
+                    ToHelper::Quit | ToHelper::Capture(_) => {
                         panic!("changed source before the new viewer joined")
                     }
                     _ => None,
@@ -2974,7 +2969,7 @@ mod tests {
                 assert!(computer.seated);
                 let captured = computer
                     .next(|message| match message {
-                        ToHelper::Capture { source, .. } => Some(source),
+                        ToHelper::Capture(capture) => Some(capture.source),
                         _ => None,
                     })
                     .await;
@@ -3074,11 +3069,9 @@ mod tests {
                 catalog.wait_for(|c| c.watchers.len() == 2).await.unwrap();
                 let capture = computer
                     .next(|command| match command {
-                        ToHelper::Capture {
-                            generation, source, ..
-                        } => {
-                            assert_eq!(source, Source::Window { id: target.id });
-                            Some(generation)
+                        ToHelper::Capture(capture) => {
+                            assert_eq!(capture.source, Source::Window { id: target.id });
+                            Some(capture.generation)
                         }
                         _ => None,
                     })
@@ -3188,10 +3181,9 @@ mod tests {
         computer.tell(sources(window)).await;
         computer
             .next(|command| match command {
-                ToHelper::Capture {
-                    source: Source::Display { .. },
-                    ..
-                } => panic!("switched to the desktop"),
+                ToHelper::Capture(capture) if matches!(capture.source, Source::Display { .. }) => {
+                    panic!("switched to the desktop")
+                }
                 ToHelper::Quit => Some(()),
                 _ => None,
             })
