@@ -19,7 +19,6 @@ use crate::{
 };
 
 pub(super) const HELPER_MESSAGES: usize = 256;
-
 pub(super) const QUIT_LIMIT: Duration = Duration::from_secs(2);
 
 pub(super) async fn write_commands(

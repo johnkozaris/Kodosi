@@ -6,11 +6,8 @@ use super::{Event, Live};
 use crate::link::ToEngine;
 
 const ANSWER_LIMIT: Duration = Duration::from_secs(1);
-
 const SIZES: std::ops::RangeInclusive<u32> = 100..=4096;
-
 const NARROWEST: u32 = 500;
-
 const MOST_PICTURE: (u16, u16) = if cfg!(target_os = "macos") {
     (4096, 2304)
 } else {

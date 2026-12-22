@@ -6,7 +6,6 @@ use super::{Live, Wanted, tokio_now};
 use crate::link::{self, Source, ToHelper, Window};
 
 pub(super) const RETRY_CAPTURE: Duration = Duration::from_secs(1);
-
 const SMALLEST_REGION: f64 = 32.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -9,7 +9,6 @@ use super::Live;
 use crate::link::{ToHelper, WindowId};
 
 const CONTROL: u8 = 2;
-
 const META: u8 = 4;
 
 // A tap can finish before the previous writer drains. Only finish that

@@ -44,7 +44,6 @@ const SLEEP_AFTER: Duration = Duration::from_mins(10);
 const MOST_TEXT: usize = 1024 * 1024;
 const MOST_LINE: usize = 1024;
 const MOST_ADDRESS: usize = 8 * 1024;
-
 pub(crate) const FIRST_SIZE: Size = Size {
     width: 1280,
     height: 720,

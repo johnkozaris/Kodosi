@@ -19,11 +19,8 @@ use crate::{
 };
 
 const MOST_ITEMS: usize = 1000;
-
 static MENUS: AtomicU32 = AtomicU32::new(1);
-
 const COPY_SELECTION: u32 = 0;
-
 const COPY_LINK: u32 = 1;
 
 /// CDP can see a prompt before the window receives the engine's tab report.
