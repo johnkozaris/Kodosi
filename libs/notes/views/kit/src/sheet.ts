@@ -1257,14 +1257,10 @@ export class Sheet {
   }
 
   private runBlockAction(action: InsertAction, stripSlash: boolean): void {
-    if (action === "file") {
-      if (stripSlash) this.editor.clearSlash();
-      void this.book.transfer(this.triggerFilePick());
-      return;
-    }
-    if (action === "ink") {
-      if (stripSlash) this.editor.applyBlock("ink", true);
-      this.setDrawMode(true);
+    if (action === "file" || action === "ink") {
+      if (stripSlash) this.editor.applyBlock(action, true);
+      if (action === "file") void this.book.transfer(this.triggerFilePick());
+      else this.setDrawMode(true);
       return;
     }
     if (this.editor.input === "handwriting") this.setFormatOpen(true);

@@ -36,14 +36,15 @@ const OPEN = "[ ] ";
 const DONE = "[x] ";
 const DRAWING = /^!\[\]\(ink:([A-Za-z0-9-]+)\)$/;
 const ATTACHMENT = /^!\[\]\(file:([A-Za-z0-9-]+)\)$/;
-const TYPED_TASK = /^(?:[-*] )?\[( |x|X)?\] /;
+const TASK = /^(?:\[[ x]\]|[-*] \[[ xX]\]) /;
+const TYPED_TASK = /^(?:[-*] )?\[[ xX]?\] /;
 const TYPED_OL = /^(\d+)\. /;
 const TABLE_ROW = /^\s*\|.+\|\s*$/;
 const HR_LINE = /^(?:---+|\*\*\*+|___+)$/;
 const FENCE_LINE = /^```(.*)$/;
 const MAX_INDENT = 4;
 
-const BLANK: Line = { kind: "text", text: "" };
+export const BLANK: Line = { kind: "text", text: "" };
 
 function leadIndent(raw: string): { indent: number; rest: string } {
   let spaces = 0;
@@ -56,8 +57,32 @@ function leadIndent(raw: string): { indent: number; rest: string } {
   return { indent, rest: raw.slice(i) };
 }
 
-function withIndent(line: Line, indent: number): Line {
-  return indent > 0 ? { ...line, indent } : { kind: line.kind, text: line.text };
+function withIndent({ indent: _, ...line }: Line, indent: number): Line {
+  return indent ? { ...line, indent } : line;
+}
+
+// Typing accepts shortcuts like "[] " without rewriting them in existing notes.
+function prefixed(raw: string, tasks: boolean, typing: boolean): Line | undefined {
+  if (tasks) {
+    const { indent, rest } = typing ? { indent: 0, rest: raw } : leadIndent(raw);
+    const task = (typing ? TYPED_TASK : TASK).exec(rest);
+    if (task) {
+      const kind = /[xX]/.test(task[0]) ? "done" : "open";
+      return withIndent({ kind, text: rest.slice(task[0].length) }, indent);
+    }
+    if (rest.startsWith("- ") || rest.startsWith("* ")) {
+      return withIndent({ kind: "ul", text: rest.slice(2) }, indent);
+    }
+    const ol = TYPED_OL.exec(rest);
+    if (ol?.[1]) {
+      const ordinal = Math.max(1, Number.parseInt(ol[1], 10));
+      return withIndent({ kind: "ol", text: rest.slice(ol[0].length), ordinal }, indent);
+    }
+  }
+  if (raw.startsWith("### ")) return { kind: "h3", text: raw.slice(4) };
+  if (raw.startsWith("## ")) return { kind: "h2", text: raw.slice(3) };
+  if (raw.startsWith("# ")) return { kind: "h1", text: raw.slice(2) };
+  if (raw.startsWith("> ")) return { kind: "quote", text: raw.slice(2) };
 }
 
 function parseSingleLine(raw: string, tasks: boolean): Line {
@@ -65,41 +90,9 @@ function parseSingleLine(raw: string, tasks: boolean): Line {
   if (drawing?.[1]) return { kind: "ink", text: drawing[1] };
   const file = ATTACHMENT.exec(raw);
   if (file?.[1]) return { kind: "file", text: file[1] };
-
-  if (tasks) {
-    const { indent, rest } = leadIndent(raw);
-    if (rest.startsWith(OPEN))
-      return withIndent({ kind: "open", text: rest.slice(OPEN.length) }, indent);
-    if (rest.startsWith(DONE))
-      return withIndent({ kind: "done", text: rest.slice(DONE.length) }, indent);
-    if (rest.startsWith("- [ ] ") || rest.startsWith("* [ ] "))
-      return withIndent({ kind: "open", text: rest.slice(6) }, indent);
-    if (
-      rest.startsWith("- [x] ") ||
-      rest.startsWith("- [X] ") ||
-      rest.startsWith("* [x] ") ||
-      rest.startsWith("* [X] ")
-    )
-      return withIndent({ kind: "done", text: rest.slice(6) }, indent);
-    if (rest.startsWith("- ") || rest.startsWith("* ")) {
-      return withIndent({ kind: "ul", text: rest.slice(2) }, indent);
-    }
-    const ol = TYPED_OL.exec(rest);
-    if (ol?.[1]) {
-      const ordinal = Math.max(1, Number.parseInt(ol[1], 10));
-      const base: Line = { kind: "ol", text: rest.slice(ol[0].length), ordinal };
-      return indent > 0 ? { ...base, indent } : base;
-    }
-  }
-
-  if (raw.startsWith("### ")) return { kind: "h3", text: raw.slice(4) };
-  if (raw.startsWith("## ")) return { kind: "h2", text: raw.slice(3) };
-  if (raw.startsWith("# ")) return { kind: "h1", text: raw.slice(2) };
-  if (raw.startsWith("> ")) return { kind: "quote", text: raw.slice(2) };
   if (HR_LINE.test(raw.trim())) return { kind: "hr", text: "" };
   if (TABLE_ROW.test(raw)) return { kind: "table", text: raw.trim() };
-
-  return { kind: "text", text: raw };
+  return prefixed(raw, tasks, false) ?? { kind: "text", text: raw };
 }
 
 export function printSingleLine(line: Line): string {
@@ -123,8 +116,6 @@ export function printSingleLine(line: Line): string {
       return `> ${line.text}`;
     case "hr":
       return "---";
-    case "table":
-      return line.text;
     case "ink":
       return `![](ink:${line.text})`;
     case "file":
@@ -170,7 +161,7 @@ export function parse(text: string, tasks = true): Line[] {
     out.push(parseSingleLine(raw, tasks));
     i += 1;
   }
-  return out.length ? out : [BLANK];
+  return out;
 }
 
 export function print(lines: readonly Line[]): string {
@@ -181,111 +172,57 @@ export function isNonEditableBlock(line: Line | undefined): boolean {
   return line?.kind === "ink" || line?.kind === "file" || line?.kind === "hr";
 }
 
+export function isTextLine(line: Line): boolean {
+  return !isNonEditableBlock(line) && line.kind !== "code" && line.kind !== "table";
+}
+
 export function isListKind(kind: LineKind): boolean {
   return kind === "open" || kind === "done" || kind === "ul" || kind === "ol";
 }
 
 export function typed(line: Line, tasks = true): Line {
   if (line.kind !== "text") return line;
-  if (tasks) {
-    const task = TYPED_TASK.exec(line.text);
-    if (task) {
-      const done = task[1] === "x" || task[1] === "X";
-      return { kind: done ? "done" : "open", text: line.text.slice(task[0].length) };
-    }
-    if (line.text.startsWith("- ") || line.text.startsWith("* ")) {
-      return { kind: "ul", text: line.text.slice(2) };
-    }
-    const ol = TYPED_OL.exec(line.text);
-    if (ol?.[1]) {
-      return {
-        kind: "ol",
-        text: line.text.slice(ol[0].length),
-        ordinal: Math.max(1, Number.parseInt(ol[1], 10)),
-      };
-    }
-  }
-  if (line.text.startsWith("### ")) return { kind: "h3", text: line.text.slice(4) };
-  if (line.text.startsWith("## ")) return { kind: "h2", text: line.text.slice(3) };
-  if (line.text.startsWith("# ")) return { kind: "h1", text: line.text.slice(2) };
-  if (line.text.startsWith("> ")) return { kind: "quote", text: line.text.slice(2) };
   if (line.text === "---") return { kind: "hr", text: "" };
   if (line.text.startsWith("```") && line.text.endsWith(" ") && line.text.length >= 4) {
     const lang = line.text.slice(3).trim();
     return lang ? { kind: "code", text: "", lang } : { kind: "code", text: "" };
   }
-  return line;
-}
-
-function isTask(line: Line): boolean {
-  return line.kind === "open" || line.kind === "done";
+  return prefixed(line.text, tasks, true) ?? line;
 }
 
 function at(lines: readonly Line[], index: number): Line {
   return lines[index] ?? BLANK;
 }
 
-function replaced(lines: readonly Line[], from: number, count: number, ...put: Line[]): Line[] {
-  return [...lines.slice(0, from), ...put, ...lines.slice(from + count)];
-}
-
 export function split(lines: readonly Line[], caret: Place): Change {
   const line = at(lines, caret.line);
-  if (isNonEditableBlock(line) || line.kind === "table" || line.kind === "code") {
+  if (!isTextLine(line)) {
     return {
-      lines: replaced(lines, caret.line + 1, 0, BLANK),
+      lines: lines.toSpliced(caret.line + 1, 0, BLANK),
       caret: { line: caret.line + 1, at: 0 },
     };
   }
   if ((isListKind(line.kind) || line.kind === "quote") && line.text === "") {
-    if (line.indent && line.indent > 0) {
-      const next: Line = { ...line, indent: line.indent - 1 };
-      return {
-        lines: replaced(lines, caret.line, 1, next),
-        caret: { line: caret.line, at: 0 },
-      };
-    }
-    return { lines: replaced(lines, caret.line, 1, BLANK), caret: { line: caret.line, at: 0 } };
+    const next = line.indent ? withIndent(line, line.indent - 1) : BLANK;
+    return { lines: lines.with(caret.line, next), caret: { line: caret.line, at: 0 } };
   }
-  if (caret.at === 0 && line.text !== "") {
-    const above: Line = isTask(line)
-      ? withIndent({ kind: "open", text: "" }, line.indent ?? 0)
-      : line.kind === "ul"
-        ? withIndent({ kind: "ul", text: "" }, line.indent ?? 0)
-        : line.kind === "ol"
-          ? {
-              kind: "ol",
-              text: "",
-              ordinal: line.ordinal ?? 1,
-              ...(line.indent ? { indent: line.indent } : {}),
-            }
-          : BLANK;
-    return {
-      lines: replaced(lines, caret.line, 0, above),
-      caret: { line: caret.line + 1, at: 0 },
-    };
-  }
-  const head: Line = { ...line, text: line.text.slice(0, caret.at) };
-  const tailText = line.text.slice(caret.at);
-  let tail: Line;
-  if (isTask(line)) {
-    tail = withIndent({ kind: "open", text: tailText }, line.indent ?? 0);
-  } else if (line.kind === "ul") {
-    tail = withIndent({ kind: "ul", text: tailText }, line.indent ?? 0);
-  } else if (line.kind === "ol") {
-    tail = {
-      kind: "ol",
-      text: tailText,
-      ordinal: (line.ordinal ?? 1) + 1,
-      ...(line.indent ? { indent: line.indent } : {}),
-    };
-  } else if (line.kind === "quote") {
-    tail = tailText ? { kind: "quote", text: tailText } : BLANK;
-  } else {
-    tail = { kind: "text", text: tailText };
+  const before = caret.at === 0 && line.text !== "";
+  const text = before ? "" : line.text.slice(caret.at);
+  let continuation: Line = { kind: "text", text };
+  if (line.kind === "ol") {
+    continuation = { ...line, text, ordinal: (line.ordinal ?? 1) + (before ? 0 : 1) };
+  } else if (isListKind(line.kind) || (line.kind === "quote" && text)) {
+    continuation = { ...line, kind: line.kind === "done" ? "open" : line.kind, text };
   }
   return {
-    lines: replaced(lines, caret.line, 1, head, tail),
+    lines: before
+      ? lines.toSpliced(caret.line, 0, continuation)
+      : lines.toSpliced(
+          caret.line,
+          1,
+          { ...line, text: line.text.slice(0, caret.at) },
+          continuation,
+        ),
     caret: { line: caret.line + 1, at: 0 },
   };
 }
@@ -300,81 +237,28 @@ export function indentLine(
   const current = line.indent ?? 0;
   const next = Math.max(0, Math.min(MAX_INDENT, current + delta));
   if (next === current) return undefined;
-  const updated: Line =
-    next > 0
-      ? { ...line, indent: next }
-      : {
-          kind: line.kind,
-          text: line.text,
-          ...(line.ordinal !== undefined ? { ordinal: line.ordinal } : {}),
-        };
   return {
-    lines: replaced(lines, index, 1, updated),
+    lines: lines.with(index, withIndent(line, next)),
     caret: { line: index, at: line.text.length },
   };
 }
 
 export function joinBack(lines: readonly Line[], index: number): Change | undefined {
   const line = at(lines, index);
-  if (line.indent && line.indent > 0 && isListKind(line.kind)) {
-    const next = line.indent - 1;
-    const updated: Line =
-      next > 0
-        ? { ...line, indent: next }
-        : {
-            kind: line.kind,
-            text: line.text,
-            ...(line.ordinal !== undefined ? { ordinal: line.ordinal } : {}),
-          };
-    return { lines: replaced(lines, index, 1, updated), caret: { line: index, at: 0 } };
-  }
-  if (
-    isListKind(line.kind) ||
-    line.kind === "h1" ||
-    line.kind === "h2" ||
-    line.kind === "h3" ||
-    line.kind === "quote"
-  ) {
-    return {
-      lines: replaced(lines, index, 1, { kind: "text", text: line.text }),
-      caret: { line: index, at: 0 },
-    };
-  }
-  const before = lines[index - 1];
-  if (
-    !before ||
-    isNonEditableBlock(before) ||
-    isNonEditableBlock(line) ||
-    before.kind === "table" ||
-    before.kind === "code" ||
-    line.kind === "table" ||
-    line.kind === "code"
-  ) {
-    return undefined;
-  }
-  const joined: Line = { ...before, text: before.text + line.text };
-  return {
-    lines: replaced(lines, index - 1, 2, joined),
-    caret: { line: index - 1, at: before.text.length },
-  };
+  if (!isTextLine(line)) return undefined;
+  if (line.kind === "text") return joinForward(lines, index - 1);
+  const updated = line.indent
+    ? withIndent(line, line.indent - 1)
+    : { kind: "text" as const, text: line.text };
+  return { lines: lines.with(index, updated), caret: { line: index, at: 0 } };
 }
 
 export function joinForward(lines: readonly Line[], index: number): Change | undefined {
-  const line = at(lines, index);
+  const line = lines[index];
   const next = lines[index + 1];
-  if (
-    !next ||
-    isNonEditableBlock(next) ||
-    isNonEditableBlock(line) ||
-    next.kind === "table" ||
-    next.kind === "code" ||
-    line.kind === "table" ||
-    line.kind === "code"
-  ) {
-    return undefined;
-  }
+  if (!line || !next || !isTextLine(line) || !isTextLine(next)) return undefined;
   return {
-    lines: replaced(lines, index, 2, { ...line, text: line.text + next.text }),
+    lines: lines.toSpliced(index, 2, { ...line, text: line.text + next.text }),
     caret: { line: index, at: line.text.length },
   };
 }
@@ -396,89 +280,81 @@ export function cut(lines: readonly Line[], one: Place, other: Place): Change {
   const last = at(lines, to.line);
   const head = isNonEditableBlock(first) ? "" : first.text.slice(0, from.at);
   const tail = isNonEditableBlock(last) ? "" : last.text.slice(to.at);
-  const reset = isNonEditableBlock(first) || first.kind === "table" || first.kind === "code";
-  const merged: Line = reset
+  const merged: Line = !isTextLine(first)
     ? { kind: "text", text: head + tail }
     : { ...first, text: head + tail };
   return {
-    lines: replaced(lines, from.line, to.line - from.line + 1, merged),
+    lines: lines.toSpliced(from.line, to.line - from.line + 1, merged),
     caret: { line: from.line, at: head.length },
   };
 }
 
 export function insert(lines: readonly Line[], caret: Place, text: string, tasks = true): Change {
-  const normalized = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
-  const pieces = normalized.split("\n");
   const line = at(lines, caret.line);
-  if (isNonEditableBlock(line) || line.kind === "table" || line.kind === "code") {
-    return insert(split(lines, caret).lines, { line: caret.line + 1, at: 0 }, text, tasks);
+  if (!isTextLine(line)) {
+    const below = split(lines, caret);
+    return insert(below.lines, below.caret, text, tasks);
   }
+  const normalized = text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
   const head = line.text.slice(0, caret.at);
   const tail = line.text.slice(caret.at);
-  const first = pieces[0] ?? "";
-  const whole = (piece: string): Line => {
-    const pasted = parseSingleLine(piece, tasks);
-    return typed(pasted, tasks);
-  };
-  const start = (val: string): Line => {
-    const begun: Line = { ...line, text: val };
-    return head === "" ? typed(begun, tasks) : begun;
-  };
-  if (pieces.length === 1) {
-    const only = start(head + first + tail);
+  const firstBreak = normalized.indexOf("\n");
+  if (firstBreak < 0) {
+    const merged = { ...line, text: head + normalized + tail };
+    const next = head ? merged : typed(merged, tasks);
     return {
-      lines: replaced(lines, caret.line, 1, only),
-      caret: { line: caret.line, at: Math.max(0, only.text.length - tail.length) },
+      lines: lines.with(caret.line, next),
+      caret: { line: caret.line, at: Math.max(0, next.text.length - tail.length) },
     };
   }
-  const parsedMulti = parse(normalized, tasks);
-  if (head === "" && tail === "") {
-    const put = parsedMulti;
-    const end = put.at(-1) ?? BLANK;
-    return {
-      lines: replaced(lines, caret.line, 1, ...put),
-      caret: {
-        line: caret.line + put.length - 1,
-        at: isNonEditableBlock(end) ? 0 : end.text.length,
-      },
-    };
+
+  const put = parse(normalized, tasks);
+  if (isTextLine(put[0]!)) {
+    if (head || (tail && line.kind !== "text")) {
+      put[0] = { ...line, text: head + normalized.slice(0, firstBreak) };
+    }
+  } else if (head) {
+    put.unshift({ ...line, text: head });
   }
-  const end = whole(pieces.at(-1) ?? "");
-  const put = [
-    start(head + first),
-    ...pieces.slice(1, -1).map(whole),
-    { ...end, text: end.text + tail },
-  ];
+  // Blocks use their own text as an identifier or markup. Keep the suffix editable.
+  if (tail && !isTextLine(put.at(-1)!)) put.push({ ...line, text: "" });
+  const last = put.length - 1;
+  const end = put[last]!;
+  if (tail) put[last] = { ...end, text: end.text + tail };
   return {
-    lines: replaced(lines, caret.line, 1, ...put),
-    caret: { line: caret.line + put.length - 1, at: isNonEditableBlock(end) ? 0 : end.text.length },
+    lines: lines.slice(0, caret.line).concat(put, lines.slice(caret.line + 1)),
+    caret: { line: caret.line + last, at: isTextLine(end) ? end.text.length : 0 },
+  };
+}
+
+export function insertBlock(lines: readonly Line[], index: number, ...blocks: Line[]): Change {
+  const current = at(lines, index);
+  const empty = current.kind === "text" && !current.text.trim();
+  const start = empty ? index : index + 1;
+  return {
+    lines: lines.toSpliced(start, empty ? 1 : 0, ...blocks, BLANK),
+    caret: { line: start + blocks.length, at: 0 },
   };
 }
 
 export function toggled(lines: readonly Line[], index: number): Line[] {
   const line = at(lines, index);
-  if (isNonEditableBlock(line) || line.kind === "table" || line.kind === "code") return [...lines];
-  return replaced(lines, index, 1, {
+  if (!isTextLine(line)) return [...lines];
+  return lines.with(index, {
     kind: line.kind === "open" ? "done" : "open",
     text: line.text,
     ...(line.indent ? { indent: line.indent } : {}),
   });
 }
 
-export function setLineKind(lines: readonly Line[], index: number, kind: LineKind): Line[] {
+export function setLineKind(lines: readonly Line[], index: number, kind: LineKind): Change {
+  if (kind === "hr") return insertBlock(lines, index, { kind, text: "" });
   const line = at(lines, index);
-  if (isNonEditableBlock(line)) return [...lines];
-  const nextKind = line.kind === kind ? "text" : kind;
-  if (nextKind === "hr") {
-    return replaced(lines, index, 1, { kind: "hr", text: "" }, BLANK);
-  }
-  if (nextKind === "code") {
-    return replaced(lines, index, 1, { kind: "code", text: line.text });
-  }
-  if (nextKind === "ol") {
-    return replaced(lines, index, 1, { kind: "ol", text: line.text, ordinal: 1 });
-  }
-  return replaced(lines, index, 1, { kind: nextKind, text: line.text });
+  const caret = { line: index, at: line.text.length };
+  if (!isTextLine(line)) return { lines, caret };
+  const next = line.kind === kind ? "text" : kind;
+  const styled: Line = { kind: next, text: line.text, ...(next === "ol" && { ordinal: 1 }) };
+  return { lines: lines.with(index, styled), caret };
 }
 
 export function nearest(lines: readonly Line[], line: Line, from: number): number {
@@ -552,7 +428,7 @@ export function extractPreview(
   for (const line of lines) {
     if (line.kind === "open") openTasks += 1;
     if (title && summary) continue;
-    if (line.kind === "ink" || line.kind === "file" || line.kind === "hr") continue;
+    if (isNonEditableBlock(line)) continue;
     const raw =
       line.kind === "table" ? line.text.replaceAll("|", " ").replace(/-+/g, " ") : line.text;
     const clean = stripInlineMarkdown(raw).replace(/\s+/g, " ").trim();

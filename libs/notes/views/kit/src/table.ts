@@ -9,14 +9,10 @@ export interface TableModel {
 const SEPARATOR = /^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/;
 
 function splitCells(raw: string): string[] {
-  let trimmed = raw.trim();
-  if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
-  if (trimmed.endsWith("|") && !isEscaped(trimmed, trimmed.length - 1)) {
-    trimmed = trimmed.slice(0, -1);
-  }
+  const trimmed = raw.trim();
   const cells: string[] = [];
   let cur = "";
-  for (let i = 0; i < trimmed.length; i += 1) {
+  for (let i = trimmed.startsWith("|") ? 1 : 0; i < trimmed.length; i += 1) {
     const ch = trimmed[i] ?? "";
     if (ch === "\\" && i + 1 < trimmed.length) {
       const next = trimmed[i + 1] ?? "";
@@ -33,29 +29,18 @@ function splitCells(raw: string): string[] {
       cur += ch;
     }
   }
-  cells.push(cur.trim());
+  if (cur || !cells.length) cells.push(cur.trim());
   return cells;
-}
-
-function isEscaped(str: string, index: number): boolean {
-  let backslashes = 0;
-  for (let i = index - 1; i >= 0 && str[i] === "\\"; i -= 1) backslashes += 1;
-  return backslashes % 2 === 1;
 }
 
 export function parseTable(rawLines: readonly string[]): TableModel {
   const headers = splitCells(rawLines[0] ?? "| | |");
-  const cols = Math.max(2, headers.length);
-  while (headers.length < cols) headers.push("");
   const start = rawLines[1] && SEPARATOR.test(rawLines[1]) ? 2 : 1;
-  const rows: string[][] = [];
-  for (let i = start; i < rawLines.length; i += 1) {
-    const cells = splitCells(rawLines[i] ?? "");
-    while (cells.length < cols) cells.push("");
-    rows.push(cells.slice(0, cols));
-  }
-  if (!rows.length) rows.push(Array.from({ length: cols }, () => ""));
-  return { headers: headers.slice(0, cols), rows };
+  const rows = rawLines.slice(start).map(splitCells);
+  if (!rows.length) rows.push([]);
+  const width = rows.reduce((cols, row) => Math.max(cols, row.length), headers.length);
+  for (const cells of [headers, ...rows]) while (cells.length < width) cells.push("");
+  return { headers, rows };
 }
 
 function escapeCell(value: string): string {
@@ -63,13 +48,8 @@ function escapeCell(value: string): string {
 }
 
 export function printTable(model: TableModel): string[] {
-  const cols = Math.max(1, model.headers.length);
-  const pad = (cells: readonly string[]) =>
-    Array.from({ length: cols }, (_, i) => escapeCell(cells[i] ?? ""));
-  const headerLine = `| ${pad(model.headers).join(" | ")} |`;
-  const sepLine = `| ${Array.from({ length: cols }, () => "---").join(" | ")} |`;
-  const rowLines = model.rows.map((row) => `| ${pad(row).join(" | ")} |`);
-  return [headerLine, sepLine, ...rowLines];
+  const row = (cells: string[]) => `| ${cells.map(escapeCell).join(" | ")} |`;
+  return [row(model.headers), row(model.headers.map(() => "---")), ...model.rows.map(row)];
 }
 
 export function defaultTableLines(): string[] {
@@ -83,7 +63,7 @@ export function defaultTableLines(): string[] {
 }
 
 interface TableHooks {
-  onChange(lines: string[]): void;
+  onChange(lines: string[], structure: boolean): void;
   onRemove(): void;
   onExit(direction: -1 | 1): void;
 }
@@ -101,13 +81,22 @@ export function renderTableBlock(
   const table = document.createElement("table");
   table.className = "md-table";
 
-  const emit = () => hooks.onChange(printTable(model));
+  const update = () => {
+    hooks.onChange(printTable(model), true);
+    rebuild();
+  };
 
   const focusCell = (r: number, c: number) => {
     requestAnimationFrame(() => {
       const target = table.querySelector<HTMLElement>(`[data-r="${r}"][data-c="${c}"]`);
       target?.focus();
     });
+  };
+
+  const appendRow = (column: number) => {
+    model.rows.push(model.headers.map(() => ""));
+    update();
+    focusCell(model.rows.length - 1, column);
   };
 
   const makeCell = (
@@ -129,7 +118,7 @@ export function renderTableBlock(
           const row = model.rows[r];
           if (row) row[c] = text;
         }
-        emit();
+        hooks.onChange(printTable(model), false);
       });
       cell.addEventListener("keydown", (event) => {
         if (composingKey(event)) return;
@@ -142,10 +131,7 @@ export function renderTableBlock(
           if (flat < 0) {
             hooks.onExit(-1);
           } else if (flat >= maxFlat) {
-            model.rows.push(Array.from({ length: cols }, () => ""));
-            emit();
-            rebuild();
-            focusCell(totalRows, 0);
+            appendRow(0);
           } else {
             const nextR = Math.floor(flat / cols) - 1;
             const nextC = flat % cols;
@@ -156,10 +142,7 @@ export function renderTableBlock(
           if (r + 1 < totalRows) {
             focusCell(r + 1, c);
           } else {
-            model.rows.push(Array.from({ length: cols }, () => ""));
-            emit();
-            rebuild();
-            focusCell(totalRows, c);
+            appendRow(c);
           }
         } else if (event.key === "ArrowUp" && r === -1) {
           event.preventDefault();
@@ -196,20 +179,14 @@ export function renderTableBlock(
     const actions = make("div", "table-actions");
     const addRow = iconButton("table-btn", "plus", say("Add row"));
     addRow.append(say("Row"));
-    addRow.addEventListener("click", () => {
-      model.rows.push(Array.from({ length: model.headers.length }, () => ""));
-      emit();
-      rebuild();
-      focusCell(model.rows.length - 1, 0);
-    });
+    addRow.addEventListener("click", () => appendRow(0));
 
     const addCol = iconButton("table-btn", "plus", say("Add column"));
     addCol.append(say("Column"));
     addCol.addEventListener("click", () => {
       model.headers.push("");
       for (const row of model.rows) row.push("");
-      emit();
-      rebuild();
+      update();
       focusCell(-1, model.headers.length - 1);
     });
 
@@ -218,8 +195,7 @@ export function renderTableBlock(
     delRow.addEventListener("click", () => {
       if (model.rows.length > 1) {
         model.rows.pop();
-        emit();
-        rebuild();
+        update();
       }
     });
 
@@ -229,8 +205,7 @@ export function renderTableBlock(
       if (model.headers.length > 1) {
         model.headers.pop();
         for (const row of model.rows) row.pop();
-        emit();
-        rebuild();
+        update();
       }
     });
 

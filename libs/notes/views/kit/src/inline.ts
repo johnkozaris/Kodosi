@@ -7,7 +7,7 @@ interface InlineHooks {
 const TOKEN =
   /(\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|`[^`\n]+`|\*[^*\n]+?\*|\[[^\]]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>()]+)/g;
 
-function appendHighlighted(parent: Node, text: string, query: string): void {
+export function appendHighlighted(parent: Node, text: string, query: string): void {
   if (!query) {
     parent.appendChild(document.createTextNode(text));
     return;
@@ -59,10 +59,10 @@ export function renderInline(text: string, hooks: InlineHooks, query = ""): Docu
       const em = document.createElement("em");
       appendHighlighted(em, raw.slice(1, -1), query);
       frag.appendChild(em);
-    } else if (raw.startsWith("[")) {
-      const splitAt = raw.indexOf("](");
-      const label = raw.slice(1, splitAt);
-      const url = raw.slice(splitAt + 2, -1);
+    } else {
+      const splitAt = raw.startsWith("[") ? raw.indexOf("](") : -1;
+      const label = splitAt < 0 ? raw : raw.slice(1, splitAt);
+      const url = splitAt < 0 ? raw : raw.slice(splitAt + 2, -1);
       const link = button("md-link");
       appendHighlighted(link, label, query);
       hint(link, url);
@@ -70,16 +70,6 @@ export function renderInline(text: string, hooks: InlineHooks, query = ""): Docu
       link.addEventListener("click", (e) => {
         e.stopPropagation();
         hooks.onLink(url);
-      });
-      frag.appendChild(link);
-    } else if (raw.startsWith("http://") || raw.startsWith("https://")) {
-      const link = button("md-link");
-      appendHighlighted(link, raw, query);
-      hint(link, raw);
-      link.addEventListener("mousedown", (e) => e.preventDefault());
-      link.addEventListener("click", (e) => {
-        e.stopPropagation();
-        hooks.onLink(raw);
       });
       frag.appendChild(link);
     }

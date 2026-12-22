@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cut, parse, parseImportedMarkdown, print } from "./lines";
+import { cut, insert, parse, parseImportedMarkdown, print, setLineKind } from "./lines";
 import { parseTable, printTable } from "./table";
 
 const page = [
@@ -26,6 +26,40 @@ const page = [
 test("editing Markdown round-trips the original content", () => {
   expect(print(parse(page))).toBe(page);
   expect(print(parse(""))).toBe("");
+});
+
+test("a divider preserves the current line and gives the caret a text line", () => {
+  for (const original of ["", "# Heading", "  7. List", "```ts\nlet n = 1;\n```"]) {
+    const change = setLineKind(parse(original), 0, "hr");
+    const expected = original ? `${original}\n---\n` : "---\n";
+    expect(print(change.lines)).toBe(expected);
+    expect(change.caret).toEqual({ line: original ? 2 : 1, at: 0 });
+  }
+});
+
+test("pasting a block mid-line keeps trailing words outside the block after reopening", () => {
+  for (const block of ["---", "| A |", "![](ink:x)", "![](file:y)", "```js\ncode\n```"]) {
+    const edit = insert(parse("left 🖊right"), { line: 0, at: 5 }, `insert\n${block}`);
+    const saved = print(edit.lines);
+    expect(saved).toBe(`left insert\n${block}\n🖊right`);
+    const again = parse(saved);
+    expect(again[edit.caret.line]).toEqual({ kind: "text", text: "🖊right" });
+    expect(edit.caret.at).toBe(0);
+  }
+});
+
+test("editing a narrow header preserves wider rows and one-column tables", () => {
+  const table = parseTable(["| Item |", "| --- |", "| Tea | 茶 | note |", "| Short |"]);
+  table.headers[0] = "Drink";
+  expect(parseTable(printTable(table))).toEqual({
+    headers: ["Drink", "", ""],
+    rows: [
+      ["Tea", "茶", "note"],
+      ["Short", "", ""],
+    ],
+  });
+  const single = { headers: ["Only"], rows: [["Keep"]] };
+  expect(parseTable(printTable(single))).toEqual(single);
 });
 
 test("markdown import strips frontmatter and extracts H1 title", () => {
