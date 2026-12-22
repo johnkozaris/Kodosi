@@ -16,7 +16,7 @@ export function ResetPassword(kcContext: Page<"login-reset-password.ftl">) {
   const check = usePersonCheck(kcContext, form);
   return (
     <Stage
-      title={say("kdsForgotTitle")}
+      title={say("kdsForgot")}
       lead={say("kdsForgotLead")}
       problem={problem}
       check={check}
@@ -58,7 +58,7 @@ export function UpdatePassword({
   const problem = messagesPerField.getFirstError("password", "password-confirm");
   return (
     <Stage
-      title={say("kdsPasswordTitle")}
+      title={say("requiredAction.UPDATE_PASSWORD")}
       problem={problem}
       below={isAppInitiatedAction && <CancelAction form={form} />}
     >
@@ -72,7 +72,7 @@ export function UpdatePassword({
           person={{ username: username ?? auth?.attemptedUsername }}
           invalid={!!problem}
           autoFocus
-          end={<Go label={say("kdsSavePassword")} />}
+          end={<Go label={say("kdsSave")} />}
         />
         <SignOutOthers shown={isAppInitiatedAction} />
       </form>

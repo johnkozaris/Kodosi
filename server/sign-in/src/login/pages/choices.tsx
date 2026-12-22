@@ -19,11 +19,11 @@ function wayOf(name: string): { title: string; icon: ReactNode; tint: Tint } {
   if (/webauthn|passkey/.test(name))
     return { title: say("kdsWayPasskey"), icon: <FingerprintPattern />, tint: "copper" };
   if (/recovery/.test(name))
-    return { title: say("kdsWayRecovery"), icon: <LifeBuoy />, tint: "teal" };
+    return { title: say("kdsRecoveryCode"), icon: <LifeBuoy />, tint: "teal" };
   if (/otp/.test(name))
     return { title: say("kdsWayAuthenticator"), icon: <Smartphone />, tint: "violet" };
   if (/password/.test(name))
-    return { title: say("kdsWayPassword"), icon: <KeyRound />, tint: "shell" };
+    return { title: say("kdsPassword"), icon: <KeyRound />, tint: "shell" };
   return { title: sayKey(name), icon: <KeyRound />, tint: "graphite" };
 }
 
@@ -83,7 +83,7 @@ export function LinkAccount(kcContext: Page<"login-idp-link-confirm.ftl">) {
   );
   return (
     <Stage
-      {...(taken ? { tab: say("kdsHandleTakenTab") } : {})}
+      tab={taken ? `@${value} ${say("kdsHandleTaken")}` : undefined}
       title={
         taken ? (
           <>
@@ -93,13 +93,7 @@ export function LinkAccount(kcContext: Page<"login-idp-link-confirm.ftl">) {
           say("kdsLinkTitle", service)
         )
       }
-      lead={
-        taken
-          ? say("kdsHandleTakenLead", service)
-          : value
-            ? say("kdsLinkLeadOf", value)
-            : say("kdsLinkLead")
-      }
+      lead={taken ? say("kdsHandleTakenLead", service) : value && say("kdsLinkLeadOf", value)}
       quiet
     >
       <form id="kc-register-form" action={url.loginAction} method="post">
@@ -115,21 +109,10 @@ export function ReplaceLink({
   brokerContext,
   message,
 }: Page<"login-idp-link-confirm-override.ftl">) {
-  const linked = valueIn(
-    message?.summary,
-    "federatedIdentityConfirmOverrideMessage",
-    "",
-    "",
-    "",
-    "",
-  );
+  const linked = valueIn(message?.summary, "federatedIdentityConfirmOverrideMessage");
   const next = brokerContext?.username;
   return (
-    <Stage
-      title={say("kdsReplaceTitle", idpDisplayName)}
-      lead={linked ? say("kdsReplaceLead", linked) : say("kdsReplaceLeadPlain", idpDisplayName)}
-      quiet
-    >
+    <Stage title={say("kdsReplaceTitle", idpDisplayName)} lead={message?.summary} quiet>
       <form id="kc-register-form" action={url.loginAction} method="post">
         <ActionRow
           name="submitAction"
@@ -142,7 +125,7 @@ export function ReplaceLink({
           href={url.loginRestartFlowUrl}
           id="loginRestartLink"
           tile={<IconTile tint="shell" icon={<Undo2 />} />}
-          title={linked ? say("kdsReplaceKeep", linked) : say("kdsReplaceKeepPlain")}
+          title={say("kdsReplaceKeep", linked ?? idpDisplayName)}
         />
       </form>
     </Stage>

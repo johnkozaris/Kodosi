@@ -26,21 +26,21 @@ const FORMS = {
   "register.ftl": {
     form: "kc-register-form",
     title: "kdsDetailsTitle",
-    finish: "kdsMake",
+    finish: "kdsMakeAccount",
   },
   "login-update-profile.ftl": {
     form: "kc-update-profile-form",
-    title: "kdsCheckDetailsTitle",
+    title: "requiredAction.UPDATE_PROFILE",
     finish: "kdsSave",
   },
   "idp-review-user-profile.ftl": {
     form: "kc-idp-review-profile-form",
-    title: "kdsCheckDetailsTitle",
+    title: "requiredAction.UPDATE_PROFILE",
     finish: "kdsContinue",
   },
   "update-email.ftl": {
     form: "kc-update-email-form",
-    title: "kdsNewEmailTitle",
+    title: "requiredAction.UPDATE_EMAIL",
     finish: "kdsSave",
   },
 } as const;
@@ -65,7 +65,7 @@ function breaksPattern({ validators }: Attribute, typed: string): boolean {
 
 function patternWords({ validators }: Attribute): string {
   const words = validators.pattern?.["error-message"];
-  return words ? sayKey(words) : say("kdsBadCharacters");
+  return words ? sayKey(words) : say("error-person-name-invalid-character");
 }
 
 function problemOf(attribute: Attribute, value: string): string | null {
@@ -73,7 +73,7 @@ function problemOf(attribute: Attribute, value: string): string | null {
   if (!typed) return attribute.required ? say("kdsFill") : null;
   const { length, email } = attribute.validators;
   if ((email || attribute.name === "email") && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(typed))
-    return say("kdsBadEmail");
+    return say("invalidEmailMessage");
   if (breaksPattern(attribute, typed)) return patternWords(attribute);
   const min = Number(length?.min ?? 0);
   const max = Number(length?.max ?? 0);
@@ -226,7 +226,11 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
   return (
     <Stage
       title={say(
-        step === "handle" ? "kdsHandleTitle" : step === "details" ? title : "kdsPasswordTitle",
+        step === "handle"
+          ? "kdsHandleTitle"
+          : step === "details"
+            ? title
+            : "requiredAction.UPDATE_PASSWORD",
       )}
       lead={
         step === "handle"
@@ -301,7 +305,7 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
                   maxLength={Number(username.validators.length?.max ?? 0) || undefined}
                 />
               </label>
-              {last !== "handle" && <Go type="button" label={say("kdsNext")} onClick={next} />}
+              {last !== "handle" && <Go type="button" label={say("kdsContinue")} onClick={next} />}
             </div>
             <div aria-live="polite">
               {handleBreaks && (
@@ -351,7 +355,7 @@ function Steps({ kcContext, attributes }: { kcContext: Joins; attributes: Attrib
                             {say("kdsOptional")}
                           </span>
                         )}
-                        {arrow && <Go type="button" label={say("kdsNext")} onClick={next} />}
+                        {arrow && <Go type="button" label={say("kdsContinue")} onClick={next} />}
                       </>
                     )
                   }

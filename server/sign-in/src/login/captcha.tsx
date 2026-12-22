@@ -47,7 +47,6 @@ const PATIENCE_MS = 8000;
 
 const REFUSALS = [
   "recaptchaFailed",
-  "recaptchaNotConfigured",
   "turnstileVerificationFailed",
   "turnstileMissingToken",
   "turnstileVerificationError",
@@ -154,7 +153,12 @@ export function usePersonCheck(kcContext: KcContext, form: string, { atOnce = fa
     refused,
     /** Keycloak refused the last answer, and the person has not asked for a new check. */
     stopped,
-    problem: phase === "failed" ? say("kdsCheckFailed") : stopped ? message.summary : undefined,
+    problem:
+      phase === "failed"
+        ? say("turnstileVerificationFailed")
+        : stopped
+          ? message.summary
+          : undefined,
     /** Holds the form back until the answer is there. */
     hold: (event: SubmitEvent) => {
       if (phase === "passed") return;
@@ -207,7 +211,10 @@ export function PersonCheckRow({ check }: { check: PersonCheck }) {
   if (!config?.widget) return null;
   const turnstile = config.service === "turnstile";
   return (
-    <fieldset aria-label={say("kdsNotRobot")} className={cn("min-w-0", (shown || problem) && rule)}>
+    <fieldset
+      aria-label={say("kdsPersonCheckLead")}
+      className={cn("min-w-0", (shown || problem) && rule)}
+    >
       <div className={cn(shown && "flex justify-center px-3 py-3")}>
         <div
           ref={box}

@@ -116,7 +116,7 @@ export function MailCode({
   const sent = kodosiResent && seconds < SENT_SHOWN;
   return (
     <Stage
-      title={say("kdsMailCodeTitle")}
+      title={say("kdsCodeTitle")}
       lead={recipient && say(reset ? "kdsMailCodeLeadReset" : "kdsMailCodeLead", recipient)}
       problem={problem}
       below={

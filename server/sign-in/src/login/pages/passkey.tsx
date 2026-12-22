@@ -56,10 +56,10 @@ function AskPasskey({ title }: { title: string }) {
   );
 }
 
-function CancelPasskey({ url, children }: { url: { loginAction: string }; children?: string }) {
+function CancelPasskey({ url }: { url: { loginAction: string } }) {
   return (
     <form action={url.loginAction} id="kc-webauthn-settings-form" method="post">
-      <CancelAction id="cancelWebAuthnAIA">{children}</CancelAction>
+      <CancelAction id="cancelWebAuthnAIA" />
     </form>
   );
 }
@@ -68,7 +68,7 @@ export function Passkey(kcContext: Page<"webauthn-authenticate.ftl">) {
   usePasskey({ authButtonId: PASSKEY_BUTTON, kcContext, i18n });
   return (
     <Stage title={say("kdsPasskeyTitle")} lead={say("kdsPasskeyLead")}>
-      <AskPasskey title={say("kdsPasskeyUse")} />
+      <AskPasskey title={say("kdsPasskeyTitle")} />
       <PasskeyForms {...kcContext} />
     </Stage>
   );
@@ -91,12 +91,9 @@ export function NewPasskey(kcContext: Page<"webauthn-register.ftl">) {
   }, []);
   return (
     <Stage
-      title={say("kdsPasskeyNewTitle")}
+      title={say("requiredAction.webauthn-register-passwordless")}
       lead={say("kdsPasskeyNewLead")}
-      below={
-        !isSetRetry &&
-        isAppInitiatedAction && <CancelPasskey url={url}>{say("kdsNotNow")}</CancelPasskey>
-      }
+      below={!isSetRetry && isAppInitiatedAction && <CancelPasskey url={url} />}
     >
       <form id="register" action={url.loginAction} method="post">
         <TextRow
@@ -112,7 +109,7 @@ export function NewPasskey(kcContext: Page<"webauthn-register.ftl">) {
             document.getElementById(PASSKEY_BUTTON)?.click();
           }}
         />
-        <AskPasskey title={say("kdsPasskeyCreate")} />
+        <AskPasskey title={say("requiredAction.webauthn-register-passwordless")} />
         <SignOutOthers shown={isAppInitiatedAction} />
         <input type="hidden" id="clientDataJSON" name="clientDataJSON" />
         <input type="hidden" id="attestationObject" name="attestationObject" />

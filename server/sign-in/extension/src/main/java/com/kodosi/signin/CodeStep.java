@@ -24,6 +24,7 @@ import org.keycloak.models.SingleUseObjectProvider;
 import org.keycloak.models.UserModel;
 import org.keycloak.models.light.LightweightUserAdapter;
 import org.keycloak.models.utils.FormMessage;
+import org.keycloak.services.messages.Messages;
 import org.keycloak.services.validation.Validation;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
@@ -115,7 +116,7 @@ final class CodeStep {
     private Response choose(String typed) {
         String address = normal(typed);
         if (address == null || address.length() > LONGEST_ADDRESS || !Validation.isEmailValid(address)) {
-            return emailPage(typed, "kdsBadEmail");
+            return emailPage(typed, Messages.INVALID_EMAIL);
         }
         if (codes.tooOften()) return emailPage(typed, "kdsCodeLater");
         authSession.removeAuthNote(EDITING);

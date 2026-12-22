@@ -98,7 +98,7 @@ export function ConfigTotp({
   const form = "kc-totp-settings-form";
   return (
     <Stage
-      title={say("kdsAuthenticatorTitle")}
+      title={say("requiredAction.CONFIGURE_TOTP")}
       lead={say("kdsAuthenticatorLead")}
       problem={messagesPerField.getFirstError("totp", "userLabel")}
       below={isAppInitiatedAction && <CancelAction form={form} />}
@@ -143,7 +143,7 @@ export function ConfigTotp({
           autoComplete="off"
           required={totp.otpCredentials.length >= 1}
           invalid={messagesPerField.existsError("userLabel")}
-          end={<Go label={say("kdsFinish")} id="saveTOTPBtn" />}
+          end={<Go label={say("kdsDone")} id="saveTOTPBtn" />}
         />
         <SignOutOthers shown={isAppInitiatedAction} />
         <input type="hidden" id="totpSecret" name="totpSecret" value={totp.totpSecret} />

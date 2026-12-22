@@ -17,7 +17,7 @@ export function CheckPage(
   const check = usePersonCheck(kcContext, form, { atOnce: true });
   return (
     <Stage
-      title={say(isResetFlow ? "kdsForgotTitle" : joins ? "kdsJoinTitle" : "kdsSignIn")}
+      title={say(isResetFlow ? "kdsForgot" : joins ? "kdsMakeAccount" : "kdsSignIn")}
       lead={say("kdsPersonCheckLead")}
       check={check}
       below={<QuietLink href={url.loginUrl}>{say("kdsBackToSignIn")}</QuietLink>}

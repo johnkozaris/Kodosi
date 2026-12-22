@@ -83,7 +83,7 @@ export function AcceptTerms({
 export function Terms({ url }: Page<"terms.ftl">) {
   const { html } = useTerms();
   return (
-    <Stage title={say("kdsTermsTitle")} wide>
+    <Stage title={say("kdsTerms")} wide>
       {html && (
         <div
           className="prose-terms max-h-[42vh] overflow-y-auto px-5 py-5 text-[14.5px]"

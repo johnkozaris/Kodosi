@@ -27,7 +27,7 @@ function End(stage: ComponentProps<typeof Stage>) {
 }
 
 function Denied() {
-  return <End title={say("kdsDeniedTitle")} lead={say("kdsDeniedLead")} />;
+  return <End title={say("kdsDeniedTitle")} lead={say("oauth2DeviceConsentDeniedMessage")} />;
 }
 
 function backTo(client: { name?: string } | undefined): string {
@@ -46,8 +46,8 @@ export function Info({
   if (isMessage(messageHeader, "oauth2DeviceVerificationCompleteHeader"))
     return (
       <End
-        title={say("kdsDoneTitle")}
-        lead={say("kdsDoneLead")}
+        title={say("oauth2DeviceVerificationCompleteHeader")}
+        lead={say("oauth2DeviceVerificationCompleteMessage")}
         sign="done"
         banner
         foot={
@@ -58,7 +58,7 @@ export function Info({
       />
     );
   if (isMessage(message.summary, "userDeletedSuccessfully"))
-    return <End title={say("kdsDeletedTitle")} lead={say("kdsDeletedLead")} />;
+    return <End title={say("userDeletedSuccessfully")} lead={say("kdsDeletedLead")} />;
   if (isMessage(message.summary, "oauth2DeviceConsentDeniedMessage")) return <Denied />;
 
   const on = skipLink
@@ -71,9 +71,9 @@ export function Info({
           ? { href: client.baseUrl, title: backTo(client) }
           : undefined;
   const said = plain(messageHeader ? sayKey(messageHeader) : message.summary).trim();
-  const more = messageHeader
-    ? plain(message.summary)
-    : requiredActions?.map((step) => sayKey(`requiredAction.${step}`)).join(", ");
+  const more = !messageHeader
+    ? requiredActions?.map((step) => sayKey(`requiredAction.${step}`)).join(", ")
+    : messageHeader !== "accountUpdatedTitle" && plain(message.summary);
   const short = said.length <= 34;
   const signedOut = location.pathname.includes("/openid-connect/logout");
   return (
