@@ -792,6 +792,54 @@ fn a_paragraph_that_changed_here_and_outside_keeps_the_words_of_both() {
 }
 
 #[test]
+fn a_picture_that_stays_here_is_the_same_after_word_numbered_the_pictures_again() {
+    let shown = |text: &str, relation: &str| {
+        format!(
+            "<w:p><w:r><w:t>{text}</w:t></w:r><w:r>{}</w:r></w:p>",
+            drawing(1).replace("rId9", relation)
+        )
+    };
+    let mut doc = opened(&with_picture(&shown("Ours", "rId9"), b"\x89PNG ours"));
+    edit(
+        &mut doc,
+        json!({ "op": "replaceText", "find": "Ours", "with": "Typed" }),
+    );
+    let asset = |model: &Model, block: usize| {
+        model.doc.to_json(schema())["content"][block]["content"][1]["attrs"]["asset"].clone()
+    };
+    let ours = asset(doc.model(), 0);
+    let body = shown("Theirs", "rId9") + &shown("Ours", "rId10");
+    let file = with_picture(&body, b"\x89PNG theirs");
+    let relations = part(&file, "word/_rels/document.xml.rels").replace(
+        "</Relationships>",
+        r#"<Relationship Id="rId10" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image2.png"/></Relationships>"#,
+    );
+    let file = package::rewrite(
+        &file,
+        &package::Parts::from([
+            (
+                "word/_rels/document.xml.rels".to_owned(),
+                Some(relations.into_bytes()),
+            ),
+            (
+                "word/media/image2.png".to_owned(),
+                Some(b"\x89PNG ours".to_vec()),
+            ),
+        ]),
+    )
+    .unwrap();
+    written_outside(&mut doc, &file);
+    let [document::Effect::Write { file: written, .. }] = &doc.save(&file)[..] else {
+        panic!("the document has nothing to save");
+    };
+    let after = read(written);
+    assert_eq!(words(&after), ["Typed", "Theirs", "Ours"]);
+    assert_eq!(asset(&after, 0), ours);
+    assert_ne!(asset(&after, 1), ours);
+    assert_eq!(asset(&after, 2), ours);
+}
+
+#[test]
 fn an_empty_paragraph_added_outside_cannot_take_the_words_typed_into_another() {
     let paragraphs = |words: &[&str]| {
         let paragraph = |word: &&str| match *word {

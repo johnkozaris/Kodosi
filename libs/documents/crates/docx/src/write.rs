@@ -12,8 +12,8 @@ use text::{Mark, Node};
 use crate::{
     model::{Model, schema},
     read::{
-        MAIN_PART, ParagraphLook, RunLook, is_word, is_word_attribute, paragraph_look, run_look,
-        word_attribute, word_child,
+        MAIN_PART, ParagraphLook, RunLook, is_word, is_word_attribute, paragraph_look,
+        picture_relation, run_look, word_attribute, word_child,
     },
 };
 
@@ -151,6 +151,7 @@ fn rank(order: &[&str], name: &str) -> usize {
 struct Out<'m> {
     model: &'m Model,
     assets: &'m Assets,
+    package: Package<'m>,
     namespaces: String,
     relations: HashMap<String, Relation>,
     links: Vec<(String, String)>,
@@ -229,11 +230,13 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
     let body = word_child(root, "body")
         .ok_or_else(|| Unwritable("the document has no body".to_owned()))?;
     let section = body.children().rfind(|child| is_word(*child, "sectPr"));
+    let relations = package.relations(MAIN_PART);
     let mut out = Out {
         model,
         assets,
+        package,
         namespaces: namespaces_of(body),
-        relations: package.relations(MAIN_PART),
+        relations,
         links: Vec::new(),
         images: Vec::new(),
         text_width: section.map_or(TEXT_WIDTH, text_width_of),
@@ -281,7 +284,7 @@ pub(crate) fn write(model: &Model, file: &[u8], assets: &Assets) -> Result<Vec<u
         return Ok(file.to_vec());
     }
     let mut parts = Parts::from([(MAIN_PART.to_owned(), Some(new_xml.into_bytes()))]);
-    out.finish_parts(&mut package, &mut parts).map_err(failed)?;
+    out.finish_parts(&mut parts).map_err(failed)?;
     rewrite(file, &parts).map_err(failed)
 }
 
@@ -593,8 +596,8 @@ impl Out<'_> {
                 .raw(text_attr(node, "raw").unwrap_or_default())
                 .map(str::to_owned),
             "image" => match text_attr(node, "raw") {
-                Some(raw) => self.raw(raw).map(str::to_owned),
-                None => self.new_image(node),
+                Some(raw) if self.shows(raw, node)? => self.raw(raw).map(str::to_owned),
+                _ => self.new_image(node),
             },
             other => Err(format!("{other} cannot stand in a paragraph")),
         }
@@ -822,6 +825,19 @@ impl Out<'_> {
         Ok(wrapped("tcPr", children))
     }
 
+    /// Another program can give the relation of a picture to another one.
+    fn shows(&mut self, raw: &str, node: &Node) -> Result<bool, String> {
+        let asset = text_attr(node, "asset").unwrap_or_default();
+        let Some((hash, _)) = new_picture(self.assets, asset) else {
+            return Ok(true);
+        };
+        let relation = self.parse_piece(self.raw(raw)?, |run| {
+            picture_relation(run).and_then(|id| self.relations.get(id))
+        })?;
+        let there = relation.and_then(|relation| self.package.bytes(&relation.target));
+        Ok(there.as_deref() == self.assets.get(&hash).map(|bytes| &**bytes))
+    }
+
     fn new_image(&mut self, node: &Node) -> Result<String, String> {
         let asset = text_attr(node, "asset").ok_or("an image has no asset")?;
         let (hash, extension) = new_picture(self.assets, asset)
@@ -847,11 +863,12 @@ impl Out<'_> {
         ))
     }
 
-    fn finish_parts(self, package: &mut Package<'_>, parts: &mut Parts) -> Result<(), String> {
+    fn finish_parts(mut self, parts: &mut Parts) -> Result<(), String> {
         if self.links.is_empty() && self.images.is_empty() {
             return Ok(());
         }
-        let relations = package
+        let relations = self
+            .package
             .text(RELATIONS_PART)
             .ok_or("the document has no relationships")?;
         let mut added = String::new();
@@ -879,7 +896,8 @@ impl Out<'_> {
         let updated = format!("{}{added}{}", &relations[..closing], &relations[closing..]);
         parts.insert(RELATIONS_PART.to_owned(), Some(updated.into_bytes()));
         if !extensions.is_empty() {
-            let types = package
+            let types = self
+                .package
                 .text(CONTENT_TYPES)
                 .ok_or("the content types are missing")?;
             let mut known = types.clone();

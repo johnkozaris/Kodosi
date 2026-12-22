@@ -244,6 +244,13 @@ fn view_data(package: &mut Package<'_>, body: Xml<'_, '_>) -> Value {
     json!({ "styles": styles, "numbering": numbering, "page": page })
 }
 
+pub(crate) fn picture_relation<'a>(drawing: Xml<'a, '_>) -> Option<&'a str> {
+    drawing
+        .descendants()
+        .find(|node| node.has_tag_name((DRAWING_MAIN, "blip")))
+        .and_then(|blip| relation_id(blip, "embed"))
+}
+
 pub(crate) fn empty_paragraph() -> Result<Node, text::Failed> {
     let kind = schema().node_id("paragraph").unwrap_or_default();
     Node::new(schema(), kind, None, Fragment::default(), Vec::new())
@@ -462,10 +469,7 @@ impl<'input> Reader<'_, 'input> {
         marks: &[Mark],
     ) -> Result<Node, text::Failed> {
         let raw = self.keep(&self.picture_run(run, drawing));
-        let picture = drawing
-            .descendants()
-            .find(|node| node.has_tag_name((DRAWING_MAIN, "blip")))
-            .and_then(|blip| relation_id(blip, "embed"))
+        let picture = picture_relation(drawing)
             .and_then(|id| self.relations.get(id))
             .map(|relation| relation.target.clone())
             .and_then(|target| self.package.bytes(&target));
