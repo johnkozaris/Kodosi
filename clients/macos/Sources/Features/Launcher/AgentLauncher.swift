@@ -660,15 +660,14 @@ struct AgentLauncher: View {
         Task {
             defer { if saving == attempt { saving = nil } }
             guard epoch == deps.accountEpoch, saving == attempt else { return }
-            do {
-                let account = try await owner.addAccount(info.agent, name: name)
-                guard saving == attempt, epoch == deps.accountEpoch, request == deps.workbench.launcher,
-                      owner === launcher, choice.agent == info.agent, available else { return }
+            let added = await Result { try await owner.addAccount(info.agent, name: name) }
+            guard saving == attempt, epoch == deps.accountEpoch, request == deps.workbench.launcher,
+                  owner === launcher, choice.agent == info.agent, available else { return }
+            switch added {
+            case let .success(account):
                 choosePick { $0.account = account.name }
                 closeMenu()
-            } catch {
-                guard saving == attempt, epoch == deps.accountEpoch, request == deps.workbench.launcher,
-                      owner === launcher, choice.agent == info.agent, available else { return }
+            case let .failure(error):
                 withAnimation(theme.motion.fade) { addError = error.localizedDescription }
             }
         }
@@ -715,13 +714,16 @@ struct AgentLauncher: View {
         Task { [directory, computer, launcher, projectId] in
             defer { if launch == attempt { launch = nil } }
             guard epoch == deps.accountEpoch else { return }
-            do {
-                let id = try await deps.createSession(
+            let made = await Result {
+                try await deps.createSession(
                     directory: directory, computer: computer, projectId: projectId,
                     command: command, agent: agent, prompt: first, activate: false,
                 )
-                guard let id, launch == attempt, epoch == deps.accountEpoch, request == deps.workbench.launcher,
-                      revision == deps.workbench.launcherRevision, launcher.choice == choice, self.projectId == projectId else { return }
+            }
+            guard launch == attempt, epoch == deps.accountEpoch, request == deps.workbench.launcher,
+                  revision == deps.workbench.launcherRevision, launcher.choice == choice, self.projectId == projectId else { return }
+            switch made {
+            case let .success(id?):
                 if installed || info == nil {
                     deps.workbench.finishLaunch(revision: revision, on: computer, agent: agent != nil)
                 }
@@ -729,10 +731,9 @@ struct AgentLauncher: View {
                 guard active else { return }
                 started()
                 deps.activateSession(id, inProject: projectId)
-            } catch RuntimeError.declined {
-            } catch {
-                guard launch == attempt, epoch == deps.accountEpoch, request == deps.workbench.launcher,
-                      revision == deps.workbench.launcherRevision, launcher.choice == choice, self.projectId == projectId, active else { return }
+            case .success(nil), .failure(RuntimeError.declined): break
+            case let .failure(error):
+                guard active else { return }
                 withAnimation(theme.motion.fade) { self.error = error.localizedDescription }
                 await launcher.refresh(force: true)
             }
