@@ -42,10 +42,10 @@ public struct ProjectTrimmedNote: View {
 
 public struct ProjectDeletedNote: View {
     @Environment(\.theme) private var theme
-    let alignment: HorizontalAlignment
+    let isMine: Bool
 
-    public init(alignment: HorizontalAlignment) {
-        self.alignment = alignment
+    public init(isMine: Bool) {
+        self.isMine = isMine
     }
 
     public var body: some View {
@@ -53,7 +53,9 @@ public struct ProjectDeletedNote: View {
             .italic()
             .appTextStyle(.footnote)
             .foregroundStyle(theme.colors.inkFaint)
-            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
+            .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
+            .padding(.leading, isMine ? 0 : 38)
+            .padding(.trailing, isMine ? 4 : 0)
     }
 }
 

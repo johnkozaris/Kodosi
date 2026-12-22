@@ -46,7 +46,7 @@ struct ProjectMessageRow: View {
             }
             Group {
                 if message.deleted {
-                    deleted
+                    ProjectDeletedNote(isMine: isMine)
                 } else if isMine {
                     mine
                 } else {
@@ -65,12 +65,6 @@ struct ProjectMessageRow: View {
         .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete message", role: .destructive, action: delete)
         } message: { Text("Everyone in the project sees that a message was deleted.") }
-    }
-
-    private var deleted: some View {
-        ProjectDeletedNote(alignment: isMine ? .trailing : .leading)
-            .padding(.leading, isMine ? 0 : 38)
-            .padding(.trailing, isMine ? 4 : 0)
     }
 
     private var mine: some View {

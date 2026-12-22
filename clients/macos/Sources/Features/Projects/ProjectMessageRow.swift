@@ -24,10 +24,6 @@ struct ProjectMessageRow: View {
         deps.projects.isOwn(message)
     }
 
-    private var author: ProjectMemberEntry? {
-        deps.projects.otherAuthor(of: message, in: projectId)
-    }
-
     private var terminal: RuntimeSession? {
         message.terminalId.flatMap(deps.session)
     }
@@ -44,7 +40,7 @@ struct ProjectMessageRow: View {
             }
             Group {
                 if message.deleted {
-                    deleted
+                    ProjectDeletedNote(isMine: isMine)
                 } else if isMine {
                     mine
                 } else {
@@ -67,12 +63,6 @@ struct ProjectMessageRow: View {
         .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete message", role: .destructive, action: delete)
         } message: { Text("Everyone in the project sees that a message was deleted.") }
-    }
-
-    private var deleted: some View {
-        ProjectDeletedNote(alignment: isMine ? .trailing : .leading)
-            .padding(.leading, isMine ? 0 : 38)
-            .padding(.trailing, isMine ? 4 : 0)
     }
 
     private var mine: some View {
@@ -139,37 +129,29 @@ struct ProjectMessageRow: View {
             IconButton(title: madeTask ? "Added to tasks" : "Make this a task", symbol: madeTask ? .check : .tasks,
                        identifier: "project.message.task", size: 24, active: madeTask, action: makeTask)
                 .disabled(madeTask || workspace.busy)
-            if let author {
-                let name = author.personName
+            let author = deps.projects.otherAuthor(of: message, in: projectId)
+            if author != nil || deps.projects.canDelete(message) {
                 Menu {
-                    Button("Block…", role: .destructive) { deps.workbench.blocking = BlockTarget(handle: author.handle, name: name) }
-                    Button("Report…", role: .destructive) {
-                        deps.workbench.reporting = ReportTarget(userId: author.userId, handle: author.handle, name: name)
+                    if let author {
+                        let name = author.personName
+                        Button("Block…", role: .destructive) { deps.workbench.blocking = BlockTarget(handle: author.handle, name: name) }
+                        Button("Report…", role: .destructive) {
+                            deps.workbench.reporting = ReportTarget(userId: author.userId, handle: author.handle, name: name)
+                        }
+                    } else {
+                        Button("Delete message…", role: .destructive) { confirmingDelete = true }
                     }
                 } label: {
-                    more
+                    Image(icon: .more).font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.colors.inkMuted)
+                        .frame(width: 24, height: 24).contentShape(Circle())
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel(Text("Options for \(name)"))
-                .accessibilityIdentifier("project.message.more")
-            } else if deps.projects.canDelete(message) {
-                Menu {
-                    Button("Delete message…", role: .destructive) { confirmingDelete = true }
-                } label: {
-                    more
-                }
-                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel(Text("Message options"))
+                .accessibilityLabel(author.map { Text("Options for \($0.personName)") } ?? Text("Message options"))
                 .accessibilityIdentifier("project.message.more")
             }
         }
         .padding(2)
         .raisedCapsule(fill: theme.colors.lifted, elevation: .lifted)
-    }
-
-    private var more: some View {
-        Image(icon: .more).font(.system(size: 11, weight: .semibold)).foregroundStyle(theme.colors.inkMuted)
-            .frame(width: 24, height: 24).contentShape(Circle())
     }
 
     private func delete() {
