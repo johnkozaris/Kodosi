@@ -92,6 +92,55 @@ fn cell_value(model: &Model, name: &str) -> serde_json::Value {
 }
 
 #[test]
+fn an_iso_date_stays_a_date_after_a_neighbor_changes_or_its_row_moves() {
+    let xml = r#"<worksheet><sheetData><row r="1"><c r="A1" t="d"><v>2026-10-12T10:11:12.123</v></c></row></sheetData></worksheet>"#;
+    let file = xlsx_file_with(xml, WORKBOOK, STYLES);
+    let mut model = read(&file);
+    ops(&mut model, vec![set_formula("B1", "YEAR(A1)")]).unwrap();
+    let first = saved(&model, &file);
+    let reopened = read(&first);
+    assert_eq!(cell_value(&reopened, "A1"), "2026-10-12T10:11:12.123");
+    assert_eq!(cell_value(&reopened, "B1"), 2026.0);
+    ops(
+        &mut model,
+        vec![Op::InsertRows {
+            sheet: "Data".into(),
+            at: 0,
+            count: 1,
+        }],
+    )
+    .unwrap();
+    let moved = saved(&model, &first);
+    assert!(
+        part(&moved, "xl/worksheets/sheet1.xml")
+            .contains(r#"<c r="A2" t="d"><v>2026-10-12T10:11:12.123</v></c>"#)
+    );
+    ops(&mut model, vec![set("A2", Value::Text("new".into()))]).unwrap();
+    assert!(!part(&saved(&model, &moved), "xl/worksheets/sheet1.xml").contains(r#"t="d""#));
+}
+
+#[test]
+fn an_unreadable_sheet_is_not_a_deleted_sheet() {
+    let workbook = WORKBOOK.replace(
+        "</sheets>",
+        r#"<sheet name="Other" sheetId="2" r:id="rId4"/></sheets>"#,
+    );
+    let missing = RELATIONS.replace("</Relationships>",
+        r#"<Relationship Id="rId4" Type="worksheet" Target="worksheets/sheet2.xml"/></Relationships>"#);
+    for links in [RELATIONS, &missing] {
+        let file = xlsx_package(&[
+            ("xl/workbook.xml", &workbook),
+            ("xl/_rels/workbook.xml.rels", links),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData/></worksheet>",
+            ),
+        ]);
+        assert!(Xlsx::read(&file, &mut Assets::default()).is_err());
+    }
+}
+
+#[test]
 fn no_edit_means_the_same_bytes() {
     let file = xlsx_file();
     let model = read(&file);

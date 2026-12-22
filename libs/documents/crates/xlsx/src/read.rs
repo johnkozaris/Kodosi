@@ -45,27 +45,22 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
         .text(WORKBOOK_PART)
         .ok_or_else(|| Unreadable("the file has no workbook".to_owned()))?;
     let relations = package.relations(WORKBOOK_PART);
-    let strings = package
-        .text(STRINGS_PART)
-        .map(|text| shared_strings(&text))
-        .transpose()?
-        .unwrap_or_default();
+    let strings = shared_strings(&mut package)?;
     let workbook = Document::parse(&workbook_xml).map_err(broken)?;
     let list = local(workbook.root_element(), "sheets")
         .ok_or_else(|| Unreadable("the workbook has no sheets".to_owned()))?;
     let mut sheets = Vec::new();
     let mut numbers = BTreeSet::new();
     for entry in locals(list, "sheet") {
-        let part = relation_id(entry, "id")
+        let relation = relation_id(entry, "id")
             .and_then(|id| relations.get(id))
-            .map(|relation| relation.target.clone());
-        let Some(part) = part else {
-            continue;
-        };
-        let Some(xml) = package.text(&part) else {
-            continue;
-        };
-        let mut sheet = read_sheet(&xml, &strings, &package.relations(&part))?;
+            .filter(|relation| !relation.external)
+            .ok_or_else(|| Unreadable("the workbook has a sheet without a local part".into()))?;
+        let part = &relation.target;
+        let xml = package
+            .text(part)
+            .ok_or_else(|| Unreadable(format!("cannot read sheet {part}")))?;
+        let mut sheet = read_sheet(&xml, &strings, &package.relations(part))?;
         entry
             .attribute("sheetId")
             .unwrap_or_default()
@@ -78,7 +73,7 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
         if !numbers.insert(sheet.number) {
             return Err(Unreadable("the workbook repeats a sheet number".into()));
         }
-        sheet.part = Some(part);
+        sheet.part = Some(part.clone());
         sheets.push(sheet);
     }
     let names = local(workbook.root_element(), "definedNames").map_or_else(Vec::new, |names| {
@@ -108,8 +103,14 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
     })
 }
 
-fn shared_strings(text: &str) -> Result<Vec<String>, Unreadable> {
-    let parsed = Document::parse(text).map_err(broken)?;
+pub(crate) fn shared_strings(package: &mut Package<'_>) -> Result<Vec<String>, Unreadable> {
+    if !package.has(STRINGS_PART) {
+        return Ok(Vec::new());
+    }
+    let text = package
+        .text(STRINGS_PART)
+        .ok_or_else(|| Unreadable("cannot read the workbook's shared strings".into()))?;
+    let parsed = Document::parse(&text).map_err(broken)?;
     Ok(locals(parsed.root_element(), "si")
         .map(|item| string_item(item))
         .collect())
@@ -126,7 +127,7 @@ fn string_item(item: Xml<'_, '_>) -> String {
         .collect()
 }
 
-pub(crate) fn cell_of(element: Xml<'_, '_>, strings: &[String]) -> Cell {
+pub(crate) fn cell_of(element: Xml<'_, '_>, strings: &[String]) -> Result<Cell, Unreadable> {
     let kind = element.attribute("t").unwrap_or("n");
     let text = local(element, "v").and_then(|value| value.text());
     let value = match kind {
@@ -134,21 +135,29 @@ pub(crate) fn cell_of(element: Xml<'_, '_>, strings: &[String]) -> Cell {
             .and_then(|index| index.parse::<usize>().ok())
             .and_then(|index| strings.get(index))
             .map(|text| Value::Text(text.clone())),
-        "str" => text.map(|text| Value::Text(text.to_owned())),
+        "str" | "d" => text.map(|text| Value::Text(text.to_owned())),
         "inlineStr" => local(element, "is").map(|item| Value::Text(string_item(item))),
         "b" => text.map(|text| Value::Bool(text == "1")),
         "e" => text.map(|text| Value::Error {
             error: text.to_owned(),
         }),
-        _ => text
+        "n" => text
             .and_then(|text| text.parse::<f64>().ok())
+            .filter(|number| number.is_finite())
             .map(Value::Number),
+        _ => None,
     };
-    Cell {
+    if text.is_some() && value.is_none() {
+        return Err(Unreadable(
+            "the sheet contains an unreadable cell value".into(),
+        ));
+    }
+    Ok(Cell {
         value,
+        iso_date: kind == "d" && text.is_some(),
         formula: None,
         style: element.attribute("s").and_then(|style| style.parse().ok()),
-    }
+    })
 }
 
 fn kept_attributes(element: Xml<'_, '_>, read_here: &[&str]) -> String {
@@ -269,7 +278,7 @@ fn read_sheet(
                 let Some((row, column)) = element.attribute("r").and_then(parse_cell) else {
                     continue;
                 };
-                let mut cell = cell_of(element, strings);
+                let mut cell = cell_of(element, strings)?;
                 if let Some(formula) = local(element, "f") {
                     cell.formula = formula_of(formula, row, column, &mut shared)
                         .filter(|text| !text.is_empty());

@@ -6,14 +6,17 @@ use std::{
 
 use formualizer::{
     DateSystem, ReferenceType,
-    common::{ExcelError, ExcelErrorKind, LiteralValue, RangeAddress},
+    common::{
+        ExcelError, ExcelErrorKind, LiteralValue, RangeAddress,
+        parse_excel_datetime_text_to_serial_for,
+    },
     parse::parse,
     workbook::{NamedRangeScope, Workbook, WorkbookConfig},
 };
 
 use crate::{
     formula::parse_range,
-    model::{Model, Value},
+    model::{Cell, Model, Value},
 };
 
 pub(crate) const CALCULATION_TIME: Duration = Duration::from_secs(5);
@@ -47,7 +50,10 @@ pub(crate) fn calculated(model: &Model, time: Duration) -> Option<Calculation<'_
                 .get_value(&sheet.name, row + 1, column + 1)
                 .and_then(|value| value_of(value, dates))
             {
-                Some(value) => cell.value = Some(value),
+                Some(value) => {
+                    cell.value = Some(value);
+                    cell.iso_date = false;
+                }
                 None => every_formula = false,
             }
         }
@@ -89,7 +95,8 @@ fn readable(formula: &str) -> bool {
 fn workbook(model: &Model, time: Duration) -> Option<(Workbook, HashSet<(usize, u32, u32)>)> {
     let deadline = Instant::now().checked_add(time)?;
     let mut config = WorkbookConfig::ephemeral();
-    config.eval = config.eval.with_date_system(date_system(model));
+    let dates = date_system(model);
+    config.eval = config.eval.with_date_system(dates);
     config.eval.defer_graph_building = true;
     let mut budgets = config.eval.resolved_evaluation_budgets();
     let mut book = Workbook::new_with_config(config);
@@ -120,8 +127,8 @@ fn workbook(model: &Model, time: Duration) -> Option<(Workbook, HashSet<(usize, 
             if cell.formula.is_some() {
                 unreadable.insert((index, row, column));
             }
-            if let Some(value) = &cell.value {
-                book.set_value(&sheet.name, row + 1, column + 1, literal(value))
+            if let Some(value) = literal(cell, dates) {
+                book.set_value(&sheet.name, row + 1, column + 1, value)
                     .ok()?;
             }
         }
@@ -141,13 +148,20 @@ fn address(text: &str) -> Option<RangeAddress> {
     RangeAddress::new(sheet, top + 1, left + 1, bottom + 1, right + 1).ok()
 }
 
-fn literal(value: &Value) -> LiteralValue {
-    match value {
+fn literal(cell: &Cell, dates: DateSystem) -> Option<LiteralValue> {
+    Some(match cell.value.as_ref()? {
         Value::Number(number) => LiteralValue::Number(*number),
         Value::Bool(on) => LiteralValue::Boolean(*on),
+        Value::Text(text)
+            if cell.iso_date
+                && let Some(number) =
+                    parse_excel_datetime_text_to_serial_for(dates, text.trim_end_matches('Z')) =>
+        {
+            LiteralValue::Number(number)
+        }
         Value::Text(text) => LiteralValue::Text(text.clone()),
         Value::Error { error } => LiteralValue::Error(ExcelError::from_error_string(error)),
-    }
+    })
 }
 
 fn value_of(value: LiteralValue, dates: DateSystem) -> Option<Value> {

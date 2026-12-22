@@ -76,12 +76,15 @@ fn failed(error: impl std::fmt::Display) -> Unwritable {
     Unwritable(error.to_string())
 }
 
-fn value_xml(value: Option<&Value>, formula: &str) -> (Option<&'static str>, String) {
-    match value {
+fn value_xml(cell: &Cell, formula: &str) -> (Option<&'static str>, String) {
+    match cell.value.as_ref() {
         None => (None, formula.to_owned()),
         Some(Value::Number(number)) => (None, format!("{formula}<v>{number}</v>")),
         Some(Value::Bool(on)) => (Some("b"), format!("{formula}<v>{}</v>", u8::from(*on))),
         Some(Value::Error { error }) => (Some("e"), format!("{formula}<v>{}</v>", escape(error))),
+        Some(Value::Text(text)) if cell.iso_date => {
+            (Some("d"), format!("{formula}<v>{}</v>", escape(text)))
+        }
         Some(Value::Text(text)) if formula.is_empty() => (
             Some("inlineStr"),
             format!(r#"<is><t xml:space="preserve">{}</t></is>"#, escape(text)),
@@ -94,7 +97,7 @@ fn cell_xml(row: u32, column: u32, cell: &Cell) -> String {
     let formula = cell.formula.as_deref().map_or_else(String::new, |formula| {
         format!("<f>{}</f>", escape(formula.trim_start_matches('=')))
     });
-    let (kind, inner) = value_xml(cell.value.as_ref(), &formula);
+    let (kind, inner) = value_xml(cell, &formula);
     let mut xml = format!(r#"<c r="{}""#, cell_name(row, column));
     if let Some(style) = cell.style {
         let _ = write!(xml, r#" s="{style}""#);
@@ -111,7 +114,7 @@ fn cell_xml(row: u32, column: u32, cell: &Cell) -> String {
 }
 
 fn kept_formula_cell(xml: &str, element: Xml<'_, '_>, formula: Xml<'_, '_>, cell: &Cell) -> String {
-    let (kind, inner) = value_xml(cell.value.as_ref(), &xml[formula.range()]);
+    let (kind, inner) = value_xml(cell, &xml[formula.range()]);
     let mut text = String::from("<c");
     for attribute in element
         .attributes()
@@ -140,29 +143,6 @@ fn kept_formula_cell(xml: &str, element: Xml<'_, '_>, formula: Xml<'_, '_>, cell
     text
 }
 
-fn strings_of(package: &mut Package<'_>) -> Vec<String> {
-    package
-        .text("xl/sharedStrings.xml")
-        .and_then(|text| {
-            let parsed = Document::parse(&text).ok()?;
-            Some(
-                locals(parsed.root_element(), "si")
-                    .map(|item| {
-                        item.descendants()
-                            .filter(|node| node.is_element() && node.tag_name().name() == "t")
-                            .filter(|node| {
-                                node.parent()
-                                    .is_none_or(|parent| parent.tag_name().name() != "rPh")
-                            })
-                            .filter_map(|node| node.text())
-                            .collect()
-                    })
-                    .collect(),
-            )
-        })
-        .unwrap_or_default()
-}
-
 #[derive(Default)]
 struct Shared {
     groups: HashMap<String, (String, u32, u32)>,
@@ -174,10 +154,9 @@ fn cell_edit(
     element: Xml<'_, '_>,
     (row, column): (u32, u32),
     model: Option<&Cell>,
-    strings: &[String],
+    file: Cell,
     shared: &mut Shared,
 ) -> Option<String> {
-    let file = cell_of(element, strings);
     let formula = local(element, "f");
     let text = formula
         .and_then(|formula| formula_of(formula, row, column, &mut shared.groups))
@@ -245,7 +224,8 @@ fn patch_sheet(xml: &str, sheet: &Sheet, strings: &[String]) -> Result<Option<St
                 edits.push((element.range().start..element.range().start, added));
             }
             let model = wanted.remove(&column);
-            if let Some(new) = cell_edit(xml, element, (row, column), model, strings, &mut shared) {
+            let file = cell_of(element, strings).map_err(|error| error.0)?;
+            if let Some(new) = cell_edit(xml, element, (row, column), model, file, &mut shared) {
                 edits.push((element.range(), new));
             }
             last_end = Some(element.range().end);
@@ -1191,13 +1171,16 @@ fn write_parts(
     recalculation: Recalculation,
 ) -> Result<Option<Vec<u8>>, String> {
     let mut package = Package::open(file).map_err(|error| error.to_string())?;
-    let strings = strings_of(&mut package);
+    let strings = read::shared_strings(&mut package).map_err(|error| error.0)?;
     let mut parts = Parts::new();
     for sheet in model.sheets.iter().filter(|sheet| !sheet.chart) {
         let part = sheet.part_name();
-        let Some(xml) = package.text(&part) else {
+        if sheet.part.is_none() && !package.has(&part) {
             continue;
-        };
+        }
+        let xml = package
+            .text(&part)
+            .ok_or_else(|| format!("cannot read sheet {part}"))?;
         if let Some(patched) = write_sheet(&xml, sheet, &strings)? {
             parts.insert(part, Some(patched.into_bytes()));
         }

@@ -110,6 +110,9 @@ fn tab_edits<'a>(
         Change::DateSystem { .. } | Change::Styles { .. } => {
             return Err("Only the workbook can replace its date system or style table.".into());
         }
+        Change::Cells { cells, .. } if cells.iter().any(|cell| cell.iso_date) => {
+            return Err("Only the workbook can supply an ISO date cell.".into());
+        }
         Change::AddSheet {
             source: Some(_), ..
         } => {
@@ -334,6 +337,7 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
                         return false;
                     }
                     cell.value = None;
+                    cell.iso_date = false;
                     cell.formula = None;
                     cell.style.is_none()
                 })
@@ -569,6 +573,7 @@ fn set_cell(sheet: &mut Sheet, change: &CellChange) {
     let new = cell.is_empty();
     if let Some(value) = &change.value {
         cell.value.clone_from(value);
+        cell.iso_date = change.iso_date;
     }
     if let Some(formula) = &change.formula {
         cell.formula.clone_from(formula);
@@ -1054,7 +1059,11 @@ fn cells_change(old: &Sheet, new: &Sheet) -> Option<Change> {
         cells.push(CellChange {
             row: key.0,
             column: key.1,
-            value: (formula_changed || before.value != after.value).then(|| after.value.clone()),
+            value: (formula_changed
+                || before.value != after.value
+                || before.iso_date != after.iso_date)
+                .then(|| after.value.clone()),
+            iso_date: after.iso_date,
             formula: formula_changed.then(|| after.formula.clone()),
             style: (before.style != after.style).then_some(after.style),
             look: None,

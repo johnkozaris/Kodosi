@@ -20,6 +20,9 @@ pub enum Value {
 pub struct Cell {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Value>,
+    // Keep the original ISO spelling, including fractional seconds, when cells move.
+    #[serde(skip)]
+    pub(crate) iso_date: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub formula: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -180,6 +183,12 @@ pub struct CellChange {
         skip_serializing_if = "Option::is_none"
     )]
     pub value: Option<Option<Value>>,
+    #[serde(
+        default,
+        rename = "isoDate",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub(crate) iso_date: bool,
     #[serde(
         default,
         deserialize_with = "emptied",
