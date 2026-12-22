@@ -10,7 +10,7 @@ use super::{Runtime, completion::Completion};
 use crate::{
     Command, Error, Event, EventBody, Result,
     protocol::ListenSide,
-    speech::{self, Feed, Frame, Input, Recognition, Settings, Source, Transcript},
+    speech::{self, Feed, Frame, Input, Recognition, Settings, Source},
 };
 
 struct Stream {
@@ -440,25 +440,7 @@ async fn run(
             languages,
         ),
     };
-    speech::listen(client, mode, languages, input, cancel, |result| {
-        output(match result {
-            Transcript::Phrase {
-                text,
-                settled,
-                start,
-                end,
-                language,
-            } => Frame::Words {
-                text,
-                settled,
-                start,
-                end,
-                language,
-            },
-            Transcript::Meeting { words, until } => Frame::Heard { words, until },
-        })
-    })
-    .await
+    speech::listen(client, mode, languages, input, cancel, output).await
 }
 
 #[cfg(test)]

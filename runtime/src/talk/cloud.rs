@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::Message;
-use crate::speech::{self, Client, Input, Recognition, Transcript};
+use crate::speech::{self, Client, Frame, Input, Recognition};
 
 pub(super) struct Listening {
     pub input: mpsc::Sender<Input>,
@@ -79,7 +79,7 @@ impl Listening {
                 audio,
                 &cancel,
                 |heard| {
-                    if let Transcript::Phrase {
+                    if let Frame::Words {
                         text,
                         language,
                         settled,

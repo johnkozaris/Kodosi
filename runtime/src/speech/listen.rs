@@ -10,7 +10,7 @@ use tokio::{
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
 
-use super::{Client, ListenWord, Result, STT, Socket, close, failure, unavailable};
+use super::{Client, Frame, ListenWord, Result, STT, Socket, close, failure, unavailable};
 
 const IDLE: Duration = Duration::from_secs(20);
 const PING: Duration = Duration::from_secs(IDLE.as_secs() / 4);
@@ -36,20 +36,6 @@ pub(crate) enum Recognition {
     },
     #[cfg(feature = "talk")]
     Talk,
-}
-
-pub(crate) enum Transcript {
-    Phrase {
-        text: String,
-        settled: bool,
-        start: u32,
-        end: u32,
-        language: String,
-    },
-    Meeting {
-        words: Vec<ListenWord>,
-        until: u32,
-    },
 }
 
 #[derive(Default, Deserialize)]
@@ -142,12 +128,7 @@ struct Words {
 }
 
 impl Words {
-    fn phrase(
-        &mut self,
-        settled: bool,
-        preview_first: Option<u32>,
-        preview_end: u32,
-    ) -> Transcript {
+    fn phrase(&mut self, settled: bool, preview_first: Option<u32>, preview_end: u32) -> Frame {
         let mut text = self.confirmed.clone();
         text.push_str(&self.preview);
         let detected = self
@@ -160,7 +141,7 @@ impl Words {
         } else {
             detected
         };
-        let phrase = Transcript::Phrase {
+        let phrase = Frame::Words {
             text,
             settled,
             start: self.first.or(preview_first).unwrap_or(self.last),
@@ -179,7 +160,7 @@ impl Words {
     fn dictation(
         &mut self,
         tokens: Vec<Token>,
-        output: &mut impl FnMut(Transcript) -> Result<()>,
+        output: &mut impl FnMut(Frame) -> Result<()>,
     ) -> Result<()> {
         let had_preview = !self.preview.is_empty();
         self.preview.clear();
@@ -232,7 +213,7 @@ impl Words {
     fn meeting(
         &mut self,
         response: Response,
-        output: &mut impl FnMut(Transcript) -> Result<()>,
+        output: &mut impl FnMut(Frame) -> Result<()>,
     ) -> Result<()> {
         if response.final_audio_proc_ms > crate::protocol::MAX_LISTEN_TIME {
             return Err(unavailable());
@@ -297,14 +278,14 @@ impl Words {
         {
             for chunk in words.chunks(400) {
                 self.until = self.until.max(chunk.last().map_or(0, |w| w.end));
-                output(Transcript::Meeting {
+                output(Frame::Heard {
                     words: chunk.to_vec(),
                     until: self.until,
                 })?;
             }
             if response.final_audio_proc_ms > self.until {
                 self.until = response.final_audio_proc_ms;
-                output(Transcript::Meeting {
+                output(Frame::Heard {
                     words: vec![],
                     until: self.until,
                 })?;
@@ -510,7 +491,7 @@ pub(crate) async fn listen(
     languages: Vec<String>,
     input: mpsc::Receiver<Input>,
     cancel: &CancellationToken,
-    mut output: impl FnMut(Transcript) -> Result<()>,
+    mut output: impl FnMut(Frame) -> Result<()>,
 ) -> Result<()> {
     let endpoint = client.stt_url();
     let mut outgoing = Outgoing::new(input);
@@ -544,7 +525,7 @@ async fn transcribe(
     languages: &[String],
     connection: &mut Option<Socket>,
     outgoing: &mut Outgoing,
-    output: &mut impl FnMut(Transcript) -> Result<()>,
+    output: &mut impl FnMut(Frame) -> Result<()>,
 ) -> Result<()> {
     let mut state = Reconnect::default();
     let mut words = Words::default();
@@ -719,7 +700,7 @@ mod tests {
             ]);
             words
                 .dictation(serde_json::from_value(tokens).unwrap(), &mut |frame| {
-                    if let Transcript::Phrase {
+                    if let Frame::Words {
                         language,
                         settled: true,
                         ..
@@ -744,7 +725,7 @@ mod tests {
         ] {
             words
                 .dictation(serde_json::from_value(input).unwrap(), &mut |frame| {
-                    if let Transcript::Phrase { text, settled, .. } = frame {
+                    if let Frame::Words { text, settled, .. } = frame {
                         heard.push((text, settled));
                     }
                     Ok(())
@@ -777,7 +758,7 @@ mod tests {
                     ..Response::default()
                 },
                 &mut |frame| {
-                    if let Transcript::Meeting { words, .. } = frame {
+                    if let Frame::Heard { words, .. } = frame {
                         labels.extend(words.into_iter().map(|word| word.speaker));
                     }
                     Ok(())
@@ -799,7 +780,7 @@ mod tests {
         ]})).unwrap();
         words
             .meeting(reply, &mut |frame| {
-                if let Transcript::Meeting { words, until } = frame {
+                if let Frame::Heard { words, until } = frame {
                     assert_eq!(until, 501);
                     got.extend(words.into_iter().map(|word| (word.text, word.speaker)));
                 }
@@ -833,7 +814,7 @@ mod tests {
         for tokens in frames {
             words
                 .dictation(tokens, &mut |frame| {
-                    if let Transcript::Phrase { text, start, .. } = frame {
+                    if let Frame::Words { text, start, .. } = frame {
                         starts.push((text, start));
                     }
                     Ok(())

@@ -22,7 +22,7 @@ use crate::{
     text::Text,
 };
 
-pub(crate) use listen::{Input, Recognition, Transcript, hints, listen};
+pub(crate) use listen::{Input, Recognition, hints, listen};
 pub(crate) use speak::{Synthesis, speak};
 
 const CONNECT: Duration = Duration::from_secs(8);
