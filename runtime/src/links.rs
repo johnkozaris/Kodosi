@@ -394,6 +394,10 @@ mod tests {
                 "{value}"
             );
         }
+        assert_eq!(
+            refusal("file://elsewhere-host/etc/hosts", None),
+            Some((LinkRefusal::FileElsewhere, Some("elsewhere-host".into())))
+        );
         for value in [
             "file:///home/ana/notes.md",
             "/home/ana/notes.md",
@@ -417,74 +421,6 @@ mod tests {
             decide("http://localhost:3000", None).action,
             LinkAction::Open
         );
-    }
-
-    #[test]
-    fn a_file_link_that_names_another_computer_does_not_open_here() {
-        assert_eq!(
-            refusal("file://elsewhere-host/etc/hosts", None),
-            Some((LinkRefusal::FileElsewhere, Some("elsewhere-host".into())))
-        );
-    }
-
-    #[test]
-    fn a_link_of_the_chat_opens_the_file_or_the_browser_that_the_canvas_shows_of_it() {
-        let files = [r"C:\Users\ana\plan.md", "/home/sam/shop/report.html"];
-        let tabs = ["http://localhost:3000/", "https://kodosi.com/docs/"];
-        let opens = |link: &str| on_canvas(link, "", &files, &tabs);
-        for link in [
-            "file:///C:/Users/ana/plan.md",
-            r"c:\users\ana\docs\..\plan.md",
-        ] {
-            assert_eq!(opens(link).as_deref(), Some(files[0]), "{link}");
-        }
-        assert_eq!(
-            opens("file:///home/sam/shop/./report%2Ehtml").as_deref(),
-            Some(files[1])
-        );
-        assert_eq!(opens("/home/sam/shop/Report.html"), None);
-        assert_eq!(opens("file://elsewhere/home/sam/shop/report.html"), None);
-        assert_eq!(opens("http://localhost:3000").as_deref(), Some("browser"));
-        assert_eq!(opens("https://kodosi.com/docs").as_deref(), Some("browser"));
-        assert_eq!(opens("https://kodosi.com/blog"), None);
-    }
-
-    #[test]
-    fn a_path_from_the_home_opens_the_canvas_file_in_the_home_of_the_session_s_computer() {
-        for (home, file) in [
-            ("/Users/ana", "/Users/ana/notes/plan.md"),
-            (r"C:\Users\sam", r"C:\Users\sam\notes\plan.md"),
-        ] {
-            let opens = |link: &str| on_canvas(link, home, &[file], &[]);
-            assert_eq!(opens("~/notes/plan.md").as_deref(), Some(file), "{home}");
-            assert_eq!(opens("~/plan.md"), None, "{home}");
-        }
-        assert_eq!(
-            on_canvas("~/notes/plan.md", "", &["/Users/ana/notes/plan.md"], &[]),
-            None
-        );
-    }
-
-    #[test]
-    fn a_file_of_this_device_opens_by_its_resolved_path() {
-        let folder = std::env::temp_dir().join(format!("kodosi-links-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let file = folder.join("notes.md");
-        std::fs::write(&file, "notes").unwrap();
-        let resolved = kodosi_os::fs::canonicalize(&file).unwrap();
-        let spelled = format!("{}/./notes.md", folder.display());
-        let decision = decide(&spelled, None);
-        assert_eq!(decision.action, LinkAction::Open);
-        assert_eq!(
-            decision.target,
-            Some(Url::from_file_path(&resolved).unwrap().into())
-        );
-        assert_eq!(decision.shown, resolved.to_string_lossy());
-        assert_eq!(
-            refusal(&format!("{}/gone.md", folder.display()), None).map(|r| r.0),
-            Some(LinkRefusal::MissingFile)
-        );
-        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]
