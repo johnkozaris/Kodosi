@@ -668,7 +668,7 @@ private slots:
         const auto ink = QString::fromLatin1(kodosi::pngBytes(line).toBase64());
         QVERIFY(dosi.addInk(ink));
         dosi.ask(QStringLiteral("Sketch"));
-        QVERIFY(!dosi.sendingFiles());
+        QVERIFY(!dosi.sending());
         dosi.send(QStringLiteral("Only these words"));
         const auto separate = f.commands.values.last();
         QCOMPARE(separate.value(QStringLiteral("type")).toString(), QStringLiteral("dosi.send"));

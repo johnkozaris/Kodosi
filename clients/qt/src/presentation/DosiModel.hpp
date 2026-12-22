@@ -14,6 +14,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <memory>
 #include <optional>
 
 namespace kodosi {
@@ -90,7 +91,10 @@ class DosiModel final : public QObject {
     Q_PROPERTY(kodosi::DosiFile* memory READ memory CONSTANT FINAL)
     Q_PROPERTY(QString draft READ draft WRITE setDraft NOTIFY draftChanged FINAL)
     Q_PROPERTY(QStringList attachmentNames READ attachmentNames NOTIFY draftChanged FINAL)
-    Q_PROPERTY(bool sendingFiles READ sendingFiles NOTIFY draftChanged FINAL)
+    Q_PROPERTY(quint64 draftVersion READ draftVersion NOTIFY draftChanged FINAL)
+    Q_PROPERTY(bool sending READ sending NOTIFY draftChanged FINAL)
+    Q_PROPERTY(QString returnedDraft READ returnedDraft NOTIFY draftChanged FINAL)
+    Q_PROPERTY(bool filesHeld READ filesHeld NOTIFY draftChanged FINAL)
     Q_PROPERTY(QVariantMap canvas READ canvas NOTIFY canvasChanged FINAL)
 
 public:
@@ -118,8 +122,12 @@ public:
     QString draft() const { return m_draft; }
     void setDraft(const QString& draft);
     QStringList attachmentNames() const;
-    bool sendingFiles() const { return m_sendingFiles; }
-    Q_INVOKABLE void addFiles(const QList<QUrl>& files);
+    quint64 draftVersion() const { return m_draftVersion; }
+    bool sending() const { return m_sending != nullptr; }
+    bool filesHeld() const { return m_sending && m_sending->version == m_draftVersion; }
+    QString returnedDraft() const { return m_returned; }
+    Q_INVOKABLE void resolveDraft(bool restore);
+    Q_INVOKABLE void addFiles(const QList<QUrl>& files, quint64 version);
     Q_INVOKABLE bool addInk(const QString& encoded);
     Q_INVOKABLE bool pasteFiles();
     Q_INVOKABLE void removeFile(int index);
@@ -152,6 +160,12 @@ signals:
 private:
     friend class Workspace;
     friend class DosiFile;
+    struct Submission {
+        quint64 version;
+        QString words;
+        QStringList pictures;
+        ~Submission();
+    };
 
     struct Pending {
         QString operation;
@@ -183,10 +197,9 @@ private:
     QString m_seenTurn;
     QString m_draft;
     QList<DraftFile> m_files;
-    QStringList m_preparedPictures;
-    QString m_fileRequest;
-    quint64 m_fileGeneration = 0;
-    bool m_sendingFiles = false;
+    std::shared_ptr<Submission> m_sending;
+    QString m_returned;
+    quint64 m_draftVersion = 0;
     bool m_primed = false;
     bool m_earlier = false;
     bool m_loadingEarlier = false;
@@ -199,8 +212,7 @@ private:
     [[nodiscard]] bool grow(const QVariantMap& item);
     void showRows();
     void touch(const QVariantMap& item);
-    void receiveResult(const QJsonObject& event);
-    void receiveError(const QJsonObject& event);
+    void receive(const QJsonObject& event, bool accepted);
     QString request(const QString& type, QJsonObject values = {},
         std::optional<QString> tracked = std::nullopt, DosiFile* file = nullptr);
     void rebuild(bool alwaysNotify = true);
@@ -212,8 +224,7 @@ private:
     QVariantMap row(const QVariantMap& item, bool starts) const;
     void reset();
     qint64 attachmentBytes() const;
-    void sendFiles(const QString& message, QJsonObject values);
-    void endFileSend();
+    void finishSend(bool accepted);
 };
 
 }

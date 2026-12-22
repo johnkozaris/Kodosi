@@ -21,7 +21,7 @@ public:
     Q_INVOKABLE bool requestDirectory(const QString& purpose, const QString& initialDirectory = {});
     Q_INVOKABLE void cancelDirectory(const QString& purpose);
     Q_INVOKABLE bool requestFiles(const QString& purpose);
-    Q_INVOKABLE bool requestDosiFiles();
+    Q_INVOKABLE bool requestDosiFiles(quint64 draftVersion);
     Q_INVOKABLE bool requestPageFiles(const QString& sessionId, const QString& chooser, bool several);
     Q_INVOKABLE bool requestNoteFiles(bool markdown);
     Q_INVOKABLE bool openPath(const QString& path);
@@ -40,7 +40,7 @@ signals:
     void errorChanged();
     void directoryPicked(QString purpose, QString path);
     void filesPicked(QString purpose, QList<QUrl> files);
-    void dosiFilesPicked(QList<QUrl> files);
+    void dosiFilesPicked(QList<QUrl> files, quint64 draftVersion);
     void pageFilesPicked(QString sessionId, QString chooser, QList<QUrl> files);
     void noteFilesPicked(bool markdown, QList<QUrl> files);
 
