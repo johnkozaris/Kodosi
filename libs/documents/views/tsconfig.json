@@ -10,21 +10,9 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "noEmit": true,
+    "paths": {
+      "@documents/*": ["./*/src/index.ts"]
+    },
     "types": ["bun", "vite/client"]
-  },
-  "include": [
-    "bar",
-    "client",
-    "contract",
-    "xlsx",
-    "kit",
-    "pdf",
-    "pptx",
-    "docx",
-    "words",
-    "text",
-    "plain",
-    "vite.config.ts"
-  ],
-  "exclude": ["**/dist", "**/node_modules"]
+  }
 }
