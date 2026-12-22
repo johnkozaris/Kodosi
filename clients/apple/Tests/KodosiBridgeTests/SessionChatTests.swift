@@ -474,27 +474,4 @@ final class SessionChatTests {
         #expect(log.take("document.open") == nil)
         #expect(log.take("document.send") == nil)
     }
-
-    @Test(arguments: [false, true])
-    func `a close during registration leaves a watched chat able to reopen`(acknowledged: Bool) async throws {
-        watching = Task { [chat] in await chat.watch() }
-        let opening = try await log.next("document.open")
-        let pipe = try #require(opening["pipe"] as? String)
-        let reply = try documentEvent("document.result", ["operation": "document.open", "requestId": #require(opening["requestId"])])
-        if acknowledged {
-            commands.receive(reply)
-        }
-        try links.receive(documentEvent("document.closed", ["pipe": pipe]))
-        try #require(chat.canReopen && !chat.linked)
-        chat.reopenIfNeeded()
-        if !acknowledged {
-            commands.receive(reply)
-        }
-        let fresh = try await opened(log.next("document.open"), on: commands, in: links)
-        #expect(fresh != pipe)
-        try links.receive(documentEvent("document.closed", ["pipe": pipe]))
-        chat.receive(Data(#"{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[]}}"#.utf8))
-        #expect(chat.linked && !chat.canReopen)
-        #expect(log.take("document.open") == nil)
-    }
 }

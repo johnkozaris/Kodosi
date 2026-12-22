@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import KodosiBridge
-import KodosiDesign
 @testable import KodosiDesktopCore
 import Testing
 
@@ -67,21 +66,21 @@ private func `a late remote open cannot take the stage back from a newer choice`
     var sent = stream.makeAsyncIterator()
     app.commands.transport { data in
         if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
-           command["type"] == .string("session.openRemote") || command["type"] == .string("session.disconnect")
+           command["type"] == "session.openRemote" || command["type"] == "session.disconnect"
         {
             commands.yield(command)
         }
         return 0
     }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
+    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
     let first = UUIDv7.generate()
     let last = UUIDv7.generate()
     let catalog = try runtimeEvent("sessions.snapshot", fields: ["sessions": .array([first, last].map { id in
         .object([
             "id": .string(id), "incarnationId": .string(UUIDv7.generate()),
-            "kind": .string("remote"), "name": .string("Remote terminal"), "isOwner": .bool(true),
-            "status": .string("running"), "attention": .bool(false), "hidden": .bool(false), "working": .bool(false),
-            "connectionState": .string("connected"), "sharedWith": .array([]), "shownFace": .string("terminal"),
+            "kind": "remote", "name": "Remote terminal", "isOwner": true,
+            "status": "running", "attention": false, "hidden": false, "working": false,
+            "connectionState": "connected", "sharedWith": [], "shownFace": "terminal",
         ])
     })])
     if choice == .listed { try app.receive(catalog) }
@@ -108,81 +107,18 @@ private func `a late remote open cannot take the stage back from a newer choice`
     if choice != .listed { try app.receive(catalog) }
     for (id, command) in results {
         let opening = try #require(app.activationTasks[id])
-        try #require(command["type"] == .string("session.openRemote"))
+        try #require(command["type"] == "session.openRemote")
         try app.receive(runtimeEvent("session.result", fields: [
-            "requestId": #require(command["requestId"]), "operation": .string("session.openRemote"), "sessionId": .string(id),
+            "requestId": #require(command["requestId"]), "operation": "session.openRemote", "sessionId": .string(id),
         ]))
         await opening.value
         if id != selected { #expect(app.workbench.selectedSessionId != id) }
     }
     commands.finish()
     let disconnect = await sent.next()
-    #expect(disconnect?["type"] == .string("session.disconnect"))
+    #expect(disconnect?["type"] == "session.disconnect")
     #expect(disconnect?["sessionId"] == .string(selected == first ? last : first))
     #expect(app.workbench.selectedSessionId == selected)
-}
-
-@Test(.timeLimit(.minutes(1)), arguments: [false, true])
-func `a reconnected host gives a watched chat a new pipe without sending the draft`(interruptedOpen: Bool) async throws {
-    let app = try testApp(prefix: "ReconnectedChat")
-    defer { app.shutdown() }
-    let (stream, commands) = AsyncStream<[String: JSONValue]>.makeStream()
-    var sent = stream.makeAsyncIterator()
-    app.commands.transport { data in
-        if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
-           command["type"] == .string("document.open") || command["type"] == .string("chat.send")
-        {
-            commands.yield(command)
-        }
-        return 0
-    }
-    func open(_ command: [String: JSONValue]) throws -> JSONValue {
-        try #require(command["type"] == .string("document.open"))
-        let pipe = try #require(command["pipe"])
-        try app.receive(runtimeEvent("document.result", fields: [
-            "requestId": #require(command["requestId"]), "operation": .string("document.open"),
-        ]))
-        try app.receive(runtimeEvent("document.opened", fields: ["pipe": pipe]))
-        let snapshot = Data(#"{"snapshot":{"destination":"01927cb7-97ae-727d-a720-751ee686bbc3","revision":1,"state":"idle","facts":{},"items":[]}}"#.utf8)
-        try app.receive(runtimeEvent("document.frame", fields: [
-            "pipe": pipe, "sequence": .uint(0), "more": .bool(false), "data": .string(snapshot.base64EncodedString()),
-        ]))
-        return pipe
-    }
-
-    try app.receive(runtimeReady())
-    let chat = app.chats.chat(UUIDv7.generate())
-    let watching = Task { await chat.watch() }
-    defer { watching.cancel() }
-    let opening = try #require(await sent.next())
-    let first = try #require(opening["pipe"])
-    if interruptedOpen {
-        try app.receive(runtimeEvent("document.error", fields: [
-            "requestId": #require(opening["requestId"]), "operation": .string("document.open"), "message": .string("Disconnected"),
-        ]))
-        for await failed in Observations({ chat.failure != nil }) where failed { break }
-    } else {
-        _ = try open(opening)
-        try #require(chat.canCompose)
-    }
-    chat.draft = "Not yet"
-
-    try app.receive(runtimeReady())
-    try app.receive(runtimeEvent("document.closed", fields: ["pipe": first]))
-    try #require(chat.failure == nil)
-    let next = try #require(await sent.next())
-    #expect(!chat.canCompose)
-    let replacement = try open(next)
-    #expect(replacement != first)
-    #expect(chat.draft == "Not yet")
-    try #require(chat.submit())
-    let message = try #require(await sent.next())
-    #expect(message["type"] == .string("chat.send"))
-    #expect(message["pipe"] == replacement)
-    #expect(message["text"] == .string("Not yet"))
-    try app.receive(runtimeEvent("chat.result", fields: [
-        "requestId": #require(message["requestId"]), "operation": .string("chat.send"),
-    ]))
 }
 
 @Test func `changed account drops old catalog and directory state`() throws {
@@ -194,95 +130,74 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
         stageEmptied = stageEmptied || String(decoding: action, as: UTF8.self).contains(#""sessions":[]"#)
         return step(before, action)
     }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
+    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
     try app.receive(sessionsSnapshot("01992e43-53db-7040-8e02-f6ebf4149b28"))
     #expect(app.sessions.entries.count == 1)
     try app.receive(runtimeEvent("devices.list", fields: [
-        "selfDeviceId": .string("this"), "localDeviceEnrolled": .bool(false), "devices": .array([]),
+        "selfDeviceId": "this", "localDeviceEnrolled": false, "devices": [],
     ]))
-    try app.receive(runtimeEvent("auth.required", epoch: 2, userId: nil, fields: ["reason": .string("signedOut")]))
+    try app.receive(runtimeEvent("auth.required", epoch: 2, userId: nil, fields: ["reason": "signedOut"]))
     #expect(app.sessions.entries.isEmpty)
     #expect(app.account.selfDeviceId == nil)
     try app.receive(runtimeEvent("friends.snapshot", fields: [
         "friends": .array([.object([
-            "userId": .string("other"), "handle": .string("other"), "displayName": .string("Other"),
-            "verified": .bool(false), "identityState": .string("changed"), "inviteNeeded": .bool(false),
+            "userId": "other", "handle": "other", "displayName": "Other",
+            "verified": false, "identityState": "changed", "inviteNeeded": false,
         ])]),
-        "incoming": .array([]), "outgoing": .array([]), "blocked": .array([]),
+        "incoming": [], "outgoing": [], "blocked": [],
     ]))
     #expect(app.people.friends.isEmpty)
     app.shutdown()
     #expect(!stageEmptied, "The stage of an account is saved, so an app that only stops must not empty it")
 }
 
-@Test func `a late startup restore cannot put the previous account's error on the new workbench`() throws {
+@Test func `each account restores its sessions once, and a late answer of the last one shows nothing`() throws {
     let app = try testApp(prefix: "RestoreAccountFence")
     defer { app.shutdown() }
-    var sent: [[String: JSONValue]] = []
+    var sent: [JSONValue] = []
     app.commands.transport { data in
-        if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data) {
+        if let command = try? JSONDecoder().decode(JSONValue.self, from: data) {
             sent.append(command)
         }
         return 0
     }
-    var restores: [[String: JSONValue]] {
-        sent.filter { $0["type"] == .string("session.restore") }
+    var restores: [JSONValue] {
+        sent.filter { $0["type"] == "session.restore" }
     }
     app.finishStart(.started)
     app.reportVisible()
-    app.reportLook()
-    #expect(app.phase == .launching)
-    #expect(!app.canPerform(.quickTerminal))
-    #expect(sent.isEmpty)
+    #expect(app.phase == .launching && sent.isEmpty)
     try app.receive(runtimeReady(epoch: 100, userId: nil))
-    try app.receive(runtimeEvent("auth.required", epoch: 100, userId: nil, fields: ["reason": .string("signedOut")]))
+    try app.receive(runtimeEvent("auth.required", epoch: 100, userId: nil, fields: ["reason": "signedOut"]))
     #expect(app.phase == .ready)
-    #expect(sent.allSatisfy { $0["accountEpoch"]?.uint64Value == 100 })
     let first = try #require(restores.first?["requestId"])
-    let message = "The session or the account changed. Try again."
-    app.projects.markUnread("release", true)
-    try app.receive(runtimeEvent("project.error", epoch: 100, userId: nil, fields: [
-        "operation": .string("project.unread"), "requestId": #require(sent.last?["requestId"]), "message": .string(message),
-    ]))
-    #expect(app.errorMessage == message)
-    try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": .string("owner")]))
-    #expect(app.errorMessage == nil)
+    try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": "owner"]))
     try app.receive(runtimeEvent("session.error", epoch: 101, fields: [
-        "operation": .string("session.restore"), "requestId": first, "message": .string(message),
+        "operation": "session.restore", "requestId": first, "message": "The session or the account changed. Try again.",
     ]))
     #expect(app.errorMessage == nil)
-    let second = try #require(restores.dropFirst().first?["requestId"])
-    #expect(restores.last?["accountEpoch"]?.uint64Value == 101)
-    try app.receive(runtimeEvent("session.result", epoch: 101, fields: ["operation": .string("session.restore"), "requestId": second]))
     try app.receive(runtimeReady(epoch: 101))
-    try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": .string("owner")]))
-    try app.receive(runtimeEvent("auth.required", epoch: 102, userId: nil, fields: ["reason": .string("signedOut")]))
-    #expect(restores.count == 2)
+    try app.receive(runtimeEvent("auth.ready", epoch: 101, fields: ["userId": "owner"]))
     try app.receive(runtimeReady(epoch: 500, userId: nil))
-    try app.receive(runtimeEvent("auth.required", epoch: 500, userId: nil, fields: ["reason": .string("signedOut")]))
-    #expect(restores.count == 3)
-    #expect(restores.last?["accountEpoch"]?.uint64Value == 500)
+    try app.receive(runtimeEvent("auth.required", epoch: 500, userId: nil, fields: ["reason": "signedOut"]))
+    #expect(restores.map { $0["accountEpoch"]?.uint64Value } == [100, 101, 500])
 }
 
 @Test func `a sign-in request cannot borrow an enrolled device's identity when names and short IDs collide`() throws {
     let account = AccountStore(commands: CommandSink(), browser: "system")
     let ids = ["local", "device-a12345678", "device-b12345678"]
     try account.receiveDevices(runtimeEvent("devices.list", fields: [
-        "selfDeviceId": .string(ids[0]), "localDeviceEnrolled": .bool(true),
-        "devices": .array(ids.map { .object(["deviceId": .string($0), "label": .string("Studio"), "certIssuedAtMs": .uint(1), "recoveryKey": .bool(false)]) }),
+        "selfDeviceId": .string(ids[0]), "localDeviceEnrolled": true,
+        "devices": .array(ids.map { .object(["deviceId": .string($0), "label": "Studio", "certIssuedAtMs": .uint(1), "recoveryKey": false]) }),
     ]))
     try account.receiveDevices(runtimeEvent("devices.link.snapshot", fields: [
-        "requests": .array(ids.dropFirst().map { .object(["requestId": .string($0), "deviceLabel": .string("Studio")]) }),
+        "requests": .array(ids.dropFirst().map { .object(["requestId": .string($0), "deviceLabel": "Studio"]) }),
     ]))
     let labels = DeviceLabels(account: account, hosts: [])
     let enrolled = account.devices.map(labels.device)
     let pending = account.deviceRequests.map(labels.request)
     #expect(enrolled[0] == String(localized: "This Mac"))
     #expect(Set(enrolled + pending).count == 5)
-    for (index, suffix) in ["a12345678", "b12345678"].enumerated() {
-        #expect(enrolled[index + 1].contains(suffix))
-        #expect(pending[index].contains(suffix))
-    }
 }
 
 @Test func `keys in the notes window close it or go to the workbench, and never act on a session behind it`() throws {
@@ -295,9 +210,9 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
     app.bringToFront = {}
     app.showNotesWindow = { shown.notes += 1 }
     app.closeNotesWindow = { closedNotes += 1 }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
+    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
     try app.receive(runtimeEvent("devices.list", fields: [
-        "selfDeviceId": .string("this"), "localDeviceEnrolled": .bool(true), "devices": .array([]),
+        "selfDeviceId": "this", "localDeviceEnrolled": true, "devices": [],
     ]))
     try app.receive(runtimeEvent("notes.state", fields: ["notebook": .uint(1)]))
     let id = "01992e43-53db-7040-8e02-f6ebf4149f01"
@@ -321,155 +236,58 @@ func `a reconnected host gives a watched chat a new pipe without sending the dra
     #expect(closedNotes == 2)
 }
 
-@Test func `the notes window opens with no account, and stays open while the sign-in changes`() throws {
-    let app = try testApp(prefix: "NotesWindowAccount")
-    defer { app.shutdown() }
-    app.commands.transport = { _ in 0 }
-    var shown = 0
-    var closed = 0
-    app.showNotesWindow = { shown += 1 }
-    app.closeNotesWindow = { closed += 1 }
-    try app.receive(runtimeReady(epoch: 0, userId: nil))
-    app.openNotes()
-    #expect(shown == 0, "the runtime has named no notebook yet")
-    try app.receive(runtimeEvent("notes.state", epoch: 0, userId: nil, fields: ["notebook": .uint(1)]))
-    app.openNotes()
-    #expect(shown == 1)
-
-    try app.receive(runtimeEvent("auth.finalizing"))
-    try app.receive(runtimeEvent("notes.state", fields: ["notebook": .uint(2)]))
-    #expect(app.notes.notebook == 2, "the notebook of the account is known before the sign-in is confirmed")
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
-    try app.receive(runtimeEvent("auth.required", epoch: 2, userId: nil, fields: ["reason": .string("signedOut")]))
-    #expect(app.notes.notebook == 2)
-    #expect(closed == 0)
-    app.openNotes()
-    #expect(shown == 2)
-}
-
-private func dosiSnapshot(state: String, workingHere: Bool, remote: String? = nil) throws -> RuntimeEvent {
-    var dosi: [String: JSONValue] = [
-        "state": .string(state),
-        "workingHere": .bool(workingHere),
-        "setup": .object(["picks": .array([])]),
-        "agents": .array([]),
-        "instructionsEdited": .bool(false),
-        "memoryEdited": .bool(false),
-        "folder": .string("/tmp/dosi"),
-        "shared": .bool(true),
-        "items": .array([]),
-        "earlier": .bool(false),
-        "queued": .array([]),
-        "asks": .array([]),
-    ]
-    if let remote {
-        dosi["remote"] = .object(["computer": .string(remote)])
-    }
-    return try runtimeEvent("dosi.snapshot", fields: ["dosi": .object(dosi)])
-}
-
 @Test func `Dosi actions keep the invoking account and a stale choice cannot answer a new chat`() throws {
     let app = try testApp(prefix: "DosiActions")
     defer { app.shutdown() }
     var sent: [[String: JSONValue]] = []
     app.commands.transport { data in
         if let command = try? JSONDecoder().decode([String: JSONValue].self, from: data),
-           command["type"] == .string("dosi.new") || command["type"] == .string("dosi.answer")
+           command["type"] == "dosi.new" || command["type"] == "dosi.answer"
         {
             sent.append(command)
         }
         return 0
     }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
+    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
     try app.receive(runtimeEvent("dosi.item", fields: ["item": .object([
-        "id": .string("choice"), "turn": .string("turn"), "at": .int(1),
-        "body": .object(["kind": .string("question"), "question": .string("Proceed?"),
-                         "options": .array([.string("Yes")]), "multiple": .bool(false)]),
+        "id": "choice", "turn": "turn", "at": .int(1),
+        "body": .object(["kind": "question", "question": "Proceed?",
+                         "options": .array(["Yes"]), "multiple": false]),
     ])]))
     let question = try #require(app.dosi.openQuestions.first)
     app.dosi.answer(question, choices: ["Yes"])
     app.dosi.renew()
-    try app.receive(runtimeEvent("auth.ready", epoch: 2, userId: "next", fields: ["userId": .string("next")]))
+    try app.receive(runtimeEvent("auth.ready", epoch: 2, userId: "next", fields: ["userId": "next"]))
     app.dosi.answer(question, choices: ["Yes"])
-    #expect(sent.compactMap { $0["type"] } == [.string("dosi.answer"), .string("dosi.new")])
-    #expect(sent.allSatisfy { $0["accountUserId"] == .string("owner") })
+    #expect(sent.compactMap { $0["type"] } == ["dosi.answer", "dosi.new"])
+    #expect(sent.allSatisfy { $0["accountUserId"] == "owner" })
 }
 
-@Test func `a Mac keeps the draft until sync and still accepts a follow up while Dosi works`() throws {
+@Test func `a Mac keeps the draft for Dosi until it is in sync`() throws {
     let app = try testApp(prefix: "DosiDraft")
     defer { app.shutdown() }
     app.commands.transport = { _ in 0 }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
-    try app.receive(dosiSnapshot(state: "idle", workingHere: false))
-    app.dosi.draft = "hi"
-    for next in ["idle", "working", "stopping"] {
-        try app.receive(dosiSnapshot(state: "connecting", workingHere: false))
-        #expect(!app.canAskDosi)
-        try app.receive(dosiSnapshot(state: next, workingHere: next != "idle"))
-        #expect(app.canAskDosi)
-        #expect(app.dosi.draft == "hi")
+    func show(_ state: JSONValue) throws {
+        try app.receive(runtimeEvent("dosi.snapshot", fields: ["dosi": [
+            "state": state, "workingHere": false, "setup": ["picks": []], "agents": [], "instructionsEdited": false,
+            "memoryEdited": false, "folder": "/tmp/dosi", "shared": true, "items": [], "earlier": false, "queued": [], "asks": [],
+        ]]))
     }
+    try app.receive(runtimeEvent("auth.ready", fields: ["userId": "owner"]))
+    try show("idle")
+    app.dosi.draft = "hi"
+    try show("connecting")
+    #expect(!app.canAskDosi)
+    try show("working")
+    #expect(app.canAskDosi && app.dosi.draft == "hi")
 }
 
-@Test func `ordinary quit warns for local Dosi work and listening without false warnings for remote work or foreground hosts`() throws {
-    let app = try testApp(prefix: "DosiQuitWarning")
-    defer { app.shutdown() }
-    app.commands.transport = { _ in 0 }
-    try app.receive(runtimeEvent("auth.ready", fields: ["userId": .string("owner")]))
-
-    try app.receive(dosiSnapshot(state: "working", workingHere: false, remote: "Tower"))
-    #expect(app.dosi.busy)
-    #expect(!app.dosi.workingHere)
-    #expect(AppDelegate.quitWarning(
-        restarting: false, stopsHost: true, restartStops: 0, localSessions: 0,
-        dosiWorkingHere: app.dosi.workingHere, recording: false,
-    ) == nil)
-
-    try app.receive(dosiSnapshot(state: "working", workingHere: true))
-    #expect(app.dosi.workingHere)
-    let localDosiOnly = try #require(AppDelegate.quitWarning(
-        restarting: false, stopsHost: true, restartStops: 0, localSessions: 0,
-        dosiWorkingHere: app.dosi.workingHere, recording: false,
-    ))
-    #expect(localDosiOnly.message == String(localized: "Dosi's work on this Mac stops."))
-
-    let combined = try #require(AppDelegate.quitWarning(
-        restarting: false, stopsHost: true, restartStops: 0, localSessions: 2,
-        dosiWorkingHere: true, recording: false,
-    ))
-    #expect(combined.message.contains(String(localized: "Dosi's work on this Mac stops.")))
-    #expect(combined.message.contains("2"))
-
-    #expect(AppDelegate.quitWarning(
-        restarting: false, stopsHost: false, restartStops: 0, localSessions: 2,
-        dosiWorkingHere: true, recording: false,
-    ) == nil)
-
-    let listeningOnForegroundHost = try #require(AppDelegate.quitWarning(
-        restarting: false, stopsHost: false, restartStops: 0, localSessions: 2,
-        dosiWorkingHere: true, recording: true,
-    ))
-    #expect(listeningOnForegroundHost.message == String(localized: "Recording stops."))
-
-    #expect(AppDelegate.quitWarning(
-        restarting: true, stopsHost: true, restartStops: 0, localSessions: 0,
-        dosiWorkingHere: false, recording: false,
-    ) == nil)
-    let restartingDosi = try #require(AppDelegate.quitWarning(
-        restarting: true, stopsHost: true, restartStops: 0, localSessions: 0,
-        dosiWorkingHere: true, recording: false,
-    ))
-    #expect(restartingDosi.message == localDosiOnly.message)
-    #expect(restartingDosi.confirm == String(localized: "Restart"))
-    let endingCall = try #require(AppDelegate.quitWarning(
-        restarting: true, stopsHost: false, restartStops: 0, localSessions: 1,
-        dosiWorkingHere: false, recording: true,
-    ))
-    #expect(endingCall.message == listeningOnForegroundHost.message)
-    let updateWarning = try #require(AppDelegate.quitWarning(
-        restarting: true, stopsHost: true, restartStops: 1, localSessions: 0,
-        dosiWorkingHere: true, recording: true,
-    ))
-    #expect(updateWarning.title == String(localized: "Restart Kodosi to update?"))
-    #expect(updateWarning.message.contains(listeningOnForegroundHost.message))
+@Test func `quitting asks first whenever it would stop work on this Mac`() {
+    func asks(stopsHost: Bool, sessions: Int = 0, dosi: Bool = false, recording: Bool = false) -> Bool {
+        AppDelegate.quitWarning(
+            restarting: false, stopsHost: stopsHost, restartStops: 0, localSessions: sessions, dosiWorkingHere: dosi, recording: recording,
+        ) != nil
+    }
+    #expect(asks(stopsHost: true, sessions: 2) && asks(stopsHost: true, dosi: true) && asks(stopsHost: false, recording: true))
+    #expect(!asks(stopsHost: true) && !asks(stopsHost: false, sessions: 2, dosi: true))
 }

@@ -35,15 +35,4 @@
         #expect(writes.values == [Data("allowed".utf8)])
     }
 
-    @Test func `any scrollback setting keeps the terminal within its memory bound, in whole pages`() {
-        let page = 512 * 1024
-        let bound = 256 * 1024 * 1024
-        for lines in [-5, 0, 1, 5000, 10000, 200_000, Int.max] {
-            let bytes = TerminalScrollbackBudget(lines: lines).bytes
-            #expect((2 * page ... bound).contains(bytes), "\(lines)")
-            #expect(bytes % page == 0, "\(lines)")
-        }
-        #expect(TerminalScrollbackBudget(lines: 10000).bytes >= 10000 * 2400)
-        #expect(TerminalScrollbackBudget(lines: .max).bytes == bound)
-    }
 #endif

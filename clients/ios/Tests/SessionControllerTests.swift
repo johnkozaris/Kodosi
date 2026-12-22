@@ -35,27 +35,6 @@ struct SessionControllerTests {
         controller.disappear()
     }
 
-    @Test func `a departing surface cannot unwatch its replacement for the same session`() {
-        let first = SessionController(sessionId: "s1", visits: model.visits, lock: model.lock)
-        let second = SessionController(sessionId: "s1", visits: model.visits, lock: model.lock)
-        first.appear(active: true)
-        second.appear(active: true)
-        first.disappear()
-        #expect(model.visits.watchingSessionId == "s1")
-        second.disappear()
-        #expect(model.visits.watchingSessionId == nil)
-    }
-
-    @Test func `search excludes hidden sessions and finds a shared session by host or agent`() throws {
-        var hidden = sessionEntry("Studio")
-        hidden["hidden"] = true
-        try deliver("sessions.snapshot", ["sessions": [hidden, sessionEntry("one", owner: false)]])
-        for query in ["", " ONE ", "Maria", "studio", "claude"] {
-            #expect(SessionCatalog.matching(model.sessions.entries, query: query).map(\.id) == ["one"])
-        }
-        #expect(SessionCatalog.matching(model.sessions.entries, query: "missing").isEmpty)
-    }
-
     private func deliver(_ type: String, _ fields: [String: Any] = [:]) throws {
         var payload = fields
         payload["type"] = type

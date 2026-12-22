@@ -14,10 +14,7 @@ import Testing
             "deviceId": "desk", "system": "mac", "canWake": false, "canTest": true, "keepAwake": "agents",
         ]
         record["sleepWarning"] = warning
-        let payload: [String: Any] = [
-            "type": "power.state", "accountEpoch": 0, "accountUserId": NSNull(), "computers": [record],
-        ]
-        try power.receive(JSONDecoder().decode(RuntimeEvent.self, from: JSONSerialization.data(withJSONObject: payload)))
+        try power.receive(documentEvent("power.state", ["computers": [record]]))
         return try #require(power.computers["desk"])
     }
     let old = try receive(nil)

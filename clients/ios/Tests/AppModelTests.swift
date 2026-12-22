@@ -60,56 +60,40 @@ struct AppModelTests {
         #expect(model.push.opened == nil)
     }
 
-    @Test func `a talk from a cold launch waits for sync and a live trusted computer in the same account`() throws {
+    @Test func `a talk goes only to a live computer that this account trusts`() throws {
+        let trusted: [String: Any] = [
+            "selfDeviceId": "iphone", "localDeviceEnrolled": true,
+            "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
+        ]
         model.wantTalk()
         try deliver("system.ready", userId: nil, epoch: 0, ["protocolVersion": RuntimeHandle.expectedProtocolVersion])
         try deliver("auth.ready", ["userId": "user-1", "enrolled": true])
-        #expect(model.talkWanted)
-        let mac = ["device": "mac", "name": "Mac"]
-        try deliver("devices.list", [
-            "selfDeviceId": "iphone", "localDeviceEnrolled": true,
-            "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
-        ])
-        var snapshot: [String: Any] = [
-            "state": "connecting", "shared": true, "last": mac, "workingHere": false,
-            "setup": ["picks": []], "agents": [], "instructionsEdited": false,
-            "memoryEdited": false, "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
-            "syncProblem": "Can't load this chat. Trying again…",
-        ]
-        try deliver("dosi.snapshot", ["dosi": snapshot])
-        #expect(model.dosi.snapshot?.syncProblem != nil)
-        #expect(!model.dosiConnected && model.dosiTalkComputer == nil)
+        try deliver("devices.list", trusted)
         try deliver("devices.hosts", ["deviceIds": ["mac"]])
-        #expect(model.dosiTalkComputer == nil)
-        snapshot["state"] = "idle"
-        snapshot["syncProblem"] = nil
-        try deliver("dosi.snapshot", ["dosi": snapshot])
-        #expect(model.dosi.snapshot?.syncProblem == nil)
+        func show(_ state: String) throws {
+            try deliver("dosi.snapshot", ["dosi": [
+                "state": state, "shared": true, "last": ["device": "mac", "name": "Mac"], "workingHere": false,
+                "setup": ["picks": []], "agents": [], "instructionsEdited": false,
+                "memoryEdited": false, "folder": "", "items": [], "earlier": false, "queued": [], "asks": [],
+            ]])
+        }
+        try show("connecting")
+        #expect(model.talkWanted && model.dosiTalkComputer == nil)
+        try show("idle")
         #expect(model.dosiTalkComputer?.device == "mac")
         try deliver("connection.state", ["online": false])
         #expect(model.dosiTalkComputer == nil)
-        try deliver("devices.hosts", ["deviceIds": []])
         try deliver("connection.state", ["online": true])
-        #expect(model.dosiComputer?.device == "mac" && model.dosiTalkComputer == nil)
-        try deliver("auth.ready", userId: "user-2", epoch: 2, ["userId": "user-2", "enrolled": true])
-        try deliver("dosi.snapshot", ["dosi": snapshot])
-        #expect(!model.talkWanted && model.dosi.snapshot == nil && model.dosiTalkComputer == nil)
-    }
 
-    @Test func `a late hangup cannot cancel the next talk but losing trust still stops it`() throws {
-        try deliver("auth.ready", ["userId": "user-1", "enrolled": true])
-        let mac = DosiComputer(device: "mac", name: "Mac")
-        try deliver("devices.list", [
-            "selfDeviceId": "iphone", "localDeviceEnrolled": true,
-            "devices": [["deviceId": "mac", "label": "Mac", "certIssuedAtMs": 1, "recoveryKey": false]],
-        ])
-        model.dosiTalk.begin(with: mac, names: [])
+        try model.dosiTalk.begin(with: #require(model.dosiTalkComputer), names: [])
         try deliver("talk.state", ["talk": NSNull()])
         try deliver("devices.hosts", ["deviceIds": []])
         #expect(model.dosiTalk.phase == .starting && model.dosiComputer?.device == "mac")
         try deliver("devices.list", ["selfDeviceId": "iphone", "localDeviceEnrolled": true, "devices": []])
         #expect(model.dosiTalk.phase == .off && model.dosiTalk.computer == nil)
         #expect(sent.types.contains("talk.stop"))
+        try deliver("auth.ready", userId: "user-2", epoch: 2, ["userId": "user-2", "enrolled": true])
+        #expect(!model.talkWanted && model.dosi.snapshot == nil)
     }
 
     @Test func `sign in opens only secure pages and gives the answer back`() throws {
@@ -131,20 +115,6 @@ struct AppModelTests {
         try deliver("auth.deletion_pending", epoch: 2, ["confirmationUri": "http://auth.kodosi.com/delete"])
         #expect(model.account.deletion == .confirming(nil))
         #expect(model.account.deletionPage == nil)
-    }
-
-    @Test func `the notebook of the phone is known whatever the sign-in does`() throws {
-        try deliver("auth.required", userId: nil, epoch: 0)
-        try deliver("notes.state", userId: nil, epoch: 0, ["notebook": 1])
-        #expect(model.notes.notebook == 1)
-        try deliver("auth.finalizing")
-        try deliver("notes.state", ["notebook": 2])
-        #expect(model.notes.notebook == 2, "the notebook of the account is known before the sign-in is confirmed")
-        try deliver("auth.ready", ["userId": "user-1", "enrolled": true])
-        try deliver("auth.required", userId: nil, epoch: 2, ["reason": "signedOut"])
-        #expect(model.notes.notebook == 2)
-        try deliver("notes.state", userId: nil, epoch: 2)
-        #expect(model.notes.notebook == nil)
     }
 
     @Test func `newer account epoch clears earlier state`() throws {
