@@ -76,8 +76,7 @@ pub(crate) struct Inner {
     pub(crate) pins: Arc<std::sync::Mutex<Pins>>,
     pub(crate) friends_changed: tokio::sync::Notify,
     retry: tokio::sync::Notify,
-    login_interrupt: std::sync::Mutex<CancellationToken>,
-    app_login: std::sync::Mutex<Option<AppLogin>>,
+    signing_in: std::sync::Mutex<SigningIn>,
     sign_ins: std::sync::Mutex<Option<mpsc::Sender<SignIn>>>,
     projects: Mutex<projects::ProjectCache>,
     #[cfg(feature = "host")]
@@ -91,9 +90,16 @@ pub(crate) struct SignIn {
     pub(crate) reply: oneshot::Sender<Result<()>>,
 }
 
+/// The sign-in that runs. A new one, a cancel and a sign-out end it together with its page.
+#[derive(Default)]
+struct SigningIn {
+    cancel: CancellationToken,
+    page: Option<AppLogin>,
+}
+
+/// A sign-in page that the app shows itself.
 struct AppLogin {
     login: BrowserLogin,
-    cancel: CancellationToken,
     generation: u64,
     until: tokio::time::Instant,
     request: String,
@@ -194,8 +200,7 @@ impl BackendClient {
                 pins: Arc::new(std::sync::Mutex::new(pins)),
                 friends_changed: tokio::sync::Notify::new(),
                 retry: tokio::sync::Notify::new(),
-                login_interrupt: std::sync::Mutex::new(CancellationToken::new()),
-                app_login: std::sync::Mutex::new(None),
+                signing_in: std::sync::Mutex::default(),
                 sign_ins: std::sync::Mutex::new(None),
                 projects: Mutex::new(projects::ProjectCache::default()),
                 #[cfg(feature = "host")]
@@ -513,13 +518,12 @@ impl BackendClient {
                     .await;
             });
         } else {
-            let mut pending = self.inner.app_login.lock().map_err(|_| Error::Closed)?;
+            let mut signing_in = self.inner.signing_in.lock().map_err(|_| Error::Closed)?;
             if cancel.is_cancelled() {
                 return Err(Error::Stale);
             }
-            *pending = Some(AppLogin {
+            signing_in.page = Some(AppLogin {
                 login,
-                cancel,
                 generation,
                 until: tokio::time::Instant::now() + SIGN_IN_LIFE,
                 request,
@@ -601,20 +605,12 @@ impl BackendClient {
             {
                 credentials.cancel.cancel();
             }
-            let mut interrupt = self
-                .inner
-                .login_interrupt
-                .lock()
-                .map_err(|_| Error::Closed)?;
-            interrupt.cancel();
-            self.inner
-                .app_login
-                .lock()
-                .map_err(|_| Error::Closed)?
-                .take();
+            let mut signing_in = self.inner.signing_in.lock().map_err(|_| Error::Closed)?;
+            signing_in.cancel.cancel();
+            signing_in.page = None;
             (operation == "auth.login.start").then(|| {
-                *interrupt = self.inner.shutdown.child_token();
-                interrupt.clone()
+                signing_in.cancel = self.inner.shutdown.child_token();
+                signing_in.cancel.clone()
             })
         } else {
             None
@@ -638,27 +634,22 @@ impl BackendClient {
             "auth.login.finish" => {
                 let answer = reqwest::Url::parse(wire::text(&args, "url")?)
                     .map_err(|_| invalid("The sign-in answer is not an address."))?;
-                let pending = {
-                    let mut pending = self.inner.app_login.lock().map_err(|_| Error::Closed)?;
-                    if !pending.as_ref().is_some_and(|app| app.login.owns(&answer)) {
-                        return Err(invalid("This answer does not belong to the sign-in."));
-                    }
-                    pending.take().ok_or(Error::Stale)?
+                let (page, cancel) = {
+                    let mut signing_in = self.inner.signing_in.lock().map_err(|_| Error::Closed)?;
+                    let page = signing_in.page.take_if(|page| page.login.owns(&answer));
+                    let page =
+                        page.ok_or_else(|| invalid("This answer does not belong to the sign-in."))?;
+                    (page, signing_in.cancel.clone())
                 };
-                if tokio::time::Instant::now() > pending.until {
+                if tokio::time::Instant::now() > page.until {
                     return Err(Error::Text(text!("The sign-in took too long. Try again.")));
                 }
                 let oidc = self.oidc()?;
                 let this = self.clone();
                 tokio::spawn(async move {
-                    let tokens = oidc.redeem(&pending.login, &answer);
-                    this.complete_login(
-                        tokens,
-                        pending.cancel,
-                        pending.generation,
-                        pending.request,
-                    )
-                    .await;
+                    let tokens = oidc.redeem(&page.login, &answer);
+                    this.complete_login(tokens, cancel, page.generation, page.request)
+                        .await;
                 });
             }
             "auth.logout" => {

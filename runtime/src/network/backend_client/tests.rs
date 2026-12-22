@@ -867,7 +867,7 @@ async fn cancel_during_discovery_cannot_leave_a_new_login_running() {
     };
     assert_eq!(answer.to_string(), "The sign-in was cancelled.");
     cancel.await.unwrap();
-    assert!(network.inner.app_login.lock().unwrap().is_none());
+    assert!(network.inner.signing_in.lock().unwrap().page.is_none());
 }
 
 #[tokio::test]

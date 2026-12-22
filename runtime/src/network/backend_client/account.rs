@@ -22,9 +22,10 @@ impl BackendClient {
         }
         let cancel = self
             .inner
-            .login_interrupt
+            .signing_in
             .lock()
             .map_err(|_| Error::Closed)?
+            .cancel
             .clone();
         let saved = match self
             .inner
@@ -380,10 +381,10 @@ impl BackendClient {
         state.account_cancel.cancel();
         state.account_cancel = CancellationToken::new();
         self.inner
-            .app_login
+            .signing_in
             .lock()
             .map_err(|_| Error::Closed)?
-            .take();
+            .page = None;
         self.stop_restoring();
         state.tokens = None;
         state.unsaved_tokens = false;
@@ -586,8 +587,8 @@ impl BackendClient {
         {
             credentials.cancel.cancel();
         }
-        if let Ok(cancel) = self.inner.login_interrupt.lock() {
-            cancel.cancel();
+        if let Ok(signing_in) = self.inner.signing_in.lock() {
+            signing_in.cancel.cancel();
         }
         let _operation = self.inner.operations.write().await;
         let _outcome = self.retire_account(false).await;
