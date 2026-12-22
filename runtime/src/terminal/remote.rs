@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashSet, VecDeque},
     future::Future,
     pin::Pin,
     sync::{
@@ -23,6 +23,7 @@ use uuid::Uuid;
 use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
 use super::subscribers::{DATA_BYTES, DATA_CAPACITY, MAX_RAW_BYTES, Subscribers};
 use super::validation::validate_terminal_checkpoint;
+use super::views::Views;
 use super::{
     CellPixels, Checkpoint, ControlFrame, DataFrame, SentFile, SessionChange, Subscription,
     TerminalSize, ViewSize,
@@ -404,12 +405,6 @@ fn abandoned(pending: &mut [PendingCapture], context: &mut Context<'_>) -> Poll<
     }
 }
 
-struct RequestedResize {
-    size: ViewSize,
-    claim: bool,
-    taken_turn: u64,
-}
-
 struct Sending {
     file: Outgoing,
     total: u64,
@@ -422,7 +417,7 @@ struct InFlight {
     input: bool,
     delivers: bool,
     focus: Option<bool>,
-    resize_owner: Option<(Uuid, CancellationToken)>,
+    resizes: Option<Uuid>,
     _budgets: Vec<OwnedSemaphorePermit>,
 }
 
@@ -541,10 +536,8 @@ struct RemoteActor {
     leaving: FuturesUnordered<WaitForCancellationFutureOwned>,
     queued: VecDeque<QueuedControl>,
     in_flight: Option<InFlight>,
-    focused: HashSet<Uuid>,
+    views: Views<Uuid>,
     confirmed_focus: bool,
-    resize_owner: Option<(Uuid, CancellationToken)>,
-    requested: HashMap<Uuid, RequestedResize>,
     claiming: Option<Uuid>,
     returning: HashSet<Uuid>,
     typed_at: Option<tokio::time::Instant>,
@@ -597,10 +590,8 @@ impl RemoteActor {
             leaving: FuturesUnordered::new(),
             queued: VecDeque::new(),
             in_flight: None,
-            focused: HashSet::new(),
+            views: Views::default(),
             confirmed_focus: false,
-            resize_owner: None,
-            requested: HashMap::new(),
             claiming: None,
             returning: HashSet::new(),
             typed_at: None,
@@ -663,7 +654,7 @@ impl RemoteActor {
         self.reset();
         self.capture_requested = false;
         self.confirmed_focus = false;
-        self.resize_owner = None;
+        self.views.free_size();
         drop(
             self.changes
                 .send(SessionChange::RemoteInterrupted {
@@ -783,7 +774,7 @@ impl RemoteActor {
         self.reset();
         self.capture_requested = false;
         self.confirmed_focus = false;
-        self.resize_owner = None;
+        self.views.free_size();
         drop(
             self.changes
                 .send(SessionChange::RemotePaused {
@@ -1131,14 +1122,13 @@ impl RemoteActor {
     }
 
     fn claim(&self, id: Uuid) -> Option<QueuedControl> {
-        let size = self.requested.get(&id)?.size;
+        let size = self.views.wanted(id)?;
         let control = TerminalControl::Resize { size, claim: true };
         Some(QueuedControl::new(Some(id), control))
     }
 
     fn has_size_of(&self, id: Uuid) -> bool {
-        self.requested.get(&id).map(|requested| requested.size.grid)
-            == self.grid.map(|(size, _)| size)
+        self.views.wanted(id).map(|wanted| wanted.grid) == self.grid.map(|(size, _)| size)
     }
 
     fn claims(&self, id: Uuid) -> bool {
@@ -1148,23 +1138,23 @@ impl RemoteActor {
         }) || self
             .in_flight
             .as_ref()
-            .and_then(|active| active.resize_owner.as_ref())
-            .is_some_and(|(owner, _)| *owner == id)
+            .is_some_and(|active| active.resizes == Some(id))
     }
 
     fn next_control(&mut self) {
         if self.in_flight.is_some() || self.next_sequence.is_none() {
             return;
         }
-        if let Some((owner, _)) = self.resize_owner.take_if(|(_, token)| token.is_cancelled()) {
-            self.give_size_back(owner);
+        for id in self.views.gone() {
+            if self.views.size_holder() == Some(id) {
+                self.give_size_back(id);
+            }
+            self.views.remove(id);
         }
         let live = |id: &Uuid| self.subscribers.contains(*id);
-        self.focused.retain(live);
         self.returning.retain(live);
         self.claiming.take_if(|id| !live(id));
-        self.requested.retain(|id, _| live(id));
-        let aggregate = !self.focused.is_empty();
+        let aggregate = self.views.focused();
         if aggregate != self.confirmed_focus {
             self.begin(
                 TerminalControl::Focus { focused: aggregate },
@@ -1183,12 +1173,12 @@ impl RemoteActor {
             {
                 continue;
             }
-            let authorization = match queued
+            let view = match queued
                 .connection
-                .map(|id| self.subscribers.authorization(id))
+                .map(|id| Ok((id, self.subscribers.authorization(id)?)))
                 .transpose()
             {
-                Ok(authorization) => authorization,
+                Ok(view) => view,
                 Err(error) => {
                     if let Some(reply) = queued.reply {
                         drop(reply.send(Err(error)));
@@ -1196,23 +1186,19 @@ impl RemoteActor {
                     continue;
                 }
             };
-            let mut resize_owner = None;
+            let mut resizes = None;
             let mut control = queued.control;
             let (mut replies, mut budgets) = (Vec::new(), Vec::new());
             match &mut control {
                 TerminalControl::Focus { focused } => {
-                    let Some(id) = queued.connection else {
+                    let Some((id, lifetime)) = view else {
                         if let Some(reply) = queued.reply {
                             drop(reply.send(Err(Error::Stale)));
                         }
                         continue;
                     };
-                    if *focused {
-                        self.focused.insert(id);
-                    } else {
-                        self.focused.remove(&id);
-                    }
-                    *focused = !self.focused.is_empty();
+                    self.views.entry(id, &lifetime).focused = *focused;
+                    *focused = self.views.focused();
                     if *focused == self.confirmed_focus {
                         if let Some(reply) = queued.reply {
                             drop(reply.send(Ok(Value::Null)));
@@ -1221,16 +1207,15 @@ impl RemoteActor {
                     }
                 }
                 TerminalControl::Resize { size, claim } => {
-                    let id = match self.check_resize(queued.connection, *size, claim) {
-                        Ok(id) => id,
+                    match self.check_resize(view, *size, claim) {
+                        Ok(id) => resizes = Some(id),
                         Err(error) => {
                             if let Some(reply) = queued.reply {
                                 drop(reply.send(Err(error)));
                             }
                             continue;
                         }
-                    };
-                    resize_owner = authorization.map(|token| (id, token));
+                    }
                 }
                 TerminalControl::Input { bytes } => {
                     self.merge_input(
@@ -1254,13 +1239,7 @@ impl RemoteActor {
                 replies.insert(0, reply);
             }
             budgets.extend(queued.budget);
-            self.begin(
-                control,
-                replies,
-                resize_owner,
-                budgets,
-                queued.confirm_input,
-            );
+            self.begin(control, replies, resizes, budgets, queued.confirm_input);
             break;
         }
     }
@@ -1269,15 +1248,10 @@ impl RemoteActor {
         if self.grid.is_none() || !self.has_size_of(owner) {
             return;
         }
-        let Some((id, control)) = self
-            .focused
-            .iter()
-            .filter(|id| self.subscribers.contains(**id))
-            .filter_map(|id| self.requested.get(id).map(|requested| (*id, requested)))
-            .max_by_key(|(_, requested)| requested.taken_turn)
-            .map(|(id, &RequestedResize { size, claim, .. })| {
-                (id, TerminalControl::Resize { size, claim })
-            })
+        let Some((id, size)) = self
+            .views
+            .next_holder()
+            .and_then(|(id, view)| Some((id, view.wanted?)))
         else {
             return;
         };
@@ -1286,6 +1260,7 @@ impl RemoteActor {
                 && matches!(queued.control, TerminalControl::Resize { .. })
         });
         if !waiting {
+            let control = TerminalControl::Resize { size, claim: false };
             self.queued.push_back(QueuedControl::new(Some(id), control));
         }
     }
@@ -1318,34 +1293,14 @@ impl RemoteActor {
 
     fn check_resize(
         &mut self,
-        connection: Option<Uuid>,
+        view: Option<(Uuid, CancellationToken)>,
         size: ViewSize,
         claim: &mut bool,
     ) -> Result<Uuid> {
-        let id = connection.ok_or(Error::Stale)?;
-        let taken_turn = self
-            .requested
-            .get(&id)
-            .map_or(0, |requested| requested.taken_turn);
-        self.requested.insert(
-            id,
-            RequestedResize {
-                size,
-                claim: *claim,
-                taken_turn,
-            },
-        );
+        let (id, lifetime) = view.ok_or(Error::Stale)?;
+        self.views.entry(id, &lifetime).wanted = Some(size);
         *claim = *claim || self.claiming == Some(id);
-        if self
-            .resize_owner
-            .as_ref()
-            .is_some_and(|(owner, token)| *owner != id && !token.is_cancelled())
-            && !*claim
-        {
-            return Err(Error::Refused(text!(
-                "Another terminal view controls the size. Focus this view to resize it."
-            )));
-        }
+        self.views.may_resize(id, *claim)?;
         self.claiming.take_if(|claiming| *claiming == id);
         Ok(id)
     }
@@ -1354,7 +1309,7 @@ impl RemoteActor {
         &mut self,
         control: TerminalControl,
         replies: Vec<Reply<Value>>,
-        resize_owner: Option<(Uuid, CancellationToken)>,
+        resizes: Option<Uuid>,
         budgets: Vec<OwnedSemaphorePermit>,
         delivers: bool,
     ) {
@@ -1370,7 +1325,7 @@ impl RemoteActor {
             input,
             delivers,
             focus,
-            resize_owner,
+            resizes,
             _budgets: budgets,
         });
     }
@@ -1404,17 +1359,8 @@ impl RemoteActor {
             if let Some(focus) = active.focus {
                 self.confirmed_focus = focus;
             }
-            if let Some(owner) = active.resize_owner {
-                let taken_turn = self
-                    .requested
-                    .values()
-                    .map(|requested| requested.taken_turn)
-                    .max()
-                    .map_or(1, |latest| latest + 1);
-                if let Some(requested) = self.requested.get_mut(&owner.0) {
-                    requested.taken_turn = taken_turn;
-                }
-                self.resize_owner = Some(owner);
+            if let Some(id) = active.resizes {
+                self.views.take_size(id);
             }
         } else if active.input
             || active.focus.is_some()
@@ -1730,7 +1676,7 @@ impl RemoteActor {
                 Some(Request::Reconnected(connection)) => { self.resume(*connection).await; Ok(()) }
                 Some(Request::Subscribe(reply)) => self.add_capture(CaptureReply::Subscribe(reply)).await,
                 Some(Request::Checkpoint { connection, reply }) => self.add_capture(CaptureReply::Checkpoint { connection, reply }).await,
-                Some(Request::Unsubscribe(id)) => { self.subscribers.remove(id); self.focused.remove(&id); self.claiming.take_if(|claiming| *claiming == id); self.returning.remove(&id); Ok(()) }
+                Some(Request::Unsubscribe(id)) => { self.subscribers.remove(id); Ok(()) }
                 Some(Request::Control(mut queued)) if self.lost_too_long() => {
                     queued.reject(Error::Text(reconnecting()));
                     Ok(())

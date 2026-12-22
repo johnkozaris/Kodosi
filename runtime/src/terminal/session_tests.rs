@@ -379,8 +379,7 @@ fn real_terminal() -> (LocalActor, tempfile::TempDir) {
         input_budget: Arc::new(Semaphore::new(MOST_WAITING_INPUT)),
         subscribers: Subscribers::default(),
         queue: VecDeque::new(),
-        controllers: HashMap::new(),
-        resize_owner: None,
+        views: Views::default(),
         typed_at: None,
         line: None,
         resume: None,
@@ -438,22 +437,21 @@ async fn a_dropped_terminal_view_releases_its_size_and_presence_without_unsubscr
     let (reply, result) = oneshot::channel();
     actor.command(Request::Subscribe(reply)).await;
     let view = result.await.unwrap().unwrap();
+    let connection = view.connection_id;
     let size = ViewSize {
         grid: actor.size,
         cell: None,
     };
     let (reply, result) = oneshot::channel();
-    actor
-        .local_resize(view.connection_id, size, true, reply)
-        .await;
+    actor.local_resize(connection, size, true, reply).await;
     result.await.unwrap().unwrap();
-    assert!(actor.local_view && actor.resize_owner.is_some());
+    assert!(actor.local_view && actor.views.size_holder().is_some());
 
     drop(view);
     assert!(actor.maintain().await.is_none());
-    assert!(actor.resize_owner.is_none());
+    assert!(actor.views.size_holder().is_none());
     assert!(
-        actor.controllers.is_empty(),
+        actor.views.wanted(Controller::Local(connection)).is_none(),
         "a dead view keeps its resize request"
     );
     assert!(actor.connected_users().is_empty());

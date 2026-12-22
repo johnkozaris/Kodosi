@@ -12,6 +12,7 @@ mod subscribers;
 mod title;
 mod types;
 mod validation;
+mod views;
 
 use std::time::Duration;
 
