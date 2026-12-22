@@ -386,7 +386,8 @@ person's computer with their own Git or CLI credentials. See [Security](SECURITY
 ## Localization
 
 Each part localizes its own strings. The runtime gives clients English templates with named
-parameters, which each device fills in its language, while the `kodosi` command and logs stay in
+parameters, which each device fills in its language. A desktop app tells its host that language,
+because the host puts chats together and names files. The `kodosi` command and logs stay in
 English. The backend's refusals stay in English, and the runtime maps them to translated texts.
 Sign-in pages, the account page, and emails live in [server/sign-in/](../server/sign-in/).
 

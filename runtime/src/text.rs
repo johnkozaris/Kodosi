@@ -305,6 +305,27 @@ pub fn render(value: &mut Value, language: Language) {
     }
 }
 
+/// The same for a chat's frame, which can hold a long conversation. Only its texts are read and written again.
+pub fn rendered(frame: &str, language: Language) -> String {
+    // Inside the words of a conversation the quotes are escaped, so this is always the key of a text.
+    const KEY: &str = "\"$text\"";
+    let mut shown = String::with_capacity(frame.len());
+    let mut rest = frame;
+    while let Some(key) = rest.find(KEY) {
+        let Some(start) = rest[..key].rfind('{') else {
+            break;
+        };
+        let mut texts = serde_json::Deserializer::from_str(&rest[start..]).into_iter::<Text>();
+        let Some(Ok(text)) = texts.next() else {
+            break;
+        };
+        shown.push_str(&rest[..start]);
+        shown.push_str(&Value::String(text.in_language(language)).to_string());
+        rest = &rest[start + texts.byte_offset()..];
+    }
+    shown + rest
+}
+
 fn is_text(object: &Map<String, Value>) -> bool {
     let words = |key| object.get(key).is_some_and(Value::is_string);
     match object.len() {
@@ -429,6 +450,24 @@ mod tests {
         let mut rendered = data.clone();
         render(&mut rendered, Language::German);
         assert_eq!(rendered, data);
+    }
+
+    #[test]
+    fn a_chat_says_its_steps_in_the_language_of_the_device_and_keeps_every_other_word() {
+        let said = r#"{"$text":"ran {what}","args":{"what":"ls"}} "$text" Größe"#;
+        let command = text!("ran {what}", what = "echo \"{$text}\"");
+        let frame = serde_json::json!({"items":[{"text":said},{"words":command,"output":said},{"words":text!("ran")}]});
+        for json in [
+            frame.to_string(),
+            serde_json::to_string_pretty(&frame).unwrap(),
+        ] {
+            let shown: Value = serde_json::from_str(&rendered(&json, Language::German)).unwrap();
+            let mut whole = frame.clone();
+            render(&mut whole, Language::German);
+            assert_eq!(shown, whole);
+            assert_eq!(shown["items"][0]["text"], said);
+            assert_ne!(shown["items"][1]["words"], command.to_string());
+        }
     }
 
     #[test]

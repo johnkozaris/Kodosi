@@ -272,7 +272,12 @@ impl Delivery {
                 return false;
             }
         }
-        self.deliver(&frame).await
+        // The words of a step are in the language of the device that shows them.
+        let Ok(frame) = std::str::from_utf8(&frame) else {
+            return true;
+        };
+        let frame = crate::text::rendered(frame, crate::text::language());
+        self.deliver(frame.as_bytes()).await
     }
 
     async fn tell_draft(&mut self, key: String) -> bool {

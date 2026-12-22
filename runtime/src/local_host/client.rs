@@ -212,6 +212,7 @@ async fn handshake(
             session_id,
             pipe,
             client,
+            language: crate::text::language().tag().to_owned(),
         },
     )
     .await?;

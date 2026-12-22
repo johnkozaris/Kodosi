@@ -484,6 +484,45 @@ async fn chat_frame(chat: &mut OpenDocument) -> Value {
 }
 
 #[tokio::test]
+async fn the_app_gets_the_words_of_a_step_and_not_the_text_they_come_from() {
+    use crate::chat::{
+        ChatBody, ChatChange, ChatFrame, ChatItem, ChatTool, ChatUpdate, ToolKind, ToolState,
+    };
+    let (mut runtime, _root) = registry_fixture();
+    let mut chat = open_chat(&mut runtime).await;
+    let tool = ChatTool {
+        name: "Bash".into(),
+        kind: ToolKind::Command,
+        state: ToolState::Done,
+        target: "ls".into(),
+        detail: None,
+        pictures: vec![],
+        picture_target: String::new(),
+        words: Some(text!("ran {what}", what = "ls")),
+        caption: None,
+    };
+    let item = ChatItem {
+        id: "a".into(),
+        at: 1,
+        body: ChatBody::Tool {
+            tool: Box::new(tool),
+        },
+    };
+    let update = ChatUpdate {
+        revision: 1,
+        changes: vec![ChatChange::Item { item }],
+        outline: None,
+    };
+    let frame = serde_json::to_vec(&ChatFrame::Update(update)).unwrap();
+    chat.frames.send(frame).await.unwrap();
+    let shown = chat_frame(&mut chat.pipe).await;
+    assert_eq!(
+        shown["update"]["changes"][0]["item"]["body"]["tool"]["words"],
+        "ran ls"
+    );
+}
+
+#[tokio::test]
 async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
     for origin in [Origin::App, Origin::Command, Origin::Device] {
         let (mut runtime, _root) = registry_fixture();

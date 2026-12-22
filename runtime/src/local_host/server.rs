@@ -202,6 +202,7 @@ async fn serve_connection(
         let app = hello.client == ClientKind::App && desktop::belongs_to(folder, pid, "app").await;
         let caller = pid.and_then(kodosi_os::process::Identity::of);
         let origin = if app {
+            crate::text::set_language(crate::text::Language::of(&hello.language));
             ClientKind::App
         } else {
             ClientKind::Command

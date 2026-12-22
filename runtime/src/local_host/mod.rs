@@ -47,6 +47,9 @@ struct Hello {
     pipe: Option<Uuid>,
     #[serde(default = "a_command")]
     client: ClientKind,
+    /// The language of the app, which its host speaks too.
+    #[serde(default)]
+    language: String,
 }
 
 const fn a_command() -> ClientKind {
