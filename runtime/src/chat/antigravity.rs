@@ -789,7 +789,7 @@ impl Antigravity {
                 chat.push(
                     at,
                     ChatBody::Tool {
-                        tool: Box::new(ChatTool::hosted(
+                        tool: Box::new(ChatTool::new(
                             ASK_QUESTION,
                             ToolKind::Question,
                             ToolState::Asking,
@@ -1277,11 +1277,8 @@ fn described(update: &Value) -> ChatTool {
         _ => ToolKind::Other,
     };
     let input = update.get("rawInput").unwrap_or(&Value::Null);
+    let name = words(update, "name").unwrap_or_else(|| text(update, "kind").to_owned());
     ChatTool {
-        name: words(update, "name").unwrap_or_else(|| text(update, "kind").to_owned()),
-        kind,
-        state: ToolState::Preparing,
-        target: String::new(),
         detail: match kind {
             ToolKind::Command => Some(ToolDetail::Command {
                 command: String::new(),
@@ -1297,10 +1294,7 @@ fn described(update: &Value) -> ChatTool {
             }),
             _ => None,
         },
-        pictures: Vec::new(),
-        picture_target: String::new(),
-        words: None,
-        caption: None,
+        ..ChatTool::new(&name, kind, ToolState::Preparing)
     }
 }
 

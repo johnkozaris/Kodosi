@@ -431,7 +431,7 @@ impl Copilot {
         if turn.searches.len() >= MOST_STEPS {
             return;
         }
-        let tool = ChatTool::hosted("web_search", ToolKind::Web, state);
+        let tool = ChatTool::new("web_search", ToolKind::Web, state);
         let item = chat.push(
             at,
             ChatBody::Tool {
@@ -1623,15 +1623,10 @@ fn described(data: &Value, places: &Places) -> ChatTool {
         picture_target = pictures::target([text(arguments, "path")]);
     }
     ChatTool {
-        name: start_of(name, MOST_TARGET).to_owned(),
-        kind,
-        state: ToolState::Running,
         target: start_of(&target, MOST_TARGET).to_owned(),
         detail,
-        pictures: Vec::new(),
         picture_target,
-        words: None,
-        caption: None,
+        ..ChatTool::new(name, kind, ToolState::Running)
     }
 }
 

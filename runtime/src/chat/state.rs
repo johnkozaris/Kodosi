@@ -143,7 +143,7 @@ impl ChatTool {
         self.state = ToolState::Stopped;
     }
 
-    pub(super) fn hosted(name: &str, kind: ToolKind, state: ToolState) -> Self {
+    pub(super) fn new(name: &str, kind: ToolKind, state: ToolState) -> Self {
         Self {
             name: start_of(name, MOST_TARGET).to_owned(),
             kind,

@@ -667,7 +667,7 @@ impl Claude {
             } else {
                 ToolState::Stopped
             };
-            self.add_tool(chat, id, ChatTool::hosted(name, kind(name), state), at);
+            self.add_tool(chat, id, ChatTool::new(name, kind(name), state), at);
         }
     }
 
@@ -1813,17 +1813,12 @@ fn described(name: &str, input: &Value, places: &Places) -> ChatTool {
         ToolKind::Edit | ToolKind::Write | ToolKind::Other => ("", None),
     };
     ChatTool {
-        name: start_of(name, MOST_TARGET).to_owned(),
-        kind,
-        state: ToolState::Preparing,
         target: start_of(target, MOST_TARGET).to_owned(),
         detail,
-        pictures: Vec::new(),
         picture_target: pictures::target(
             matches!(kind, ToolKind::Read | ToolKind::Edit | ToolKind::Write).then_some(path),
         ),
-        words: None,
-        caption: None,
+        ..ChatTool::new(name, kind, ToolState::Preparing)
     }
 }
 

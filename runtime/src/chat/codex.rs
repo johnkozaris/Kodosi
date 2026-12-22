@@ -1280,15 +1280,9 @@ impl Codex {
         };
         if launch {
             let tool = ChatTool {
-                name: "subAgentActivity".to_owned(),
-                kind: ToolKind::Agent,
-                state: ToolState::Done,
                 target: shown.name.clone(),
                 detail: Some(delegation(String::new(), vec![shown])),
-                pictures: Vec::new(),
-                picture_target: String::new(),
-                words: None,
-                caption: None,
+                ..ChatTool::new("subAgentActivity", ToolKind::Agent, ToolState::Done)
             };
             let row = chat.push(
                 at,
@@ -1689,7 +1683,7 @@ impl Codex {
             ChatBody::Tool {
                 tool: Box::new(ChatTool {
                     target: questions[0].question.clone(),
-                    ..ChatTool::hosted("request_user_input", ToolKind::Question, ToolState::Asking)
+                    ..ChatTool::new("request_user_input", ToolKind::Question, ToolState::Asking)
                 }),
             },
         );
@@ -2445,19 +2439,13 @@ fn command(item: &Value, places: &Places) -> ChatTool {
         (ToolKind::Command, start_of(label, MOST_TARGET).to_owned())
     };
     ChatTool {
-        name: "shell".to_owned(),
-        kind,
-        state: ToolState::Running,
         target: start_of(&target, MOST_TARGET).to_owned(),
         detail: Some(ToolDetail::Command {
             command: start_of(command, MOST_OUTPUT).to_owned(),
             output: String::new(),
             background: false,
         }),
-        pictures: Vec::new(),
-        picture_target: String::new(),
-        words: None,
-        caption: None,
+        ..ChatTool::new("shell", kind, ToolState::Running)
     }
 }
 
@@ -2483,46 +2471,36 @@ fn change(item: &Value, places: &Places) -> Option<ChatTool> {
         .map(|change| places.file(text(change, "path")))
         .collect::<Vec<_>>()
         .join(", ");
+    let kind = if text(&first["kind"], "type") == "add" {
+        ToolKind::Write
+    } else {
+        ToolKind::Edit
+    };
     Some(ChatTool {
-        name: "apply_patch".to_owned(),
-        kind: if text(&first["kind"], "type") == "add" {
-            ToolKind::Write
-        } else {
-            ToolKind::Edit
-        },
-        state: ToolState::Running,
         target: start_of(&names, MOST_TARGET).to_owned(),
         detail: Some(detail),
-        pictures: Vec::new(),
         picture_target: pictures::target(
             changes
                 .iter()
                 .filter(|change| text(&change["kind"], "type") != "delete")
                 .map(|change| text(change, "path")),
         ),
-        words: None,
-        caption: None,
+        ..ChatTool::new("apply_patch", kind, ToolState::Running)
     })
 }
 
 fn plan(words: &str, done: bool) -> ChatBody {
+    let state = if done {
+        ToolState::Done
+    } else {
+        ToolState::Running
+    };
     ChatBody::Tool {
         tool: Box::new(ChatTool {
-            name: "plan".to_owned(),
-            kind: ToolKind::Plan,
-            state: if done {
-                ToolState::Done
-            } else {
-                ToolState::Running
-            },
-            target: String::new(),
             detail: Some(ToolDetail::Plan {
                 text: start_of(words, MOST_TEXT).to_owned(),
             }),
-            pictures: Vec::new(),
-            picture_target: String::new(),
-            words: None,
-            caption: None,
+            ..ChatTool::new("plan", ToolKind::Plan, state)
         }),
     }
 }
@@ -2553,15 +2531,9 @@ fn other(kind: &str, item: &Value, places: &Places, done: bool) -> Option<ChatTo
         _ => return None,
     };
     Some(ChatTool {
-        name: kind.to_owned(),
-        kind: shown,
-        state: state_of(item, done),
         target: start_of(&subject.unwrap_or_default(), MOST_TARGET).to_owned(),
-        detail: None,
-        pictures: Vec::new(),
         picture_target: pictures::target((kind == "imageView").then(|| text(item, "path"))),
-        words: None,
-        caption: None,
+        ..ChatTool::new(kind, shown, state_of(item, done))
     })
 }
 

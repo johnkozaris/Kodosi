@@ -2925,7 +2925,7 @@ fn successful_delegation_keeps_a_failed_child_ahead_of_routine_steps() {
         play.chat.push(
             1,
             ChatBody::Tool {
-                tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
+                tool: Box::new(ChatTool::new("look", ToolKind::Read, ToolState::Done)),
             },
         );
     }
@@ -3368,7 +3368,7 @@ fn heavy_tool_previews_are_bounded_without_aging_out_the_dialogue() {
             chat.push(
                 2,
                 ChatBody::Tool {
-                    tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
+                    tool: Box::new(ChatTool::new("look", ToolKind::Read, ToolState::Done)),
                 },
             )
         })
@@ -3390,7 +3390,7 @@ fn heavy_tool_previews_are_bounded_without_aging_out_the_dialogue() {
 fn a_full_live_tool_window_makes_room_for_recovered_conversation_in_order() {
     let mut play = Play::new(Box::new(Codex::default()));
     let step = || ChatBody::Tool {
-        tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
+        tool: Box::new(ChatTool::new("look", ToolKind::Read, ToolState::Done)),
     };
     for _ in 0..MOST_STEPS {
         play.chat.push(1, step());
@@ -3418,7 +3418,7 @@ fn a_full_live_tool_window_makes_room_for_recovered_conversation_in_order() {
 fn trimming_a_replay_gap_keeps_both_sides_of_the_live_message_in_order() {
     let mut play = Play::new(Box::new(Codex::default()));
     let step = || ChatBody::Tool {
-        tool: Box::new(ChatTool::hosted("look", ToolKind::Read, ToolState::Done)),
+        tool: Box::new(ChatTool::new("look", ToolKind::Read, ToolState::Done)),
     };
     let live = play.chat.push(1, agent::answer("Live", false));
     play.follow();
@@ -4774,17 +4774,7 @@ fn antigravity_keeps_usage_while_writing_and_clears_it_on_reset() {
 fn activity_counts_only_visible_running_tools() {
     let mut chat = Chat::default();
     let helper = || ChatBody::Tool {
-        tool: Box::new(ChatTool {
-            name: "worker".into(),
-            kind: ToolKind::Agent,
-            state: ToolState::Running,
-            target: String::new(),
-            detail: None,
-            pictures: vec![],
-            picture_target: String::new(),
-            words: None,
-            caption: None,
-        }),
+        tool: Box::new(ChatTool::new("worker", ToolKind::Agent, ToolState::Running)),
     };
     assert_eq!(chat.activity().helper_count(), 0);
     let first = chat.push(0, helper());
